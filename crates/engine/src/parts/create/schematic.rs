@@ -9,7 +9,7 @@ use crate::sch::field::FieldId;
 use crate::sch::format::mils_to_iu;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType};
 use crate::sch::shape::{Shape, ShapeKind};
-use crate::sch::{SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib};
+use crate::sch::parse_symbol_lib;
 
 const PITCH_MILS: i32 = 100;
 const CHARACTER_MILS: usize = 45;
@@ -259,8 +259,9 @@ fn template(standard: Standard) -> String {
         .collect();
     let (reference, value, justify) = if upright { ("2.54 1.27", "2.54 -1.27", " (justify left)") } else { ("0 2.54", "0 -5.08", "") };
     let property = |name: &str, at: &str| format!("(property \"{name}\" \"\" (at {at} 0) (effects (font (size 1.27 1.27)){justify}))");
+    let symbol_lib_file_version = crate::backplane::symbol_lib_file_version();
     format!(
-        "(kicad_symbol_lib (version {SEXPR_SYMBOL_LIB_FILE_VERSION}) (generator \"kelvin\") (symbol \"T\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) {} {} (symbol \"T_0_1\" {graphics}) (symbol \"T_1_1\" {pins})))",
+        "(kicad_symbol_lib (version {symbol_lib_file_version}) (generator \"kelvin\") (symbol \"T\" (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes)) {} {} (symbol \"T_0_1\" {graphics}) (symbol \"T_1_1\" {pins})))",
         property("Reference", reference),
         property("Value", value)
     )

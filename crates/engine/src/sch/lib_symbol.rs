@@ -503,6 +503,9 @@ impl LibSymbol {
 
     pub fn unit_draw_items(&self) -> Vec<((i32, i32), Vec<&LibItem>)> {
         let mut units: Vec<((i32, i32), Vec<&LibItem>)> = Vec::new();
+        if crate::backplane::compatible() {
+            units.extend((1..=self.unit_count).flat_map(|unit| (1..=self.body_style_count()).map(move |style| ((unit, style), Vec::new()))));
+        }
         for item in &self.items {
             let key = (item.unit(), item.body_style());
             match units.iter_mut().find(|(k, _)| *k == key) {

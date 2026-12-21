@@ -12,7 +12,7 @@ use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::TextBox;
-use crate::sch::{self, GENERATOR_VERSION, LibSymbol, SEXPR_SCHEMATIC_FILE_VERSION, SchError};
+use crate::sch::{self, LibSymbol, SchError};
 
 pub const KINDS: &[&str] = &[
     "symbol",
@@ -237,8 +237,9 @@ pub fn reader_ids(item: &SchItem) -> Vec<Kiid> {
 }
 
 pub fn parse_text(text: &str) -> Result<(Vec<SchItem>, BTreeMap<String, LibSymbol>), String> {
+    let (schematic_file_version, generator_version) = (crate::backplane::schematic_file_version(), crate::backplane::generator_version());
     let header =
-        format!("(kicad_sch (version {SEXPR_SCHEMATIC_FILE_VERSION}) (generator \"eeschema\") (generator_version \"{GENERATOR_VERSION}\")\n");
+        format!("(kicad_sch (version {schematic_file_version}) (generator \"eeschema\") (generator_version \"{generator_version}\")\n");
     let source = format!("{header}{text}\n)");
     let tree = crate::sexpr::parse(&source).map_err(|error| error.to_string())?;
     for node in &tree.args()[3..] {

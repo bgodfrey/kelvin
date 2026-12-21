@@ -42,7 +42,7 @@ struct Comparison<'b, 'r> {
 }
 
 fn sorted_drawings(footprint: &Footprint, keep: fn(&Drawing) -> bool) -> Vec<&Drawing> {
-    ordered_set_by_less(footprint.drawings.iter().filter(|drawing| keep(drawing)).collect::<Vec<_>>(), |a, b| cmp_drawings(a, b))
+    ordered_set_by_less(footprint.drawings.iter().filter(|drawing| keep(drawing)).collect::<Vec<_>>(), |a, b| cmp_drawings(a, b, &footprint.frame()))
 }
 
 fn pad_has_overrides(a: &Pad, b: &Pad, report: &mut Vec<String>) -> bool {

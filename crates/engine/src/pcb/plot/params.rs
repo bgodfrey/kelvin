@@ -39,6 +39,8 @@ pub struct PlotParams {
     pub dashed_line_dash_ratio: f64,
     pub dashed_line_gap_ratio: f64,
     pub svg_precision: i32,
+    pub png_dpi: i32,
+    pub png_antialias: bool,
     pub plot_drawing_sheet: bool,
     pub use_aux_origin: bool,
     pub pdf_front_fp_property_popups: bool,
@@ -97,6 +99,8 @@ impl Default for PlotParams {
             dashed_line_dash_ratio: 12.0,
             dashed_line_gap_ratio: 3.0,
             svg_precision: 4,
+            png_dpi: 300,
+            png_antialias: true,
             plot_drawing_sheet: false,
             use_aux_origin: false,
             pdf_front_fp_property_popups: true,
@@ -248,6 +252,8 @@ impl Parser<'_> {
                 (Tok::Symbol, "dashed_line_dash_ratio") => params.dashed_line_dash_ratio = self.parse_plot_double()?,
                 (Tok::Symbol, "dashed_line_gap_ratio") => params.dashed_line_gap_ratio = self.parse_plot_double()?,
                 (Tok::Symbol, "svgprecision") => params.svg_precision = self.parse_plot_int(SVG_PRECISION_MIN, SVG_PRECISION_MAX)?,
+                (Tok::Symbol, "pngdpi") if crate::backplane::compatible() => params.png_dpi = self.parse_plot_int(72, 2400)?,
+                (Tok::Symbol, "pngantialias") if crate::backplane::compatible() => params.png_antialias = self.parse_plot_bool()?,
                 (Tok::Symbol, "svguseinch" | "plotinvisibletext") => {
                     self.parse_plot_bool()?;
                 }
@@ -361,6 +367,10 @@ impl Out<'_> {
         self.print(&format!("(dashed_line_dash_ratio {})", format_double2str(params.dashed_line_dash_ratio)));
         self.print(&format!("(dashed_line_gap_ratio {})", format_double2str(params.dashed_line_gap_ratio)));
         self.print(&format!("(svgprecision {})", params.svg_precision));
+        if crate::backplane::compatible() {
+            self.print(&format!("(pngdpi {})", params.png_dpi));
+            self.format_bool("pngantialias", params.png_antialias);
+        }
         self.format_bool("plotframeref", params.plot_drawing_sheet);
         self.print("(mode 1)");
         self.format_bool("useauxorigin", params.use_aux_origin);

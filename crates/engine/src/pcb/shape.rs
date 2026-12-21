@@ -762,8 +762,14 @@ impl Parser<'_> {
         if stroke.width <= 0 && !shape.base.is_any_fill() {
             stroke.width = mm_to_iu(DEFAULT_LINE_WIDTH_MM);
         }
+        if crate::backplane::compatible() {
+            stroke.width = stroke.width.max(0);
+        }
         shape.base.stroke = stroke;
         if let Some(frame) = frame {
+            if crate::backplane::compatible() && shape.base.shape == ShapeType::Poly {
+                shape.base.poly.iter_mut().flatten().for_each(|chain| chain.set_closed(true));
+            }
             let max_error = self.max_error();
             shape.base.rotate(V2::default(), frame.orient, max_error);
             shape.base.move_by(frame.pos);

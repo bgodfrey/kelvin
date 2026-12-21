@@ -13,14 +13,13 @@ use super::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, PinTy
 use super::shape::Shape;
 use super::text::{Text, TextBox};
 use super::write::{format_bool, iu, write_effects, write_fill, write_shape, write_stroke, xy};
-use super::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
 pub fn write_symbol_lib(lib: &SymbolLib) -> String {
     let mut w = Writer::new();
     w.open("kicad_symbol_lib");
-    w.open("version").sym(&SEXPR_SYMBOL_LIB_FILE_VERSION.to_string()).close();
+    w.open("version").sym(&crate::backplane::symbol_lib_file_version().to_string()).close();
     w.open("generator").string("kicad_symbol_editor").close();
-    w.open("generator_version").string(GENERATOR_VERSION).close();
+    w.open("generator_version").string(crate::backplane::generator_version()).close();
     let mut ordered: Vec<&LibSymbol> = lib.symbols.iter().collect();
     ordered.sort_by(|a, b| lib.inheritance_depth(a).cmp(&lib.inheritance_depth(b)).then_with(|| a.name.cmp(&b.name)));
     for symbol in ordered {

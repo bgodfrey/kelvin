@@ -5,7 +5,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
-use crate::pcb::board::SEXPR_BOARD_FILE_VERSION;
 use crate::pcb::export::jobs::{ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, JobOutcome, OK, absolute, load_board_in};
 use crate::pcb::export::{Reporter, Severity};
 use crate::pcb::footprint::LibId;
@@ -28,7 +27,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 
 fn pcb_upgrade(job: &PcbUpgrade, reporter: &mut Reporter) -> i32 {
     let Some((mut board, board_file)) = load_board_in(None, &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
-    if job.force || board.file_format_version_at_load < SEXPR_BOARD_FILE_VERSION {
+    if job.force || board.file_format_version_at_load < crate::backplane::board_file_version() {
         crate::pcb::connectivity::build_connectivity(&mut board);
         if let Err(error) = crate::atomic_file::write_text(&board_file.path, &crate::pcb::write_board(&board)) {
             reporter.report(format!("Error saving board file '{}'.\n{error}", job.filename), Severity::Error);
@@ -84,7 +83,7 @@ fn sch_upgrade(job: &SchUpgrade, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_INPUT_FILE;
         }
     };
-    if !job.force && version >= sch::SEXPR_SCHEMATIC_FILE_VERSION {
+    if !job.force && version >= crate::backplane::schematic_file_version() {
         reporter.report("Schematic file was not updated\n", Severity::Error);
         return OK;
     }
@@ -132,7 +131,7 @@ fn fp_upgrade(job: &FpUpgrade, reporter: &mut Reporter) -> i32 {
         reporter.report("Unable to load library\n", Severity::Error);
         return ERR_UNKNOWN;
     };
-    let should_save = job.force || footprints.iter().any(|(_, footprint)| footprint.file_format_version_at_load < SEXPR_BOARD_FILE_VERSION);
+    let should_save = job.force || footprints.iter().any(|(_, footprint)| footprint.file_format_version_at_load < crate::backplane::board_file_version());
     if !should_save {
         reporter.report("Footprint library was not updated\n", Severity::Error);
         return OK;
@@ -203,7 +202,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
                 reporter.report("Unable to load library\n", Severity::Error);
                 return ERR_UNKNOWN;
             };
-            if !(job.force || symbols.version < sch::SEXPR_SYMBOL_LIB_FILE_VERSION) {
+            if !(job.force || symbols.version < crate::backplane::symbol_lib_file_version()) {
                 reporter.report("Symbol library was not updated\n", Severity::Error);
                 return OK;
             }

@@ -20,7 +20,7 @@ use super::screen::{LegacySymbolInstance, PageInfo, PageType, SchItem, Screen, T
 use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::plot::{inverse_transform, transform_coordinate};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
-use super::{SEXPR_SCHEMATIC_FILE_VERSION, SchError};
+use super::SchError;
 
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
     match parse_root_sheet(source)? {
@@ -60,7 +60,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
     if tree.name() != "kicad_sch" {
         return Err(parse_err(tree.span.start, "Expecting kicad_sch"));
     }
-    let (version, items) = parse_header(tree, SEXPR_SCHEMATIC_FILE_VERSION)?;
+    let (version, items) = parse_header(tree, crate::backplane::schematic_file_version())?;
     let mut s = SchReader { r: Reader::new(version), root, root_uuid: Kiid::random(), groups: Vec::new() };
     let check_version = |s: &SchReader| {
         if s.r.version > crate::backplane::schematic_file_version() {

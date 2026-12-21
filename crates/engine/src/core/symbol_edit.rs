@@ -44,7 +44,7 @@ use crate::sch::symbol_editor::checker::check_lib_symbol;
 use crate::sch::symbol_editor::{
     NewSymbolProperties, create_symbol, derived_symbol_names, dialog_symbol_name, renew_ids, symbol_name_in_use, unique_name,
 };
-use crate::sch::{SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib};
+use crate::sch::parse_symbol_lib;
 use crate::sexpr::{FormatMode, Writer};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -315,7 +315,7 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
         };
         project.path.with_file_name("sym-lib-table")
     };
-    let lib = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: crate::sch::GENERATOR_VERSION.to_string(), symbols: Vec::new() };
+    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() };
     commit.new_library(&nickname, file, lib, Some(table));
     Ok(())
 }
@@ -471,7 +471,8 @@ fn lib_symbol_duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandE
 
 fn lib_symbol_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = commit.open_library(args.text("library"))?;
-    let text = format!("(kicad_symbol_lib (version {SEXPR_SYMBOL_LIB_FILE_VERSION}) {})", args.text("text"));
+    let symbol_lib_file_version = crate::backplane::symbol_lib_file_version();
+    let text = format!("(kicad_symbol_lib (version {symbol_lib_file_version}) {})", args.text("text"));
     let parsed = parse_symbol_lib(&text).map_err(|error| CommandError::Text(error.to_string()))?;
     if parsed.symbols.is_empty() {
         return Err(CommandError::argument("text", "the text holds no (symbol ...) list".to_string()));

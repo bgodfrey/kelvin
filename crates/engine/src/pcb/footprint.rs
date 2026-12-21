@@ -8,7 +8,6 @@ use std::collections::{BTreeSet, HashSet};
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
-use super::board::SEXPR_BOARD_FILE_VERSION;
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles, drawing_text, fonts_to_embed};
 use super::footprint_variant::FootprintVariant;
 use super::item::*;
@@ -18,10 +17,11 @@ use super::out::{iu, quote, xy, Out, CTL_FOR_BOARD, CTL_OMIT_AT, CTL_OMIT_FOOTPR
 use super::group::{resolve_groups, Group};
 use super::pad::Pad;
 use super::point::{cmp_points, Point};
+pub(crate) use super::drawing_order::cmp_drawings;
 use super::zone::{cmp_footprint_zones, Zone};
 use super::padstack::ZONE_CONNECTION_INHERITED;
 use super::parser::{FpFrame, Parser};
-use super::shape::{poly_set_total_vertices, poly_set_vertices, ShapeType};
+use super::shape::ShapeType;
 use super::sort::{stable_sort_by_less, str_num_cmp};
 use super::text::{Field, FieldId, FpText, Text};
 use super::trigo::{EdaAngle, ANGLE_0};
@@ -484,7 +484,10 @@ impl Parser<'_> {
                 "image" => fp.drawings.push(Drawing::ReferenceImage(self.parse_reference_image()?)),
                 "barcode" => fp.drawings.push(Drawing::Barcode(self.parse_barcode()?)),
                 "zone" => {
-                    let zone = self.parse_zone()?;
+                    let mut zone = self.parse_zone()?;
+                    if self.required_version >= crate::backplane::FIRST_FP_AFFINE_TRANSFORM {
+                        super::footprint_transform::zone_to_board_frame(&fp, &mut zone);
+                    }
                     if zone.total_vertices() > 0 {
                         fp.zones.push(zone);
                     }
@@ -578,7 +581,7 @@ impl Parser<'_> {
             let mut text = Text::new_in_footprint(frame.pos, fp.layer);
             text.base.visible = !legacy;
             let mut field = Field { text, id, ordinal: 0, name: String::new() };
-            p.parse_pcb_text_effects(&mut field.text, Some(&frame), false)
+            p.parse_pcb_text_effects(&mut field.text, Some(&frame), false).map(|_| ())
         };
         if name == "ki_fp_filters" {
             fp.filters = value;
@@ -587,6 +590,7 @@ impl Parser<'_> {
         if name == "Footprint" {
             return detached(self, FieldId::Footprint);
         }
+        let mut is_new = false;
         let index = match fp.field_by_name(&name) {
             Some(index) => {
                 fp.fields[index].text.base.text = value;
@@ -597,14 +601,10 @@ impl Parser<'_> {
                 let mut text = Text::new_in_footprint(frame.pos, fp.layer);
                 text.base.text = value;
                 text.layer = if fp.layer == F_CU { F_FAB } else { B_FAB };
-                if let Some(board) = self.board.as_ref() {
-                    let defaults = board.design.fab_text;
-                    text.base.set_text_size(defaults.size);
-                    text.base.stroke_width = defaults.thickness;
-                    text.base.italic = defaults.italic;
-                    text.base.keep_upright = defaults.upright;
-                    text.base.mirrored = text.layer.is_back();
+                if !crate::backplane::compatible() {
+                    self.style_from_settings(&mut text);
                 }
+                is_new = true;
                 fp.fields.push(Field { text, id: FieldId::User, ordinal, name });
                 fp.fields.len() - 1
             }
@@ -612,8 +612,22 @@ impl Parser<'_> {
         fp.fields[index].text.base.visible = !legacy;
         let mut text = std::mem::replace(&mut fp.fields[index].text, Text::new_on_board());
         let result = self.parse_pcb_text_effects(&mut text, Some(&frame), false);
+        if crate::backplane::compatible() && is_new && matches!(result, Ok(false)) {
+            self.style_from_settings(&mut text);
+        }
         fp.fields[index].text = text;
-        result
+        result.map(|_| ())
+    }
+
+    fn style_from_settings(&self, text: &mut Text) {
+        if let Some(board) = self.board.as_ref() {
+            let defaults = board.design.fab_text;
+            text.base.set_text_size(defaults.size);
+            text.base.stroke_width = defaults.thickness;
+            text.base.italic = defaults.italic;
+            text.base.keep_upright = defaults.upright;
+            text.base.mirrored = text.layer.is_back();
+        }
     }
 
     fn parse_footprint_units(&mut self, fp: &mut Footprint) -> Result<()> {
@@ -682,88 +696,6 @@ impl Parser<'_> {
     }
 }
 
-pub(crate) fn cmp_drawings(a: &Drawing, b: &Drawing) -> bool {
-    if a.kicad_type() != b.kicad_type() {
-        return a.kicad_type() < b.kicad_type();
-    }
-    if a.layer() != b.layer() {
-        return a.layer() < b.layer();
-    }
-    let pt = |p: V2, q: V2| if p.x != q.x { Some(p.x < q.x) } else if p.y != q.y { Some(p.y < q.y) } else { None };
-    match (a, b) {
-        (Drawing::Shape(sa), Drawing::Shape(sb)) => {
-            let (ea, eb) = (&sa.base, &sb.base);
-            if ea.shape != eb.shape {
-                return ea.shape < eb.shape;
-            }
-            if ea.shape != ShapeType::Poly {
-                if let Some(r) = pt(ea.start, eb.start).or_else(|| pt(ea.end, eb.end)) {
-                    return r;
-                }
-            }
-            match ea.shape {
-                ShapeType::Arc => {
-                    if let Some(r) = pt(ea.arc_center, eb.arc_center) {
-                        return r;
-                    }
-                }
-                ShapeType::Bezier => {
-                    if let Some(r) = pt(ea.bezier_c1, eb.bezier_c1).or_else(|| pt(ea.bezier_c2, eb.bezier_c2)) {
-                        return r;
-                    }
-                }
-                ShapeType::Poly => {
-                    let (na, nb) = (poly_set_total_vertices(&ea.poly), poly_set_total_vertices(&eb.poly));
-                    if na != nb {
-                        return na < nb;
-                    }
-                    for (p, q) in poly_set_vertices(&ea.poly).zip(poly_set_vertices(&eb.poly)) {
-                        if let Some(r) = pt(p, q) {
-                            return r;
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if ea.stroke.width != eb.stroke.width {
-                return ea.stroke.width < eb.stroke.width;
-            }
-        }
-        (Drawing::Text(ta), Drawing::Text(tb)) => {
-            let (ea, eb) = (&ta.base, &tb.base);
-            if let Some(r) = pt(ea.pos, eb.pos) {
-                return r;
-            }
-            if ea.angle != eb.angle {
-                return ea.angle < eb.angle;
-            }
-            if let Some(r) = pt(ea.size, eb.size) {
-                return r;
-            }
-            if ea.stroke_width != eb.stroke_width {
-                return ea.stroke_width < eb.stroke_width;
-            }
-            if ea.bold != eb.bold {
-                return !ea.bold;
-            }
-            if ea.italic != eb.italic {
-                return !ea.italic;
-            }
-            if ea.mirrored != eb.mirrored {
-                return !ea.mirrored;
-            }
-            if ea.line_spacing != eb.line_spacing {
-                return ea.line_spacing < eb.line_spacing;
-            }
-            if ea.text != eb.text {
-                return ea.text < eb.text;
-            }
-        }
-        _ => {}
-    }
-    a.uuid() < b.uuid()
-}
-
 pub(crate) fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
     if a.number != b.number {
         return str_num_cmp(&a.number, &b.number) < 0;
@@ -810,9 +742,10 @@ impl Out<'_> {
             self.print(&format!("(footprint {}", quote(&fp.fpid.format())));
         }
         if self.ctl & CTL_OMIT_FOOTPRINT_VERSION == 0 {
+            let board_file_version = crate::backplane::board_file_version();
             self.print(&format!(
-                "(version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
-                quote(super::board::MAJOR_MINOR_VERSION)
+                "(version {board_file_version}) (generator \"pcbnew\") (generator_version {})",
+                quote(crate::backplane::generator_version())
             ));
         }
         if fp.locked {
@@ -826,8 +759,12 @@ impl Out<'_> {
             self.format_uuid(&fp.uuid);
         }
         if self.ctl & CTL_OMIT_AT == 0 {
-            let angle = if fp.orient.is_zero() { String::new() } else { format_angle(fp.orient.0) };
-            self.print(&format!("(at {} {angle})", xy(fp.pos)));
+            if crate::backplane::compatible() {
+                self.format_footprint_transform(fp);
+            } else {
+                let angle = if fp.orient.is_zero() { String::new() } else { format_angle(fp.orient.0) };
+                self.print(&format!("(at {} {angle})", xy(fp.pos)));
+            }
         }
         if !fp.lib_description.is_empty() {
             self.print(&format!("(descr {})", quote(&fp.lib_description)));
@@ -942,7 +879,7 @@ impl Out<'_> {
         }
 
         let mut drawings: Vec<&Drawing> = fp.drawings.iter().collect();
-        stable_sort_by_less(&mut drawings, &|a: &&Drawing, b: &&Drawing| cmp_drawings(a, b));
+        stable_sort_by_less(&mut drawings, &|a: &&Drawing, b: &&Drawing| cmp_drawings(a, b, &frame));
         let mut pads: Vec<&Pad> = fp.pads.iter().collect();
         stable_sort_by_less(&mut pads, &|a: &&Pad, b: &&Pad| cmp_pads(a, b, &frame));
         for drawing in drawings {
@@ -960,7 +897,7 @@ impl Out<'_> {
         let mut points: Vec<&Point> = fp.points.iter().collect();
         stable_sort_by_less(&mut points, &cmp_points);
         for point in points {
-            self.format_point(point);
+            self.format_point(&if crate::backplane::compatible() { super::footprint_transform::point_in_footprint_frame(fp, point) } else { point.clone() });
         }
         for pad in pads {
             self.format_pad(pad, Some(&frame), board_cu_stack);
@@ -968,7 +905,11 @@ impl Out<'_> {
         let mut zones: Vec<&Zone> = fp.zones.iter().collect();
         stable_sort_by_less(&mut zones, &cmp_footprint_zones);
         for zone in zones {
-            self.format_zone(zone);
+            if crate::backplane::compatible() {
+                self.format_zone(&super::footprint_transform::zone_in_footprint_frame(fp, zone));
+            } else {
+                self.format_zone(zone);
+            }
         }
         self.format_groups(&fp.groups, &fp.child_items().collect());
         self.format_footprint_variants(fp);

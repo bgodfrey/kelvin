@@ -65,6 +65,8 @@ impl TextItem {
             } else if pen_width <= 1 {
                 pen_width = pen_size_for_normal(attributes.size.x);
             }
+        } else {
+            pen_width = crate::backplane::bold_pen_width(pen_width, attributes.bold, super::is_stroke(&attributes.font_name));
         }
         clamp_text_pen_size(pen_width, attributes.size)
     }

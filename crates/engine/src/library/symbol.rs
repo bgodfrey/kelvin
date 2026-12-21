@@ -13,7 +13,7 @@ use crate::sch::erc::mismatch::flatten;
 use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinShape, PinType, PowerKind, SymbolLib, str_num_cmp_ignore_case};
-use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib};
+use crate::sch::parse_symbol_lib;
 
 use super::pattern::SearchTerm;
 use super::tables::LibraryRow;
@@ -202,7 +202,7 @@ fn symbol_plugin(library_type: &str) -> Option<&'static SymbolLibraryPlugin> {
 }
 
 fn live_library(symbols: Vec<LibSymbol>) -> SymbolLib {
-    SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols }
+    SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols }
 }
 
 fn field_text(symbol: &LibSymbol, id: FieldId) -> String {

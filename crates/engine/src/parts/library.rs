@@ -8,7 +8,7 @@ use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
-use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib, write_symbol_lib};
+use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
 const TABLE_DESCRIPTION: &str = "Parts imported or created in Kelvin";
 
@@ -121,7 +121,7 @@ impl PartLibrary {
     pub fn symbols(&self) -> Result<SymbolLib, PartError> {
         let path = self.symbol_file();
         if !path.is_file() {
-            return Ok(SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() });
+            return Ok(SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() });
         }
         let text = std::fs::read_to_string(&path).map_err(|error| failed(&path, error))?;
         parse_symbol_lib(&text).map_err(|error| failed(&path, error))

@@ -280,6 +280,7 @@ impl Reader {
                 _ => return Err(parse_err(node.span().start, "Expecting face, size, thickness, line_spacing, bold, or italic")),
             }
         }
+        text.thickness = crate::backplane::migrated_text_thickness(self.version, text.thickness, text.bold, crate::font::is_stroke(&text.font));
         Ok(())
     }
 }

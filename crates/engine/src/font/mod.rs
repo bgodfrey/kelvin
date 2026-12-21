@@ -25,6 +25,10 @@ pub use text::TextItem;
 
 pub const KICAD_FONT_NAME: &str = "KiCad Font";
 
+pub fn is_stroke(name: &str) -> bool {
+    name.is_empty() || name == KICAD_FONT_NAME
+}
+
 pub fn resolved_font_name(name: &str, bold: bool, italic: bool) -> String {
     match get_font(name, bold, italic, &[]) {
         Font::Outline(_) => name.to_string(),

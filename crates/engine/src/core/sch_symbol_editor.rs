@@ -10,7 +10,6 @@ use crate::sch::field::{Field, FieldId};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, SymbolLib};
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::{Symbol, Transform};
-use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -66,7 +65,7 @@ impl Engine {
             })
             .collect();
         let name = edited.name.clone();
-        let lib = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: vec![edited] };
+        let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: vec![edited] };
         let index = self.design.set_schematic_copy(id, lib);
         self.modified.remove(&DocId::SymbolLib(index));
         Ok(name)

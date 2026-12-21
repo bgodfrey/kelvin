@@ -97,7 +97,7 @@ fn the_box_of_a_reference_image_is_its_bitmap_about_its_position() {
     use crate::pcb::layer::F_CU;
 
     let png = super::pcb_image_tests::png_header(100, 50);
-    assert_eq!(crate::drawing_sheet::PngHeader::read(&png), Some(crate::drawing_sheet::PngHeader { width: 100, height: 50, ppi: 300 }), "the fixture PNG is 100 by 50 at 300 ppi");
+    assert_eq!(crate::drawing_sheet::PngHeader::read(&png), Some(crate::drawing_sheet::PngHeader { width: 100, height: 50, ppi: 300, legacy_ppi: 300 }), "the fixture PNG is 100 by 50 at 300 ppi");
     let image = ReferenceImage { pos: V2::new(10_000_000, 20_000_000), layer: F_CU, scale: 1.0, locked: false, data: crate::sch::items::base64_encode(&png), uuid: Kiid::parse(IMAGE).unwrap(), transform_origin_offset: V2::default() };
     let bbox = drawing_bbox(&Board::default(), None, &Drawing::ReferenceImage(image)).expect("an image has a box");
     assert_eq!(bbox, Box2I::new(V2::new(5_766_667, 17_883_333), V2L::new(8_466_666, 4_233_334)), "100 by 50 pixels at 300 ppi, half sizes 4233333 and 2116667");

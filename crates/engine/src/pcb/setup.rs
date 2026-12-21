@@ -128,12 +128,20 @@ pub struct DielectricPrms {
     pub thickness_locked: bool,
     pub epsilon_r: f64,
     pub loss_tangent: f64,
+    pub spec_frequency: f64,
+    pub dielectric_model: DielectricModel,
     pub color: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DielectricModel {
+    Constant,
+    DjordjevicSarkar,
 }
 
 impl Default for DielectricPrms {
     fn default() -> DielectricPrms {
-        DielectricPrms { material: String::new(), thickness: 0, thickness_locked: false, epsilon_r: 1.0, loss_tangent: 0.0, color: String::new() }
+        DielectricPrms { material: String::new(), thickness: 0, thickness_locked: false, epsilon_r: 1.0, loss_tangent: 0.0, spec_frequency: 1e9, dielectric_model: DielectricModel::Constant, color: String::new() }
     }
 }
 
@@ -598,6 +606,18 @@ impl Parser<'_> {
                         self.next()?;
                         prms.loss_tangent = self.lx.parse_double_cur()?;
                         self.need_right()?;
+                    } else if self.is("spec_frequency") && crate::backplane::compatible() {
+                        self.next()?;
+                        prms.spec_frequency = self.lx.parse_double_cur()?;
+                        self.need_right()?;
+                    } else if self.is("dielectric_model") && crate::backplane::compatible() {
+                        self.next()?;
+                        prms.dielectric_model = match self.lx.text() {
+                            "constant" => DielectricModel::Constant,
+                            "djordjevic_sarkar" => DielectricModel::DjordjevicSarkar,
+                            _ => return Err(self.lx.expecting("constant or djordjevic_sarkar")),
+                        };
+                        self.need_right()?;
                     } else if self.is("color") {
                         self.lx.need_symbol()?;
                         let mut name = self.text();
@@ -703,6 +723,10 @@ impl Out<'_> {
                     if item.has_epsilon_r_value() {
                         self.print(&format!("(epsilon_r {})", format_double2str(prms.epsilon_r)));
                         self.print(&format!("(loss_tangent {})", format_double2str(prms.loss_tangent)));
+                    }
+                    if crate::backplane::compatible() && item.item_type == StackupItemType::Dielectric {
+                        self.print(&format!("(spec_frequency {})", format_double2str(prms.spec_frequency)));
+                        self.print(&format!("(dielectric_model {})", if prms.dielectric_model == DielectricModel::Constant { "constant" } else { "djordjevic_sarkar" }));
                     }
                 }
             }

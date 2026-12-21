@@ -10,7 +10,7 @@ use crate::pcb::sort::str_num_cmp;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
 use crate::sch::symbol_editor::renew_ids;
 use crate::sch::text::Text;
-use crate::sch::{SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib};
+use crate::sch::parse_symbol_lib;
 use crate::sexpr::{FormatMode, Writer};
 
 use super::super::args::{ArgDef, ArgKind, Args};
@@ -92,7 +92,8 @@ fn max_pin_number(symbol: &LibSymbol) -> i64 {
 fn lib_item_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open_drawing(commit, args)?;
     let text = args.text("text");
-    let wrapped = format!("(kicad_symbol_lib (version {SEXPR_SYMBOL_LIB_FILE_VERSION}) {text})");
+    let symbol_lib_file_version = crate::backplane::symbol_lib_file_version();
+    let wrapped = format!("(kicad_symbol_lib (version {symbol_lib_file_version}) {text})");
     let mut pasted: Vec<LibItem> = match parse_symbol_lib(&wrapped) {
         Ok(parsed) => match parsed.symbols.into_iter().next() {
             Some(mut symbol) => {

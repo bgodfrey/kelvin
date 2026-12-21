@@ -17,7 +17,7 @@ use crate::pcb::write_footprint;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::symbol_editor::{dialog_symbol_name, symbol_name_in_use};
-use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib, write_symbol_lib};
+use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
 const TABLE_DESCRIPTION: &str = "Parts created in Kelvin";
 const MOST_NICKNAME_BYTES: usize = 64;
@@ -145,7 +145,7 @@ fn existing_symbols(file: &Path) -> Result<SymbolLib, PartError> {
     if file.symlink_metadata().is_ok() {
         return Err(bad(format!("{} is not a file", file.display())));
     }
-    Ok(SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() })
+    Ok(SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() })
 }
 
 pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, PartError> {

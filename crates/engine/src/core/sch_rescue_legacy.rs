@@ -142,7 +142,7 @@ pub(super) fn rescue(commit: &mut Commit, candidates: &[Candidate], libs: Vec<Le
     let design = commit.design();
     let nickname = format!("{}-rescue", rescue_library_name(design));
     let file = root_file(design).with_file_name(format!("{nickname}.lib"));
-    let mut rescue = SymbolLib { version: crate::sch::SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: String::new(), symbols: Vec::new() };
+    let mut rescue = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: String::new(), symbols: Vec::new() };
     if let Some(existing) = libs.iter().find(|lib| lib.name == nickname) {
         rescue.symbols = existing.lib.symbols.iter().map(|symbol| flatten(&existing.lib, symbol)).collect();
     }

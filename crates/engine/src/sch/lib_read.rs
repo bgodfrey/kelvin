@@ -17,14 +17,14 @@ use super::read::{
 };
 use super::shape::{Shape, ShapeKind, calc_arc_center_angle, to_i};
 use super::text::{Text, TextBox, TextBoxLayer};
-use super::{SEXPR_SYMBOL_LIB_FILE_VERSION, SchError};
+use super::SchError;
 
 pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
     let root = sexpr::parse(source).map_err(SchError::Syntax)?;
     if root.name() != "kicad_symbol_lib" {
         return Err(parse_err(root.span.start, format!("Cannot parse '{}' as a header.", root.name())));
     }
-    let (version, items) = parse_header(&root, SEXPR_SYMBOL_LIB_FILE_VERSION)?;
+    let (version, items) = parse_header(&root, crate::backplane::symbol_lib_file_version())?;
     let mut r = Reader::new(version);
     let mut version_checked = false;
     let mut check_version = |r: &Reader| {
@@ -504,6 +504,7 @@ fn parse_symbol_poly_line(list: &List<'_>) -> R<Shape> {
             return Err(parse_err(child.span.start, "Expecting pts, stroke, or fill"));
         }
     }
+    crate::backplane::close_filled_polyline(&mut poly);
     Ok(poly)
 }
 

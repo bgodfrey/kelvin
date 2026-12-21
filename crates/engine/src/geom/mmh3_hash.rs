@@ -59,6 +59,21 @@ impl Mmh3Hash {
         }
     }
 
+    // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) libs/kimath/include/mmh3_hash.h (addData).
+    pub fn add_data_exact(&mut self, data: &[u8]) {
+        let whole = data.len() - data.len() % 16;
+        self.add_data(&data[..whole]);
+        let rest = &data[whole..];
+        if !rest.is_empty() {
+            let mut bytes = [0u8; 16];
+            bytes[..rest.len()].copy_from_slice(rest);
+            for (block, word) in self.blocks.iter_mut().zip(bytes.chunks_exact(4)) {
+                *block = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+            }
+            self.len = self.len.wrapping_add(rest.len() as u32);
+        }
+    }
+
     pub fn digest(&mut self) -> Hash128 {
         self.hash_tail();
         self.hash_final()

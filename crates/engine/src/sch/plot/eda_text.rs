@@ -36,6 +36,8 @@ pub fn effective_text_pen_width(text: &EdaText, default_pen_width: i32) -> i32 {
         } else if pen_width <= 1 {
             pen_width = font::text::pen_size_for_normal(text.size.x);
         }
+    } else {
+        pen_width = crate::backplane::bold_pen_width(pen_width, text.bold, font::is_stroke(&text.font));
     }
     font::text::clamp_text_pen_size(pen_width, text.size)
 }

@@ -20,7 +20,6 @@ use super::sheet::{Sheet, SheetSide};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance};
 use super::text::{Text, TextBox};
 use super::write::{format_bool, iu, write_color, write_effects, write_fill, write_shape, write_stroke, xy};
-use super::{GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 
 #[derive(Debug, Clone, Default)]
 pub struct SaveContext {
@@ -69,9 +68,9 @@ pub fn write_schematic(screen: &Screen) -> String {
 pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
     let mut w = Writer::new();
     w.open("kicad_sch");
-    w.open("version").sym(&SEXPR_SCHEMATIC_FILE_VERSION.to_string()).close();
+    w.open("version").sym(&crate::backplane::schematic_file_version().to_string()).close();
     w.open("generator").string("eeschema").close();
-    w.open("generator_version").string(GENERATOR_VERSION).close();
+    w.open("generator_version").string(crate::backplane::generator_version()).close();
     uuid(&mut w, screen.uuid);
     save_page_info(&mut w, &screen.page);
     save_title_block(&mut w, &screen.title_block);

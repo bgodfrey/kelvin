@@ -1,13 +1,16 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.13.5) pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp:
-// the footprint (transform) block, footprint points in the library frame, and the kicad_footprint_lib header.
+// the footprint (transform) block, footprint points and zone outlines in the library frame, and the kicad_footprint_lib header.
 
 use crate::geom::V2;
 
 use super::footprint::Footprint;
 use super::lexer::{Result, Tok};
+use super::out::{Out, xy};
 use super::parser::Parser;
 use super::point::Point;
 use super::trigo::{EdaAngle, rotate_point};
+use super::units::format_angle;
+use super::zone::Zone;
 
 impl Parser<'_> {
     pub(super) fn parse_footprint_transform(&mut self, fp: &mut Footprint) -> Result<()> {
@@ -88,4 +91,30 @@ impl Parser<'_> {
 
 pub(super) fn point_in_board_frame(fp: &Footprint, point: Point) -> Point {
     Point { pos: fp.pos + rotate_point(point.pos, fp.orient), ..point }
+}
+
+pub(super) fn point_in_footprint_frame(fp: &Footprint, point: &Point) -> Point {
+    Point { pos: rotate_point(point.pos - fp.pos, -fp.orient), ..point.clone() }
+}
+
+pub(super) fn zone_to_board_frame(fp: &Footprint, zone: &mut Zone) {
+    for chain in &mut zone.outline {
+        chain.rotate(fp.orient, V2::default());
+        chain.translate(fp.pos);
+    }
+}
+
+pub(super) fn zone_in_footprint_frame(fp: &Footprint, zone: &Zone) -> Zone {
+    let mut zone = zone.clone();
+    for chain in &mut zone.outline {
+        chain.rotate(-fp.orient, fp.pos);
+        chain.translate(V2::default() - fp.pos);
+    }
+    zone
+}
+
+impl Out<'_> {
+    pub(super) fn format_footprint_transform(&mut self, fp: &Footprint) {
+        self.print(&format!("(transform (translate {}) (rotate {}) (scale 1 1))", xy(fp.pos), format_angle(fp.orient.0)));
+    }
 }

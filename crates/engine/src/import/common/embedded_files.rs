@@ -16,6 +16,16 @@ const SHA256_HEX_LENGTH: usize = 64;
 
 fn data_hash(data: &[u8]) -> String {
     let mut hash = Mmh3Hash::new(EMBEDDED_FILES_SEED);
+    if crate::backplane::compatible() {
+        hash.add_data_exact(data);
+    } else {
+        hash.add_data(data);
+    }
+    hash.digest().to_string_hex()
+}
+
+fn legacy_data_hash(data: &[u8]) -> String {
+    let mut hash = Mmh3Hash::new(EMBEDDED_FILES_SEED);
     hash.add_data(data);
     hash.digest().to_string_hex()
 }
@@ -41,11 +51,11 @@ pub fn decompress_and_decode(compressed_encoded_data: &str, stored_hash: &str, a
     } else {
         new_hash.clone()
     };
-    (test_hash == stored_hash).then_some((data, new_hash))
+    (test_hash == stored_hash || crate::backplane::compatible() && legacy_data_hash(&data) == stored_hash).then_some((data, new_hash))
 }
 
 pub fn upgrade_legacy_hash(compressed_encoded_data: &str, stored_hash: &mut String) {
-    if stored_hash.len() == SHA256_HEX_LENGTH && let Some((_, digest)) = decompress_and_decode(compressed_encoded_data, stored_hash, false) {
+    if (stored_hash.len() == SHA256_HEX_LENGTH || crate::backplane::compatible()) && let Some((_, digest)) = decompress_and_decode(compressed_encoded_data, stored_hash, false) {
         *stored_hash = digest;
     }
 }

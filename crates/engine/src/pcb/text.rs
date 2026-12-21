@@ -113,6 +113,8 @@ impl EdaText {
         let mut pen = self.stroke_width;
         if pen <= 1 {
             pen = if self.bold { ki_round(self.size.x as f64 / 5.0) } else { ki_round(self.size.x as f64 / 8.0) };
+        } else {
+            pen = crate::backplane::bold_pen_width(pen, self.bold, !self.is_outline_font());
         }
         let size = self.size.x.abs().min(self.size.y.abs());
         pen.min(ki_round(size as f64 * 0.25))
@@ -331,6 +333,7 @@ impl Parser<'_> {
             let size = (1.524 * super::units::IU_PER_MM) as i32;
             text.set_text_size(V2 { x: size, y: size });
         }
+        text.stroke_width = crate::backplane::migrated_text_thickness(self.required_version, text.stroke_width, text.bold, !text.is_outline_font());
         Ok(())
     }
 
@@ -369,9 +372,10 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub fn parse_pcb_text_effects(&mut self, text: &mut Text, frame: Option<&FpFrame>, is_dimension: bool) -> Result<()> {
+    pub fn parse_pcb_text_effects(&mut self, text: &mut Text, frame: Option<&FpFrame>, is_dimension: bool) -> Result<bool> {
         let mut has_angle = false;
         let mut has_pos = false;
+        let mut saw_effects = false;
         if frame.is_some() {
             text.base.keep_upright = true;
         }
@@ -428,7 +432,10 @@ impl Parser<'_> {
                     text.base.keep_upright = !self.parse_bool()?;
                     self.need_right()?;
                 }
-                "effects" => self.parse_eda_text(&mut text.base)?,
+                "effects" => {
+                    saw_effects = true;
+                    self.parse_eda_text(&mut text.base)?;
+                }
                 "render_cache" => self.parse_render_cache(&mut text.base)?,
                 _ => return Err(self.lx.expecting("layer, hide, effects, locked, render_cache or tstamp")),
             }
@@ -444,7 +451,7 @@ impl Parser<'_> {
             }
         }
         text.base.render_cache = None;
-        Ok(())
+        Ok(saw_effects)
     }
 
     pub fn parse_board_text(&mut self) -> Result<Text> {
@@ -470,6 +477,9 @@ impl Parser<'_> {
         self.parse_text_value_and_effects(&mut text, Some(frame))?;
         Ok(match field_id {
             Some(id) => FpText::Field(Field { text, id, ordinal: 0, name: String::new() }),
+            None if !text.base.visible && crate::backplane::compatible() => {
+                FpText::Field(Field { text, id: FieldId::User, ordinal: 0, name: format!("Field{field_count}") })
+            }
             None if !text.base.visible => {
                 let source = if text.uuid == default_uuid { Kiid::NIL } else { text.uuid };
                 let text = Text { uuid: Kiid::random(), ..text };
@@ -490,7 +500,7 @@ impl Parser<'_> {
         }
         text.base.text = self.text().replace("%V", "${VALUE}").replace("%R", "${REFERENCE}");
         self.need_left()?;
-        self.parse_pcb_text_effects(text, frame, false)
+        self.parse_pcb_text_effects(text, frame, false).map(|_| ())
     }
 }
 

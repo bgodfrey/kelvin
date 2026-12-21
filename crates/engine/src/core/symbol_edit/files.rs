@@ -20,7 +20,7 @@ use crate::sch::common::LibId;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::symbol_editor::renew_ids;
-use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_lib, write_symbol_lib};
+use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
@@ -145,7 +145,7 @@ pub(super) fn read_file(path: &Path) -> Result<String, CommandError> {
 }
 
 fn empty_library() -> SymbolLib {
-    SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() }
+    SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() }
 }
 
 fn merged_file(path: &Path, symbols: Vec<LibSymbol>) -> Result<String, CommandError> {

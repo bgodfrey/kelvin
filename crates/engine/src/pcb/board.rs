@@ -80,7 +80,7 @@ impl Default for Board {
             })
             .collect();
         Board {
-            file_format_version_at_load: SEXPR_BOARD_FILE_VERSION,
+            file_format_version_at_load: crate::backplane::board_file_version(),
             generator: String::new(),
             legacy_teardrops: false,
             page: PageInfo::default(),
@@ -804,9 +804,10 @@ impl Out<'_> {
     }
 
     pub fn format_board_header(&mut self, board: &Board) {
+        let board_file_version = crate::backplane::board_file_version();
         self.print(&format!(
-            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
-            quote(MAJOR_MINOR_VERSION)
+            "(kicad_pcb (version {board_file_version}) (generator \"pcbnew\") (generator_version {})",
+            quote(crate::backplane::generator_version())
         ));
         self.format_general(board);
         self.format_board_layers(board);
@@ -814,9 +815,10 @@ impl Out<'_> {
     }
 
     pub fn format_clipboard_header(&mut self, board: &Board) {
+        let board_file_version = crate::backplane::board_file_version();
         self.print(&format!(
-            "(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version {})",
-            quote(MAJOR_MINOR_VERSION)
+            "(kicad_pcb (version {board_file_version}) (generator \"pcbnew\") (generator_version {})",
+            quote(crate::backplane::generator_version())
         ));
         self.format_board_layers(board);
     }

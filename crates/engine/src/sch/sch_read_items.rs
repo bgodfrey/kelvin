@@ -67,6 +67,8 @@ impl SchReader {
         if self.r.version <= 20230121 {
             let scale = bitmap.scale * f64::from(bitmap.ppi) / 300.0;
             bitmap.set_image_scale(scale);
+        } else {
+            bitmap.set_image_scale(crate::backplane::migrated_image_scale(self.r.version, bitmap.scale, &bitmap.data));
         }
         Ok(bitmap)
     }

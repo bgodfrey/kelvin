@@ -5,8 +5,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
-use crate::pcb::board::SEXPR_BOARD_FILE_VERSION;
-use crate::sch::{GENERATOR_VERSION, SEXPR_SCHEMATIC_FILE_VERSION};
 
 use super::env_vars::{Environment, versioned_env_var_name};
 use super::template::ProjectTemplate;
@@ -59,15 +57,17 @@ fn ensure_folder(project_file: &Path) -> Result<(), CreateError> {
 }
 
 pub fn stub_schematic(uuid: Kiid) -> String {
+    let (schematic_file_version, generator_version) = (crate::backplane::schematic_file_version(), crate::backplane::generator_version());
     format!(
-        "(kicad_sch\n\t(version {SEXPR_SCHEMATIC_FILE_VERSION})\n\t(generator \"eeschema\")\n\t(generator_version \"{GENERATOR_VERSION}\")\n\
+        "(kicad_sch\n\t(version {schematic_file_version})\n\t(generator \"eeschema\")\n\t(generator_version \"{generator_version}\")\n\
          \t(uuid {uuid})\n\t(paper \"A4\")\n\t(lib_symbols)\n\t(sheet_instances\n\t\t(path \"/\"\n\t\t\t(page \"1\")\n\t\t)\n\t)\n\
          \t(embedded_fonts no)\n)"
     )
 }
 
 pub fn stub_board() -> String {
-    format!("(kicad_pcb (version {SEXPR_BOARD_FILE_VERSION}) (generator \"pcbnew\") (generator_version \"{GENERATOR_VERSION}\")\n)")
+    let (board_file_version, generator_version) = (crate::backplane::board_file_version(), crate::backplane::generator_version());
+    format!("(kicad_pcb (version {board_file_version}) (generator \"pcbnew\") (generator_version \"{generator_version}\")\n)")
 }
 
 pub fn stock_project_file(environment: &Environment) -> Option<PathBuf> {

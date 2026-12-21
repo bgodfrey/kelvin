@@ -9,7 +9,7 @@ use crate::jobs::{Job, SymUpgrade};
 use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use crate::pcb::export::{Reporter, Severity};
 use crate::sch::lib_symbol::LibSymbol;
-use crate::sch::{write_symbol_lib, SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
+use crate::sch::{write_symbol_lib, SymbolLib};
 
 use super::super::{altium, cadstar, eagle, easyeda, easyedapro, pads};
 use crate::database::sch_io_database::can_read_library as can_read_database_library;
@@ -115,8 +115,8 @@ pub(crate) fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new
         }
     }
     let library = SymbolLib {
-        version: SEXPR_SYMBOL_LIB_FILE_VERSION,
-        generator_version: GENERATOR_VERSION.to_string(),
+        version: crate::backplane::symbol_lib_file_version(),
+        generator_version: crate::backplane::generator_version().to_string(),
         symbols: converted,
     };
     crate::atomic_file::write_text(Path::new(&new_path), &write_symbol_lib(&library)).is_ok()

@@ -5,6 +5,7 @@ pub mod barcode_geom;
 pub mod board;
 pub mod board_cache;
 mod board_pieces;
+mod drawing_order;
 pub mod board_bbox;
 pub mod board_connected_item;
 pub mod board_outline;
@@ -223,7 +224,25 @@ pub fn write_board_for_clipboard(board: &board::Board) -> String {
 }
 
 pub fn write_footprint(footprint: &Footprint) -> String {
+    if crate::backplane::compatible() {
+        return write_footprint_lib(footprint);
+    }
     let mut out = Out::new(CTL_FOR_LIBRARY, None, &[]);
     out.format_footprint(footprint, None);
+    out.w.finish(FormatMode::Normal)
+}
+
+fn write_footprint_lib(footprint: &Footprint) -> String {
+    let mut out = Out::new(CTL_FOR_LIBRARY | out::CTL_OMIT_INITIAL_COMMENTS | out::CTL_OMIT_FOOTPRINT_VERSION, None, &[]);
+    for comment in &footprint.initial_comments {
+        out.print(&format!("{comment}\n"));
+    }
+    out.print(&format!(
+        "(kicad_footprint_lib (version {}) (generator \"kicad_footprint_editor\") (generator_version \"{}\")\n",
+        crate::backplane::FOOTPRINT_LIB_FILE_VERSION,
+        crate::backplane::generator_version()
+    ));
+    out.format_footprint(footprint, None);
+    out.print(")\n");
     out.w.finish(FormatMode::Normal)
 }

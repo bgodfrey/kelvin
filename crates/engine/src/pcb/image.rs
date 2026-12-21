@@ -73,6 +73,9 @@ impl Parser<'_> {
                 _ => return Err(self.lx.expecting("at, layer, scale, data, locked or uuid")),
             }
         }
+        if let Some(data) = crate::sch::items::base64_decode(&image.data) {
+            image.scale = crate::backplane::migrated_image_scale(self.required_version, image.scale, &data);
+        }
         Ok(image)
     }
 }

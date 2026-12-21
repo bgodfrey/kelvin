@@ -25,7 +25,7 @@ use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::{Sheet, SheetInstance, SheetSide};
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_90, SYM_ORIENT_180, SYM_ORIENT_270, Symbol, SymbolInstance};
 use crate::sch::wires::{self, symbol_pins};
-use crate::sch::{LibSymbol, SEXPR_SCHEMATIC_FILE_VERSION, GENERATOR_VERSION};
+use crate::sch::LibSymbol;
 
 use super::args::{Anchor, ArgDef, ArgKind, Args, schematic_document_for_commit};
 use super::commands::CommandDef;
@@ -917,8 +917,8 @@ pub(super) fn sheet_file_screen(commit: &mut Commit, absolute: PathBuf) -> Resul
         )));
     }
     let mut screen = Screen::new();
-    screen.version = SEXPR_SCHEMATIC_FILE_VERSION;
-    screen.generator_version = GENERATOR_VERSION.to_string();
+    screen.version = crate::backplane::schematic_file_version();
+    screen.generator_version = crate::backplane::generator_version().to_string();
     let DocId::Screen(index) = commit.new_screen(absolute, screen) else { unreachable!("new_screen returns a screen") };
     Ok(index)
 }

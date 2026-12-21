@@ -18,7 +18,7 @@ use crate::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::SheetInstance;
-use crate::sch::{SymbolLib, GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
+use crate::sch::SymbolLib;
 
 use crate::import::altium::sch_records::sch_lib_id;
 use crate::import::common::eeschema_jobs_handler::insert_by_name;
@@ -249,7 +249,7 @@ pub fn load_schematic_file(
     let root_path = KiidPath(vec![root_uuid]);
     let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root.into() }];
     let mut sheet_screens = vec![Vec::new()];
-    let empty_library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() };
+    let empty_library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() };
     let finish = |screens: Vec<LoadedScreen>, sheet_screens: Vec<Vec<usize>>, root_name: String, library: SymbolLib| {
         let mut schematic = Schematic {
             screens,
@@ -355,6 +355,6 @@ pub fn load_schematic_file(
     for info in data.symbols.into_values() {
         insert_by_name(&mut symbols, info.lib_symbol);
     }
-    let library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols };
+    let library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols };
     Ok(finish(screens, sheet_screens, root_name, library))
 }
