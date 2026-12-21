@@ -355,6 +355,12 @@ impl<'a> ConnectionGraph<'a> {
                 }
             }
         }
+        if crate::backplane::compatible() {
+            // Forced by Backplane's KiCad 10.99 (eeschema/connectivity/conn_islands.cpp): a connection point inside a wire or bus touches it.
+            for (&point, connection_vec) in connection_map.iter_mut() {
+                connection_vec.extend(self.buses_and_wires_through(screen_index, point));
+            }
+        }
         for (point, mut connection_vec) in connection_map {
             connection_vec.sort_unstable();
             connection_vec.dedup();

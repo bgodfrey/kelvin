@@ -2,6 +2,7 @@ pub mod action;
 pub mod atomic_file;
 pub mod ax;
 pub mod background_jobs;
+pub mod backplane;
 pub mod bitmap2component;
 pub mod cache;
 pub mod calc;

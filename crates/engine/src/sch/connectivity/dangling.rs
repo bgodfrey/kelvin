@@ -111,8 +111,14 @@ impl ConnectionGraph<'_> {
                         other != id
                             && if wire { ty != End::Bus } else { ty != End::Wire && ty != End::Pin }
                     };
-                    state.start[id] = !at(item.start).any(|e| attaches(&e));
-                    state.end[id] = !at(item.end).any(|e| attaches(&e));
+                    // Forced by Backplane's KiCad 10.99 (eeschema/connectivity/conn_islands.cpp, ClosesDangling): an end inside a line of its own kind touches it.
+                    let inside_line = |point: V2| {
+                        let (grid, pairs) = if wire { (&wire_grid, &wire_pairs) } else { (&bus_grid, &bus_pairs) };
+                        crate::backplane::compatible()
+                            && grid.near(point).map(|index| pairs[index as usize]).any(|(from, to)| point != from && point != to && is_point_on_segment(from, to, point))
+                    };
+                    state.start[id] = !at(item.start).any(|e| attaches(&e)) && !inside_line(item.start);
+                    state.end[id] = !at(item.end).any(|e| attaches(&e)) && !inside_line(item.end);
                 }
                 ItemType::BusWireEntry => {
                     let wire_at = |point: V2| at(point).any(|&(ty, other, _)| ty == End::Wire && other != id);
