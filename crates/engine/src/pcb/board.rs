@@ -277,7 +277,7 @@ impl Parser<'_> {
     }
 
     fn check_version(&self) -> Result<()> {
-        if self.required_version > SEXPR_BOARD_FILE_VERSION {
+        if self.required_version > crate::backplane::board_file_version() {
             return Err(self.lx.error(format!("this file was written by a newer KiCad (format {})", self.required_version)));
         }
         Ok(())
@@ -482,7 +482,7 @@ impl Parser<'_> {
         } else {
             self.required_version = 20201115;
         }
-        self.too_recent = self.required_version > SEXPR_BOARD_FILE_VERSION;
+        self.too_recent = self.required_version > crate::backplane::board_file_version();
         self.lx.set_knows_bar(self.required_version >= 20240706);
         let version = self.required_version;
         self.board_mut().file_format_version_at_load = version;

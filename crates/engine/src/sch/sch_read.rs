@@ -63,7 +63,7 @@ fn read_into(tree: &List, unfinished: Option<&List>, syntax: Option<sexpr::Parse
     let (version, items) = parse_header(tree, SEXPR_SCHEMATIC_FILE_VERSION)?;
     let mut s = SchReader { r: Reader::new(version), root, root_uuid: Kiid::random(), groups: Vec::new() };
     let check_version = |s: &SchReader| {
-        if s.r.version > SEXPR_SCHEMATIC_FILE_VERSION {
+        if s.r.version > crate::backplane::schematic_file_version() {
             Err(SchError::FutureFormat { version: s.r.version, generator_version: s.r.generator_version.clone() })
         } else {
             Ok(())

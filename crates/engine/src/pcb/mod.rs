@@ -28,6 +28,7 @@ pub mod footprint_flip;
 pub mod footprint_hull;
 pub mod footprint_layers;
 pub mod footprint_rotate;
+mod footprint_transform;
 pub mod footprint_query;
 pub mod footprint_variant;
 pub mod generator;
@@ -126,6 +127,12 @@ pub(crate) fn read_footprint(parser: &mut Parser<'_>) -> Result<Footprint, PcbEr
         _ => return Err(parser.lx.expecting("(")),
     }
     parser.next()?;
+    if crate::backplane::compatible() && parser.is("kicad_footprint_lib") {
+        let mut footprint = parser.parse_footprint_lib_header()?;
+        footprint.initial_comments = comments;
+        footprint.locked = false;
+        return Ok(footprint);
+    }
     if !parser.is("footprint") && !parser.is("module") {
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }

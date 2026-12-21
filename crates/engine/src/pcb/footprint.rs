@@ -271,7 +271,7 @@ impl Parser<'_> {
                     let version = self.parse_int("version")?;
                     self.need_right()?;
                     self.required_version = self.required_version.max(version);
-                    self.too_recent = self.required_version > SEXPR_BOARD_FILE_VERSION;
+                    self.too_recent = self.required_version > crate::backplane::board_file_version();
                     self.lx.set_knows_bar(self.required_version >= 20240706);
                     fp.file_format_version_at_load = version;
                 }
@@ -282,7 +282,7 @@ impl Parser<'_> {
                 "generator_version" => {
                     self.lx.need_symbol()?;
                     self.need_right()?;
-                    if self.required_version > SEXPR_BOARD_FILE_VERSION {
+                    if self.required_version > crate::backplane::board_file_version() {
                         return Err(self.lx.error(format!("future format version {}", self.required_version)));
                     }
                 }
@@ -311,6 +311,7 @@ impl Parser<'_> {
                         return Err(self.lx.expecting(")"));
                     }
                 }
+                "transform" if crate::backplane::compatible() => self.parse_footprint_transform(&mut fp)?,
                 "descr" => {
                     self.lx.need_symbol_or_number()?;
                     fp.lib_description = self.text();
@@ -475,7 +476,11 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "embedded_files" => self.parse_embedded_files(&mut fp.embedded_files)?,
-                "point" => fp.points.push(self.parse_point()?),
+                "point" => {
+                    let point = self.parse_point()?;
+                    let lib_frame = self.required_version >= crate::backplane::FIRST_FP_AFFINE_TRANSFORM;
+                    fp.points.push(if lib_frame { super::footprint_transform::point_in_board_frame(&fp, point) } else { point });
+                }
                 "image" => fp.drawings.push(Drawing::ReferenceImage(self.parse_reference_image()?)),
                 "barcode" => fp.drawings.push(Drawing::Barcode(self.parse_barcode()?)),
                 "zone" => {

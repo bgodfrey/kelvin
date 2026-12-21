@@ -26,6 +26,33 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 
 The switch is read once per process (`engine/src/backplane.rs`).
 
+## Reading the fork's files
+
+With the switch, Kelvin reads the formats bp.13.5 writes: board and footprint files up to 20261031, schematics up to
+20261025 (symbol libraries are unchanged at 20251024). Writing is not ported: Kelvin still saves 10.0 files, so a save
+would convert a fork file to 10.0 and drop the settings in the second table.
+
+| Change in the fork's format | Source (`pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp` unless named) | Kelvin code |
+|---|---|---|
+| Footprint `(transform (translate x y) (rotate a) (scale sx sy))` replaces `(at x y a)` | `T_transform` in `parseFOOTPRINT_unchecked` | `pcb/footprint_transform.rs`; a scale other than 1 1 is refused |
+| Footprint `point` positions are in the footprint's frame from 20260616 (`FIRST_FP_AFFINE_TRANSFORM`) | `T_point` in `parseFOOTPRINT_unchecked`, `PCB_POINT::recomputePosition` | `pcb/footprint_transform.rs`, `point_in_board_frame` |
+| Footprint files wrap the footprint in `(kicad_footprint_lib (version) (generator) (generator_version) (footprint …))` | `T_kicad_footprint_lib` in `ParseFootprintLib` | `pcb/footprint_transform.rs`, `parse_footprint_lib_header` |
+
+Read and skipped, as KiCad skips them; they change no output Backplane asks for:
+
+| Token | Where |
+|---|---|
+| `dielectric_model`, `spec_frequency` | stackup layers |
+| `pngdpi`, `pngantialias` | `pcbplotparams` |
+
+Not ported, because no file of the 7 projects uses them:
+
+| Rule | Source |
+|---|---|
+| From 20260826 a bold stroke text's explicit thickness is multiplied by `BOLD_STROKE_MULTIPLIER` (older files are divided on load) | `EDA_TEXT::GetEffectiveTextPenWidth`, `MigrateLegacyBoldStrokeWidth` |
+| From 20260623 a reference image's PPI is taken from the file differently | `parsePCB_REFERENCE_IMAGE` |
+| Footprint text and shapes stored in the footprint's frame (`SetLibTextPos`); on the 7 projects their numbers equal the 10.0 file's | `parsePCB_TEXT_effects` |
+
 ## Checked
 
 Netlist (pin-to-net partition and net names), ERC (item by item) and DRC schematic parity, Kelvin with the switch against
@@ -33,7 +60,16 @@ the fork, on 6 Backplane projects converted to 10.0 by the fork's `project downg
 with the switch off give the upstream (10.0) results: 41 extra ERC items, 70 parity errors, up to 640 pins on another net.
 On the 9 KiCad demo projects the switch changes nothing.
 
-## Open: the fork differs on the demo projects
+Reading the fork's files: 22 of Backplane's commands (all but `glb-full`) on the 7 projects, Kelvin with the switch on the
+fork's own files against Kelvin on the converted files (with the project's other files, such as 3D models, copied
+alongside, since `project downgrade` writes only KiCad files): 145 equal, 7 IPC-2581 exports produced but not compared, 7
+not applicable (board B has no schematic), 2 differ: DRC and DRC for editing on board A, one extra
+`lib_footprint_mismatch` (SW1). That one is a rule, not the reader: the downgrade also rewrites the project's footprint
+library, and with the original library stock KiCad 10.0 reports the same item; see the next table. Against the fork, the
+other differences (DRC, ODB++, S-expression netlist, Gerbers of board C) are the same whichever file Kelvin reads.
+`phase0/native.py` runs the check.
+
+## Open: where the fork still differs
 
 | Difference | Where seen | Count |
 |---|---|---|
@@ -43,6 +79,7 @@ On the 9 KiCad demo projects the switch changes nothing.
 | `pin_to_pin` reported in more cases | royalblue54L_feather | 2 |
 | `multiple_net_names` reported in more cases | jetson | 1 |
 | Netlist leaves some pins out (J701 M2, M3, M4 and one GND pin in cm5_minima) | cm5_minima | 4 pins |
+| Library parity accepts a library polygon whose last point repeats its first against the board copy without it; 10.0 reports `lib_footprint_mismatch` (where the fork drops the point is not found yet) | board A, one switch | 1 |
 
-Not yet started: reading the fork's file formats directly (board 20261031, schematic 20261025), the 10.99 DRC checks
-(copper outside board, microvia checks), the 3D model and `${KIPRJMOD}` bugs that upstream Kelvin has.
+Not yet started: the 10.99 DRC checks (copper outside board, microvia checks), the 3D model and `${KIPRJMOD}` bugs that
+upstream Kelvin has, writing the fork's formats. Next: bp.17.3 as the reference (schematic and symbol library 20261130).
