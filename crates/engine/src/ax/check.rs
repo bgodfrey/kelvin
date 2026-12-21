@@ -265,7 +265,7 @@ pub(super) const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::CopperSliver,
 ];
 
-pub(super) const GLOBAL_CODES: [DrcCode; 10] = [
+pub(super) const GLOBAL_CODES: [DrcCode; 11] = [
     DrcCode::InvalidOutline,
     DrcCode::DanglingTrack,
     DrcCode::DanglingVia,
@@ -276,6 +276,7 @@ pub(super) const GLOBAL_CODES: [DrcCode; 10] = [
     DrcCode::SilkClearance,
     DrcCode::SilkMaskClearance,
     DrcCode::SoldermaskBridge,
+    DrcCode::MicroviaStackNotFilled,
 ];
 
 pub struct CheckJob {
@@ -692,8 +693,8 @@ pub(super) fn reach_needed(checker: &DrcEngine, board: &crate::pcb::expr::ExprBo
 }
 
 fn capped_codes(checker: &DrcEngine, design: &BoardDesignSettings, markers: &DrcMarkers) -> HashSet<&'static str> {
-    DrcCode::ALL
-        .into_iter()
+    DrcCode::all()
+        .iter().copied()
         .filter(|&code| !design.ignore(code) && checker.is_error_limit_exceeded(code) && markers.markers.iter().any(|marker| marker.code == code))
         .map(DrcCode::settings_key)
         .collect()

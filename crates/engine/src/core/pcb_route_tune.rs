@@ -139,7 +139,7 @@ impl Sheet<'_> {
 
     fn violations(&self, board: &Board, new: &HashSet<Kiid>) -> BTreeMap<DrcCode, usize> {
         let mut drc = self.load(&around(board, new));
-        for code in DrcCode::ALL {
+        for &code in DrcCode::all() {
             if !PLACEMENT.contains(&code) {
                 drc.design.set_severity(code, Severity::Ignore);
             }

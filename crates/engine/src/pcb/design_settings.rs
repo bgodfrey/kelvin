@@ -57,7 +57,7 @@ pub struct BoardDesignSettings {
 
 impl BoardDesignSettings {
     pub(crate) fn from_board(board: &Board) -> BoardDesignSettings {
-        let mut drc_severities: BTreeMap<DrcCode, Severity> = DrcCode::ALL.into_iter().map(|c| (c, Severity::Error)).collect();
+        let mut drc_severities: BTreeMap<DrcCode, Severity> = DrcCode::all().iter().copied().map(|c| (c, Severity::Error)).collect();
         use DrcCode::*;
         for (code, severity) in [
             (DrilledHolesColocated, Severity::Warning),
@@ -91,6 +91,10 @@ impl BoardDesignSettings {
             (MissingTuningProfile, Severity::Warning),
             (TuningProfileImplicitRules, Severity::Ignore),
             (TrackNotCenteredOnVia, Severity::Ignore),
+            (CopperOutsideBoard, Severity::Warning),
+            (MicroviaStackNotFilled, Severity::Warning),
+            (MicroviaCrossesCore, Severity::Warning),
+            (MicroviaSpansDielectrics, Severity::Warning),
         ] {
             drc_severities.insert(code, severity);
         }
@@ -224,7 +228,9 @@ impl BoardDesignSettings {
             self.min_resolved_spokes = if (0..=99).contains(&value) { value } else { 2 };
         }
         self.min_silk_text_height = scaled("min_text_height", self.min_silk_text_height, mm_to_iu(DEFAULT_SILK_TEXT_SIZE * 0.8), 0.0, 100.0);
-        self.min_silk_text_thickness = scaled("min_text_thickness", self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
+        let renamed = crate::backplane::compatible() && rule("min_silk_line_width").is_some();
+        let thickness_key = if renamed { "min_silk_line_width" } else { "min_text_thickness" };
+        self.min_silk_text_thickness = scaled(thickness_key, self.min_silk_text_thickness, mm_to_iu(DEFAULT_SILK_TEXT_WIDTH * 0.8), 0.0, 25.0);
         self.copper_edge_clearance = scaled("min_copper_edge_clearance", self.copper_edge_clearance, mm_to_iu(0.5), -0.01, 25.0);
         self.max_error = scaled("max_error", self.max_error, ARC_HIGH_DEF, 0.0001, 1.0);
         if let Some(value) = json.get("defaults").and_then(|d| d.get("silk_line_width")).and_then(Value::as_f64) {
@@ -239,7 +245,10 @@ impl BoardDesignSettings {
             if let Some(value) = severities.get("hole_near_hole") {
                 self.drc_severities.insert(DrcCode::DrilledHolesTooClose, severity_from_string(value));
             }
-            for code in DrcCode::WITH_SEVERITIES {
+            if let Some(value) = severities.get("text_thickness") {
+                self.drc_severities.insert(DrcCode::TextThickness, severity_from_string(value));
+            }
+            for &code in DrcCode::with_severities() {
                 if let Some(value) = severities.get(code.settings_key()) {
                     self.drc_severities.insert(code, severity_from_string(value));
                 }

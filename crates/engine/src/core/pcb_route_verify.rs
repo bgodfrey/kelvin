@@ -97,7 +97,7 @@ pub(super) fn violations(file: &Path, project: Option<&ProjectFile>, rules: Opti
 }
 
 fn run_violations(mut drc: DrcBoard, rules: Option<&RulesText>, codes: Option<&[DrcCode]>, hidden: Vec<bool>, caches: Option<Arc<RunCaches>>, job: &Job) -> Vec<Violation> {
-    for code in DrcCode::ALL {
+    for &code in DrcCode::all() {
         if codes.is_some_and(|codes| !codes.contains(&code)) {
             drc.design.set_severity(code, Severity::Ignore);
         }

@@ -5,7 +5,7 @@ use super::code::DrcCode;
 use super::code::DrcCode::*;
 use super::provider::Provider;
 use super::{
-    annular_width, connection_width, connectivity, copper_clearance, courtyard_clearance, creepage, diff_pair_coupling, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, library_parity, matched_length, misc, physical_clearance, schematic_parity, silk_clearance, sliver_checker, solder_mask, text_dims, text_mirroring, track_angle, track_segment_length, track_width, via_diameter, zone_connections,
+    annular_width, connection_width, connectivity, copper_clearance, courtyard_clearance, creepage, diff_pair_coupling, disallow, edge_clearance, footprint_checks, hole_size, hole_to_hole, library_parity, line_width, matched_length, misc, physical_clearance, schematic_parity, silk_clearance, sliver_checker, solder_mask, text_dims, text_mirroring, track_angle, track_segment_length, track_width, via_diameter, via_stack, zone_connections,
 };
 
 pub struct ProviderEntry {
@@ -62,7 +62,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry {
         name: "edge_clearance",
         run: Some(edge_clearance::run),
-        codes: &[EdgeClearance, SilkEdgeClearance],
+        codes: &[EdgeClearance, SilkEdgeClearance, CopperOutsideBoard],
         phase: Some("Checking copper to board edge clearances..."),
     },
     ProviderEntry {
@@ -89,6 +89,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         codes: &[LibFootprintIssues, LibFootprintMismatch],
         phase: Some("Loading footprint library table..."),
     },
+    ProviderEntry { name: "line_width", run: Some(line_width::run), codes: &[TextThickness], phase: Some("Checking graphic line widths...") },
     ProviderEntry {
         name: "schematic_parity",
         run: Some(schematic_parity::run),
@@ -117,6 +118,12 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         phase: Some("Checking thermal reliefs..."),
     },
     ProviderEntry { name: "via_diameter", run: Some(via_diameter::run), codes: &[ViaDiameter], phase: Some("Checking via diameters...") },
+    ProviderEntry {
+        name: "microvia_stack",
+        run: Some(via_stack::run),
+        codes: &[MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics],
+        phase: Some("Checking hole aspect ratios and microvia stacks..."),
+    },
     ProviderEntry {
         name: "solder_mask",
         run: Some(solder_mask::run),
@@ -154,6 +161,12 @@ pub const PROVIDERS: &[ProviderEntry] = &[
         phase: Some("Checking text mirroring..."),
     },
 ];
+
+const BACKPLANE_PROVIDERS: [&str; 2] = ["line_width", "microvia_stack"];
+
+pub fn providers() -> impl Iterator<Item = &'static ProviderEntry> {
+    PROVIDERS.iter().filter(|entry| crate::backplane::compatible() || !BACKPLANE_PROVIDERS.contains(&entry.name))
+}
 
 pub fn ported_codes() -> Vec<DrcCode> {
     let mut codes: Vec<DrcCode> = PROVIDERS.iter().filter(|p| p.run.is_some()).flat_map(|p| p.codes.iter().copied()).collect();

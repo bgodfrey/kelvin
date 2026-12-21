@@ -174,7 +174,7 @@ impl Judge {
         let mut input = DrcInput::of(commit.design(), commit.project(), board)?;
         input.never_ignore(&SILK_CODES);
         let physical = input.rules_text().is_some_and(|rules| rules.contains("physical_"));
-        let ignored = DrcCode::ALL.into_iter().filter(|code| !(SILK_CODES.contains(code) || RULE_CODES.contains(code) || physical && PHYSICAL_CODES.contains(code))).collect();
+        let ignored = DrcCode::all().iter().copied().filter(|code| !(SILK_CODES.contains(code) || RULE_CODES.contains(code) || physical && PHYSICAL_CODES.contains(code))).collect();
         let (drc, board) = input.scoped();
         Ok(Judge { drc, board, ignored })
     }

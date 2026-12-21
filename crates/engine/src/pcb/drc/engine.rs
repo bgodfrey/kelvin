@@ -37,7 +37,7 @@ pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
 const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::SolderMaskSliver as usize + 1;
-const DRC_CODE_COUNT: usize = DrcCode::ALL.len() + 1;
+const DRC_CODE_COUNT: usize = DrcCode::COUNT + 1;
 
 pub type ErrorLimits = [i32; DRC_CODE_COUNT];
 
@@ -189,6 +189,7 @@ impl DrcEngine {
             ..DrcRule::default()
         };
         let silk = LayerSet(Lset::of(&[F_SILKS, B_SILKS]).0);
+        let compatible = crate::backplane::compatible();
         use DrcConstraintType::*;
         self.rules.push(setup(
             "board setup constraints",
@@ -205,7 +206,7 @@ impl DrcEngine {
         for (name, constraint) in [
             ("board setup constraints silk", min(SilkClearance, bds.silk_clearance)),
             ("board setup constraints silk text height", min(TextHeight, bds.min_silk_text_height)),
-            ("board setup constraints silk text thickness", min(TextThickness, bds.min_silk_text_thickness)),
+            (if compatible { "board setup constraints silk line width" } else { "board setup constraints silk text thickness" }, min(TextThickness, bds.min_silk_text_thickness)),
         ] {
             self.rules.push(DrcRule { layer_condition: silk, ..setup(name, vec![constraint]) });
         }
@@ -408,7 +409,7 @@ impl DrcEngine {
     pub fn reset_error_limits(&self, design: &BoardDesignSettings) {
         let mut limits = self.error_limits.lock().expect("the lock is not poisoned");
         limits[0] = ERROR_LIMIT;
-        for code in DrcCode::ALL {
+        for &code in DrcCode::all() {
             limits[code as usize] = if design.ignore(code) {
                 0
             } else if self.unlimited_errors {
@@ -666,6 +667,8 @@ impl NetclassRules {
         };
         let exact = format!("A.hasExactNetclass('{nc_name}')");
         let plain = |parent: &str| format!("netclass '{parent}'");
+        let compatible = crate::backplane::compatible();
+        let suffixed = |parent: &str, suffix: &str| if compatible { format!("netclass '{parent}' {suffix}") } else { format!("netclass '{parent}' ({suffix})") };
         if let Some(clearance) = nc.clearance.value {
             self.clearance.push(rule(plain(&nc.clearance.parent), exact.clone(), min(Clearance, clearance)));
             self.clearances.insert(nc.name(), clearance);
@@ -675,14 +678,14 @@ impl NetclassRules {
         }
         if let Some(width) = nc.diff_pair_width.value {
             self.item_specific.push(rule(
-                format!("netclass '{}' (diff pair)", nc.diff_pair_width.parent),
+                suffixed(&nc.diff_pair_width.parent, "diff pair"),
                 format!("{exact} && A.inDiffPair('*')"),
                 min_opt(TrackWidth, bds.track_min_width, width),
             ));
         }
         if let Some(gap) = nc.diff_pair_gap.value {
-            let name = format!("netclass '{}' (diff pair)", nc.diff_pair_gap.parent);
-            self.item_specific.push(rule(name.clone(), exact.clone(), min_opt(DiffPairGap, bds.min_clearance, gap)));
+            let name = suffixed(&nc.diff_pair_gap.parent, "diff pair");
+            self.item_specific.push(rule(if compatible { plain(&nc.diff_pair_gap.parent) } else { name.clone() }, exact.clone(), min_opt(DiffPairGap, bds.min_clearance, gap)));
             if gap < nc.clearance.value.unwrap_or(-1) {
                 self.item_specific.push(rule(name, format!("{exact} && AB.isCoupledDiffPair()"), min(Clearance, gap)));
                 self.diff_pair_clearance_overrides = true;
@@ -697,11 +700,12 @@ impl NetclassRules {
             self.item_specific.push(rule(plain(&nc.via_drill.parent), not_micro, min_opt(HoleSize, bds.min_through_drill, drill)));
         }
         if let Some(diameter) = nc.uvia_diameter.value {
-            self.item_specific.push(rule(format!("netclass '{}' (uvia)", nc.uvia_diameter.parent), micro.clone(), min(ViaDiameter, diameter)));
+            let constraint = if compatible { min_opt(ViaDiameter, bds.micro_vias_min_size, diameter) } else { min(ViaDiameter, diameter) };
+            self.item_specific.push(rule(suffixed(&nc.uvia_diameter.parent, "uvia"), micro.clone(), constraint));
         }
         if let Some(drill) = nc.uvia_drill.value {
             self.item_specific.push(rule(
-                format!("netclass '{}' (uvia)", nc.uvia_drill.parent),
+                suffixed(&nc.uvia_drill.parent, "uvia"),
                 micro,
                 min_opt(HoleSize, bds.micro_vias_min_drill, drill),
             ));

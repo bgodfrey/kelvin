@@ -84,7 +84,7 @@ impl Verified {
         let rules = BoardDesignSettings::load(project, board);
         Verified {
             checked: guaranteed.iter().map(|code| code.settings_key()).collect(),
-            not_checked_in_search: DrcCode::ALL.into_iter().filter(|&code| !guaranteed.contains(&code) && !rules.ignore(code)).map(DrcCode::settings_key).collect(),
+            not_checked_in_search: DrcCode::all().iter().copied().filter(|&code| !guaranteed.contains(&code) && !rules.ignore(code)).map(DrcCode::settings_key).collect(),
             zones_refilled,
             connectivity_read_back: true,
             checked_prefix,

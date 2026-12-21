@@ -329,7 +329,7 @@ impl Scene {
         let frame = frame(&prepared);
         drop(framing);
         let maintained = maintained_codes();
-        let local_codes: Vec<DrcCode> = DrcCode::ALL.into_iter().filter(|code| !GLOBAL_CODES.contains(code) && !maintained.contains(code)).collect();
+        let local_codes: Vec<DrcCode> = DrcCode::all().iter().copied().filter(|code| !GLOBAL_CODES.contains(code) && !maintained.contains(code)).collect();
         let carrying = phase("updated: carry connectivity");
         let carried = base.take_connectivity().and_then(|data| carry_connectivity_of_unique_items(data, &base.source, &prepared));
         drop(carrying);

@@ -6,6 +6,7 @@ pub mod code;
 pub mod connection_width;
 pub mod connectivity;
 pub mod copper_clearance;
+mod copper_outside_board;
 pub mod courtyard_clearance;
 pub mod creepage;
 mod creepage_graph;
@@ -31,6 +32,7 @@ mod inspection_diff;
 pub mod item_props;
 pub mod job;
 pub mod library_parity;
+pub mod line_width;
 pub mod marker_list;
 pub mod matched_length;
 pub mod misc;
@@ -54,6 +56,7 @@ pub mod track_angle;
 pub mod track_segment_length;
 pub mod track_width;
 pub mod via_diameter;
+pub mod via_stack;
 pub mod zone_connections;
 
 #[cfg(test)]

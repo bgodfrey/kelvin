@@ -24,6 +24,14 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 |---|---|---|
 | A connection point (pin, wire end, sheet pin, bus entry, label, junction, no-connect) inside a wire or bus connects to it, without a junction | `conn_islands.cpp`, the segment search over every point | `sch/connectivity/graph.rs`, `update_item_connectivity` |
 | A wire end inside another wire, or a bus end inside another bus, is not dangling | `conn_islands.cpp`, `ClosesDangling` | `sch/connectivity/dangling.rs`, `screen_dangling` |
+| DRC `line_width`: graphic and text box border widths; text thickness is reported under it. Settings `min_silk_line_width` and severity `line_width` win over the old `min_text_thickness` and `text_thickness` | `drc_test_provider_line_width.cpp`, `drc_test_provider_text_dims.cpp`, `board_design_settings.cpp` | `pcb/drc/line_width.rs`, `code.rs`, `pcb/design_settings.rs` |
+| DRC `copper_outside_board` | `drc_test_provider_edge_clearance.cpp`, `testCopperOutsideBoard` | `pcb/drc/copper_outside_board.rs` |
+| DRC `microvia_stack_not_filled`, `microvia_crosses_core`, `microvia_spans_dielectrics` | `drc_test_provider_via_stack.cpp`, `pcb_track.cpp` `CollectMicroviaColumns` | `pcb/drc/via_stack.rs` |
+| The microvia diameter minimum is the board's microvia minimum, not the net class's preferred diameter; new names of net class rules | `drc_engine.cpp`, `loadImplicitRules` | `pcb/drc/engine.rs` |
+
+Not ported, because no board seen uses them: DRC `microvia_stack_depth` and `hole_aspect_ratio` (custom rules only),
+`malformed_microvia_stack_span` (via stack objects), the name `line_width` in custom rule files (a parse error; the old name
+`text_thickness` works), hole distances of slots, and the flex, net chain and via stitch checks.
 
 The switch is read once per process (`engine/src/backplane.rs`).
 
@@ -73,18 +81,20 @@ other differences (DRC, ODB++, S-expression netlist, Gerbers of board C) are the
 
 Against bp.17.3, on the 7 projects and board G (schematics only): 123 of 154 compared results equal, 31 differ, 7 IPC-2581
 exports produced but not compared. ERC is equal item by item on all 7 projects with schematics and every connected pin is on
-the same net. The differences are in the next table. Between bp.13.5 and bp.17.3 only the fork's DRC changed on these boards.
+the same net. The differences are in the next table. Between bp.13.5 and bp.17.3 only the fork's DRC changed on these boards. These counts are from before the DRC checks were ported.
+
+DRC after the port, item by item against bp.17.3 (`phase0/drc_check.py`): equal on 3 of 7 boards; the other 4 differ only as
+listed in the next table. KiCad stops at 199 items per check, so where both reach the limit the lists hold different items; a
+build without the limit contained every item bp.17.3 reports of the new checks. With the switch off, all 7 boards give what
+they gave before.
 
 ## Open: where the fork still differs
 
 | Difference from bp.17.3 | Where seen |
 |---|---|
-| DRC `line_width` (`drc_test_provider_line_width.cpp`, new in bp.17.3; also replaces `text_thickness`) | 6 boards |
-| DRC `copper_outside_board` | board D |
-| DRC `microvia_crosses_core`, `microvia_stack_not_filled`; Kelvin alone reports `via_diameter` and more `holes_co_located` | board B |
-| `holes_co_located` 199 in bp.13.5, 1 in bp.17.3 with the check's code unchanged: may be a fork bug, so not to be copied until understood | board B |
+| DRC `holes_co_located`: the board has 685 pairs; bp.13.5 reports 199 (the limit), bp.17.3 1, Kelvin 68. A KiCad bug, not copied: `testHoleAgainstHole` returns false for a via that shares no layer, which ends the search, so the count depends on the search tree's order | board B |
+| DRC `unconnected_items`, 24 of 499 (the limit) are other items | board D |
 | DRC `silk_overlap`, one more in the fork | board F |
-| DRC `unresolved_variable`, 4 that only Kelvin reports | board E |
 | ODB++: everything in a folder named after the board, plus stackup, metadata, tenting and rout files | all boards |
 | S-expression netlist lists the symbol libraries | all with schematics |
 | Netlist leaves out a no-connect pin (J1 pin 3) | board G |
@@ -102,5 +112,4 @@ Found with bp.13.5, on the demo projects and board A:
 | Netlist leaves some pins out (J701 M2, M3, M4 and one GND pin in cm5_minima) | cm5_minima | 4 pins |
 | Library parity accepts a library polygon whose last point repeats its first against the board copy without it; 10.0 reports `lib_footprint_mismatch` (where the fork drops the point is not found yet) | board A, one switch | 1 |
 
-Not yet started: the 10.99 DRC checks (copper outside board, microvia checks), the 3D model and `${KIPRJMOD}` bugs that
-upstream Kelvin has, writing the fork's formats.
+Not yet started: the 3D model bugs that upstream Kelvin has, writing the fork's formats.

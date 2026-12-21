@@ -462,7 +462,8 @@ pub(crate) fn edge_constraint_of_candidate(engine: &DrcEngine, board: &ExprBoard
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
-    if run.is_error_limit_exceeded(DrcCode::EdgeClearance) && run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance) {
+    let test_outside = crate::backplane::compatible() && !run.is_error_limit_exceeded(DrcCode::CopperOutsideBoard);
+    if !test_outside && run.is_error_limit_exceeded(DrcCode::EdgeClearance) && run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance) {
         return true;
     }
     let board = run.board;
@@ -535,6 +536,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             *shared_reports.lock().expect("the lock is not poisoned") = test.emitted_edge_reports;
         }
     });
+    if test_outside && has_outline && !run.cancelled {
+        super::copper_outside_board::test(run, &units, outline);
+    }
     !run.cancelled
 }
 

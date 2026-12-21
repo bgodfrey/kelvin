@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_item.h (PCB_DRC_CODE) and pcbnew/drc/drc_item.cpp (the item table).
 
+use std::sync::LazyLock;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DrcCode {
     UnconnectedItems = 1,
@@ -69,9 +71,28 @@ pub enum DrcCode {
     TrackOnPostMachinedLayer,
     TrackNotCenteredOnVia,
     SchematicFieldsParity,
+    CopperOutsideBoard,
+    MicroviaStackNotFilled,
+    MicroviaCrossesCore,
+    MicroviaSpansDielectrics,
 }
 
 use DrcCode::*;
+
+const BACKPLANE: [DrcCode; 4] = [CopperOutsideBoard, MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics];
+
+static BACKPLANE_ALL: LazyLock<Vec<DrcCode>> = LazyLock::new(|| [&DrcCode::ALL[..], &BACKPLANE].concat());
+
+static BACKPLANE_WITH_SEVERITIES: LazyLock<Vec<DrcCode>> = LazyLock::new(|| {
+    DrcCode::WITH_SEVERITIES
+        .iter()
+        .flat_map(|&code| match code {
+            EdgeClearance => vec![code, CopperOutsideBoard],
+            MicroviaDrillOutOfRange => vec![code, MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics, ViaDiameter],
+            _ => vec![code],
+        })
+        .collect()
+});
 
 impl DrcCode {
     pub const ALL: [DrcCode; 67] = [
@@ -209,8 +230,18 @@ impl DrcCode {
         MissingTuningProfile,
     ];
 
+    pub const COUNT: usize = DrcCode::ALL.len() + BACKPLANE.len();
+
+    pub fn all() -> &'static [DrcCode] {
+        if crate::backplane::compatible() { &BACKPLANE_ALL } else { &DrcCode::ALL }
+    }
+
+    pub fn with_severities() -> &'static [DrcCode] {
+        if crate::backplane::compatible() { &BACKPLANE_WITH_SEVERITIES } else { &DrcCode::WITH_SEVERITIES }
+    }
+
     pub fn from_settings_key(key: &str) -> Option<DrcCode> {
-        DrcCode::ALL.into_iter().find(|code| code.settings_key() == key)
+        DrcCode::all().iter().copied().find(|code| code.settings_key() == key)
     }
 
     pub fn title(self) -> &'static str {
@@ -277,6 +308,7 @@ impl DrcCode {
             SilkEdgeClearance => ("Silkscreen clipped by board edge", "silk_edge_clearance"),
             SilkClearance => ("Silkscreen clearance", "silk_overlap"),
             TextHeight => ("Text height out of range", "text_height"),
+            TextThickness if crate::backplane::compatible() => ("Line width out of range", "line_width"),
             TextThickness => ("Text thickness out of range", "text_thickness"),
             LengthOutOfRange => ("Track length out of range", "length_out_of_range"),
             SkewOutOfRange => ("Skew between tracks out of range", "skew_out_of_range"),
@@ -294,6 +326,10 @@ impl DrcCode {
             }
             TrackNotCenteredOnVia => ("Track endpoint not centered on via", "track_not_centered_on_via"),
             SchematicFieldsParity => ("Footprint field does not match symbol field", "footprint_symbol_field_mismatch"),
+            CopperOutsideBoard => ("Copper outside board outline", "copper_outside_board"),
+            MicroviaStackNotFilled => ("Microvia under microvia not filled", "microvia_stack_not_filled"),
+            MicroviaCrossesCore => ("Microvia crosses core material", "microvia_crosses_core"),
+            MicroviaSpansDielectrics => ("Microvia spans more than one dielectric", "microvia_spans_dielectrics"),
         }
     }
 }

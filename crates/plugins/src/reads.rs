@@ -616,7 +616,7 @@ pub fn rules(engine: &Engine) -> Result<Value, Failure> {
         }
         None => json!("none"),
     };
-    let mut changed: Vec<Value> = DrcCode::WITH_SEVERITIES
+    let mut changed: Vec<Value> = DrcCode::with_severities()
         .iter()
         .filter(|code| settings.severity(**code) != defaults.severity(**code))
         .map(|code| json!(format!("{}: {:?} -> {:?}", code.settings_key(), defaults.severity(*code), settings.severity(*code)).to_lowercase()))

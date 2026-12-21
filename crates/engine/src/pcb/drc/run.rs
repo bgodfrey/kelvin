@@ -19,11 +19,11 @@ use crate::libeval::drc_rule::{DrcConstraintType, DrcRuleCondition};
 use super::engine::DrcEngine;
 use super::phase::phase;
 use super::provider::{BoardState, DrcRun, Provider, RunOptions};
-use super::registry::{ProviderEntry, PROVIDERS};
+use super::registry::{ProviderEntry, PROVIDERS, providers};
 use super::report::{NO_PROVIDER, Violation};
 
 pub fn phase_count() -> i32 {
-    1 + PROVIDERS.iter().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
+    1 + providers().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
 }
 
 pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, options: RunOptions, progress: Option<&ProgressReporter>) -> Vec<Violation> {
@@ -53,7 +53,7 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
     drop(generating);
     let _providers = phase("tests: providers");
     let mut run = DrcRun::new(engine, board, &caches, state, options, progress);
-    let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter(|provider| engine.runs(provider.codes, board.design)).filter_map(|provider| Some((provider, provider.run?))).collect();
+    let providers: Vec<(&ProviderEntry, Provider)> = providers().filter(|provider| engine.runs(provider.codes, board.design)).filter_map(|provider| Some((provider, provider.run?))).collect();
     let run_provider = |run: &mut DrcRun, &(provider, func): &(&ProviderEntry, Provider)| {
         let first = run.violations.len();
         if let Some(phase) = provider.phase

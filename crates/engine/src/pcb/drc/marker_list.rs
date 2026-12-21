@@ -131,8 +131,8 @@ impl DrcMarkers {
             .collect::<Vec<_>>();
         let counted = |marker: &&DrcMarker| footprint_tests_run || marker.page != DrcPage::Parity;
         let total = |severity: i32| markers.iter().filter(counted).filter(|marker| marker.node.severity & severity > 0).count();
-        let limits: Vec<(DrcPage, i32)> = DrcCode::ALL
-            .into_iter()
+        let limits: Vec<(DrcPage, i32)> = DrcCode::all()
+            .iter().copied()
             .filter(|&code| engine.is_error_limit_exceeded(code))
             .map(|code| (DrcPage::of_limit(code), design.severity(code) as i32))
             .collect();
@@ -194,8 +194,8 @@ impl DrcMarkers {
             marker.node.set_excluded(marker.violation.excluded, &marker.violation.comment);
             true
         });
-        self.ignored = DrcCode::WITH_SEVERITIES
-            .into_iter()
+        self.ignored = DrcCode::with_severities()
+            .iter().copied()
             .filter(|code| severities.get(code) == Some(&Severity::Ignore))
             .map(|code| (code, format!(" \u{2022} {}", code.title())))
             .collect();
@@ -277,5 +277,5 @@ pub fn drc_lists(context: &ReportContext, engine: &DrcEngine, violations: &[Viol
 }
 
 pub fn ignored_tests(design: &BoardDesignSettings) -> Vec<(DrcCode, String)> {
-    DrcCode::WITH_SEVERITIES.into_iter().filter(|&code| design.ignore(code)).map(|code| (code, format!(" \u{2022} {}", code.title()))).collect()
+    DrcCode::with_severities().iter().copied().filter(|&code| design.ignore(code)).map(|code| (code, format!(" \u{2022} {}", code.title()))).collect()
 }

@@ -70,7 +70,7 @@ impl CheckSettings {
         let erc = ErcSettings::from_project(Some(project));
         CheckSettings {
             drc_exclusions: with_comments(&drc.drc_exclusions, &drc.drc_exclusion_comments),
-            drc_severities: DrcCode::WITH_SEVERITIES.into_iter().map(|code| (code, drc.severity(code))).collect(),
+            drc_severities: DrcCode::with_severities().iter().copied().map(|code| (code, drc.severity(code))).collect(),
             erc_exclusions: with_comments(&erc.exclusions, &erc.exclusion_comments),
             erc_severities: ErcCode::WITH_SEVERITIES.iter().map(|&code| (code, erc.severity(code))).collect(),
         }
@@ -929,7 +929,7 @@ fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let code = DrcCode::from_settings_key(args.text("code"))
-        .filter(|code| DrcCode::WITH_SEVERITIES.contains(code))
+        .filter(|code| DrcCode::with_severities().contains(code))
         .ok_or_else(|| CommandError::argument("code", "not a design rules test with a severity".to_string()))?;
     let severity = match severity_arg(args) {
         RPT_SEVERITY_IGNORE => Severity::Ignore,

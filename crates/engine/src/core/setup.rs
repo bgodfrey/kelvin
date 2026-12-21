@@ -468,7 +468,7 @@ fn text_variables_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 pub fn board_severities(file: &ProjectFile, board: Option<&Board>) -> Vec<Value> {
     let fallback = Board::default();
     let settings = BoardDesignSettings::load(Some(file), board.unwrap_or(&fallback));
-    DrcCode::WITH_SEVERITIES
+    DrcCode::with_severities()
         .iter()
         .map(|&code| {
             let heading = DRC_HEADINGS.iter().find(|(first, _)| *first == code).map(|(_, title)| *title);
@@ -551,7 +551,7 @@ fn write_severities(commit: &mut Commit, path: &str, rows: Vec<Value>, changes: 
 }
 
 fn board_severities_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let keys: Vec<&str> = DrcCode::WITH_SEVERITIES.iter().map(|code| code.settings_key()).collect();
+    let keys: Vec<&str> = DrcCode::with_severities().iter().map(|code| code.settings_key()).collect();
     let changes = given_severities(args, &keys)?;
     let rows = board_severities(commit.project_file()?, commit.design().board.as_ref().map(|(_, board)| &**board));
     write_severities(commit, &format!("{DESIGN_SETTINGS}.rule_severities"), rows, changes)

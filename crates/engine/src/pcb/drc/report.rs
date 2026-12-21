@@ -440,7 +440,7 @@ impl<'a> ReportContext<'a> {
             out.push_str(&self.show_report(&violations[i], design.severity(violations[i].code)));
         }
         out.push_str("\n** Ignored checks **\n");
-        let ignored: Vec<DrcCode> = DrcCode::WITH_SEVERITIES.into_iter().filter(|&code| design.ignore(code)).collect();
+        let ignored: Vec<DrcCode> = DrcCode::with_severities().iter().copied().filter(|&code| design.ignore(code)).collect();
         for code in &ignored {
             let _ = writeln!(out, "    - {}", code.title());
         }
@@ -508,7 +508,7 @@ impl<'a> ReportContext<'a> {
         out.string(&self.date);
         out.key("ignored_checks");
         out.open('[');
-        for code in DrcCode::WITH_SEVERITIES.into_iter().filter(|&code| design.ignore(code)) {
+        for code in DrcCode::with_severities().iter().copied().filter(|&code| design.ignore(code)) {
             out.element();
             out.open('{');
             out.key("description");
