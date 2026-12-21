@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_misc.cpp.
 
+use std::path::Path;
+
 use crate::drawing_sheet::{build_draw_items, DrawItem, SheetContext};
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
@@ -150,7 +152,11 @@ fn has_unresolved_variable(text: &str) -> bool {
 
 fn test_text_vars(run: &mut DrcRun) {
     let pcb = run.board.board;
-    let environment = Environment::from_process();
+    let mut environment = Environment::from_process();
+    if let Some(folder) = Path::new(&pcb.file_name).parent() {
+        let display = folder.to_string_lossy();
+        environment.set("KIPRJMOD", &if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() });
+    }
     let items = items_of(run, &ITEM_TYPES);
     for (index, &item) in items.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) || !run.report_progress_every(index, items.len(), 2000) {
