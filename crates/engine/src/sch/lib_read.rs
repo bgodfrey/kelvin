@@ -28,7 +28,7 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
     let mut r = Reader::new(version);
     let mut version_checked = false;
     let mut check_version = |r: &Reader| {
-        if !version_checked && r.version > SEXPR_SYMBOL_LIB_FILE_VERSION {
+        if !version_checked && r.version > crate::backplane::symbol_lib_file_version() {
             return Err(SchError::FutureFormat { version: r.version, generator_version: r.generator_version.clone() });
         }
         version_checked = true;
