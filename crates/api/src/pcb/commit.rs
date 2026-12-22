@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use kelvin_engine::backplane;
 use kelvin_engine::core::pcb_item::BoardItem;
 use kelvin_engine::core::typed_items::{ADD_TYPED, REPLACE_TYPED};
 use kelvin_engine::core::{Call, Engine};
@@ -498,7 +499,22 @@ impl PcbHandler {
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidType, message), any.clone()));
                 continue;
             }
-            let mut item = match deserialize(kind, any, container, board, self.board_uuid, &mut Nets(&mut nets)) {
+            let partial = if !create && backplane::compatible() && kind == KicadT::PcbFootprint {
+                unpack_any::<bt::FootprintInstance>(any).and_then(|msg| {
+                    let id = Kiid::parse(&msg.id.as_ref()?.value)?;
+                    let stored = pending.footprints.get(&id).or_else(|| board.footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| &**footprint))?;
+                    Some(update_footprint(stored, &msg, board, &mut Nets(&mut nets)))
+                })
+            } else {
+                None
+            };
+            let unpacked = match partial {
+                Some(Ok(Some(footprint))) => Unpacked::Item(NewItem::Footprint(footprint)),
+                Some(Ok(None)) => Unpacked::Undecodable,
+                Some(Err(error)) => Unpacked::Invalid(error.to_string()),
+                None => deserialize(kind, any, container, board, self.board_uuid, &mut Nets(&mut nets)),
+            };
+            let mut item = match unpacked {
                 Unpacked::Item(item) => item,
                 Unpacked::Invalid(message) => {
                     results.push((item_status(cmd::ItemStatusCode::IscInvalidData, message), any.clone()));

@@ -456,6 +456,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
                 self.report_deprecation("hole", "hole_size");
                 token = Tok::Keyword(Kw::HoleSize);
             }
+            _ if crate::backplane::compatible() && token.is_symbol() && self.lexer.cur_str() == "line_width" => token = Tok::Keyword(Kw::TextThickness),
             Tok::Right | Tok::Eof => {
                 self.report_error(&format!("Missing constraint type.|  Expected {CONSTRAINT_TYPES_WITHOUT_SLIVER}."), 0)?;
                 return Ok(());
@@ -602,7 +603,9 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
                     if expr.is_empty() {
                         self.report_error(&format!("Missing {} value.", kw.text()), 0)?;
                     } else {
-                        let (value, units) = self.parse_value_with_units(offset, &expr, unitless)?;
+                        let degrees = c.ty == C::TrackAngle && crate::backplane::compatible();
+                        let (value, units) = self.parse_value_with_units(offset, &expr, unitless && !(degrees && expr.contains("deg")))?;
+                        let units = if degrees { EdaUnits::Degrees } else { units };
                         self.validate_and_set_value_with_units(&mut c, &mut units_type, allows_time_domain, value, units, kw)?;
                     }
                 }

@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 common/api/api_server.cpp (KICAD_API_SERVER::handleApiEvent) and common/api/api_handler.cpp
 // (API_HANDLER::Handle, with registerHandler and tryUnpack of include/api/api_handler.h).
 
+use std::path::PathBuf;
+
+use kelvin_engine::backplane;
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use prost::Message;
@@ -72,15 +75,18 @@ pub struct ApiServer {
     token: String,
     pub engine: Engine,
     common: CommonHandler,
-    pcb: Option<PcbHandler>,
+    pub(crate) pcb: Option<PcbHandler>,
     sch: Option<SchHandler>,
+    pub(crate) project: Option<PathBuf>,
+    pub(crate) save_gate: Option<SaveGate>,
+    pub(crate) shutdown_requested: bool,
 }
 
 impl ApiServer {
     pub fn new(engine: Engine) -> ApiServer {
         let pcb = engine.design().board.is_some().then(PcbHandler::new);
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch }
+        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false }
     }
 
     pub fn for_session(engine: &Engine, token: &str) -> ApiServer {
@@ -89,13 +95,18 @@ impl ApiServer {
             pcb.keep_reverted = true;
         }
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch }
+        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false }
     }
 
     pub fn set_save_gate(&mut self, gate: SaveGate) {
+        self.save_gate = Some(gate);
         if let Some(pcb) = &mut self.pcb {
             pcb.save_gate = Some(gate);
         }
+    }
+
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown_requested
     }
 
     pub fn stage_call(&mut self, connection: u64, client: &str, call: Call) -> bool {
@@ -224,6 +235,11 @@ impl ApiServer {
             return Err(bad_request("could not parse inner message type"));
         };
         let type_name = type_name.to_string();
+        if backplane::compatible()
+            && let Some(result) = self.handle_lifecycle(&type_name, request)
+        {
+            return result;
+        }
         let mut result = self.common.handle(&type_name, request, &mut self.engine);
         if is_unhandled(&result)
             && let Some(pcb) = &mut self.pcb

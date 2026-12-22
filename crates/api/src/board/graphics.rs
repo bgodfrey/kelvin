@@ -18,8 +18,12 @@ fn parent(ctx: &BoardCtx, footprint: Option<Kiid>) -> Option<ct::Kiid> {
 }
 
 pub fn pack_board_shape(ctx: &BoardCtx, shape: &Shape, footprint: Option<Kiid>) -> bt::BoardGraphicShape {
+    let mut base = shape.base.clone();
+    if kelvin_engine::backplane::compatible() && footprint.is_some() && base.shape == ShapeType::Rectangle {
+        base.normalize();
+    }
     bt::BoardGraphicShape {
-        shape: Some(pack_shape(&shape.base)),
+        shape: Some(pack_shape(&base)),
         layer: layer_to_proto(shape.layer),
         net: ctx.pack_net(shape.net),
         id: pack_kiid(shape.uuid),

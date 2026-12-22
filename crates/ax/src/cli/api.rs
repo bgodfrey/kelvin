@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kelvin_api::nng::{default_socket_path, Callback, ConnectionClosed, RequestServer};
+use kelvin_api::nng::{clean_orphaned_socket, default_socket_path, Callback, ConnectionClosed, RequestServer};
 use kelvin_api::server::ApiServer;
+use kelvin_engine::backplane;
 use kelvin_engine::core::Engine;
 
 use super::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, EXIT_OK};
@@ -49,6 +50,10 @@ pub fn run(args: &[String]) -> i32 {
     let mut rest = args.iter();
     match rest.next().map(String::as_str) {
         Some("serve") => {}
+        Some("describe") if backplane::compatible() => {
+            println!("{}", kelvin_api::backplane::description());
+            return EXIT_OK;
+        }
         _ => return usage_error("the only subcommand is serve"),
     }
     while let Some(arg) = rest.next() {
@@ -74,14 +79,16 @@ pub fn run(args: &[String]) -> i32 {
     let Some(file) = file else {
         return usage_error("no project, board or schematic file was given");
     };
-    let _claim = match (!lock_held_by_parent).then(|| crate::claim::take(&file)).transpose() {
+    let for_backplane = backplane::compatible();
+    let _claim = match (!lock_held_by_parent && !for_backplane).then(|| crate::claim::take(&file)).transpose() {
         Ok(claim) => claim,
         Err(error) => {
             eprintln!("{error}");
             return ERR_INVALID_INPUT_FILE;
         }
     };
-    let mut engine = match Engine::open(&file) {
+    let opened = if for_backplane { Ok(Engine::empty()) } else { Engine::open(&file) };
+    let mut engine = match opened {
         Ok(engine) => engine,
         Err(error) => {
             eprintln!("kelvin api serve: cannot open {}: {error}", file.display());
@@ -102,6 +109,9 @@ pub fn run(args: &[String]) -> i32 {
             return ERR_UNKNOWN;
         }
     };
+    if for_backplane {
+        clean_orphaned_socket(&socket);
+    }
     let mut server = match RequestServer::bind(&socket) {
         Ok(server) => server,
         Err(error) => {
@@ -137,8 +147,14 @@ pub fn run(args: &[String]) -> i32 {
     drop(stdout);
     let stopped_api = Arc::clone(&api);
     let callback_api = Arc::clone(&api);
+    let stop = server.stop_handle();
     let callback: Box<Callback> = Box::new(move |connection, bytes| {
-        callback_api.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).handle(connection, bytes)
+        let mut api = callback_api.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let reply = api.handle(connection, bytes);
+        if api.shutdown_requested() {
+            stop.stop_after_answers();
+        }
+        reply
     });
     let closed_api = Arc::clone(&api);
     let closed: Box<ConnectionClosed> = Box::new(move |connection| {

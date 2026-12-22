@@ -16,6 +16,11 @@ pub fn compatible() -> bool {
     *COMPATIBLE.get_or_init(|| std::env::var_os("KELVIN_BACKPLANE").is_some_and(|value| value == "1"))
 }
 
+pub fn settings_folder(config_home: &std::path::Path) -> Option<std::path::PathBuf> {
+    let folder = config_home.join(GENERATOR_VERSION);
+    (compatible() && folder.is_dir()).then_some(folder)
+}
+
 pub fn board_file_version() -> i32 {
     if compatible() { BOARD_FILE_VERSION } else { crate::pcb::board::SEXPR_BOARD_FILE_VERSION }
 }

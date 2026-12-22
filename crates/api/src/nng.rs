@@ -103,9 +103,20 @@ impl Drop for Answering<'_> {
 pub struct StopHandle {
     stopped: Arc<AtomicBool>,
     path: PathBuf,
+    activity: Arc<Activity>,
 }
 
 impl StopHandle {
+    pub fn stop_after_answers(&self) {
+        let handle = self.clone();
+        std::thread::spawn(move || {
+            while handle.activity.close_if_idle(Duration::ZERO).is_some() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            handle.stop();
+        });
+    }
+
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::Relaxed);
         drop(platform::dial(&self.path));
@@ -133,7 +144,7 @@ impl RequestServer {
     }
 
     pub fn stop_handle(&self) -> StopHandle {
-        StopHandle { stopped: Arc::clone(&self.stopped), path: self.path.clone() }
+        StopHandle { stopped: Arc::clone(&self.stopped), path: self.path.clone(), activity: Arc::clone(&self.activity) }
     }
 
     pub fn run(mut self, callback: Box<Callback>, closed: Box<ConnectionClosed>) -> io::Result<()> {
@@ -357,6 +368,12 @@ pub fn default_socket_path() -> io::Result<PathBuf> {
         return Ok(socket);
     }
     Ok(socket)
+}
+
+pub fn clean_orphaned_socket(socket: &Path) {
+    if let Some(dir) = socket.parent() {
+        platform::clean_stale_socket(dir, socket);
+    }
 }
 
 #[cfg(unix)]

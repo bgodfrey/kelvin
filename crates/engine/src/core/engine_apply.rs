@@ -217,6 +217,10 @@ impl Engine {
         self.drc_rules_modified
     }
 
+    pub fn has_unsaved_changes(&self) -> bool {
+        !self.modified().is_empty() || self.settings_modified()
+    }
+
     pub fn settings_modified(&self) -> bool {
         self.project_modified || self.drc_rules_modified
     }

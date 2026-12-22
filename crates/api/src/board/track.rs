@@ -157,6 +157,16 @@ const MASKED: (i32, i32) = (bt::SolderMaskMode::SmmMasked as i32, bt::SolderMask
 const COVERED: (i32, i32) = (bt::ViaCoveringMode::VcmCovered as i32, bt::ViaCoveringMode::VcmUncovered as i32);
 const PLUGGED: (i32, i32) = (bt::ViaPluggingMode::VpmPlugged as i32, bt::ViaPluggingMode::VpmUnplugged as i32);
 
+fn pack_main_drill(drill: &DrillProps) -> bt::DrillProperties {
+    let mut proto = pack_drill(drill);
+    if kelvin_engine::backplane::compatible() && drill.size == V2::ZERO {
+        proto.start_layer = layer_to_proto(UNDEFINED_LAYER);
+        proto.end_layer = layer_to_proto(UNDEFINED_LAYER);
+        proto.shape = bt::DrillShape::DsUndefined as i32;
+    }
+    proto
+}
+
 fn pack_drill(drill: &DrillProps) -> bt::DrillProperties {
     bt::DrillProperties {
         start_layer: layer_to_proto(drill.start),
@@ -237,7 +247,7 @@ pub fn pack_padstack(ctx: &BoardCtx, padstack: &Padstack, footprint: Option<Kiid
         r#type: padstack_mode_to_proto(padstack.mode) as i32,
         layers: pack_layer_set(padstack.layer_set),
         angle: pack_angle(padstack.orientation),
-        drill: Some(pack_drill(&padstack.drill)),
+        drill: Some(pack_main_drill(&padstack.drill)),
         ..bt::PadStack::default()
     };
     if padstack.secondary_drill.size.x > 0 {

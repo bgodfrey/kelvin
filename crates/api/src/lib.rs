@@ -1,3 +1,4 @@
+pub mod backplane;
 pub mod board;
 pub mod common;
 pub mod editor;
@@ -16,6 +17,12 @@ mod tests;
 
 #[allow(clippy::all, clippy::pedantic)]
 pub mod kiapi {
+    pub mod backplane {
+        include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.rs"));
+        pub mod coedit {
+            include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.coedit.rs"));
+        }
+    }
     pub mod common {
         include!(concat!(env!("OUT_DIR"), "/kiapi.common.rs"));
         pub mod types {

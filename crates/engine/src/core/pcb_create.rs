@@ -84,6 +84,30 @@ pub(super) fn load_footprint(design: &Design, id: &LibId) -> Result<Footprint, C
     found.ok_or_else(|| CommandError::argument("footprint", format!("No footprint library holds '{}'.", id.format())))
 }
 
+impl super::Engine {
+    pub fn library_footprint(&self, id: &LibId) -> Result<Footprint, CommandError> {
+        let footprint = load_footprint(&self.design, id)?;
+        let mut item = BoardItem::Footprint(footprint);
+        reset_uuids(&mut item);
+        let BoardItem::Footprint(mut footprint) = item else { unreachable!("the item is a footprint") };
+        for pad in &mut footprint.pads {
+            pad.net = 0;
+        }
+        apply_default_settings(&mut footprint, self.design.pcb(), self.project.as_ref(), style_flags(self.project.as_ref()));
+        Ok(footprint)
+    }
+
+    pub fn reload_library_tables(&mut self) {
+        self.design.library_manager.reload_tables();
+    }
+
+    pub fn forget_libraries(&mut self, nicknames: &[String]) {
+        for nickname in nicknames {
+            self.design.library_manager.forget(nickname);
+        }
+    }
+}
+
 pub(super) fn coordinate(value: i64) -> Result<i32, CommandError> {
     i32::try_from(value).map_err(|_| CommandError::argument("at", format!("{value} is outside the board's coordinate range")))
 }

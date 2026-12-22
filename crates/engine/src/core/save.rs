@@ -263,6 +263,18 @@ impl Engine {
         Ok(written)
     }
 
+    pub fn write_drc_rules(&mut self, text: &str) -> std::io::Result<()> {
+        let Some(path) = self.design.drc_rules_file() else {
+            return Err(std::io::Error::other("the design has no board, so it has no design rules file"));
+        };
+        crate::atomic_file::write(&path, text.as_bytes())?;
+        self.disk.note([path.as_path()]);
+        self.design.drc_rules = Some(text.to_string());
+        self.drc_rules_modified = false;
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn mark_text_unsaved(&mut self, kind: TextKind) {
         match kind {
             TextKind::Project => {

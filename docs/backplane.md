@@ -30,8 +30,7 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 | The microvia diameter minimum is the board's microvia minimum, not the net class's preferred diameter; new names of net class rules | `drc_engine.cpp`, `loadImplicitRules` | `pcb/drc/engine.rs` |
 
 Not ported, because no board seen uses them: DRC `microvia_stack_depth` and `hole_aspect_ratio` (custom rules only),
-`malformed_microvia_stack_span` (via stack objects), the name `line_width` in custom rule files (a parse error; the old name
-`text_thickness` works), hole distances of slots, and the flex, net chain and via stitch checks.
+`malformed_microvia_stack_span` (via stack objects), hole distances of slots, and the flex, net chain and via stitch checks.
 
 The switch is read once per process (`engine/src/backplane.rs`).
 
@@ -71,7 +70,63 @@ Refused on load, so never lost in a save: `custom_property`, ellipses, line endi
 Differences left, on KiCad's demo projects only: hidden fields of rotated footprints are up to 1 nm off when a 10.0 file is
 converted (StickHub), and the stored outlines (`render_cache`) of one text differ (RoyalBlue54L-Feather, cause not looked into).
 
+## Backplane's API
+
+With the switch, `kelvin api serve` speaks the API of bp.17.3 that Backplane's board editing (`kicad_edit`) uses, and
+`kelvin api describe` prints the version and capabilities for a runtime's `manifest.json`. A capability is listed only when
+Kelvin has it. The schemas (`crates/api/proto`) take in the fork's messages for what is listed here; a field Kelvin does not
+read is left out of them, so a client sees an unknown field and not a silent loss.
+
+| Request | Kelvin code (`crates/api/src`) |
+|---|---|
+| `GetVersion`, open, close, save state, lock files, idle exit, orphaned sockets | `backplane.rs`, `nng.rs`, `server.rs` |
+| `UpdateItems` with part of a footprint (`footprint-partial-update`): what is not sent is kept. Texts already in the footprint turn with it; the angle sent for them counts only when it was changed | `board/footprint_update.rs` |
+| `GetCustomDesignRules`, `SetCustomDesignRules`, `EditCustomRules` (`rules-insert-position`): the rules file is edited in place, with its comments | `backplane/{rules,rule_edit,rule_text}.rs` |
+| `GetBoardDesignRules` | `backplane/design_rules.rs` |
+| `Get`/`SetNetClassAssignments`, the `project` of net class requests, schematic widths in nm | `backplane/{net_class_assignments,project}.rs`, `net_classes.rs` |
+| `Get`/`SetPageSettings` | `backplane/page.rs` |
+| `PlaceFootprintFromLibrary`, `OptimizeTracks` (`optimize-tracks`), `RefillZones` with a zone list, `ImportNetlist` | `pcb/backplane.rs` |
+| `GetLibraryStatuses`, `ReloadLibrary`, `LoadAllLibraries` | `backplane/libraries.rs` |
+
+With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: the fork keeps its library tables there.
+
+Not there yet: `SetBoardDesignRules` (refused), `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
+checks Kelvin does not have (left out of `GetBoardDesignRules`), the messages for custom properties, ellipses, line endings
+and copper thieving, countersink sizes as `Distance`, and the schematic, simulation, plan, routing and embedded editor APIs.
+
+A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
+keeps the rectangle. Saving the project adds KiCad 10.0's default settings and keeps `design_settings` at version 3; the fork
+writes version 4.
+
+Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`), `microvia_stack_depth` and `hole_aspect_ratio`
+are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
+with `deg`, as the fork writes them.
+
+Not copied from bp.17.3:
+
+- `FOOTPRINT::DeserializeDefinition` removes fields from the list it loops over, so a footprint sent back whole gets some of its
+  own fields twice.
+- It also gives the footprint's texts the angle 0 in the footprint, whatever they had.
+- `FormatRuleFromProto` writes `min_resolved_spokes` and its number without a space, so bp.17.3 refuses its own rule.
+
 ## Checked
+
+API, Kelvin against bp.17.3, each on its own project copies:
+
+- Every item read and sent back unchanged leaves the saved board as it was, on boards A to F and one more.
+- 34 operations of Backplane's `kicad_edit`, in turn on boards A, E, F and one more: the saved boards are equal but for the
+  first two bugs above, which show when a field of a footprint is set; the project files differ in default settings. The answers
+  differ only in the order of DRC items, which of several touching items an entry names, the number of raw bytes of a zone
+  (no thieving settings) and the known `silk_overlap` on board F.
+- 38 requests sent straight to the servers, on board F and one more: the answers are equal except for the severities of checks
+  Kelvin does not have, the library load state (bp.17.3 loads on demand), `ReloadLibrary` (bp.17.3's server without windows has
+  no handler) and the order of the netlist report. The saved rules file is equal; the saved board differs by the turned rectangles.
+- Custom rules: 40 of 48 rules, one per constraint type and form, give the same answer and file; the others are the five refused
+  types, the `min_resolved_spokes` bug (2) and `layer_mode`, which only Kelvin reports back.
+- Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
+
+A Backplane hub keeps two KiCad servers. A third project stops one of them, at times during an edit, which then fails with
+`AS_UNHANDLED`; bp.17.3 does the same.
 
 Netlist (pin-to-net partition and net names), ERC (item by item) and DRC schematic parity, Kelvin with the switch against
 the fork, on 6 Backplane projects converted to 10.0 by the fork's `project downgrade`: equal on all 6. The same projects

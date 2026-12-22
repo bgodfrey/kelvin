@@ -8,6 +8,7 @@ use super::CommandError;
 
 pub const ADD_TYPED: &str = "item.add_typed";
 pub const REPLACE_TYPED: &str = "item.replace_typed";
+pub const SET_NET_CLASS_ASSIGNMENTS: &str = "net_classes.set_assignments";
 
 #[derive(Debug, Clone, Default)]
 pub struct Typed {
@@ -50,10 +51,20 @@ fn replace_typed(commit: &mut Commit, args: &Value) -> Result<(), CommandError> 
     commit.modify(doc, id, |slot| *slot = item)
 }
 
+fn set_net_class_assignments(commit: &mut Commit, args: &Value) -> Result<(), CommandError> {
+    let nets = args["nets"].as_object().filter(|nets| !nets.is_empty()).map_or(Value::Null, |nets| Value::Object(nets.clone()));
+    commit.edit_project(|file| {
+        file.set("net_settings.netclass_patterns", args["patterns"].clone());
+        file.set("net_settings.netclass_assignments", nets);
+        Ok(())
+    })
+}
+
 pub(super) fn run(commit: &mut Commit, command: &str, args: &Value) -> Option<Result<(), CommandError>> {
     match command {
         ADD_TYPED => Some(add_typed(commit, args)),
         REPLACE_TYPED => Some(replace_typed(commit, args)),
+        SET_NET_CLASS_ASSIGNMENTS if crate::backplane::compatible() => Some(set_net_class_assignments(commit, args)),
         _ => None,
     }
 }

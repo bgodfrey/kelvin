@@ -20,6 +20,10 @@ use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, status};
 use kelvin_engine::pcb::layer::F_CU;
 
+fn schematic_unit() -> i32 {
+    if kelvin_engine::backplane::compatible() { 100 } else { 1 }
+}
+
 fn distance(value: i32) -> ct::Distance {
     ct::Distance { value_nm: i64::from(value) }
 }
@@ -59,8 +63,8 @@ pub fn serialize(class: &NetClass) -> cp::NetClass {
         board.tuning_profile = Some(class.tuning_profile.clone());
     }
     let mut schematic = cp::NetClassSchematicSettings::default();
-    schematic.wire_width = class.wire_width.value.map(distance);
-    schematic.bus_width = class.bus_width.value.map(distance);
+    schematic.wire_width = class.wire_width.value.map(|width| distance(width * schematic_unit()));
+    schematic.bus_width = class.bus_width.value.map(|width| distance(width * schematic_unit()));
     if class.schematic_color != Color4d::UNSPECIFIED {
         schematic.color = Some(color(&class.schematic_color));
     }
@@ -121,10 +125,10 @@ fn entry(class: &cp::NetClass) -> serde_json::Value {
     }
     if let Some(schematic) = &class.schematic {
         if let Some(width) = &schematic.wire_width {
-            put("wire_width", width.value_nm.into());
+            put("wire_width", (width.value_nm / i64::from(schematic_unit())).into());
         }
         if let Some(width) = &schematic.bus_width {
-            put("bus_width", width.value_nm.into());
+            put("bus_width", (width.value_nm / i64::from(schematic_unit())).into());
         }
         if let Some(value) = &schematic.color {
             put("schematic_color", Color4d::new(value.r, value.g, value.b, value.a).to_css_string().into());

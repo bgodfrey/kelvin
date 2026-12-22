@@ -556,7 +556,7 @@ impl DrcRuleLoader {
             .collect()
     }
 
-    fn extract_rule_text(content: &str, rule_name: &str, occurrence: usize) -> String {
+    pub fn extract_rule_text(content: &str, rule_name: &str, occurrence: usize) -> String {
         let quoted_search = format!("(rule \"{rule_name}\"");
         let unquoted_search = format!("(rule {rule_name}");
 

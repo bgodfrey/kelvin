@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp, with the document checks of common/api/api_handler_editor.cpp.
 
+#[path = "backplane.rs"]
+mod backplane_requests;
 mod commit;
 mod document;
 mod embedded;
@@ -34,6 +36,7 @@ mod variants;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use kelvin_engine::backplane;
 use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -55,6 +58,7 @@ pub use session::{Appearance, EditorView};
 pub struct PcbHandler {
     pub board_uuid: Kiid,
     commits: Commits,
+    rules_read: BTreeMap<String, String>,
     session: session::Session,
     item_settings: BTreeMap<Kiid, item_settings::ItemSettings>,
     pub(crate) save_gate: Option<SaveGate>,
@@ -72,10 +76,19 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), session: session::Session::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), rules_read: BTreeMap::new(), session: session::Session::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None }
+    }
+
+    pub(crate) fn document(&self, engine: &Engine) -> Result<ct::DocumentSpecifier, ApiResponseStatus> {
+        open_document(engine)
     }
 
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine, connection: u64) -> Option<ApiResult> {
+        if backplane::compatible()
+            && let Some(result) = self.handle_backplane(type_name, request, engine, connection)
+        {
+            return Some(result);
+        }
         Some(match type_name {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
             "kiapi.common.commands.GetItems" => run(request, |_, request| self.handle_get_items(engine, &request)),
@@ -91,6 +104,9 @@ impl PcbHandler {
             "kiapi.common.commands.SetTitleBlockInfo" => run(request, |client, request| self.handle_set_title_block_info(engine, client, &request)),
             "kiapi.board.commands.SetBoardOrigin" => run(request, |client, request: bc::SetBoardOrigin| self.handle_set_board_origin(engine, client, &request)),
             "kiapi.common.commands.SaveCopyOfDocument" => run(request, |_, request| self.handle_save_copy_of_document(engine, &request)),
+            "kiapi.common.commands.GetDocumentModifiedState" if backplane::compatible() => {
+                run(request, |_, request| self.handle_get_document_modified_state(engine, &request))
+            }
             "kiapi.common.commands.RevertDocument" => run(request, |_, request| self.handle_revert_document(engine, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |client, request: bc::RefillZones| self.handle_refill_zones(engine, client, &request)),
             "kiapi.board.commands.InjectDrcError" => run(request, |client, request: bc::InjectDrcError| self.handle_inject_drc_error(engine, client, &request)),
@@ -372,12 +388,18 @@ fn handle_get_open_documents(engine: &Engine, request: &cmd::GetOpenDocuments) -
     if request.r#type() != ct::DocumentType::DoctypePcb {
         return Err(unhandled());
     }
-    let directory = format!("{}{}", engine.design().dir.display(), std::path::MAIN_SEPARATOR);
+    Ok(cmd::GetOpenDocumentsResponse { documents: vec![open_document(engine)?] })
+}
+
+fn open_document(engine: &Engine) -> Result<ct::DocumentSpecifier, ApiResponseStatus> {
+    let mut directory = engine.design().dir.display().to_string();
+    if !backplane::compatible() {
+        directory.push(std::path::MAIN_SEPARATOR);
+    }
     let (path, _) = board(engine)?;
-    let document = ct::DocumentSpecifier {
+    Ok(ct::DocumentSpecifier {
         r#type: ct::DocumentType::DoctypePcb as i32,
         project: Some(ct::ProjectSpecifier { name: project_name(engine), path: directory }),
         identifier: Some(ct::document_specifier::Identifier::BoardFilename(file_name(path))),
-    };
-    Ok(cmd::GetOpenDocumentsResponse { documents: vec![document] })
+    })
 }

@@ -54,6 +54,24 @@ fn held_by_a_live_process(lock: &Path) -> bool {
     File::open(lock).is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
+// Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) include/lockfile.h (LOCKFILE::Inspect).
+pub struct ForeignLock {
+    pub lock_file: PathBuf,
+    pub username: String,
+    pub hostname: String,
+    pub held: bool,
+}
+
+pub fn inspect(file: &Path) -> Option<ForeignLock> {
+    let lock_file = lock_path(file);
+    if !lock_file.is_file() {
+        return None;
+    }
+    let (username, hostname) = read_owner(&lock_file).unwrap_or_default();
+    let held = held_by_a_live_process(&lock_file);
+    Some(ForeignLock { lock_file, username, hostname, held })
+}
+
 #[derive(Debug)]
 struct Hold {
     path: PathBuf,

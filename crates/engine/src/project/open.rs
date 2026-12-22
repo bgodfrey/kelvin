@@ -112,7 +112,8 @@ pub fn user_settings_protected() -> bool {
 pub fn user_settings_dir() -> Option<PathBuf> {
     let version = format!("{KICAD_MAJOR_VERSION}.0");
     if let Some(home) = std::env::var_os("KICAD_CONFIG_HOME").filter(|home| !home.is_empty()) {
-        return Some(PathBuf::from(home).join(version));
+        let home = PathBuf::from(home);
+        return Some(crate::backplane::settings_folder(&home).unwrap_or_else(|| home.join(version)));
     }
     if user_settings_protected() {
         return None;

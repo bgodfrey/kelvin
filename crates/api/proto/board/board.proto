@@ -186,7 +186,3 @@ message BoardSettings
   GraphicsDefaults graphics_defaults = 1;
   // Dimension default settings
 }
-
-message BoardDesignRules
-{
-}

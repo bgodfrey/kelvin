@@ -33,8 +33,14 @@ impl CommonHandler {
             "kiapi.common.commands.Ping" => run(request, |_, _: cmd::Ping| Ok(())),
             "kiapi.common.commands.ExpandTextVariables" => run(request, |_, request: cmd::ExpandTextVariables| handle_expand_text_variables(engine, &request)),
             "kiapi.common.commands.GetPluginSettingsPath" => run(request, |_, request: cmd::GetPluginSettingsPath| handle_get_plugin_settings_path(&request)),
-            "kiapi.common.commands.GetNetClasses" => run(request, |_, _: cmd::GetNetClasses| Ok(crate::net_classes::handle_get_net_classes(engine))),
-            "kiapi.common.commands.SetNetClasses" => run(request, |client, request: cmd::SetNetClasses| crate::net_classes::handle_set_net_classes(engine, client, &request)),
+            "kiapi.common.commands.GetNetClasses" => run(request, |_, request: cmd::GetNetClasses| {
+                crate::backplane::check_project(engine, request.project.as_ref(), true)?;
+                Ok(crate::net_classes::handle_get_net_classes(engine))
+            }),
+            "kiapi.common.commands.SetNetClasses" => run(request, |client, request: cmd::SetNetClasses| {
+                crate::backplane::check_project(engine, request.project.as_ref(), true)?;
+                crate::net_classes::handle_set_net_classes(engine, client, &request)
+            }),
             "kiapi.common.commands.GetTextExtents" => run(request, |_, request: cmd::GetTextExtents| crate::text::handle_get_text_extents(&request)),
             "kiapi.common.commands.GetTextAsShapes" => run(request, |_, request: cmd::GetTextAsShapes| crate::text::handle_get_text_as_shapes(&request)),
             "kiapi.common.commands.GetTextVariables" => run(request, |_, request: cmd::GetTextVariables| handle_get_text_variables(engine, &request)),
@@ -45,6 +51,10 @@ impl CommonHandler {
 }
 
 fn handle_get_version() -> cmd::GetVersionResponse {
+    if kelvin_engine::backplane::compatible() {
+        let (major, minor, patch) = crate::backplane::VERSION;
+        return cmd::GetVersionResponse { version: Some(ct::KiCadVersion { major, minor, patch, full_version: crate::backplane::FULL_VERSION.to_string() }) };
+    }
     let (major, minor, patch) = KICAD_VERSION;
     cmd::GetVersionResponse { version: Some(ct::KiCadVersion { major, minor, patch, full_version: format!("{major}.{minor}.{patch}") }) }
 }

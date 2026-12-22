@@ -126,6 +126,13 @@ impl PcbHandler {
         write_copy(engine, &destination, include_project).map_err(|error| bad_request(error.to_string()))
     }
 
+    // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_handler_pcb.cpp.
+    pub(super) fn handle_get_document_modified_state(&self, engine: &Engine, request: &cmd::GetDocumentModifiedState) -> Result<cmd::GetDocumentModifiedStateResponse, ApiResponseStatus> {
+        validate_document(engine, request.document.as_ref())?;
+        let state = if engine.has_unsaved_changes() { cmd::DocumentModifiedState::DmsModified } else { cmd::DocumentModifiedState::DmsUnmodified };
+        Ok(cmd::GetDocumentModifiedStateResponse { state: state as i32 })
+    }
+
     pub(super) fn handle_revert_document(&mut self, engine: &mut Engine, request: &cmd::RevertDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         let path = board(engine)?.0.to_path_buf();

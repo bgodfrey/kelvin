@@ -130,6 +130,18 @@ impl NetSettings {
         self.patterns = legacy_settings.patterns;
     }
 
+    pub fn pattern_assignments(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.patterns.iter().map(|(matcher, name)| (matcher.pattern.as_str(), name.as_str()))
+    }
+
+    pub fn clear_pattern_assignments(&mut self) {
+        self.patterns.clear();
+    }
+
+    pub fn remove_pattern_assignment(&mut self, pattern: &str) {
+        self.patterns.retain(|(matcher, _)| matcher.pattern != pattern);
+    }
+
     pub fn set_netclass_pattern_assignment(&mut self, pattern: &str, netclass: &str) {
         for_each_bus_member(pattern, &mut |member| {
             if !self.patterns.iter().any(|(matcher, name)| matcher.pattern == member && name == netclass) {
