@@ -1,14 +1,19 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/api/api_handler_editor.cpp (handleGetChanges,
 // handleGetNotices, handleSetAgentActivity, handleUndoAgentChange) and common/api/api_server.cpp (the actor of a request).
 
+mod desk;
+mod live;
+
 use kelvin_engine::core::{Activity, Change, Engine};
+
+pub use desk::{Beside, Desk, Holds};
 
 use crate::kiapi::backplane::coedit as co;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
 use crate::pcb::info::validate_document as validate_board;
 use crate::sch::backplane::validate_document as validate_schematic;
-use crate::server::{ApiResult, ApiServer, run, status};
+use crate::server::{ApiResult, ApiServer, run, status, unhandled};
 
 fn change(from: Change) -> co::Change {
     let Change { seq, doc, actor, description, created, modified, deleted, rebased, undo, .. } = from;
@@ -28,8 +33,21 @@ fn validate(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result
 
 impl ApiServer {
     pub(crate) fn handle_coedit(&mut self, type_name: &str, request: &ApiRequest) -> Option<ApiResult> {
+        let name = type_name.strip_prefix("kiapi.backplane.coedit.")?;
+        if name == "GetHolds" {
+            return Some(run(request, |_, request: co::GetHolds| {
+                validate(&self.engine, request.document.as_ref())?;
+                self.holds_response(request.document.as_ref()).ok_or_else(unhandled)
+            }));
+        }
+        if name == "ResolveCollision" {
+            return Some(run(request, |client, request: co::ResolveCollision| {
+                validate(&self.engine, request.document.as_ref())?;
+                self.resolve_for(client, request.choice())
+            }));
+        }
         let engine = &mut self.engine;
-        Some(match type_name.strip_prefix("kiapi.backplane.coedit.")? {
+        Some(match name {
             "GetChanges" => run(request, |_, request: co::GetChanges| {
                 let log = engine.coedit().log();
                 let (changes, lost) = log.since(request.since, &request.doc);

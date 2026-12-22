@@ -6,7 +6,6 @@ mod libraries;
 mod net_class_assignments;
 pub(crate) mod page;
 mod project;
-mod rule_edit;
 mod rule_text;
 pub(crate) mod rules;
 

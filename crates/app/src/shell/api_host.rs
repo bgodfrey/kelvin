@@ -57,7 +57,7 @@ enum HostMessage {
     Closed(u64),
 }
 
-fn project_key(engine: &Engine) -> PathBuf {
+pub(crate) fn project_key(engine: &Engine) -> PathBuf {
     let design = engine.design();
     let key = if design.dir.as_os_str().is_empty() {
         design.board.as_ref().map(|(path, _)| path.clone()).unwrap_or_default()
@@ -77,7 +77,7 @@ pub struct ApiHost {
     stop: StopHandle,
     socket: String,
     token: String,
-    servers: HashMap<PathBuf, ApiServer>,
+    pub(crate) servers: HashMap<PathBuf, ApiServer>,
     connections: HashMap<u64, PathBuf>,
     waiting: VecDeque<HostMessage>,
     copy: RecoveryCopy,
@@ -518,9 +518,8 @@ impl State {
             }
         }
         host.servers.retain(|key, _| live.contains(key));
-        let before = engine.revision();
-        let mut known_markers = marker_ids(engine);
-        let shown = self.editor_view();
+        let (before, mut known_markers) = (engine.revision(), marker_ids(engine));
+        let (shown, holds) = (self.editor_view(), crate::embed::holds(self));
         let mut view = shown;
         let (mut handled, plan_view) = (false, plan::view(self).map_or((false, false), |view| (true, view.busy())));
         while let Some(message) = host.waiting.pop_front() {
@@ -577,6 +576,7 @@ impl State {
                     };
                     handled = true;
                     server.set_selection(selected.clone());
+                    server.set_holds(holds.clone());
                     server.set_plan_view(plan_view.0, plan_view.1);
                     if let Some(view) = view {
                         server.set_view(view);

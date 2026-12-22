@@ -29,6 +29,16 @@ pub enum SchEdit {
     Remove { screen: usize, id: Kiid },
 }
 
+impl SchEdit {
+    fn is_change_of(&self, id: Kiid) -> bool {
+        match self {
+            SchEdit::Add { .. } => false,
+            SchEdit::Replace { item, .. } => item.uuid() == id,
+            SchEdit::Remove { id: removed, .. } => *removed == id,
+        }
+    }
+}
+
 pub struct SchematicDraft {
     design: Design,
     edits: Vec<SchEdit>,
@@ -100,6 +110,16 @@ impl SchematicDraft {
 
     pub fn is_empty(&self) -> bool {
         self.edits.is_empty()
+    }
+
+    pub fn stages(&self, id: Kiid) -> bool {
+        self.edits.iter().any(|edit| edit.is_change_of(id))
+    }
+
+    pub fn unstage(&mut self, id: Kiid) -> bool {
+        let before = self.edits.len();
+        self.edits.retain(|edit| !edit.is_change_of(id));
+        self.edits.len() != before
     }
 
     pub fn into_transaction(self) -> (Vec<Call>, Typed) {

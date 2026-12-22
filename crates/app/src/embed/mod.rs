@@ -3,6 +3,7 @@
 
 mod checks;
 mod coedit;
+mod holds;
 mod commands;
 mod comment;
 mod keys;
@@ -30,6 +31,7 @@ use rune::Waker;
 
 pub use commands::{dress, drawn, poll, reload};
 pub use comment::{COMMENT, ask_the_host, key as comment_key, with_comment};
+pub use holds::{both_versions, collision_bar, holds};
 pub use markers::{clicked, rings};
 use keys::{Chord, DEFAULT_RESERVED};
 use x11::Windows;

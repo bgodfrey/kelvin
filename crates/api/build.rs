@@ -34,6 +34,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../../build/drop_pdb.rs");
     println!("cargo:rerun-if-changed=proto");
     let files = protox::compile(PROTOS, ["proto"]).expect("the API schema compiles");
+    let out = std::path::Path::new(&std::env::var_os("OUT_DIR").expect("cargo names the folder")).join("schema.bin");
+    std::fs::write(out, prost::Message::encode_to_vec(&files)).expect("the schema is written");
     prost_build::Config::new()
         .enable_type_names()
         .type_name_domain(["."], "type.googleapis.com")

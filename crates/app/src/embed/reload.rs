@@ -162,6 +162,9 @@ impl Watch {
             self.pending = Some((version, now));
             return false;
         }
+        if self.merge_settings(s, session, &files) {
+            return true;
+        }
         if s.unsaved_work() {
             self.settled = Some(version);
             shared::external(s, &files);
@@ -172,6 +175,21 @@ impl Watch {
             self.start(s, files, version);
         }
         false
+    }
+
+    fn merge_settings(&mut self, s: &mut State, session: &Session, files: &[PathBuf]) -> bool {
+        let free = !workspace::busy(s) && !tools::any_active(s);
+        let unsaved = s.unsaved_work();
+        let Some(engine) = s.engine.as_mut().filter(|_| free) else { return false };
+        let (settings, others): (Vec<PathBuf>, Vec<PathBuf>) = files.iter().cloned().partition(|file| engine.settings_files().contains(file));
+        if settings.is_empty() || (!unsaved && !others.is_empty()) || !engine.merge_settings_from_disk() {
+            return false;
+        }
+        self.pending = None;
+        s.show_layers();
+        s.rebuild_sheet();
+        post(session, EventType::EtDocumentReloaded, &settings);
+        true
     }
 
     fn start(&mut self, s: &State, files: Vec<PathBuf>, version: Version) {

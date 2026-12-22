@@ -9,7 +9,7 @@ mod flip;
 mod geometry;
 pub(crate) mod info;
 mod item_settings;
-mod items;
+pub(crate) mod items;
 mod move_items;
 mod optimize_tracks;
 mod plan;
@@ -62,7 +62,7 @@ pub use session::{Appearance, EditorView};
 
 pub struct PcbHandler {
     pub board_uuid: Kiid,
-    commits: Commits,
+    pub(crate) commits: Commits,
     rules_read: BTreeMap<String, String>,
     session: session::Session,
     plan_routing: route_plan::PlanRouting,

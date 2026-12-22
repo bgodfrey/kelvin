@@ -26,7 +26,7 @@ use crate::pcb::type_name_from_any;
 use crate::server::{bad_request, run, unhandled, ApiResult};
 
 pub struct SchHandler {
-    commits: Commits,
+    pub(crate) commits: Commits,
 }
 
 impl SchHandler {

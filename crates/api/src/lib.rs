@@ -1,6 +1,6 @@
 pub mod backplane;
 pub mod board;
-mod coedit;
+pub mod coedit;
 pub mod common;
 pub mod editor;
 pub mod embed;
@@ -9,6 +9,7 @@ pub mod net_classes;
 pub mod nng;
 pub mod pcb;
 pub mod plugin;
+mod proto_merge;
 pub mod sch;
 pub mod server;
 pub mod text;

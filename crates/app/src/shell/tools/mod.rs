@@ -35,7 +35,7 @@ pub mod grid_view;
 mod inline_drag;
 mod net_collision;
 mod draw_dimension;
-pub(super) mod draw_marks;
+pub(crate) mod draw_marks;
 mod draw_import; mod draw_table; mod pair_card; mod break_card; mod inspect_pick;
 mod via_card;
 mod via_net_card;

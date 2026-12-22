@@ -145,6 +145,7 @@ impl Engine {
         super::read_project_settings(&mut self.design, &project.file);
         self.disk.note([project_file]);
         self.project = Some(project);
+        self.note_settings_read();
         self.project_modified = false;
         self.settings_moved = false;
         Ok(())

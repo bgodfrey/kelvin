@@ -81,13 +81,14 @@ pub struct ApiServer {
     pub(crate) save_gate: Option<SaveGate>,
     pub(crate) shutdown_requested: bool,
     own_log: Option<CoEdit>,
+    pub(crate) desk: crate::coedit::Desk,
 }
 
 impl ApiServer {
     pub fn new(engine: Engine) -> ApiServer {
         let pcb = engine.design().board.is_some().then(PcbHandler::new);
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: Some(CoEdit::default()) }
+        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: Some(CoEdit::default()), desk: Default::default() }
     }
 
     pub fn for_session(engine: &Engine, token: &str) -> ApiServer {
@@ -96,7 +97,7 @@ impl ApiServer {
             pcb.keep_reverted = true;
         }
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: None }
+        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: None, desk: Default::default() }
     }
 
     pub fn set_save_gate(&mut self, gate: SaveGate) {
@@ -123,6 +124,7 @@ impl ApiServer {
         if let Some(sch) = &mut self.sch {
             sch.connection_closed(connection);
         }
+        self.desk.connection_closed(connection);
     }
 
     pub fn set_selection(&mut self, ids: Vec<Kiid>) {
@@ -240,7 +242,7 @@ impl ApiServer {
             self.engine.join_coedit(log);
         }
         let before = self.engine.act_as(actor);
-        let result = self.dispatch(connection, request);
+        let result = self.dispatch_beside_the_person(connection, request);
         self.engine.act_as(&before);
         if result.is_ok() && request.message.as_ref().is_some_and(|message| message.type_url.contains(".Get")) {
             self.engine.coedit().log().note_read(actor);
@@ -248,7 +250,7 @@ impl ApiServer {
         result
     }
 
-    fn dispatch(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
+    pub(crate) fn dispatch(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
         let Some(message) = &request.message else {
             return Err(bad_request("request has no inner message"));
         };

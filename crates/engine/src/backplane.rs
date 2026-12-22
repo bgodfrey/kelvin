@@ -1,3 +1,5 @@
+pub mod merge;
+
 use std::sync::OnceLock;
 
 pub const BOARD_FILE_VERSION: i32 = 20261031;

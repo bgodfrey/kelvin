@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use crate::pcb::board::Board;
+use crate::backplane::merge::Conflict;
 use crate::project::first_save::BackupFailed;
 use crate::sch;
 
@@ -248,6 +249,7 @@ impl Engine {
                 self.project_modified = true;
             }
         }
+        self.merge_settings_from_disk();
         self.check_disk(&self.files_to_write(editor))?;
         let held = self.keep_incomplete_sheets(self.writes_every_sheet(editor));
         if self.settings_moved && !self.modified.is_empty() {
@@ -295,6 +297,7 @@ impl Engine {
             };
             written_rules.map_err(|error| SaveError { path: path.clone(), error })?;
             self.disk.note([path.as_path()]);
+            self.settings_read.wrote_rules(self.design.drc_rules.as_deref());
             self.drc_rules_modified = false;
             written.push(path);
         }
@@ -302,16 +305,13 @@ impl Engine {
         Ok(written)
     }
 
-    pub fn write_drc_rules(&mut self, text: &str) -> std::io::Result<()> {
+    pub fn write_drc_rules(&mut self, text: &str) -> std::io::Result<Vec<Conflict>> {
         let Some(path) = self.design.drc_rules_file() else {
             return Err(std::io::Error::other("the design has no board, so it has no design rules file"));
         };
         crate::atomic_file::write(&path, text.as_bytes())?;
         self.disk.note([path.as_path()]);
-        self.design.drc_rules = Some(text.to_string());
-        self.drc_rules_modified = false;
-        self.revision += 1;
-        Ok(())
+        Ok(self.take_rules(text))
     }
 
     pub fn mark_text_unsaved(&mut self, kind: TextKind) {
@@ -359,6 +359,7 @@ impl Engine {
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
+        self.merge_settings_from_disk();
         if (self.project_modified || self.empty_drawing_sheet_pending) && let Some(project) = &self.project {
             self.check_disk(std::slice::from_ref(&project.path))?;
         }
@@ -392,6 +393,7 @@ impl Engine {
             }
             project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             let text = project.file.write();
+            self.settings_read.wrote_project(&text);
             match later.as_deref_mut() {
                 Some(later) => later.texts.push((TextKind::Project, project.path.clone(), text)),
                 None => {

@@ -11,7 +11,7 @@ use crate::kiid::Kiid;
 use crate::sch::screen::SchItem;
 
 use super::commit::Picker;
-use super::design::{Design, DocId, Slot};
+use super::design::{Design, DocId, Held, Slot};
 use super::runs::Entry;
 use super::{Applied, Engine};
 
@@ -92,7 +92,7 @@ impl Log {
         }
     }
 
-    fn record(&mut self, change: Change) -> u64 {
+    pub(super) fn record(&mut self, change: Change) -> u64 {
         self.last += 1;
         let change = Change { seq: self.last, at: now_ms(), ..change };
         self.changes.push_back(change.clone());
@@ -127,6 +127,15 @@ impl Log {
             self.notices.retain(|notice| !wanted(notice));
         }
         found
+    }
+
+    pub fn last_read(&self, actor: &str) -> u64 {
+        self.reads.get(actor).copied().unwrap_or(0)
+    }
+
+    pub fn person_changed_after(&self, id: &str, since: u64) -> Option<u64> {
+        let of_person = |change: &&Change| change.actor.is_empty() && !change.undo && change.modified.iter().any(|modified| modified == id);
+        self.changes.iter().rev().take_while(|change| change.seq > since).find(of_person).map(|change| change.at)
     }
 
     pub fn note_read(&mut self, actor: &str) {
@@ -265,11 +274,23 @@ impl Engine {
         std::mem::replace(&mut self.actor, actor.to_owned())
     }
 
+    pub fn set_rebasing(&mut self, rebasing: bool) {
+        self.rebasing = rebasing;
+    }
+
+    pub fn person_copy_since(&self, id: Kiid, since: u64) -> Option<&Held> {
+        let person = self.undo.iter().filter(|entry| entry.actor.is_empty() && entry.seq > since);
+        person.flat_map(|entry| &entry.pickers).find_map(|picker| match picker {
+            Picker::Changed { item, .. } if item.uuid() == id => Some(item),
+            _ => None,
+        })
+    }
+
     pub(super) fn record_newest(&mut self) {
         let Some(entry) = self.undo.last_mut() else { return };
         self.mingled |= !entry.actor.is_empty();
         for change in changes(entry, false) {
-            entry.seq = self.coedit.log().record(change);
+            entry.seq = self.coedit.log().record(Change { rebased: self.rebasing, ..change });
         }
     }
 

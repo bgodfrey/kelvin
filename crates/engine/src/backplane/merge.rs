@@ -1,25 +1,82 @@
-// Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/backplane_merge.cpp (RuleName, SplitRules, EditRules).
+// Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/backplane_merge.cpp (MergeJson, RuleName, SplitRules, MergeRules,
+// EditRules).
+
+use serde_json::{Map, Value};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conflict {
+    pub path: String,
+    pub ours: Value,
+    pub theirs: Value,
+}
+
+pub fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a == b || a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b)),
+        (Value::Object(a), Value::Object(b)) => a.len() == b.len() && a.iter().all(|(key, a)| b.get(key).is_some_and(|b| same(a, b))),
+        _ => a == b,
+    }
+}
+
+fn names(value: &Value) -> Option<Vec<&str>> {
+    match value {
+        Value::Null => Some(Vec::new()),
+        Value::Array(items) => items.iter().map(|item| item.get("name")?.as_str()).collect(),
+        _ => None,
+    }
+}
+
+fn by_name<'a>(value: &'a Value, name: &str) -> &'a Value {
+    value.as_array().and_then(|items| items.iter().find(|item| item["name"] == name)).unwrap_or(&Value::Null)
+}
+
+pub fn merge_json(base: &Value, ours: &Value, theirs: &Value, conflicts: &mut Vec<Conflict>, path: &str) -> Value {
+    if same(ours, theirs) || same(theirs, base) {
+        return ours.clone();
+    }
+    if same(ours, base) {
+        return theirs.clone();
+    }
+    if let (Value::Object(a), Value::Object(b), Value::Object(_) | Value::Null) = (ours, theirs, base) {
+        let mut out = Map::new();
+        for key in a.keys().chain(b.keys().filter(|key| !a.contains_key(*key))) {
+            let value = merge_json(base.get(key).unwrap_or(&Value::Null), a.get(key).unwrap_or(&Value::Null), b.get(key).unwrap_or(&Value::Null), conflicts, &format!("{path}/{key}"));
+            if !value.is_null() || (a.contains_key(key) && b.contains_key(key)) {
+                out.insert(key.clone(), value);
+            }
+        }
+        return Value::Object(out);
+    }
+    if let (Some(a), Some(b), Some(_)) = (names(ours), names(theirs), names(base)) {
+        let order = a.iter().chain(b.iter().filter(|name| !a.contains(name)));
+        let merged = order.map(|name| merge_json(by_name(base, name), by_name(ours, name), by_name(theirs, name), conflicts, &format!("{path}/[name={name}]")));
+        return Value::Array(merged.filter(|item| !item.is_null()).collect());
+    }
+    conflicts.push(Conflict { path: path.to_owned(), ours: ours.clone(), theirs: theirs.clone() });
+    ours.clone()
+}
 
 const BLANK: [char; 3] = [' ', '\t', '\n'];
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Part {
+pub struct Part {
     pub key: String,
     text: String,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Insert<'a> {
+pub enum Insert<'a> {
     Last,
     First,
     Before(&'a str),
 }
 
-pub(super) fn rule_key(name: &str) -> String {
+pub fn rule_key(name: &str) -> String {
     format!("rule {name}")
 }
 
-pub(super) fn rule_name(form: &str) -> String {
+pub fn rule_name(form: &str) -> String {
     let Some(rest) = form.find('(').and_then(|open| form[open + 1..].trim_start().strip_prefix("rule")).filter(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace())) else {
         return String::new();
     };
@@ -70,7 +127,7 @@ fn form_end(text: &str, start: usize) -> usize {
     if bytes.get(at) == Some(&b'\n') { at + 1 } else { at }
 }
 
-pub(super) fn split_rules(text: &str) -> Vec<Part> {
+pub fn split_rules(text: &str) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut pending = String::new();
     let mut at = 0;
@@ -110,6 +167,32 @@ fn join(parts: &[Part]) -> String {
     texts.join("\n")
 }
 
+fn by_key(parts: &[Part]) -> Value {
+    Value::Object(parts.iter().map(|part| (part.key.clone(), Value::from(part.text.trim_matches(BLANK)))).collect())
+}
+
+pub fn merge_rules(base: &str, ours: &str, theirs: &str, conflicts: &mut Vec<Conflict>) -> String {
+    let [plain_base, plain_ours, plain_theirs] = [base, ours, theirs].map(|text| text.trim_matches(BLANK));
+    if plain_ours == plain_theirs || plain_theirs == plain_base {
+        return ours.to_owned();
+    }
+    if plain_ours == plain_base {
+        return theirs.to_owned();
+    }
+    let [base, ours, theirs] = [base, ours, theirs].map(split_rules);
+    let mut found = Vec::new();
+    let merged = merge_json(&by_key(&base), &by_key(&ours), &by_key(&theirs), &mut found, "");
+    conflicts.extend(found.into_iter().map(|conflict| Conflict { path: conflict.path.trim_start_matches('/').to_owned(), ..conflict }));
+    let mut order: Vec<&str> = ours.iter().map(|part| part.key.as_str()).collect();
+    for (index, part) in theirs.iter().enumerate().filter(|(_, part)| !ours.iter().any(|own| own.key == part.key)) {
+        let after = theirs[..index].iter().rev().find_map(|before| order.iter().position(|key| *key == before.key));
+        let at = after.map_or(if index == 0 { 0 } else { order.len() }, |at| at + 1);
+        order.insert(at, &part.key);
+    }
+    let parts: Vec<Part> = order.into_iter().filter_map(|key| Some(Part { key: key.to_owned(), text: merged.get(key)?.as_str()?.to_owned() })).collect();
+    join(&parts)
+}
+
 fn take_header(part: &mut Part) -> String {
     let (mut at, mut last_blank) = (0, None);
     while at < part.text.len() {
@@ -127,7 +210,7 @@ fn take_header(part: &mut Part) -> String {
     std::mem::replace(&mut part.text, rest).trim_end().to_string()
 }
 
-pub(super) fn edit_rules(text: &str, upserts: &[String], removes: &[String], insert: Insert) -> String {
+pub fn edit_rules(text: &str, upserts: &[String], removes: &[String], insert: Insert) -> String {
     let removed: Vec<String> = removes.iter().map(|name| rule_key(name)).collect();
     let mut parts = split_rules(text);
     parts.retain(|part| !removed.contains(&part.key));
@@ -190,5 +273,34 @@ mod tests {
     fn a_replaced_rule_keeps_its_place_and_comments() {
         let edited = edit_rules(FILE, &["(rule \"one\"\n)\n".to_string()], &[], Insert::Last);
         assert!(edited.contains("# near one\n(rule \"one\"\n)\n\n(rule \"t (w) o\""), "{edited}");
+    }
+
+    #[test]
+    fn both_sides_edits_of_the_rules_stay_and_the_same_rule_is_reported() {
+        let rule = |name: &str, min: u8| format!("(rule {name}\n\t(constraint clearance (min {min}mm))\n)\n");
+        let file = |rules: &[String]| format!("(version 1)\n\n{}", rules.join("\n"));
+        let base = file(&[rule("a", 1), rule("b", 1), rule("c", 1)]);
+        let ours = file(&[rule("a", 2), rule("b", 2), rule("c", 1)]);
+        let theirs = file(&[rule("a", 1), rule("new", 5), rule("b", 3)]);
+        let mut conflicts = Vec::new();
+        assert_eq!(merge_rules(&base, &ours, &theirs, &mut conflicts), file(&[rule("a", 2), rule("new", 5), rule("b", 2)]));
+        assert_eq!(conflicts.iter().map(|conflict| conflict.path.as_str()).collect::<Vec<_>>(), ["rule b"]);
+    }
+
+    #[test]
+    fn settings_merge_per_key_and_net_class_and_a_deletion_stays_deleted() {
+        let file = |clearance: f64, width: f64, more: Value| serde_json::json!({ "classes": [{ "name": "Default", "clearance": clearance, "width": width }, more], "gone": null, "list": [1, 2] });
+        let base = file(0.2, 0.2, serde_json::json!({ "name": "HS", "width": 1 }));
+        let ours = file(0.3, 0.2, serde_json::json!({ "name": "HS", "width": 1.0 }));
+        let mut theirs = file(0.2, 0.5, serde_json::json!({ "name": "PWR", "width": 2 }));
+        theirs["list"] = serde_json::json!([3]);
+        let mut merged = file(0.3, 0.5, serde_json::json!({ "name": "PWR", "width": 2 }));
+        merged["list"] = serde_json::json!([3]);
+        let mut conflicts = Vec::new();
+        assert_eq!(merge_json(&base, &ours, &theirs, &mut conflicts, ""), merged);
+        assert!(conflicts.is_empty(), "{conflicts:?}");
+        theirs["classes"][0]["clearance"] = 0.4.into();
+        assert_eq!(merge_json(&base, &ours, &theirs, &mut conflicts, "")["classes"][0]["clearance"], 0.3);
+        assert_eq!(conflicts[0].path, "/classes/[name=Default]/clearance");
     }
 }

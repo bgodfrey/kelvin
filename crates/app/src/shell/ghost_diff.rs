@@ -454,7 +454,7 @@ pub(in crate::shell) fn struck(s: &State, mut shape: Shape, piece: &Piece, color
     shape.line(points[1], points[3], OUTLINE, LineCap::Round, color)
 }
 
-fn arrow(mut shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: rune::Color) -> Shape {
+pub(crate) fn arrow(mut shape: Shape, from: [f32; 2], to: [f32; 2], width: f32, color: rune::Color) -> Shape {
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
     let length = dx.hypot(dy);
     if length < ARROW_HEAD {

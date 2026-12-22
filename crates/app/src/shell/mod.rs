@@ -39,7 +39,7 @@ pub(crate) mod path_field;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
 mod api_actions;
-mod api_host;
+pub(crate) mod api_host;
 mod groups;
 mod auto_repeat;
 mod console;
@@ -368,7 +368,7 @@ mod confirm_html;
 pub(crate) mod gap_list;
 #[cfg(test)]
 pub(crate) mod kicad_source;
-mod sheets;
+pub(crate) mod sheets;
 mod stage;
 pub(crate) mod feedback;
 pub(crate) mod footprint_offer;

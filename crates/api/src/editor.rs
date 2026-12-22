@@ -27,6 +27,26 @@ pub struct PendingCommit {
     pub schematic: Option<SchematicDraft>,
 }
 
+fn changes_item(call: &Call, typed: &[BoardItem], id: Kiid) -> bool {
+    if call.command == REPLACE_TYPED {
+        return call.args["index"].as_u64().and_then(|index| typed.get(index as usize)).is_some_and(|item| item.as_ref().uuid() == id);
+    }
+    call.args["ids"].as_array().is_some_and(|ids| ids.iter().any(|named| named.as_str() == Some(&id.to_string())))
+}
+
+impl PendingCommit {
+    fn stages(&self, id: Kiid) -> bool {
+        self.footprints.contains_key(&id) || self.calls.iter().any(|call| changes_item(call, &self.typed, id)) || self.schematic.as_ref().is_some_and(|draft| draft.stages(id))
+    }
+
+    fn unstage(&mut self, id: Kiid) -> bool {
+        let before = self.calls.len();
+        self.calls.retain(|call| !changes_item(call, &self.typed, id));
+        let of_schematic = self.schematic.as_mut().is_some_and(|draft| draft.unstage(id));
+        self.footprints.remove(&id).is_some() || self.calls.len() != before || of_schematic
+    }
+}
+
 #[derive(Default)]
 pub struct Commits {
     commits: BTreeMap<(u64, String), (Kiid, PendingCommit)>,
@@ -56,6 +76,14 @@ impl Commits {
 
     pub fn is_empty(&self) -> bool {
         self.commits.is_empty()
+    }
+
+    pub fn stages(&self, id: Kiid) -> bool {
+        self.commits.values().any(|(_, pending)| pending.stages(id))
+    }
+
+    pub fn unstage(&mut self, connection: u64, client: &str, id: Kiid) -> bool {
+        self.commits.get_mut(&commit_key(connection, client)).is_some_and(|(_, pending)| pending.unstage(id))
     }
 
     pub fn draft(&self, connection: u64, client: &str) -> Option<&SchematicDraft> {

@@ -3,16 +3,17 @@
 
 use std::collections::BTreeMap;
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::backplane::merge::{Insert, edit_rules, merge_rules, rule_key, rule_name, split_rules};
+use kelvin_engine::core::{Engine, actor_for_client};
 use kelvin_engine::pcb::drc::rule_editor::parse_rules_text;
 
-use super::rule_edit::{edit_rules, rule_key, rule_name, split_rules, Insert};
 use super::rule_text::{format_rule, rules_message};
 use crate::kiapi::backplane::coedit;
 use crate::kiapi::board as kb;
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
+
 use bc::CustomRulesStatus as Status;
 
 fn invalid(error_text: impl Into<String>) -> bc::CustomRulesResponse {
@@ -47,30 +48,40 @@ fn canonical(text: &str) -> BTreeMap<String, String> {
     rules_message(text, &rules).iter().filter_map(|rule| Some((rule.name.clone(), format_rule(rule).ok()?))).collect()
 }
 
-fn write(engine: &mut Engine, before: &str, text: &str) -> Result<Option<bc::CustomRulesResponse>, ApiResponseStatus> {
+fn write(engine: &mut Engine, client: &str, what: &str, [base, ours, before]: [&str; 3]) -> Result<Option<bc::CustomRulesResponse>, ApiResponseStatus> {
+    let mut conflicts = Vec::new();
+    let text = &merge_rules(base, ours, before, &mut conflicts);
     if let Err(error) = parse_rules_text(text, "EditCustomRules") {
         return Ok(Some(invalid(error.to_string())));
     }
     if text != before {
-        engine.write_drc_rules(text).map_err(|error| bad_request(format!("Failed to write custom rules file: {error}")))?;
+        let with_the_person = engine.write_drc_rules(text).map_err(|error| bad_request(format!("Failed to write custom rules file: {error}")))?;
+        engine.post_conflicts("rules_conflict", "rules", "", &with_the_person);
     }
+    engine.post_conflicts("rules_conflict", "rules", client, &conflicts);
+    engine.record_settings_change("rules", actor_for_client(client), what, &conflicts);
     Ok(None)
 }
 
-pub(crate) fn set(engine: &mut Engine, base: Option<&str>, rules: &[kb::CustomRule]) -> Result<bc::CustomRulesResponse, ApiResponseStatus> {
+pub(crate) fn set(engine: &mut Engine, client: &str, read: &mut BTreeMap<String, String>, rules: &[kb::CustomRule]) -> Result<bc::CustomRulesResponse, ApiResponseStatus> {
     let given: Vec<String> = match rules.iter().map(format_rule).collect() {
         Ok(given) => given,
         Err(error) => return Ok(invalid(error)),
     };
     let disk = read_file(engine).unwrap_or_default();
-    let known = canonical(base.unwrap_or(&disk));
+    let base = read.get(client).unwrap_or(&disk).clone();
+    let known = canonical(&base);
     let removed: Vec<String> = known.keys().filter(|name| !rules.iter().any(|rule| rule.name == **name)).cloned().collect();
     let changed: Vec<String> = given.into_iter().filter(|text| known.get(&rule_name(text)) != Some(text)).collect();
-    let refused = write(engine, &disk, &edit_rules(&disk, &changed, &removed, Insert::Last))?;
-    Ok(refused.unwrap_or_else(|| get(engine).0))
+    let ours = edit_rules(&base, &changed, &removed, Insert::Last);
+    if let Some(refused) = write(engine, client, "Set custom rules", [&base, &ours, &disk])? {
+        return Ok(refused);
+    }
+    read.insert(client.to_owned(), ours);
+    Ok(get(engine).0)
 }
 
-pub(crate) fn edit(engine: &mut Engine, request: &coedit::EditCustomRules) -> Result<bc::CustomRulesResponse, ApiResponseStatus> {
+pub(crate) fn edit(engine: &mut Engine, client: &str, read: &mut BTreeMap<String, String>, request: &coedit::EditCustomRules) -> Result<bc::CustomRulesResponse, ApiResponseStatus> {
     let mut upserts = Vec::new();
     for rule in &request.upsert {
         match format_rule(rule) {
@@ -92,6 +103,11 @@ pub(crate) fn edit(engine: &mut Engine, request: &coedit::EditCustomRules) -> Re
             Insert::Before(before)
         }
     };
-    let refused = write(engine, &disk, &edit_rules(&disk, &upserts, &request.remove, insert))?;
-    Ok(refused.unwrap_or_else(|| get(engine).0))
+    let ours = edit_rules(&disk, &upserts, &request.remove, insert);
+    if let Some(refused) = write(engine, client, "Edit custom rules", [&disk, &ours, &disk])? {
+        return Ok(refused);
+    }
+    let known = edit_rules(read.get(client).unwrap_or(&disk), &upserts, &request.remove, insert);
+    read.insert(client.to_owned(), known);
+    Ok(get(engine).0)
 }

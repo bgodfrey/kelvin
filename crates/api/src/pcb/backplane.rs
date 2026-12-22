@@ -67,13 +67,11 @@ impl PcbHandler {
             }),
             "kiapi.board.commands.SetCustomDesignRules" => run(request, |client, request: bc::SetCustomDesignRules| {
                 validate_document(engine, request.board.as_ref())?;
-                let response = rules::set(engine, self.rules_read.get(client).map(String::as_str), &request.rules)?;
-                self.rules_read.remove(client);
-                Ok(response)
+                rules::set(engine, client, &mut self.rules_read, &request.rules)
             }),
-            "kiapi.backplane.coedit.EditCustomRules" => run(request, |_, request: coedit::EditCustomRules| {
+            "kiapi.backplane.coedit.EditCustomRules" => run(request, |client, request: coedit::EditCustomRules| {
                 validate_document(engine, request.board.as_ref())?;
-                rules::edit(engine, &request)
+                rules::edit(engine, client, &mut self.rules_read, &request)
             }),
             "kiapi.common.commands.GetPageSettings" => run(request, |_, request: cmd::GetPageSettings| {
                 validate_document(engine, request.document.as_ref())?;

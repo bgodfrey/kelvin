@@ -224,7 +224,7 @@ impl Engine {
             design.refdes_tracker.deserialize(project.file.get("schematic.used_designators").and_then(|value| value.as_str()).unwrap_or_default());
         }
         let fill_memo_owner = design.board.as_ref().map(|(file, _)| crate::pcb::zone_fill::FillMemoOwner::new(file.clone()));
-        let engine = Engine {
+        let mut engine = Engine {
             identity: Arc::default(),
             design,
             project,
@@ -264,6 +264,7 @@ impl Engine {
             edits: Default::default(),
             coedit: Default::default(),
             actor: Default::default(),
+            rebasing: false,
             mingled: false,
             board_children: Default::default(),
             app_host: None,
@@ -271,12 +272,14 @@ impl Engine {
             first_save: Default::default(),
             ax_cache: Default::default(),
             run_job: Arc::new(job::Job::default()),
+            settings_read: Default::default(),
             disk: Default::default(),
             fill_memo_owner,
             interrupt: None,
         };
         engine.disk.note(engine.stamped_files().iter().map(PathBuf::as_path));
         engine.disk.keep_earlier(&seen_at_start);
+        engine.note_settings_read();
         crate::trace::mark("engine open: done");
         Ok((engine, early))
     }
@@ -399,6 +402,7 @@ pub(super) fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSh
             edits: Default::default(),
             coedit: Default::default(),
             actor: Default::default(),
+            rebasing: false,
             mingled: false,
             board_children: Default::default(),
             app_host: None,
@@ -406,7 +410,8 @@ pub(super) fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSh
             first_save: Default::default(),
             ax_cache: Default::default(),
             run_job: Arc::new(job::Job::default()),
-            disk: Default::default(),
+            settings_read: Default::default(),
+        disk: Default::default(),
             fill_memo_owner: None,
             interrupt: None,
     }

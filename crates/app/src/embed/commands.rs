@@ -381,7 +381,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     main.plan.report(s, &session.link);
     super::coedit::report(s, &main.coedit, &session.link);
-    let mut changed = false;
+    let mut changed = super::holds::apply_waiting(s);
     if !main.watch.reselecting() {
         main.told.report(s, session);
     }

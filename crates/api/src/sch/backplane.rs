@@ -267,6 +267,41 @@ fn get_items_by_id(engine: &Engine, design: &Design, request: &cmd::GetItemsById
     Ok(cmd::GetItemsResponse { header: None, items, status: ct::ItemRequestStatus::IrsOk as i32 })
 }
 
+fn friendly_name(item: &SchItem) -> &'static str {
+    match item {
+        SchItem::Symbol(_) => "Symbol",
+        SchItem::Sheet(_) => "Sheet",
+        SchItem::Junction(_) => "Junction",
+        SchItem::NoConnect(_) => "No Connect",
+        SchItem::BusEntry(_) => "Wire to Bus Entry",
+        SchItem::Line(_) => "Line",
+        SchItem::Shape(_) => "Shape",
+        SchItem::Text(_) => "Text",
+        SchItem::TextBox(_) => "Text Box",
+        SchItem::Label(label) => match label.kind {
+            LabelKind::Local => "Label",
+            LabelKind::Global => "Global Label",
+            LabelKind::Hierarchical => "Hierarchical Label",
+            LabelKind::Directive => "Directive Label",
+        },
+        SchItem::Bitmap(_) => "Bitmap",
+        SchItem::RuleArea(_) => "Rule Area",
+        SchItem::Table(_) => "Table",
+        SchItem::Group(_) => "Group",
+    }
+}
+
+pub(crate) fn packed_item(engine: &Engine, header: Option<&ct::ItemHeader>, id: Kiid, instead: Option<&SchItem>) -> Option<(Any, String)> {
+    let design = engine.design();
+    let only = header.and_then(|header| header.document.as_ref()).and_then(asked_sheet);
+    let sheets = Sheets::new(engine, design).ok()?;
+    let on = |entry: &kelvin_engine::sch::hierarchy::SheetPath| sheets.schematic.screens[entry.screen].screen.items.iter().find(|item| item.uuid() == id);
+    let mut found = sheets.schematic.hierarchy.iter().enumerate().filter_map(|(sheet, entry)| Some((sheet, on(entry)?, only.as_ref() == Some(&entry.path)))).collect::<Vec<_>>();
+    found.sort_by_key(|(.., asked)| !asked);
+    let (sheet, item, _) = *found.first()?;
+    Some((sheets.pack(instead.unwrap_or(item), sheet).ok()??, friendly_name(item).to_owned()))
+}
+
 impl SchHandler {
     fn held<'a>(&'a self, engine: &'a Engine, connection: u64, client: &str) -> &'a Design {
         self.commits.draft(connection, client).map_or_else(|| engine.design(), |draft| draft.design())

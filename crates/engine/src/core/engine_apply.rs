@@ -385,7 +385,7 @@ impl Engine {
         pickers
     }
 
-    fn damaged_zones(&self, pickers: &[Picker]) -> BTreeSet<Kiid> {
+    pub(super) fn damaged_zones(&self, pickers: &[Picker]) -> BTreeSet<Kiid> {
         let mut damaged = pcb_zone_damage::settings_damage(&self.design, self.project.as_ref().map(|project| &project.file), pickers.iter());
         pcb_zone_damage::mark_dirty(&self.design, pickers, &mut damaged);
         damaged

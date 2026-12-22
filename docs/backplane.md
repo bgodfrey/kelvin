@@ -252,7 +252,7 @@ Comments (`crates/app/src/embed/comment.rs`, `core/sch_edit.rs` `item_boxes`; ca
   parts, pads, tracks, vias, zones, shapes, texts, symbols, pins, wires, labels, junctions and sheets are equal on boards A, F and G. The fork adds
   one junction of its own while it loads board F, with a new id each time.
 
-Editing together with agents (`core/coedit.rs`, `crates/api/src/coedit.rs`, `crates/app/src/embed/coedit.rs`). First of three parts; Kelvin does
+Editing together with agents (`core/coedit.rs`, `crates/api/src/coedit.rs`, `crates/app/src/embed/coedit.rs`). Two of three parts; Kelvin does
 not list the capability `coedit` until all three work:
 
 - Every change has an author: the client name of the request, `api` without one, and the person for the editor itself and for clients named
@@ -263,13 +263,29 @@ not list the capability `coedit` until all three work:
 - The change list names an agent's updated footprint under `modified`; the fork names it under `deleted`, and under `created` when it is undone.
 - Tested with `phase0/embed/coedit.py` on Kelvin and bp.17.3 with two agents and the person on board F: 15 steps equal (places, events,
   notices, change log) but for the point above and Kelvin's own name for a rotation.
-- Not there yet: items the person is editing are not held back from agents, edits of both sides are not merged, and nothing asks about a conflict.
+- Working at the same time (`crates/api/src/coedit/desk.rs`, `live.rs`, `proto_merge.rs`, `crates/app/src/embed/holds.rs`): while the person
+  drags, places or routes, or has a dialog open, an agent's change to those items waits (`IDS_DEFERRED`), as do all its deletions; routing holds
+  all copper. Under a dialog that rewrites the document only reads are served. When the person is done, the change is merged field by field with
+  theirs. If both changed the same field since the agent last read it, the person's stays and a bar asks: Keep yours, Take agent's, See both
+  (both places outlined on the board). `GetHolds` and `ResolveCollision` do the same for the host; an agent may not answer.
+- Settings and rules (`core/settings_merge.rs`, `backplane/merge.rs`): a project or rules file that changed on disk is merged into unsaved work,
+  per setting, net class and rule, when it is noticed and before each save. On a conflict the open value stays, with the notice
+  `settings_conflict` or `rules_conflict`. Undo entries are merged too, so an undo by the person keeps what came from the file. An agent's rule
+  request keeps the person's unsaved rules, and `SetCustomDesignRules` no longer removes rules that the client never read.
+- Tested with `phase0/embed/coedit_holds.py` and `coedit_side.py` on Kelvin and bp.17.3 (board F, one real drag each on the board and in the
+  schematic, both dialogs, routing, both answers, files written beside unsaved work). Kelvin differs in these points: during a drag it applies a
+  change to another part at once, where the fork waits for the drop, and a read gives the dragged part's old place, where the fork gives the place
+  under the pointer; the fork puts `*` before the title of a changed dialog; and when an agent changes a symbol's value while the person moves the
+  symbol, the fork merges and still asks, Kelvin only merges.
+- Not there yet: the panel of the agents' tasks and changes, pausing and steering an agent, and marks on the canvas for what they change.
+  "See both" outlines items of the board only.
 
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 
 - With nothing unsaved the project is read on a thread and swapped in; view, sheet, layers and selection stay. A file that does not
   load is left alone, with a notice.
-- With unsaved work nothing is loaded. Kelvin asks, and posts `ET_RELOAD_CONFLICT`; the first answer, here or by
+- The project and rules files are merged instead (see above) when there is unsaved work or nothing else changed.
+- With unsaved work no other file is loaded. Kelvin asks, and posts `ET_RELOAD_CONFLICT`; the first answer, here or by
   `ResolveConflict`, counts. After a reload over unsaved work a notice offers the old design back.
 - The fork decides per document. Kelvin reads the project as a whole, so unsaved work in the schematic also holds back a changed board.
 - As with the fork, no event says that the person kept their copy in the editor itself, so Backplane's own row stays until the next reload.

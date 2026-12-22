@@ -295,6 +295,14 @@ impl ProjectFile {
         Ok(file)
     }
 
+    pub fn of(document: Value) -> ProjectFile {
+        ProjectFile { document }
+    }
+
+    pub fn document(&self) -> &Value {
+        &self.document
+    }
+
     pub fn write(&self) -> String {
         json::dump(&self.document)
     }

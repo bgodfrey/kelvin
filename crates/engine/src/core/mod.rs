@@ -282,6 +282,7 @@ mod route_loans;
 mod route_steps;
 mod runs;
 mod save;
+mod settings_merge;
 pub use save::{Editor, LaterWrites, TextKind};
 pub mod pcb_transform;
 pub mod project;
@@ -544,7 +545,7 @@ use crate::sch::{self, LoadError};
 
 pub use args::{ArgDef, ArgKind, Args, PROBLEMS_SHOWN, Problem, ProblemKind, call_problems, problem_sentences};
 pub use commands::{COMMANDS, CommandDef, find_command};
-pub use coedit::{Activity, Change, CoEdit, Heard, Notice, actor_for_client};
+pub use coedit::{Activity, Change, CoEdit, Heard, Notice, actor_for_client, now_ms};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
@@ -741,6 +742,7 @@ pub struct Engine {
     redo: Vec<Entry>,
     coedit: CoEdit,
     actor: String,
+    rebasing: bool,
     mingled: bool,
     revision: u64,
     newest_revision: u64,
@@ -754,6 +756,7 @@ pub struct Engine {
     load_errors: Vec<String>,
     kept_sheets: Vec<String>,
     drc_rules_modified: bool,
+    settings_read: settings_merge::Read,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
@@ -819,6 +822,7 @@ impl Engine {
             redo: Vec::new(),
             coedit: CoEdit::default(),
             actor: String::new(),
+            rebasing: false,
             mingled: false,
             revision: 0,
             newest_revision: 0,
@@ -832,6 +836,7 @@ impl Engine {
             load_errors: Vec::new(),
             kept_sheets: Vec::new(),
             drc_rules_modified: false,
+            settings_read: Default::default(),
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
