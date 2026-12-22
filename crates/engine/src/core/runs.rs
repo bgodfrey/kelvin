@@ -36,6 +36,8 @@ pub enum RunUndoError {
 pub(super) struct Entry {
     pub label: String,
     pub author: Author,
+    pub actor: String,
+    pub seq: u64,
     pub pickers: Vec<Picker>,
     pub named: Named,
     pub run: Option<u64>,
@@ -89,8 +91,9 @@ impl Engine {
             Author::Human => None,
         };
         let after = std::mem::take(&mut self.pending_marks);
-        self.undo.push(Entry { label, author, pickers, named, run, after, dirty });
-        self.redo.clear();
+        self.undo.push(Entry { label, author, actor: self.actor.clone(), seq: 0, pickers, named, run, after, dirty });
+        self.clear_redo_after();
+        self.record_newest();
     }
 
     pub(super) fn checkpoint_now(&self) -> Checkpoint {
@@ -178,7 +181,7 @@ impl Engine {
             self.fold_undo_from(from, &format!("Agent run ({steps} steps)"));
         }
         let author = self.undo.last().map(|entry| entry.author.clone());
-        let applied = self.undo().ok_or(RunUndoError::Nothing)?;
+        let applied = self.step_in_order(false).ok_or(RunUndoError::Nothing)?;
         if let Some(author) = author {
             self.credit_newest_edit(author);
         }
@@ -188,13 +191,13 @@ impl Engine {
     pub(super) fn fold_undo_from(&mut self, from: usize, label: &str) {
         let mut folded = self.undo.drain(from..);
         let Some(first) = folded.next() else { return };
-        let Entry { author, mut pickers, mut named, run, after, mut dirty, .. } = first;
+        let Entry { author, actor, seq, mut pickers, mut named, run, after, mut dirty, .. } = first;
         for entry in folded {
             pickers.extend(entry.pickers);
             named.join(entry.named);
             dirty.then(entry.dirty);
         }
-        self.undo.push(Entry { label: label.to_owned(), author, pickers, named, run, after, dirty });
+        self.undo.push(Entry { label: label.to_owned(), author, actor, seq, pickers, named, run, after, dirty });
     }
 
     pub fn merge_undo_since(&mut self, depth: usize, label: &str) {

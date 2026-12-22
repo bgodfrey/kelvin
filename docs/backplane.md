@@ -252,6 +252,19 @@ Comments (`crates/app/src/embed/comment.rs`, `core/sch_edit.rs` `item_boxes`; ca
   parts, pads, tracks, vias, zones, shapes, texts, symbols, pins, wires, labels, junctions and sheets are equal on boards A, F and G. The fork adds
   one junction of its own while it loads board F, with a new id each time.
 
+Editing together with agents (`core/coedit.rs`, `crates/api/src/coedit.rs`, `crates/app/src/embed/coedit.rs`). First of three parts; Kelvin does
+not list the capability `coedit` until all three work:
+
+- Every change has an author: the client name of the request, `api` without one, and the person for the editor itself and for clients named
+  `person:...`. Ctrl+Z and Ctrl+Y take the person's own changes only. A later change of an agent on the same items is taken back first, and
+  that agent gets the notice `undo_took_back`. A change of an agent elsewhere keeps the person's redo.
+- `GetChanges`, `GetNotices`, `SetAgentActivity` and `UndoAgentChange` (one change by its number); the events document edited and agent notice.
+- The undo history window still steps through all changes in their order.
+- The change list names an agent's updated footprint under `modified`; the fork names it under `deleted`, and under `created` when it is undone.
+- Tested with `phase0/embed/coedit.py` on Kelvin and bp.17.3 with two agents and the person on board F: 15 steps equal (places, events,
+  notices, change log) but for the point above and Kelvin's own name for a rotation.
+- Not there yet: items the person is editing are not held back from agents, edits of both sides are not merged, and nothing asks about a conflict.
+
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 
 - With nothing unsaved the project is read on a thread and swapped in; view, sheet, layers and selection stay. A file that does not

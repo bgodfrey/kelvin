@@ -1,5 +1,6 @@
 pub mod backplane;
 pub mod board;
+mod coedit;
 pub mod common;
 pub mod editor;
 pub mod embed;

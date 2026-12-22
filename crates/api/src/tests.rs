@@ -17,6 +17,7 @@ use crate::kiapi::common::{ApiRequest, ApiRequestHeader, ApiResponse, ApiStatusC
 use crate::server::ApiServer;
 use crate::utils::{pack_any, unpack_any};
 
+mod coedit;
 mod extensions;
 mod origin;
 mod plan;
@@ -244,7 +245,7 @@ fn a_move_that_the_editor_stages_for_a_client_is_one_undo_entry_at_the_end_of_th
     let end = |server: &mut ApiServer, action: cmd::CommitAction| send(server, &cmd::EndCommit { header: header(), id: Some(id.clone()), action: action as i32, message: "Moved by script".to_string() });
     assert_eq!(status_of(&end(&mut server, cmd::CommitAction::CmaCommit)), ApiStatusCode::AsOk as i32);
     assert_eq!((server.staged_calls(), server.engine.undo_depth(), position(&server)), (0, depth + 1, V2::new(start.x + 1_000_000, start.y)));
-    assert_eq!(server.engine.undo().expect("the entry of the commit").description, "Undo Moved by script");
+    assert_eq!(server.engine.step_in_order(false).expect("the entry of the commit").description, "Undo Moved by script");
     let begin = send(&mut server, &cmd::BeginCommit { header: header() });
     assert_eq!(status_of(&begin), ApiStatusCode::AsOk as i32, "{:?}", begin.status);
     let id = unpack_any::<cmd::BeginCommitResponse>(begin.message.as_ref().expect("a message")).expect("the response unpacks").id.expect("a commit id");
@@ -280,7 +281,7 @@ fn inject_drc_error_puts_a_generic_marker_on_the_board_and_answers_its_id() {
     assert_eq!((markers[0].layer, markers[0].position, markers[0].items.len()), (LAYER_DRC_WARNING, V2::new(1_500_000, -2_500_000), 1));
     assert_eq!((markers[1].uuid.to_string(), markers[1].code, markers[1].layer), (error_id, DrcCode::GenericError, LAYER_DRC_ERROR));
     assert!(markers[1].items.is_empty());
-    server.engine.undo().expect("the marker is undone");
+    server.engine.step_in_order(false).expect("the marker is undone");
     assert_eq!(server.engine.design().board.as_ref().expect("a board").1.markers.len(), 1);
     let refused = send(&mut server, &bc::InjectDrcError { board: Some(board_document("other.kicad_pcb")), ..inject(bc::DrcSeverity::DrsError, "x", Vec::new()) });
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);

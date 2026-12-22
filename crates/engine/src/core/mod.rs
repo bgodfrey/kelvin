@@ -18,6 +18,7 @@ mod circuit_routing;
 mod inspection;
 mod sch_inspection;
 pub mod commands;
+mod coedit;
 pub mod commit;
 pub mod typed_items;
 mod sch_headless;
@@ -543,6 +544,7 @@ use crate::sch::{self, LoadError};
 
 pub use args::{ArgDef, ArgKind, Args, PROBLEMS_SHOWN, Problem, ProblemKind, call_problems, problem_sentences};
 pub use commands::{COMMANDS, CommandDef, find_command};
+pub use coedit::{Activity, Change, CoEdit, Heard, Notice, actor_for_client};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
@@ -609,6 +611,16 @@ pub struct Applied {
     pub diff: Diff,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<Value>,
+}
+
+impl Applied {
+    pub fn join(&mut self, next: Applied) {
+        self.revision = next.revision;
+        self.description = next.description;
+        self.diff.added.extend(next.diff.added);
+        self.diff.removed.extend(next.diff.removed);
+        self.diff.modified.extend(next.diff.modified);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -727,6 +739,9 @@ pub struct Engine {
     route: route_steps::RouteSession,
     undo: Vec<Entry>,
     redo: Vec<Entry>,
+    coedit: CoEdit,
+    actor: String,
+    mingled: bool,
     revision: u64,
     newest_revision: u64,
     modified: BTreeSet<DocId>,
@@ -802,6 +817,9 @@ impl Engine {
             route: route_steps::RouteSession::default(),
             undo: Vec::new(),
             redo: Vec::new(),
+            coedit: CoEdit::default(),
+            actor: String::new(),
+            mingled: false,
             revision: 0,
             newest_revision: 0,
             modified: BTreeSet::new(),
@@ -917,7 +935,7 @@ impl Engine {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.newest_of_person(false).is_some()
     }
 
     pub fn undo_depth(&self) -> usize {
@@ -929,17 +947,18 @@ impl Engine {
     }
 
     pub fn history_top(&self, redo: bool) -> Option<(&str, &Author)> {
-        let entry = if redo { self.redo.last() } else { self.undo.last() }?;
+        let index = self.newest_of_person(redo)?;
+        let entry = if redo { &self.redo[index] } else { &self.undo[index] };
         Some((&entry.label, &entry.author))
     }
 
     pub fn history_named(&self, redo: bool) -> Named {
-        let entry = if redo { self.redo.last() } else { self.undo.last() };
-        entry.map_or_else(Named::default, |entry| entry.named.clone())
+        let stack = if redo { &self.redo } else { &self.undo };
+        self.newest_of_person(redo).map_or_else(Named::default, |index| stack[index].named.clone())
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.newest_of_person(true).is_some()
     }
 
     pub fn modified(&self) -> &BTreeSet<DocId> {

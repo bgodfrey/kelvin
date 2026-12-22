@@ -789,7 +789,7 @@ impl<'a> Commit<'a> {
     }
 
     pub(super) fn revert(self) {
-        put_data_in_previous_state(self.design, None, self.pickers);
+        put_data_in_previous_state(self.design, None, self.pickers, |_, picker| Some(picker));
     }
 }
 
@@ -837,8 +837,8 @@ fn lib_name(item: &Item) -> Option<String> {
     }
 }
 
-pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>) -> Vec<Picker> {
-    let inverted: Vec<Picker> = pickers.into_iter().rev().map(|picker| picker.invert(design, project.as_deref_mut())).collect();
+pub(super) fn put_data_in_previous_state(design: &mut Design, mut project: Option<&mut ProjectFile>, pickers: Vec<Picker>, place: fn(&Design, Picker) -> Option<Picker>) -> Vec<Picker> {
+    let inverted: Vec<Picker> = pickers.into_iter().rev().filter_map(|picker| place(design, picker).map(|picker| picker.invert(design, project.as_deref_mut()))).collect();
     if inverted.iter().any(|picker| picker.kind() == Some("sheet")) {
         design.relink_sheets();
     }

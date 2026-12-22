@@ -32,7 +32,7 @@ use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 use crate::utils::{pack_vector2, unpack_vector2};
 
-pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
+pub(crate) fn validate_document(engine: &Engine, document: Option<&ct::DocumentSpecifier>) -> Result<(), ApiResponseStatus> {
     let document = document.cloned().unwrap_or_default();
     if validate_document_internal(engine, &document) {
         return Ok(());

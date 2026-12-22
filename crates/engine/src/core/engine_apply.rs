@@ -158,15 +158,17 @@ impl Engine {
         }
         let dirty = runs::Dirty::between(dirty_before, self.dirty_zones.clone());
         self.edits.note(self.revision, Some(tx.author.clone()), &tx.label, &diff);
-        match self.undo.last_mut() {
-            Some(previous) if append_undo => {
+        let append = append_undo && self.append_at();
+        match self.undo.last_mut().filter(|_| append) {
+            Some(previous) => {
                 previous.pickers.extend(pickers);
                 previous.named.join(Named::of(&tx.calls));
                 previous.dirty.then(dirty);
+                self.clear_redo_after();
+                self.record_newest();
             }
-            _ => self.push_entry(tx.label.clone(), tx.author, pickers, Named::of(&tx.calls), dirty),
+            None => self.push_entry(tx.label.clone(), tx.author, pickers, Named::of(&tx.calls), dirty),
         }
-        self.redo.clear();
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
     }
 
@@ -192,28 +194,26 @@ impl Engine {
         Ok(seen)
     }
 
-    pub fn undo(&mut self) -> Option<Applied> {
+    pub(super) fn ready_to_step(&mut self, _undo: bool) -> Option<()> {
         #[cfg(any(test, debug_assertions))]
-        if self.panic_in_undo {
+        if _undo && self.panic_in_undo {
             panic!("test: undo panics");
         }
         if self.drafting.is_some() {
             return None;
         }
         self.end_route();
-        let entry = self.undo.pop()?;
-        let applied = self.restore(entry, "Undo", false);
-        Some(applied)
+        Some(())
+    }
+
+    pub fn undo(&mut self) -> Option<Applied> {
+        self.ready_to_step(true)?;
+        self.step(self.newest_of_person(false)?, false)
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
-        if self.drafting.is_some() {
-            return None;
-        }
-        self.end_route();
-        let entry = self.redo.pop()?;
-        let applied = self.restore(entry, "Redo", true);
-        Some(applied)
+        self.ready_to_step(false)?;
+        self.step(self.newest_of_person(true)?, true)
     }
 
     pub fn project_modified(&self) -> bool {
@@ -364,8 +364,12 @@ impl Engine {
     }
 
     pub(super) fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
+        self.put_back_by(pickers, |_, picker| Some(picker))
+    }
+
+    fn put_back_by(&mut self, pickers: Vec<Picker>, place: fn(&Design, Picker) -> Option<Picker>) -> Vec<Picker> {
         self.drop_route_tool();
-        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
+        let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers, place);
         if let Some(project) = self.project.as_mut() {
             if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
                 read_project_settings(&mut self.design, &project.file);
@@ -389,7 +393,8 @@ impl Engine {
 
     pub(super) fn restore(&mut self, mut entry: Entry, verb: &str, redo: bool) -> Applied {
         let current = self.dirty_zones.clone();
-        let pickers = self.put_back(std::mem::take(&mut entry.pickers));
+        let place = if self.mingled { coedit::placed } else { |_: &Design, picker| Some(picker) };
+        let pickers = self.put_back_by(std::mem::take(&mut entry.pickers), place);
         if entry.dirty.expect.as_ref() == Some(&current) {
             self.dirty_zones = std::mem::take(&mut entry.dirty.restore);
         } else {
@@ -403,6 +408,7 @@ impl Engine {
         let description = format!("{verb} {}", entry.label);
         self.edits.note(self.revision, None, &description, &diff);
         let entry = Entry { pickers, ..entry };
+        self.record_undone(&entry);
         if redo { self.undo.push(entry) } else { self.redo.push(entry) }
         Applied { revision: self.revision, description, diff, output: Vec::new() }
     }

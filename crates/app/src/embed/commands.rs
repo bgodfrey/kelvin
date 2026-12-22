@@ -45,6 +45,7 @@ pub struct Main {
     watch: Watch,
     told: Told,
     plan: plan::Told,
+    coedit: kelvin_engine::core::CoEdit,
     pub(super) checking: Checking,
 }
 
@@ -379,6 +380,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     main.plan.report(s, &session.link);
+    super::coedit::report(s, &main.coedit, &session.link);
     let mut changed = false;
     if !main.watch.reselecting() {
         main.told.report(s, session);

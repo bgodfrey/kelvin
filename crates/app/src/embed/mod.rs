@@ -2,6 +2,7 @@
 // kicad/kicad.cpp (--embedded, --parent-window, --toplevel-window, --api-socket, --parent-pid, --theme).
 
 mod checks;
+mod coedit;
 mod commands;
 mod comment;
 mod keys;

@@ -362,6 +362,7 @@ impl State {
 
     pub(crate) fn after_revert(&mut self, previous: Engine, title: &str) {
         if let Some(engine) = self.engine.as_mut() {
+            engine.join_coedit(previous.coedit());
             engine.host_app(knows_action);
             engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
             engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
@@ -510,8 +511,7 @@ impl State {
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
         engine.host_app(knows_action);
         let front_key = project_key(engine);
-        let mut live: HashSet<PathBuf> = HashSet::new();
-        live.insert(front_key.clone());
+        let mut live: HashSet<PathBuf> = HashSet::from([front_key.clone()]);
         for parked in self.workspace.parked() {
             if let Some(parked_engine) = parked.engine.as_ref() {
                 live.insert(project_key(parked_engine));
@@ -732,7 +732,7 @@ mod tests {
         let (after, moved) = state(&s);
         assert_eq!(after, depth + 1, "the end of the commit writes one entry");
         assert_ne!(moved, start, "the footprint is where the user dropped it");
-        assert_eq!(s.engine.as_mut().unwrap().undo().expect("the entry").description, "Undo Moved by script");
+        assert_eq!(s.engine.as_mut().unwrap().step_in_order(false).expect("the entry").description, "Undo Moved by script");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

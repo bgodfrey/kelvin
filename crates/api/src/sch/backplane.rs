@@ -92,7 +92,7 @@ pub(crate) fn open_document(engine: &Engine) -> Result<ct::DocumentSpecifier, Ap
     Ok(ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypeSchematic as i32, project: Some(ct::ProjectSpecifier { name, path }), identifier: None })
 }
 
-pub(super) fn validate_document(engine: &Engine, design: &Design, asked: Option<&ct::DocumentSpecifier>) -> Result<Option<KiidPath>, ApiResponseStatus> {
+pub(crate) fn validate_document(engine: &Engine, design: &Design, asked: Option<&ct::DocumentSpecifier>) -> Result<Option<KiidPath>, ApiResponseStatus> {
     let asked = asked.filter(|asked| asked.r#type() == ct::DocumentType::DoctypeSchematic).ok_or_else(unhandled)?;
     let given = asked.project.clone().unwrap_or_default();
     let open = open_document(engine)?.project.unwrap_or_default();

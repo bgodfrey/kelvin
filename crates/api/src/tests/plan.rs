@@ -4,7 +4,7 @@ use crate::kiapi::backplane::plan as bp;
 const BOARD: &str = "pic_programmer.kicad_pcb";
 const PLAN: &str = r#"{"corridors":[{"id":"c-1","layer":"F.Cu","path":[[0,0],[10,0]],"status":"approved"}]}"#;
 
-fn send_as<M: prost::Name>(server: &mut ApiServer, client: &str, message: &M) -> ApiResponse {
+pub(super) fn send_as<M: prost::Name>(server: &mut ApiServer, client: &str, message: &M) -> ApiResponse {
     let bytes = crate::server::request_bytes(server.token(), client, message);
     ApiResponse::decode(server.handle(1, &bytes).as_slice()).expect("the response decodes")
 }
@@ -27,11 +27,11 @@ fn an_agent_proposes_a_plan_the_person_approves_it_and_undo_takes_it_back() {
     assert_eq!(status(&server), Some("proposed"));
     assert_eq!(status_of(&send_as(&mut server, "backplane", &approve)), ApiStatusCode::AsOk as i32);
     assert_eq!(status(&server), Some("approved"));
-    server.engine.undo().expect("the approval is undone");
+    server.engine.step_in_order(false).expect("the approval is undone");
     assert_eq!(status(&server), Some("proposed"));
-    server.engine.undo().expect("the proposal is undone");
+    server.engine.step_in_order(false).expect("the proposal is undone");
     assert_eq!(status(&server), None);
-    server.engine.redo().expect("the proposal is made again");
+    server.engine.step_in_order(true).expect("the proposal is made again");
     server.engine.save().expect("the board is saved");
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(directory.join("pic_programmer.kicad_plan")).unwrap()).unwrap();
     assert_eq!((&saved["corridors"][0]["author"], &saved["history"][0]["actor"]), (&"agent:one".into(), &"agent:one".into()));
@@ -76,7 +76,7 @@ fn an_approved_corridor_is_routed_again_and_undo_takes_the_new_tracks_off() {
     assert!(!routed.created.is_empty());
     assert!(step(&mut server).done);
     for _ in 0..2 {
-        server.engine.undo().unwrap();
+        server.engine.step_in_order(false).unwrap();
     }
     assert!(tracks_of(&server, code).is_empty());
 }

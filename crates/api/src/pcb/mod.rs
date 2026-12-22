@@ -7,7 +7,7 @@ mod document;
 mod embedded;
 mod flip;
 mod geometry;
-mod info;
+pub(crate) mod info;
 mod item_settings;
 mod items;
 mod move_items;

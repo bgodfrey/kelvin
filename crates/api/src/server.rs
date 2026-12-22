@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use kelvin_engine::backplane;
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{Call, CoEdit, Engine, actor_for_client};
 use kelvin_engine::kiid::Kiid;
 use prost::Message;
 
@@ -80,13 +80,14 @@ pub struct ApiServer {
     pub(crate) project: Option<PathBuf>,
     pub(crate) save_gate: Option<SaveGate>,
     pub(crate) shutdown_requested: bool,
+    own_log: Option<CoEdit>,
 }
 
 impl ApiServer {
     pub fn new(engine: Engine) -> ApiServer {
         let pcb = engine.design().board.is_some().then(PcbHandler::new);
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false }
+        ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: Some(CoEdit::default()) }
     }
 
     pub fn for_session(engine: &Engine, token: &str) -> ApiServer {
@@ -95,7 +96,7 @@ impl ApiServer {
             pcb.keep_reverted = true;
         }
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
-        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false }
+        ApiServer { token: token.to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch, project: None, save_gate: None, shutdown_requested: false, own_log: None }
     }
 
     pub fn set_save_gate(&mut self, gate: SaveGate) {
@@ -215,7 +216,7 @@ impl ApiServer {
             let response = ApiResponse { header, status: Some(status(ApiStatusCode::AsTokenMismatch, message)), message: None };
             return response.encode_to_vec();
         }
-        let result = self.dispatch(connection, &request);
+        let result = if backplane::compatible() { self.dispatch_as_actor(connection, &request) } else { self.dispatch(connection, &request) };
         let response = match result {
             Ok(mut response) => {
                 response.header = header;
@@ -233,6 +234,20 @@ impl ApiServer {
         response.encode_to_vec()
     }
 
+    fn dispatch_as_actor(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
+        let actor = actor_for_client(request.header.as_ref().map_or("", |header| header.client_name.as_str()));
+        if let Some(log) = &self.own_log {
+            self.engine.join_coedit(log);
+        }
+        let before = self.engine.act_as(actor);
+        let result = self.dispatch(connection, request);
+        self.engine.act_as(&before);
+        if result.is_ok() && request.message.as_ref().is_some_and(|message| message.type_url.contains(".Get")) {
+            self.engine.coedit().log().note_read(actor);
+        }
+        result
+    }
+
     fn dispatch(&mut self, connection: u64, request: &ApiRequest) -> ApiResult {
         let Some(message) = &request.message else {
             return Err(bad_request("request has no inner message"));
@@ -242,7 +257,7 @@ impl ApiServer {
         };
         let type_name = type_name.to_string();
         if backplane::compatible()
-            && let Some(result) = self.handle_lifecycle(&type_name, request)
+            && let Some(result) = self.handle_lifecycle(&type_name, request).or_else(|| self.handle_coedit(&type_name, request))
         {
             return result;
         }

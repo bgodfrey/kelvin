@@ -298,7 +298,7 @@ fn kelvin_optimize_tracks_shortens_the_named_net_and_names_the_tracks_that_it_to
     let after = server.engine.design().pcb().tracks.to_vec();
     assert_eq!(after.len(), response.changed.len());
     assert!(after.iter().all(|track| response.changed.iter().any(|id| id.value == track.uuid().to_string())));
-    server.engine.undo().expect("the optimization is undone");
+    server.engine.step_in_order(false).expect("the optimization is undone");
     assert_eq!(server.engine.design().pcb().tracks.to_vec(), before);
     let refused = send(&mut server, &bc::KelvinOptimizeTracks { header, nets: vec!["N1".to_string()], items: vec![kiid("dddddddd-0000-4000-8000-000000000001")], ..Default::default() });
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);

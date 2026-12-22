@@ -106,22 +106,12 @@ impl State {
 }
 
 fn walk_to(engine: &mut Engine, applied: usize) -> Option<Applied> {
+    let redo = engine.undo_depth() < applied;
     let mut all: Option<Applied> = None;
-    loop {
-        let step = match engine.undo_depth().cmp(&applied) {
-            std::cmp::Ordering::Greater => engine.undo(),
-            std::cmp::Ordering::Less => engine.redo(),
-            std::cmp::Ordering::Equal => break,
-        };
-        let Some(step) = step else { break };
+    while if redo { engine.undo_depth() < applied } else { engine.undo_depth() > applied } {
+        let Some(step) = engine.step_in_order(redo) else { break };
         match all.as_mut() {
-            Some(all) => {
-                all.revision = step.revision;
-                all.description = step.description;
-                all.diff.added.extend(step.diff.added);
-                all.diff.removed.extend(step.diff.removed);
-                all.diff.modified.extend(step.diff.modified);
-            }
+            Some(all) => all.join(step),
             None => all = Some(step),
         }
     }
