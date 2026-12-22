@@ -106,6 +106,10 @@ fn adopt(s: &mut State, session: &Session, engine: Engine, files: &[PathBuf]) {
 }
 
 impl Watch {
+    pub fn reselecting(&self) -> bool {
+        self.reselect
+    }
+
     pub fn poll(&mut self, s: &mut State, session: &Session, now: f64, tx: &mut Tx) -> bool {
         tx.wake_at(now + LOOK);
         if self.reselect && !s.rebuilding_board() {

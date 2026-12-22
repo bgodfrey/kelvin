@@ -157,6 +157,7 @@ pub struct SchRenderSettings {
     pub highlight_netclass_colors_alpha: f64,
     pub default_font: String,
     pub world_per_pixel: f64,
+    pub halo_limit: f64,
 }
 
 impl SchRenderSettings {
@@ -198,6 +199,7 @@ impl SchRenderSettings {
             highlight_netclass_colors_alpha: 0.6,
             default_font: "KiCad Font".to_string(),
             world_per_pixel: 0.0,
+            halo_limit: f64::INFINITY,
         }
     }
 

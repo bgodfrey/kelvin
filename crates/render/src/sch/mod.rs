@@ -36,7 +36,7 @@ pub use gal::FIELD_PART_BASE;
 pub use context::SheetContext;
 pub use dangling::{Dangling, symbol_pins, transform_coordinate};
 pub use ds_editor::{DrawingSheetScene, DsHandle, DsLayers, DsLook, build_drawing_sheet_scene, insert_drawing_sheet_items, insert_drawing_sheet_items_mirrored};
-pub use highlight::{cross_probe_connection, net_highlights, nets_highlights, NetHighlight};
+pub use highlight::{connected_items, cross_probe_connection, net_highlights, nets_highlights, Connected, NetHighlight};
 pub use inputs::{Connectivity, ItemState, LabelNet, NetStyle};
 pub use kelvin::kelvin_sheet_theme;
 pub use markers::{ErcMarker, ScreenMarker};

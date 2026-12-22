@@ -151,12 +151,18 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
   keys on, and notices the holder being moved.
 - The 3D view leaves out the parts Kelvin makes up where a footprint has no model, as KiCad does (upstream's Studio look shows them).
   "Hide synthesized parts" in its Appearance panel turns them on; the choice is kept.
+- `ET_SELECTION_CHANGED` names what the person selected: parts, pins, and the nets of tracks, vias, zones, wires and labels. A
+  selection made by the host, a reload or a change of editor is not reported. In the schematic a net is selected on the shown
+  sheet, on the board it is highlighted, as in the fork (`crates/app/src/embed/selection.rs`).
+- Kelvin fix, also with the switch off: parts of a sheet that is used several times share their symbol's id, so one footprint
+  took the footprints of the other copies into the selection. A footprint now brings only its own symbol, and a symbol the
+  footprint of the copy on the shown sheet (board F: 8 parts selected instead of 1).
 - An embedded Kelvin has no first-run screen, tour, update check, single-instance check or saved window position.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` by reference, pin (selects the part) and id | `SelectItems` by net, place or box; symbol, footprint, Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme; document reloaded, reload conflict | Selection changed, dialogs, progress, comments, markers, checks, plan view |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` | Symbol, footprint, Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme; document reloaded, reload conflict; selection changed | Dialogs, progress, comments, markers, checks, plan view |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when that editor has changes, because Kelvin holds both in one project.
@@ -174,6 +180,9 @@ Fixed on the way, with the switch off too:
 
 - A box or line drawn before the first text of a sheet put the ground behind the texts on top of them: only slivers of the
   letters showed. That ground was also darkened when a selection dims the rest.
+- That ground is four pixels wide at the zoom of the last paint, and a new zoom alone does not paint a sheet without named
+  groups again. A sheet painted before it was shown, as after `SetTheme`, or far zoomed out hid its wires, symbols and texts
+  once zoomed in. It is now never wider than at the zoom that shows the whole page.
 - "Reload", then "Save", in the question about a file that changed on disk asked the same question again without end.
 - The first change to a view that was never shown, with a part selected, framed the part for a canvas of size zero (a wild
   zoom; a crash in debug builds).

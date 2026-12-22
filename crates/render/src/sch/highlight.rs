@@ -68,6 +68,34 @@ pub fn cross_probe_connection(schematic: &Schematic, settings: &SchematicSetting
     })
 }
 
+pub struct Connected {
+    pub id: Kiid,
+    pub net: String,
+    pub sheet_pin: bool,
+}
+
+pub fn connected_items(schematic: &Schematic, settings: &SchematicSettings) -> Vec<Vec<Connected>> {
+    with_graph(schematic, settings, |graph| {
+        let mut sheets = Vec::new();
+        for sheet in 0..graph.design.sheets.len() {
+            let index = graph.design.sheets[sheet].screen;
+            let screen = graph.design.screen(index);
+            let mut connected = Vec::new();
+            for (at, entry) in graph.table.items.iter().enumerate().filter(|(_, entry)| entry.screen == index) {
+                let Some(conn) = graph.connection(at, sheet) else { continue };
+                let id = match &screen.items[entry.index] {
+                    SchItem::Symbol(symbol) => symbol.pins[entry.sub].uuid,
+                    SchItem::Sheet(sheet) => sheet.pins[entry.sub].uuid,
+                    other => other.uuid(),
+                };
+                connected.push(Connected { id, net: graph.conns.name(conn, false).to_owned(), sheet_pin: entry.ty == ItemType::SheetPin });
+            }
+            sheets.push(connected);
+        }
+        sheets
+    })
+}
+
 fn all_members(graph: &ConnectionGraph, conn: usize) -> Vec<usize> {
     let members = graph.conns.members(conn);
     let mut out = members.clone();

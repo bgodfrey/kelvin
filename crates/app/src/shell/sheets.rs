@@ -264,7 +264,9 @@ impl Sheets {
     fn colored_settings(&self, context: &SheetContext, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings) -> SchRenderSettings {
         let mut render = self.render_settings(cfg);
         render.layer_colors = colors.into_iter().collect();
-        render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * self.pixels_per_point) } else { f64::from(context.page_size().x) / FIT_PIXELS };
+        let whole_page = f64::from(context.page_size().x) / FIT_PIXELS;
+        render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * self.pixels_per_point) } else { whole_page };
+        render.halo_limit = whole_page;
         render
     }
 

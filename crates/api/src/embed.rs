@@ -157,9 +157,17 @@ impl Embed {
     }
 
     pub fn post(&self, kind: EventType, frame: Option<pb::FrameInfo>, detail: String) {
+        self.push(pb::Event { r#type: kind as i32, frame, detail, ..pb::Event::default() });
+    }
+
+    pub fn post_selection(&self, frame: pb::FrameInfo, selection: pb::ItemNames) {
+        self.push(pb::Event { r#type: EventType::EtSelectionChanged as i32, frame: Some(frame), selection: Some(selection), ..pb::Event::default() });
+    }
+
+    fn push(&self, mut event: pb::Event) {
         let mut state = self.state();
         state.next += 1;
-        let event = pb::Event { seq: state.next, r#type: kind as i32, frame, detail, ..pb::Event::default() };
+        event.seq = state.next;
         if state.events.len() == MAX_EVENTS {
             state.events.pop_front();
         }

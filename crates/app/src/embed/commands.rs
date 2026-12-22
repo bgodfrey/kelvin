@@ -14,6 +14,7 @@ use rune::Tx;
 
 use super::keys::Chord;
 use super::reload::Watch;
+use super::selection::{self, Told};
 use super::x11::KINDS;
 use super::{SESSION, Session};
 use crate::preferences::appearance::Choice;
@@ -37,6 +38,7 @@ pub struct Main {
     own_appearance: Option<Choice>,
     quit_at: Option<f64>,
     watch: Watch,
+    told: Told,
 }
 
 fn kind_of(view: View) -> Option<FrameKind> {
@@ -227,7 +229,7 @@ impl Main {
             Command::Hide(request) => link.answer(hide(session, &request)),
             Command::Attach(request) => link.answer(attach(session, &request)),
             Command::ReservedKeys(request) => link.answer(reserve(session, &request)),
-            Command::Select(request) => link.answer(select(s, &request)),
+            Command::Select(request) => link.answer(selection::select(s, session, &request)),
             Command::Reload(request) => link.answer(self.watch.reload(s, session, &request)),
             Command::Resolve(request) => link.answer(self.watch.resolve(s, session, &request)),
         }
@@ -299,26 +301,6 @@ fn reserve(session: &Session, request: &pb::SetReservedKeys) -> Answer<pb::SetRe
     Ok(pb::SetReservedKeysResponse { chords: names })
 }
 
-fn select(s: &mut State, request: &pb::SelectItems) -> Answer<pb::SelectItemsResponse> {
-    let kind = known(request.kind)?;
-    let (mut ids, mut found, missing) = components(s, &request.references);
-    let (mut pins, mut no_pins) = (Vec::new(), Vec::new());
-    for pin in &request.pins {
-        let owner = pin.rsplit_once('.').map(|(reference, _)| components(s, &[reference.to_owned()]).0).unwrap_or_default();
-        if owner.is_empty() { no_pins.push(pin.clone()) } else { pins.push(pin.clone()) }
-        ids.extend(owner);
-    }
-    ids.extend(request.ids.iter().filter_map(|id| Kiid::parse(&id.value)));
-    found.dedup();
-    s.select_from_the_host(ids, request.zoom);
-    Ok(pb::SelectItemsResponse {
-        found: Some(pb::ItemNames { references: found, pins, ..pb::ItemNames::default() }),
-        not_found: Some(pb::ItemNames { references: missing, pins: no_pins, nets: request.nets.clone() }),
-        kind: kind as i32,
-        ..pb::SelectItemsResponse::default()
-    })
-}
-
 impl State {
     fn select_from_the_host(&mut self, ids: HashSet<Kiid>, zoom: bool) {
         self.set_selection(ids);
@@ -357,6 +339,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let mut changed = false;
+    if !main.watch.reselecting() {
+        main.told.report(s, session);
+    }
     while let Some(kind) = { session.shown.lock().unwrap_or_else(PoisonError::into_inner).pop_front() } {
         if session.windows.at_home(kind) {
             changed |= view_of(kind) != Some(s.ui.view);
@@ -369,6 +354,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= main.watch.poll(s, session, now, tx);
+    if changed {
+        main.told.is_the_host_s(s);
+    }
     main.report_view(s, session);
     main.sample(s, session, now, tx);
     if let Some((_, since)) = main.undrawn {

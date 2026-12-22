@@ -286,7 +286,7 @@ impl Painter<'_> {
         if self.settings.is_printing {
             return;
         }
-        let extra = (4.0 * self.settings.world_per_pixel).round() as i32;
+        let extra = (4.0 * self.settings.world_per_pixel.min(self.settings.halo_limit)).round() as i32;
         let extra = if extra > 0 { extra } else { (attrs.stroke_width / 2).max(1) };
         let keep = (gal.stroke_color.clone(), gal.fill_color.clone());
         gal.stroke_color = self.settings.background();

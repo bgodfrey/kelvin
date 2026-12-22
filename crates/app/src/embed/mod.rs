@@ -4,6 +4,7 @@
 mod commands;
 mod keys;
 mod reload;
+mod selection;
 mod x11;
 
 use std::collections::VecDeque;
