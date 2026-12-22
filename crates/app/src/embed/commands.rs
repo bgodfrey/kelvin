@@ -161,7 +161,7 @@ impl Main {
 
     fn turn_to(&mut self, s: &mut State, kind: FrameKind) {
         if let Some(view) = view_of(kind) {
-            s.set_view(view);
+            if view == View::Board3d { s.show_3d_view() } else { s.set_view(view) }
             self.view = Some(view);
         }
     }

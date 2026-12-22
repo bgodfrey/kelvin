@@ -26,10 +26,15 @@ impl Parts {
     }
 }
 
+fn unset(backplane: bool) -> Parts {
+    Parts { fill_missing: false, hide_synthesized: backplane }
+}
+
 pub fn load(dir: &Path) -> Parts {
     let settings = crate::kelvin_json::read(dir);
-    let flag = |pointer: &str| settings.pointer(pointer).and_then(Value::as_bool).unwrap_or(false);
-    Parts { fill_missing: flag("/missing_models/fill"), hide_synthesized: flag("/missing_models/hide_synthesized") }
+    let flag = |pointer: &str, unset: bool| settings.pointer(pointer).and_then(Value::as_bool).unwrap_or(unset);
+    let unset = unset(kelvin_engine::backplane::compatible());
+    Parts { fill_missing: flag("/missing_models/fill", unset.fill_missing), hide_synthesized: flag("/missing_models/hide_synthesized", unset.hide_synthesized) }
 }
 
 pub fn save(dir: &Path, parts: Parts) -> Result<(), String> {
@@ -40,9 +45,9 @@ pub fn save(dir: &Path, parts: Parts) -> Result<(), String> {
 
 pub fn at_start() -> Parts {
     if session_only() {
-        return Parts::default();
+        return unset(kelvin_engine::backplane::compatible());
     }
-    user_settings_dir().map_or_else(Parts::default, |dir| load(&dir))
+    user_settings_dir().map_or_else(|| unset(kelvin_engine::backplane::compatible()), |dir| load(&dir))
 }
 
 impl Viewer3d {
@@ -91,6 +96,7 @@ mod tests {
         let dir = crate::test_ref::scratch("parts");
         assert_eq!(load(&dir), Parts::default());
         assert!(!load(&dir).synthesized());
+        assert!(!Parts { fill_missing: true, ..unset(true) }.synthesized(), "Backplane gets no made-up parts, in the Studio look either");
         std::fs::create_dir_all(&dir).expect("a scratch folder");
         std::fs::write(dir.join("kelvin.json"), r#"{"appearance":{"theme":"dark"}}"#).expect("settings");
         let chosen = Parts { fill_missing: true, hide_synthesized: true };

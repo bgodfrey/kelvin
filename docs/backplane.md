@@ -149,6 +149,8 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
   unmap them itself, as with the fork.
 - A connection of its own, on its own thread, follows the container's size, takes the keyboard on a click, passes the reserved
   keys on, and notices the holder being moved.
+- The 3D view leaves out the parts Kelvin makes up where a footprint has no model, as KiCad does (upstream's Studio look shows them).
+  "Hide synthesized parts" in its Appearance panel turns them on; the choice is kept.
 - An embedded Kelvin has no first-run screen, tour, update check, single-instance check or saved window position.
 
 | Served | Not yet |
