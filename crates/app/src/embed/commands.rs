@@ -16,6 +16,7 @@ use super::checks::Checking;
 use super::comment;
 use super::keys::Chord;
 use super::markers;
+use super::plan;
 use super::library;
 use super::reload::Watch;
 use super::selection::{self, Told};
@@ -43,6 +44,7 @@ pub struct Main {
     quit_at: Option<f64>,
     watch: Watch,
     told: Told,
+    plan: plan::Told,
     pub(super) checking: Checking,
 }
 
@@ -263,6 +265,7 @@ impl Main {
             Command::GetMarkers(request) => link.answer(markers::list(s, session, &mut self.checking, &request)),
             Command::SetHostMarkers(request) => link.answer(markers::set(s, session, request)),
             Command::ClickMarker(request) => link.answer(markers::click(s, session, &mut self.checking, &request)),
+            Command::SelectPlan(request) => link.answer(plan::select(s, &request)),
             Command::Comment(_) => unreachable!("answered by its own thread"),
         }
     }
@@ -375,6 +378,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if !main.ready {
         return false;
     }
+    main.plan.report(s, &session.link);
     let mut changed = false;
     if !main.watch.reselecting() {
         main.told.report(s, session);

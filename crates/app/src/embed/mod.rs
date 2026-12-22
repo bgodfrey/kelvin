@@ -7,6 +7,7 @@ mod comment;
 mod keys;
 mod library;
 mod markers;
+mod plan;
 mod reload;
 mod selection;
 mod x11;

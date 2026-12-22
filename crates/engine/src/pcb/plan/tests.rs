@@ -148,3 +148,31 @@ fn an_unlocked_item_and_a_second_move_leave_no_old_word_for_the_agent() {
     assert_eq!(told(&plan), [("path", "p-1", "the person moved p-1 by (0.00, -1.00) mm: keep it there")]);
     assert!(plan.planes[0].edited && plan.planes[0].outline[0][0] == V2::new(1_000_000, -1_005_000));
 }
+
+#[test]
+fn a_click_takes_the_note_then_a_held_corner_then_the_corridor_routed_last_then_the_plane() {
+    let mut plan = plan();
+    for corridor in &mut plan.corridors {
+        corridor.layer = "F.Cu".to_owned();
+    }
+    plan.planes[0].layer = "F.Cu".to_owned();
+    (plan.corridors[0].order, plan.corridors[1].order, plan.corridors[2].order) = (3, 1, 2);
+    let hit = |plan: &BoardPlan, x: i32, y: i32, held: &[&str]| plan.hit(V2::new(x * 100_000, y * 100_000), "F.Cu", &ids(held), 10_000.0).map(|hit| (hit.id, hit.corner));
+    assert_eq!(hit(&plan, 50, 50, &[]), Some(("c-1".to_owned(), None)), "three cross here and c-1 is routed last");
+    assert_eq!(hit(&plan, 0, 100, &["c-2"]), Some(("c-2".to_owned(), Some(0))), "a corner of the selected one wins over c-3 on top");
+    assert_eq!(hit(&plan, 40, 5, &[]), Some(("p-1".to_owned(), None)));
+    assert_eq!(hit(&plan, 90, 50, &[]), None);
+    plan.add_note(V2::new(4_900_000, 4_900_000), "*", "", "wide");
+    assert_eq!(hit(&plan, 50, 50, &["c-1"]), Some(("n-1".to_owned(), None)));
+}
+
+#[test]
+fn a_click_on_nothing_here_finds_the_corridor_of_another_layer_before_its_plane() {
+    let mut plan = plan();
+    plan.planes[0].layer = "In1.Cu".to_owned();
+    plan.planes[0].outline[0] = vec![V2::ZERO, V2::new(10_000_000, 0), V2::new(10_000_000, 10_000_000), V2::new(0, 10_000_000)];
+    let other = |x: i32, y: i32| plan.hit_other_layer(V2::new(x * 1_000_000, y * 1_000_000), "F.Cu", &Ids::new(), 10_000.0);
+    assert_eq!(other(5, 5), Some(("c-3".to_owned(), "B.Cu".to_owned())));
+    assert_eq!(other(8, 6), Some(("p-1".to_owned(), "In1.Cu".to_owned())));
+    assert_eq!(other(20, 20), None);
+}

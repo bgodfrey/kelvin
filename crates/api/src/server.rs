@@ -140,6 +140,12 @@ impl ApiServer {
         }
     }
 
+    pub fn set_plan_view(&mut self, shown: bool, busy: bool) {
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.set_plan_view(shown, busy);
+        }
+    }
+
     pub fn view(&self) -> Option<EditorView> {
         self.pcb.as_ref().and_then(PcbHandler::view)
     }

@@ -72,7 +72,7 @@ pub(crate) mod explain;
 pub(crate) mod workspace; pub(crate) mod tour;
 pub use engine_away::{holds, holds_input};
 mod history;
-mod hud; mod rail; mod whats_new;
+mod hud; pub(crate) mod plan; mod rail; mod whats_new;
 pub(crate) mod dock;
 pub(crate) mod frame;
 pub(crate) mod titlebar;
@@ -2914,7 +2914,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.auto_repeat.released();
     if !palette::blocks_canvas_keys(s, tx) && !modal {
         if ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) { return true; }
-        if crate::embed::comment_key(s, ev) || tools::on_key(s, ev, tx) { return true; }
+        if crate::embed::comment_key(s, ev) || plan::key(s, ev) || tools::on_key(s, ev, tx) { return true; }
     }
     let mut candidates = s.keymap.actions(ev, tx, s.area());
     candidates.retain(|action| crate::ai_switch::visible(s, *action));
@@ -3079,7 +3079,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | crate::embed::poll(s, now, tx) | s.take_console_output();
+    let called = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | plan::panel::poll(s, now, tx) | crate::embed::poll(s, now, tx) | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);

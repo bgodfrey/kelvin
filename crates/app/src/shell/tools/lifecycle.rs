@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn end_active(s: &mut State) {
+pub(crate) fn end_active(s: &mut State) {
     route::give_back_now(s);
     for _ in 0..4 {
         if s.tools.active.is_none() {
@@ -12,7 +12,7 @@ pub(super) fn end_active(s: &mut State) {
     close_cards(s);
 }
 
-pub(super) fn take_over(s: &mut State) {
+pub(crate) fn take_over(s: &mut State) {
     end_active(s);
     s.tools.select.cancel();
 }
@@ -35,6 +35,7 @@ pub(super) fn cancel_variant(s: &mut State) {
         Some(Active::ZoomArea) => zoom_area::cancel(s),
         Some(Active::PointEdit(_)) => point_edit::cancel(s),
         Some(Active::Probe) => probe::cancel(s),
+        Some(Active::Plan(_)) => super::super::plan::cancel(s),
         Some(Active::Delete) => {
             s.tools.active = None;
             if s.tools.select.clarify.take().is_some() {

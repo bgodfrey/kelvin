@@ -891,6 +891,7 @@ fn empty_board(s: &State) -> Option<El> {
 pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     let mut out: Vec<El> = tools::grid(s).into_iter().filter(|_| !s.tour_revealing()).collect();
     if canvas_shown {
+        out.extend(super::plan::overlay(s));
         out.extend(empty_board(s));
     }
     out.extend(tools::cursor(s).filter(|_| canvas_shown));

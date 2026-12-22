@@ -12,7 +12,7 @@ use crate::kiapi::backplane::embed::{self as pb, EventType, FrameKind};
 use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, failure_bytes, status};
 
-const CAPABILITIES: [&str; 7] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63"];
+const CAPABILITIES: [&str; 10] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63", "plan-keys", "plan-view-api", "plan-select"];
 const MAX_EVENTS: usize = 1024;
 const DEFAULT_BATCH: usize = 256;
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -34,6 +34,7 @@ pub enum Command {
     SetHostMarkers(pb::SetHostMarkers),
     ClickMarker(pb::ClickMarker),
     Comment(pb::CommentSelection),
+    SelectPlan(bp::plan::SelectPlanItems),
 }
 
 pub enum Routed {
@@ -270,6 +271,7 @@ impl Embed {
             None if name == "kiapi.backplane.Shutdown" => {
                 return Routed::Answer(self.answer::<bp::ShutdownResponse>(Err(bad_request("an embedded editor is closed with Close"))));
             }
+            None if name == "kiapi.backplane.plan.SelectPlanItems" => parse(&request).map(Command::SelectPlan),
             None => return Routed::Api,
             Some("GetFrames") => return Routed::Answer(self.answer(Ok(self.get_frames()))),
             Some("NextEvents") => return self.immediate(&request, |request: pb::NextEvents| self.next_events(&request, events_socket)),

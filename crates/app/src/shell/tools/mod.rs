@@ -22,11 +22,7 @@ mod courtyard;
 pub use courtyard::{scene as courtyard_scene, take_courtyards};
 #[cfg(test)]
 pub use courtyard::conflicting_pair;
-mod draw;
-mod drill_origin;
-mod zoom_area;
-mod point_edit;
-mod autostart;
+mod draw; mod drill_origin; mod zoom_area; mod point_edit; mod autostart;
 pub(super) mod group_frame;
 mod angle_item;
 mod board_prune;
@@ -40,11 +36,7 @@ mod inline_drag;
 mod net_collision;
 mod draw_dimension;
 pub(super) mod draw_marks;
-mod draw_import;
-mod draw_table;
-mod pair_card;
-mod break_card;
-mod inspect_pick;
+mod draw_import; mod draw_table; mod pair_card; mod break_card; mod inspect_pick;
 mod via_card;
 mod via_net_card;
 mod rotate_card;
@@ -107,8 +99,8 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
 use rune::{Drag, El, KeyEvent, Mods, Phase, PointerEvent, Tx};
 
-use lifecycle::{cancel_variant, end_active, same_tool, take_over};
-pub(crate) use lifecycle::close_cards;
+use lifecycle::{cancel_variant, same_tool};
+pub(crate) use lifecycle::{close_cards, end_active, take_over};
 use super::{BOARD, FOOTPRINT, State, View, keymap::Action};
 
 pub use board::{BoardEditor, description, engine_item};
@@ -170,6 +162,7 @@ pub enum Active {
     Origin(&'static str),
     ZoomArea,
     PointEdit(point_edit::PointEdit),
+    Plan(Box<super::plan::PlanView>),
 }
 
 #[derive(Default)]
@@ -205,6 +198,7 @@ pub struct Tools {
     pub hint: hint::Hint,
     pin_card: Option<probe::PinCard>,
     router: Option<route::Worker>,
+    pub plan: super::plan::panel::Panel,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -351,6 +345,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::ZoomArea) => zoom_area::primary(s, d),
         Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
+        Some(Active::Plan(_)) => super::plan::primary(s, d, tx.mods()),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
         None => if s.tour.is_none() || d.dx.hypot(d.dy) <= select::DRAG_SLOP { select::primary(s, d, tx) },
     }
@@ -393,6 +388,8 @@ fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.tools.active.is_none() {
         select::secondary(s, local);
         super::palette::menu::open(s, window);
+    } else if super::plan::view(s).is_some() {
+        super::plan::secondary(s, local, window);
     } else if routing_tool(s) || drawing_tool(s) || super::palette::menu::is_sheet_tool(s) {
         super::palette::menu::open(s, window);
     }
@@ -417,6 +414,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
         Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
+        Some(Active::Plan(_)) => super::plan::moved(s, point),
         Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
@@ -472,6 +470,7 @@ pub fn gesture_active(s: &State) -> bool {
         Some(Active::SheetDraw(d)) => d.drawing(),
         Some(Active::MicrowaveLine(l)) => l.started(),
         Some(Active::Measure(m)) => m.started(),
+        Some(Active::Plan(view)) => view.busy(),
         Some(_) => false,
     }
 }
@@ -1341,7 +1340,7 @@ fn tool_overlay(s: &State) -> Vec<El> {
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_) | Active::Plan(_)) => Vec::new(),
         Some(Active::PointEdit(_)) => point_edit::overlay(s),
         None => select::overlay(s),
     }

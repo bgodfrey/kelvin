@@ -56,6 +56,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
         Some(Active::PointEdit(_)) => return Some("Point editor · drag to the new place · Esc puts the point back".to_owned()),
+        Some(Active::Plan(_)) => return Some(super::super::plan::status(s)),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),
         Some(Active::Origin(_)) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),

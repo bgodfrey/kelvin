@@ -76,6 +76,7 @@ settings_struct! {
         param pcb_display_origin_invert_y_axis: bool = Param::new("pcb_display.origin_invert_y_axis", false),
         param pcb_display_force_show_fields_when_fp_selected: bool = Param::new("pcb_display.force_show_fields_when_fp_selected", true),
         param pcb_display_live_3d_refresh: bool = Param::new("pcb_display.live_3d_refresh", false),
+        param pcb_display_show_routing_plan: bool = Param::new("pcb_display.show_routing_plan", true),
         param pcb_display_show_page_borders: bool = Param::new("pcb_display.show_page_borders", true),
         param export_d356_do_not_export_unconnected_pads: bool = Param::new("export_d356.doNotExportUnconnectedPads", false),
         param action_plugins: Value = lambda_json("action_plugins", serde_json::json!([])),

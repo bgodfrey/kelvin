@@ -2,6 +2,7 @@
 // the routing plan of a board, kept as JSON in <board>.kicad_plan.
 
 mod audit;
+mod hit;
 mod json;
 mod layer_text;
 mod person;
@@ -17,9 +18,10 @@ use serde_json::Value;
 use crate::geom::V2;
 
 pub use audit::{Audit, TrackSpace};
+pub use hit::{Hit, NOTE_GLYPH_PIXELS, NOTE_HEIGHT, note_width};
 pub use layer_text::{describe_layer, layer_chip};
 pub use person::{DrawnGroup, Ids};
-pub use progress::{Progress, marker_counts};
+pub use progress::{ItemProgress, Progress, marker_counts};
 
 pub const FORMAT: i64 = 1;
 const HISTORY_CAPACITY: usize = 500;
@@ -269,6 +271,17 @@ impl BoardPlan {
             .map(String::as_str)
             .collect();
         (1..).map(|n| format!("{prefix}-{n}")).find(|id| !used.contains(id.as_str())).expect("the ids never run out")
+    }
+
+    pub fn following(mut self, current: &BoardPlan, actor: &str, op: &str, items: Vec<String>) -> Option<BoardPlan> {
+        self.history.clone_from(&current.history);
+        self.revision = current.revision;
+        self.load_error.clone_from(&current.load_error);
+        if self == *current {
+            return None;
+        }
+        self.note(actor, op, items);
+        Some(self)
     }
 
     pub fn note(&mut self, actor: &str, op: &str, items: Vec<String>) {

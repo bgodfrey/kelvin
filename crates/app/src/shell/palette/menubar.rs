@@ -1020,7 +1020,7 @@ fn picks_of(rows: &[Row], out: &mut Vec<Pick>) {
 }
 
 pub fn bar_rows(s: &State) -> Vec<Row> {
-    let mut rows: Vec<Row> = bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect();
+    let mut rows: Vec<Row> = crate::shell::plan::in_the_view_menu(s, bar(s).iter().map(|menu| Row::Submenu { title: menu.0, rows: menu_rows(s, menu.1) }).filter(|row| !matches!(row, Row::Submenu { rows, .. } if rows.is_empty())).collect());
     let mut elsewhere = Vec::new();
     picks_of(&rows, &mut elsewhere);
     let selection = super::menu::selection_rows(s, &elsewhere);

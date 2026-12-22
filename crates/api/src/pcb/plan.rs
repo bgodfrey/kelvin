@@ -20,6 +20,7 @@ use crate::kiapi::backplane::plan as bp;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, run, status, ApiResult};
 
+const EDITS: [&str; 2] = ["ProposePlan", "UpdatePlan"];
 const ARRAYS: [(&str, &str, &str); 6] =
     [("corridor", "corridors", "c"), ("plane", "planes", "p"), ("group", "groups", "g"), ("split", "splits", "s"), ("note", "notes", "n"), ("constraint", "constraints", "k")];
 
@@ -296,10 +297,13 @@ fn check(plan: &mut BoardPlan, engine: &Engine) -> Result<(Vec<String>, Value), 
 
 impl PcbHandler {
     pub(super) fn handle_plan(&mut self, name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
+        if self.session.plan_view.1 && EDITS.contains(&name) {
+            return Some(Err(status(ApiStatusCode::AsBusy, "the person is dragging plan items; retry in a moment")));
+        }
         Some(match name {
             "GetPlan" => run(request, |_, request: bp::GetPlan| {
                 validate_document(engine, request.board.as_ref())?;
-                get_plan(engine, request.derived)
+                get_plan(engine, request.derived).map(|plan| bp::PlanResponse { in_plan_view: self.session.plan_view.0, ..plan })
             }),
             "ProposePlan" => run(request, |client, request: bp::ProposePlan| {
                 validate_document(engine, request.board.as_ref())?;
@@ -341,20 +345,14 @@ impl PcbHandler {
         })
     }
 
-    pub(super) fn commit_plan(&self, engine: &mut Engine, mut next: BoardPlan, change: Change) -> Result<(), ApiResponseStatus> {
+    pub(super) fn commit_plan(&self, engine: &mut Engine, next: BoardPlan, change: Change) -> Result<(), ApiResponseStatus> {
         let current = plan(engine)?;
-        next.history.clone_from(&current.history);
-        next.revision = current.revision;
-        next.load_error.clone_from(&current.load_error);
-        if next == *current {
-            return Ok(());
-        }
         let actor = match change.client {
             "" if self.keep_reverted && change.op != "approve" && change.op != "reject" => "api",
             client if self.keep_reverted && client.starts_with("person:") => "",
             client => client,
         };
-        next.note(actor, change.op, change.items);
+        let Some(next) = next.following(&current, actor, change.op, change.items) else { return Ok(()) };
         let calls = vec![Call { command: SET_PLAN.to_string(), args: json!({}) }];
         apply_typed_as(engine, change.client, change.label, calls, Typed { plan: Some(Arc::new(next)), ..Typed::default() })
     }

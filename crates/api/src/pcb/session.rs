@@ -45,6 +45,7 @@ pub struct Session {
     visible: Option<Lset>,
     active: Option<PcbLayerId>,
     appearance: Option<Appearance>,
+    pub(super) plan_view: (bool, bool),
 }
 
 fn local_board_settings(engine: &Engine) -> Option<kelvin_engine::project::local_settings::BoardLocalSettings> {
@@ -119,6 +120,10 @@ impl PcbHandler {
         self.session.visible = Some(view.visible);
         self.session.active = Some(view.active);
         self.session.appearance = Some(view.appearance);
+    }
+
+    pub fn set_plan_view(&mut self, shown: bool, busy: bool) {
+        self.session.plan_view = (shown, busy);
     }
 
     pub fn view(&self) -> Option<EditorView> {

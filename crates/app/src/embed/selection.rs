@@ -19,7 +19,7 @@ use kelvin_render::sch::{Connected, connected_items};
 
 use super::{Session, dialog_open, flipped, on_side};
 use super::commands::{Answer, known};
-use crate::shell::{State, View};
+use crate::shell::{State, View, plan};
 
 const BOARD_ROOM: i64 = 1_000_000;
 const SHEET_ROOM: i64 = 25_400;
@@ -202,8 +202,10 @@ pub fn select(s: &mut State, session: &Session, request: &pb::SelectItems) -> An
             s.selection_order.push(id);
         }
     }
-    s.set_selection(ids().collect());
-    s.highlight_for_the_host(&nets, &net);
+    if view != View::Board || plan::view(s).is_none() {
+        s.set_selection(ids().collect());
+        s.highlight_for_the_host(&nets, &net);
+    }
     aim(s, view, request, &nets);
     let own = if kind == FrameKind::FkPcb { board } else { sheets };
     Ok(pb::SelectItemsResponse { found: Some(own.found), not_found: Some(own.missing), kind: kind as i32, ids_not_found: own.ids_missing })

@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::keymap::Action;
 use super::palette;
+use super::plan;
 use super::tools;
 use super::{State, View};
 use crate::shell::feedback::Kind;
@@ -46,6 +47,9 @@ fn has_vertices(s: &State) -> bool {
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     if id == crate::embed::COMMENT {
         return None;
+    }
+    if plan::is_action(id) {
+        return plan::disabled(s, id);
     }
     let footprint_view = s.ui.view == View::Footprint;
     let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
@@ -210,6 +214,9 @@ impl State {
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
         if id == crate::embed::COMMENT {
             return crate::embed::ask_the_host();
+        }
+        if plan::is_action(id) {
+            return plan::run(self, id);
         }
         if id == "common.Interactive.duplicate" {
             tools::edit_keys::target(self);

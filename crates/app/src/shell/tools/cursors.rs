@@ -20,6 +20,7 @@ pub fn shape(s: &State) -> Cursor {
         None => point_edit::hovered(s).map_or_else(|| autostart::cursor(s), |target| point_edit::grip_cursor(s, target)),
         Some(Active::Move(_) | Active::PlaceFootprint(_)) => Cursor::Move,
         Some(Active::PointEdit(edit)) => point_edit::grip_cursor(s, edit.target()),
+        Some(Active::Plan(view)) if view.draft.is_none() => Cursor::Default,
         Some(Active::ZoomArea) => Cursor::ZoomIn,
         Some(Active::Draw(d)) if matches!(d.kind(), draw::Kind::Text | draw::Kind::TextBox) => Cursor::Text,
         Some(Active::SheetDraw(d)) if matches!(d.kind(), SheetKind::Text | SheetKind::TextBox | SheetKind::Label | SheetKind::GlobalLabel | SheetKind::HierLabel | SheetKind::ClassLabel) => Cursor::Text,

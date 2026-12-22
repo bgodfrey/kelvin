@@ -172,7 +172,15 @@ the rules see the type, layers and size of such a via.
 bp.17.3 can route the same request differently from one run to the next: three or more connections between two parts are routed
 away from the part whose object has the lower memory address. Kelvin starts at the part that comes first in the board.
 
-Not there yet: the plan view in the editor and `SelectPlanItems` (`plan-keys`, `plan-view-api`, `plan-select`).
+The plan view (Ctrl+Shift+R or the View menu; `shell/plan/` of the app) shows and edits the plan in the board editor: corridors,
+planes, notes, their problems and progress, and a small picture of each layer. The person accepts, rejects, locks, moves, widens,
+reorders, merges, splits, draws and deletes items with the fork's keys and menu, each as one undo step. The "Routing plan" tab
+of the bottom panel lists the items, approves a layer and routes what is approved. `SelectPlanItems` opens the view on the asked
+items. While the person drags or draws, `ProposePlan`, `UpdatePlan` and `SelectPlanItems` answer that they are busy. Each change
+is an `ET_PLAN_CHANGED` event.
+
+Different from the fork: outside the plan view its single-letter keys are not offered for rebinding, as the board uses the same
+letters.
 
 Different on purpose: a plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan`
 and then saves over the file.
@@ -203,7 +211,7 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 | Served | Not yet |
 |---|---|
 | `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection` | Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked; comment | Dialogs, progress of other work, plan view, `canvas-idle` |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked; comment; routing plan changed | Dialogs, progress of other work, `canvas-idle` |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the schematic has changes, because Kelvin holds both in one project.

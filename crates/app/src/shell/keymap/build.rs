@@ -28,6 +28,7 @@ impl Keymap {
                 let keys = platform::mac_keys(action, keys);
                 Binding { action, id, command: command_of(id), name, group, scope, keys }
             })
+            .chain(super::super::plan::bindings())
             .collect();
         let by_chord = lookup::index(&binds, &bound);
         let user = if preset == Preset::KiCad { bound } else { Vec::new() };

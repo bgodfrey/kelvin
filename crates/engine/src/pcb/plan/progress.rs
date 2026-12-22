@@ -23,6 +23,12 @@ pub struct ItemProgress {
     pub unrouted: usize,
 }
 
+impl ItemProgress {
+    pub fn problem_count(&self) -> usize {
+        self.problems.len() + self.drc + self.unrouted
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Count {
     pub all: i32,
@@ -107,7 +113,7 @@ impl Progress {
 
     pub fn items_json(&self) -> Value {
         let item = |(id, item): (&String, &ItemProgress)| {
-            let count = item.problems.len() + item.drc + item.unrouted;
+            let count = item.problem_count();
             let entry = json!({ "state": item.state, "routed": item.routed, "total": item.total, "problems": item.problems, "drc": item.drc,
                                 "unrouted": item.unrouted, "problem_count": count });
             (id.clone(), entry)

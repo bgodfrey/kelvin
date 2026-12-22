@@ -6,6 +6,7 @@ use kelvin_engine::action::{ActionSource, find_action};
 use kelvin_engine::core::Call;
 use serde_json::json;
 
+use super::plan;
 use super::keymap::{Action, pcb_action_named};
 use super::palette::Target;
 use super::palette::menu::{Pick, pick, target_of};
@@ -60,7 +61,7 @@ pub(super) fn is_pcbnew_action(name: &str) -> bool {
 }
 
 pub(super) fn knows_action(name: &str) -> bool {
-    is_pcbnew_action(name) && !NOT_PORTED.iter().any(|(listed, _)| *listed == name)
+    plan::named(name).is_some() || is_pcbnew_action(name) && !NOT_PORTED.iter().any(|(listed, _)| *listed == name)
 }
 
 enum Handler {
@@ -106,7 +107,7 @@ fn special_handler(name: &str) -> Option<Handler> {
 }
 
 fn handler_of(s: &State, name: &str) -> Option<Handler> {
-    pcb_action_named(name).map(Handler::Row).or_else(|| special_handler(name)).or_else(|| target_of(s, name).map(Handler::Target))
+    plan::named(name).map(Handler::Id).or_else(|| pcb_action_named(name).map(Handler::Row)).or_else(|| special_handler(name)).or_else(|| target_of(s, name).map(Handler::Target))
 }
 
 impl State {

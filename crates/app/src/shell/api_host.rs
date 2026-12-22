@@ -24,7 +24,7 @@ use super::keymap::Action;
 use super::layers_panel::appearance::mode_index;
 use super::model::LayerId;
 use super::ratsnest::{Mode, NetColorMode};
-use super::{BoardChange, State, View, tools};
+use super::{BoardChange, State, View, plan, tools};
 use crate::autosave::RecoveryCopy;
 use crate::shell::feedback::Kind;
 
@@ -522,7 +522,7 @@ impl State {
         let mut known_markers = marker_ids(engine);
         let shown = self.editor_view();
         let mut view = shown;
-        let mut handled = false;
+        let (mut handled, plan_view) = (false, plan::view(self).map_or((false, false), |view| (true, view.busy())));
         while let Some(message) = host.waiting.pop_front() {
             match message {
                 HostMessage::Closed(connection) => {
@@ -577,6 +577,7 @@ impl State {
                     };
                     handled = true;
                     server.set_selection(selected.clone());
+                    server.set_plan_view(plan_view.0, plan_view.1);
                     if let Some(view) = view {
                         server.set_view(view);
                     }

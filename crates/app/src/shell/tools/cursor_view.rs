@@ -34,7 +34,7 @@ fn tool_runs(s: &State) -> bool {
 }
 
 pub fn visible(s: &State) -> bool {
-    settings(s).is_some_and(|(_, always)| always || tool_runs(s))
+    crate::shell::plan::view(s).is_none() && settings(s).is_some_and(|(_, always)| always || tool_runs(s))
 }
 
 pub fn view(s: &State) -> Option<El> {

@@ -140,8 +140,9 @@ fn corners(s: &State, frame: &Frame) -> El {
     let (grid, unit) = length(s.grid(), s.doc.cursor.units);
     let grid = if grid.contains('.') { grid.trim_end_matches('0').trim_end_matches('.') } else { &grid };
     let value = format!("{grid} {unit}");
+    let ground = if super::plan::view(s).is_some() { c.panel } else { Color::TRANSPARENT };
     let chip = |key: &'static str, open: bool| {
-        row().key(key).h(space::ROW_H).px(step::S2).gap(step::S1H).items_center().radius(radius::ROW).fill(if open { c.active } else { Color::TRANSPARENT }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).motion(motion::FAST).focusable(true).role("button")
+        row().key(key).h(space::ROW_H).px(step::S2).gap(step::S1H).items_center().radius(radius::ROW).fill(if open { c.active } else { ground }).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).motion(motion::FAST).focusable(true).role("button")
     };
     let open = |anchor: &str| s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor));
     let mut left: Vec<El> = Vec::new();

@@ -45,6 +45,7 @@ pub enum BottomTab {
     Search,
     NetInspector,
     Console,
+    Plan,
 }
 
 impl BottomTab {
@@ -54,6 +55,7 @@ impl BottomTab {
             BottomTab::Search => "Search",
             BottomTab::NetInspector => "Net inspector",
             BottomTab::Console => "Console",
+            BottomTab::Plan => "Routing plan",
         }
     }
 
@@ -63,6 +65,7 @@ impl BottomTab {
             BottomTab::Search => "search",
             BottomTab::NetInspector => "net-inspector",
             BottomTab::Console => "console",
+            BottomTab::Plan => "routing-plan",
         }
     }
 
@@ -72,6 +75,7 @@ impl BottomTab {
             "search" => Some(BottomTab::Search),
             "net-inspector" => Some(BottomTab::NetInspector),
             "console" => Some(BottomTab::Console),
+            "routing-plan" => Some(BottomTab::Plan),
             _ => None,
         }
     }
@@ -184,12 +188,14 @@ fn kind_name(kind: usize) -> &'static str {
 }
 
 const BOARD_TABS: [BottomTab; 4] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console];
+const BOARD_TABS_AND_PLAN: [BottomTab; 5] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console, BottomTab::Plan];
 const SCHEMATIC_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
 const LIBRARY_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
 const NO_TABS: [BottomTab; 0] = [];
 
 pub fn tabs_of(view: View) -> &'static [BottomTab] {
     match view {
+        View::Board if kelvin_engine::backplane::compatible() => &BOARD_TABS_AND_PLAN,
         View::Board => &BOARD_TABS,
         View::Schematic => &SCHEMATIC_TABS,
         View::Footprint | View::Symbol => &LIBRARY_TABS,
@@ -480,6 +486,13 @@ pub fn poll(s: &mut State, now: f64) -> bool {
             let previous = Frame::of(s, s.ui.window_size);
             s.ui.window_size = size;
             viewport::preserve(s, previous);
+        }
+    }
+    if crate::embed::on() && !split::active(s) && matches!(s.ui.view, View::Board | View::Schematic) {
+        let shown = s.canvases[s.ui.view.canvas()].viewport().map(|side| side as f32);
+        let [_, _, width, height] = Frame::of(s, s.ui.window_size).free();
+        if shown[0] > 0.0 && shown != [width, height] {
+            s.ui.window_size = [s.ui.window_size[0] + shown[0] - width, s.ui.window_size[1] + shown[1] - height];
         }
     }
     active
@@ -842,7 +855,7 @@ fn header_of(s: &State, tab: BottomTab) -> Option<El> {
     let count = match tab {
         BottomTab::Search => s.search_pane.as_ref().map(|pane| format!("{} results", pane.rows.len())),
         BottomTab::NetInspector => s.net_inspector.as_ref().map(|inspector| format!("{} nets", inspector.rows.len())),
-        BottomTab::Autoroute | BottomTab::Console => None,
+        BottomTab::Autoroute | BottomTab::Console | BottomTab::Plan => None,
     };
     count.map(|count| text(count).font(ty::FIGURE).color(s.theme.c.ink_muted).ml(crate::theme::step::S4))
 }
@@ -854,6 +867,7 @@ fn body_of(s: &State, tab: BottomTab) -> El {
         BottomTab::Search => search_pane::view(s).unwrap_or_else(|| note("Nothing is being searched.", c)),
         BottomTab::NetInspector => net_inspector::view(s).unwrap_or_else(|| note("No net inspector is open.", c)),
         BottomTab::Console => console_body(s, c),
+        BottomTab::Plan => super::plan::panel::body(s).unwrap_or_else(|| note("This board has no routing plan.", c)),
     };
     col().key("bottom-dock-body").grow(1.0).min_h(0.0).w_full().min_w(0.0).child(body)
 }
