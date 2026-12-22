@@ -1690,3 +1690,43 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: `shell::saved_theme::tests::a_theme_saved_in_preferences_is_there_after_a_restart`, `a_start_shows_the_theme_that_the_settings_name`.
 - Outputs: no design file changes. KiCad's schematic editor shows the theme that was chosen in Kelvin.
 - Decided: the orchestrator, 2026-12-22.
+
+## Reported issues (0.2.2)
+
+### The text mirroring check reads text on hidden layers
+
+- Lane: orchestrator
+- Reason class: KiCad fixed it (10.0.9 dropped the test; the orchestrator decides the entry, the owner ordered the fix of issue 58)
+- KiCad source: pcbnew/drc/drc_test_provider_text_mirroring.cpp:114-118 (10.0.8), line 116 (10.0.9)
+- KiCad does: 10.0.8 skips a text whose layer is hidden in `.kicad_prl` or marked `hide` in the board, so a design check misses an error that the last view hid. 10.0.9 checks it.
+- Kelvin does: what 10.0.9 does (`crates/engine/src/pcb/drc/text_mirroring.rs`).
+- Why: the result of a design check must not depend on which layers were last shown.
+- Test: `pcb::drc::tests_misc::a_hidden_layer_does_not_hide_its_mirrored_text_issue58`.
+- Outputs: a DRC report has more `mirrored_text_on_front_layer` and `nonmirrored_text_on_back_layer` rows than 10.0.8 where such a layer is hidden, and the same rows as 10.0.9. No design file changes.
+- Decided: the orchestrator, 2026-12-22.
+
+### A bus member that a scalar port renames keeps its pins in every sheet order
+
+- Lane: orchestrator (pull request 68 of jotego, issue 67)
+- Reason class: loses or corrupts work
+- KiCad source: `eeschema/connection_graph.cpp:3340-3353` (`propagateToNeighbors`, the second pass over `stale_bus_members`)
+- KiCad does: uses the live member as the key and as the value to copy. The copy can change the member during the pass, so pins of one net can end on two nets. The set is ordered by pointer, so the result changes between runs: 10.0.9 split the net in 8 of 25 runs with one sheet order.
+- Kelvin does: keeps the member as the key and copies the connection that renamed it once, before the pass (`crates/engine/src/sch/connectivity/propagate.rs`).
+- Why: the netlist lost a connection that the schematic draws.
+- Test: `a_bus_member_shared_with_a_scalar_port_stays_connected_in_both_sheet_orders` (`crates/engine/tests/weird_sheets.rs`).
+- Outputs: a netlist of such a design has the connection that KiCad drops in some runs. No other netlist changes.
+- Decided: the orchestrator, 2026-12-22.
+
+## Lane 022-save-bug-b (0.2.2)
+
+### A save that leaves a document unsaved moves HEAD once, to the draft on top of the save
+
+- Lane: 022-save-bug-b
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp` (`LOCAL_HISTORY::RunRegisteredSaversAndCommit`, `commitInBackground`, `TagSave`)
+- KiCad does: moves HEAD to the save commit and tags it `Last_Save_*`; an unsaved document gets a new auto-save commit only later. A program that dies in between leaves HEAD on the marked save.
+- Kelvin does: when a save leaves a schematic or a board unsaved, `commit_under_draft` (`crates/engine/src/vcs/history_savers.rs`) builds the save commit and the "Autosave" commit on it as objects, moves HEAD once to the "Autosave" commit and then tags the save commit, all under one history lock. A save that writes every open schematic and board runs as before.
+- Why: Kelvin offers unsaved work from the commits above the last mark, so a mark at HEAD says that there is none.
+- Test: `vcs::tests_savers::a_kill_before_head_moves_to_the_new_draft_leaves_the_old_draft_offered`, `a_kill_between_the_head_move_and_the_save_tag_offers_the_new_draft` and the two beside them; `autosave::tests::library_save_kill`.
+- Outputs: no commit, message, author, parent or tag differs after a save that finishes. Only the order of the ref updates differs: HEAD moves before the tags, and never stops on the save commit.
+- Decided: the orchestrator, 2026-12-22.

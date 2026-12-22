@@ -122,9 +122,7 @@ From a terminal, `kelvin update --check` only looks for a newer release. See [Co
 
 After an update, choose **See what's new** above the canvas. The notice appears once and goes away when you start working. You can reopen it from **Help > What's new** or [Search](#search-and-the-command-palette).
 
-In 0.2.1, compare **Before** and **After** to see how Optimize Tracks shortens a route. Choose **Preview** beside **Rotate by any angle** to try the dial. Both examples work without an open project and leave your design untouched.
-
-The available buttons depend on your editor and selection. For example, **Router settings** opens the straight pad entry option on a board. Press `Esc` or click the close button to dismiss the panel.
+The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.2, for example, **Power rails** dims everything else on an open board. Press `Esc` or click the close button to dismiss the panel.
 
 ## View controls
 

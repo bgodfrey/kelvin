@@ -192,3 +192,16 @@ fn a_current_date_and_time_come_from_the_local_clock_as_kicads_do() {
         .unwrap();
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
 }
+
+#[test]
+fn a_bus_member_shared_with_a_scalar_port_stays_connected_in_both_sheet_orders() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/hierarchical_bus");
+    for root in ["source_first.kicad_sch", "sink_first.kicad_sch"] {
+        let netlist = schematic_netlist(&dir.join(root)).unwrap();
+        let net = |reference: &str, pin: &str| netlist.component_by_reference(reference).unwrap().net(pin).unwrap().net_name.as_str();
+        assert_eq!(net("J1", "1"), net("J2", "1"), "{root}");
+        assert_eq!(net("J1", "1"), net("J3", "1"), "{root}");
+        assert_eq!(net("J1", "2"), net("J3", "2"), "{root}");
+        assert_ne!(net("J1", "1"), net("J1", "2"), "{root}");
+    }
+}

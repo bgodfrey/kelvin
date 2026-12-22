@@ -586,3 +586,98 @@ fn an_autosave_after_a_baseline_mark_that_the_lock_refused_is_still_offered() {
     assert!(autosave_write(autosave_snapshot(&retitled(&dir, "two")), &config, None, &[]));
     assert!(history.recovery_offer().is_some(), "the draft of the second autosave holds work that the files do not");
 }
+
+fn library_save_over_a_draft(temp: &Temp, kill: Option<super::history_savers::KillPoint>) -> (PathBuf, LocalHistory) {
+    let dir = project(temp);
+    write(&dir, "s.kicad_sch", "(saved sheet)\n");
+    write(&dir, "parts.kicad_sym", "(version one)\n");
+    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
+    assert!(history.mark_as_saved(Vec::new(), &[], "Saved files"));
+    let sheet = |text: &str| HistoryFileData { relative_path: "s.kicad_sch".to_string(), content: text.as_bytes().to_vec(), ..Default::default() };
+    let mut manager = manager(&dir, HistoryConfig::default());
+    manager.register_saver(1, text_saver("s.kicad_sch", &Arc::new(Mutex::new("(first draft)\n".to_string()))), Default::default());
+    assert!(manager.run_registered_savers_and_commit("Autosave", "") && manager.wait_for_pending_save());
+    write(&dir, "parts.kicad_sym", "(version two)\n");
+    assert!(history.start_save_journal(&[dir.join("parts.kicad_sym")]).is_some());
+    let library = HistoryFileData { relative_path: "parts.kicad_sym".to_string(), source_path: Some(dir.join("parts.kicad_sym")), ..Default::default() };
+    let saved_sheet = sheet("(saved sheet)\n");
+    manager.clear_all_savers();
+    manager.register_saver(1, Box::new(move |_, files| files.extend([library.clone(), saved_sheet.clone()])), Default::default());
+    if let Some(point) = kill {
+        super::history_savers::KILL_AT.lock().unwrap().push((dir.clone(), point));
+    }
+    assert_eq!(manager.commit_save_under_draft("Project Save", &["project"], &[sheet("(second draft)\n")]), kill.is_none());
+    (dir, history)
+}
+
+fn offered_sheet(dir: &Path, history: &LocalHistory) -> String {
+    let (offer, _) = history.checked_recovery_offer().expect("the unsaved sheet is offered");
+    assert_eq!(history.files_of_the_offer(&offer), ["s.kicad_sch"]);
+    history_git(dir, &["show", &format!("{}:s.kicad_sch", offer.head)])
+}
+
+#[test]
+fn a_kill_after_the_save_commit_is_built_leaves_the_old_draft_offered() {
+    let temp = Temp::new();
+    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::SaveBuilt));
+    assert_eq!(offered_sheet(&dir, &history), "(first draft)\n");
+}
+
+#[test]
+fn a_kill_before_head_moves_to_the_new_draft_leaves_the_old_draft_offered() {
+    let temp = Temp::new();
+    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::DraftBuilt));
+    assert_eq!(offered_sheet(&dir, &history), "(first draft)\n");
+}
+
+#[test]
+fn a_kill_between_the_head_move_and_the_save_tag_offers_the_new_draft() {
+    let temp = Temp::new();
+    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::HeadMoved));
+    assert_eq!(offered_sheet(&dir, &history), "(second draft)\n");
+}
+
+#[test]
+fn a_kill_after_the_save_tag_offers_the_new_draft() {
+    let temp = Temp::new();
+    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::Tagged));
+    assert_eq!(offered_sheet(&dir, &history), "(second draft)\n");
+}
+
+#[test]
+fn a_save_under_a_draft_leaves_the_commits_and_tags_that_a_save_then_an_autosave_left() {
+    let temp = Temp::new();
+    let (dir, history) = library_save_over_a_draft(&temp, None);
+    let log = history_git(&dir, &["log", "--format=%s"]);
+    let subjects: Vec<&str> = log.lines().map(|line| line.split(':').next().unwrap()).collect();
+    assert_eq!(subjects, ["Autosave", "Project Save", "Autosave", "Saved files"]);
+    let save = history_git(&dir, &["rev-parse", "HEAD^"]);
+    assert_eq!(history_git(&dir, &["rev-parse", "refs/tags/Last_Save_project"]), save);
+    assert_eq!(history_git(&dir, &["rev-parse", "refs/tags/Save_project_2"]), save);
+    assert_eq!(history_git(&dir, &["show", "HEAD^:s.kicad_sch"]), "(saved sheet)\n");
+    assert_eq!(history_git(&dir, &["show", "HEAD^:parts.kicad_sym"]), "(version two)\n");
+    assert_eq!(offered_sheet(&dir, &history), "(second draft)\n");
+}
+
+#[test]
+fn a_baseline_kept_after_a_refused_mark_lands_under_the_save_and_not_over_the_new_draft() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "s.kicad_sch", "(saved sheet)\n");
+    let history = LocalHistory::with_config(&dir, HistoryConfig::default());
+    assert!(history.init());
+    let opened = history.store_blob(b"(saved sheet)\n").unwrap();
+    let library_opened = history.store_blob(b"(version one)\n").unwrap();
+    history.keep_baseline(&[("s.kicad_sch".to_string(), opened), ("parts.kicad_sym".to_string(), library_opened)]);
+    let mut manager = manager(&dir, HistoryConfig::default());
+    write(&dir, "parts.kicad_sym", "(version two)\n");
+    let library = HistoryFileData { relative_path: "parts.kicad_sym".to_string(), source_path: Some(dir.join("parts.kicad_sym")), ..Default::default() };
+    manager.register_saver(1, Box::new(move |_, files| files.push(library.clone())), Default::default());
+    let draft = AutosaveSnapshot::of_rendered(dir.clone(), vec![("s.kicad_sch".to_string(), dir.join("s.kicad_sch"), "(draft)\n".to_string())]);
+    assert!(commit_save_under_draft(&mut manager, &[("Project Save", "project")], draft, &[]));
+    let log = history_git(&dir, &["log", "--format=%s"]);
+    let subjects: Vec<&str> = log.lines().map(|line| line.split(':').next().unwrap()).collect();
+    assert_eq!(subjects, ["Autosave", "Project Save", "Saved files"]);
+    assert_eq!(history.kept_baseline(), None);
+    assert_eq!(offered_sheet(&dir, &history), "(draft)\n");
+}

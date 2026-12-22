@@ -137,8 +137,8 @@ fn the_line_is_owed_after_an_update_and_never_on_a_fresh_install_twice_or_after_
 
     let unlisted = scratch("whats-new-unlisted");
     assert!(claim(&unlisted, "0.2.1"));
-    assert!(!owed(&begin(&unlisted, "0.2.2", 9)), "a version without a list shows nothing");
-    assert_eq!(seen(&unlisted).as_deref(), Some("0.2.2"), "and is recorded so a skipped list does not appear later");
+    assert!(!owed(&begin(&unlisted, "999.0.0", 9)), "a version without a list shows nothing");
+    assert_eq!(seen(&unlisted).as_deref(), Some("999.0.0"), "and is recorded so a skipped list does not appear later");
 }
 
 #[test]

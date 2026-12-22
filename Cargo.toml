@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/engine", "crates/render", "crates/app", "crates/ax", "crates/cli", "crates/api", "crates/plugins", "crates/launcher", "xtask"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 

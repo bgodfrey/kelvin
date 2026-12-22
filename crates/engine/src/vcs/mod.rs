@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-pub use autosave_write::{AUTOSAVE_BASELINE, AutosaveBlobs, Snapshot as AutosaveSnapshot, autosave_snapshot, autosave_write, relative_to_project, restore_autosave_files};
+pub use autosave_write::{AUTOSAVE_BASELINE, AutosaveBlobs, Snapshot as AutosaveSnapshot, autosave_snapshot, autosave_write, commit_save_under_draft, relative_to_project, restore_autosave_files};
 pub use baseline_copy::{Baseline, BaselineCopy};
 pub use branch::{BranchData, SwitchError};
 pub use history::{CommitDetails, DifferentFiles, format_commit_date, format_iso_combined};

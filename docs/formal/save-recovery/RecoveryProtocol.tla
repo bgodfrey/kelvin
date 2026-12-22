@@ -14,7 +14,7 @@ CONSTANTS
     Unix,         \* TRUE: .repo.lock stays after a crash (macOS, Linux); FALSE: Windows (handle, deleted on close)
     StaleAfter,   \* ticks until a lock file counts as older than 300 s
     Break,        \* "none" or the name of one deliberate break of the code
-    Fixes         \* the set of changes of the code that are tried: "detachedbackup", "atomicdraft", "keepbase"
+    Fixes         \* the changes of the code that are on (the shipped code has all three): "detachedbackup", "atomicdraft", "keepbase"
 
 NIL == -9
 Kinds == {"pcb", "sch", "project"}
@@ -74,6 +74,7 @@ PlanSet == {f \in Files : st.plan[f] # NIL}
 Overlay(tree, over) == [f \in Files |-> IF over[f] # NIL THEN over[f] ELSE tree[f]]
 Append1(cs, t) == IF Len(cs) >= 1 /\ cs[Len(cs)] = t THEN cs ELSE Append(cs, t)
 LastSaves == {Commits[st.tags[k]] : k \in {"pcb", "sch"} \cap {k \in Kinds : st.tags[k] > 0}}
+UnderDraft == "atomicdraft" \in Fixes /\ \E f \in Files : st.postSnap[f] # NIL
 TagKinds == SelectSeq(<<"pcb", "sch">>, LAMBDA k : \E f \in st.written : KindOf(f) = k)
 
 Init ==
@@ -361,11 +362,17 @@ HStart ==
 HBLock ==
     /\ st.pc = "hb_lock"
     /\ IF AcqOk THEN st' = [Take EXCEPT !.pc = "hb_commit"]
-       ELSE st' = [st EXCEPT !.hasBase = "keepbase" \in Fixes, !.pc = "hc_collect"]
+       ELSE st' = [st EXCEPT !.hasBase = "keepbase" \in Fixes, !.pc = IF "keepbase" \in Fixes /\ UnderDraft THEN "hr_lock" ELSE "hc_collect"]
+
+\* commit_save_under_draft applies a baseline that was kept before it commits the save.
+HRLock ==
+    /\ st.pc = "hr_lock"
+    /\ IF AcqOk THEN st' = [Take EXCEPT !.pc = "hb_commit", !.edited = {f \in Files : st.postSnap[f] # NIL}]
+       ELSE st' = [st EXCEPT !.pc = "hc_collect"]
 
 HBCommit ==
     /\ st.pc = "hb_commit"
-    /\ LET kept == {f \in Files : ~(\E t \in LastSaves : t[f] = Disk[f])}
+    /\ LET kept == {f \in Files : ~(f \notin st.edited /\ \E t \in LastSaves : t[f] = Disk[f])}
            wanted == {f \in Files : Disk[f] # CurTree[f]}
            tree == [f \in Files |-> IF f \in kept THEN st.base[f] ELSE IF f \in wanted THEN Disk[f] ELSE CurTree[f]]
        IN st' = [st EXCEPT !.commits = Append1(@, tree), !.pc = "hb_tag"]
@@ -389,17 +396,18 @@ HCLock ==
     /\ IF AcqOk THEN st' = [Take EXCEPT !.pc = "hc_commit"]
        ELSE st' = [st EXCEPT !.pc = "h_unsaved"]
 
+\* The saver commit. With the fix (commit_under_draft) the save commit and the draft on top of it are built as
+\* objects, HEAD moves once to the draft, and the save commit is tagged under the same lock.
 HCCommit ==
     /\ st.pc = "hc_commit"
     /\ LET tree == Overlay(CurTree, st.collected)
-           withDraft == "atomicdraft" \in Fixes /\ \E f \in Files : st.postSnap[f] # NIL
-           draftTree == Overlay(tree, st.postSnap)
            made == IF Tip >= 1 /\ tree = CurTree THEN st.commits ELSE Append(st.commits, tree)
-       IN st' = [st EXCEPT !.commits = IF withDraft THEN Append(made, draftTree) ELSE made,
-                           !.draft = IF withDraft THEN [f \in Files |-> IF st.postSnap[f] # NIL THEN [c |-> st.postSnap[f], dv |-> st.postDver[f], saved |-> FALSE] ELSE @[f]] ELSE @,
-                           !.savedCommit = IF Tip >= 1 /\ tree = CurTree THEN Tip ELSE Tip + 1,
-                           !.shadowed = @ \/ (~withDraft /\ tree # CurTree /\ \E f \in Files \ st.written : Unrecovered(f) /\ st.draft[f].c = CurTree[f]),
-                           !.pc = "hc_unlock"]
+           tip == IF UnderDraft /\ Break # "headtosave" THEN Append1(made, Overlay(tree, st.postSnap)) ELSE made
+       IN st' = [st EXCEPT !.commits = tip,
+                           !.draft = IF UnderDraft /\ Break # "headtosave" THEN [f \in Files |-> IF st.postSnap[f] # NIL THEN [c |-> st.postSnap[f], dv |-> st.postDver[f], saved |-> FALSE] ELSE @[f]] ELSE @,
+                           !.savedCommit = Len(made),
+                           !.shadowed = @ \/ (~UnderDraft /\ tree # CurTree /\ \E f \in Files \ st.written : Unrecovered(f) /\ st.draft[f].c = CurTree[f]),
+                           !.pc = IF ~UnderDraft THEN "hc_unlock" ELSE IF TagKinds # << >> THEN "ht_tag" ELSE "ht_unlock"]
 
 HCUnlock == /\ st.pc = "hc_unlock" /\ st' = [st EXCEPT !.lock = "free", !.pc = "ht_lock"]
 
@@ -413,16 +421,22 @@ HTLock ==
 HTTag ==
     /\ st.pc = "ht_tag"
     /\ LET k == TagKinds[st.ti]
-           at == IF Break = "tagold" THEN Tip - 1 ELSE IF "atomicdraft" \in Fixes THEN st.savedCommit ELSE Tip
-       IN st' = [st EXCEPT !.tags[k] = at, !.ti = @ + 1, !.pc = "ht_unlock",
+           of == IF UnderDraft THEN st.savedCommit ELSE Tip
+           at == IF Break = "tagold" THEN of - 1 ELSE of
+       IN st' = [st EXCEPT !.tags[k] = at, !.ti = @ + 1, !.pc = IF UnderDraft /\ st.ti < Len(TagKinds) THEN "ht_tag" ELSE "ht_unlock",
                            !.falseMark = @ \/ (at >= 1 /\ \E f \in Files : Commits[at][f] # NIL /\ Commits[at][f] # Disk[f] /\ st.lastW[f] # "ext")]
 
-HTUnlock == /\ st.pc = "ht_unlock" /\ st' = [st EXCEPT !.lock = "free", !.pc = "ht_lock"]
+\* With the fix the lock is dropped once; the record of the files under the draft follows, then the journal goes.
+HTUnlock ==
+    /\ st.pc = "ht_unlock"
+    /\ IF UnderDraft
+         THEN st' = [st EXCEPT !.lock = "free", !.pc = "a_moved", !.ret = "h_drop", !.snap = st.postSnap, !.sSeen = st.postSeen, !.sMoved = st.postMoved]
+         ELSE st' = [st EXCEPT !.lock = "free", !.pc = "ht_lock"]
 
 \* wait_for_pending_save, then drop_save_journal: the record of the save is no longer needed.
-HDrop == /\ st.pc = "h_drop" /\ st' = [st EXCEPT !.journal = [head |-> 0, items |-> << >>], !.pc = "h_unsaved"]
+HDrop == /\ st.pc = "h_drop" /\ st' = [st EXCEPT !.journal = [head |-> 0, items |-> << >>], !.pc = IF UnderDraft THEN "idle" ELSE "h_unsaved"]
 
-\* write(unsaved, ...): the documents still modified get a draft after the save was marked.
+\* write(unsaved, ...): without the fix, or when the save commit failed, the documents still modified get a draft now.
 HUnsaved ==
     /\ st.pc = "h_unsaved"
     /\ IF \E f \in Files : st.postSnap[f] # NIL
@@ -453,7 +467,7 @@ Next ==
     \/ StartAutosave \/ ABLock \/ ABCommit \/ ABTag \/ ABUnlock \/ ALock \/ ACommit \/ AUnlock \/ AMoved
     \/ ANoteHash \/ ANoteWrite \/ AEndNote \/ AEnd
     \/ StartSave \/ WJournalStart \/ WNext \/ WNote \/ WWrite \/ WFail \/ WFailed \/ WReport
-    \/ HStart \/ HBLock \/ HBCommit \/ HBTag \/ HBUnlock \/ HCCollect \/ HCLock \/ HCCommit \/ HCUnlock
+    \/ HStart \/ HBLock \/ HRLock \/ HBCommit \/ HBTag \/ HBUnlock \/ HCCollect \/ HCLock \/ HCCommit \/ HCUnlock
     \/ HTLock \/ HTTag \/ HTUnlock \/ HDrop \/ HUnsaved
     \/ StartClose \/ Exit
 

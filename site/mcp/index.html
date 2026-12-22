@@ -21,7 +21,7 @@
 
       <dl class="spec">
         <div><dt>MCP version, over stdio</dt><dd>2025-06-18</dd></div>
-        <div><dt>tools by default, 686 with <code>--full-tools</code></dt><dd>4</dd></div>
+        <div><dt>tools by default, 690 with <code>--full-tools</code></dt><dd>4</dd></div>
         <div><dt>for the whole <code>tools/list</code></dt><dd>3,776<small>bytes</small></dd></div>
         <div><dt>fewer tokens on 8 measured tasks</dt><dd>56.3%</dd></div>
         <div><dt>local port for live attach</dt><dd>47913</dd></div>
@@ -53,7 +53,7 @@
             <pre><code><span class="p">$ </span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install codex</span></code></pre>
           </div>
           <p>Run it once to register Kelvin in Codex. For Droid, use <code>--install droid</code>.</p>
-          <p>With <code>approval_policy = "never"</code>, as in <code>codex exec</code>, Codex refuses every MCP tool it cannot prove safe, and an agent then falls back to scripting the board itself. Kelvin 0.2.1 marks <code>open</code>, <code>do</code> and <code>render</code> as non-destructive and closed-world, so Codex runs them. On 0.2.0, or to approve every Kelvin tool, add this to <code>~/.codex/config.toml</code>: <code>[mcp_servers.kelvin]</code> then <code>default_tools_approval_mode = "approve"</code>.</p>
+          <p>With <code>approval_policy = "never"</code>, as in <code>codex exec</code>, Codex refuses every MCP tool it cannot prove safe, and an agent then falls back to scripting the board itself. Kelvin 0.2.1 and later mark <code>open</code>, <code>do</code> and <code>render</code> as non-destructive and closed-world, so Codex runs them. On 0.2.0, or to approve every Kelvin tool, add this to <code>~/.codex/config.toml</code>: <code>[mcp_servers.kelvin]</code> then <code>default_tools_approval_mode = "approve"</code>.</p>
         </section>
         <section class="tab-panel" id="client-cursor" data-tab="Cursor">
           <h3 class="tab-h">Cursor</h3>
@@ -81,7 +81,7 @@
       </div>
 
       <h3>Where the binary lives</h3>
-      <p>The installer leaves your <code>PATH</code> unchanged, so call <code>kelvin</code> by its path. <code>kelvin version</code> prints <code>0.2.1</code>.</p>
+      <p>The installer leaves your <code>PATH</code> unchanged, so call <code>kelvin</code> by its path. <code>kelvin version</code> prints <code>0.2.2</code>.</p>
       <div class="table-wrap">
         <table class="dt">
           <thead><tr><th scope="col">Platform</th><th scope="col">Binary</th></tr></thead>
@@ -107,8 +107,8 @@
         </div>
       </div>
 
-      <h2 id="tools">Four tools instead of 686</h2>
-      <p>Hundreds of raw CAD commands fill an agent's context before it reads a single net. <code>kelvin mcp</code> lists four tools by default. <code>kelvin mcp --full-tools</code> lists all 686 commands for clients that need them.</p>
+      <h2 id="tools">Four tools instead of 690</h2>
+      <p>Hundreds of raw CAD commands fill an agent's context before it reads a single net. <code>kelvin mcp</code> lists four tools by default. <code>kelvin mcp --full-tools</code> lists all 690 commands for clients that need them.</p>
       <dl class="tools">
         <div><dt>open</dt><dd>Loads a KiCad 10 project and returns nets, parts, layers, constraints and violation counts.<span>idempotent · closed world</span></dd></div>
         <div><dt>search</dt><dd>Looks up exact engine commands, flags, footprints and symbols on demand.<span>read-only · idempotent · closed world</span></dd></div>
@@ -214,7 +214,7 @@ next[2]{call,why}:
 
       <h2 id="limits">Current limits</h2>
       <ul class="dots">
-        <li>Kelvin 0.2.1 is an early beta maintained by one person. Keep every real board in git or a backup before an agent edits it.</li>
+        <li>Kelvin 0.2.2 is an early beta maintained by one person. Keep every real board in git or a backup before an agent edits it.</li>
         <li>The Windows and Linux packages are unsigned. On Windows, choose More info, then Run anyway. The macOS app and disk image are signed and notarized.</li>
         <li>An agent can still make bad electrical choices: wrong decoupling values, poor return paths, unsafe clearances. Read the DRC diff and the rendered copper in live attach before you order boards.</li>
       </ul>

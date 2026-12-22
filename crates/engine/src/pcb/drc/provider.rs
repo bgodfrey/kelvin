@@ -50,7 +50,6 @@ pub struct RunOptions {
 pub struct BoardState {
     pub isolated_islands: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>,
     pub unconnected: Vec<UnconnectedEdge>,
-    pub visible_layers: Lset,
     pub netlist: Option<Netlist>,
     pub footprint_libraries: FootprintLibraries,
     pub tuning_profile_names: BTreeSet<String>,

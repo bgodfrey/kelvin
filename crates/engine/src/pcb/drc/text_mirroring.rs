@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_text_mirroring.cpp, with BOARD::IsLayerVisible.
+// Port of KiCad 10.0.9 pcbnew/drc/drc_test_provider_text_mirroring.cpp.
 
 use super::super::expr::item::ItemId;
 use super::super::layer::{Lset, B_CU, B_FAB, B_MASK, B_SILKS, F_CU, F_FAB, F_MASK, F_SILKS};
@@ -42,7 +42,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             continue;
         }
         let layer = item.layer(board);
-        if !text.base.visible || !board.is_layer_enabled(layer) || !run.state.visible_layers.contains(layer) {
+        if !text.base.visible || !board.is_layer_enabled(layer) {
             continue;
         }
         check_text_mirroring(run, item, &text, true, DrcCode::MirroredTextOnFrontLayer);

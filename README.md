@@ -35,11 +35,11 @@
 
 Kelvin opens and saves KiCad 10 files directly. Bring your shortcuts, colors and libraries with you, or start with one of the two included boards.
 
-| Kelvin 0.2.1 beta | Size |
+| Kelvin 0.2.2 beta | Size |
 | --- | ---: |
-| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.2.1/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 140.7 MB |
-| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.1/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 98.8 MB |
-| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.1/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 103.4 MB |
+| **[macOS (DMG)](https://github.com/hridaya423/kelvin/releases/download/v0.2.2/Kelvin-macos-arm64.dmg)** · Notarized<br>11+ · Apple silicon | 141.9 MB |
+| **[Windows (EXE)](https://github.com/hridaya423/kelvin/releases/download/v0.2.2/Kelvin-windows-x64.exe)** · Unsigned<br>10 or 11 · x64 | 99.9 MB |
+| **[Linux (tar.xz)](https://github.com/hridaya423/kelvin/releases/download/v0.2.2/Kelvin-linux-x86_64.tar.xz)** · Unsigned<br>x86_64 · glibc 2.35+ | 104.4 MB |
 
 On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.archlinux.org/packages/kelvin-bin), a community package of the Linux build.
 
@@ -52,9 +52,9 @@ On Arch Linux, you can also install [`kelvin-bin` from the AUR](https://aur.arch
 
 </details>
 
-0.2.1 is the last version you install by hand: from now on Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, download 0.2.1 once.
+From 0.2.1 on, Kelvin [updates itself](https://trykelvin.app/manual/window/#updates). If you have 0.2.0, or if 0.2.1 quits when you open it, download 0.2.2 once.
 
-[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.2.1) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.2.1/SHA256SUMS)
+[Release notes](https://github.com/hridaya423/kelvin/releases/tag/v0.2.2) · [Known limits](docs/release/0.2.0-notes.md) · [SHA-256](https://github.com/hridaya423/kelvin/releases/download/v0.2.2/SHA256SUMS)
 
 > [!WARNING]
 > Open a **copy** of your project in the beta. Kelvin reads and writes KiCad files, and the two editors can report different violations. [Check the differences](docs/deviations.md) before fabrication.
@@ -115,7 +115,7 @@ Run Kelvin as a local [MCP server](docs/ax/mcp.md) to let an agent edit a projec
 <details>
 <summary><strong>Connect Claude Code, Codex, Cursor or another MCP client</strong></summary>
 
-Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.2.1`.
+Find the bundled CLI. The installer leaves your `PATH` unchanged. Check it with `kelvin version`, which prints `0.2.2`.
 
 | Platform | Executable |
 | --- | --- |
@@ -129,7 +129,7 @@ For Claude Code on macOS, run this once.
 /Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install claude-code
 ```
 
-For Codex, Cursor or Droid, replace `claude-code` with `codex`, `cursor` or `droid`. Under `approval_policy = "never"`, Codex 0.177 blocks MCP tools that are not marked safe; Kelvin 0.2.1 marks `open`, `do` and `render` as non-destructive and closed-world. On 0.2.0, or to approve every Kelvin tool, add `default_tools_approval_mode = "approve"` under `[mcp_servers.kelvin]` in `~/.codex/config.toml`. For a client with a JSON configuration, substitute the executable path below.
+For Codex, Cursor or Droid, replace `claude-code` with `codex`, `cursor` or `droid`. Under `approval_policy = "never"`, Codex 0.177 blocks MCP tools that are not marked safe; Kelvin 0.2.1 and later mark `open`, `do` and `render` as non-destructive and closed-world. On 0.2.0, or to approve every Kelvin tool, add `default_tools_approval_mode = "approve"` under `[mcp_servers.kelvin]` in `~/.codex/config.toml`. For a client with a JSON configuration, substitute the executable path below.
 
 ```json
 {
@@ -141,7 +141,7 @@ For Codex, Cursor or Droid, replace `claude-code` with `codex`, `cursor` or `dro
 
 The server speaks MCP 2025-06-18 over stdio, one JSON-RPC message per line. Start it in the project folder: `do {path:"."}` opens that project.
 
-Use `kelvin mcp` for project files. Use `kelvin mcp --attach` for the design open in the app on local port 47913. The default tools are `open`, `search`, `do`, and `render`. Use `kelvin mcp --full-tools` to list all 686 tools individually.
+Use `kelvin mcp` for project files. Use `kelvin mcp --attach` for the design open in the app on local port 47913. The default tools are `open`, `search`, `do`, and `render`. Use `kelvin mcp --full-tools` to list all 690 tools individually.
 
 [Agent commands](docs/ax/mcp.md) · [Routing example](docs/ax/autoroute.md) · [Long jobs](docs/ax/long-jobs.md)
 

@@ -135,8 +135,29 @@ pub fn collect_autosave_file_pairs(root: &Path, project: &Path, location: Backup
     results
 }
 
+enum Built {
+    Commit(String, String),
+    Renamed(String),
+    Unchanged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum KillPoint {
+    SaveBuilt,
+    DraftBuilt,
+    HeadMoved,
+    Tagged,
+}
+
+#[cfg(test)]
+pub(super) static KILL_AT: std::sync::Mutex<Vec<(PathBuf, KillPoint)>> = std::sync::Mutex::new(Vec::new());
+
+fn head_of(git: &Git) -> Option<String> {
+    git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string())
+}
+
 impl LocalHistory {
-    pub(super) fn commit_in_background(&self, title: &str, data: &[HistoryFileData], manual: bool) -> Result<bool, String> {
+    fn mirror(&self, data: &[HistoryFileData]) -> Result<(), String> {
         let history = &self.history;
         let failed = |path: &Path, error: std::io::Error| format!("{}: {error}", path.display());
         std::fs::create_dir_all(history).map_err(|error| failed(history, error))?;
@@ -151,34 +172,100 @@ impl LocalHistory {
                 None => {}
             }
         }
-        let _lock = HistoryLock::acquire(history)?;
-        let git = Git::with_git_dir(&history.join(".git"), history);
+        Ok(())
+    }
+
+    fn mirror_git(&self) -> Git {
+        Git::with_git_dir(&self.history.join(".git"), &self.history)
+    }
+
+    fn build(&self, git: &Git, title: &str, data: &[HistoryFileData], manual: bool, parent: Option<&str>) -> Result<Built, String> {
         for entry in data {
             let relative = entry.relative_path.replace('\\', "/");
-            if join_destination(history, &entry.relative_path).is_file() {
+            if join_destination(&self.history, &entry.relative_path).is_file() {
                 git.run(&["add", "--force", "--", &relative]).map_err(|error| error.to_string())?;
             }
         }
         let index_tree = git.run(&["write-tree"]).map_err(|error| error.to_string())?;
         let index_tree = index_tree.trim();
-        let head = git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
-        let has_changes = match &head {
-            Some(_) => git.try_run(&["rev-parse", "--verify", "-q", "HEAD^{tree}"]).is_none_or(|tree| tree.trim() != index_tree),
-            None => manual || !data.iter().all(|entry| files_content_equal(&self.project.join(&entry.relative_path), &join_destination(history, &entry.relative_path))),
+        let has_changes = match parent {
+            Some(parent) => git.try_run(&["rev-parse", "--verify", "-q", &format!("{parent}^{{tree}}")]).is_none_or(|tree| tree.trim() != index_tree),
+            None => manual || !data.iter().all(|entry| files_content_equal(&self.project.join(&entry.relative_path), &join_destination(&self.history, &entry.relative_path))),
         };
         if !has_changes {
-            if let Some(head) = head.as_deref().filter(|_| !title.is_empty() && title != "Autosave")
-                && let Some(commit) = read_commit(&git, head)
+            if let Some(parent) = parent.filter(|_| !title.is_empty() && title != "Autosave")
+                && let Some(commit) = read_commit(git, parent)
                 && commit.message.trim() != title
-                && let Ok(amended) = write_commit(&git, &commit, commit.parents.first().map(String::as_str), title)
+                && let Ok(amended) = write_commit(git, &commit, commit.parents.first().map(String::as_str), title)
             {
-                let _ = git.run(&["update-ref", "HEAD", &amended, head]);
+                return Ok(Built::Renamed(amended));
             }
-            return Ok(false);
+            return Ok(Built::Unchanged);
         }
         let message = if title.is_empty() { "Autosave" } else { title };
-        Repo::commit_index(&git, message, AUTHOR_NAME, AUTHOR_EMAIL, false).map_err(|error| error.to_string())?;
-        Ok(true)
+        let parents: Vec<String> = parent.map(str::to_string).into_iter().collect();
+        let commit = Repo::write_commit(git, message, AUTHOR_NAME, AUTHOR_EMAIL, &parents).map_err(|error| error.to_string())?;
+        Ok(Built::Commit(commit, message.to_string()))
+    }
+
+    pub(super) fn commit_in_background(&self, title: &str, data: &[HistoryFileData], manual: bool) -> Result<bool, String> {
+        self.mirror(data)?;
+        let _lock = HistoryLock::acquire(&self.history)?;
+        let git = self.mirror_git();
+        let head = head_of(&git);
+        match self.build(&git, title, data, manual, head.as_deref())? {
+            Built::Commit(commit, message) => {
+                Repo::move_head(&git, &commit, &message, false, head.as_deref()).map_err(|error| error.to_string())?;
+                Ok(true)
+            }
+            Built::Renamed(amended) => {
+                if let Some(head) = &head {
+                    let _ = git.run(&["update-ref", "HEAD", &amended, head]);
+                }
+                Ok(false)
+            }
+            Built::Unchanged => Ok(false),
+        }
+    }
+
+    #[cfg(test)]
+    fn reached(&self, point: KillPoint) -> Result<(), String> {
+        match KILL_AT.lock().unwrap().iter().any(|(project, at)| *project == self.project && *at == point) {
+            true => Err(format!("killed at {point:?}")),
+            false => Ok(()),
+        }
+    }
+
+    #[cfg(not(test))]
+    fn reached(&self, _point: KillPoint) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn commit_under_draft(&self, title: &str, tags: &[&str], data: &[HistoryFileData], draft: &[HistoryFileData]) -> Result<(), String> {
+        self.mirror(data)?;
+        let _lock = HistoryLock::acquire(&self.history)?;
+        let git = self.mirror_git();
+        let head = head_of(&git);
+        let (save, message) = match self.build(&git, title, data, true, head.as_deref())? {
+            Built::Commit(commit, message) => (commit, message),
+            Built::Renamed(commit) => (commit, title.to_string()),
+            Built::Unchanged => (head.clone().ok_or("the save has nothing to commit")?, String::new()),
+        };
+        self.reached(KillPoint::SaveBuilt)?;
+        self.mirror(draft)?;
+        let (tip, message) = match self.build(&git, "Autosave", draft, false, Some(&save))? {
+            Built::Commit(commit, message) => (commit, message),
+            _ => (save.clone(), message),
+        };
+        self.reached(KillPoint::DraftBuilt)?;
+        if head.as_ref() != Some(&tip) {
+            Repo::move_head(&git, &tip, &message, false, head.as_deref()).map_err(|error| error.to_string())?;
+        }
+        self.reached(KillPoint::HeadMoved)?;
+        for tag in tags {
+            self.tag_save_at(tag, &save);
+        }
+        self.reached(KillPoint::Tagged)
     }
 }
 
@@ -238,6 +325,31 @@ impl HistoryManager {
         data
     }
 
+    fn collect_valid(&mut self) -> Vec<HistoryFileData> {
+        self.prune_expired_savers();
+        let mut data = self.collect();
+        data.retain(|entry| !invalid_path(&entry.relative_path));
+        data
+    }
+
+    pub(super) fn commit_save_under_draft(&mut self, title: &str, tags: &[&str], draft: &[HistoryFileData]) -> bool {
+        if !is_project_directory(&self.history.project) || self.savers.is_empty() {
+            return false;
+        }
+        self.history.init();
+        let data = self.collect_valid();
+        if data.is_empty() {
+            return false;
+        }
+        match self.history.commit_under_draft(title, tags, &data, draft) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("kelvin: local history: {error}");
+                false
+            }
+        }
+    }
+
     pub fn wait_for_pending_save(&mut self) -> bool {
         match self.pending.take().map(JoinHandle::join) {
             None | Some(Ok(Ok(_))) => true,
@@ -265,9 +377,7 @@ impl HistoryManager {
         } else if self.in_progress.load(Ordering::Acquire) {
             return false;
         }
-        self.prune_expired_savers();
-        let mut data = self.collect();
-        data.retain(|entry| !invalid_path(&entry.relative_path));
+        let data = self.collect_valid();
         if data.is_empty() {
             return false;
         }

@@ -89,6 +89,40 @@ pub fn autosave_snapshot(engine: &Engine) -> Snapshot {
     Snapshot { dir: design.dir.clone(), files, kept_back, route_candidate: false, moved, stamps }
 }
 
+fn drafted(snapshot: Snapshot) -> (PathBuf, Vec<HistoryFileData>, impl FnOnce() -> DraftNote) {
+    let Snapshot { dir, files, moved, stamps, route_candidate, .. } = snapshot;
+    let drafted: Vec<String> = files.iter().map(|(relative, ..)| relative.clone()).collect();
+    let files: Vec<HistoryFileData> = files
+        .into_iter()
+        .map(|(relative_path, source, content)| {
+            HistoryFileData { relative_path, content: content.text().into_bytes(), source_path: Some(source), prettify: None }
+        })
+        .collect();
+    let note = move || {
+        let moved = moved.into_iter().chain(stamps.into_iter().filter(|(_, file, seen)| stamp(file) != *seen).map(|(relative, ..)| relative)).collect();
+        DraftNote { files: drafted, moved, route_candidate }
+    };
+    (dir, files, note)
+}
+
+pub fn commit_save_under_draft(manager: &mut HistoryManager, tags: &[(&str, &str)], draft: Snapshot, files_at_open: &[String]) -> bool {
+    let Some(&(title, _)) = tags.first() else { return false };
+    let kinds: Vec<&str> = tags.iter().map(|(_, kind)| *kind).collect();
+    let (_, files, note) = drafted(draft);
+    if let Some(as_opened) = manager.history().kept_baseline() {
+        let edited: Vec<&str> = files.iter().map(|file| file.relative_path.as_str()).collect();
+        if manager.history().mark_as_saved(as_opened, &edited, AUTOSAVE_BASELINE) {
+            manager.history().drop_kept_baseline();
+        }
+    }
+    let committed = manager.commit_save_under_draft(title, &kinds, &files);
+    if !committed && let Err(error) = manager.history().commit_in_background("Autosave", &files, false) {
+        eprintln!("kelvin: local history: {error}");
+    }
+    manager.history().note_the_files_under_the_autosave(files_at_open, &note());
+    committed
+}
+
 pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Option<AutosaveBlobs>, files_at_open: &[String]) -> bool {
     if snapshot.files.is_empty() {
         return snapshot.kept_back;
@@ -104,14 +138,7 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
             history.drop_kept_baseline();
         }
     }
-    let Snapshot { dir, files, moved, stamps, route_candidate, .. } = snapshot;
-    let drafted: Vec<String> = files.iter().map(|(relative, ..)| relative.clone()).collect();
-    let files: Vec<HistoryFileData> = files
-        .into_iter()
-        .map(|(relative_path, source, content)| {
-            HistoryFileData { relative_path, content: content.text().into_bytes(), source_path: Some(source), prettify: None }
-        })
-        .collect();
+    let (dir, files, note) = drafted(snapshot);
     let config = config.clone();
     let mut manager = HistoryManager::new(LocalHistory::with_config(&dir, config.clone()));
     let contents: Vec<(PathBuf, String)> = match config.enabled {
@@ -123,8 +150,7 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
         true => manager.run_registered_savers_and_commit("Autosave", "") && manager.wait_for_pending_save(),
         false => manager.run_registered_savers_as_autosave_files(),
     };
-    let moved = moved.into_iter().chain(stamps.into_iter().filter(|(_, file, seen)| stamp(file) != *seen).map(|(relative, ..)| relative)).collect();
-    let note = DraftNote { files: drafted, moved, route_candidate };
+    let note = note();
     let noted = match config.enabled {
         true => manager.history().note_the_files_under_the_autosave(files_at_open, &note),
         false => manager.history().note_the_base_of_autosave_files(&manager.autosave_pairs(), &contents, &note),

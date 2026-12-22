@@ -1,25 +1,32 @@
 # name | model | invariant | constants (key=value, space separated) | expected: ok or violated
 clean-lostwork-unix | RecoveryProtocol | NoLostWork | Unix=TRUE | ok
 clean-lostwork-win | RecoveryProtocol | NoLostWork | Unix=FALSE | ok
+clean-partial-save-unix | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=TRUE | ok
+clean-partial-save-win | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE | ok
+clean-restore-keeps-offer | RecoveryProtocol | RestoreKeepsOffer | Unix=TRUE | ok
+clean-draft-needs-no-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE | ok
 clean-falsesaved-win | RecoveryProtocol | NoFalseSaved | Unix=FALSE | ok
-finding-false-mark-after-lock-failure | RecoveryProtocol | NoFalseSaved | Unix=TRUE | violated
+finding-false-mark-after-orphan-lock | RecoveryProtocol | NoFalseSaved | Unix=TRUE | violated
+finding-false-mark-after-lock-failure | RecoveryProtocol | NoFalseSaved | Unix=TRUE Fixes={"detachedbackup","atomicdraft"} | violated
 clean-keeps | RecoveryProtocol | KeepsWhatItReplaces | Unix=TRUE | ok
 clean-noclobber | RecoveryProtocol | NoClobber | Unix=TRUE | ok
-clean-newer | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE | ok
-finding-restore-buries-draft | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE | violated
-finding-partial-save-buries-draft | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE | violated
-finding-draft-needs-a-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE | violated
+clean-newer | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE Fixes={"atomicdraft","keepbase"} | ok
+finding-newer-after-interrupted-restore | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE | violated
+finding-restore-buries-draft | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE Fixes={"atomicdraft","keepbase"} | violated
+finding-partial-save-buries-draft | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE Fixes={"detachedbackup","keepbase"} | violated
+finding-draft-needs-a-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE Fixes={"detachedbackup","atomicdraft"} | violated
 finding-restore-blocked-by-lock | RecoveryProtocol | RestoreCanLock | Unix=TRUE | violated
 finding-offer-for-saved-work | RecoveryProtocol | OfferSound | Unix=FALSE | violated
 finding-restore-race | RecoveryProtocol | NoClobber | QuietRestore=FALSE | violated
 ok-restore-not-blocked-win | RecoveryProtocol | RestoreCanLock | Unix=FALSE | ok
 break-blindsuppress | RecoveryProtocol | NoLostWork | Break=blindsuppress | violated
 break-nojournal | RecoveryProtocol | OfferSound | Break=nojournal Unix=FALSE | violated
-break-norecheck | RecoveryProtocol | RestoreNeverReplacesNewer | Break=norecheck Unix=FALSE | violated
+break-norecheck | RecoveryProtocol | RestoreNeverReplacesNewer | Break=norecheck Unix=FALSE Fixes={"atomicdraft","keepbase"} | violated
 break-nobackup | RecoveryProtocol | KeepsWhatItReplaces | Break=nobackup | violated
 break-tagold | RecoveryProtocol | NoFalseSaved | Break=tagold Unix=FALSE | violated
 break-frommem | RecoveryProtocol | NoFalseSaved | Break=frommem Unix=FALSE | violated
 break-noteafter | RecoveryProtocol | OfferSound | Break=noteafter Unix=FALSE | violated
+break-headtosave | RecoveryProtocol | NoLostWork | Break=headtosave Unix=FALSE | violated
 fixed-restore-keeps-the-offer | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE Fixes={"detachedbackup"} | ok
 fixed-partial-save-keeps-drafts | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE Fixes={"atomicdraft"} | ok
 fixed-draft-needs-no-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE Fixes={"keepbase"} | ok

@@ -200,7 +200,7 @@ fn parse_request(args: &Value, create: bool) -> Result<Request, String> {
         Some(value) => value
             .as_array()
             .and_then(|words| words.iter().map(|word| word.as_str().filter(|word| Held::ACCEPTED.iter().any(|held| held.accept_word() == Some(*word))).map(str::to_owned)).collect::<Option<Vec<_>>>())
-            .ok_or_else(|| format!("do: accept is a list of rules, capped and no_check, not {value}"))?,
+            .ok_or_else(|| format!("do: accept takes a list of any of \"rules\", \"capped\" and \"no_check\", not {value}; new DRC errors cannot be accepted: fix them, or take the edit back with do {{undo: \"undo\"}}"))?,
     };
     let key = key_of(given)?;
     let if_revision = match given.get("if_revision").filter(|value| !value.is_null()) {

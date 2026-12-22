@@ -2,7 +2,6 @@ use super::*;
 use crate::autosave::kill_point::STOP_BEFORE_THE_UNSAVED_DRAFT;
 
 #[test]
-#[ignore = "bug: save-recovery partial-save-buries-draft: the mark of a save lands over the draft of a document it did not save, and the new draft comes later; the fix builds both commits as objects and moves HEAD once (docs/progress/022-fv-save.md)"]
 fn a_kill_between_the_mark_of_a_library_save_and_the_new_draft_of_the_unsaved_sheet_still_offers_the_sheet() {
     let directory = copied_pic("library-save-kill");
     let library = directory.join("parts.kicad_sym");

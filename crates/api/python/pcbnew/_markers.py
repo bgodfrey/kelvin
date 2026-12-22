@@ -33,7 +33,15 @@ def project_exclusions(board):
             settings = json.load(handle).get("board", {}).get("design_settings", {})
     except (OSError, ValueError):
         return [], {}
-    return list(settings.get("drc_exclusions", [])), dict(settings.get("drc_exclusion_comments", {}))
+    exclusions, comments = [], dict(settings.get("drc_exclusion_comments", {}))
+    for entry in settings.get("drc_exclusions", []):
+        serialized, comment = (*entry, "", "")[:2] if isinstance(entry, list) else (entry, None)
+        if not isinstance(serialized, str):
+            continue
+        exclusions.append(serialized)
+        if isinstance(comment, str):
+            comments[serialized] = comment
+    return exclusions, comments
 
 
 def marker_layer(name):

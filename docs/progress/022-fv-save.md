@@ -39,14 +39,34 @@ Every line of `matrix.txt` (42) and `matrix-deep.txt` (4) matched its expected o
 | | Finding | Status |
 | --- | --- | --- |
 | A | `restore-buries-draft`: a restore whose overlay stops after the pre-restore backup commit leaves HEAD on the backup, and the draft is never offered again | fixed, de7c24180c, test `a_restore_that_fails_after_its_backup_commit_leaves_the_draft_offered` |
-| B | `partial-save-buries-draft`: a save that leaves a document unsaved marks HEAD over that document's draft; the new draft comes after | **confirmed, not fixed**, test `a_kill_between_the_mark_of_a_library_save_and_the_new_draft_of_the_unsaved_sheet_still_offers_the_sheet` is `#[ignore]` |
+| B | `partial-save-buries-draft`: a save that leaves a document unsaved marks HEAD over that document's draft; the new draft comes after | fixed, a42217fd3f (lane 022-save-bug-b), see "Bug B" |
 | C | `draft-needs-a-mark`: a baseline mark that the lock refused is dropped and the drafts have no mark | fixed, 5b32d28437, test `an_autosave_after_a_baseline_mark_that_the_lock_refused_is_still_offered` |
 | L | `lock-race-unix`: two windows in the merged flock lock let two processes both be inside | fixed, c6544c66e0, model only (no deterministic test) |
 | D | `restore-blocked-by-lock` (Unix): a crash while holding `.repo.lock` makes Restore and Decline fail with "History repository is locked" for up to 300 s | faithful to KiCad, not changed; the model shows it, Windows does not have it |
 | E | `offer-for-saved-work`: a crash between the save commit and its tag plus an outside write shows the warning form of the offer for work that is already saved | low, not changed |
 | F | `false-mark-after-lock-failure` (Unix): after a crash between the baseline commit and its tag, a refused baseline mark in the next session makes the save commit hold old content for an unwritten document | removed by the fix of C and its twin in `commit_save` (a refused baseline mark is kept); not separately replayed, no deterministic test (the lock must be busy for the mark and free for the commit) |
 
-Why B is not fixed: the fix the model verifies builds the save commit S and the new draft D' as objects and moves HEAD once to D', tagging S by hash. The commit pipeline (`commit_in_background`, the tag inside `run_registered_savers_and_commit`, `autosave_write`) moves HEAD and tags inside the same function, so the change reaches the engine's commit pipeline, not only the save path in `autosave.rs` (the orchestrator's limit). The test is committed `#[ignore]` with the reason in its attribute.
+### Bug B (lane 022-save-bug-b, 2026-12-22)
+
+When a save leaves a schematic or a board unsaved, `commit_save` (`crates/app/src/autosave.rs`) calls `commit_save_under_draft` (`vcs/autosave_write.rs`), and `commit_under_draft` (`vcs/history_savers.rs`) does this under one history lock:
+
+1. Build the save commit S as objects. A kill here: HEAD is the old draft, offered.
+2. Build the "Autosave" commit D' on S. A kill here: the same.
+3. Move HEAD once, to D'. A kill after this: D' is offered above the older mark.
+4. Tag S (`Save_*`, `Last_Save_*`). A kill after this: D' is offered above S.
+
+Then the record of the files under the draft, then the journal goes. Tagging before the move is not safe: a library save uses the `project` tag, which moves the only mark off HEAD's ancestry, and the old draft is not offered. A baseline mark kept after a refusal is applied before the save commit. A save that writes every open document takes the old path.
+
+Tests: `vcs::tests_savers::a_kill_after_the_save_commit_is_built_leaves_the_old_draft_offered`, `a_kill_before_head_moves_to_the_new_draft_leaves_the_old_draft_offered`, `a_kill_between_the_head_move_and_the_save_tag_offers_the_new_draft`, `a_kill_after_the_save_tag_offers_the_new_draft`, `a_save_under_a_draft_leaves_the_commits_and_tags_that_a_save_then_an_autosave_left`, `a_baseline_kept_after_a_refused_mark_lands_under_the_save_and_not_over_the_new_draft`, and `autosave::tests::library_save_kill` (no longer `#[ignore]`). Each crash-point test, the kept-baseline test and the app test were seen to fail with one changed line.
+
+At 3f4bb757ae on seat-app5: `cargo te vcs::` 133 passed, 0 failed, 4 ignored; `autosave::` 41 passed, 1 ignored; `shell::saving` 10 passed; comments, file-size, dead-pub, dup-fn, swallow, test-bar 0; `cargo check --workspace --all-targets` exit 0. Model: every line of `matrix.txt` and `matrix-deep.txt` as expected (deep up to 7,373,577 states). The model runs with all three fixes on (`RecoveryProtocol.cfg`).
+
+Two faults found in the model with the shipped fixes on, both also in the model before this change, not replayed against the code, not fixed:
+
+- `finding-newer-after-interrupted-restore` (from fix A): a failed save leaves its journal; later a restore is killed between `attach_backup` and the "Restored from" commit. The next offer names no file as changed, and restoring puts the files from before the first restore back. Both versions stay in the history.
+- `finding-false-mark-after-orphan-lock` (Unix): a crash between the baseline commit and its tag leaves the lock; the next session's baseline mark is refused and the save commit holds the files as opened for an unwritten document. The table row F above says fix C removed this; for this path it did not.
+
+Not covered for B: a save while a draft gesture is open (`engine.drafting()`) takes no snapshot, so it still marks over the old draft until the next autosave. A save commit that only renames a marked HEAD, killed between the head move and the tag with no older mark, offers nothing; no autosave draft existed there. A save with three documents kinds is not modelled (the model has 2 files and no library).
 
 ## Decisions
 
@@ -57,7 +77,7 @@ Why B is not fixed: the fix the model verifies builds the save commit S and the 
 
 ## Remaining and not covered
 
-See "What this does not cover" in the skill. The one open bug is B.
+See "What this does not cover" in the skill.
 
 ## Gate results
 

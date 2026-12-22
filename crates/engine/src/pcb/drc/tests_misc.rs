@@ -166,3 +166,52 @@ fn inline_skew_rule_cases() {
     }
 }
 
+fn reported_board(name: &str, text: &str) -> DrcBoard {
+    let path = crate::test_ref::scratch(name).join("reported.kicad_pcb");
+    std::fs::write(&path, text).unwrap();
+    DrcBoard::load(&path).unwrap()
+}
+
+fn count(drc: &mut DrcBoard, code: DrcCode) -> usize {
+    run(drc).iter().filter(|violation| violation.code == code).count()
+}
+
+#[test]
+fn a_hidden_layer_does_not_hide_its_mirrored_text_issue58() {
+    let board = |visibility: &str| {
+        format!(
+            "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal{visibility}) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (gr_text \"A\" (at 10 10 0) (layer \"F.Cu\") (uuid \"11111111-1111-4111-8111-111111111111\") (effects (font (size 1 1) (thickness 0.2)) (justify mirror))))"
+        )
+    };
+    for visibility in ["", " hide"] {
+        assert_eq!(count(&mut reported_board("issue58", &board(visibility)), DrcCode::MirroredTextOnFrontLayer), 1, "{visibility:?}");
+    }
+    let mut drc = reported_board("issue58-prl", &board(""));
+    std::fs::write(drc.path.with_extension("kicad_prl"), "{\"board\": {\"visible_layers\": \"ffffffff_ffffffff_ffffffff_fffffffe\"}}").unwrap();
+    drc = DrcBoard::load(&drc.path).unwrap();
+    assert_eq!(count(&mut drc, DrcCode::MirroredTextOnFrontLayer), 1);
+}
+
+#[test]
+fn rule_areas_that_share_an_id_resolve_to_the_last_one_as_in_kicad_issue62() {
+    let area = |rule: &str, id: &str, left: u32| {
+        let right = left + 10;
+        format!(
+            "(zone (net 0) (net_name \"\") (layer F.Cu) (tstamp {id}) (hatch edge 0.508) (connect_pads (clearance 0.2)) (min_thickness 0.254) (keepout (tracks {rule}) (vias {rule}) (copperpour not_allowed)) (fill (arc_segments 32) (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy {left} 5) (xy {right} 5) (xy {right} 15) (xy {left} 15))))"
+        )
+    };
+    let board = |areas: [String; 2]| {
+        format!(
+            "(kicad_pcb (version 20171130) (host pcbnew 5.1.5) (general (thickness 1.6)) (page A4) (layers (0 F.Cu signal) (31 B.Cu signal) (44 Edge.Cuts user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 A) {} (via (at 9 10) (size 0.8) (drill 0.4) (layers F.Cu B.Cu) (net 1) (tstamp 5F000012)))",
+            areas.concat()
+        )
+    };
+    let cases = [
+        ([area("allowed", "0", 4), area("not_allowed", "0", 21)], 0),
+        ([area("not_allowed", "0", 21), area("allowed", "0", 4)], 1),
+        ([area("allowed", "5F000001", 4), area("not_allowed", "5F000002", 21)], 0),
+    ];
+    for (index, (areas, kicad)) in cases.into_iter().enumerate() {
+        assert_eq!(count(&mut reported_board("issue62", &board(areas)), DrcCode::AllowedItems), kicad, "case {index}");
+    }
+}

@@ -44,6 +44,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         self._source = None
         self._origin = None
         if isinstance(message, FOOTPRINT):
+            message._sync_models()
             self._source = message
             self._origin = message._origin
             copied = proto.FootprintInstance()
@@ -80,6 +81,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
                 continue
             wrapped._parent = self
             (self._zones if isinstance(wrapped, ZONE) else self._graphics).append(wrapped)
+        self._models_from_server()
         for name, identifiers in kept.items():
             setattr(self, name, in_kept_order(getattr(self, name), identifiers))
 

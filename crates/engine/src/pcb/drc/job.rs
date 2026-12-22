@@ -14,7 +14,6 @@ use crate::libeval::units::EdaUnits;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::env_vars::Environment;
-use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 use crate::sch::eeschema_helpers::{loaded_from, same_file, LoadedSchematic};
 use crate::sch::hierarchy::{load_schematic, load_top_level_sheets, project_top_level_sheets, LoadError};
@@ -32,7 +31,6 @@ use super::super::design_settings::BoardDesignSettings;
 use super::super::export::jobs::{absolute, ensure_path_exists, full_output_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
 use super::super::export::{BoardFile, DateTime, Reporter, Severity};
 use super::super::expr::ExprBoard;
-use super::super::layer::{parse_hex_bits, Lset};
 use super::super::length_delay::length_delay_calculation::LengthDelayCalculation;
 use super::super::length_delay::tuning_profiles::read_tuning_profiles;
 use crate::router::pns_kicad_iface::length_board;
@@ -123,21 +121,10 @@ fn log_time() -> String {
     format!("{:02}:{:02}:{:02}", now.hour, now.minute, now.second)
 }
 
-fn visible_layers(board: &Board, prl: &Path) -> Lset {
-    let enabled = board.enabled_layers.seq();
-    if enabled.iter().any(|layer| !board.layers[layer.0 as usize].visible) {
-        return Lset::of(&enabled.into_iter().filter(|layer| board.layers[layer.0 as usize].visible).collect::<Vec<_>>());
-    }
-    let local = fs::read_to_string(prl).ok().and_then(|text| LocalSettings::parse(&text).ok());
-    let bits = local.and_then(|local| parse_hex_bits(&local.board().visible_layers, 128));
-    Lset(bits.unwrap_or(u128::MAX))
-}
-
 #[derive(Clone)]
 pub struct BoardSettings {
     design: BoardDesignSettings,
     net_settings: NetSettings,
-    visible_layers: Lset,
     footprint_libraries: FootprintLibraries,
 }
 
@@ -146,7 +133,6 @@ impl BoardSettings {
         BoardSettings {
             design: BoardDesignSettings::load(project, board),
             net_settings: NetSettings::load(project, &board.legacy),
-            visible_layers: visible_layers(board, &full.with_extension("kicad_prl")),
             footprint_libraries: FootprintLibraries::load(full.parent().unwrap_or(Path::new(""))),
         }
     }
@@ -233,7 +219,7 @@ impl DrcBoard {
     }
 
     fn with_connectivity(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, connectivity: ConnectivityData) -> DrcBoard {
-        let BoardSettings { design, net_settings, visible_layers, footprint_libraries } = settings;
+        let BoardSettings { design, net_settings, footprint_libraries } = settings;
         design.write_margins_to(&mut board);
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
@@ -242,7 +228,6 @@ impl DrcBoard {
         let state = BoardState {
             isolated_islands: BTreeMap::new(),
             unconnected: Vec::new(),
-            visible_layers,
             netlist: None,
             footprint_libraries,
             tuning_profile_names,
@@ -260,7 +245,6 @@ impl DrcBoard {
         let state = BoardState {
             isolated_islands: BTreeMap::new(),
             unconnected: Vec::new(),
-            visible_layers: Lset(u128::MAX),
             netlist: None,
             footprint_libraries: FootprintLibraries::default(),
             tuning_profile_names: Default::default(),

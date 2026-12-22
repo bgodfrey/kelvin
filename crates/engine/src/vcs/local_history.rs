@@ -409,6 +409,10 @@ impl LocalHistory {
 
     pub(super) fn tag_save_at_head(&self, file_type: &str) -> bool {
         let Some(head) = self.git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string()) else { return false };
+        self.tag_save_at(file_type, &head)
+    }
+
+    pub(super) fn tag_save_at(&self, file_type: &str, commit: &str) -> bool {
         let mut number = 1;
         let tag = loop {
             let tag = format!("Save_{file_type}_{number}");
@@ -418,8 +422,8 @@ impl LocalHistory {
             number += 1;
         };
         let last = format!("Last_Save_{file_type}");
-        let _ = self.git.run(&["update-ref", &format!("refs/tags/{tag}"), &head]);
-        let _ = self.git.run(&["update-ref", &format!("refs/tags/{last}"), &head]);
+        let _ = self.git.run(&["update-ref", &format!("refs/tags/{tag}"), commit]);
+        let _ = self.git.run(&["update-ref", &format!("refs/tags/{last}"), commit]);
         true
     }
 

@@ -327,7 +327,8 @@ fn request_device_flagged(flags: wgpu::InstanceFlags) -> Result<(wgpu::Device, w
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
     if candidates.is_empty() {
-        return Err("no GPU adapter".to_owned());
+        let noncompliant = flags | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
+        return if noncompliant == flags { Err("no GPU adapter".to_owned()) } else { request_device_flagged(noncompliant) };
     }
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {

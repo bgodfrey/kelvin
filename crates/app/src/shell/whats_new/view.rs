@@ -151,6 +151,12 @@ fn item_row(s: &State, item: &'static Item, width: f32) -> El {
         "manual" => &icons::SHEETS,
         "report-a-problem" => &icons::TEXT_BOX,
         "automatic-updates" => &icons::DOWNLOAD,
+        "agent-chat" => &icons::SIDEBAR,
+        "pcb-layouts" => &icons::LAYERS,
+        "focus-lenses" => &icons::POWER,
+        "price-tiers" => &icons::CHECKS,
+        "t-teardrops" => &icons::JUNCTION,
+        "split-plots" => &icons::SPLIT,
         _ => &icons::MARK,
     };
     let title = row().gap(step::S2).items_center().flex_wrap()

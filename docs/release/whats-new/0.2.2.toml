@@ -1,0 +1,45 @@
+version = "0.2.2"
+
+[[item]]
+id = "agent-chat"
+title = "Chat beside the board"
+sentence = "Read the full agent conversation in a sidebar. Choose Chat sidebar from the agent menu."
+button = "Open agent bar"
+action = "kelvin.Agent.bar"
+
+[[item]]
+id = "pcb-layouts"
+title = "Several boards, one schematic"
+sentence = "Keep a debug board and a production board in one project. Search for New PCB layout."
+button = "Open Search"
+action = "kelvin.Shell.palette"
+
+[[item]]
+id = "focus-lenses"
+title = "Focus on what matters"
+sentence = "Dim everything except power rails, high-speed pairs, unrouted nets or missing 3D models."
+button = "Power rails"
+action = "kelvin.Focus.powerRails"
+view = "board"
+
+[[item]]
+id = "price-tiers"
+title = "Price warnings"
+sentence = "Checks names the drill, track or part that moves the board into a higher price tier."
+button = "Open Checks"
+action = "kelvin.Shell.checks"
+
+[[item]]
+id = "t-teardrops"
+title = "Teardrops at T-junctions"
+sentence = "Round off the corners where one track meets another."
+button = "Set teardrops"
+action = "pcbnew.GlobalEdit.editTeardrops"
+view = "board"
+
+[[item]]
+id = "split-plots"
+title = "Split simulation plots"
+sentence = "Stack voltage, current and power in panes that zoom together."
+button = "Open simulator"
+action = "eeschema.EditorControl.showSimulator"

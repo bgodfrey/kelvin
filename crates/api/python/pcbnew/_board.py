@@ -941,6 +941,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             return
         for zone in list(self.__dict__.get("_live_zones", ())):
             zone._sync_outline()
+        for footprint in (*self.__dict__.get("_live_models", ()), *(item for item in self._added if isinstance(item, items.FOOTPRINT))):
+            if not any(footprint is gone for gone in self._removed):
+                footprint._sync_models()
         created = list(self._added)
         removed = list(self._removed)
         changed = list(self._changed.values())

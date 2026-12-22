@@ -364,9 +364,11 @@ impl<'a> ExprBoard<'a> {
     pub fn item_by_uuid(&self, uuid: &Kiid) -> Option<ItemId> {
         let map = self.items_by_uuid.get_or_init(|| {
             let mut map = HashMap::new();
-            for item in item::all_items(self.board) {
-                map.entry(item.uuid(self.board)).or_insert(item);
-            }
+            let mut keep_last = |item: ItemId| {
+                map.insert(item.uuid(self.board), item);
+            };
+            (0..self.board.footprints.len()).for_each(|index| item::each_footprint_item(self.board, index, &mut keep_last));
+            item::each_board_item(self.board, &mut keep_last);
             map
         });
         map.get(uuid).copied()

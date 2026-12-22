@@ -409,7 +409,58 @@ class FOOTPRINT_EXTRA:
         models = self.__dict__.get("_models")
         if models is None:
             models = self.__dict__["_models"] = VECTOR_FP_3DMODEL()
+            self._read_models()
+        if self._board is not None:
+            live = self._board.__dict__.setdefault("_live_models", [])
+            if not any(footprint is self for footprint in live):
+                live.append(self)
         return models
+
+    def _packed_models(self):
+        from kipy.proto.board import board_types_pb2
+
+        return [packed for packed in self._proto.definition.items if packed.Is(board_types_pb2.Footprint3DModel.DESCRIPTOR)]
+
+    def _read_models(self):
+        from kipy.proto.board import board_types_pb2
+
+        models = self.__dict__["_models"]
+        del models[:]
+        for packed in self._packed_models():
+            message = board_types_pb2.Footprint3DModel()
+            packed.Unpack(message)
+            model = FP_3DMODEL()
+            model.m_Filename, model.m_Opacity, model.m_Show = message.filename, message.opacity, message.visible
+            for vector, stored in ((model.m_Scale, message.scale), (model.m_Rotation, message.rotation), (model.m_Offset, message.offset)):
+                vector.Set(stored.x_nm, stored.y_nm, stored.z_nm)
+            models.append(model)
+        self.__dict__["_stored_models"] = [model._state() for model in models]
+
+    def _sync_models(self):
+        from kipy.proto.board import board_types_pb2
+
+        models = self.__dict__.get("_models")
+        if models is None or [model._state() for model in models] == self.__dict__["_stored_models"]:
+            return
+        for packed in self._packed_models():
+            self._proto.definition.items.remove(packed)
+        for model in models:
+            message = board_types_pb2.Footprint3DModel(filename=model.m_Filename, opacity=model.m_Opacity, visible=model.m_Show)
+            for stored, vector in ((message.scale, model.m_Scale), (message.rotation, model.m_Rotation), (message.offset, model.m_Offset)):
+                stored.x_nm, stored.y_nm, stored.z_nm = vector.Get()
+            self._proto.definition.items.add().Pack(message)
+        self.__dict__["_stored_models"] = [model._state() for model in models]
+        self._touch()
+
+    def _models_from_server(self):
+        if self.__dict__.get("_models") is None:
+            return
+        shown = [model._state() for model in self.__dict__["_models"]]
+        if shown == self.__dict__["_stored_models"]:
+            kept = list(self.__dict__["_models"])
+            self._read_models()
+            if self.__dict__["_stored_models"] == shown:
+                self.__dict__["_models"][:] = kept
 
     def Add3DModel(self, model):
         if model is None:
@@ -418,7 +469,8 @@ class FOOTPRINT_EXTRA:
             raise TypeError("in method 'FOOTPRINT_Add3DModel', argument 2 of type 'FP_3DMODEL *'")
         if model.m_Filename:
             copy = FP_3DMODEL()
-            copy.__dict__.update(model.__dict__)
+            copy.m_Filename, copy.m_Opacity, copy.m_Show = model.m_Filename, model.m_Opacity, model.m_Show
+            copy.m_Scale, copy.m_Rotation, copy.m_Offset = model.m_Scale, model.m_Rotation, model.m_Offset
             self.Models().append(copy)
 
     def Groups(self):

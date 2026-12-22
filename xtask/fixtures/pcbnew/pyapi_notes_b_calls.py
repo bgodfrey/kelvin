@@ -343,6 +343,7 @@ call("units.optval.bad", lambda: pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew
 call("ptrvec.board.types", lambda: [type(getattr(board, n)()).__name__ for n in ("Groups", "Zones", "Markers", "Generators", "GetPads")])
 call("ptrvec.board.getgroups", lambda: board.GetGroups())
 call("ptrvec.fp.types", lambda: [type(getattr(board.GetFootprints()[0], n)()).__name__ for n in ("Pads", "GraphicalItems", "Zones", "Groups", "GetFields", "Models")])
+call("fp.models.read", lambda: sorted((f.GetReference(), [(m.m_Filename, m.m_Show, round(m.m_Opacity, 6), [round(v, 6) + 0.0 for v in (m.m_Scale.x, m.m_Scale.y, m.m_Scale.z, m.m_Rotation.x, m.m_Rotation.y, m.m_Rotation.z, m.m_Offset.x, m.m_Offset.y, m.m_Offset.z)]) for m in f.Models()]) for f in board.GetFootprints()))
 call("ptrvec.fp.fields", lambda: [(len(board.GetFootprints()[0].GetFields()), board.GetFootprints()[0].GetFields()[0].GetName())])
 call("ptrvec.fp.zones_len", lambda: len(board.GetFootprints()[0].Zones()))
 call("kiid.hash.values", lambda: [pcbnew.KIID(text).Hash() for text in ("00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000100", "12345678-9abc-def0-1234-56789abcdef0", "ffffffff-ffff-ffff-ffff-ffffffffffff", "00000000-0000-0000-0000-000000000000", "a1b2c3d4-e5f6-4789-8abc-def012345678")])

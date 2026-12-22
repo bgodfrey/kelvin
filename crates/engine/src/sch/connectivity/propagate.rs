@@ -568,7 +568,7 @@ impl ConnectionGraph<'_> {
     }
 
     pub(super) fn propagate_to_neighbors(&mut self, sg: SgId, force: bool) {
-        let mut stale: Vec<ConnId> = Vec::new();
+        let mut stale = Vec::new();
         if self.conns.is_bus(self.driver_conn(sg)) {
             self.propagate_bus_neighbors(sg, force, &mut stale);
         }
@@ -608,10 +608,11 @@ impl ConnectionGraph<'_> {
             }
         }
         if self.conns.is_bus(conn) && !stale.is_empty() {
-            for stale_member in stale.clone() {
+            for (stale_member, neighbor) in stale.clone() {
+                let source = self.conns.copy(neighbor);
                 for &subgraph in &visited {
                     let Some(member) = self.match_bus_member(self.driver_conn(subgraph), stale_member) else { continue };
-                    self.conns.clone_from(member, stale_member);
+                    self.conns.clone_from(member, source);
                     self.propagate_bus_neighbors(subgraph, force, &mut stale);
                 }
             }
@@ -701,7 +702,7 @@ impl ConnectionGraph<'_> {
         }
     }
 
-    fn propagate_bus_neighbors(&mut self, parent_graph: SgId, force: bool, stale: &mut Vec<ConnId>) {
+    fn propagate_bus_neighbors(&mut self, parent_graph: SgId, force: bool, stale: &mut Vec<(ConnId, ConnId)>) {
         let mut sorted: Vec<ConnId> = self.subgraphs[parent_graph].bus_neighbors.iter().map(|(k, _)| *k).collect();
         sorted.sort_by(|&a, &b| wx_cmp(self.conns.name(a, false), self.conns.name(b, false)));
         for member_conn in sorted {
@@ -736,7 +737,7 @@ impl ConnectionGraph<'_> {
                 }
                 if self.driver_priority(self.subgraphs[neighbor].driver) >= Priority::GlobalPowerPin {
                     self.conns.clone_from(member, neighbor_conn);
-                    insert_unique(stale, member);
+                    *map_entry(stale, member) = neighbor_conn;
                 } else {
                     self.conns.clone_from(neighbor_conn, member);
                     self.recache_subgraph_name(neighbor, &neighbor_name);
@@ -744,7 +745,7 @@ impl ConnectionGraph<'_> {
                     self.propagate_to_neighbors(neighbor, force);
                     if self.conns.name(neighbor_conn, false) != self.conns.name(member, false) {
                         self.conns.clone_from(member, neighbor_conn);
-                        insert_unique(stale, member);
+                        *map_entry(stale, member) = neighbor_conn;
                     }
                 }
             }

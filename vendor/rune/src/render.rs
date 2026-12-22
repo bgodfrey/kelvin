@@ -616,9 +616,21 @@ impl Gpu {
     }
 
     fn new_wgpu_instance(backends: wgpu::Backends) -> wgpu::Instance {
+        let instance = Self::flagged_wgpu_instance(backends, wgpu::InstanceFlags::empty());
+        // wgpu hides a Vulkan driver that reports no conformance version, such as Mesa's for Intel
+        // Haswell. It is used when the machine has no other adapter (kelvin#65).
+        #[cfg(target_os = "linux")]
+        if pollster::block_on(instance.enumerate_adapters(backends)).is_empty() {
+            return Self::flagged_wgpu_instance(backends, wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER);
+        }
+        instance
+    }
+
+    fn flagged_wgpu_instance(backends: wgpu::Backends, added: wgpu::InstanceFlags) -> wgpu::Instance {
         let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
         descriptor.backends = backends;
         descriptor.flags.remove(wgpu::InstanceFlags::VALIDATION_INDIRECT_CALL);
+        descriptor.flags.insert(added);
         // An HWND's DXGI swapchain is opaque only; DirectComposition composites alpha on every GPU.
         descriptor.backend_options.dx12.presentation_system = wgpu::Dx12SwapchainKind::DxgiFromVisual;
         // A window waits for room in its swap chain itself, in the loop rather than in

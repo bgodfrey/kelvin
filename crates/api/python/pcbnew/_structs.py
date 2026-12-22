@@ -302,6 +302,9 @@ class SwigPyObject:
         self.__type_name__ = type_name
         self._xy = None
 
+    def __dir__(self):
+        return [name for name in super().__dir__() if name != "_xy"]
+
     def acquire(self):
         return None
 
