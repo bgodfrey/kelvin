@@ -19,6 +19,7 @@ use crate::utils::{pack_any, unpack_any};
 
 mod extensions;
 mod origin;
+mod plan;
 
 fn send<M: prost::Name>(server: &mut ApiServer, message: &M) -> ApiResponse {
     let header = Some(ApiRequestHeader { kicad_token: server.token().to_string(), client_name: "test".to_string() });

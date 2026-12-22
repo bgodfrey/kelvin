@@ -281,6 +281,7 @@ impl Engine {
             written.extend(self.write_document(doc)?);
         }
         if board_saved {
+            written.extend(self.design.save_plan(self.design.file(DocId::Board))?);
             written.extend(self.save_board_project_into(later_if(board_now, &mut *later))?);
         }
         if sheet_saved {

@@ -46,6 +46,7 @@ pub(super) enum Picker {
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
     BoardMarkers { other: Vec<crate::pcb::marker::PcbMarker> },
+    BoardPlan { other: std::sync::Arc<crate::pcb::plan::BoardPlan> },
     RepeatItems { other: Vec<(SchItem, Option<LibSymbol>)> },
     SchEmbeddedFiles { index: usize, other: (crate::sch::embedded::EmbeddedFiles, bool) },
     Library { index: usize, file: PathBuf },
@@ -55,7 +56,7 @@ impl Picker {
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
-            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::BoardMarkers { .. } => Some(DocId::Board),
+            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::BoardMarkers { .. } | Picker::BoardPlan { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } | Picker::SchEmbeddedFiles { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
@@ -87,6 +88,7 @@ impl Picker {
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
             | Picker::BoardMarkers { .. }
+            | Picker::BoardPlan { .. }
             | Picker::RepeatItems { .. }
             | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
@@ -112,6 +114,7 @@ impl Picker {
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
             | Picker::BoardMarkers { .. }
+            | Picker::BoardPlan { .. }
             | Picker::RepeatItems { .. }
             | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
@@ -154,6 +157,7 @@ impl Picker {
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::BoardEmbeddedFiles { other } => Picker::BoardEmbeddedFiles { other: design.swap_board_embedded_files(other) },
             Picker::BoardMarkers { other } => Picker::BoardMarkers { other: design.swap_board_markers(other) },
+            Picker::BoardPlan { other } => Picker::BoardPlan { other: design.swap_board_plan(other) },
             Picker::RepeatItems { other } => Picker::RepeatItems { other: design.swap_repeat_items(other) },
             Picker::SchEmbeddedFiles { index, other } => Picker::SchEmbeddedFiles { index, other: design.swap_schematic_embedded_files(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
@@ -611,6 +615,11 @@ impl<'a> Commit<'a> {
         Ok(())
     }
 
+    pub(super) fn set_board_plan(&mut self, plan: std::sync::Arc<crate::pcb::plan::BoardPlan>) {
+        let other = self.design.swap_board_plan(plan);
+        self.pickers.push(Picker::BoardPlan { other });
+    }
+
     pub fn edit_board_embedded_files(&mut self, change: impl FnOnce(&mut EmbeddedFiles, &mut bool)) {
         let board = self.design.pcb();
         let (mut files, mut embedded_fonts) = (board.embedded_files.clone(), board.embedded_fonts);
@@ -679,6 +688,7 @@ impl<'a> Commit<'a> {
                 | Picker::BoardVariants { .. }
                 | Picker::BoardEmbeddedFiles { .. }
                 | Picker::BoardMarkers { .. }
+                | Picker::BoardPlan { .. }
                 | Picker::RepeatItems { .. }
                 | Picker::SchEmbeddedFiles { .. }
                 | Picker::DrawingSheet { .. }
@@ -903,6 +913,7 @@ pub(super) fn diff(design: &Design, project: Option<(&str, &ProjectFile)>, picke
     for picker in pickers {
         let (doc, id) = match picker {
             Picker::BoardVariants { .. } => (DocId::Board, "variants"),
+            Picker::BoardPlan { .. } => (DocId::Board, "plan"),
             Picker::BoardEmbeddedFiles { .. } => (DocId::Board, "embedded_files"),
             Picker::SchVariants { .. } => (DocId::Screen(0), "variants"),
             Picker::BusAliases { .. } => (DocId::Screen(0), "bus_aliases"),

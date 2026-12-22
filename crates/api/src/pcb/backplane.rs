@@ -43,6 +43,9 @@ fn refused(error: impl ToString) -> ApiResponseStatus {
 
 impl PcbHandler {
     pub(super) fn handle_backplane(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine, connection: u64) -> Option<ApiResult> {
+        if let Some(result) = type_name.strip_prefix("kiapi.backplane.plan.").and_then(|name| self.handle_plan(name, request, engine)) {
+            return Some(result);
+        }
         Some(match type_name {
             "kiapi.board.commands.PlaceFootprintFromLibrary" => run(request, |client, request| self.place_footprint_from_library(engine, connection, client, &request)),
             "kiapi.backplane.SaveFootprintToLibrary" => run(request, |client, request| self.save_footprint_to_library(engine, connection, client, &request)),

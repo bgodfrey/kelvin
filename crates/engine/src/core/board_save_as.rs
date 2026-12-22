@@ -25,6 +25,13 @@ pub fn ensure_board_extension(path: &Path) -> PathBuf {
     }
 }
 
+impl super::design::Design {
+    pub(super) fn save_plan(&self, board_file: &Path) -> Result<Option<PathBuf>, SaveError> {
+        let Some((_, board)) = self.board.as_ref().filter(|_| crate::backplane::compatible()) else { return Ok(None) };
+        board.plan.save_for(board_file).map_err(|error| SaveError { path: crate::pcb::plan::BoardPlan::path_for(board_file), error })
+    }
+}
+
 impl Engine {
     pub fn save_all_but_board(&mut self) -> Result<Vec<PathBuf>, SaveError> {
         let held = self.modified.remove(&super::DocId::Board);
@@ -82,6 +89,7 @@ impl Engine {
         let io = |path: &Path, error| SaveError { path: path.to_path_buf(), error };
         crate::atomic_file::write_text(&target, &self.design.render(super::DocId::Board)).map_err(|error| io(&target, error))?;
         let mut written = vec![target.clone()];
+        written.extend(self.design.save_plan(&target)?);
         let project_file = target.with_extension("kicad_pro");
         if create_project && !project_file.exists() {
             written.extend(self.write_project_copy(&project_file)?);

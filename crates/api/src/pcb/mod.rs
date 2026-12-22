@@ -12,6 +12,7 @@ mod item_settings;
 mod items;
 mod move_items;
 mod optimize_tracks;
+mod plan;
 mod app_actions;
 mod arc_centers;
 mod checked_save;

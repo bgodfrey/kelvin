@@ -442,7 +442,12 @@ pub(super) fn load_board(path: PathBuf, prefetched: Option<(PathBuf, Vec<u8>)>) 
     let parsed = crate::pcb::parse_board(&crate::richio::utf8_text(&bytes));
     crate::trace::mark("load_board: parsed");
     match parsed {
-        Ok(board) => Ok((path, board)),
+        Ok(mut board) => {
+            if crate::backplane::compatible() {
+                board.plan = std::sync::Arc::new(crate::pcb::plan::BoardPlan::load_for(&path));
+            }
+            Ok((path, board))
+        }
         Err(error) => Err(OpenError::Board { path, error }),
     }
 }

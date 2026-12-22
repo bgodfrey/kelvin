@@ -69,6 +69,7 @@ mod pad_setters_tests;
 pub mod via_protection;
 pub mod post_machining;
 pub mod page;
+pub mod plan;
 pub mod parser;
 pub mod plot;
 pub mod point;

@@ -111,7 +111,7 @@ With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: t
 Not there yet: `SetBoardDesignRules` (refused), `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
 checks Kelvin does not have (left out of `GetBoardDesignRules`), the messages for custom properties, ellipses, line endings
 and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols, and the
-simulation, plan, routing and embedded editor APIs. Changing design variants or the file of an existing sheet through the
+simulation, `SketchRoute` and `RoutePlan` APIs. Changing design variants or the file of an existing sheet through the
 schematic API is refused with a message.
 
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
@@ -152,6 +152,19 @@ Nor these, of its schematic API:
 - Saving writes over a file that another program changed after it was read. Kelvin refuses, as it does for boards.
 
 Inside an open commit Kelvin shows the client its own new items and sheets; bp.17.3 shows them after the commit.
+
+## Routing plan
+
+Agents and the host read, propose, change, approve and check the board's routing plan (`kiapi.backplane.plan`, `pcb/plan.rs`
+of the API, `pcb/plan/` of the engine). `GetPlan`, `ProposePlan`, `UpdatePlan`, `ApprovePlan`, `StopPlanRouting` and
+`VerifyPlan` work with and without a window. The plan is saved beside the board as `.kicad_plan`, in the fork's format, and
+each change is one undo step. Only the person approves: a client named `agent:...` is refused.
+
+Not there yet: `RoutePlan`, `SketchRoute`, the plan view in the editor and `SelectPlanItems`, so `routing-plan` is not among
+the announced capabilities and Backplane does not offer its plan tools with Kelvin.
+
+Different on purpose: a plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan`
+and then saves over the file.
 
 ## Embedded editor
 

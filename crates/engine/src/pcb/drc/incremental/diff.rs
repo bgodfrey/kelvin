@@ -236,6 +236,7 @@ pub fn same_frame(a: &Board, b: &Board) -> bool {
         file_name,
         project: _,
         zone_triangulations: _,
+        plan: _,
     } = a;
     *file_format_version_at_load == b.file_format_version_at_load
         && *generator == b.generator

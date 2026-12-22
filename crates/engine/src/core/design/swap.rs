@@ -109,6 +109,10 @@ impl Design {
         std::mem::replace(&mut self.pcb_mut().markers, markers)
     }
 
+    pub(crate) fn swap_board_plan(&mut self, plan: std::sync::Arc<crate::pcb::plan::BoardPlan>) -> std::sync::Arc<crate::pcb::plan::BoardPlan> {
+        std::mem::replace(&mut self.pcb_mut().plan, plan)
+    }
+
     pub(crate) fn swap_board_embedded_files(&mut self, (files, embedded_fonts): (EmbeddedFiles, bool)) -> (EmbeddedFiles, bool) {
         let board = self.pcb_mut();
         (std::mem::replace(&mut board.embedded_files, files), std::mem::replace(&mut board.embedded_fonts, embedded_fonts))

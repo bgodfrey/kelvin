@@ -23,6 +23,9 @@ pub mod kiapi {
         pub mod embed {
             include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.embed.rs"));
         }
+        pub mod plan {
+            include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.plan.rs"));
+        }
         pub mod coedit {
             include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.coedit.rs"));
         }

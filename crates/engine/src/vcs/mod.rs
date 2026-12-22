@@ -2,7 +2,7 @@ mod autosave_write;
 mod baseline_copy;
 mod branch;
 pub mod diff;
-mod history;
+pub(crate) mod history;
 mod history_config;
 mod history_limit;
 mod history_savers;

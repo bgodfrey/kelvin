@@ -156,13 +156,15 @@ fn push_schematic(engine: &mut Engine, client: &str, message: &str, draft: Schem
     }
     let label = if message.is_empty() { DEFAULT_COMMIT_MESSAGE } else { message }.to_string();
     let (calls, typed) = draft.into_transaction();
-    as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label, author, calls }, typed))
-        .map(|_| ())
-        .map_err(|error| bad_request(error.to_string()))
+    apply_typed_as(engine, client, &label, calls, typed)
 }
 
 pub(crate) fn apply_as(engine: &mut Engine, client: &str, calls: &[Call]) -> Result<Applied, BatchError> {
     as_client(engine, client, |engine, author| engine.apply(Transaction { label: describe(calls), author, calls: calls.to_vec() }))
+}
+
+pub(crate) fn apply_typed_as(engine: &mut Engine, client: &str, label: &str, calls: Vec<Call>, typed: Typed) -> Result<(), ApiResponseStatus> {
+    as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label: label.to_string(), author, calls }, typed)).map(|_| ()).map_err(|error| bad_request(error.to_string()))
 }
 
 fn as_client<T>(engine: &mut Engine, client: &str, edit: impl FnOnce(&mut Engine, Author) -> T) -> T {
