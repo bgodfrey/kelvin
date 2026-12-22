@@ -212,10 +212,10 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
             }
         }
     }
-    let get = || request(token, &cmd::GetNetClasses {});
+    let get = || request(token, &cmd::GetNetClasses::default());
     send("GetNetClasses", get(), ok(token, &model.list()));
     let original = model.list().net_classes;
-    let set = |classes: Vec<cp::NetClass>, mode: ct::MapMergeMode| request(token, &cmd::SetNetClasses { net_classes: classes, merge_mode: mode as i32 });
+    let set = |classes: Vec<cp::NetClass>, mode: ct::MapMergeMode| request(token, &cmd::SetNetClasses { net_classes: classes, merge_mode: mode as i32, project: None });
     let merge = ct::MapMergeMode::MmmMerge;
     let replace = ct::MapMergeMode::MmmReplace;
     let colour = |r: u32, g: u32, b: u32| ct::Color { r: f64::from(r) / 255.0, g: f64::from(g) / 255.0, b: f64::from(b) / 255.0, a: 1.0 };

@@ -13,6 +13,7 @@ use kelvin_engine::kiid::Kiid;
 use rune::Tx;
 
 use super::keys::Chord;
+use super::library;
 use super::reload::Watch;
 use super::selection::{self, Told};
 use super::x11::KINDS;
@@ -46,12 +47,14 @@ fn kind_of(view: View) -> Option<FrameKind> {
         View::Board => Some(FrameKind::FkPcb),
         View::Schematic => Some(FrameKind::FkSch),
         View::Board3d => Some(FrameKind::FkPcb3d),
+        View::Symbol => Some(FrameKind::FkSymbolEditor),
+        View::Footprint => Some(FrameKind::FkFootprintEditor),
         _ => None,
     }
 }
 
 fn view_of(kind: FrameKind) -> Option<View> {
-    [View::Board, View::Schematic, View::Board3d].into_iter().find(|view| kind_of(*view) == Some(kind))
+    [View::Board, View::Schematic, View::Board3d, View::Symbol, View::Footprint].into_iter().find(|view| kind_of(*view) == Some(kind))
 }
 
 pub(super) fn known(kind: i32) -> Answer<FrameKind> {
@@ -70,12 +73,16 @@ fn sheet_file(s: &State, index: usize) -> Option<&Path> {
 
 fn document(s: &State, kind: FrameKind) -> Option<PathBuf> {
     match kind {
+        _ if library::is_library(kind) => library::document(s, kind),
         FrameKind::FkSch => sheet_file(s, s.sheets.as_ref()?.current).map(Path::to_path_buf),
         _ => s.engine.as_ref()?.design().board.as_ref().map(|(path, _)| path.clone()),
     }
 }
 
 fn modified(s: &State, kind: FrameKind) -> bool {
+    if library::is_library(kind) {
+        return library::modified(s, kind);
+    }
     s.engine.as_ref().is_some_and(|engine| match kind {
         FrameKind::FkSch => engine.modified().iter().any(|doc| matches!(doc, DocId::Screen(_))),
         FrameKind::FkPcb => engine.modified().contains(&DocId::Board),
@@ -92,9 +99,14 @@ fn title(file: &Path, kind: FrameKind) -> String {
     format!("{} \u{2014} {editor}", file.file_stem().unwrap_or_default().to_string_lossy())
 }
 
-fn describe(s: &State, kind: FrameKind, frame: &mut FrameInfo) {
+pub(super) fn describe(s: &State, kind: FrameKind, frame: &mut FrameInfo) {
     let file = document(s, kind).unwrap_or_default();
-    frame.title = title(&file, kind);
+    if library::is_library(kind) {
+        frame.title = library::title(kind).to_owned();
+        frame.lib_id = library::lib_id(s, kind);
+    } else {
+        frame.title = title(&file, kind);
+    }
     frame.document = file.display().to_string();
     frame.modified = modified(s, kind);
 }
@@ -103,7 +115,7 @@ fn open(s: &State, session: &Session, kind: FrameKind) -> Answer<()> {
     if let Opening::Failed { message, .. } = &s.opening {
         return Err(bad_request(message.clone()));
     }
-    if document(s, kind).is_none() {
+    if !library::is_library(kind) && document(s, kind).is_none() {
         let what = if kind == FrameKind::FkSch { "schematic" } else { "board" };
         return Err(bad_request(format!("the project has no {what}")));
     }
@@ -148,7 +160,10 @@ impl Main {
                     s.go_to_sheet(index);
                 }
             }
-            if !request.item.is_empty() {
+            if library::is_library(kind) {
+                library::load(s, kind, &request.item);
+                session.link.update(kind, |frame| describe(s, kind, frame));
+            } else if !request.item.is_empty() {
                 let (ids, _, _) = components(s, std::slice::from_ref(&request.item));
                 if !ids.is_empty() {
                     s.select_from_the_host(ids, true);
@@ -163,7 +178,11 @@ impl Main {
 
     fn turn_to(&mut self, s: &mut State, kind: FrameKind) {
         if let Some(view) = view_of(kind) {
-            if view == View::Board3d { s.show_3d_view() } else { s.set_view(view) }
+            match view {
+                View::Board3d => s.show_3d_view(),
+                _ if library::is_library(kind) => library::turn_to(s, kind),
+                _ => s.set_view(view),
+            }
             self.view = Some(view);
         }
     }
@@ -177,7 +196,7 @@ impl Main {
         } else {
             None
         };
-        let unsaved: Vec<FrameInfo> = [FrameKind::FkPcb, FrameKind::FkSch]
+        let unsaved: Vec<FrameInfo> = [FrameKind::FkPcb, FrameKind::FkSch, FrameKind::FkSymbolEditor, FrameKind::FkFootprintEditor]
             .into_iter()
             .filter(|kind| one.is_none_or(|one| one == *kind) && modified(s, *kind))
             .map(|kind| {
@@ -189,11 +208,14 @@ impl Main {
         let dirty = !unsaved.is_empty() || (one.is_none() && s.unsaved_work());
         if dirty {
             let names: Vec<&str> = unsaved.iter().map(|frame| frame.document.as_str()).collect();
-            match request.mode() {
-                CloseMode::CmFailIfModified => return Err(bad_request(format!("unsaved changes: {}", names.join(", ")))),
-                CloseMode::CmSave if !s.save_now() || s.unsaved_work() => return Err(bad_request("the changes could not be saved")),
-                CloseMode::CmDiscard if one.is_some() => return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin drops unsaved changes only when it closes every editor")),
-                CloseMode::CmSave | CloseMode::CmDiscard => {}
+            let library = one.filter(|kind| library::is_library(*kind));
+            match (request.mode(), library) {
+                (CloseMode::CmFailIfModified, _) => return Err(bad_request(format!("unsaved changes: {}", names.join(", ")))),
+                (CloseMode::CmSave, Some(kind)) => library::save(s, kind)?,
+                (CloseMode::CmDiscard, Some(kind)) => library::discard(s, kind)?,
+                (CloseMode::CmSave, None) if !s.save_now() || s.unsaved_work() => return Err(bad_request("the changes could not be saved")),
+                (CloseMode::CmDiscard, None) if one.is_some() => return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin drops unsaved changes only when it closes every editor")),
+                (CloseMode::CmSave | CloseMode::CmDiscard, None) => {}
             }
         }
         match one {
@@ -239,8 +261,13 @@ impl Main {
         if self.view.replace(s.ui.view) == Some(s.ui.view) {
             return;
         }
-        if let Some(kind) = kind_of(s.ui.view) && open(s, session, kind).is_ok() && session.link.frame(kind).is_some_and(|frame| !frame.shown) {
+        let Some(kind) = kind_of(s.ui.view).filter(|kind| open(s, session, *kind).is_ok()) else { return };
+        session.link.update(kind, |frame| describe(s, kind, frame));
+        if session.link.frame(kind).is_some_and(|frame| !frame.shown) {
             session.link.post(EventType::EtShowRequested, session.link.frame(kind), String::new());
+        }
+        if library::is_library(kind) {
+            session.link.post(EventType::EtEditorRequested, session.link.frame(kind), String::new());
         }
     }
 

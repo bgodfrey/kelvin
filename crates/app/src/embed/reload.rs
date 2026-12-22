@@ -13,6 +13,7 @@ use rune::Tx;
 
 use super::Session;
 use super::commands::{Answer, known};
+use super::library::{self, Shelf};
 use crate::shell::feedback::Kind;
 use crate::shell::open::Opening;
 use crate::shell::workspace::{self, shared};
@@ -37,6 +38,7 @@ pub struct Watch {
     settled: Option<Version>,
     reading: Option<Reading>,
     reselect: bool,
+    shelf: Shelf,
 }
 
 fn version(files: &[PathBuf]) -> Version {
@@ -44,7 +46,7 @@ fn version(files: &[PathBuf]) -> Version {
     files.iter().map(|file| (file.clone(), of(file))).collect()
 }
 
-fn complete_sexpr(text: &[u8]) -> bool {
+pub(super) fn complete_sexpr(text: &[u8]) -> bool {
     let text = text.trim_ascii_start();
     let (mut depth, mut in_string) = (0_usize, false);
     let mut bytes = text.iter();
@@ -79,6 +81,10 @@ fn kind_of_file(file: &Path) -> Option<FrameKind> {
     }
 }
 
+fn library_file(file: &Path) -> bool {
+    file.extension().is_some_and(|extension| extension == "kicad_sym" || extension == "kicad_mod")
+}
+
 fn read(file: &Path, known: &[String]) -> Result<Engine, String> {
     let engine = Engine::open(file).map_err(|error| error.to_string())?;
     let new: Vec<String> = engine.load_errors().into_iter().filter(|error| !known.contains(error)).collect();
@@ -96,9 +102,11 @@ fn adopt(s: &mut State, session: &Session, engine: Engine, files: &[PathBuf]) {
         tools::cancel(s);
     }
     shared::withdraw(s);
+    let footprint = s.footprint_editor.open.clone();
     if let Some(previous) = s.engine.replace(engine) {
         s.after_revert(previous, "Reloaded from disk");
     }
+    library::reopen(s, footprint);
     workspace::sync::baseline(s);
     s.vcs_refresh();
     s.ui.toasts.retain(|toast| toast.title != REFUSED);
@@ -128,8 +136,11 @@ impl Watch {
         if !matches!(s.opening, Opening::Ready) || workspace::away_or_saving(s) {
             return false;
         }
+        if self.shelf.poll(s, session, now) {
+            return true;
+        }
         let Some(engine) = s.engine.as_ref() else { return false };
-        let files: Vec<PathBuf> = engine.disk_changes().into_iter().filter(|file| file.exists()).collect();
+        let files: Vec<PathBuf> = engine.disk_changes().into_iter().filter(|file| file.exists() && !library_file(file)).collect();
         if files.is_empty() {
             (self.pending, self.settled) = (None, None);
             return false;
@@ -209,6 +220,9 @@ impl Watch {
     }
 
     pub fn reload(&mut self, s: &mut State, session: &Session, request: &pb::ReloadDocument) -> Answer<pb::ReloadDocumentResponse> {
+        if let Some(kind) = self.shelf.kind_of(s, request.kind, &request.path) {
+            return self.shelf.reload(s, session, kind, request.mode());
+        }
         let (kind, file) = find(s, session, request.kind, &request.path)?;
         let unsaved = s.unsaved_work();
         let result = if unsaved && request.mode() == ReloadMode::RmIfClean {
@@ -223,6 +237,9 @@ impl Watch {
     }
 
     pub fn resolve(&mut self, s: &mut State, session: &Session, request: &pb::ResolveConflict) -> Answer<pb::ResolveConflictResponse> {
+        if let Some(kind) = self.shelf.kind_of(s, request.kind, &request.path) {
+            return self.shelf.resolve(s, session, kind, request.choice());
+        }
         let (kind, file) = find(s, session, request.kind, &request.path)?;
         let result = match request.choice() {
             ConflictChoice::CcUnknown => return Err(bad_request("choice must be CC_KEEP or CC_RELOAD")),

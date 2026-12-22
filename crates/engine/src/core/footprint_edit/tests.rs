@@ -177,6 +177,24 @@ fn the_corners_of_a_polygon_in_an_open_library_footprint_are_listed_added_moved_
 }
 
 #[test]
+fn a_dropped_footprint_is_read_from_its_file_again_and_leaves_no_undo() {
+    let (mut engine, library) = project("drop");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    apply(&mut engine, "footprint.place_pad", json!({ "document": "Test:R", "at": [0, 3_000_000] }));
+    let open = doc(&engine, "Test:R");
+    engine.drop_library(open);
+    assert!(engine.design().document("Test:R").is_err());
+    assert!(!engine.has_unsaved_changes());
+    assert!(engine.undo().is_none());
+    assert_eq!(std::fs::read_to_string(library.join("R.kicad_mod")).unwrap(), R);
+    std::fs::write(library.join("R.kicad_mod"), R.replace("(pad \"2\"", "(pad \"7\"")).unwrap();
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let numbers: Vec<&str> = footprint(&engine, "Test:R").pads.iter().map(|pad| pad.number.as_str()).collect();
+    assert_eq!(numbers, ["1", "7"]);
+    assert!(!engine.has_unsaved_changes());
+}
+
+#[test]
 fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
     let (mut engine, _) = project("defaults");
     let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;

@@ -36,6 +36,10 @@ impl DiskStamps {
         files.iter().filter(|&file| held.get(file).is_some_and(|known| *known != DiskStamp::of(file))).cloned().collect()
     }
 
+    pub fn is_current(&self, file: &Path) -> bool {
+        self.held().get(file).is_some_and(|known| known.is_some() && *known == DiskStamp::of(file))
+    }
+
     pub fn renote<'a>(&self, files: impl IntoIterator<Item = &'a Path>) {
         let mut held = self.held();
         for file in files {

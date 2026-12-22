@@ -93,6 +93,33 @@ impl Engine {
         files
     }
 
+    pub fn wrote(&self, file: &Path) -> bool {
+        self.disk.is_current(file)
+    }
+
+    pub fn accept_disk_change(&self, file: &Path) {
+        self.disk.renote([file]);
+    }
+
+    pub fn drop_library(&mut self, doc: DocId) {
+        match doc {
+            DocId::SymbolLib(index) => drop(self.design.swap_library_file(index, PathBuf::new())),
+            DocId::Footprint(index) => {
+                let entry = &mut self.design.library_footprints[index];
+                (entry.footprint, entry.on_disk) = (None, None);
+            }
+            _ => panic!("{doc:?} is not a library document"),
+        }
+        self.modified.remove(&doc);
+        for entries in [&mut self.undo, &mut self.redo] {
+            entries.retain_mut(|entry| {
+                entry.pickers.retain(|picker| picker.doc() != Some(doc));
+                !entry.pickers.is_empty()
+            });
+        }
+        self.next_revision();
+    }
+
     pub fn accept_disk_changes(&self) {
         self.disk.note_known();
     }

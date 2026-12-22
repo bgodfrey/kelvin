@@ -3,6 +3,7 @@
 
 mod commands;
 mod keys;
+mod library;
 mod reload;
 mod selection;
 mod x11;

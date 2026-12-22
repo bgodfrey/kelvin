@@ -153,7 +153,7 @@ fn by_name(classes: impl Iterator<Item = Class>) -> BTreeMap<String, Class> {
 
 fn net_classes(tally: &mut Tally, pairs: &mut Pairs, board: &str) {
     let dump = pairs.query("net_settings.dump", json!({}));
-    let listed = pairs.ask::<_, cmd::NetClassesResponse>(&cmd::GetNetClasses {}).map(|listed| by_name(listed.net_classes.iter().map(from_message)));
+    let listed = pairs.ask::<_, cmd::NetClassesResponse>(&cmd::GetNetClasses::default()).map(|listed| by_name(listed.net_classes.iter().map(from_message)));
     let dumped = dump.clone().map(|dump| by_name(std::iter::once(&dump["default"]).chain(dump["classes"].as_array().into_iter().flatten()).map(from_query)));
     agree(tally, board, "pair GetNetClasses / net_settings.dump", listed, dumped);
 

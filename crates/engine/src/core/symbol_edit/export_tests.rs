@@ -92,6 +92,20 @@ fn an_export_adds_the_non_power_symbols_and_keeps_the_links() {
 }
 
 #[test]
+fn a_dropped_library_is_read_from_its_file_again_and_leaves_no_undo() {
+    let mut engine = project("drop");
+    apply(&mut engine, json!({ "library": "Out" }));
+    let open = engine.design().library("Out").unwrap();
+    assert!(engine.modified().contains(&open));
+    engine.drop_library(open);
+    assert_eq!(library_names(&engine, "Out"), ["Old"]);
+    assert!(!engine.has_unsaved_changes());
+    assert!(engine.undo().is_none());
+    apply(&mut engine, json!({ "library": "Out" }));
+    assert_eq!(library_names(&engine, "Out"), ["Old", "R"]);
+}
+
+#[test]
 fn an_export_with_links_moves_the_symbols_to_the_exported_ones_and_undo_gives_them_back() {
     let mut engine = project("links");
     apply(&mut engine, json!({ "library": "Out", "include_power": true, "update_links": true }));

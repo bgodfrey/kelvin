@@ -149,9 +149,9 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 - Code: `crates/api/src/embed.rs` (state, event queue, answers that need no window), `crates/app/src/embed/` (options and
   sockets, X11 windows, reserved keys, commands), `rune::set_parent_window`.
-- Kelvin has one window for all editors, the fork one per editor. So each of `FK_PCB`, `FK_SCH` and `FK_PCB_3D` gets an empty X11
-  window inside the holder, and Kelvin's drawing window moves into the one that is mapped last. The host may map and
-  unmap them itself, as with the fork.
+- Kelvin has one window for all editors, the fork one per editor. So each of `FK_PCB`, `FK_SCH`, `FK_PCB_3D`,
+  `FK_SYMBOL_EDITOR` and `FK_FOOTPRINT_EDITOR` gets an empty X11 window inside the holder, and Kelvin's
+  drawing window moves into the one that is mapped last. The host may map and unmap them itself, as with the fork.
 - A connection of its own, on its own thread, follows the container's size, takes the keyboard on a click, passes the reserved
   keys on, and notices the holder being moved.
 - The 3D view leaves out the parts Kelvin makes up where a footprint has no model, as KiCad does (upstream's Studio look shows them).
@@ -166,11 +166,23 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` | Symbol, footprint, Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme; document reloaded, reload conflict; selection changed | Dialogs, progress, comments, markers, checks, plan view |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` | Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed | Dialogs, progress, comments, markers, checks, plan view |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
-its window. `Close{kind}` with `CM_DISCARD` is refused when that editor has changes, because Kelvin holds both in one project.
+its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the schematic has changes, because Kelvin holds both in one project.
+
+The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability `embed-editor-requested`):
+
+- `ShowFrame` takes the item as "Library:Name", or none. An unknown item leaves the open one and gives a notice.
+- "Edit Library Symbol", "Edit Library Footprint" and "Edit Symbol" by the person post `ET_EDITOR_REQUESTED` with `lib_id`; what the
+  host shows itself does not.
+- `modified` counts the open libraries of that editor only. `Close` can fail, save or discard for each of the two alone; discarding
+  reads the library again and drops its undo steps (`Engine::drop_library`).
+- The file of the item on screen is watched by itself: a change reloads that library only, or posts `ET_RELOAD_CONFLICT` when that editor
+  has unsaved changes. Reloading the board or the schematic keeps the open items.
+- A symbol opened from the schematic is reported by its library name, as in the fork. `ShowFrame` with that same name keeps the
+  schematic's copy open; the fork loads the library's symbol.
 
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 
@@ -193,7 +205,7 @@ Fixed on the way, with the switch off too:
   zoom; a crash in debug builds).
 
 Checked on a private X server with software Vulkan: a stand-in host that follows the hub's calls (`phase0/embed/host.py`, board F and
-one more; on G, which has only schematics, the windows, keys and theme but no edit, selection or closing with changes), changes on
+one more; on G, which has only schematics, the windows, keys and theme but no edit, selection or closing with changes), the symbol and footprint editors (`library.py`, board A), changes on
 disk (`reload.py`, boards E, F and one more; `sheets.py`, sub-sheets of G), and Backplane 0.17.3's own client
 (`phase0/trial-edit/client.py`, one more): open, click, Ctrl+K, move a track and save, schematic, back to the board, a change on disk
 with and without unsaved work. Not checked: a real graphics card, two editors in one client, macOS and Windows (not built).
