@@ -239,6 +239,10 @@ API, Kelvin against bp.17.3, each on its own project copies:
 - Library requests (`phase0/lib_check.py`), on boards A to G: tables, lists, about 60 to 130 library items and up to 25 saved
   footprints per board are equal, but for the points above, ids drawn at load, the sign of a zero offset and the lock state of a
   library zone (unknown in bp.17.3, unlocked in Kelvin).
+- The same through Backplane's agent tools (`phase0/lib_agents.py`; boards A and F, the latter from its schematic): making,
+  adding, changing and removing a library, listing it, saving footprints to it and placing one again. `lib_import`, and
+  `lib_save` with `from` or `definition`, need `ImportLibraryItems` and `SaveLibraryItems`, which neither program has. The hub
+  shortens a long library list by size, so it shows a few global libraries fewer with Kelvin, whose rows carry `plugin_type`.
 - Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
 
 Schematic API, on the 7 projects with schematics:
