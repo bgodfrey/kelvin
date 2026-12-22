@@ -280,15 +280,19 @@ fn route(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 pub(super) fn added_copper(changes: &[BoardChange]) -> (f64, usize) {
-    let (mut length, mut vias) = (0.0, 0);
+    let mut added: Vec<&BoardTrack> = Vec::new();
     for change in changes {
         match change {
-            BoardChange::Add { item: BoardTrack::Track(track), .. } => length += track_length(track),
-            BoardChange::Add { item: BoardTrack::Via(_), .. } => vias += 1,
-            _ => {}
+            BoardChange::Add { item, .. } => added.push(item),
+            BoardChange::Remove(uuid) => added.retain(|item| item.uuid() != *uuid),
+            BoardChange::Modify(item) => added.iter_mut().filter(|slot| slot.uuid() == item.uuid()).for_each(|slot| *slot = item),
+            BoardChange::MoveFootprint { .. } => {}
         }
     }
-    (length, vias)
+    added.iter().fold((0.0, 0), |(length, vias), item| match item {
+        BoardTrack::Track(track) => (length + track_length(track), vias),
+        BoardTrack::Via(_) => (length, vias + 1),
+    })
 }
 
 pub(super) fn apply(commit: &mut Commit, changes: Vec<BoardChange>) -> Result<(), CommandError> {

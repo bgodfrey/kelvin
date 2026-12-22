@@ -39,7 +39,8 @@ impl DesignIntent {
                     "current_a":row.sizing.current_a, "min_vias_per_jump":row.sizing.min_vias_per_jump,
                     "preferred_width_mm":row.sizing.widths.iter().map(|(&layer,&width)|(board.layer_name(layer),f64::from(width)/1e6)).collect::<BTreeMap<_,_>>(),
                     "clearance_mm":row.sizing.clearance_nm.map(|v| f64::from(v)/1e6),
-                    "voltage":row.voltage, "width_mm":row.width_nm.map(|v| f64::from(v)/1e6), "min_width_mm":row.min_width_nm.map(|v| f64::from(v)/1e6)
+                    "voltage":row.voltage, "width_mm":row.width_nm.map(|v| f64::from(v)/1e6), "min_width_mm":row.min_width_nm.map(|v| f64::from(v)/1e6),
+                    "layers":row.layers.as_ref().map(|layers| layers.iter().map(|&layer| board.layer_name(layer)).collect::<Vec<_>>())
                 })
             })
             .collect()

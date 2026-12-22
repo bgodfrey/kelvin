@@ -34,6 +34,7 @@ pub const MAX_ROUNDS: usize = 8;
 pub enum Along {
     Edge,
     Zone(Kiid),
+    Area(Kiid),
 }
 
 pub struct Request {
@@ -43,6 +44,7 @@ pub struct Request {
     pub offset: Option<i32>,
     pub size: Option<(i32, i32)>,
     pub fill_gaps: bool,
+    pub keep_away: Vec<(i32, i32)>,
 }
 
 pub struct Setting<'a> {
@@ -285,7 +287,7 @@ impl Shaped {
                 }
                 (request.offset.unwrap_or(design.copper_edge_clearance.max(0) + diameter / 2 + OFFSET_MARGIN), outline)
             }
-            Along::Zone(id) => {
+            Along::Zone(id) | Along::Area(id) => {
                 let zone = board.zones.iter().find(|zone| zone.uuid == id).ok_or_else(|| FabError::Invalid(format!("the board has no zone {id}")))?;
                 if zone.net != request.net {
                     return Err(FabError::Invalid(format!("zone {id} is on net {:?}", board.net_name(zone.net))));
@@ -295,33 +297,45 @@ impl Shaped {
                 if closed {
                     area.boolean_intersection(&outline);
                 }
-                (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN), area)
+                let least = if matches!(request.along, Along::Area(_)) { diameter / 2 } else { 0 };
+                (request.offset.unwrap_or(diameter / 2 + OFFSET_MARGIN).max(least), area)
             }
         };
         Ok(Shaped { diameter, drill, offset, area, design, nets })
     }
 
     fn places(&self, board: &Board, request: &Request) -> (Vec<(V2, bool)>, i32) {
-        let rules = candidates::Rules { board, design: &self.design, nets: &self.nets, net: request.net, diameter: self.diameter, drill: self.drill };
+        let filled = match request.along {
+            Along::Area(zone) => Some(candidates::filled(board, zone, self.offset, self.design.max_error)),
+            Along::Edge | Along::Zone(_) => None,
+        };
+        let mut pad_gap = candidates::SAME_NET_PAD_GAP;
+        if filled.is_some() {
+            let pads = board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| pad.net == request.net);
+            let reliefs = board.zones.iter().filter(|zone| zone.net == request.net).map(|zone| zone.thermal_gap);
+            pad_gap = reliefs.chain(pads.filter_map(|pad| pad.padstack.copper_layer(F_CU).thermal_gap)).fold(pad_gap, i32::max);
+        }
+        let rules = candidates::Rules { board, design: &self.design, nets: &self.nets, net: request.net, diameter: self.diameter, drill: self.drill, pad_gap, keep_away: &request.keep_away };
         let clearance = rules.own_clearance();
         let mut obstacles = Obstacles::new(rules);
-        let places = candidates::along(&self.area, self.offset, request.spacing, self.design.max_error);
-        let mut places: Vec<(V2, bool)> = places.into_iter().map(|place| (place, obstacles.accept(place))).collect();
+        let spots = |shift: i32, spacing: i32| match &filled {
+            Some(filled) => candidates::grid(filled, spacing),
+            None => candidates::along(&self.area, self.offset + shift, spacing, self.design.max_error),
+        };
+        let mut places: Vec<(V2, bool)> = spots(0, request.spacing).into_iter().map(|place| (place, obstacles.accept(place))).collect();
         if request.fill_gaps {
             let apart = f64::from(request.spacing) * 0.8;
             let mut held: Vec<V2> = places.iter().filter(|(_, fits)| *fits).map(|(place, _)| *place).collect();
             let nearest_offset = self.design.copper_edge_clearance.max(0) + self.diameter / 2;
-            for shift in GAP_SHIFTS {
-                let offset = self.offset + shift;
-                if offset < nearest_offset {
-                    continue;
-                }
-                for place in candidates::along(&self.area, offset, (request.spacing / 8).max(100_000), self.design.max_error) {
-                    let clear = held.iter().all(|other| f64::from(other.x - place.x).hypot(f64::from(other.y - place.y)) >= apart);
-                    if clear && obstacles.accept(place) {
-                        held.push(place);
-                        places.push((place, true));
-                    }
+            let (parts, shifts): (i32, Vec<i32>) = match &filled {
+                Some(_) => (4, vec![0]),
+                None => (8, GAP_SHIFTS.into_iter().filter(|shift| self.offset + shift >= nearest_offset).collect()),
+            };
+            for place in shifts.into_iter().flat_map(|shift| spots(shift, (request.spacing / parts).max(100_000))) {
+                let clear = held.iter().all(|other| f64::from(other.x - place.x).hypot(f64::from(other.y - place.y)) >= apart);
+                if clear && obstacles.accept(place) {
+                    held.push(place);
+                    places.push((place, true));
                 }
             }
         }

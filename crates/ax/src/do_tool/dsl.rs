@@ -84,7 +84,7 @@ fn usage(verb: &str) -> &'static str {
         "converge" => "converge [max=iterations] [budget=seconds] [lock=REFS]",
         "read" => "read",
         "autoplace" => "autoplace [REFS]: the parts named, or the parts off the outline",
-        "stitch" => "stitch NET [along=edge|zone] [spacing=mm]",
+        "stitch" => "stitch NET [along=edge|zone|area] [spacing=mm]",
         "check" => "check",
         "track" => "track layer=F.Cu [w=mm] X,Y X,Y [X,Y ...]; the net comes from the pad, via or track at the first point",
         "via" => "via X,Y [net=NAME] [size=DIAMETER/DRILL]",
@@ -292,8 +292,8 @@ fn emit(statement: &Statement) -> Result<String, String> {
             statement.only(&["along", "spacing"])?;
             let mut args = json!({"net": statement.one("net")?});
             if let Some(along) = statement.keys.get("along") {
-                if !matches!(*along, "edge" | "zone") {
-                    return Err(statement.fail("along= is edge or zone"));
+                if !matches!(*along, "edge" | "zone" | "area") {
+                    return Err(statement.fail("along= is edge, zone or area"));
                 }
                 args["along"] = json!(along);
             }
@@ -476,7 +476,7 @@ mod tests {
             ("zone GND layer=In1.Cu 5", "name the net, then two corners or three or more points"),
             ("fill now", "fill takes nothing"),
             ("check all", "check takes nothing"),
-            ("stitch GND along=moon", "along= is edge or zone"),
+            ("stitch GND along=moon", "along= is edge, zone or area"),
             ("autoplace U1 U2", "name parts, comma separated, or nothing"),
             ("via 1,2 size=0.3/0.6", "size= is DIAMETER/DRILL in mm, the drill smaller than the diameter"),
             ("# only a note\n", "dsl has no statement"),

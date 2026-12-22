@@ -47,6 +47,7 @@ pub struct DiffPairPlacer {
     current_start: V2,
     current_trace: DiffPair,
     current_trace_ok: bool,
+    head_fitted: bool,
     current_end_item: Option<ItemId>,
     idle: bool,
     has_fixed_anything: bool,
@@ -83,6 +84,7 @@ impl DiffPairPlacer {
             current_start: V2::ZERO,
             current_trace: DiffPair::default(),
             current_trace_ok: false,
+            head_fitted: false,
             current_end_item: None,
             idle: true,
             has_fixed_anything: false,
@@ -599,6 +601,7 @@ impl DiffPairPlacer {
 
     fn route_head(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2) -> bool {
         self.fit_ok = false;
+        self.head_fitted = false;
 
         let mut gws_entry = DpGateways::new(self.gap());
         let mut gws_target = DpGateways::new(self.gap());
@@ -648,6 +651,7 @@ impl DiffPairPlacer {
 
         if result {
             self.current_trace_ok = true;
+            self.head_fitted = true;
             self.current_trace.set_nets(self.net_p, self.net_n);
             self.current_trace.set_width(self.sizes.diff_pair_width);
             self.current_trace.set_gap(self.sizes.diff_pair_gap);
@@ -837,7 +841,7 @@ impl DiffPairPlacer {
     }
 
     pub fn head_fixable(&self) -> bool {
-        self.fit_ok && self.current_trace.cp().segment_count() >= 1 && self.current_trace.cn().segment_count() >= 1
+        self.fit_ok && self.head_fitted && self.current_trace.cp().segment_count() >= 1 && self.current_trace.cn().segment_count() >= 1
     }
 
     pub fn fixed_end(&self) -> Option<(V2, V2)> {

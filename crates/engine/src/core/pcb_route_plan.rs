@@ -89,7 +89,6 @@ pub(super) fn skipped(board: &Board, edges: &[UnconnectedEdge], nets: &Option<BT
 }
 
 pub(super) fn describe(board: &Board, plan: &Plan, spec: &mut Spec) -> Value {
-    let searched = plan.searched_layers();
     let name = |net: i32| plan.net_names[net as usize].clone();
     let mut counts: BTreeMap<i32, (usize, usize)> = BTreeMap::new();
     for (index, connection) in plan.connections.iter().enumerate() {
@@ -99,7 +98,7 @@ pub(super) fn describe(board: &Board, plan: &Plan, spec: &mut Spec) -> Value {
         .into_iter()
         .map(|(net, (connections, first))| {
             let at = plan.connections[first].from;
-            let layer = plan.layers_for[first].source.first().or_else(|| searched.first()).copied().unwrap_or(crate::pcb::layer::F_CU);
+            let layer = plan.layers_for[first].source.first().or_else(|| plan.layers_for[first].middle.first()).copied().unwrap_or(crate::pcb::layer::F_CU);
             let sizes = spec.sizes(net, layer, at);
             let described = spec.net(net);
             json!({
@@ -117,7 +116,7 @@ pub(super) fn describe(board: &Board, plan: &Plan, spec: &mut Spec) -> Value {
         .enabled_layers
         .cu_stack()
         .into_iter()
-        .map(|layer| json!({ "layer": board.layer_name(layer), "searched": searched.contains(&layer), "why_not": Value::Null, "plane": planes.contains(&layer) }))
+        .map(|layer| json!({ "layer": board.layer_name(layer), "searched": plan.layers_for.iter().any(|layers| layers.middle.contains(&layer)), "why_not": Value::Null, "plane": planes.contains(&layer) }))
         .collect();
     let pairs: Vec<Value> = groups(plan).into_iter().map(|group| json!([name(group.nets[0]), name(group.nets[1])])).collect();
     let length_rules = plan.connections.iter().map(|connection| connection.net).collect::<BTreeSet<_>>().into_iter().filter(|&net| spec.net(net).is_some_and(|net| !net.length.is_empty())).count();

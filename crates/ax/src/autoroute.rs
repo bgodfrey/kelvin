@@ -12,12 +12,14 @@ use crate::cli::{Outcome, gate};
 use crate::fab::failure;
 use crate::stitch::{nanometres, save};
 
-const USAGE: &str = "usage: kelvin pcb autoroute BOARD [--net NAME]... [--pairs] [--shove] [--no-vias] [--via-cost MM]\n\
+const USAGE: &str = "usage: kelvin pcb autoroute BOARD [--net NAME]... [--layers F.Cu,B.Cu] [--pairs] [--shove]\n\
+                                              [--no-vias] [--via-cost MM]\n\
                                               [--max-seconds N] [--retry] [--check fast|full] [--explain]\n\
                                               [-o FILE.kicad_pcb] [--dry-run] [--json] [--require-complete] [--force]\n\
 \n\
 Routes the open connections of a board (of the given nets with --net, repeated) with the board router,\n\
-then saves the board in place (or to -o). --dry-run routes but writes nothing. With --json the full\n\
+then saves the board in place (or to -o). --layers puts new tracks on those copper layers only; vias\n\
+still reach filled zones on the others. --dry-run routes but writes nothing. With --json the full\n\
 result is printed as JSON and nothing else; its written list names the files that were saved.\n\
 --retry tries checked alternatives within the time limit. Lengths are in millimetres. Ctrl-C ends the run at once;\n\
 the board file is written only at the end, so it stays untouched. Exit code 2 with --require-complete\n\
@@ -50,6 +52,7 @@ fn options(args: &[String]) -> Result<Options, String> {
                     _ => drop(call.insert("nets".to_string(), json!([net]))),
                 }
             }
+            "--layers" => drop(call.insert("layers".to_string(), json!(value()?.split(',').map(str::trim).collect::<Vec<_>>()))),
             "--pairs" => drop(call.insert("pairs".to_string(), json!(true))),
             "--retry" => drop(call.insert("retry".to_string(), json!(true))),
             "--shove" => drop(call.insert("shove".to_string(), json!(true))),
@@ -381,8 +384,8 @@ mod tests {
 
     #[test]
     fn flags_are_read_in_millimetres_and_checked() {
-        let parsed = options(&words(Path::new("b.kicad_pcb"), &["--net", "A", "--net", "B", "--via-cost", "1.5", "--no-vias", "--check", "fast"])).expect("options");
-        assert_eq!(Value::Object(parsed.args), json!({"nets": ["A", "B"], "via_cost": 1_500_000, "vias": false, "check": "fast"}));
+        let parsed = options(&words(Path::new("b.kicad_pcb"), &["--net", "A", "--net", "B", "--via-cost", "1.5", "--no-vias", "--check", "fast", "--layers", "F.Cu, B.Cu"])).expect("options");
+        assert_eq!(Value::Object(parsed.args), json!({"nets": ["A", "B"], "via_cost": 1_500_000, "vias": false, "check": "fast", "layers": ["F.Cu", "B.Cu"]}));
         assert!(options(&words(Path::new("b.kicad_pcb"), &["--check", "slow"])).is_err());
         assert!(options(&words(Path::new("b.kicad_pcb"), &["--max-seconds", "-1"])).is_err());
     }

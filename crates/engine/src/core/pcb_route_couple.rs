@@ -203,7 +203,7 @@ impl Duet<'_> {
     fn joined(&self, index: usize, laid: &[Entry]) -> Option<(Connection, Layers)> {
         let mut connection = self.plan.connections[index];
         let mut layers = self.layers[index].clone();
-        let through: Vec<PcbLayerId> = [F_CU, B_CU].into_iter().chain(layers.middle.iter().copied()).collect();
+        let through: Vec<PcbLayerId> = [F_CU, B_CU].into_iter().filter(|&layer| self.plan.allows(connection.net, layer)).chain(layers.middle.iter().copied()).collect();
         let mut moved = false;
         for (end, end_layers) in [(&mut connection.from, &mut layers.source), (&mut connection.to, &mut layers.target)] {
             let meets = |entry: &&Entry| entry.of.iter().map(|&other| &self.plan.connections[other]).any(|other| other.net == connection.net && (other.from == *end || other.to == *end));
@@ -420,3 +420,6 @@ pub(super) fn settle_tuned(log: &mut [Entry], before: &[Entry], tuned: &[&[usize
     }
     restored
 }
+
+#[cfg(test)]
+mod tests;

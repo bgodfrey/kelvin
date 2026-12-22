@@ -8,7 +8,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::track::BoardTrack;
 
-use super::pcb_route_auto::Plan;
+use super::pcb_route_auto::{Plan, layers_of};
 use super::pcb_route_field::PITCH;
 use super::pcb_route_limits::apart;
 use super::pcb_route_plan::end_name;
@@ -198,7 +198,13 @@ pub(super) fn fix_for(d: &mut FailureDiagnostic, board: &Board, plan: &Plan, ind
         }
         NoPlaneSite | ZoneKeepsPadOut => d.zone(board, connection.target),
         LengthUnsatisfiable => d.length_hint(reason, net),
-        NoPadLayer => d.identify(if plan.layers_for[index].source.is_empty() { pad() } else { end_name(board, connection.target) }),
+        NoPadLayer => {
+            let end = if plan.layers_for[index].source.is_empty() { connection.source } else { connection.target };
+            d.identify(end_name(board, end));
+            if let Some(&layer) = layers_of(board, end).first() {
+                d.suggest(format!("Add {} to the layers for {net}.", board.layer_name(layer)));
+            }
+        }
         RuleForbids if d.blocker.is_none() => d.identify(reason.to_owned()),
         _ => {}
     }

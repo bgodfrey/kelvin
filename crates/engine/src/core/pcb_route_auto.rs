@@ -368,6 +368,12 @@ fn finish_variant(tool: &mut RouterTool, connection: &Connection, variant: &Vari
 }
 
 fn try_connection(worlds: &mut Worlds, board: &Board, connection: &Connection, layers: &Layers, plan: &Plan, mode: PnsMode, stats: &mut FieldStats) -> Result<Vec<BoardChange>, String> {
+    for (item, left) in [(connection.source, &layers.source), (connection.target, &layers.target)] {
+        let own = layers_of(board, item);
+        if left.is_empty() && !own.is_empty() && !own.iter().any(|&layer| plan.allows(connection.net, layer)) {
+            return Err(format!("NoPadLayer: layers leaves out every copper layer of {}", end_name(board, item)));
+        }
+    }
     if planes::is_drop(connection) {
         return planes::drop_to_plane(worlds, board, connection, layers, plan, None);
     }
@@ -484,10 +490,6 @@ pub(super) struct Plan {
 impl Plan {
     fn in_order(&self, order: &[usize]) -> Plan {
         Plan { connections: order.iter().map(|&index| self.connections[index]).collect(), layers_for: order.iter().map(|&index| self.layers_for[index].clone()).collect(), ..self.clone() }
-    }
-
-    pub(super) fn searched_layers(&self) -> &[PcbLayerId] {
-        self.layers_for.first().map_or(&[], |layers| &layers.middle)
     }
 
     pub(super) fn planes(&self) -> &[PcbLayerId] {

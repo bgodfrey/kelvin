@@ -122,6 +122,7 @@ struct Pipelines {
     occlude_layout: wgpu::BindGroupLayout,
     ssao_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
+    far: wgpu::RenderPipeline,
     board: wgpu::RenderPipeline,
     metal: wgpu::RenderPipeline,
     model: wgpu::RenderPipeline,
@@ -234,6 +235,17 @@ impl Pipelines {
             })
         };
         Pipelines {
+            far: pipeline(device, PipelineSpec {
+                label: "studio far",
+                layouts: &[],
+                shader: &main,
+                vertex: "vs_far",
+                fragment: Some("fs_far"),
+                buffers: &[],
+                targets: &opaque,
+                depth: Some(wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..depth_state(true, wgpu::DepthBiasState::default()) }),
+                samples: SAMPLES,
+            }),
             board: scene("studio board", "vs_surface", "fs_board", &surface, &opaque, true),
             metal: scene("studio metal", "vs_surface", "fs_metal", &surface, &opaque, true),
             model: scene("studio model", "vs_model", "fs_model", &models, &opaque, true),
@@ -714,6 +726,9 @@ impl Studio {
             });
             let p = &self.core.pipelines;
             let g = &self.board.as_ref().expect("loaded before drawing").geometry;
+            // Forced by Intel's DX12 driver: a cleared multisampled depth reads back as old memory in a shader. A drawn one seldom does, and `depth_at` of studio_post.wgsl takes what is no depth for the background.
+            pass.set_pipeline(&p.far);
+            pass.draw(0..3, 0..1);
             pass.set_bind_group(0, &groups.frame, &[]);
             for see_through_pass in [false, true] {
                 if see_through_pass {

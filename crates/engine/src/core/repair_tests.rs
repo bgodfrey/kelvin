@@ -293,6 +293,24 @@ fn a_track_that_turned_onto_the_old_pad_stays_and_gains_one_stub_at_its_own_widt
 }
 
 #[test]
+fn a_repair_reroutes_on_the_given_layers_instead_of_adding_a_stub_on_another() {
+    let drilled = |index| pair_pad(index, "A").replace("smd rect", "thru_hole circle").replace("(layers \"F.Cu\")", "(drill 0.3) (layers \"*.Cu\")");
+    let items = [
+        footprint(1, (10., 10.), &drilled(1)),
+        footprint(2, (10., 12.5), &drilled(2)),
+        r#"(segment (start 10 12.5) (end 10 10) (width 0.4) (layer "F.Cu") (net "A") (uuid "eeeeeeee-0000-4000-8000-000000000100"))"#.to_string(),
+    ]
+    .concat();
+    let mut engine = board("repair-layers", &items);
+    let id = engine.design().pcb().footprints[0].uuid;
+    engine.apply_batch(&[call("item.move", json!({"ids":[id.to_string()],"dx":2_000_000}))]).unwrap();
+    let result = engine.apply_batch(&[call("board.autoroute", json!({"moved":["P1"],"layers":["B.Cu"],"dfm":false}))]).unwrap();
+    let after = engine.design().pcb();
+    assert!(crate::pcb::connectivity::ConnectivityData::build(&mut after.clone()).unconnected_edges().is_empty(), "{}", result.output[0]);
+    assert!(after.tracks.iter().all(|item| matches!(item, crate::pcb::track::BoardTrack::Track(track) if track.layer == crate::pcb::layer::B_CU)), "{:?}", after.tracks);
+}
+
+#[test]
 fn a_turn_whose_stub_would_cross_other_copper_is_still_ripped_and_rerouted() {
     let items = [
         footprint(1, (10., 10.), &pair_pad(1, "A")),

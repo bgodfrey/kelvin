@@ -200,3 +200,14 @@ Merge: lane head into `main` after the lane's own check and slop checks; I run t
 - Closed with a reply: #49, #50, #51, #58, #59, #60, #61, #62. #65 stays open and asks the reporter to try 0.2.2.
 - The site is deployed with the 0.2.2 downloads.
 - MCP registry: the owner said yes. The three 0.2.2 bundles are on the release (each one started on its own system, opened a board and searched the library), and the registry lists 0.2.2 as the latest since 19:48.
+
+## After 0.2.2: contributor PRs and new issues (2026-12-22, 22:25)
+
+On `main`, for the release after 0.2.2 (no release without the owner's word):
+
+- #63, #64 (`pcb stitch --along area`, `--keep-away NET=MM`) and #66 (`pcb autoroute --layers`), all by the same contributor. KiCad's DRC on StickHub: 0 violations in every stitch mode. Autoroute on `kit-dev-coldfire-xilinx_5213`, 4 nets stripped: with the outer layers named, the inner layers gain no track (92 and 422 before and after); no new violation.
+- #69, #70 (`board.route_diff_pair` with waypoints): a stale head counted as a fit, and the length counted merged tracks twice. The #69 test uses the reporter's board; both tests were seen to fail without the fix.
+- #48, the black flecks only: on Intel UHD 770 (driver 31.0.101.4255) a cleared multisampled depth reads back as old memory in a shader. Studio now draws the far depth, and `depth_at` takes impossible values for the background. 40 of 40 runs of Studio, Classic, Studio give one picture; before, the flecks came in about 2 of 12 runs of one batch and 3 of 4 of another. NVIDIA is equal pixel for pixel. The shader clamps and `DiscardResource` before the resolve were tried first and did not help.
+- 21 images of ImgBot's #35, checked pixel for pixel. The rest of #35 is left out: it rewrites test images that are malformed on purpose.
+
+Open: the blank view, the dark Classic view, the patches and the stray pixels of #46 to #48 are not reproduced. `--max-seconds` of `pcb autoroute` limits the search only: 0.2.2 ran 422 s with a limit of 60 s on 25 stripped nets, because the check and repair rounds have no limit without `Job::bound`, which the command line does not set.

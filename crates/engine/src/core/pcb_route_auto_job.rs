@@ -624,6 +624,7 @@ fn restrict(plan: &mut Plan, board: &Board, wants: &[Want]) -> bool {
         .map(|connection| Layers { source: layers_of(board, connection.source), target: layers_of(board, connection.target), middle: middle.clone(), planes: planes.clone(), vias: plan.vias, bias: None, avoid_pour: None })
         .collect();
     plan.connections = connections;
+    plan.limit_layers();
     plan.plane_nets.retain(|net| plan.connections.iter().any(|connection| connection.net == *net));
     plan.skipped.clear();
     !plan.connections.is_empty()

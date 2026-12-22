@@ -1,4 +1,5 @@
 use super::*;
+use crate::core::pcb_route_protect::copper_layers;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -9,6 +10,7 @@ struct Override {
     width_mm: Option<f64>,
     max_skew_mm: Option<f64>,
     current_a: Option<f64>,
+    layers: Option<Vec<String>>,
     #[serde(default)]
     protect: Option<bool>,
     #[serde(default)]
@@ -50,6 +52,7 @@ pub(super) fn apply(board: &Board, nets: &mut BTreeMap<i32, NetIntent>, value: O
         row.sizing.current_a = entry.current_a;
         row.protect = entry.protect.unwrap_or(row.role == NetRole::RfProtected);
         row.skip = entry.skip;
+        row.layers = entry.layers.map(|names| copper_layers(board, "intent_overrides", &names)).transpose()?;
         row.min_width_nm = entry.min_width_mm.map(length).transpose()?;
         row.width_nm = entry.width_mm.map(length).transpose()?;
         if let (Some(min), Some(width)) = (row.min_width_nm, row.width_nm) {

@@ -140,6 +140,7 @@ impl Scope {
         let mut reach = Vec::new();
         let mut deferred = 0;
         let mut turns: Vec<(u32, V2, V2)> = Vec::new();
+        let protect = Protect::read(board, args)?;
         for edge in edges {
             if !nets.contains(&edge.net) || (!touches(edge.source) && !touches(edge.target)) {
                 continue;
@@ -172,7 +173,7 @@ impl Scope {
                         if leg.cross(gap) == 0 && leg.dot(gap) > 0 {
                             continue;
                         }
-                        if leg.dot(gap) >= 0 && (gap.x == 0 || gap.y == 0) {
+                        if leg.dot(gap) >= 0 && (gap.x == 0 || gap.y == 0) && protect.allows(intent, edge.net, track.layer) {
                             if !turns.iter().any(|&(turn, ..)| turn == index) {
                                 turns.push((index, tip, pad.pos));
                             }
@@ -194,7 +195,6 @@ impl Scope {
                 }
             }
         }
-        let protect = Protect::read(board, args)?;
         let mut ripped = Vec::new();
         let mut trims = Vec::new();
         let mut candidates = Vec::new();
@@ -632,6 +632,7 @@ pub(super) fn prepare(
         }
         plan.repair = Some(scope);
     }
+    plan.limit_layers();
     Ok((base, plan))
 }
 

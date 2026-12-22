@@ -123,7 +123,7 @@ impl Check<'_> {
         }
         let from = pad.pos;
         let sides = layers_of(self.base, source);
-        if sides.len() != 1 { return Ok(false); }
+        if sides.len() != 1 || !self.plan.allows(net, sides[0]) { return Ok(false); }
         for (z, zone) in self.base.zones.iter().enumerate() {
             if self.job.cancelled() { break; }
             let target = ItemRef::Zone(z as u32);

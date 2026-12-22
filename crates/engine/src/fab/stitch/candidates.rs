@@ -1,19 +1,25 @@
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::seg::Seg;
+use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::box2::Box2I;
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::geometry::zone_outline_poly_set;
+use crate::pcb::drc::item_props::is_connected;
+use crate::pcb::expr::ExprBoard;
+use crate::pcb::expr::item::all_items;
 use crate::pcb::item_bbox::pad_bbox;
-use crate::pcb::layer::Lset;
+use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::zone::Zone;
 
-const SAME_NET_PAD_GAP: i32 = 150_000;
+pub const SAME_NET_PAD_GAP: i32 = 150_000;
 const SAME_NET_VIA_GAP: i32 = 100_000;
 
 pub struct Rules<'a> {
@@ -23,6 +29,8 @@ pub struct Rules<'a> {
     pub net: i32,
     pub diameter: i32,
     pub drill: i32,
+    pub pad_gap: i32,
+    pub keep_away: &'a [(i32, i32)],
 }
 
 impl Rules<'_> {
@@ -35,6 +43,28 @@ impl Rules<'_> {
         let own = self.own_clearance();
         (0..self.board.nets.len().max(1) as i32).map(|other| if other > 0 { own.max(class(other)) } else { own }).collect()
     }
+}
+
+fn copper_to_avoid(rules: &Rules) -> Vec<(Area, i32)> {
+    if rules.keep_away.is_empty() {
+        return Vec::new();
+    }
+    let Rules { board, design, .. } = *rules;
+    let connectivity = ConnectivityData::build(&mut board.clone());
+    let expr = ExprBoard::new(board, design, rules.nets, &connectivity);
+    let items: Vec<_> = all_items(board).into_iter().filter(|&item| is_connected(board, item)).collect();
+    let all_copper = Lset::all_cu_mask(board.copper_layer_count);
+    let copper_of = |net: i32| {
+        let mut copper = ShapePolySet::new();
+        for item in items.iter().filter(|item| item.net(board) == Some(net)) {
+            for layer in item.layer_set(board).and(all_copper).seq() {
+                expr.transform_shape_to_polygon(*item, &mut copper, layer, 0, design.max_error, ErrorLoc::Outside);
+            }
+        }
+        copper.simplify();
+        copper
+    };
+    rules.keep_away.iter().map(|&(net, distance)| (Area::new(copper_of(net)), distance)).collect()
 }
 
 fn edges(set: &ShapePolySet) -> Vec<Seg> {
@@ -107,6 +137,7 @@ pub struct Obstacles<'a> {
     keepouts: Vec<Area>,
     copper: Vec<(Copper, i32)>,
     holes: Vec<Hole>,
+    avoided: Vec<(Area, i32)>,
     clearances: Vec<i32>,
     accepted: Vec<V2>,
 }
@@ -149,8 +180,8 @@ impl<'a> Obstacles<'a> {
                 }
             }
         }
-        let clearances = rules.clearances();
-        Obstacles { rules, board_area: closed.then(|| Area::new(outline)), pours, keepouts, copper, holes, clearances, accepted: Vec::new() }
+        let (clearances, avoided) = (rules.clearances(), copper_to_avoid(&rules));
+        Obstacles { rules, board_area: closed.then(|| Area::new(outline)), pours, keepouts, copper, holes, avoided, clearances, accepted: Vec::new() }
     }
 
     fn clearance(&self, other: i32) -> i32 {
@@ -158,7 +189,7 @@ impl<'a> Obstacles<'a> {
     }
 
     fn free(&self, point: V2) -> bool {
-        let Rules { design, net, diameter, drill, .. } = self.rules;
+        let Rules { design, net, diameter, drill, pad_gap, .. } = self.rules;
         let radius = diameter / 2;
         if self.board_area.as_ref().is_some_and(|area| !area.holds(point, radius + design.copper_edge_clearance)) {
             return false;
@@ -174,10 +205,13 @@ impl<'a> Obstacles<'a> {
         if !self.holes.iter().all(hole_gap) {
             return false;
         }
+        if self.avoided.iter().any(|(copper, distance)| copper.touches(point, radius.saturating_add(*distance))) {
+            return false;
+        }
         self.copper.iter().all(|(shape, other)| {
             let needed = if *other == net {
                 match shape {
-                    Copper::Box(_) => radius + SAME_NET_PAD_GAP,
+                    Copper::Box(_) => radius + pad_gap,
                     Copper::Segment(segment, _) if segment.a == segment.b => radius + SAME_NET_VIA_GAP,
                     Copper::Segment(..) => return true,
                 }
@@ -202,6 +236,56 @@ pub fn along(set: &ShapePolySet, offset: i32, spacing: i32, max_error: i32) -> V
     let mut inner = set.clone();
     inner.inflate(-offset, CornerStrategy::RoundAllCorners, max_error, true);
     (0..inner.outline_count()).flat_map(|outline| evenly(inner.coutline(outline).cpoints(), spacing)).collect()
+}
+
+pub fn filled(board: &Board, id: Kiid, inset: i32, max_error: i32) -> ShapePolySet {
+    let copper = |zone: &Zone, layer: PcbLayerId| {
+        let mut set = zone.fill_poly_set(layer);
+        set.unfracture();
+        set.inflate(-inset, CornerStrategy::RoundAllCorners, max_error, true);
+        set
+    };
+    let poured = |zone: &Zone| -> Vec<PcbLayerId> { zone.fills.iter().filter(|(_, fill)| !fill.outlines.is_empty()).map(|(&layer, _)| layer).collect() };
+    let mut region = ShapePolySet::new();
+    let Some(zone) = board.zones.iter().find(|zone| zone.uuid == id) else { return region };
+    let layers = poured(zone);
+    for (index, &layer) in layers.iter().enumerate() {
+        match index {
+            0 => region = copper(zone, layer),
+            _ => region.boolean_intersection(&copper(zone, layer)),
+        }
+    }
+    if let [only] = layers[..] {
+        let mut elsewhere = ShapePolySet::new();
+        for other in board.zones.iter().filter(|other| !other.is_rule_area && !other.is_teardrop_area() && other.net == zone.net) {
+            poured(other).into_iter().filter(|layer| *layer != only).for_each(|layer| elsewhere.boolean_add(&copper(other, layer)));
+        }
+        region.boolean_intersection(&elsewhere);
+    }
+    region
+}
+
+pub fn grid(set: &ShapePolySet, spacing: i32) -> Vec<V2> {
+    let edges = edges(set);
+    let bounds = set.bbox(0);
+    let step = i64::from(spacing);
+    let first = |start: i32, length: i64| i64::from(start) + (length - 1).max(0) % step / 2;
+    let (left, top) = (first(bounds.x(), bounds.width()), first(bounds.y(), bounds.height()));
+    let mut places = Vec::new();
+    for y in (top..=i64::from(bounds.bottom())).step_by(spacing as usize) {
+        let crossing = |edge: &&Seg| (i64::from(edge.a.y) <= y) != (i64::from(edge.b.y) <= y);
+        let at = |edge: &Seg| f64::from(edge.a.x) + (y - i64::from(edge.a.y)) as f64 * f64::from(edge.b.x - edge.a.x) / f64::from(edge.b.y - edge.a.y);
+        let mut crossings: Vec<f64> = edges.iter().filter(crossing).map(at).collect();
+        crossings.sort_by(f64::total_cmp);
+        for inside in crossings.chunks_exact(2) {
+            let mut x = left + ((inside[0] - left as f64) / step as f64).ceil() as i64 * step;
+            while x as f64 <= inside[1] {
+                places.push(V2::new(x as i32, y as i32));
+                x += step;
+            }
+        }
+    }
+    places
 }
 
 fn evenly(points: &[V2], spacing: i32) -> Vec<V2> {
@@ -235,5 +319,24 @@ mod tests {
         let placed = evenly(&square, 450);
         assert_eq!(placed.len(), 8);
         assert_eq!(&placed[..4], &[V2::new(0, 0), V2::new(500, 0), V2::new(1000, 0), V2::new(1000, 500)]);
+    }
+
+    fn ring(points: &[(i32, i32)]) -> crate::geom::shape_line_chain::ShapeLineChain {
+        let mut chain = crate::geom::shape_line_chain::ShapeLineChain::new();
+        points.iter().for_each(|&(x, y)| chain.append(V2::new(x, y), false));
+        chain.set_closed(true);
+        chain
+    }
+
+    #[test]
+    fn the_grid_is_centred_and_holds_every_step_inside_the_copper_and_none_in_a_void() {
+        let mut set = ShapePolySet::new();
+        set.add_outline(&ring(&[(0, 0), (20_000, 0), (20_000, 7_000), (12_000, 10_000), (0, 10_000)]));
+        set.add_hole(&ring(&[(5_100, 2_100), (11_900, 4_100), (6_100, 8_900)]), -1);
+        let placed = grid(&set, 1_000);
+        let expected: Vec<V2> = (0..10).flat_map(|row| (0..20).map(move |column| V2::new(499 + column * 1_000, 499 + row * 1_000))).filter(|&at| set.contains(at, -1, 0, false)).collect();
+        assert_eq!(placed, expected);
+        assert!(placed.len() > 100 && placed.len() < 200, "{}", placed.len());
+        assert!(grid(&ShapePolySet::new(), 1_000).is_empty());
     }
 }

@@ -31,7 +31,9 @@ fn ign(p: vec2<f32>) -> f32 {
 
 fn depth_at(px: vec2<i32>) -> f32 {
     let size = vec2<i32>(post.size.xy);
-    return textureLoad(depth, clamp(px, vec2<i32>(0), size - 1), 0);
+    let d = textureLoad(depth, clamp(px, vec2<i32>(0), size - 1), 0);
+    let raw = bitcast<u32>(d);
+    return select(1.0, d, raw > 0x358637bdu && raw < 0x3f800000u);
 }
 
 fn view_position(px: vec2<f32>, d: f32) -> vec3<f32> {

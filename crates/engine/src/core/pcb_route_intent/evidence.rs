@@ -466,6 +466,7 @@ pub(super) fn infer(design: &Design, inputs: &RouterInputs, board: &Board, rails
             hard: false,
             width_nm: None,
             min_width_nm: None,
+            layers: None,
             sizing: Default::default(),
             demoted: false,
         };

@@ -10,6 +10,7 @@ use crate::font::strings::unescape_string;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::drc::dp_suffix::match_dp_suffix;
+use crate::pcb::layer::PcbLayerId;
 use crate::pcb::net_settings::NetSettings;
 use crate::project::backup::sha256_hex;
 
@@ -73,6 +74,7 @@ pub(super) struct NetIntent {
     pub(super) hard: bool,
     pub(super) min_width_nm: Option<i32>,
     pub(super) width_nm: Option<i32>,
+    pub(super) layers: Option<Vec<PcbLayerId>>,
     sizing: sizing::Sizing,
     demoted: bool,
 }

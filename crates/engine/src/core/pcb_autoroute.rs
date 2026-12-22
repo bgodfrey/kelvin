@@ -172,7 +172,7 @@ pub(super) const AUTOROUTE_INTENT: QueryDef = QueryDef {
     description: "Read net roles, evidence, routing order and constraints before routing. Results are ordered by net name.",
     args: &[
         ArgDef::new("nets", ArgKind::Texts, "Restrict the table to these net names; unknown names are refused. Omit for every net."),
-        ArgDef::new("intent_overrides", ArgKind::Json, "Array of per-net overrides such as [{\"net\":\"GND\",\"role\":\"ground\",\"width_mm\":0.5}]. Keys: net (required, must exist, once), role (ground, power, diff_pair, clock, high_speed_bus, reset_strap, signal, analog_sensitive, switch_node, high_voltage or rf_protected), width_mm, min_width_mm (not above width_mm), max_skew_mm (0 allowed), current_a (positive), protect, skip, soft. Unknown keys are refused. Omit to use the inferred values."),
+        ArgDef::new("intent_overrides", ArgKind::Json, "Array of per-net overrides such as [{\"net\":\"GND\",\"role\":\"ground\",\"width_mm\":0.5}]. Keys: net (required, must exist, once), role (ground, power, diff_pair, clock, high_speed_bus, reset_strap, signal, analog_sensitive, switch_node, high_voltage or rf_protected), width_mm, min_width_mm (not above width_mm), max_skew_mm (0 allowed), current_a (positive), layers (copper layer names for the new tracks of the net), protect, skip, soft. Unknown keys are refused. Omit to use the inferred values."),
         ArgDef::new("only_non_signal", ArgKind::Bool, "Omit plain signals.").default("true"),
         ArgDef::new("limit", ArgKind::Integer, "Maximum nets per page, at least 1; the byte limit can end a page sooner.").default("50"),
         ArgDef::new("cursor", ArgKind::Text, "The next_cursor of the previous page. Omit to start at the first entry."),

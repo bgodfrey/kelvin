@@ -41,6 +41,43 @@ fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
     assert!(format!("{:?}", alone.unwrap_err()).contains("no footprint P9"));
 }
 
+const SWAPPED_PAIR: &str = r#"(kicad_pcb (version 20240108) (generator "pcbnew") (generator_version "8.0") (general (thickness 1.6)) (paper "A4")
+ (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (36 "B.SilkS" user) (37 "F.SilkS" user) (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user))
+ (setup (pad_to_mask_clearance 0))
+ (net 0 "") (net 1 "SIG_P") (net 2 "SIG_N")
+ (footprint "X" (layer "F.Cu") (at 0 0) (property "Reference" "A" (at 0 -2 0) (layer "F.SilkS") (uuid "a00000-0000-0000-0000-000000000000")) (pad "1" smd rect (at 0 0.25) (size 0.6 0.3) (layers "F.Cu" "F.Mask") (net 1 "SIG_P"))(pad "2" smd rect (at 0 -0.25) (size 0.6 0.3) (layers "F.Cu" "F.Mask") (net 2 "SIG_N"))) (footprint "X" (layer "F.Cu") (at 20 0) (property "Reference" "B" (at 0 -2 0) (layer "F.SilkS") (uuid "b00000-0000-0000-0000-000000000000")) (pad "1" smd rect (at 0 -0.25) (size 0.6 0.3) (layers "F.Cu" "F.Mask") (net 1 "SIG_P"))(pad "2" smd rect (at 0 0.25) (size 0.6 0.3) (layers "F.Cu" "F.Mask") (net 2 "SIG_N"))) (gr_line (start -5 -5) (end 30 -5) (layer "Edge.Cuts") (stroke (width 0.1) (type solid)))(gr_line (start 30 -5) (end 30 5) (layer "Edge.Cuts") (stroke (width 0.1) (type solid)))(gr_line (start 30 5) (end -5 5) (layer "Edge.Cuts") (stroke (width 0.1) (type solid)))(gr_line (start -5 5) (end -5 -5) (layer "Edge.Cuts") (stroke (width 0.1) (type solid))))"#;
+const SWAPPED_PAIR_PROJECT: &str = r#"{"meta":{"filename":"t.kicad_pro","version":3},"net_settings":{"classes":[{"name":"Default","clearance":0.15,"track_width":0.2,"via_diameter":0.6,"via_drill":0.3,"diff_pair_width":0.2,"diff_pair_gap":0.15,"diff_pair_via_gap":0.15}],"meta":{"version":4}}}"#;
+
+#[test]
+fn a_pair_whose_last_leg_does_not_fit_is_refused_after_a_waypoint_as_it_is_without_one() {
+    let dir = crate::test_ref::scratch("route-pair-swapped");
+    std::fs::write(dir.join("t.kicad_pcb"), SWAPPED_PAIR).unwrap();
+    std::fs::write(dir.join("t.kicad_pro"), SWAPPED_PAIR_PROJECT).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pcb")).unwrap();
+    let revision = engine.revision();
+    for waypoints in [json!(null), json!([mm(10.0, 0.0)]), json!([mm(10.0, 0.0), mm(17.0, 0.0)])] {
+        let mut args = json!({ "from": "A:1", "to": "B:1" });
+        if !waypoints.is_null() {
+            args["waypoints"] = waypoints.clone();
+        }
+        let refused = engine.apply_batch(&[call("board.route_diff_pair", args)]);
+        let message = format!("{:?}", refused.expect_err(&format!("the pair would have to swap sides: {waypoints}")));
+        assert!(message.contains("the pair does not fit from"), "{message}");
+        assert_eq!((engine.revision(), tracks(&engine)), (revision, (0, 0)), "{waypoints}");
+    }
+}
+
+#[test]
+fn a_pair_through_a_waypoint_reports_the_length_of_the_copper_it_leaves() {
+    for waypoints in [vec![mm(25.0, 10.4)], vec![mm(18.0, 10.4), mm(30.0, 10.4)]] {
+        let mut engine = pair_board("route-pair-length");
+        let applied = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": waypoints }))]).unwrap();
+        let left: f64 = engine.design().pcb().tracks.iter().map(|track| if let BoardTrack::Track(t) = track { f64::from(t.end.x - t.start.x).hypot(f64::from(t.end.y - t.start.y)) / 1e6 } else { 0.0 }).sum();
+        let said = applied.output[0]["length_mm"].as_f64().unwrap();
+        assert!(left > 60.0 && (said - left).abs() < 0.001, "said {said} mm, left {left} mm");
+    }
+}
+
 fn stickhub_without_its_usb_pair(tag: &str) -> (Engine, [i32; 2], std::path::PathBuf) {
     let from = crate::test_ref::reference("kicad/demos/stickhub");
     let dir = crate::test_ref::scratch(&format!("route-pair-{tag}"));

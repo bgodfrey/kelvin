@@ -203,6 +203,7 @@ interface KelvinAutorouteIntentReply {
     voltage: number | null;
     width_mm: number | null;
     min_width_mm: number | null;
+    layers: string[] | null;
   }[];
   decoupling: { ic_pad: string; cap_pad: string; rail: string; ground: string; distance_mm: number }[];
   next_cursor: string | null;

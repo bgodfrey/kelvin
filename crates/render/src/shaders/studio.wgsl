@@ -169,6 +169,17 @@ fn safe_normal(n: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, n * inverseSqrt(length_squared), length_squared > 1e-12);
 }
 
+@vertex
+fn vs_far(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 1.0, 1.0);
+}
+
+@fragment
+fn fs_far() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+
 struct SurfaceOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,

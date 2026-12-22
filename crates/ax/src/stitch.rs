@@ -6,13 +6,16 @@ use serde_json::{json, Map, Value};
 use crate::cli::{Outcome, gate};
 use crate::fab::failure;
 
-const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zone] [--zone UUID] [--spacing MM] [--offset MM]\n\
-                                              [--via DIAMETER/DRILL] [-o FILE.kicad_pcb] [--dry-run] [--force]\n\
+const USAGE: &str = "usage: kelvin pcb stitch BOARD --net NAME [--along edge|zone|area] [--zone UUID] [--spacing MM]\n\
+                                              [--offset MM] [--via DIAMETER/DRILL] [--keep-away NET=MM]\n\
+                                              [-o FILE.kicad_pcb] [--dry-run] [--force]\n\
 \n\
-Places stitching vias for a net along the board edge or along a zone outline, 2 mm apart by default,\n\
-with the via size of the net's class. A place that would break a design rule is skipped: the full DRC\n\
-runs with refilled zones, and no new violation stays. Lengths are in millimetres. The board is saved\n\
-in place unless -o names another file; --dry-run only reports.\n\
+Places stitching vias for a net along the board edge, along a zone outline or in a grid over the filled\n\
+copper of a zone (--along area), 2 mm apart by default, with the via size of the net's class. A place\n\
+that would break a design rule is skipped: the full DRC runs with refilled zones, and no new violation\n\
+stays. --keep-away (repeatable) keeps the edge of every via at least MM from the copper of a net on every\n\
+layer. Lengths are in millimetres. The board is saved in place unless -o names another file; --dry-run\n\
+only reports.\n\
 Nothing is written when the checks that do {save: true} runs hold the change (new DRC or ERC errors,\n\
 changed rules, pads off their nets; exit code 1); --force writes anyway. A run that gives up places no\n\
 via, writes nothing and exits 1.";
@@ -37,6 +40,7 @@ pub(crate) fn nanometres(flag: &str, text: &str) -> Result<i64, String> {
 fn options(args: &[String]) -> Result<Options, String> {
     let (mut board, mut output, mut dry_run, mut force) = (None, None, false, false);
     let mut call = Map::new();
+    let mut keep_away = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
@@ -52,6 +56,11 @@ fn options(args: &[String]) -> Result<Options, String> {
                 call.insert("diameter".to_string(), json!(nanometres(arg, diameter)?));
                 call.insert("drill".to_string(), json!(nanometres(arg, drill)?));
             }
+            "--keep-away" => {
+                let text = value()?;
+                let (net, distance) = text.rsplit_once('=').ok_or_else(|| format!("--keep-away takes NET=MM, not {text:?}"))?;
+                keep_away.push(json!({ "net": net, "distance": nanometres(arg, distance)? }));
+            }
             "-o" | "--output" => output = Some(PathBuf::from(value()?)),
             "--dry-run" => dry_run = true,
             "--force" => force = true,
@@ -60,6 +69,9 @@ fn options(args: &[String]) -> Result<Options, String> {
         }
     }
     let board: PathBuf = board.ok_or("no board given")?;
+    if !keep_away.is_empty() {
+        call.insert("keep_away".to_string(), json!(keep_away));
+    }
     Ok(Options { board, output, args: call, dry_run, force })
 }
 
@@ -186,9 +198,9 @@ mod tests {
 
     #[test]
     fn lengths_are_read_in_millimetres() {
-        let words: Vec<String> = ["a.kicad_pcb", "--net", "GND", "--spacing", "1.5", "--via", "0.45/0.2"].iter().map(|word| word.to_string()).collect();
+        let words: Vec<String> = ["a.kicad_pcb", "--net", "GND", "--spacing", "1.5", "--via", "0.45/0.2", "--keep-away", "/RF/ANT=0.56", "--keep-away", "V=5=1"].iter().map(|word| word.to_string()).collect();
         let options = options(&words).expect("options");
-        assert_eq!(Value::Object(options.args), json!({"net": "GND", "spacing": 1_500_000, "diameter": 450_000, "drill": 200_000}));
+        assert_eq!(Value::Object(options.args), json!({"net": "GND", "spacing": 1_500_000, "diameter": 450_000, "drill": 200_000, "keep_away": [{"net": "/RF/ANT", "distance": 560_000}, {"net": "V=5", "distance": 1_000_000}]}));
         assert_eq!(options.output, None);
     }
 }

@@ -53,7 +53,7 @@ pub(crate) fn stitch_plan(engine: &Engine, args: PlanArgs) -> Result<Value, Fail
     };
     let project = engine.project.as_ref().map(|project| &project.file);
     let setting = Setting { path, project, rules: None, rules_file: "", teardrops: false };
-    let request = Request { net, along, spacing: args.spacing.unwrap_or(DEFAULT_SPACING), offset: args.offset, size, fill_gaps: false };
+    let request = Request { net, along, spacing: args.spacing.unwrap_or(DEFAULT_SPACING), offset: args.offset, size, fill_gaps: false, keep_away: Vec::new() };
     let planned = plan(board, &setting, &request).map_err(refused)?;
     let places: Vec<Value> = planned.places.iter().map(|(at, fits)| json!([at.x, at.y, fits])).collect();
     Ok(json!({ "places": places, "diameter": planned.diameter, "drill": planned.drill, "offset": planned.offset, "clearance": planned.clearance }))

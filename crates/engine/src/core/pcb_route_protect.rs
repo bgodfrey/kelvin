@@ -2,9 +2,11 @@ use std::collections::{BTreeSet, HashSet};
 
 use super::CommandError;
 use super::args::Args;
-use super::pcb_route_auto::{Plan, RoutedNet};
+use super::pcb_property::layer_by_name;
+use super::pcb_route_auto::{Plan, RoutedNet, planes};
+use super::pcb_route_intent::DesignIntent;
 use crate::geom::{V2, box2::Box2I};
-use crate::pcb::{board::Board, item_bbox::track_bbox, track::BoardTrack, units::mm_to_iu};
+use crate::pcb::{board::Board, item_bbox::track_bbox, layer::PcbLayerId, track::BoardTrack, units::mm_to_iu};
 use crate::router::pns_kicad_iface::BoardChange;
 
 #[derive(Clone, Default)]
@@ -14,6 +16,7 @@ pub(super) struct Protect {
     unlock_nets: BTreeSet<i32>,
     unlock: Vec<Box2I>,
     shove: bool,
+    layers: Option<Vec<PcbLayerId>>,
 }
 
 fn regions(args: &Args, key: &str) -> Result<Vec<Box2I>, CommandError> {
@@ -40,6 +43,19 @@ pub(super) fn nets(board: &Board, args: &Args, key: &str) -> Result<BTreeSet<i32
     }).collect()
 }
 
+pub(super) fn copper_layers(board: &Board, key: &str, names: &[String]) -> Result<Vec<PcbLayerId>, CommandError> {
+    let copper = board.enabled_layers.cu_stack();
+    if names.is_empty() {
+        return Err(CommandError::argument(key, "name at least one copper layer".into()));
+    }
+    names.iter().map(|name| {
+        layer_by_name(board, name).filter(|layer| copper.contains(layer)).ok_or_else(|| {
+            let known: Vec<_> = copper.iter().map(|&layer| board.layer_name(layer)).collect();
+            CommandError::argument(key, format!("{name:?} is not a copper layer of the board, which has {}", known.join(", ")))
+        })
+    }).collect()
+}
+
 impl Protect {
     pub(super) fn read(board: &Board, args: &Args) -> Result<Self, CommandError> {
         let mut mask = Self::default();
@@ -51,8 +67,16 @@ impl Protect {
             mask.unlock_nets = nets(board, args, "unlock_nets")?;
             mask.unlock = regions(args, "unlock_regions_mm")?;
         }
+        if args.declares("layers") {
+            mask.layers = args.opt_texts("layers").map(|names| copper_layers(board, "layers", names)).transpose()?;
+        }
         mask.shove = args.declares("shove") && args.bool("shove");
         Ok(mask)
+    }
+
+    pub(super) fn allows(&self, intent: Option<&DesignIntent>, net: i32, layer: PcbLayerId) -> bool {
+        let own = intent.and_then(|intent| intent.get(net)).and_then(|row| row.layers.as_ref());
+        own.or(self.layers.as_ref()).is_none_or(|layers| layers.contains(&layer))
     }
 
     pub(super) fn shove_mode(&self) -> bool {
@@ -89,6 +113,22 @@ impl Protect {
 }
 
 impl Plan {
+    pub(super) fn allows(&self, net: i32, layer: PcbLayerId) -> bool {
+        self.protect.allows(self.intent.as_deref(), net, layer)
+    }
+
+    pub(super) fn limit_layers(&mut self) {
+        let Plan { connections, layers_for, protect, intent, .. } = self;
+        for (connection, layers) in connections.iter().zip(layers_for) {
+            let allowed = |layer: &PcbLayerId| protect.allows(intent.as_deref(), connection.net, *layer);
+            layers.source.retain(allowed);
+            layers.middle.retain(allowed);
+            if !planes::is_drop(connection) {
+                layers.target.retain(allowed);
+            }
+        }
+    }
+
     pub(super) fn movable(&self, board: &Board, item: &BoardTrack) -> bool {
         self.protect.movable(board, item) && self.repair.as_ref().is_none_or(|scope| scope.region.contains_box(&track_bbox(board,item))) && !self.net_intent(item.net()).is_some_and(|intent| intent.protect || intent.skip)
     }

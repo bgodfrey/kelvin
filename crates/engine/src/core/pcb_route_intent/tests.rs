@@ -638,9 +638,11 @@ fn a_capacitor_on_connected_ground_pours_gets_a_local_return_only_when_selected(
     for (i, side) in ["F", "B"].iter().enumerate() {
         items.push_str(&format!(r#"(zone (net "GND") (layer "{side}.Cu") (uuid "eeeeeeee-0000-4000-8000-00000000041{i}") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 94 93) (xy 122 93) (xy 122 107) (xy 94 107))))"#));
     }
-    for (name, nets, count) in [("rail-only", json!(["VDD"]), 0), ("cap-return", json!(["VDD","GND"]), 1)] {
+    let on_the_back = json!([{"net":"GND","layers":["B.Cu"]}]);
+    for (name, nets, overrides, count) in [("rail-only", json!(["VDD"]), json!([]), 0), ("cap-return", json!(["VDD","GND"]), json!([]), 1), ("cap-return-back", json!(["VDD","GND"]), on_the_back, 0)] {
         let (mut engine, file) = crate::core::route_critic_tests::on_disk(name, &items, "", "{}");
-        let out = engine.apply_batch(&[call("board.autoroute", json!({"nets":nets}))]).unwrap().output.remove(0);
+        let out = engine.apply_batch(&[call("board.autoroute", json!({"nets":nets,"intent_overrides":overrides}))]).unwrap().output.remove(0);
+        assert_ne!(out["routed"], 0, "{out}");
         let pcb = engine.design().pcb();
         let ground = pcb.find_net_by_name("GND").unwrap();
         let vias: Vec<_> = pcb.tracks.iter().filter_map(|t| match t {
