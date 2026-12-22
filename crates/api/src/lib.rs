@@ -2,6 +2,7 @@ pub mod backplane;
 pub mod board;
 pub mod common;
 pub mod editor;
+pub mod embed;
 pub mod enums;
 pub mod net_classes;
 pub mod nng;
@@ -19,6 +20,9 @@ mod tests;
 pub mod kiapi {
     pub mod backplane {
         include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.rs"));
+        pub mod embed {
+            include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.embed.rs"));
+        }
         pub mod coedit {
             include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.coedit.rs"));
         }

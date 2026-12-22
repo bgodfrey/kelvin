@@ -760,7 +760,7 @@ pub fn init() -> State {
         }
     }
     let paths: Vec<PathBuf> = extra.iter().map(PathBuf::from).collect();
-    s.support.helper_launch = new_drawing_sheet || s.calculator.is_some() || gerbview::is_gerber_set(&paths);
+    s.support.helper_launch = crate::embed::on() || new_drawing_sheet || s.calculator.is_some() || gerbview::is_gerber_set(&paths);
     if gerbview::is_gerber_set(&paths) {
         s.queue_gerbers(paths);
         return s;
@@ -1033,7 +1033,7 @@ impl State {
 }
 
 pub fn setup(s: &mut State, waker: Waker) {
-    crate::intro::wake(s, waker.clone());
+    crate::intro::wake(s, waker.clone()); crate::embed::dress(s);
     if let Some(path) = s.pending.take() {
         s.open_project(path, waker.clone());
     }
@@ -1731,7 +1731,7 @@ impl State {
         tools::selection_tool(self);
         self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
         (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
-        self.ui.view = view;
+        self.ui.view = view; self.size_new_canvas();
         if split_open { workspace::split::view_changed(self); }
         self.checks_follow_view(view);
         self.ui.marquee = None;
@@ -3072,7 +3072,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | agentbar::poll(s) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | s.take_console_output();
+    let called = s.agent_events() | agentbar::poll(s) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | crate::embed::poll(s, now, tx) | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);

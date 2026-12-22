@@ -294,7 +294,7 @@ pub(super) fn line(s: &State, frame: &Frame) -> Option<El> {
 }
 
 pub(crate) fn arm_invitation(s: &mut State) {
-    if !matches!(s.whats_new, crate::shell::whats_new::Notice::Idle) || s.tour.is_some() || s.tour_entry.is_some() || crate::dialogs::session_only() || !invitation_wanted(&ledger::read().hints) {
+    if !matches!(s.whats_new, crate::shell::whats_new::Notice::Idle) || s.tour.is_some() || s.tour_entry.is_some() || crate::dialogs::session_only() || crate::embed::on() || !invitation_wanted(&ledger::read().hints) {
         return;
     }
     let origin = s.tour_origin();

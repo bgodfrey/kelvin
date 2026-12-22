@@ -136,6 +136,36 @@ Nor these, of its schematic API:
 
 Inside an open commit Kelvin shows the client its own new items and sheets; bp.17.3 shows them after the commit.
 
+## Embedded editor
+
+`kelvin-app --embedded [--parent-window N] [--toplevel-window N] --api-socket PATH [--parent-pid PID] [--theme light|dark] PROJECT`
+serves `kiapi.backplane.embed` as `BACKPLANE_EMBED.md` of the fork describes it. X11 only (also through XWayland). Backplane
+starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
+
+- Code: `crates/api/src/embed.rs` (state, event queue, answers that need no window), `crates/app/src/embed/` (options and
+  sockets, X11 windows, reserved keys, commands), `rune::set_parent_window`.
+- Kelvin has one window for all editors, the fork one per editor. So each of `FK_PCB`, `FK_SCH` and `FK_PCB_3D` gets an empty X11
+  window inside the holder, and Kelvin's drawing window moves into the one that is mapped last. The host may map and
+  unmap them itself, as with the fork.
+- A connection of its own, on its own thread, follows the container's size, takes the keyboard on a click, passes the reserved
+  keys on, and notices the holder being moved.
+- An embedded Kelvin has no first-run screen, tour, update check, single-instance check or saved window position.
+
+| Served | Not yet |
+|---|---|
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`; `SelectItems` by reference, pin (selects the part) and id | `SelectItems` by net, place or box; symbol, footprint, Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme | Selection changed, dialogs, reload on a disk change, progress, comments, markers, checks, plan view |
+
+`SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
+its window. `Close{kind}` with `CM_DISCARD` is refused when that editor has changes, because Kelvin holds both in one project.
+
+Fixed on the way, with the switch off too: the first change to a view that was never shown, with a part selected, framed the
+part for a canvas of size zero (a wild zoom; a crash in debug builds).
+
+Checked on a private X server with software Vulkan: a stand-in host that follows the hub's calls (`phase0/embed/host.py`, boards F and G
+and one more), and Backplane 0.17.3's own client (`phase0/trial-edit/client.py`, one more): open, click, Ctrl+K, move a track and
+save, schematic, back to the board. Not checked: a real graphics card, two editors in one client, macOS and Windows (not built).
+
 ## Checked
 
 API, Kelvin against bp.17.3, each on its own project copies:

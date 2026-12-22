@@ -1,6 +1,8 @@
 #[cfg(feature = "mem-probe")]
 mod kprobe;
 mod autosave;
+#[cfg_attr(not(target_os = "linux"), path = "embed_none.rs")]
+mod embed;
 mod smoke;
 mod navlib;
 mod report_dialog;
@@ -129,6 +131,7 @@ impl Compositor<State> for ShellCompositor {
         };
         self.adapter = Some((key, adapter));
         shell::after_frame(f.rt, adapter);
+        embed::drawn(&f.rt.state);
         if let Some(probe) = &mut self.launch {
             probe.frame(&f.rt.state);
         }
@@ -143,7 +146,7 @@ impl Compositor<State> for ShellCompositor {
 }
 
 fn scroll_argv() -> Vec<String> {
-    let mut argv: Vec<String> = std::env::args().skip(1).collect();
+    let mut argv: Vec<String> = embed::arguments().into_iter().skip(1).collect();
     if !argv.iter().any(|argument| argument == "--scroll-bars") {
         argv.push("--scroll-bars".into());
         argv.push("always".into());
@@ -169,6 +172,7 @@ fn main() {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    embed::start();
     let smoke = smoke::start();
     #[cfg(feature = "mem-probe")]
     kprobe::start();
@@ -188,7 +192,7 @@ fn main() {
         kelvin_engine::cache::turn_off();
     }
     let scripted = smoke.is_some() || std::env::args().any(|argument| argument == "--scene" || argument == "--snap");
-    let arguments: Vec<String> = std::env::args().collect();
+    let arguments = embed::arguments();
     let paths: Vec<std::path::PathBuf> = arguments.iter().skip(1).filter(|argument| !argument.starts_with('-')).map(std::path::PathBuf::from).collect();
     let auxiliary = shell::launch::auxiliary_mode(&arguments, &paths, scripted, rune::is_headless());
     let seam = kelvin_engine::update::local_source().is_ok_and(|source| source.is_some());

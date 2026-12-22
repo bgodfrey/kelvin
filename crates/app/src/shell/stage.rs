@@ -72,7 +72,7 @@ impl State {
         false
     }
 
-    pub(super) fn go_to_selected_sheet(&mut self) {
+    pub(crate) fn go_to_selected_sheet(&mut self) {
         let Some(current) = self.sheets.as_ref().map(|s| s.current) else { return };
         let sheets: Vec<usize> = self.doc.components.iter().flat_map(|c| &c.symbols).filter(|r| self.selected.contains(&r.id)).map(|r| r.sheet).collect();
         if let Some(&sheet) = sheets.first()
@@ -317,6 +317,13 @@ impl State {
         match self.selection_bounds() {
             Some((lo, hi)) => self.frame(self.ui.view.canvas(), lo, hi, animate),
             None => self.fit(self.ui.view, animate),
+        }
+    }
+
+    pub(super) fn size_new_canvas(&mut self) {
+        let [_, _, width, height] = super::frame::Frame::of(self, self.ui.window_size).free();
+        if let Some(canvas) = self.canvases.get_mut(self.ui.view.canvas()).filter(|canvas| canvas.viewport()[0] <= 0.0) {
+            canvas.set_viewport([f64::from(width), f64::from(height)]);
         }
     }
 

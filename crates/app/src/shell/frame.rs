@@ -117,7 +117,7 @@ impl SavedFrame {
 }
 
 pub(crate) fn load() -> Option<SavedFrame> {
-    if crate::dialogs::session_only() {
+    if crate::dialogs::session_only() || crate::embed::on() {
         return None;
     }
     let dir = kelvin_engine::project::user_settings_dir()?;
@@ -212,7 +212,7 @@ fn current(s: &State) -> Option<SavedFrame> {
 }
 
 pub(crate) fn save_current(s: &mut State) {
-    let Some(frame) = current(s) else {
+    let Some(frame) = current(s).filter(|_| !crate::embed::on()) else {
         return;
     };
     if s.window_memory.saved == Some(frame) {

@@ -368,6 +368,7 @@ pub use tooling::run_windows_with;
 pub use tooling::run_windows_with_args;
 pub use tooling::run_with;
 pub use tooling::set_app_id;
+pub use tooling::set_parent_window;
 pub use tooling::try_run_windows_with;
 pub use tooling::try_run_windows_with_args;
 pub use tray::Tray;

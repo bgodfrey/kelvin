@@ -127,6 +127,18 @@ pub fn set_app_id(id: &'static str) {
     let _ = APP_ID.set(id);
 }
 
+static PARENT_WINDOW: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+
+/// The X11 window that the window named `main` opens inside, as its child. Call before `run`.
+pub fn set_parent_window(id: u32) {
+    let _ = PARENT_WINDOW.set(id);
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn parent_window() -> Option<u32> {
+    PARENT_WINDOW.get().copied()
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn app_id() -> Option<&'static str> {
     APP_ID.get().copied()

@@ -270,7 +270,7 @@ impl State {
         self.ui.ai = onboarding.ai.unwrap_or(true);
         self.ui.hints_on = onboarding.hints_on.unwrap_or(true);
         self.palette.saw_kicad_keys = onboarding.reopened.contains_key("coming_from_kicad");
-        if session_only() {
+        if session_only() || crate::embed::on() {
             return;
         }
         let Some(dir) = user_settings_dir() else { return };

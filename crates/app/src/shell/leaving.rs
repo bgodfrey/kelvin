@@ -171,6 +171,14 @@ fn ask(s: &mut State) {
     });
 }
 
+pub(crate) fn leave_without_asking(s: &mut State) {
+    let resolved = Resolved { project: s.project_stamp(), jobset: s.jobset_stamp() };
+    super::workspace::resolve(s, resolved);
+    if let Some(quit) = s.leaving.quit.clone() {
+        quit();
+    }
+}
+
 pub fn left(s: &mut State, _: &mut Tx) {
     s.tour_give_up();
     let accepted = s.leaving.relaunch.take();

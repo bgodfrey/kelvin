@@ -95,7 +95,7 @@ fn why_off(error: &std::io::Error) -> String {
 }
 
 fn socket_path() -> std::io::Result<PathBuf> {
-    let path = default_socket_path()?;
+    let path = crate::embed::socket().map_or_else(default_socket_path, Ok)?;
     #[cfg(test)]
     let path = {
         static HOSTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -114,7 +114,7 @@ impl ApiHost {
         let on = enabled.clone();
         let practice = Arc::new(AtomicBool::new(false));
         let in_practice = practice.clone();
-        let token = Kiid::random().to_string();
+        let token = crate::embed::token();
         let answer_token = token.clone();
         let closed_send = send.clone();
         let callback: Box<Callback> = Box::new(move |connection, bytes| {
@@ -142,7 +142,7 @@ impl ApiHost {
         let closed: Box<ConnectionClosed> = Box::new(move |connection| {
             let _ = closed_send.send(HostMessage::Closed(connection));
         });
-        std::thread::Builder::new().name("kelvin-api".into()).spawn(move || drop(listener.run(callback, closed)))?;
+        std::thread::Builder::new().name("kelvin-api".into()).spawn(move || drop(listener.run(crate::embed::answer_first(callback), closed)))?;
         Ok(ApiHost { requests, enabled, stop, socket, token, servers: HashMap::new(), connections: HashMap::new(), waiting: VecDeque::new(), copy: RecoveryCopy::default(), practice })
     }
 
@@ -153,7 +153,6 @@ impl ApiHost {
     pub fn socket(&self) -> &str {
         &self.socket
     }
-
 }
 
 impl Drop for ApiHost {
@@ -203,7 +202,7 @@ impl State {
     }
 
     pub fn sync_api_server(&mut self) {
-        let want = self.ui.common.api_enable_server;
+        let want = self.ui.common.api_enable_server || crate::embed::wakes(self.waker.as_ref());
         match (&self.api, want, self.waker.clone()) {
             (Some(_), false, _) => self.api = None,
             (None, true, Some(waker)) => self.start_api(waker, socket_path()),
@@ -218,7 +217,7 @@ impl State {
     }
 
     fn start_api(&mut self, waker: Waker, path: std::io::Result<PathBuf>) {
-        match path.and_then(|path| ApiHost::start(waker, &path)) {
+        match path.and_then(|path| ApiHost::start(waker, &path)).inspect(|host| crate::embed::serving(host.socket())).inspect_err(crate::embed::not_serving) {
             Ok(host) => {
                 host.practice.store(self.tour.is_some(), Ordering::Relaxed);
                 self.api = Some(Box::new(host));

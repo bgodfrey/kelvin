@@ -451,6 +451,12 @@ pub fn resolved_by_the_user(s: &State) -> Option<Resolved> {
     s.workspace.tabs.get(s.workspace.active).and_then(|tab| tab.resolved)
 }
 
+pub fn resolve(s: &mut State, resolved: Resolved) {
+    s.workspace.ensure_first();
+    let active = s.workspace.active;
+    s.workspace.tabs[active].resolved = Some(resolved);
+}
+
 pub fn unresolved(s: &State) -> bool {
     s.workspace.tabs.iter().any(|tab| tab.parked.as_deref().is_some_and(|parked| parked.unsaved_work() && !parked.answered(tab.resolved)))
 }

@@ -46,7 +46,7 @@ pub fn description() -> serde_json::Value {
     })
 }
 
-fn get_capabilities() -> bp::GetCapabilitiesResponse {
+pub(crate) fn get_capabilities() -> bp::GetCapabilitiesResponse {
     bp::GetCapabilitiesResponse {
         fork_version: FULL_VERSION.to_string(),
         upstream_commit: UPSTREAM_COMMIT.to_string(),

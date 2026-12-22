@@ -3,7 +3,7 @@ use kelvin_engine::core::Call;
 use serde_json::json;
 
 pub(crate) fn auxiliary_mode(arguments: &[String], paths: &[std::path::PathBuf], scripted: bool, headless: bool) -> bool {
-    scripted || headless || arguments.iter().any(|argument| matches!(argument.as_str(), "--new-drawing-sheet" | "--calculator")) || super::gerbview::is_gerber_set(paths) || paths.iter().any(|path| path.extension().is_some_and(|extension| extension == "kicad_wks"))
+    scripted || headless || crate::embed::on() || arguments.iter().any(|argument| matches!(argument.as_str(), "--new-drawing-sheet" | "--calculator")) || super::gerbview::is_gerber_set(paths) || paths.iter().any(|path| path.extension().is_some_and(|extension| extension == "kicad_wks"))
 }
 
 pub(crate) struct Probe {

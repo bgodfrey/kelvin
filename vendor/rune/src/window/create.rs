@@ -22,6 +22,9 @@ impl<S: 'static> Host<S> {
                 attrs = winit::platform::wayland::WindowAttributesExtWayland::with_name(attrs, id, id);
                 attrs = winit::platform::x11::WindowAttributesExtX11::with_name(attrs, id, id);
             }
+            if let Some(parent) = crate::tooling::parent_window().filter(|_| self.native_handle.key() == "main") {
+                attrs = winit::platform::x11::WindowAttributesExtX11::with_embed_parent_window(attrs, parent).with_decorations(false);
+            }
             if self.float_on_open { attrs = float_on_open::fixed(attrs, &self.options, size); }
             if let Some(token) = token {
                 let token = winit::window::ActivationToken::from_raw(token);
