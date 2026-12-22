@@ -34,10 +34,12 @@ CONSTANTS
     Refill,           \* Wanted.refill
     UseBig,           \* items may carry a clearance override
     Plan2,            \* FALSE: round 1 (providers 4 and 5 run whole, Near re-examines). TRUE: the speed plan (every provider narrowed, merge by key, no fallback on a mix)
+    FarChain,         \* TRUE: the board starts with zone 1 kept only by a pad past the reach, through a chain of tracks (4 slots)
     Break             \* "none" or the name of one deliberate break of the algorithm
 
-BreakNames == {"none", "nets", "zones", "order", "spread", "rules", "renets", "carry", "ranreach", "copperskip", "anchor", "reexamine", "nearbox", "comps", "dupkey", "closure", "netsnear", "netswhole"}
+BreakNames == {"none", "nets", "zones", "order", "spread", "rules", "renets", "carry", "ranreach", "copperskip", "anchor", "reexamine", "nearbox", "comps", "dupkey", "closure", "netsnear", "netswhole", "farnet"}
 ASSUME Break \in BreakNames
+ASSUME FarChain => NSlots >= 4
 
 Cells == 0..(W - 1)
 \* The spans a zone outline can have (zone edits) and the spans at the start. They need W >= 7.
@@ -302,13 +304,16 @@ FillSubset(items, zones, carried, wanted) ==
         F1 == IF 1 \in wanted THEN FillZoneWith(Break # "anchor", 1, items, zones, [z \in ZoneIds |-> IF z = 2 THEN F2 ELSE {}]) ELSE carried[1]
     IN [z \in ZoneIds |-> IF z = 2 THEN F2 ELSE F1]
 
+\* fills.rs joined_by_net: an island stays or goes with the pads that its net joins at any distance.
+JoinedByNet(zones, nets) == IF Break = "farnet" THEN {} ELSE {z \in ZoneIds : zones[z].net \in nets}
+
 RECURSIVE RefillLoop(_, _, _, _, _, _)
 RefillLoop(items, zones, carried, checkedOld, wanted, baseReach) ==
     IF Cardinality(wanted) > MostRefilled THEN [ok |-> FALSE]
     ELSE LET F == FillSubset(items, zones, carried, wanted)
              changedZones == {z \in wanted : F[z] # checkedOld.fill[z]}
              spreadBoxes == IF Break = "spread" THEN {} ELSE {SpanBox(zones[z]) : z \in changedZones}
-             spread == Reached(zones, spreadBoxes, baseReach)
+             spread == Reached(zones, spreadBoxes, baseReach) \cup (IF Break = "spread" THEN {} ELSE JoinedByNet(zones, {zones[z].net : z \in changedZones}))
          IN IF spread \subseteq wanted THEN [ok |-> TRUE, fills |-> F, refilled |-> wanted]
             ELSE RefillLoop(items, zones, carried, checkedOld, wanted \cup spread, baseReach)
 
@@ -403,7 +408,7 @@ Update(base, L) ==
         carried == [z \in ZoneIds |-> IF base.live.zones[z] = L.zones[z] /\ base.live.docFill[z] = L.docFill[z] /\ Break # "carry" THEN base.checked.fill[z] ELSE L.docFill[z]]
         board1 == Checked(P1, L.zones, carried)
         edit1 == Changes(base.checked, board1)
-        wanted0 == Reached(L.zones, edit1.copper, base.reach) \cup edit1.zones
+        wanted0 == Reached(L.zones, edit1.copper, base.reach) \cup edit1.zones \cup JoinedByNet(L.zones, edit1.nets)
         refilled == IF ~Refill THEN [ok |-> TRUE, fills |-> L.docFill, refilled |-> {}]
                     ELSE IF copperSame /\ Break # "copperskip" THEN [ok |-> TRUE, fills |-> base.checked.fill, refilled |-> {}]
                     ELSE IF Break = "zones" \/ wanted0 = {} THEN [ok |-> TRUE, fills |-> carried, refilled |-> {}]
@@ -435,8 +440,10 @@ vars == <<live, base, shown, shownOf, edits, agree, took, refillCount>>
 
 NoBase == [valid |-> FALSE]
 
-InitBoard == [items |-> [i \in Slots |-> IF i = 1 THEN [pos |-> 1, net |-> 1, pad |-> TRUE, big |-> FALSE, here |-> TRUE] ELSE NoItem],
-              zones |-> [z \in ZoneIds |-> [span |-> IF z = 1 THEN Span1 ELSE Span2, net |-> z]],
+ChainItem(i) == IF i > 4 THEN NoItem ELSE [pos |-> 2 + i, net |-> 1, pad |-> i = 4, big |-> FALSE, here |-> TRUE]
+
+InitBoard == [items |-> [i \in Slots |-> IF FarChain THEN ChainItem(i) ELSE IF i = 1 THEN [pos |-> 1, net |-> 1, pad |-> TRUE, big |-> FALSE, here |-> TRUE] ELSE NoItem],
+              zones |-> [z \in ZoneIds |-> [span |-> IF z = 1 \/ FarChain THEN Span1 ELSE Span2, net |-> IF FarChain THEN 1 ELSE z]],
               docFill |-> [z \in ZoneIds |-> {}],
               rules |-> 1]
 

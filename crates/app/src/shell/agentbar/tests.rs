@@ -124,8 +124,9 @@ fn claude_and_codex_streams_give_the_session_and_the_answer() {
     assert_eq!(read_line(r#"{"type":"thread.started","thread_id":"-p --x"}"#), Vec::<Said>::new(), "an id that could be read as an option is ignored");
     assert_eq!(read_line(r#"{"type":"item.completed","item":{"type":"agent_message","text":"Moved."}}"#), vec![Said::Reply("Moved.".into())]);
     assert_eq!(read_line("plain words"), vec![Said::Note("plain words".into())]);
-    assert_eq!(step_words("edit", &json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 2 } }] })), "edit  item.move U1");
-    assert_eq!(step_words("check", &json!({ "review": true, "format": "toon" })), "check  review");
+    assert_eq!(step_words("edit", &json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 2 } }] })), "Move items: U1");
+    assert_eq!(step_words("check", &json!({ "review": true, "syntax": "do", "format": "toon" })), "Running the check");
+    assert_eq!(step_words("summary", &json!({ "of": "R12", "syntax": "do" })), "Reading the design: R12");
 }
 
 fn pic_programmer(dir: &Path) -> PathBuf {
@@ -219,7 +220,7 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     let turn = s.agent_bar.conversation.turns.last().unwrap().clone();
     assert_eq!(turn.outcome, Outcome::Answered);
     assert!(turn.reply.starts_with("Moved U1 by 2 mm"), "{turn:?}");
-    assert_eq!(turn.steps, vec!["summary", "find  kind part, ref U1", "edit  item.move U1"]);
+    assert_eq!(turn.steps, vec!["Reading the design", "Finding items in the design: U1", "Move items: U1"]);
     assert_eq!(u1_x(&s), start + 2_000_000);
     s.run(crate::shell::keymap::Action::Undo);
     assert_eq!(u1_x(&s), start, "one undo takes the agent's whole change back");
@@ -469,7 +470,7 @@ fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() 
     assert_eq!(u1_x(&s), shown);
     let first = s.workspace.parked().next().unwrap();
     assert_eq!(first.agent_bar.running.as_ref().map(|running| running.sessions.len()), Some(1), "the run in the first tab owns the session");
-    assert!(first.agent_bar.conversation.turns.last().unwrap().steps.iter().any(|step| step.starts_with("edit")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.conversation.turns);
+    assert!(first.agent_bar.conversation.turns.last().unwrap().steps.iter().any(|step| step.starts_with("Move items")), "the parked bar keeps reading its agent: {:?}", first.agent_bar.conversation.turns);
     assert!(crate::shell::workspace::activate(&mut s, 0));
     s.settle_proposal(true);
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
@@ -938,3 +939,6 @@ fn model_picker_uses_only_visible_models_and_their_supported_efforts() {
     assert_eq!(catalog.names(Like::Codex), [("example", "Example")]);
     assert_eq!(catalog.efforts(Like::Codex, "example"), [("high", "High")]);
 }
+
+#[path = "chat_tests.rs"]
+mod chat_tests;

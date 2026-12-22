@@ -144,3 +144,37 @@ Merge: lane head into `main` after the lane's own check and slop checks; I run t
 - 22:31 Open PRs: #44 (AI terminal workspace; based 1,040 commits behind main, removes approval prompts) and #35 (imgbot).
 - 23:50 Astra r10 on attach-sim r9 (63472e5470): DO NOT MERGE, 3 of 13 round-9 findings closed, 8 blockers, 6 majors (review/astra-r10.md). Recommendation to the owner: ship 0.2.2 without the branch; attached simulation stays refused as in 0.2.1. The branch stays, parked. Before parking: worker keeps staged libraries (b18caf135d..63472e5470), engine filter 479/0 before that fix, all source gates 0; rerun with the fix running, r9 mutants not run.
 - 23:50 Release tests on main: first_picture had an outdated canvas size (fixed in 73909e5461, rerun open); timing failures under load to rerun alone; the ratsnest undo-move failure is the bounded wait RATSNEST_WAIT on a loaded PC by reading, rerun alone open.
+
+## 2026-12-22: 0.2.2 ships without attach simulation (owner's word); new issues and PRs
+
+- Incremental DRC was not exact: the full release sweep found 29 of 22,958 edits that differ from a full check, on issue6260, issue6945, zone_refill_cascading_islands and zone_refill_convergence_limit (the earlier sweeps were capped per board). Causes: a zone was not refilled when far copper of its net changed; a courtyard rule was not run again for the other part. Fixed in 9b875ab555 with two scenario tests that fail on the old code; the TLA+ model has the case now (77757b5bdc). The four boards: 929 edits, 0 mismatches. Full corpus rerun: `~/kelvin-build/022-sweep-full.log`.
+- Speed cost: an edit to a track on a net with more than four copper zones (GND on jetson has 16) now takes a full check. Vias and most part moves there did already.
+- #51 fixed in 9b875ab555: five `A.Parent` rules on pic_programmer give the counts of kicad-cli.
+- #46, #47, #48: not reproduced on NVIDIA, Intel or WARP without a window (branch 022-issues46-48, report only). Needs GPU, driver and log from the reporter.
+- #49, #50: lane 022-issues49-50 at work.
+- PR #55 (fixes #54): 10 optimize tests pass; pic_programmer, ecc83 and StickHub keep KiCad's DRC counts, video gets 1 more track_dangling warning. interf_u is still refused, for a starved thermal that main has too.
+- PR #56 (agent chat sidebar): agentbar tests 31 of 31 on the PC; no remote images. PR #57 (several layouts per schematic): `the_editor_switch_never_overlaps_the_title_or_the_right_cluster` fails (off centre at 960 px).
+
+## 2026-12-22, PRs and issues
+
+- #55 merged (c128c55d52), #54 closed by it. #49 and #50 merged (6a3e802a52), the shared-theme deviation is decided.
+- #56: restyled on the contributor's branch, pushed as ef594d385f. Merge only after the owner has seen it. App suite 1498 passed, 1 failed under load (`practice_tests::an_agent_that_attached_before_the_tour...`), 3 of 3 passes alone.
+- #57: lane 022-pr57-layouts still works on it (seat-app3); then review, push to `pvelesko:feature/pcb-layouts-pr`, merge.
+- GitHub answers posted on #46 to #53, #55 and #56. #46 to #48 wait for the reporter's GPU details. #52 and #53 are accepted for the release after 0.2.2.
+
+## 2026-12-22 12:30: chat and layouts clicked through by hand on the Mac mini
+
+- #56 and #57 are on main (dc4d581136, 8cfd77fef2). Both were driven live on macOS with a stand-in agent that makes real Kelvin calls (rig: `~/kelvin-build/022/live`). Fixes: branch 022-live-fixes, commit 5b5ac2c4ef.
+- Found and fixed: keyboard focus lost after opening, moving or stopping the chat (typing ran board shortcuts); a dead agent left "reading the design" on screen; the chat closed on every layout, tab or project switch and after a restart; Undo did not reach the board from the empty chat field; Try again only refilled the field and dropped the draft; steps showed raw tool parameters; a divider double-click did not reset the width; on macOS Cmd+A did nothing in text fields on an empty board; the zoom button jumped out of line on a title change.
+- Layouts checked on disk: copy, empty, switch with Save and with Discard, rename, delete of an open, a closed and the schematic's own layout. No file lost; the schematic's hash never changed.
+- Tests: app suite 1,513 passed, 1 failed (the practice_tests load flake, passes in the 182-test rerun). Source gates 0. All four new tests fail with their fix undone.
+- Not driven live: a real Claude or Codex agent, Windows, Linux.
+- Incremental DRC: the full sweep (300 boards, 23,553 edits) and the long sweep (23,069 edits) have 0 mismatches. Open: the four boards over 6 MB.
+
+## 2026-12-22 14:40: final check on main before 0.2.2
+
+- Code at 481a2c4e21: workspace check, source gates and settings gates 0 problems, network-check 0 attempts. No test failed: engine 3,313, ax 300, cli 212, api 67, plugins 464, render 94, launcher 7, app 1,545, xtask 144. `comments` and `file-size` failed once while drive C was full and passed on the rerun.
+- Incremental DRC on the four boards over 6 MB: 94 edits, 0 mismatches. Only 12 of them (all on jetson) used the shortcut; the other 82 fell back to a full check (ManyZones, CappedBefore, RulesReadPlaces, OutsideChanged, NoBase). Do not advertise faster DRC on boards of this size.
+- Router fuzz tests pass (1900 of 1900 and 611 of 622 routed, no added violation).
+- Timing, open: `what_the_frame_thread_waits_for_on_the_jetson_board` misses its 0.1 ms target (select all about 255 ms) and `finished_calls_do_not_wait_for_more_input` misses its limit on a busy PC. A comparison with 0.2.1 (`~/kelvin-build/022-ab.sh`) runs; it does not hold the release.
+- Next: the owner's go. Then version, packages, signature, `docs/release/live-update-test-0.2.2.md`, publish.

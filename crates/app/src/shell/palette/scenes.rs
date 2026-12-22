@@ -19,7 +19,7 @@ pub fn work_like(s: &mut State) {
     query(s, "work like");
 }
 
-fn query(s: &mut State, text: &str) {
+pub(in crate::shell) fn query(s: &mut State, text: &str) {
     s.ui.palette_open = true;
     s.ui.query = TextEdit::new(text);
 }

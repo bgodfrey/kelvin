@@ -109,7 +109,7 @@ How to read the tables:
 | Switch viewport | `Shift+Tab` | `⇧⇥` |
 | Properties... | `E` | `E` |
 | Highlight Net | `` ` `` | `` ` `` |
-| Clear Net Highlighting | `` Shift+` `` | `` ⇧` `` |
+| Clear Net Highlighting | `~` | `~` |
 | Toggle Net Highlight | `` Alt+` `` | `` ⌥` `` |
 | Switch to Schematic Editor | `Ctrl+2` | `⌘2` |
 | New... | `Ctrl+N` | `⌘N` |
@@ -133,8 +133,8 @@ How to read the tables:
 | Place Through Via | `V` | `V` |
 | Place Blind/Buried Via | `Alt+Shift+V` | `⌥⇧V` |
 | Place Microvia | `Ctrl+V` | `⌘V` |
-| Select Layer and Place Through Via... | `Shift+,` | `⇧,` |
-| Select Layer and Place Blind/Buried Via... | `Alt+Shift+,` | `⌥⇧,` |
+| Select Layer and Place Through Via... | `<` | `<` |
+| Select Layer and Place Blind/Buried Via... | `Alt+<` | `⌥<` |
 | Switch Track Posture | `/` | `/` |
 | Track Corner Mode Switch | `Ctrl+/` | `⌘/` |
 | Track Corner Mode 45 | `Ctrl+W` | `⌃⌥W` |
@@ -173,7 +173,7 @@ How to read the tables:
 | Decrease Line Width | `Ctrl+-` or `[` | `⌘-` or `[` |
 | Delete Last Point | `Backspace` | `⌫` |
 | Cycle Router Mode | `Shift+R` | `⇧R` |
-| Interactive Router Settings... | `Ctrl+Shift+,` | `⇧⌘,` |
+| Interactive Router Settings... | `Ctrl+<` | `⌘<` |
 | Switch to Next Layer | `+` | `+` |
 | Switch to Previous Layer | `-` | `-` |
 | Switch Track to Next Layer | `Ctrl++` | `⌘+` |
@@ -181,8 +181,8 @@ How to read the tables:
 | Switch to Component (F.Cu) layer | `Page Up` | `⇞` |
 | Switch to Copper (B.Cu) Layer | `Page Down` | `⇟` |
 | Toggle Layer | `V` | `V` |
-| Increase Layer Opacity | `Shift+]` | `⇧]` |
-| Decrease Layer Opacity | `Shift+[` | `⇧[` |
+| Increase Layer Opacity | `}` | `}` |
+| Decrease Layer Opacity | `{` | `{` |
 | Keep the previewed routes | `Ctrl+Enter` | `⌘↩` |
 | Discard the previewed routes | `Ctrl+Backspace` | `⌘⌫` |
 | Update PCB from Schematic... | `F8` | `F8` |
@@ -233,7 +233,7 @@ How to read the tables:
 | Properties... | `E` | `E` |
 | Hierarchy Navigator | `Alt+H` | `⌥H` |
 | Highlight Net | `` ` `` | `` ` `` |
-| Clear Net Highlighting | `` Shift+` `` | `` ⇧` `` |
+| Clear Net Highlighting | `~` | `~` |
 | Next Net Item | `Tab` | `⇥` |
 | Previous Net Item | `Shift+Tab` | `⇧⇥` |
 | Switch to PCB Editor | `Ctrl+1` | `⌘1` |
@@ -314,7 +314,7 @@ How to read the tables:
 | --- | --- | --- |
 | Open Autodetected File(s)... | `Ctrl+O` | `⌘O` |
 | Show Layers Manager | `Alt+L` | `⌥L` |
-| Clear Highlight | `` Shift+` `` | `` ⇧` `` |
+| Clear Highlight | `~` | `~` |
 | Highlight Net | `` ` `` | `` ` `` |
 | Next Layer | `Page Down` | `⇟` |
 | Previous Layer | `Page Up` | `⇞` |

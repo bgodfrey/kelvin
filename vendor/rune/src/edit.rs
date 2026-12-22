@@ -547,8 +547,8 @@ impl TextEdit {
         self.edited_tag.0 = true;
     }
 
-    #[cfg(test)]
-    pub(crate) fn has_history(&self) -> bool { !self.history.undo.is_empty() || !self.history.redo.is_empty() }
+    /// Whether an undo or redo step is there to take.
+    pub fn has_history(&self) -> bool { !self.history.undo.is_empty() || !self.history.redo.is_empty() }
 
     pub(crate) fn same_model(&self, other: &TextEdit) -> bool {
         Arc::ptr_eq(&self.history, &other.history)

@@ -215,6 +215,7 @@ fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines
                 lines.push(format!("{}{label} [{ids}]{}", "  ".repeat(depth), if disabled.is_some() { " (disabled)" } else { "" }));
             }
             Row::Project(project) => lines.push(project.title.clone()),
+            Row::Heading(title) => lines.push((*title).to_owned()),
             Row::Submenu { title, rows } => {
                 lines.push(format!("{}{title} >", "  ".repeat(depth)));
                 menu_lines(s, rows, depth + 1, lines);

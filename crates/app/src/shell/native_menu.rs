@@ -10,6 +10,9 @@ use super::palette::menubar;
 use super::palette::Target;
 use super::State;
 
+// Forced by AppKit: a disabled item swallows its key equivalent, so a text field never sees it.
+const SYSTEM_EDIT_KEYS: [&str; 6] = ["mod+a", "mod+c", "mod+v", "mod+x", "mod+z", "shift+mod+z"];
+
 #[derive(Default)]
 pub(crate) struct Refresh {
     handle: Option<AppHandle<State>>,
@@ -56,7 +59,9 @@ fn equivalent(s: &State, pick: &Pick) -> Option<Shortcut> {
     if !system && MAC_RESERVED.contains(&spec.as_str()) {
         return None;
     }
-    Shortcut::parse_on(&spec, KeyPlatform::Mac).ok()
+    let shortcut = Shortcut::parse_on(&spec, KeyPlatform::Mac).ok()?;
+    let edits_text = SYSTEM_EDIT_KEYS.iter().any(|keys| Shortcut::parse_on(keys, KeyPlatform::Mac).is_ok_and(|system| system.to_string() == shortcut.to_string()));
+    (!edits_text).then_some(shortcut)
 }
 
 fn settings_item(s: &State) -> MenuItem<State> {
@@ -88,7 +93,7 @@ fn walk(s: &State, rows: &[Row], path: &mut Vec<String>, out: &mut Vec<MenuItem<
                     out.push(MenuItem::separator().path(path.iter().cloned()));
                 }
             }
-            Row::Project(_) => {}
+            Row::Project(_) | Row::Heading(_) => {}
             Row::Submenu { title, rows } => {
                 path.push(s.tr(title).to_owned());
                 walk(s, rows, path, out, next);
@@ -139,7 +144,7 @@ fn hash_rows(rows: &[Row], hasher: &mut DefaultHasher) {
                 title.hash(hasher);
                 hash_rows(rows, hasher);
             }
-            Row::Project(_) => 3u8.hash(hasher),
+            Row::Project(_) | Row::Heading(_) => 3u8.hash(hasher),
         }
     }
 }
@@ -204,7 +209,7 @@ mod tests {
                     flat(rows, path, out);
                     path.pop();
                 }
-                Row::Separator | Row::Project(_) => {}
+                Row::Separator | Row::Project(_) | Row::Heading(_) => {}
             }
         }
     }
@@ -232,5 +237,15 @@ mod tests {
         assert_eq!(find(&["File"], "Save").to_string(), Shortcut::parse_on("mod+s", KeyPlatform::Mac).unwrap().to_string());
         let doubled: Vec<String> = items(&s).iter().filter(|item| item.menu_path() == ["Edit"] && ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"].contains(&item.title())).map(|item| item.title().to_owned()).collect();
         assert!(doubled.is_empty(), "the system's Edit items already hold these: {doubled:?}");
+    }
+
+    #[test]
+    fn no_command_takes_a_text_editing_key_from_the_system_items() {
+        let mut s = State::blank();
+        s.ui.view = View::Board;
+        let taken: Vec<String> = items(&s).iter().filter_map(|item| Some((item.equivalent()?.to_string(), item.title().to_owned())))
+            .filter(|(keys, _)| SYSTEM_EDIT_KEYS.iter().any(|key| Shortcut::parse_on(key, KeyPlatform::Mac).unwrap().to_string() == *keys))
+            .map(|(keys, title)| format!("{title} {keys}")).collect();
+        assert!(taken.is_empty(), "{taken:?}");
     }
 }

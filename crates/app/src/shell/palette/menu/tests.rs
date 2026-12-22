@@ -133,6 +133,7 @@ fn shape_of(s: &State, rows: &[Row]) -> Vec<Shape> {
             Row::Separator => Shape::Separator,
             Row::Submenu { title, rows } => Shape::Submenu((*title).to_owned(), shape_of(s, rows)),
             Row::Project(project) => panic!("the project {} is no menu entry", project.title),
+            Row::Heading(title) => panic!("the heading {title} is no menu entry"),
         })
         .collect()
 }

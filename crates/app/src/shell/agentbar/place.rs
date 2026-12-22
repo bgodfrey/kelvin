@@ -8,7 +8,7 @@ use super::{Line, Menu, answer, line, menus, review};
 use crate::theme::space;
 
 pub fn occupies_palette(s: &State) -> bool {
-    line::of(s) != Line::Off
+    !super::chat::shown(s) && line::of(s) != Line::Off
 }
 
 pub fn palette_button(s: &State) -> Option<El> {
@@ -49,7 +49,7 @@ pub(super) fn fits(menu: Menu, line: Line) -> bool {
     }
 }
 
-fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El> {
+pub(super) fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El> {
     let menu = s.agent_bar.menu.filter(|menu| fits(*menu, line))?;
     let at_start = |menu: El| row().w_full().child(menu);
     Some(match menu {
@@ -62,6 +62,7 @@ fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El> {
 }
 
 fn stack(s: &State, frame: &Frame) -> Option<El> {
+    if super::chat::shown(s) { return None; }
     let line = line::of(s);
     let [_, _, free_w, free_h] = frame.focus_rect(s);
     let width = if super::super::view_strip::corners_shown(s, frame) && free_w >= 480.0 {

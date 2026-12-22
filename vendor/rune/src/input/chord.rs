@@ -72,7 +72,8 @@ impl ChordMod {
 }
 
 /// The key a chord ends in. A character is the one the key types without Shift ('t', '[',
-/// '1', ','), lowercase; name the unshifted key and add `shift` ("mod+shift+[", not "mod+{").
+/// '1', ','), lowercase. A symbol may instead be the character the key types ('*', '{'), with
+/// or without Shift, AltGr or Option.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChordKey {
@@ -107,8 +108,7 @@ pub enum ChordKey {
 /// `backspace`, `delete` (`del`), `insert`, `home`, `end`, `pageup`, `pagedown`,
 /// `left`/`right`/`up`/`down` (`arrowleft`, …), `space`, `plus` (or a trailing "+":
 /// "mod++"), `comma`, the punctuation names (`minus`, `bracketleft`, …), `f1`–`f24`,
-/// `contextmenu` (`menu`), `printscreen`, `scrolllock` and `pause`. "{" and "}" read as Shift
-/// with "[" and "]", the keys that type them on a US layout. `Display` writes the canonical
+/// `contextmenu` (`menu`), `printscreen`, `scrolllock` and `pause`. `Display` writes the canonical
 /// form back ("mod+shift+t"), for settings files.
 #[derive(Clone, Copy, Debug)]
 pub struct Chord {
@@ -128,12 +128,10 @@ impl std::error::Error for ChordError {}
 
 impl Chord {
     /// The key alone; add modifiers with `with`. The key is stored as parsing would write it:
-    /// a character lowercased, '{' and '}' as Shift with '[' and ']', a tab, newline, escape,
+    /// a character lowercased, a tab, newline, escape,
     /// backspace or delete character as that key, and a function key within F1–F24.
     pub const fn new(key: ChordKey) -> Self {
         let (mods, key) = match key {
-            ChordKey::Char('{') => (SHIFT, ChordKey::Char('[')),
-            ChordKey::Char('}') => (SHIFT, ChordKey::Char(']')),
             ChordKey::Char('\t') => (0, ChordKey::Tab),
             ChordKey::Char('\n' | '\r') => (0, ChordKey::Enter),
             ChordKey::Char('\u{1b}') => (0, ChordKey::Escape),
@@ -181,6 +179,11 @@ impl Chord {
         self.matches_with(ev, tx.key_base(), tx.physical_key(), platform)
     }
 
+    /// `matches_tx_on` with the key's `Tx::key_base` and `Tx::physical_key` as data.
+    pub fn matches_key_on(&self, ev: &KeyEvent, base: Option<char>, physical: Option<PhysicalKeyCode>, platform: KeyPlatform) -> bool {
+        self.matches_with(ev, base, physical, platform)
+    }
+
     /// Whether `self` and `other` are the same keys on `platform`: "mod+b" and "ctrl+b" are
     /// on Windows and Linux, not on macOS. For conflict checks in a shortcut table or editor.
     pub fn same_keys(&self, other: &Chord, platform: KeyPlatform) -> bool {
@@ -214,9 +217,18 @@ impl Chord {
                 None => (ev.mods.shift && us_unshifted(typed) == Some(c)) || us(),
             };
         }
-        // A chord on a shifted character ("mod+plus") is that character with or without the
-        // Shift that types it: Ctrl+Shift+= on a US layout, Ctrl++ on a German one.
-        held == want | SHIFT && !c.is_alphanumeric() && typed == c && base != Some(c)
+        // A chord on a symbol ("mod+plus", "*") is that character with or without what types it
+        // on the layout: Shift, AltGr (Ctrl+Alt on Windows) or Option on macOS.
+        if c.is_alphanumeric() || c == ' ' || want & held != want { return false; }
+        let text = matches!(ev.key, Key::Text(_));
+        let mut typing = SHIFT;
+        if text && platform == KeyPlatform::Windows && held & (PRIMARY | ALT) == PRIMARY | ALT { typing |= PRIMARY | ALT; }
+        if text && platform.mac() && held & (PRIMARY | CTRL) == 0 { typing |= ALT; }
+        if held & !want & !typing != 0 { return false; }
+        // A non-Latin layout types no US symbol with Shift: the key in that place stands for it.
+        let placed = held & SHIFT != 0 && !typed.is_ascii() && base.is_some_and(|b| !b.is_ascii())
+            && physical.and_then(crate::shortcuts::us_char).is_some_and(|p| us_unshifted(c) == Some(p));
+        (typed == c && base != Some(c)) || placed
     }
 }
 

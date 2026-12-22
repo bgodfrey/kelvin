@@ -99,6 +99,12 @@ MUTATIONS = {
     "refill-does-not-spread": [
         (DRC + "fills.rs", "        wanted.extend(spread);\n", ""),
     ],
+    "far-net-not-refilled": [
+        (DRC + "fills.rs", "    wanted.extend(joined_by_net(board, &edit.copper_nets));\n", ""),
+    ],
+    "courtyard-rules-local": [
+        (DRC + "merge.rs", "reach.local && !reach.reads_other_copper(board)", "reach.local"),
+    ],
     "refill-reach-without-reach": [
         (DRC + "fills.rs", "boxes.iter().map(|(bbox, layers)| (bbox.inflated_by(reach), *layers)).collect();", "boxes.iter().map(|(bbox, layers)| (*bbox, *layers)).collect();"),
     ],

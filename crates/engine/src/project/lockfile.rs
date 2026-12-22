@@ -41,7 +41,12 @@ pub fn project_lock_files(file: &Path) -> Vec<PathBuf> {
     if file.extension().is_none_or(|extension| extension != "kicad_pro") {
         return vec![file.to_path_buf()];
     }
-    let documents = ["kicad_sch", "kicad_pcb"].map(|extension| file.with_extension(extension));
+    let sheet = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|json| {
+            let name = Path::new(json.pointer("/schematic/top_level_sheets/0/filename")?.as_str()?);
+            (name.file_name()? == name && name.extension()? == "kicad_sch").then(|| file.with_file_name(name))
+        }).filter(|path| path.is_file()).unwrap_or_else(|| file.with_extension("kicad_sch"));
+    let documents = [sheet, file.with_extension("kicad_pcb")];
     std::iter::once(file.to_path_buf()).chain(documents.into_iter().filter(|document| document.is_file())).collect()
 }
 

@@ -162,6 +162,10 @@ fn spawn_reader(stream: impl std::io::Read + Send + 'static, send: Option<Sender
                 wake();
             }
         }
+        drop(send);
+        if let Some(wake) = &waker {
+            wake();
+        }
     })?;
     Ok(())
 }

@@ -66,6 +66,8 @@ thread_local! {
     static PITCHES: RefCell<HashMap<usize, f64>> = RefCell::new(HashMap::new());
     /// Set while Rune places, so the frames it sets don't place again.
     static PLACING: Cell<bool> = const { Cell::new(false) };
+    /// Set while one more placement waits for the main loop's next turn (`settle`).
+    static SETTLING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Drops its window's spot and observers when the window goes, so a later window at the same
@@ -147,6 +149,7 @@ fn place_in(win: &NSWindow, (x, y): (f64, f64)) {
     frame.size.height = close.frame().size.height + 2.0 * y;
     frame.origin.y = win.frame().size.height - frame.size.height;
     let width = parent.frame().size.width;
+    let mut refused = false;
     // SAFETY: frame setters on AppKit's own views, on the main thread; each is set only when it differs.
     unsafe {
         if container.frame() != frame { container.setFrame(frame); }
@@ -155,9 +158,29 @@ fn place_in(win: &NSWindow, (x, y): (f64, f64)) {
             let at = if rtl { width - at - b.frame().size.width } else { at };
             let origin = NSPoint::new(at, y);
             if b.frame().origin != origin { b.setFrameOrigin(origin); }
+            refused |= b.frame().origin != origin;
         }
     }
     PLACING.with(|p| p.set(false));
+    if refused { settle(win); }
+}
+
+/// Places once more on the main loop's next turn. A title change makes AppKit move the three
+/// buttons in turn and post each one's frame change from inside its own move, where that button
+/// ignores a new origin: Zoom, the last, would stay at AppKit's spot until something else moved.
+fn settle(win: &NSWindow) {
+    if SETTLING.with(|w| w.replace(true)) { return; }
+    // SAFETY: main thread, and `win` is a live window: retaining it for the weak reference is sound.
+    let Some(weak) = (unsafe { Retained::retain(win as *const NSWindow as *mut NSWindow) }).map(|w| Weak::from_retained(&w)) else { return };
+    let block = RcBlock::new(move || {
+        if let Some(win) = weak.load() { replace(&win); }
+        SETTLING.with(|w| w.set(false));
+    });
+    // SAFETY: main thread; the run loop copies the block and runs it once.
+    unsafe {
+        let run_loop: Retained<AnyObject> = msg_send_id![objc2::class!(NSRunLoop), mainRunLoop];
+        let _: () = msg_send![&*run_loop, performBlock: &*block];
+    }
 }
 
 /// Puts `win`'s buttons back at its spot, if it has one and Rune isn't placing.

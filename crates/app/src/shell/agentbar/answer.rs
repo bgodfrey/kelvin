@@ -21,7 +21,7 @@ const HISTORY_CHROME: f32 = 90.0;
 
 fn step_row(c: &Colors, key: String, words: &str, current: bool) -> El {
     let mark = if current { el().w(14.0).h(16.0).items_center().justify_center().child(presence_dot(c, true)) } else { el().w(14.0).h(16.0).items_center().justify_center().child(icon(&glyphs::CHECK_SMALL, 14.0).color(c.ink_muted)) };
-    row().key(key).gap(8.0).items_center().child(mark).child(Cut::Tail.text(words.to_owned()).font(ty::MONO).color(c.ink_muted).max_lines(1).shrink())
+    row().key(key).gap(8.0).items_center().child(mark).child(Cut::Tail.text(words.to_owned()).font(ty::LABEL).color(c.ink_muted).max_lines(1).shrink())
 }
 
 fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
@@ -56,7 +56,10 @@ pub(super) fn history(s: &State, width: f32, room: f32) -> El {
     let header = row()
         .gap(8.0)
         .items_center()
-        .child(text(if earlier > 0 { format!("{earlier} earlier requests") } else { "This project".to_owned() }).font(ty::LABEL).color(c.ink_muted))
+        .child(soft(c, "history-chat-open", "Open full chat in the sidebar").gap(crate::theme::step::S1H).px(crate::theme::step::S1H).h(24.0)
+            .child(icon(&super::glyph::CHAT, 16.0).color(c.ink_muted))
+            .child(text("Full chat").font(ty::LABEL_STRONG).color(c.ink))
+            .on_press(|s: &mut State| super::chat::move_to(s, true)))
         .child(spacer())
         .children((failed_last && bar.running.is_none()).then(|| soft(c, "agent-retry", "Ask the last request again").px(8.0).h(24.0).child(text("Try again").font(ty::LABEL).color(c.ink_muted)).on_press(retry)))
         .children((bar.running.is_none() && !turns.is_empty()).then(|| soft(c, "agent-new", "Start a new conversation").px(8.0).h(24.0).child(text("New conversation").font(ty::LABEL).color(c.ink_muted)).on_press(new_conversation)));

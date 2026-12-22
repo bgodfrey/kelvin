@@ -126,6 +126,7 @@ fn hand_tab_to(from: &mut State, to: &mut State) {
         split::settle(to);
     }
     hand_agents_back(from, to);
+    super::agentbar::chat::hand_over(from, to);
 }
 
 fn hand_agents_back(from: &mut State, to: &mut State) {
@@ -245,6 +246,10 @@ pub fn tab_of(s: &State, path: &Path) -> Option<usize> {
     })
 }
 
+pub fn another_tab_holds(s: &State, folder: &Path) -> bool {
+    s.workspace.parked().any(|tab| tab.engine.as_ref().is_some_and(|engine| same_file(&engine.design().dir, folder)))
+}
+
 pub fn parked_scenes(s: &State) -> Vec<u64> {
     s.workspace.parked().flat_map(|state| state.canvases.iter().map(|canvas| canvas.scene.id())).collect()
 }
@@ -347,6 +352,7 @@ pub(in crate::shell) fn park_for_tour(s: &mut State) -> Box<State> {
     s.workspace.ensure_first();
     let mut fresh = Box::new(State::blank());
     hand_tab_to(s, &mut fresh);
+    fresh.agent_bar = Box::default();
     std::mem::swap(s, &mut *fresh);
     s.ui.view = View::Board;
     fresh

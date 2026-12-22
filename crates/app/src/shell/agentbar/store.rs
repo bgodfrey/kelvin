@@ -57,6 +57,19 @@ pub fn file_for(store: &Path, project: &Path) -> PathBuf {
     store.join(format!("{}.json", key_of(project)))
 }
 
+pub fn carry(store: &Path, from: &Path, to: &Path) -> std::io::Result<()> {
+    let old = file_for(store, from);
+    if !old.is_file() {
+        return Ok(());
+    }
+    let (mut conversation, problem) = Conversation::load(&old, from);
+    if let Some(problem) = problem {
+        return Err(std::io::Error::other(problem));
+    }
+    conversation.project = to.to_string_lossy().into_owned();
+    conversation.save(&file_for(store, to))
+}
+
 impl Conversation {
     pub fn load(file: &Path, project: &Path) -> (Conversation, Option<String>) {
         let fresh = || Conversation { project: project.to_string_lossy().into_owned(), ..Conversation::default() };

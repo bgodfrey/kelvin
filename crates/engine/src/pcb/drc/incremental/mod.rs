@@ -225,7 +225,7 @@ fn full<T>(source: &Source, live: Arc<Board>, wanted: Wanted, (key, outside): (K
 fn decide(source: &Source, live: &Board, wanted: Wanted, base: &Checked) -> Result<(), Fallback> {
     let _deciding = phase("incremental: decide");
     let ruling = phase("decide: rules");
-    if !merge::rules_are_local(source) {
+    if !merge::rules_are_local(source, live) {
         return Err(Fallback::RulesReadPlaces);
     }
     drop(ruling);

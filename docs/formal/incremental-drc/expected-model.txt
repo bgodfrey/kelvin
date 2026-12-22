@@ -32,3 +32,5 @@ clean-planFALSE-twoTRUE holds
 clean-planTRUE-twoFALSE holds
 clean-planTRUE-twoTRUE holds
 clean-planFALSE-big holds
+break-farnet-planTRUE violated
+clean-planTRUE-farchain holds

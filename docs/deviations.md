@@ -1676,3 +1676,17 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Outputs: none differ. The markers, their order, items, severities, exclusions, counts and overflow flags equal those of a full run of the same board. No file changes: the saved board keeps its fills until the user refills. As a backstop no output reads an updated result: while the panel shows one, Save of the report runs a full check (`DrcInput::full_report`) instead of writing the shown markers, and the notice before a fab output (plot, drill, positions, STEP, the jobset's exports) asks for a full run (`Checks::updated_after_edit`). The `drc.report` query, the jobs and `kelvin pcb drc` always run a full check.
 - Test: `shell::checks::after_edit::tests::a_result_updated_after_an_edit_never_reaches_a_saved_report_or_passes_the_check_before_a_fab_output`.
 - Decided: pending, named for the orchestrator in the lane report of 2026-12-20.
+
+## Lane 022-issues49-50 (0.2.2)
+
+### A colour theme chosen in Preferences is saved for the board and the schematic together
+
+- Lane: 022-issues49-50
+- Reason class: cannot exist outside KiCad's program (Kelvin's board and schematic share one theme; the orchestrator decides the entry)
+- KiCad source: common/dialogs/panel_color_settings.cpp (each editor's page stores `appearance.color_theme` in its own settings file)
+- KiCad does: the board and the schematic editor each keep their own `color_theme`.
+- Kelvin does: Save in Preferences after a change of the shared theme writes the same `appearance.color_theme` to `pcbnew.json` and `eeschema.json`. At start the name in `pcbnew.json` wins; a name that only `eeschema.json` has is used when `pcbnew.json` names the default. The default name alone keeps Kelvin's own palette; a choice of KiCad Default made in Kelvin is noted in `kelvin.json`.
+- Why: the choice was lost at each restart (issue 49).
+- Test: `shell::saved_theme::tests::a_theme_saved_in_preferences_is_there_after_a_restart`, `a_start_shows_the_theme_that_the_settings_name`.
+- Outputs: no design file changes. KiCad's schematic editor shows the theme that was chosen in Kelvin.
+- Decided: the orchestrator, 2026-12-22.

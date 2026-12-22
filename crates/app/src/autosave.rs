@@ -611,6 +611,13 @@ impl State {
         Poll::Pending
     }
 
+    pub(crate) fn wait_for_the_history(&mut self) {
+        self.autosave.finish();
+        if let Some(engine) = self.engine.as_mut() {
+            engine.wait_for_first_save_backup();
+        }
+    }
+
     pub fn close_autosave(&mut self, keep_unsaved: bool) {
         self.autosave.finish();
         let Some(engine) = self.engine.as_mut() else { return };
@@ -624,6 +631,9 @@ impl State {
         let history = LocalHistory::with_config(&engine.design().dir, config);
         let discarded: Vec<PathBuf> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect();
         HistoryManager::new(history.clone()).remove_autosave_files_of(&discarded);
+        if self.engine.as_ref().is_some_and(|engine| crate::shell::workspace::another_tab_holds(self, &engine.design().dir)) {
+            return;
+        }
         history.close_project(AutoBackup::load().limit_total_size);
         if history.recovery_offer().is_some() {
             history.mark_the_files_on_disk_as_saved(BASELINE);
@@ -646,6 +656,9 @@ impl State {
     pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
         self.autosave.finish();
         self.autosave.checking = None;
+        if crate::shell::workspace::another_tab_holds(self, directory) {
+            return then(self, false);
+        }
         let config = self.autosave.config();
         if self.waker.is_none() || rune::is_headless() {
             let found = look_for_a_crash(config, directory);

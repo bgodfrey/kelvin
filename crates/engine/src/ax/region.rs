@@ -107,6 +107,11 @@ impl RuleReach {
         self.areas || self.courtyards
     }
 
+    pub fn reads_other_copper(&self, board: &Board) -> bool {
+        let named = |zone: &Zone| !zone.is_rule_area && self.names_zone(zone);
+        self.courtyards || board.zones.iter().any(|zone| named(zone)) || board.footprints.iter().any(|footprint| footprint.zones.iter().any(named))
+    }
+
     fn names_zone(&self, zone: &Zone) -> bool {
         let uuid = zone.uuid.to_string();
         self.areas && self.literals.iter().any(|literal| wild_compare_string(literal, &zone.name, true) || literal.eq_ignore_ascii_case(&uuid))

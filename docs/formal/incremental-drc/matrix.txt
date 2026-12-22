@@ -32,3 +32,5 @@ break-nearbox-planFALSE Break="nearbox" Plan2=FALSE AlwaysTwo=TRUE
 break-closure-planFALSE Break="closure" Plan2=FALSE AlwaysTwo=TRUE
 break-netsnear-planFALSE Break="netsnear" Plan2=FALSE AlwaysTwo=TRUE
 break-netswhole-planFALSE Break="netswhole" Plan2=FALSE AlwaysTwo=TRUE
+break-farnet-planTRUE Break="farnet" Plan2=TRUE FarChain=TRUE NSlots=4 MaxEdits=1
+clean-planTRUE-farchain Plan2=TRUE AlwaysTwo=TRUE FarChain=TRUE NSlots=4 MaxEdits=2

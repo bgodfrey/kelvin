@@ -18,6 +18,7 @@ use super::{Menu, toggle_menu, waiting};
 use crate::theme::{Colors, radius, text as ty};
 
 pub(super) const DETAILS_W: f32 = 480.0;
+const CAPS_FROM: f32 = 400.0;
 const DETAILS_CHROME: f32 = 170.0;
 const DETAILS_MAX_H: f32 = 320.0;
 
@@ -118,9 +119,18 @@ fn stale_words(s: &State) -> Option<String> {
     s.agents.ghost.as_ref().and_then(|ghost| ghost.stale.as_ref()).filter(|_| s.proposal_stale()).map(|reason| format!("No longer applies: {reason}"))
 }
 
-pub(super) fn bar_row(s: &State, width: f32, compact: bool) -> El {
+struct Parts {
+    mark: El,
+    summary: El,
+    eye: Option<El>,
+    stop: Option<El>,
+    reject: El,
+    accept: El,
+}
+
+fn parts(s: &State, compact: bool) -> Option<Parts> {
     let c = &s.theme.c;
-    let Some(proposal) = s.doc.agent.proposal.as_ref() else { return pill(c, "agent-bar", width) };
+    let proposal = s.doc.agent.proposal.as_ref()?;
     let stale = stale_words(s);
     let operation = kind(s) == Kind::Operation;
     let count = edit_lines(s).len();
@@ -163,7 +173,22 @@ pub(super) fn bar_row(s: &State, width: f32, compact: bool) -> El {
     let accept = action_button_if(s, "agent-accept", if operation { "Allow" } else { "Accept" }, Action::AcceptProposal, true, compact, stale.is_none());
     let stop = (waiting(s) && !compact).then(|| action_button(s, "agent-stop-run", "Stop", Action::StopAgent, false, true));
     let mark = el().w(SEG_H).h(SEG_H).items_center().justify_center().a11y_hidden().child(mark_icon(c, author_like(s, &proposal.author), 16.0));
+    Some(Parts { mark, summary, eye, stop, reject, accept })
+}
+
+pub(super) fn bar_row(s: &State, width: f32, compact: bool) -> El {
+    let c = &s.theme.c;
+    let Some(Parts { mark, summary, eye, stop, reject, accept }) = parts(s, compact) else { return pill(c, "agent-bar", width) };
     pill(c, "agent-bar", width).child(row().gap(4.0).items_center().h(SEG_H).child(mark).child(divider(c)).child(summary).children(eye).children(stop).child(reject).child(accept))
+}
+
+pub(super) fn chat_card(s: &State, width: f32) -> El {
+    let c = &s.theme.c;
+    let card = rune::col().key("agent-bar").padding(crate::theme::step::S1H).gap(crate::theme::step::S1H).fill(c.panel).border(1.0, c.edge).radius(radius::PANEL).role("region").label("Proposed edit");
+    let Some(Parts { mark, summary, eye, reject, accept, .. }) = parts(s, width < CAPS_FROM) else { return card };
+    let stop = waiting(s).then(|| action_button(s, "agent-stop-run", "Stop", Action::StopAgent, false, true));
+    card.child(row().items_center().h(SEG_H).child(mark).child(summary).children(eye))
+        .child(row().gap(crate::theme::step::S1H).items_center().children(stop).child(spacer()).child(reject).child(accept))
 }
 
 fn note(s: &State, count: usize) -> String {
@@ -257,7 +282,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
         .children((count > 1).then(|| step_button(c, "agent-edit-prev", "Previous edit", &icons::BACK, -1, count)))
         .children((count > 1).then(|| text(format!("{} of {count}", at + 1)).font(ty::FIGURE).color(c.ink_muted)))
         .children((count > 1).then(|| step_button(c, "agent-edit-next", "Next edit", &icons::FORWARD, 1, count)));
-    let stopping = waiting(s) && width < super::view::COMPACT_BELOW;
+    let stopping = !super::chat::shown(s) && waiting(s) && width < super::view::COMPACT_BELOW;
     Some(
         card(c, "proposal", width.min(DETAILS_W))
             .w(width.min(DETAILS_W))

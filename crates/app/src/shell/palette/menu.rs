@@ -16,9 +16,8 @@ use crate::theme::{motion, radius, space, text as ty};
 
 const WIDTH: f32 = 280.0;
 const WIDEST: f32 = 440.0;
-const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
-const DENSE_ROW_H: f32 = 24.0; const RULE_H: f32 = 9.0; const REASON_H: f32 = 16.0;
+const RULE_H: f32 = 9.0;
 
 pub(super) mod bar;
 mod edit;
@@ -27,6 +26,8 @@ mod footprint;
 mod view_menus;
 mod view_rows;
 mod sch_tools;
+mod measure;
+use measure::{height, item_h, row_h, width};
 pub(in crate::shell) use bar::{bar_key, checked, toggle_bar};
 pub(in crate::shell) use sch_tools::is_sheet_tool;
 pub(crate) use view_rows::place_popup;
@@ -367,6 +368,7 @@ fn below_root_sheet(s: &State) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
     Run(Target),
+    Layout(super::super::layouts::Choose),
     Grid(usize),
     Tree(crate::project_manager::files::TreePick),
     Simulator(crate::simulator::menu::SimPick),
@@ -397,6 +399,7 @@ pub enum Row {
     Separator,
     Submenu { title: &'static str, rows: Vec<Row> },
     Project(super::super::project_menu::Project),
+    Heading(&'static str),
 }
 
 pub struct Menu {
@@ -958,6 +961,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     if s.tour.is_some() && !super::super::tour::search::allows_pick(choice) && s.tour_closed() { return; }
     s.symbol_editor.actions_open = false;
     match choice {
+        Pick::Layout(choice) => super::super::layouts::choose(s, choice),
         Pick::Run(Target::Command(a)) => super::super::dock::run_by_key(s, tx.by_keys(), *a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {
@@ -1087,31 +1091,6 @@ fn close_level(s: &mut State, level: u8, tx: &mut rune::Tx) -> bool {
     parent.is_some()
 }
 
-fn width(rows: &[Row]) -> f32 {
-    let wanted = rows.iter().map(|r| match r {
-        Row::Item { label, keys, disabled, .. } => label.chars().count().max(disabled.map_or(0, |reason| reason.chars().count())) as f32 * CHAR_W + 52.0 + keys.iter().map(|k| k.chars().count() as f32 * CHAR_W + 14.0).sum::<f32>(),
-        Row::Project(project) => (project.title.chars().count() + project.note.as_ref().map_or(0, |note| note.chars().count())) as f32 * CHAR_W + 96.0,
-        _ => 0.0,
-    });
-    wanted.fold(WIDTH, f32::max).min(WIDEST)
-}
-
-fn item_h(row: &Row, row_h: f32) -> f32 {
-    match row {
-        Row::Separator => RULE_H,
-        Row::Item { disabled: Some(_), .. } => row_h + REASON_H,
-        _ => row_h,
-    }
-}
-
-fn height(rows: &[Row], row_h: f32) -> f32 {
-    rows.iter().map(|r| item_h(r, row_h)).sum::<f32>() + 2.0 * radius::SHEET_INSET
-}
-
-fn row_h(rows: &[Row], room: f32) -> f32 {
-    if height(rows, ROW_H) > room { DENSE_ROW_H } else { ROW_H }
-}
-
 fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, room: Option<f32>) -> El {
     let c = &s.theme.c;
     let sheet_width = if s.tour_routes_from_pad(rows) { super::super::tour::MENU_WIDTH } else { width(rows) };
@@ -1119,6 +1098,7 @@ fn sheet(s: &State, key: String, rows: &[Row], path: Option<usize>, level: u8, r
     let items = rows.iter().enumerate().map(|(i, r)| match r {
         Row::Separator => el().h(RULE_H).py(4.0).px(crate::theme::step::S1H).child(el().h(0.5).w_full().fill(c.rule)),
         Row::Project(project) => super::super::project_menu::entry(s, project, format!("{key}-{i}"), row_h),
+        Row::Heading(title) => row().h(row_h).px(8.0).items_center().child(text(*title).font(ty::LABEL_STRONG).color(c.ink_muted)),
         Row::Item { label, keys, pick: choice, disabled, checked } => {
             let off = disabled.is_some();
             let choice = choice.clone();

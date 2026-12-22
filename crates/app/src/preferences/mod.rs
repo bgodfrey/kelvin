@@ -371,7 +371,7 @@ impl Preferences {
         }
     }
 
-    fn put(&mut self, file: File, path: &'static str, value: Value) {
+    pub(crate) fn put(&mut self, file: File, path: &'static str, value: Value) {
         match file {
             File::Common => {
                 self.common.edit(path, value);
@@ -897,6 +897,7 @@ impl State {
         let mut failures: Vec<String> = Vec::new();
         let mut hotkeys_written = false;
         if let Some(dir) = dir {
+            preferences.keep_theme(dir, self.ui.layer_colors, &self.ui.user_theme_file);
             match save_hotkeys(&mut preferences, dir) {
                 Ok(written) => hotkeys_written = written,
                 Err(error) => failures.push(error),

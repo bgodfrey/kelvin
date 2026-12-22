@@ -51,7 +51,7 @@ pub mod agentbar;
 mod number_step;
 mod states_scene;
 mod scene_table;
-mod settings_load;
+mod settings_load; pub(crate) mod saved_theme;
 pub use scene_table::SCENES;
 mod reorderable;
 mod repeat;
@@ -187,6 +187,9 @@ mod chooser_online;
 mod chooser_online_tests;
 mod append_board;
 mod board_save;
+mod layouts;
+mod multichannel_scenes;
+use multichannel_scenes::{generate_rule_areas_scene, repeat_layout_scene};
 mod project_less_save;
 #[cfg(test)]
 mod project_less_save_tests;
@@ -620,6 +623,7 @@ pub struct State {
     Tab append_board_requested: bool,
     Tab pub(crate) migrate_3d_file_requested: bool,
     Tab datasheet_choice: Option<std::path::PathBuf>,
+    Tab pcb_layouts: std::rc::Rc<Vec<PathBuf>>,
     Tab save_board_requested: Option<bool>,
     Tab keep_view: Option<View>,
     Tab pub first_frame: bool,
@@ -936,6 +940,7 @@ impl State {
             append_board_requested: false,
             migrate_3d_file_requested: false,
             datasheet_choice: None,
+            pcb_layouts: std::rc::Rc::default(),
             save_board_requested: None,
             background_jobs: Default::default(),
             background_list: false,
@@ -1101,6 +1106,7 @@ impl State {
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         opened.engine.set_ratsnest_later(true);
         self.engine = Some(opened.engine);
+        self.pcb_layouts = layouts::siblings(self).into();
         self.autosave.opened(opened.as_opened);
         self.engine_nonce = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), std::time::SystemTime::now());
         self.viewer3d = Box::default();
@@ -3039,6 +3045,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     crate::intro::poll(s, now, tx);
     let first_run = crate::first_run::poll(s, now, tx);
     let restyled = s.follow_system_appearance();
+    let before = s.ui.now;
     s.ui.now = now;
     let sliding = dock::poll(s, now);
     if s.engine_running() {
@@ -3072,7 +3079,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
-    let called = s.agent_events() | agentbar::poll(s) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | crate::embed::poll(s, now, tx) | s.take_console_output();
+    let called = s.agent_events() | agentbar::poll(s) | agentbar::tick(s, before, tx) | palette::report::poll(s) | s.plugins_poll() | s.take_plugin_run() | s.take_api() | crate::embed::poll(s, now, tx) | s.take_console_output();
     let toasts_expired = feedback::poll(s, now, tx) | crate::receipt::poll(s, now, tx);
     s.update_readouts();
     let panned = stage::step_auto_pan(s, now, tx);
@@ -3266,33 +3273,6 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
-}
-
-fn repeat_layout_scene(s: &mut State) {
-    multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
-}
-
-fn generate_rule_areas_scene(s: &mut State) {
-    multichannel_scene(s, "pcbnew.Multichannel.generatePlacementRuleAreas", false);
-}
-
-fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
-    let source = std::path::Path::new(crate::test_ref::corpus("kicad/qa/data/pcbnew/issue21184"));
-    let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    if std::fs::create_dir_all(&dir).is_err() {
-        return;
-    }
-    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
-        let _ = std::fs::copy(source.join(name), dir.join(name));
-    }
-    let Ok(opened) = open::open(&dir.join("issue21184.kicad_pro"), s.look(), None) else { return };
-    s.install(opened);
-    s.set_view(View::Board);
-    let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == "Test1").map(|zone| zone.uuid));
-    s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
-    s.run(Action::Command(action));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn board_tools_flyout_scene(s: &mut State) {

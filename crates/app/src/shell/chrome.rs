@@ -54,7 +54,7 @@ pub fn button_caps_if(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, 
     Button::new(owned.clone())
         .variant(weight.variant())
         .disabled(!enabled)
-        .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(Cut::Tail.text(owned).font(font).color(ink).min_w(0.0)).child(keycaps(&c, &caps, if weight == Weight::Primary { ink.alpha(0.6) } else { ink }, ink.alpha(0.12))))
+        .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(Cut::Tail.text(owned).font(font).color(ink).min_w(0.0)).children((!caps.is_empty()).then(|| keycaps(&c, &caps, if weight == Weight::Primary { ink.alpha(0.6) } else { ink }, ink.alpha(0.12)))))
         .build(k)
         .key(key.into())
 }

@@ -125,6 +125,29 @@ fn a_zone_kept_by_a_far_pad_through_a_track_chain_loses_its_fill_when_the_pad_go
     agree("chain track deleted", &path, &edits);
 }
 
+#[test]
+fn pins_a_bug_an_island_loses_its_fill_when_a_far_track_of_its_net_goes() {
+    let divider = "  (segment (start 105 94) (end 105 116) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"cccccccc-0000-4000-8000-0000000000b3\"))\n";
+    let near = PAD_FOOTPRINT.replace("180 100", "100 105").replace("J1", "J2").replace("0000000000f", "0000000000e");
+    let first = CHAIN[0].replace("100 100", "110 100");
+    let path = synthetic("far-track-island", &format!("{OUTLINE}{ZONE}{divider}{near}{first}{}{PAD_FOOTPRINT}", CHAIN[1]));
+    let steps = agree("the track that joins the right island to its pad", &path, &[deletes("cccccccc-0000-4000-8000-0000000000b2")]);
+    assert!(matches!(steps[0].taken, Taken::Updated { refilled: 1, .. }), "{:?}", steps[0].taken);
+}
+
+#[test]
+fn pins_a_bug_a_rule_about_the_courtyard_of_another_part_follows_that_part() {
+    let head = HEAD.replace("(25 \"Edge.Cuts\" user)", "(31 \"F.CrtYd\" user) (25 \"Edge.Cuts\" user)");
+    let courtyard = "    (fp_rect (start -3 -3) (end 3 3) (stroke (width 0.05) (type default)) (fill no) (layer \"F.CrtYd\") (uuid \"cccccccc-0000-4000-8000-0000000000f4\"))\n  )\n";
+    let part = PAD_FOOTPRINT.replace("\n  )\n", &format!("\n{courtyard}"));
+    let via = "  (via (at 182.2 100) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 2) (uuid \"cccccccc-0000-4000-8000-0000000000d1\"))\n";
+    let path = synthetic_on("courtyard-rule", &head, &format!("{OUTLINE}{part}{via}"));
+    with_rules(&path, "(version 1)\n(rule \"no via in the part\" (constraint disallow via) (condition \"A.insideCourtyard('J1')\"))\n");
+    let found = |step: &Step| step.order.iter().filter(|row| row.contains("AllowedItems")).count();
+    let steps = agree("the part moves off the via and comes back, then goes", &path, &[moves("cccccccc-0000-4000-8000-0000000000f1", "-20mm", "0mm"), moves("cccccccc-0000-4000-8000-0000000000f1", "20mm", "0mm"), deletes("cccccccc-0000-4000-8000-0000000000f1")]);
+    assert_eq!(steps.iter().map(found).collect::<Vec<_>>(), [0, 1, 0]);
+}
+
 fn free_pad_items(first: usize) -> String {
     let tracks = [
         "  (segment (start 90 100) (end 100.5 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000001\"))\n",

@@ -66,14 +66,18 @@ pub(super) fn carry_copper(board: &mut Board, checked: &Board, old_live: &Board,
     true
 }
 
-fn fill_changed(board: &Board, checked: &Board, zones: &[u32]) -> Vec<(Box2I, Lset)> {
+fn fill_changed<'a>(board: &'a Board, checked: &Board, zones: &[u32]) -> Vec<&'a Zone> {
     let before: HashMap<Kiid, &Shared<Zone>> = checked.zones.iter().map(|zone| (zone.uuid, zone)).collect();
     zones
         .iter()
         .map(|&index| &board.zones[index as usize])
         .filter(|zone| before.get(&zone.uuid).is_none_or(|was| !Shared::ptr_eq(was, zone) && (was.fills != zone.fills || was.is_filled != zone.is_filled)))
-        .map(|zone| (zone_bbox(zone), zone.layers))
+        .map(|zone| &**zone)
         .collect()
+}
+
+fn joined_by_net(board: &Board, nets: &HashSet<i32>) -> impl Iterator<Item = u32> {
+    board.zones.iter().enumerate().filter(|(_, zone)| !zone.is_rule_area && zone.is_on_copper_layer() && nets.contains(&zone.net)).map(|(index, _)| index as u32)
 }
 
 fn reached(board: &Board, boxes: &[(Box2I, Lset)], reach: i32) -> HashSet<u32> {
@@ -89,6 +93,7 @@ fn reached(board: &Board, boxes: &[(Box2I, Lset)], reach: i32) -> HashSet<u32> {
 
 pub(super) fn zones_to_refill(board: &Board, edit: &Changes, reach: i32) -> HashSet<u32> {
     let mut wanted: HashSet<u32> = reached(board, &edit.copper, reach);
+    wanted.extend(joined_by_net(board, &edit.copper_nets));
     wanted.extend(board.zones.iter().enumerate().filter(|(_, zone)| !zone.is_rule_area && edit.zones.contains(&zone.uuid)).map(|(index, _)| index as u32));
     wanted
 }
@@ -116,7 +121,9 @@ pub(super) fn refill(board: &mut Board, checked: &Board, source: &Source, edit: 
         if report.rules_error.is_some() || !report.refill_converged || progress.is_some_and(ProgressReporter::is_cancelled) {
             return None;
         }
-        let spread = reached(board, &fill_changed(board, checked, &zones), reach);
+        let changed = fill_changed(board, checked, &zones);
+        let mut spread = reached(board, &changed.iter().map(|zone| (zone_bbox(zone), zone.layers)).collect::<Vec<_>>(), reach);
+        spread.extend(joined_by_net(board, &changed.iter().map(|zone| zone.net).collect()));
         let before = wanted.len();
         wanted.extend(spread);
         if wanted.len() == before {

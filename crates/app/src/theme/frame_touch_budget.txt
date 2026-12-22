@@ -170,9 +170,9 @@ shell/layers_panel/viewports.rs	whole design	1
 shell/library_load.rs	wait	1
 shell/menu_reach_tests/board_only.rs	file	3
 shell/menu_reach_tests/schematic_only.rs	file	1
-shell/mod.rs	file	4
 shell/mod.rs	wait	5
 shell/mod.rs	whole design	3
+shell/multichannel_scenes.rs	file	4
 shell/model.rs	whole design	1
 shell/net_inspector.rs	whole design	1
 shell/net_navigator.rs	whole design	2

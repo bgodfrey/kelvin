@@ -13,6 +13,8 @@ const ITEM_Y: f32 = (BAR_H - space::ROW_H) / 2.0;
 const GAP: f32 = 8.0;
 pub(super) const NARROW: f32 = 1100.0;
 const TITLE_MIN: f32 = 84.0;
+const TITLE_CHAR_W: f32 = 8.0;
+const TITLE_CHROME_W: f32 = 56.0;
 const RIGHT_UNMEASURED: f32 = 400.0;
 const TOGGLE_BESIDE_TITLE: f32 = space::ROW_H + 8.0;
 const OPEN_TOGGLE_INSET: f32 = 36.0;
@@ -86,6 +88,7 @@ fn title_button(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let list = workspace::tabs(s);
     let name = list.iter().find(|tab| tab.active).map_or_else(|| "Kelvin".to_owned(), |tab| tab.title.clone());
+    let name_chars = name.chars().count();
     let others = || list.iter().filter(|tab| !tab.active);
     let proposal = others().any(|tab| tab.agent.is_some());
     let attention = (proposal || others().any(|tab| tab.unsaved)).then(|| if proposal { c.accent } else { c.ink_muted });
@@ -116,6 +119,7 @@ fn title_button(s: &State, room: f32) -> El {
             project_menu::toggle(s);
         })
         .child(Cut::Middle.text(name).font(ty::BODY_STRONG).color(c.ink).min_w(0.0).shrink())
+        .children(super::layouts::shared_sheet(s).filter(|sheet| (name_chars + sheet.chars().count()) as f32 * TITLE_CHAR_W + TITLE_CHROME_W * if edited { 2.0 } else { 1.0 } <= room).map(|sheet| Cut::Middle.text(sheet).font(ty::BODY).color(c.ink_muted).min_w(0.0).shrink()))
         .child(chevron)
         .children(edited.then(|| text("Edited").font(ty::BODY).color(c.ink_muted)));
     if list.len() > 1 {

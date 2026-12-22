@@ -22,6 +22,7 @@ pub(super) struct Changes {
     pub(super) nets: HashSet<i32>,
     pub(super) zones: HashSet<Kiid>,
     pub(super) copper: Vec<(Box2I, Lset)>,
+    pub(super) copper_nets: HashSet<i32>,
 }
 
 impl Changes {
@@ -117,6 +118,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
             let bbox = footprint_bbox(board, &BoardVisibility::default(), footprint, true);
             if copper {
                 changes.copper.push((bbox, Lset::all_cu_mask(board.copper_layer_count)));
+                changes.copper_nets.extend(footprint.pads.iter().map(|pad| pad.net).chain(footprint.drawings.iter().filter_map(shape_net)));
             }
             changes.take(ids(BoardRef::Footprint(footprint)), bbox, footprint.pads.iter().map(|pad| pad.net));
         }
@@ -128,6 +130,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                 let bbox = track_bbox(board, track);
                 let layers = track_copper_layers(board, track);
                 changes.copper.push((bbox, layers));
+                changes.copper_nets.insert(track_net(track));
                 changes.take(vec![track.uuid()], bbox, [track_net(track)]);
             }
         }
@@ -141,6 +144,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                 }
                 changes.zones.insert(zone.uuid);
                 changes.copper.push((zone_bbox(zone), zone.layers));
+                changes.copper_nets.insert(zone.net);
                 changes.take(vec![zone.uuid], zone_bbox(zone), [zone.net]);
             }
         }
@@ -155,6 +159,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                 let bbox = drawing_bbox(board, None, drawing)?;
                 if drawing.layer().is_copper() {
                     changes.copper.push((bbox, Lset::of(&[drawing.layer()])));
+                    changes.copper_nets.extend(shape_net(drawing));
                 }
                 changes.take(ids(BoardRef::Drawing(drawing)), bbox, shape_net(drawing));
             }

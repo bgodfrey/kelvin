@@ -16,6 +16,7 @@ fn labels(rows: &[Row]) -> Vec<String> {
             Row::Separator => "-".into(),
             Row::Submenu { title, .. } => format!("{title} >"),
             Row::Project(project) => project.title.clone(),
+            Row::Heading(title) => (*title).to_owned(),
         })
         .collect()
 }

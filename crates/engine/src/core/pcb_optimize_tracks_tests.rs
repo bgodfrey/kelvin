@@ -116,3 +116,59 @@ fn items_and_nets_together_are_refused_and_an_unknown_net_is_named() {
     let unknown = engine.apply_batch(&[call("board.optimize_tracks", json!({ "nets": ["NOPE"] }))]).unwrap_err().to_string();
     assert!(unknown.contains("NOPE"), "{unknown}");
 }
+
+fn unconnected(engine: &Engine) -> usize {
+    let markers = engine.query("drc.markers", &json!({ "severities": ["error", "warning", "exclusion"] })).unwrap();
+    markers["pages"][1]["markers"].as_array().unwrap().len()
+}
+
+fn step_with(name: &str, others: Vec<String>) -> Engine {
+    let step = [(10.0, 10.0), (14.0, 10.0), (14.0, 14.0), (18.0, 14.0)];
+    let mut items = vec![pad(1, step[0], "N1"), pad(2, step[3], "N1")];
+    items.extend(step.windows(2).enumerate().map(|(index, pair)| segment(1 + index as u32, pair[0], pair[1], "N1", false)));
+    items.extend(others);
+    board(name, &items.join("\n"))
+}
+
+#[test]
+fn a_branch_that_ends_on_the_middle_of_a_track_stays_joined_and_both_sides_of_the_junction_still_get_shorter() {
+    for (name, end) in [("optimize-branch-left", (10.0, 12.0)), ("optimize-branch-right", (18.0, 12.0))] {
+        let mut engine = step_with(name, vec![pad(3, end, "N1"), segment(11, (14.0, 12.0), end, "N1", false)]);
+        let markers = violations(&engine);
+        assert_eq!(unconnected(&engine), 0, "{name} starts joined");
+
+        optimize(&mut engine, json!({ "nets": ["N1"] }));
+
+        assert_eq!((violations(&engine), unconnected(&engine)), (markers, 0), "{name}");
+        let two_cut_corners = 4.0 + (8.0 + 2.0 * 8f64.sqrt() - 4.0);
+        assert!((copper_length(&engine) / 1e6 - two_cut_corners).abs() < 1e-3, "{name}: {}", copper_length(&engine));
+    }
+}
+
+#[test]
+fn a_track_that_another_track_of_its_net_only_crosses_is_not_moved_off_it() {
+    let crossing = vec![pad(3, (13.0, 12.0), "N1"), pad(4, (15.0, 12.0), "N1"), segment(11, (13.0, 12.0), (15.0, 12.0), "N1", false)];
+    let mut engine = step_with("optimize-crossing", crossing);
+    assert_eq!(unconnected(&engine), 0);
+
+    optimize(&mut engine, json!({ "nets": ["N1"] }));
+
+    assert_eq!(unconnected(&engine), 0);
+}
+
+#[test]
+fn a_loop_that_carries_a_branch_is_kept_and_a_loop_without_one_is_removed() {
+    for (name, branch, removed) in [("optimize-loop-branch", true, 0), ("optimize-loop-plain", false, 1)] {
+        let around = [(10.0, 10.0), (10.0, 16.0), (18.0, 16.0), (18.0, 14.0)];
+        let mut others: Vec<String> = around.windows(2).enumerate().map(|(index, pair)| segment(21 + index as u32, pair[0], pair[1], "N1", false)).collect();
+        if branch {
+            others.extend([pad(3, (14.0, 18.0), "N1"), segment(11, (14.0, 16.0), (14.0, 18.0), "N1", false)]);
+        }
+        let mut engine = step_with(name, others);
+
+        let report = optimize(&mut engine, json!({ "items": [uuid(1)], "remove_loops": true }));
+
+        assert_eq!(report["loops_removed"].as_u64(), Some(removed), "{name}");
+        assert_eq!(unconnected(&engine), 0, "{name}");
+    }
+}

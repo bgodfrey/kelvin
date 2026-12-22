@@ -10,6 +10,27 @@ Run **Update PCB from Schematic...** (`F8`) whenever you change the schematic. N
 
 A project that has a schematic and no `.kicad_pcb` opens on its schematic. Choose **Board** and Kelvin shows an empty board named after the project, with a note that it has no footprints yet. Nothing is written to disk until you save the board. Run **Update PCB from Schematic...** to bring the parts in.
 
+## Multiple layouts for one schematic
+
+One schematic can have several boards, for example a two-layer **Debug** board and a six-layer **Production** board. Each layout is a project file and a board file beside the schematic, and each project file names the same root sheet.
+
+Open the menu under the project name in the title bar and choose **New layout…**. Enter a name without a folder or extension and choose how to start:
+
+- **Copy of** the active layout, with its outline, footprints, tracks, vias, project settings and custom design rules.
+- **Empty board**. Use **Update PCB from Schematic** (`F8`) to bring in the footprints, then draw the outline and route.
+
+Once there are two layouts, the title shows the active one, and the project menu lists them all. Choose a row to switch. The command palette has **Switch to layout** commands, and the board editor has **File > PCB Layouts**.
+
+**Manage layouts…** lists the layouts with their status, and opens, renames or deletes the selected one.
+
+- Renaming changes the board and project file names. The schematic keeps its name.
+- Deleting moves the board and its files into `.kelvin-deleted-layouts` in the project folder. The schematic stays, and so does the project file that has the schematic's name. The last board cannot be deleted.
+- Kelvin saves unsaved work before it creates, renames or deletes a layout, and the dialog says so.
+
+Schematic edits affect every layout. Run **Update PCB from Schematic** and DRC separately in each layout, and use a separate output folder for each.
+
+KiCad's `kicad-cli pcb drc --schematic-parity` looks for a schematic with the board's own name, so the parity check from the command line works only for the board named after the schematic. DRC in Kelvin checks every layout against the shared schematic.
+
 ## Board setup
 
 Open **File > Board Setup...** to configure the board stack-up, net classes, design rule constraints, pre-defined track and via sizes, and the severity of each DRC rule. Kelvin saves this setup in the project files so KiCad 10 reads it directly. For board-house stack-ups and the track widths that hit a target impedance, see `kelvin pcb stackup` in [Command line](command-line.md).

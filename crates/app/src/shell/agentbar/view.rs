@@ -102,7 +102,11 @@ pub(super) fn mode_name(mode: AgentMode) -> &'static str {
     }
 }
 
-fn mode_button(s: &State, compact: bool) -> El {
+pub(super) fn edits_wait(s: &State) -> bool {
+    s.agent_bar.level != Level::Read && s.doc.agent.mode == AgentMode::Review
+}
+
+pub(super) fn mode_button(s: &State, compact: bool) -> El {
     let c = &s.theme.c;
     let level = s.agent_bar.level;
     let read_only = level == Level::Read;
@@ -116,7 +120,7 @@ fn mode_button(s: &State, compact: bool) -> El {
         .on_press(|s: &mut State| toggle_menu(s, Menu::Mode))
 }
 
-fn send_button(s: &State) -> El {
+pub(super) fn send_button(s: &State) -> El {
     let c = &s.theme.c;
     let ready = !s.agent_bar.edit.text.trim().is_empty();
     let button = row().key("agent-send").size(SEG_H, SEG_H).items_center().justify_center().radius(radius::FULL).fill(if ready { c.ink } else { c.well }).role("button").label("Send").child(icon(&glyph::SEND, 16.0).color(if ready { c.panel } else { c.ink_muted }));
@@ -128,7 +132,8 @@ fn send_button(s: &State) -> El {
 }
 
 fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
-    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::KeepAgentRun | Action::UndoAgentRun));
+    let nothing_typed = s.agent_bar.edit.text.is_empty() && !s.agent_bar.edit.has_history();
+    let passed = s.keymap.actions(ev, tx, s.area()).into_iter().find(|action| matches!(action, Action::AcceptProposal | Action::RejectProposal | Action::StopAgent | Action::AgentBar | Action::KeepAgentRun | Action::UndoAgentRun) || (nothing_typed && matches!(action, Action::Undo | Action::Redo)));
     if let Some(action) = passed {
         tx.instant();
         s.run(action);
@@ -158,7 +163,9 @@ pub(super) fn escape(s: &mut State, tx: &mut rune::Tx) -> bool {
         return true;
     }
     if s.agent_bar.open {
-        close(s);
+        if !super::chat::shown(s) {
+            close(s);
+        }
         if let Some(canvas) = super::super::canvas_key(s) {
             tx.focus(canvas, true);
         } else {
@@ -178,7 +185,7 @@ pub(super) fn trigger_key(menu: Menu) -> &'static str {
     }
 }
 
-fn input(s: &State) -> El {
+pub(super) fn input(s: &State) -> El {
     let c = &s.theme.c;
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("the agent", |agent| agent.name.as_str());
@@ -186,11 +193,11 @@ fn input(s: &State) -> El {
         .color(c.ink)
         .key("agent-input")
         .label(format!("Ask {name}"))
-        .autofocus()
         .placeholder("Ask about this design…", c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.agent_bar.edit))
         .on_input_key(on_key);
+    let field = if bar.docked { field } else { field.autofocus() };
     col().key("agent-field").grow(1.0).min_w(0.0).min_h(SEG_H).justify_center().child(auto_grow(field, 1, INPUT_LINES))
 }
 
@@ -220,17 +227,17 @@ fn ask_row(s: &State, compact: bool) -> El {
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
             .on_press(|s: &mut State| toggle_menu(s, Menu::Model))
     });
-    row().gap(4.0).items_end().child(mark_button(s)).children(model).child(divider(c).mb(crate::theme::step::S1H)).child(input(s)).child(mode_button(s, compact)).child(send_button(s))
+    row().gap(4.0).items_end().child(mark_button(s)).children(model).child(divider(c).mb(crate::theme::step::S1H)).child(input(s)).children((!compact).then(|| super::chat::open_button(s))).child(mode_button(s, compact)).child(send_button(s))
 }
 
-fn step_words(s: &State) -> String {
+pub(super) fn step_words(s: &State) -> String {
     let bar = &s.agent_bar;
     let name = bar.agent().map_or("The agent", |agent| agent.name.as_str());
     let said = s.doc.agent.session.as_ref().filter(|session| bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()) && session.name == name).map(|session| session.activity.clone()).filter(|words| !words.trim().is_empty());
     said.or_else(|| bar.conversation.turns.last().and_then(|turn| turn.steps.last().cloned())).unwrap_or_else(|| format!("{name} is reading the design\u{2026}"))
 }
 
-fn elapsed(secs: u32) -> String {
+pub(super) fn elapsed(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
@@ -251,6 +258,14 @@ fn working_row(s: &State, compact: bool) -> El {
         .child(action_button(s, "agent-stop", "Stop", Action::StopAgent, false, compact))
 }
 
+fn unfenced(s: &State) -> Option<String> {
+    s.agent_bar.problem.clone().filter(|why| why == super::agents::CODEX_UNFENCED_ON_WINDOWS)
+}
+
+pub(super) fn no_agent_words(s: &State) -> String {
+    unfenced(s).unwrap_or_else(|| "Install Claude Code or Codex on this computer, then look again.".to_owned())
+}
+
 fn notice_row(s: &State, line: super::Line) -> El {
     let c = &s.theme.c;
     let (words, action) = match line {
@@ -259,7 +274,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
             close(s);
             s.run(Action::OpenProject);
         }))),
-        _ => (s.agent_bar.problem.clone().filter(|why| why == super::agents::CODEX_UNFENCED_ON_WINDOWS).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))),
+        _ => (unfenced(s).unwrap_or_else(|| "No agent connected".to_owned()), Some(button_caps(&s.theme.kit, c, "agent-look-again", "Look again", Vec::new(), Weight::Secondary).on_press(super::look_again))),
     };
     let connect = (line == super::Line::NoAgent).then(|| action_button(s, "agent-connect-outside", "Connect\u{2026}", Action::ConnectAgentOutside, false, true));
     row()

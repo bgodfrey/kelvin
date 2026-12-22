@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
@@ -158,11 +158,20 @@ fn normalized(name: &str) -> String {
     name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-fn schematic_fields(board_path: &Path) -> HashMap<String, Vec<(String, String)>> {
-    let schematic = board_path.with_extension("kicad_sch");
-    if !schematic.is_file() {
-        return HashMap::new();
+fn schematic_of(board_path: &Path) -> Option<PathBuf> {
+    let named = board_path.with_extension("kicad_sch");
+    if named.is_file() {
+        return Some(named);
     }
+    let project = board_path.with_extension("kicad_pro");
+    let text = std::fs::read_to_string(&project).ok()?;
+    let name = project.file_stem()?.to_string_lossy();
+    let dir = project.parent()?;
+    crate::sch::project_top_level_sheets(&text, dir, &name).into_iter().map(|sheet| dir.join(sheet.file_name)).find(|file| file.is_file())
+}
+
+fn schematic_fields(board_path: &Path) -> HashMap<String, Vec<(String, String)>> {
+    let Some(schematic) = schematic_of(board_path) else { return HashMap::new() };
     let Ok(netlist) = crate::pcb::drc::job::schematic_netlist(&schematic) else { return HashMap::new() };
     netlist.components.into_iter().map(|component| (component.reference, component.fields)).collect()
 }
@@ -705,5 +714,15 @@ mod tests {
         let assembly = jlc(&[transistor], false).unwrap();
         assert_eq!(assembly.rotation_unchecked, Vec::<String>::new());
         assert_eq!(assembly.rotated, ["Q1 (SOT-23)"]);
+    }
+
+    #[test]
+    fn a_layout_named_differently_from_its_schematic_reads_the_fields_of_the_shared_sheet() {
+        let dir = std::env::temp_dir().join(format!("kelvin-assembly-layout-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.kicad_sch"), "").unwrap();
+        std::fs::write(dir.join("debug.kicad_pro"), r#"{"meta":{"version":1},"schematic":{"top_level_sheets":[{"filename":"main.kicad_sch"}]}}"#).unwrap();
+        assert_eq!(schematic_of(&dir.join("debug.kicad_pcb")), Some(dir.join("main.kicad_sch")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

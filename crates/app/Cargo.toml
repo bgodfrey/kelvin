@@ -19,7 +19,7 @@ kelvin-render.workspace = true
 kelvin-ax.workspace = true
 kelvin-plugins.workspace = true
 rune = { workspace = true, features = ["tooling", "native-file-dialog"] }
-rune-kit.workspace = true
+rune-kit = { workspace = true, features = ["markdown"] }
 wgpu.workspace = true
 bytemuck.workspace = true
 serde.workspace = true

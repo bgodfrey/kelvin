@@ -359,3 +359,90 @@ pub fn stale_before_the_ghost(s: &mut State) {
     settle_board_check(s);
     s.agent_bar.menu = Some(Menu::Edits);
 }
+
+const REVIEW: &str = "Two things stand out on the supply.\n\n### Decoupling\n\n`U2` and `U1` share **C1 (100 \u{b5}F)**, 33 mm from `U2`. Neither chip has a local capacitor:\n\n| Part | Pin | Nearest capacitor | Distance |\n|---|---|---|---|\n| U1 | 4 | C1 | 41 mm |\n| U2 | 14 | C1 | 33 mm |\n| U5 | 20 | C2 | 12 mm |\n\n### What I would change\n\n1. Add 100 nF beside pin 14 of `U2`.\n2. Add 100 nF beside pin 4 of `U1`.\n3. Widen the `VCC` track from D11 to 0.8 mm.\n\n```\nVCC  0.50 mm  1.2 A  +18 \u{b0}C\nVCC  0.80 mm  1.2 A  +10 \u{b0}C\n```\n\nNothing on the board has been changed yet.";
+
+fn dock(s: &mut State) {
+    super::chat::set(s, true);
+    s.agent_bar.edit = rune::TextEdit::default();
+    s.agent_bar.edit.focused = true;
+}
+
+pub fn chat(s: &mut State) {
+    bar(s);
+    s.agent_bar.conversation.turns = vec![
+        turn("Review the power and decoupling", &["summary", "find  kind capacitor", "check  review", "query  net VCC"], REVIEW, Outcome::Answered),
+        turn("Move U2 3 mm right so its capacitor fits", &["find  kind part, ref U2", "edit  item.move U2"], "You rejected the move: it put 6 new clearance violations near `U2`.", Outcome::Answered),
+    ];
+    s.agent_bar.expanded_steps.insert(1);
+    dock(s);
+}
+
+pub fn chat_top(s: &mut State) {
+    chat(s);
+    s.agent_bar.expanded_steps.clear();
+    s.agent_bar.conversation.turns.truncate(1);
+    s.agent_bar.conversation.choices.insert("Claude".into(), super::models::Choice { model: "sonnet".into(), effort: "high".into() });
+    s.agent_bar.edit = rune::TextEdit::new("Add a 100 nF capacitor beside pin 14 of U2 and another beside pin 4 of U1, then check the clearances around both");
+}
+
+pub fn chat_narrow(s: &mut State) {
+    chat(s);
+    super::chat::resize(s, 320.0);
+}
+
+pub fn chat_empty(s: &mut State) {
+    bar(s);
+    s.agent_bar.conversation.turns.clear();
+    dock(s);
+}
+
+pub fn chat_working(s: &mut State) {
+    working(s);
+    dock(s);
+}
+
+pub fn chat_review(s: &mut State) {
+    waiting(s);
+    dock(s);
+    tick_until(s, |s| s.agents.ghost.is_some());
+}
+
+pub fn chat_review_narrow(s: &mut State) {
+    chat_review(s);
+    super::chat::resize(s, 320.0);
+}
+
+pub fn chat_review_details(s: &mut State) {
+    chat_review(s);
+    s.agent_bar.menu = Some(Menu::Edits);
+}
+
+pub fn chat_menu(s: &mut State) {
+    chat(s);
+    s.agent_bar.menu = Some(Menu::Provider);
+}
+
+pub fn chat_mode_menu(s: &mut State) {
+    chat(s);
+    s.agent_bar.menu = Some(Menu::Mode);
+}
+
+pub fn chat_failed(s: &mut State) {
+    chat(s);
+    let turns = &mut s.agent_bar.conversation.turns;
+    turns.push(turn("Route the VCC net on F.Cu", &["summary"], "", Outcome::Stopped));
+    let mut failed = turn("Route the VCC net on F.Cu", &["summary", "execute  a script"], "", Outcome::Failed("Codex ended before it answered: the usage limit of this account is reached.".into()));
+    failed.agent = "Codex".into();
+    turns.push(failed);
+}
+
+pub fn chat_none(s: &mut State) {
+    empty(s);
+    dock(s);
+}
+
+pub fn chat_dark(s: &mut State) {
+    chat(s);
+    s.show_appearance_of_app(crate::theme::Appearance::Cold);
+}

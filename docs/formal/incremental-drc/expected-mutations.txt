@@ -27,5 +27,7 @@ pairs-never-replaced caught
 pairs-reach-dropped caught
 pairs-one-key caught
 refill-does-not-spread uncaught
+far-net-not-refilled caught
+courtyard-rules-local caught
 refill-reach-without-reach caught
 reach-growth-not-a-fallback uncaught

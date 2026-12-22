@@ -48,10 +48,10 @@ fn narrowed(provider: u8) -> bool {
     scope(provider) != Scope::Whole
 }
 
-pub(super) fn rules_are_local(source: &Source) -> bool {
+pub(super) fn rules_are_local(source: &Source, board: &Board) -> bool {
     let mut reach = RuleReach::of(source.rules);
     reach.read(&ComponentClassSettings::load(source.project).custom_conditions());
-    reach.local
+    reach.local && !reach.reads_other_copper(board)
 }
 
 pub(super) struct Plan {

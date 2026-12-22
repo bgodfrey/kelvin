@@ -29,6 +29,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Target::Engine(_) if !open => return Some("Open a project first."),
         Target::Menu("pcbnew.EditorControl.rescueAutosave") => return Some("Kelvin offers to recover a newer autosave when you open the project."),
         Target::Menu(_) => return Some("Kelvin does not have this command yet."),
+        Target::Layout(_) => return super::super::layouts::busy(s),
         Target::Native(_) if !open => return Some("Open a project first."),
         Target::Native(_) if s.native.running() => return Some("A plugin is running."),
         Target::Native(_) if s.agents.pending.is_some() => return Some("Review the proposal first."),

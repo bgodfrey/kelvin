@@ -51,7 +51,7 @@ pub(crate) fn bar_picks(s: &State) -> Vec<Pick> {
             match row {
                 Row::Item { pick, .. } => out.push(pick.clone()),
                 Row::Submenu { rows, .. } => walk_rows(rows, out),
-                Row::Separator | Row::Project(_) => {}
+                Row::Separator | Row::Project(_) | Row::Heading(_) => {}
             }
         }
     }

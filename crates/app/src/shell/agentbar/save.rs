@@ -53,6 +53,7 @@ fn suggested(prompt: &str) -> String {
 pub(super) fn begin(s: &mut State, turn: usize) {
     let Some(prompt) = s.agent_bar.conversation.turns.get(turn).map(|turn| turn.prompt.clone()) else { return };
     let mut name = TextEdit::new(suggested(&prompt));
+    name.set_selection(0, name.text.len());
     name.focused = true;
     s.agent_bar.edit.focused = false;
     s.agent_bar.save = SaveAs { asking: Some(turn), name, ..SaveAs::default() };

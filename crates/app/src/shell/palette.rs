@@ -62,6 +62,7 @@ pub enum Target {
     Part(usize),
     Violation(u32),
     Net(i32),
+    Layout(super::layouts::Choose),
 }
 
 #[derive(Clone, Debug)]
@@ -151,7 +152,7 @@ fn runnables(s: &State, in_view: impl Fn(Scope) -> bool) -> Vec<Runnable> {
         aliases: aliases::words(s, &Target::Engine(def.name)),
         meta: ENGINE_META.to_owned(),
     });
-    let mut all: Vec<Runnable> = actions.chain(commands).chain(natives(s)).collect();
+    let mut all: Vec<Runnable> = actions.chain(commands).chain(natives(s)).chain(super::layouts::palette_rows(s).into_iter().map(|(choice, label)| Runnable { target: Target::Layout(choice), label, name: None, aliases: Vec::new(), meta: "Layouts".to_owned() })).collect();
     if s.tour.is_some() {
         all.retain(|r| super::tour::search::allows(s, &r.target));
     }
@@ -548,6 +549,7 @@ pub(super) fn verb(s: &State, hit: &Hit) -> String {
         Target::Language(_) => "Set the language".into(),
         Target::Plugin(_) => "Run the plugin".into(),
         Target::Native(_) => "Open the plugin".into(),
+        Target::Layout(_) => "Run".into(),
         Target::Part(index) => format!("Select {}", s.doc.components[*index].reference),
         Target::Violation(id) => match s.doc.violations.iter().find(|v| v.id == *id).map(|v| &v.place) {
             Some(Place::Board { .. }) => "Show on the board".into(),
@@ -570,7 +572,7 @@ fn glyph_for(s: &State, target: &Target) -> &'static Icon {
             "Sheets" => &icons::SHEETS,
             _ => &icons::COMMAND,
         },
-        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) | Target::Native(_) => &icons::COMMAND,
+        Target::Engine(_) | Target::Menu(_) | Target::Language(_) | Target::Plugin(_) | Target::Native(_) | Target::Layout(_) => &icons::COMMAND,
         Target::Part(_) => &icons::PART,
         Target::Violation(_) => &icons::CHECKS,
         Target::Net(_) => &icons::NET,
@@ -695,6 +697,7 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
             s.open_plugin(&id, tx);
         }
         Target::Engine(_) | Target::Menu(_) => {}
+        Target::Layout(ref choice) => super::layouts::choose(s, choice),
         Target::Part(index) if s.tour.is_some() => s.tour_inspect_part(index),
         Target::Net(code) if s.tour.is_some() => s.tour_inspect_net(code),
         Target::Part(index) => s.travel_to_component(index, true),

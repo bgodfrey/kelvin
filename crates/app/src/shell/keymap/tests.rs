@@ -1,5 +1,7 @@
 #[path = "manual.rs"]
 mod manual;
+#[path = "layout_tests.rs"]
+mod layouts;
 use super::platform::save_preset_in;
 use super::*;
 use kelvin_engine::action::{default_bindings, hotkeys_basic::*};
@@ -39,9 +41,9 @@ fn bound_chord(keymap: &Keymap, id: &str) -> Option<rune::Chord> {
 fn the_via_keys_with_less_than_bind_in_the_kicad_preset() {
     let dir = crate::test_ref::scratch("less-than-via-keys");
     let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SelLayerAndPlaceVia"), rune::Chord::parse("shift+comma").ok());
-    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia"), rune::Chord::parse("alt+shift+comma").ok());
-    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SettingsDialog"), rune::Chord::parse("mod+shift+comma").ok());
+    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SelLayerAndPlaceVia"), rune::Chord::parse("<").ok());
+    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SelLayerAndPlaceBlindVia"), rune::Chord::parse("alt+<").ok());
+    assert_eq!(bound_chord(&keymap, "pcbnew.InteractiveRouter.SettingsDialog"), rune::Chord::parse("mod+<").ok());
 }
 
 #[test]
@@ -49,7 +51,7 @@ fn a_user_key_on_a_shifted_symbol_is_kept() {
     let dir = crate::test_ref::scratch("user-shifted-symbol");
     std::fs::write(dir.join("user.hotkeys"), "common.Control.zoomRedraw\t?\t\n").unwrap();
     let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-    assert_eq!(bound_chord(&keymap, "common.Control.zoomRedraw"), rune::Chord::parse("shift+slash").ok());
+    assert_eq!(bound_chord(&keymap, "common.Control.zoomRedraw"), rune::Chord::parse("?").ok());
 }
 
 #[test]
@@ -72,8 +74,8 @@ fn kicad_key_codes_become_chords() {
     assert_eq!(kicad_chord(MD_CTRL + 'Z' as i32).as_deref(), Some("mod+z"));
     assert_eq!(kicad_chord(MD_ALT + WXK_LEFT).as_deref(), Some("alt+left"));
     assert_eq!(kicad_chord(WXK_F1).as_deref(), Some("f1"));
-    assert_eq!(kicad_chord('}' as i32).as_deref(), Some("shift+bracketright"));
-    assert_eq!(kicad_chord('`' as i32).as_deref(), Some("backquote"));
+    assert_eq!(kicad_chord('}' as i32).as_deref(), Some("}"));
+    assert_eq!(kicad_chord('`' as i32).as_deref(), Some("`"));
     assert_eq!(kicad_chord(0), None);
 }
 

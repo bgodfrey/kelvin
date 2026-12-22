@@ -44,6 +44,7 @@ pub(super) fn activity(tool: &str, args: &Value) -> String {
         "summary" | "query" => "Reading the design",
         "find" => "Finding items in the design",
         "edit" | "apply_batch" => return serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_or_else(|_| "Working".to_owned(), |calls| short(describe(&calls))),
+        "execute" => "Running a script",
         "save" => "Saving the design",
         "undo" => "Taking the last change back",
         "redo" => "Making the change again",

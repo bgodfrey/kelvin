@@ -2,7 +2,6 @@ crates/app/src/canvas/picture.rs	1	best-effort cache store of the first picture 
 crates/app/src/project_manager/jobset.rs	2	scene staging writes
 crates/app/src/project_manager/mod.rs	1	scene staging placeholder files
 crates/app/src/project_manager/welcome.rs	1	decorative welcome plate previews; a missing plate stays a placeholder
-crates/app/src/shell/mod.rs	1	scene staging copy of the corpus project
 crates/app/src/shell/tools/draw_import.rs	1	scene staging writes
 crates/engine/src/core/route_steps.rs	2	background drop of the router tool; a failed spawn drops the value on this thread instead
 crates/engine/src/jobs/project_files.rs	1	default local settings file beside the project; a failed write is retried by the next job and no job result depends on it

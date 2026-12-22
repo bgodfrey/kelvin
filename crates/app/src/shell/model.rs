@@ -571,6 +571,7 @@ impl State {
         self.kill_plugin_processes();
         let mut fresh = State::blank();
         super::workspace::hand_app_to(self, &mut fresh);
+        super::agentbar::chat::hand_over(self, &mut fresh);
         *self = fresh;
         let Some(path) = path else { return };
         match self.waker.clone() {

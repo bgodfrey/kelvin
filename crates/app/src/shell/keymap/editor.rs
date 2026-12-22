@@ -64,6 +64,10 @@ fn filter_matches(filter: &str, label: &str, keycode: i32) -> bool {
 }
 
 pub fn keycode_of(ev: &KeyEvent) -> Option<i32> {
+    keycode_of_on(ev, KeyPlatform::current())
+}
+
+pub(super) fn keycode_of_on(ev: &KeyEvent, platform: KeyPlatform) -> Option<i32> {
     let mut key = match &ev.key {
         Key::Escape => return None,
         Key::Text(t) => {
@@ -94,10 +98,14 @@ pub fn keycode_of(ev: &KeyEvent) -> Option<i32> {
     if ev.mods.shift && (letter || key > 256 || key == WXK_TAB || key == WXK_SPACE) {
         key |= MD_SHIFT;
     }
-    if ev.mods.cmd || ev.mods.ctrl {
+    let symbol = matches!(&ev.key, Key::Text(t) if t.chars().all(|c| c.is_ascii_punctuation()));
+    let (ctrl, alt) = (ev.mods.cmd || ev.mods.ctrl, ev.mods.alt);
+    let alt_gr = symbol && platform == KeyPlatform::Windows && ctrl && alt;
+    let option = symbol && platform == KeyPlatform::Mac && alt && !ctrl && !ev.mods.logo;
+    if ctrl && !alt_gr {
         key |= MD_CTRL;
     }
-    if ev.mods.alt {
+    if alt && !alt_gr && !option {
         key |= MD_ALT;
     }
     Some(key)

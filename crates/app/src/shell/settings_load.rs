@@ -67,6 +67,9 @@ impl State {
         *self.ui.footprint_editor = app_settings(new_footprint_editor_settings);
         *self.ui.pl_editor = app_settings(new_pl_editor_settings);
         self.load_editor_grids(None);
+        if !session_only() && let Some(dir) = kelvin_engine::project::user_settings_dir() {
+            self.load_saved_themes(&dir);
+        }
         self.symbol_editor.hide_electrical_types = !self.ui.symbol_editor.show_pin_electrical_type;
     }
 }
