@@ -11,10 +11,10 @@ use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERI
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::progress_reporter::ProgressReporter;
 
-use super::Session;
+use super::{Session, dialog_open};
 use super::commands::{Answer, modified};
 use crate::shell::checks::{Checker, Found};
-use crate::shell::{State, modal_open};
+use crate::shell::State;
 
 const EVERY: f64 = 0.1;
 const AT_LEAST_EVERY: f64 = 1.0;
@@ -71,7 +71,7 @@ impl Checking {
     pub(super) fn run(&mut self, s: &mut State, session: &Session, request: &pb::RunChecks, now: f64) -> Answer<pb::RunChecksResponse> {
         let checker = checker_of(session, request.kind)?;
         let busy = |why: &str| Err(status(ApiStatusCode::AsBusy, why));
-        if modal_open(s) || s.confirm.is_open() {
+        if dialog_open(s) {
             return busy("a dialog is open");
         }
         if s.tools.active.is_some() {

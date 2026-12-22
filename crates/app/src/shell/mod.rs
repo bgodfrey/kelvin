@@ -2908,7 +2908,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.auto_repeat.released();
     if !palette::blocks_canvas_keys(s, tx) && !modal {
         if ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) { return true; }
-        if tools::on_key(s, ev, tx) { return true; }
+        if crate::embed::comment_key(s, ev) || tools::on_key(s, ev, tx) { return true; }
     }
     let mut candidates = s.keymap.actions(ev, tx, s.area());
     candidates.retain(|action| crate::ai_switch::visible(s, *action));

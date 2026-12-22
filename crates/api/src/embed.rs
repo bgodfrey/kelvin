@@ -12,7 +12,7 @@ use crate::kiapi::backplane::embed::{self as pb, EventType, FrameKind};
 use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, failure_bytes, status};
 
-const CAPABILITIES: [&str; 6] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker"];
+const CAPABILITIES: [&str; 7] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63"];
 const MAX_EVENTS: usize = 1024;
 const DEFAULT_BATCH: usize = 256;
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -33,6 +33,7 @@ pub enum Command {
     GetMarkers(pb::GetMarkers),
     SetHostMarkers(pb::SetHostMarkers),
     ClickMarker(pb::ClickMarker),
+    Comment(pb::CommentSelection),
 }
 
 pub enum Routed {
@@ -288,6 +289,7 @@ impl Embed {
             Some("GetMarkers") => parse(&request).map(Command::GetMarkers),
             Some("SetHostMarkers") => parse(&request).map(Command::SetHostMarkers),
             Some("ClickMarker") => parse(&request).map(Command::ClickMarker),
+            Some("CommentSelection") => parse(&request).map(Command::Comment),
             Some(_) => return Routed::Answer(self.unhandled(&name)),
         };
         match command {

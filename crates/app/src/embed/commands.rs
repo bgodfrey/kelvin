@@ -13,6 +13,7 @@ use kelvin_engine::kiid::Kiid;
 use rune::Tx;
 
 use super::checks::Checking;
+use super::comment;
 use super::keys::Chord;
 use super::markers;
 use super::library;
@@ -262,6 +263,7 @@ impl Main {
             Command::GetMarkers(request) => link.answer(markers::list(s, session, &mut self.checking, &request)),
             Command::SetHostMarkers(request) => link.answer(markers::set(s, session, request)),
             Command::ClickMarker(request) => link.answer(markers::click(s, session, &mut self.checking, &request)),
+            Command::Comment(_) => unreachable!("answered by its own thread"),
         }
     }
 
@@ -384,9 +386,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     while let Some(asked) = { session.asked.lock().unwrap_or_else(PoisonError::into_inner).pop_front() } {
+        changed = true;
+        if let Command::Comment(request) = &asked.command {
+            comment::answer(s, session, request, asked.reply);
+            continue;
+        }
         let reply = main.command(s, session, asked.command, now);
         let _ = asked.reply.send(reply);
-        changed = true;
     }
     changed |= main.watch.poll(s, session, now, tx);
     main.checking.report(s, session, now);

@@ -4,6 +4,8 @@
 // MirrorHorizontally, MirrorVertically, Move and GetBoundingBox (eeschema/sch_group.cpp), SCH_TABLE::GetCenter and Move
 // (eeschema/sch_table.cpp), and SCH_SHEET::GetNoConnects and GetRotationCenter (eeschema/sch_sheet.cpp).
 
+use std::collections::{HashMap, HashSet};
+
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
@@ -16,10 +18,11 @@ use crate::sch::autoplace_fields::{AutoplaceAlgo, AutoplaceOptions, ScreenItemBo
 use crate::sch::bounding_box::{self as bbox, DrawingSettings};
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design as TextResolver;
-use crate::sch::field::Field;
+use crate::sch::field::{Field, symbol_field_item_id};
 use crate::sch::format::{IU_PER_MILS, IU_PER_MM, mils_to_iu};
 use crate::sch::items::{NoConnect, Table};
 use crate::sch::label::Label;
+use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::sheet::Sheet;
 use crate::sch::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol};
@@ -155,6 +158,52 @@ fn screen_item(screen: &Screen, id: Kiid) -> Option<&SchItem> {
 pub fn group_boxes(design: &Design, sheet: usize) -> Vec<(Kiid, Box2I)> {
     let work = Work::on_sheet(design, sheet);
     work.screen().items.iter().filter(|item| matches!(item, SchItem::Group(_))).map(|group| (group.uuid(), work.bbox(group))).collect()
+}
+
+pub fn item_boxes(design: &Design, sheet: usize, ids: &HashSet<Kiid>) -> HashMap<Kiid, Box2I> {
+    let work = Work::on_sheet(design, sheet);
+    let mut boxes = HashMap::new();
+    for item in &work.screen().items {
+        if ids.contains(&item.uuid()) {
+            boxes.insert(item.uuid(), work.bbox(item));
+        }
+        match item {
+            SchItem::Symbol(symbol) => {
+                let lib = work.lib(symbol);
+                for pin in symbol.pins.iter().filter(|pin| ids.contains(&pin.uuid)) {
+                    if let Some((lib, own)) = lib.and_then(|lib| Some((lib, lib.items.get(pin.lib_pin?)?)))
+                        && let LibItem::Pin(own) = own
+                    {
+                        boxes.insert(pin.uuid, bbox::symbol_pin_bbox(symbol, lib, own));
+                    }
+                }
+                for (index, field) in symbol.fields.iter().enumerate() {
+                    let id = symbol_field_item_id(symbol.uuid, index);
+                    if ids.contains(&id) {
+                        boxes.insert(id, bbox::symbol_field_bbox(symbol, field, &work.symbol_field(symbol, field)));
+                    }
+                }
+            }
+            SchItem::Sheet(sheet) => {
+                let mut whole = bbox::sheet_body_bbox(sheet, work.settings());
+                for field in sheet.fields.iter().filter(|field| field.text.visible) {
+                    whole.merge(&bbox::sheet_field_bbox(sheet, field, &work.field(field)));
+                }
+                for pin in &sheet.pins {
+                    let own = bbox::sheet_pin_bbox(pin, work.settings());
+                    whole.merge(&own);
+                    if ids.contains(&pin.uuid) {
+                        boxes.insert(pin.uuid, own);
+                    }
+                }
+                if ids.contains(&sheet.uuid) {
+                    boxes.insert(sheet.uuid, whole);
+                }
+            }
+            _ => {}
+        }
+    }
+    boxes
 }
 
 pub(super) struct Work<'a> {

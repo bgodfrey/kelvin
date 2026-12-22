@@ -17,9 +17,9 @@ use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_render::sch::{Connected, connected_items};
 
-use super::Session;
+use super::{Session, dialog_open, flipped, on_side};
 use super::commands::{Answer, known};
-use crate::shell::{State, View, modal_open};
+use crate::shell::{State, View};
 
 const BOARD_ROOM: i64 = 1_000_000;
 const SHEET_ROOM: i64 = 25_400;
@@ -158,7 +158,9 @@ fn aim(s: &mut State, view: View, request: &pb::SelectItems, nets: &[i32]) {
     let (unit, room) = if view == View::Schematic { (SHEET_UNIT, SHEET_ROOM) } else { (1, BOARD_ROOM) };
     let asked = request.zoom_box_nm.as_ref().and_then(|asked| Some((asked.position.unwrap_or_default(), asked.size?)));
     if let Some((at, size)) = asked.filter(|(_, size)| size.x_nm > 0 && size.y_nm > 0) {
-        s.frame_for_the_host(view, corner([at.x_nm / unit, at.y_nm / unit]), corner([(at.x_nm + size.x_nm) / unit, (at.y_nm + size.y_nm) / unit]));
+        let (lo, hi) = (corner([at.x_nm / unit, at.y_nm / unit]), corner([(at.x_nm + size.x_nm) / unit, (at.y_nm + size.y_nm) / unit]));
+        let (lo, hi) = if flipped(s, view) { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) };
+        s.frame_for_the_host(view, lo, hi);
         return;
     }
     if request.zoom && let Some((lo, hi)) = s.bounds_for_the_host(view, nets) {
@@ -166,7 +168,7 @@ fn aim(s: &mut State, view: View, request: &pb::SelectItems, nets: &[i32]) {
         let more = width.max(height) / 5 + room;
         s.frame_for_the_host(view, corner([i64::from(lo.x) - more, i64::from(lo.y) - more]), corner([i64::from(hi.x) + more, i64::from(hi.y) + more]));
     } else if let Some(at) = &request.at_nm {
-        s.centre_for_the_host(view, corner([at.x_nm / unit, at.y_nm / unit]));
+        s.centre_for_the_host(view, on_side(s, view, corner([at.x_nm / unit, at.y_nm / unit])));
     }
 }
 
@@ -180,7 +182,7 @@ pub fn select(s: &mut State, session: &Session, request: &pb::SelectItems) -> An
     if session.link.frame(kind).is_none() {
         return Err(unhandled());
     }
-    if modal_open(s) || s.confirm.is_open() {
+    if dialog_open(s) {
         return Err(status(ApiStatusCode::AsBusy, "a dialog is open"));
     }
     let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return Err(unhandled()) };
@@ -193,14 +195,21 @@ pub fn select(s: &mut State, session: &Session, request: &pb::SelectItems) -> An
     if kind == FrameKind::FkSch && let Some(sheet) = asked_sheet.or_else(|| sheets.ids.first().map(|(sheet, _)| *sheet)) && s.sheets.as_ref().is_some_and(|shown| shown.current != sheet) {
         s.go_to_sheet(sheet);
     }
-    s.set_selection(board.ids.iter().chain(&sheets.ids).map(|(_, id)| *id).collect());
+    let ids = || board.ids.iter().chain(&sheets.ids).map(|(_, id)| *id);
+    s.selection_order.clear();
+    for id in ids() {
+        if !s.selection_order.contains(&id) {
+            s.selection_order.push(id);
+        }
+    }
+    s.set_selection(ids().collect());
     s.highlight_for_the_host(&nets, &net);
     aim(s, view, request, &nets);
     let own = if kind == FrameKind::FkPcb { board } else { sheets };
     Ok(pb::SelectItemsResponse { found: Some(own.found), not_found: Some(own.missing), kind: kind as i32, ids_not_found: own.ids_missing })
 }
 
-fn board_names(s: &State, board: &Board) -> ItemNames {
+pub(super) fn board_names(s: &State, board: &Board) -> ItemNames {
     let mut names = ItemNames::default();
     let place = |id: Kiid| s.selected.contains(&id).then(|| s.selection_order.iter().position(|other| *other == id));
     let (mut references, mut pins, mut nets) = (Vec::new(), Vec::new(), Vec::new());
@@ -220,7 +229,7 @@ fn board_names(s: &State, board: &Board) -> ItemNames {
     names
 }
 
-fn sheet_names(s: &State, schematic: &Schematic) -> ItemNames {
+pub(super) fn sheet_names(s: &State, schematic: &Schematic) -> ItemNames {
     let mut names = ItemNames::default();
     let Some(sheets) = s.sheets.as_ref() else { return names };
     let reference = |id: Kiid| {

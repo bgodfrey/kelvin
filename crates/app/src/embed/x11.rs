@@ -225,6 +225,13 @@ impl Windows {
         Ok(())
     }
 
+    pub fn send_key(&self, keysym: u32, index: u32) -> Result<(), Fault> {
+        let place = self.place();
+        self.tell(&place, self.key_atom, [self.frames[place.home], keysym, 0, index, 1])?;
+        self.conn.flush()?;
+        Ok(())
+    }
+
     fn at(&self, window: Window) -> Option<usize> {
         self.frames.iter().position(|frame| *frame == window)
     }

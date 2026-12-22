@@ -178,8 +178,8 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker` | Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked | Dialogs, progress of other work, comments, plan view, `canvas-idle` |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection` | Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked; comment | Dialogs, progress of other work, plan view, `canvas-idle` |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the schematic has changes, because Kelvin holds both in one project.
@@ -208,6 +208,17 @@ Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/ho
   board and leaves parity out.
 - Tested with `phase0/embed/marks.py` on Kelvin and bp.17.3, every marker compared by type, severity, text, place, items, layer and sheet:
   board A equal (205), F equal but for the known `silk_overlap` (211 of 212 and 2 of 2), G 256 of 258, the rest in the table at the end.
+
+Comments (`crates/app/src/embed/comment.rs`, `core/sch_edit.rs` `item_boxes`; capability `comment-key-63`):
+
+- `;` on the board or the schematic, and "Comment to Backplane..." at the end of their context menus, hand key 63 to the host, which opens its
+  own window and asks with `CommentSelection`. Text fields and dialogs keep the key. It cannot be rebound in Kelvin yet; the fork's can.
+- The picture is drawn off screen from a copy of what the canvas holds, so the person's view does not move. A flipped board gives a flipped
+  picture. It takes about 0.4 to 2 s in a debug build on a software renderer; the reply waits for it and the editor does not.
+- A selection made by the host keeps the order the host gave it.
+- Tested with `phase0/embed/comments.py` on Kelvin and bp.17.3: names, nets, pins, layers, values, places, boxes (to 0.01 mm) and sheet paths of
+  parts, pads, tracks, vias, zones, shapes, texts, symbols, pins, wires, labels, junctions and sheets are equal on boards A, F and G. The fork adds
+  one junction of its own while it loads board F, with a new id each time.
 
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 

@@ -44,6 +44,9 @@ fn has_vertices(s: &State) -> bool {
 }
 
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
+    if id == crate::embed::COMMENT {
+        return None;
+    }
     let footprint_view = s.ui.view == View::Footprint;
     let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
     if s.ui.view == View::Schematic && id == "pcbnew.TableEditor.editTable" {
@@ -205,6 +208,9 @@ impl State {
     }
 
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
+        if id == crate::embed::COMMENT {
+            return crate::embed::ask_the_host();
+        }
         if id == "common.Interactive.duplicate" {
             tools::edit_keys::target(self);
         }

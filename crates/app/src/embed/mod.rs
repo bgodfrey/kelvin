@@ -3,6 +3,7 @@
 
 mod checks;
 mod commands;
+mod comment;
 mod keys;
 mod library;
 mod markers;
@@ -21,13 +22,17 @@ use kelvin_api::embed::{Command, Embed, Routed};
 use kelvin_api::kiapi::backplane::embed::{FrameKind, ThemeMode};
 use kelvin_api::nng::{Callback, RequestServer, clean_orphaned_socket};
 use kelvin_api::server::busy_response;
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use rune::Waker;
 
 pub use commands::{dress, drawn, poll, reload};
+pub use comment::{COMMENT, ask_the_host, key as comment_key, with_comment};
 pub use markers::{clicked, rings};
 use keys::{Chord, DEFAULT_RESERVED};
 use x11::Windows;
+
+use crate::shell::{State, View, modal_open};
 
 const PARENT_POLL: Duration = Duration::from_millis(500);
 const COMMAND_WAIT: Duration = Duration::from_secs(30);
@@ -67,6 +72,19 @@ impl Session {
             waker();
         }
     }
+}
+
+fn dialog_open(s: &State) -> bool {
+    let form = s.palette.form.as_ref().is_some_and(|form| form.dialog.is_none_or(|dialog| !dialog.modeless));
+    form || modal_open(s) || s.confirm.is_open()
+}
+
+fn flipped(s: &State, view: View) -> bool {
+    view == View::Board && s.appearance.flipped
+}
+
+fn on_side(s: &State, view: View, at: V2) -> V2 {
+    if flipped(s, view) { V2::new(-at.x, at.y) } else { at }
 }
 
 fn window_id(text: &str) -> Option<u32> {

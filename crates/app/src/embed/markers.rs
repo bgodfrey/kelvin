@@ -19,9 +19,9 @@ use rune::{El, el};
 
 use super::checks::{Checking, checker_of, kind_of};
 use super::commands::Answer;
-use super::{SESSION, Session};
+use super::{SESSION, Session, on_side};
 use crate::shell::checks::{Checker, Found};
-use crate::shell::tools::{board, marker_at, screen};
+use crate::shell::tools::{marker_at, screen};
 use crate::shell::{State, View};
 use crate::theme::srgb;
 
@@ -127,7 +127,7 @@ impl Held {
         if checker == Checker::Electrical && !self.sheet.is_empty() && sheet_shown(s) != Some(&self.sheet[..]) {
             return None;
         }
-        self.at.map(|at| board::mirror(s, at)).or_else(|| s.centre_of_items(view_of(checker), &self.items))
+        self.at.map(|at| on_side(s, view_of(checker), at)).or_else(|| s.centre_of_items(view_of(checker), &self.items))
     }
 
     fn listed(&self, s: &State, checker: Checker, set: &str) -> pb::Marker {
@@ -136,7 +136,7 @@ impl Held {
             MarkerSeverity::MsWarning => "warning",
             MarkerSeverity::MsInfo => "info",
         };
-        let on_items = || self.on_view(s, checker).map(|at| board::mirror(s, at));
+        let on_items = || self.on_view(s, checker).map(|at| on_side(s, view_of(checker), at));
         pb::Marker {
             r#type: "host".to_owned(),
             severity: severity.to_owned(),
@@ -225,7 +225,7 @@ pub(super) fn click(s: &mut State, session: &Session, checking: &mut Checking, r
     s.mark_as_clicked(checker, id);
     if request.zoom && let Some(at) = &marker.at_nm {
         let at = V2::new((at.x_nm / unit(checker)) as i32, (at.y_nm / unit(checker)) as i32);
-        s.centre_for_the_host(view, board::mirror(s, at));
+        s.centre_for_the_host(view, on_side(s, view, at));
     }
     Ok(pb::ClickMarkerResponse { event_seq: post(session, kind, None, Some(marker)) })
 }
