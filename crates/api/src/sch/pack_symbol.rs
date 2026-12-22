@@ -96,6 +96,18 @@ fn definition(lib: &LibSymbol) -> st::SchematicSymbol {
     }
 }
 
+pub(crate) fn library_symbol(lib: &LibSymbol, parent_name: &str) -> Any {
+    let mut packed = definition(lib);
+    packed.items.extend(lib.items.iter().filter_map(|item| match item {
+        LibItem::Pin(lib_pin) => Some(child(pin(lib_pin, lib_pin.uuid, ""), lib_pin.unit, lib_pin.body_style, false)),
+        _ => None,
+    }));
+    if !parent_name.is_empty() {
+        packed.extends = pack::lib_id(&LibId { item_name: parent_name.to_string(), ..lib.lib_id.clone() });
+    }
+    pack_any(&packed)
+}
+
 fn pins(symbol: &Symbol, lib: &LibSymbol, unit: i32) -> Vec<st::SchematicSymbolChild> {
     let lib_pin = |index: usize| match &lib.items[index] {
         LibItem::Pin(pin) => Some(pin),

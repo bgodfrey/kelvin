@@ -4,6 +4,7 @@ const PROTOS: &[&str] = &[
     "backplane/capabilities.proto",
     "backplane/coedit.proto",
     "backplane/embed.proto",
+    "backplane/footprint_library.proto",
     "backplane/lifecycle.proto",
     "backplane/optimize_tracks.proto",
     "common/envelope.proto",

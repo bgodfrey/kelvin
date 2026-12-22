@@ -50,14 +50,14 @@ fn copy_dir(source: &Path, target: &Path) {
     }
 }
 
-fn pic_programmer_copy(name: &str) -> PathBuf {
+pub(crate) fn pic_programmer_copy(name: &str) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer");
     let directory = scratch(name);
     copy_dir(&source, &directory);
     directory
 }
 
-fn board_document(name: &str) -> ct::DocumentSpecifier {
+pub(crate) fn board_document(name: &str) -> ct::DocumentSpecifier {
     ct::DocumentSpecifier {
         r#type: ct::DocumentType::DoctypePcb as i32,
         project: None,

@@ -91,7 +91,8 @@ read is left out of them, so a client sees an unknown field and not a silent los
 | `Get`/`SetNetClassAssignments`, the `project` of net class requests, schematic widths in nm | `backplane/{net_class_assignments,project}.rs`, `net_classes.rs` |
 | `Get`/`SetPageSettings` | `backplane/page.rs` |
 | `PlaceFootprintFromLibrary`, `OptimizeTracks` (`optimize-tracks`), `RefillZones` with a zone list, `ImportNetlist` | `pcb/backplane.rs` |
-| `GetLibraryStatuses`, `ReloadLibrary`, `LoadAllLibraries` | `backplane/libraries.rs` |
+| `GetLibraryStatuses`, `ReloadLibrary`, `LoadAllLibraries`, `GetLibraryTable`, `AddLibraryTableEntry`, `GetLibraryItems`, `GetItemsFromLibrary`, for symbols and footprints | `backplane/libraries.rs` |
+| `SaveFootprintToLibrary` (`footprint-library`): a footprint of the board, without its nets, place, side and sheet, as a library file | `pcb/save_footprint.rs`, `core/footprint_edit/from_board.rs` `library_copy` |
 
 Schematics (`headless-sch`, `symbol-from-libid`, `api-field-fixes`), in `crates/api/src/sch` and `crates/engine/src/core`:
 
@@ -121,12 +122,20 @@ Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`), `
 are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
 with `deg`, as the fork writes them.
 
+Libraries: bp.17.3 has no handler for `UpdateLibraryTableEntry` and `DeleteLibraryTableEntry` (Backplane then edits the table file
+and sends `ReloadLibrary`), and no `ImportLibraryItems` or `SaveLibraryItems`, so Kelvin answers those as unhandled too. Requests
+for design block libraries are unhandled.
+
 Not copied from bp.17.3:
 
 - `FOOTPRINT::DeserializeDefinition` removes fields from the list it loops over, so a footprint sent back whole gets some of its
   own fields twice.
 - It also gives the footprint's texts the angle 0 in the footprint, whatever they had.
 - `FormatRuleFromProto` writes `min_resolved_spokes` and its number without a space, so bp.17.3 refuses its own rule.
+- `SaveFootprintToLibrary` asks the footprint for its footprint field, which adds an empty field `Field0` on the silkscreen to
+  every saved file.
+- It answers the path of a name such as `a*b` as `a*b.kicad_mod`, but writes `a_b.kicad_mod`. Kelvin answers the path it wrote.
+- After `AddLibraryTableEntry` it reports the project's other libraries as not loaded and not writable until they are used.
 
 Nor these, of its schematic API:
 
@@ -224,6 +233,9 @@ API, Kelvin against bp.17.3, each on its own project copies:
   no handler) and the order of the netlist report. The saved rules file is equal; the saved board differs by the turned rectangles.
 - Custom rules: 40 of 48 rules, one per constraint type and form, give the same answer and file; the others are the five refused
   types, the `min_resolved_spokes` bug (2) and `layer_mode`, which only Kelvin reports back.
+- Library requests (`phase0/lib_check.py`), on boards A to G: tables, lists, about 60 to 130 library items and up to 25 saved
+  footprints per board are equal, but for the points above, ids drawn at load, the sign of a zero offset and the lock state of a
+  library zone (unknown in bp.17.3, unlocked in Kelvin).
 - Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
 
 Schematic API, on the 7 projects with schematics:

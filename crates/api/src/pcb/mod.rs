@@ -29,6 +29,7 @@ mod query_shape;
 mod query_shape_poly;
 mod query_step;
 mod query_zone;
+mod save_footprint;
 mod session;
 mod stackup;
 mod variants;

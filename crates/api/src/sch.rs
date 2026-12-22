@@ -9,6 +9,8 @@ mod pack_symbol;
 mod unpack;
 mod unpack_symbol;
 
+pub(crate) use pack_symbol::library_symbol;
+
 use std::collections::BTreeMap;
 
 use kelvin_engine::core::Engine;

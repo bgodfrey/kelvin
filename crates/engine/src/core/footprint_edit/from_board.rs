@@ -1,8 +1,12 @@
-// Port of KiCad 10.0.8 pcbnew/load_select_footprint.cpp (FOOTPRINT_EDIT_FRAME::LoadFootprintFromBoard) and pcbnew/tools/board_editor_control.cpp (EditFpInFpEditor).
+// Port of KiCad 10.0.8 pcbnew/load_select_footprint.cpp (FOOTPRINT_EDIT_FRAME::LoadFootprintFromBoard) and pcbnew/tools/board_editor_control.cpp (EditFpInFpEditor),
+// with the copy of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_handler_board.cpp (handleSaveFootprintToLibrary).
 
 use crate::geom::shape::FlipDirection;
+use crate::pcb::board::Board;
+use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::F_CU;
+use crate::pcb::text::FieldId;
 use crate::pcb::trigo::ANGLE_0;
 
 use super::super::args::{ArgDef, ArgKind, Args};
@@ -27,6 +31,53 @@ pub(in super::super) const LOAD_FROM_BOARD: CommandDef = CommandDef {
     run: load_from_board,
 };
 
+fn at_library_origin(footprint: Footprint, context: &FlipContext) -> Footprint {
+    let delta = -footprint.pos;
+    let mut item = BoardItem::Footprint(footprint);
+    move_item(&mut item, delta);
+    let BoardItem::Footprint(footprint) = &item else { unreachable!("the item is a footprint") };
+    if footprint.layer != F_CU {
+        let centre = footprint.pos;
+        flip_item(&mut item, centre, FlipDirection::LeftRight, context);
+    }
+    let BoardItem::Footprint(mut footprint) = item else { unreachable!("the item is a footprint") };
+    set_footprint_orientation(&mut footprint, ANGLE_0, context.max_error);
+    for field in &mut footprint.fields {
+        keep_upright(&mut field.text);
+    }
+    for drawing in &mut footprint.drawings {
+        if let Drawing::Text(text) = drawing {
+            keep_upright(text);
+        }
+    }
+    footprint
+}
+
+pub fn library_copy(source: &Footprint, name: &str) -> Footprint {
+    let mut copy = source.clone();
+    copy.locked = false;
+    copy.placed = false;
+    for pad in &mut copy.pads {
+        pad.net = 0;
+    }
+    copy.path.clear();
+    copy.sheetname.clear();
+    copy.sheetfile.clear();
+    copy.units.clear();
+    copy.variants.clear();
+    let mut copy = at_library_origin(copy, &FlipContext::new(&Board::default()));
+    for field in &mut copy.fields {
+        match field.id {
+            FieldId::Reference => field.text.base.text = "REF**".to_string(),
+            FieldId::Value => field.text.base.text = name.to_string(),
+            _ => continue,
+        }
+        field.text.base.angle = ANGLE_0;
+    }
+    copy.fpid = LibId { library: String::new(), item: name.to_string() };
+    copy
+}
+
 fn load_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let id = args.id("footprint");
@@ -50,24 +101,7 @@ fn load_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         pad.net = 0;
     }
     let origin = BoardOrigin { footprint: id, uuids };
-    let delta = -footprint.pos;
-    move_item(&mut item, delta);
-    let BoardItem::Footprint(footprint) = &item else { unreachable!("the item is a footprint") };
-    if footprint.layer != F_CU {
-        let centre = footprint.pos;
-        flip_item(&mut item, centre, FlipDirection::LeftRight, &context);
-    }
-    let BoardItem::Footprint(footprint) = &mut item else { unreachable!("the item is a footprint") };
-    set_footprint_orientation(footprint, ANGLE_0, context.max_error);
-    for field in &mut footprint.fields {
-        keep_upright(&mut field.text);
-    }
-    for drawing in &mut footprint.drawings {
-        if let Drawing::Text(text) = drawing {
-            keep_upright(text);
-        }
-    }
-    let BoardItem::Footprint(footprint) = item else { unreachable!("the item is a footprint") };
+    let footprint = at_library_origin(footprint.clone(), &context);
     let target = LibraryTarget { nickname: footprint.fpid.library.clone(), name: footprint.fpid.item.clone(), dir: std::path::PathBuf::new(), in_library: false };
     commit.open_library_footprint(target, footprint, None, Some(origin))?;
     Ok(())

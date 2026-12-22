@@ -50,6 +50,10 @@ impl Commits {
         &mut self.commits.entry(commit_key(connection, client)).or_insert_with(|| (Kiid::random(), PendingCommit::default())).1
     }
 
+    pub fn staged_footprint(&self, connection: u64, client: &str, id: Kiid) -> Option<&Footprint> {
+        self.commits.get(&commit_key(connection, client))?.1.footprints.get(&id)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.commits.is_empty()
     }

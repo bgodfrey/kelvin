@@ -420,7 +420,7 @@ fn add_child(footprint: &mut Footprint, item: NewItem) {
     }
 }
 
-fn staged_footprint<'a>(pending: &'a mut PendingCommit, footprint: &Footprint) -> &'a mut Footprint {
+pub(super) fn staged_footprint<'a>(pending: &'a mut PendingCommit, footprint: &Footprint) -> &'a mut Footprint {
     pending.footprints.entry(footprint.uuid).or_insert_with(|| footprint.clone())
 }
 

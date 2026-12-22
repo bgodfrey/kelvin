@@ -116,10 +116,7 @@ pub fn copy(source: &Path, target: &Path) -> io::Result<()> {
     write(target, &fs::read(source)?)
 }
 
-fn refuse_read_only(path: &Path) -> io::Result<()> {
-    if !path.is_file() {
-        return Ok(());
-    }
+fn check_access(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -131,6 +128,14 @@ fn refuse_read_only(path: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     if fs::metadata(path)?.permissions().readonly() { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { Ok(()) }
+}
+
+pub fn is_writable(path: &Path) -> bool {
+    check_access(path).is_ok()
+}
+
+fn refuse_read_only(path: &Path) -> io::Result<()> {
+    if path.is_file() { check_access(path) } else { Ok(()) }
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 
 use super::footprint::{FootprintLibrary, directory_stamp};
 use super::symbol::SymbolLibrary;
-use super::tables::{LibraryRow, TableFiles, TableProblem, add_common_settings, merged_rows};
+use super::tables::{LibraryRow, LibraryScopeName, TableFiles, TableProblem, add_common_settings, merged_rows};
 use super::{FileStamp, LibraryError, LibraryKind, split_lib_id};
 
 #[derive(Debug)]
@@ -171,6 +171,13 @@ impl LibraryManager {
 
     pub fn global_table_file(&self, kind: LibraryKind) -> Option<PathBuf> {
         self.settings_dir.as_ref().map(|dir| dir.join(kind.table_file()))
+    }
+
+    pub fn table_path(&self, kind: LibraryKind, scope: LibraryScopeName) -> Option<PathBuf> {
+        match scope {
+            LibraryScopeName::Global => self.global_table_file(kind),
+            LibraryScopeName::Project => self.project_dir.as_ref().map(|dir| dir.join(kind.table_file())),
+        }
     }
 
     pub fn rows(&self, kind: LibraryKind) -> &[LibraryRow] {

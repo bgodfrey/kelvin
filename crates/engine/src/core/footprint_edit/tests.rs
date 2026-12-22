@@ -7,6 +7,7 @@ use crate::pcb::footprint::Footprint;
 
 use super::super::{Call, DocId, Engine};
 
+mod library_copy;
 mod package;
 mod pad_commands;
 

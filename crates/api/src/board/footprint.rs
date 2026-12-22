@@ -171,30 +171,8 @@ fn field_mut(footprint: &mut Footprint, id: FieldId) -> &mut Field {
     footprint.fields.iter_mut().find(|field| field.id == id).expect("mandatory fields exist")
 }
 
-pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintInstance {
+pub fn pack_definition(ctx: &BoardCtx, footprint: &Footprint) -> bt::Footprint {
     let uuid = footprint.uuid;
-    let attributes = footprint.attributes;
-    let mounting_style = if attributes & FP_THROUGH_HOLE != 0 {
-        bt::FootprintMountingStyle::FmsThroughHole
-    } else if attributes & FP_SMD != 0 {
-        bt::FootprintMountingStyle::FmsSmd
-    } else {
-        bt::FootprintMountingStyle::FmsUnspecified
-    };
-    let mut overrides = bt::FootprintDesignRuleOverrides {
-        copper_clearance: footprint.clearance.and_then(pack_distance),
-        zone_connection: zone_connection_to_proto(footprint.zone_connection) as i32,
-        ..Default::default()
-    };
-    if let Some(margin) = footprint.solder_mask_margin {
-        overrides.solder_mask.get_or_insert_with(Default::default).solder_mask_margin = pack_distance(margin);
-    }
-    if let Some(margin) = footprint.solder_paste_margin {
-        overrides.solder_paste.get_or_insert_with(Default::default).solder_paste_margin = pack_distance(margin);
-    }
-    if let Some(ratio) = footprint.solder_paste_margin_ratio {
-        overrides.solder_paste.get_or_insert_with(Default::default).solder_paste_margin_ratio = Some(ct::Ratio { value: ratio });
-    }
     let mut items: Vec<prost_types::Any> = Vec::new();
     items.extend(footprint.fields.iter().filter(|field| !field.is_mandatory()).map(|field| pack_any(&pack_field(ctx, field, uuid))));
     items.extend(footprint.pads.iter().map(|pad| pack_any(&pack_pad(ctx, pad, footprint))));
@@ -209,7 +187,7 @@ pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintIns
             opacity: model.opacity,
         })
     }));
-    let definition = bt::Footprint {
+    bt::Footprint {
         id: Some(ct::LibraryIdentifier { library_nickname: footprint.fpid.library.clone(), entry_name: footprint.fpid.item.clone() }),
         anchor: None,
         attributes: Some(bt::FootprintAttributes {
@@ -235,7 +213,33 @@ pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintIns
             duplicate_names_are_jumpered: footprint.duplicate_pad_numbers_are_jumpers,
             groups: footprint.jumper_pad_groups.iter().map(|group| bt::JumperGroup { pad_names: group.iter().cloned().collect() }).collect(),
         }),
+    }
+}
+
+pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintInstance {
+    let uuid = footprint.uuid;
+    let attributes = footprint.attributes;
+    let mounting_style = if attributes & FP_THROUGH_HOLE != 0 {
+        bt::FootprintMountingStyle::FmsThroughHole
+    } else if attributes & FP_SMD != 0 {
+        bt::FootprintMountingStyle::FmsSmd
+    } else {
+        bt::FootprintMountingStyle::FmsUnspecified
     };
+    let mut overrides = bt::FootprintDesignRuleOverrides {
+        copper_clearance: footprint.clearance.and_then(pack_distance),
+        zone_connection: zone_connection_to_proto(footprint.zone_connection) as i32,
+        ..Default::default()
+    };
+    if let Some(margin) = footprint.solder_mask_margin {
+        overrides.solder_mask.get_or_insert_with(Default::default).solder_mask_margin = pack_distance(margin);
+    }
+    if let Some(margin) = footprint.solder_paste_margin {
+        overrides.solder_paste.get_or_insert_with(Default::default).solder_paste_margin = pack_distance(margin);
+    }
+    if let Some(ratio) = footprint.solder_paste_margin_ratio {
+        overrides.solder_paste.get_or_insert_with(Default::default).solder_paste_margin_ratio = Some(ct::Ratio { value: ratio });
+    }
     let mut variants: Vec<&FootprintVariant> = footprint.variants.iter().collect();
     variants.sort_by(|a, b| a.name.cmp(&b.name));
     bt::FootprintInstance {
@@ -244,7 +248,7 @@ pub fn pack_footprint(ctx: &BoardCtx, footprint: &Footprint) -> bt::FootprintIns
         orientation: pack_angle(footprint.orient),
         layer: layer_to_proto(footprint.layer),
         locked: locked_state(footprint.locked),
-        definition: Some(definition),
+        definition: Some(pack_definition(ctx, footprint)),
         reference_field: Some(pack_field(ctx, field(footprint, FieldId::Reference), uuid)),
         value_field: Some(pack_field(ctx, field(footprint, FieldId::Value), uuid)),
         datasheet_field: Some(pack_field(ctx, field(footprint, FieldId::Datasheet), uuid)),

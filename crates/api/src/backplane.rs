@@ -31,7 +31,7 @@ pub const FULL_VERSION: &str = concat!("10.99.0-kelvin.", env!("CARGO_PKG_VERSIO
 const UPSTREAM_COMMIT: &str = "261e1b10f3e24282078273705a289f0c57aa6fd9";
 const API_VERSION: i32 = 2;
 const CAPABILITIES: &[&str] =
-    &["api-server", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "optimize-tracks", "rules-insert-position", "headless-sch", "symbol-from-libid", "api-field-fixes"];
+    &["api-server", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "footprint-library", "optimize-tracks", "rules-insert-position", "headless-sch", "symbol-from-libid", "api-field-fixes"];
 const UNSAVED: &str = "unsaved changes; save first or pass force";
 
 pub fn description() -> serde_json::Value {
@@ -85,6 +85,10 @@ impl ApiServer {
             }),
             "kiapi.common.commands.GetLibraryStatuses" => run(request, |_, request| libraries::statuses(&self.engine, &request)),
             "kiapi.common.commands.ReloadLibrary" => run(request, |_, request| libraries::reload(&mut self.engine, &request)),
+            "kiapi.common.commands.GetLibraryTable" => run(request, |_, request| libraries::table(&mut self.engine, &request)),
+            "kiapi.common.commands.AddLibraryTableEntry" => run(request, |_, request| libraries::add_entry(&mut self.engine, &request)),
+            "kiapi.common.commands.GetLibraryItems" => run(request, |_, request| libraries::items(&self.engine, &request)),
+            "kiapi.common.commands.GetItemsFromLibrary" => run(request, |_, request| libraries::get_items(&self.engine, &request)),
             "kiapi.common.commands.LoadAllLibraries" => run(request, |_, request| libraries::load_all(&request)),
             _ => return None,
         })
