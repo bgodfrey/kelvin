@@ -76,7 +76,7 @@ pub struct ApiServer {
     pub engine: Engine,
     common: CommonHandler,
     pub(crate) pcb: Option<PcbHandler>,
-    sch: Option<SchHandler>,
+    pub(crate) sch: Option<SchHandler>,
     pub(crate) project: Option<PathBuf>,
     pub(crate) save_gate: Option<SaveGate>,
     pub(crate) shutdown_requested: bool,
@@ -166,7 +166,7 @@ impl ApiServer {
     }
 
     pub fn staged_calls(&self) -> usize {
-        self.pcb.as_ref().map_or(0, PcbHandler::staged_calls)
+        self.pcb.as_ref().map_or(0, PcbHandler::staged_calls) + self.sch.as_ref().map_or(0, SchHandler::staged_calls)
     }
 
     pub fn handle_with(&mut self, engine: &mut Engine, connection: u64, bytes: &[u8]) -> Vec<u8> {

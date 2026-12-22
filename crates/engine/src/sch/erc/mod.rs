@@ -29,6 +29,7 @@ use std::path::Path;
 use crate::geom::V2;
 use crate::geom::rtree::Cursor;
 use crate::progress_reporter::ProgressReporter;
+use crate::sch::annotate::SymbolFilter;
 use crate::sch::connectivity::dangling::Dangling;
 use crate::sch::eeschema_helpers::load_schematic;
 use crate::sch::netlist::{Netlist, with_loaded};
@@ -77,13 +78,22 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
 }
 
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    let erc = Erc::new(netlist, settings);
+    // Forced by Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/erc/erc.cpp ERC_TESTER::TestAnnotation: every run checks the annotation.
+    let annotation = if crate::backplane::compatible() {
+        annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::NonPower)
+    } else {
+        Vec::new()
+    };
+    let mut erc = Erc::new(netlist, settings);
+    for marker in annotation.into_iter().filter(|marker| settings.is_test_enabled(marker.item.code)) {
+        erc.screens.add(marker);
+    }
     crate::trace::mark("erc: new");
     run_tests_and_exclusions(erc, None)
 }
 
 pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>, show_all_errors: bool) -> Vec<Marker> {
-    let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist));
+    let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::All);
     let mut erc = Erc::new(netlist, settings);
     erc.show_all_errors = show_all_errors;
     for marker in markers {

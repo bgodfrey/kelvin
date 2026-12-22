@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use kelvin_engine::core::pcb_item::BoardItem;
+use kelvin_engine::core::sch_typed::SchematicDraft;
 use kelvin_engine::core::typed_items::{Typed, REPLACE_TYPED};
 use kelvin_engine::core::{describe, Applied, Author, BatchError, Call, Engine, Transaction};
 use kelvin_engine::import::common::render_cache::fill_footprint_render_caches;
@@ -23,6 +24,7 @@ pub struct PendingCommit {
     pub footprints: BTreeMap<Kiid, Footprint>,
     pub nets: Option<Vec<String>>,
     pub typed: Vec<BoardItem>,
+    pub schematic: Option<SchematicDraft>,
 }
 
 #[derive(Default)]
@@ -41,11 +43,36 @@ impl Commits {
     }
 
     pub fn staged_calls(&self) -> usize {
-        self.commits.values().map(|(_, pending)| pending.calls.len()).sum()
+        self.commits.values().map(|(_, pending)| pending.calls.len() + usize::from(pending.schematic.is_some())).sum()
     }
 
     pub fn current(&mut self, connection: u64, client: &str) -> &mut PendingCommit {
         &mut self.commits.entry(commit_key(connection, client)).or_insert_with(|| (Kiid::random(), PendingCommit::default())).1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.commits.is_empty()
+    }
+
+    pub fn draft(&self, connection: u64, client: &str) -> Option<&SchematicDraft> {
+        self.commits.get(&commit_key(connection, client))?.1.schematic.as_ref()
+    }
+
+    pub fn edit_schematic<T>(
+        &mut self,
+        engine: &mut Engine,
+        connection: u64,
+        client: &str,
+        message: &str,
+        edit: impl FnOnce(&mut SchematicDraft) -> Result<T, ApiResponseStatus>,
+    ) -> Result<T, ApiResponseStatus> {
+        if self.is_active(connection, client) {
+            return edit(self.current(connection, client).schematic.get_or_insert_with(|| SchematicDraft::new(engine)));
+        }
+        let mut draft = SchematicDraft::new(engine);
+        let answer = edit(&mut draft)?;
+        push_schematic(engine, client, message, draft)?;
+        Ok(answer)
     }
 
     pub fn drop_connection(&mut self, connection: u64) {
@@ -59,6 +86,9 @@ impl Commits {
         let Some((_, pending)) = self.commits.remove(&key) else {
             return Ok(());
         };
+        if let Some(draft) = pending.schematic {
+            return push_schematic(engine, client, message, draft);
+        }
         let mut calls = pending.calls;
         let nets = pending.nets.unwrap_or_else(|| board_nets(engine));
         let mut typed = pending.typed;
@@ -77,7 +107,7 @@ impl Commits {
             return Ok(());
         }
         let label = if message.is_empty() { DEFAULT_COMMIT_MESSAGE } else { message };
-        as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label: label.to_string(), author, calls }, Typed { nets: Some(nets), items: typed }))
+        as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label: label.to_string(), author, calls }, Typed { nets: Some(nets), items: typed, ..Typed::default() }))
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
     }
@@ -114,6 +144,17 @@ impl Commits {
         }
         Ok(cmd::EndCommitResponse {})
     }
+}
+
+fn push_schematic(engine: &mut Engine, client: &str, message: &str, draft: SchematicDraft) -> Result<(), ApiResponseStatus> {
+    if draft.is_empty() {
+        return Ok(());
+    }
+    let label = if message.is_empty() { DEFAULT_COMMIT_MESSAGE } else { message }.to_string();
+    let (calls, typed) = draft.into_transaction();
+    as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label, author, calls }, typed))
+        .map(|_| ())
+        .map_err(|error| bad_request(error.to_string()))
 }
 
 pub(crate) fn apply_as(engine: &mut Engine, client: &str, calls: &[Call]) -> Result<Applied, BatchError> {

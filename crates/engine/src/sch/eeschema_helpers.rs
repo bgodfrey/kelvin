@@ -104,7 +104,8 @@ pub fn load_schematic_with(
         (read(&files, &project_name)?, names)
     } else {
         let name = named.map(|info| info.name.clone()).filter(|name| !name.is_empty()).unwrap_or_else(|| "Root".to_string());
-        (read(&[(sch_file.clone(), Kiid::NIL)], &project_name)?, vec![name])
+        let uuid = named.filter(|_| crate::backplane::compatible()).map_or(Kiid::NIL, |info| info.uuid);
+        (read(&[(sch_file.clone(), uuid)], &project_name)?, vec![name])
     };
     let instance_project = if project_name.is_empty() { stem(&sch_file) } else { project_name };
     Ok(loaded_from(schematic, top_names, &instance_project, project, project_dir, true))

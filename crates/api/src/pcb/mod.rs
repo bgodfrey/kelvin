@@ -52,6 +52,7 @@ use crate::server::{bad_request, run, unhandled, ApiResult, SaveGate};
 
 pub use commit::type_name_from_any;
 pub use info::connected_item;
+pub(crate) use info::title_block_arguments;
 pub use items::{drawing_type, resolve_item, ItemRef};
 pub use session::{Appearance, EditorView};
 

@@ -89,7 +89,7 @@ fn a_typed_batch_beyond_the_range_is_refused() {
     let depth = engine.undo_depth();
     let refused = engine.apply_typed(
         Transaction { label: "typed".to_string(), author: Author::Human, calls: vec![call(ADD_TYPED, json!({ "index": 0 }))] },
-        Typed { nets: None, items: vec![track(1_073_741_824, 250_000, "eeeeeeee-0000-4000-8000-0000000000a2")] },
+        Typed { items: vec![track(1_073_741_824, 250_000, "eeeeeeee-0000-4000-8000-0000000000a2")], ..Typed::default() },
     );
     assert!(matches!(refused, Err(BatchError { error: CommandError::Argument { .. }, .. })), "{refused:?}");
     assert_eq!(engine.undo_depth(), depth);
@@ -99,7 +99,7 @@ fn a_typed_batch_beyond_the_range_is_refused() {
     engine
         .apply_typed(
             Transaction { label: "typed".to_string(), author: Author::Human, calls: vec![call(REPLACE_TYPED, json!({ "index": 0 }))] },
-            Typed { nets: None, items: vec![track(2_001_000_000, 500_000, OLD)] },
+            Typed { items: vec![track(2_001_000_000, 500_000, OLD)], ..Typed::default() },
         )
         .unwrap();
 }

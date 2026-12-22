@@ -1,8 +1,7 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/api/api_handler_editor.cpp (handleGetPageSettings, handleSetPageSettings).
 
 use kelvin_engine::core::{Call, Engine};
-use kelvin_engine::pcb::page::{PageInfo, PageSizeType};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::editor::apply_as;
 use crate::kiapi::common::types as ct;
@@ -35,12 +34,13 @@ fn whole_mils(nm: i64) -> f64 {
     (nm as f64 / NM_PER_MIL).trunc() * NM_PER_MIL / NM_PER_MM
 }
 
-fn message(page: &PageInfo, drawing_sheet: String) -> ct::PageSettings {
+pub(crate) fn message(type_name: &str, size_mils: (f64, f64), portrait: bool, drawing_sheet: String) -> ct::PageSettings {
     let nm = |mils: f64| (mils * NM_PER_MIL).round() as i64;
+    let size = SIZES.iter().find(|(_, name)| *name == type_name).map_or(PageSize::PsUnknown, |(size, _)| *size);
     ct::PageSettings {
-        page_size: SIZES.iter().find(|(_, name)| *name == page.type_name()).map_or(PageSize::PsUnknown, |(size, _)| *size) as i32,
-        user_page_size: (page.page_type == PageSizeType::User).then(|| ct::Vector2 { x_nm: nm(page.width_mils), y_nm: nm(page.height_mils) }),
-        orientation: if page.portrait { ct::PageOrientation::PoPortrait } else { ct::PageOrientation::PoLandscape } as i32,
+        page_size: size as i32,
+        user_page_size: (size == PageSize::PsUser).then(|| ct::Vector2 { x_nm: nm(size_mils.0), y_nm: nm(size_mils.1) }),
+        orientation: if portrait { ct::PageOrientation::PoPortrait } else { ct::PageOrientation::PoLandscape } as i32,
         drawing_sheet,
     }
 }
@@ -50,10 +50,11 @@ pub(crate) fn get(engine: &Engine) -> Result<ct::PageSettings, ApiResponseStatus
         return Err(bad_request("this editor does not support page settings"));
     };
     let sheet = engine.project.as_ref().map(|project| project.file.board_drawing_sheet_file()).unwrap_or_default();
-    Ok(message(&board.page, sheet))
+    let page = &board.page;
+    Ok(message(page.type_name(), (page.width_mils, page.height_mils), page.portrait, sheet))
 }
 
-pub(crate) fn set(engine: &mut Engine, client: &str, given: Option<&ct::PageSettings>) -> Result<ct::PageSettings, ApiResponseStatus> {
+pub(crate) fn arguments(given: Option<&ct::PageSettings>, current_sheet: &str) -> Result<Value, ApiResponseStatus> {
     let given = given.ok_or_else(|| bad_request("SetPageSettings requires page_settings"))?;
     if given.page_size() == PageSize::PsUnknown {
         return Err(bad_request("SetPageSettings requires page_size"));
@@ -67,9 +68,14 @@ pub(crate) fn set(engine: &mut Engine, client: &str, given: Option<&ct::PageSett
     } else {
         args["portrait"] = json!(given.orientation() == ct::PageOrientation::PoPortrait);
     }
-    if given.drawing_sheet != get(engine)?.drawing_sheet {
+    if given.drawing_sheet != current_sheet {
         args["drawing_sheet"] = json!(given.drawing_sheet);
     }
+    Ok(args)
+}
+
+pub(crate) fn set(engine: &mut Engine, client: &str, given: Option<&ct::PageSettings>) -> Result<ct::PageSettings, ApiResponseStatus> {
+    let args = arguments(given, &get(engine)?.drawing_sheet)?;
     let call = Call { command: "board.set_page_settings".to_string(), args };
     apply_as(engine, client, &[call]).map_err(|error| bad_request(error.to_string()))?;
     get(engine)

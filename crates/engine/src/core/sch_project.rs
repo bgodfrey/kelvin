@@ -21,11 +21,14 @@ use super::{CommandError, Design, Engine, SaveError};
 
 pub const CREATE_PROJECT_CALL: &str = "project.create";
 
-fn hierarchy_sheets(schematic: &Schematic) -> Value {
+pub(super) fn hierarchy_sheets(schematic: &Schematic, top_names: &[String]) -> Value {
     let pairs = schematic.hierarchy.iter().filter_map(|path| {
         let uuid = *path.path.0.last()?;
         let name = match path.path.0.len() {
-            1 => "Root".to_string(),
+            1 => {
+                let top = schematic.hierarchy.iter().filter(|top| top.path.0.len() == 1).position(|top| top.path.0[0] == uuid)?;
+                top_names.get(top).cloned().unwrap_or_else(|| "Root".to_string())
+            }
             depth => {
                 let parent = schematic.hierarchy.iter().find(|parent| parent.path.0[..] == path.path.0[..depth - 1])?;
                 schematic.screens[parent.screen].screen.sheets().find(|sheet| sheet.uuid == uuid)?.name().to_string()
@@ -43,7 +46,7 @@ fn new_project_texts(schematic: &Schematic, stem: &str, legacy_project: Option<(
     };
     project.set("meta.filename", json!(format!("{stem}.kicad_pro")));
     project.set("schematic.bus_aliases", json!(project_bus_aliases(&schematic.bus_aliases)));
-    project.set("sheets", hierarchy_sheets(schematic));
+    project.set("sheets", hierarchy_sheets(schematic, &[]));
     project.apply_defaults(false, true);
     for key in ["net_settings.net_colors", "net_settings.netclass_assignments"] {
         if project.get(key).is_some_and(Value::is_null) {

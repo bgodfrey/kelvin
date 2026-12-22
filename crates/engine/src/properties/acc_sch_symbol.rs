@@ -229,7 +229,7 @@ fn set_unit_selection(cx: &Cx, symbol: &mut Symbol, unit: i32) {
     }
 }
 
-fn set_transform_orientation(symbol: &mut Symbol, orientation: i32) {
+pub(crate) fn set_transform_orientation(symbol: &mut Symbol, orientation: i32) {
     let before = symbol.transform;
     symbol.transform.set_orientation(orientation);
     let after = symbol.transform;

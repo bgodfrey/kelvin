@@ -817,7 +817,7 @@ fn no_connect_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     commit.add(doc, Item::Sch(SchItem::NoConnect(NoConnect { position, uuid: new_id(args) })))
 }
 
-fn next_page_number(design: &Design) -> String {
+pub(super) fn next_page_number(design: &Design) -> String {
     let used: std::collections::BTreeSet<i64> = design
         .schematic()
         .hierarchy

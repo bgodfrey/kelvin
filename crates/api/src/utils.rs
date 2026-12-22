@@ -235,6 +235,7 @@ pub fn pack_text_attributes(text: &EdaText) -> ct::TextAttributes {
         multiline: text.multiline,
         keep_upright: text.keep_upright,
         size: pack_vector2(text.size),
+        color: None,
     }
 }
 

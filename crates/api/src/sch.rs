@@ -1,5 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/api/api_handler_sch.cpp, with the editor requests of common/api/api_handler_editor.cpp.
 
+pub(crate) mod backplane;
+mod document;
+mod edit;
+mod enums;
+mod pack;
+mod pack_symbol;
+mod unpack;
+mod unpack_symbol;
+
 use std::collections::BTreeMap;
 
 use kelvin_engine::core::Engine;
@@ -24,6 +33,11 @@ impl SchHandler {
     }
 
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine, connection: u64) -> Option<ApiResult> {
+        if kelvin_engine::backplane::compatible()
+            && let Some(result) = self.handle_backplane(type_name, request, engine, connection)
+        {
+            return Some(result);
+        }
         Some(match type_name {
             "kiapi.common.commands.GetOpenDocuments" => run(request, |_, request| handle_get_open_documents(engine, &request)),
             "kiapi.common.commands.BeginCommit" => run(request, |client, request| self.handle_begin_commit(engine, connection, client, &request)),
@@ -44,6 +58,10 @@ impl SchHandler {
             "kiapi.common.commands.HitTest" => run(request, |_, request| handle_hit_test(&request)),
             _ => return None,
         })
+    }
+
+    pub fn staged_calls(&self) -> usize {
+        self.commits.staged_calls()
     }
 
     pub fn connection_closed(&mut self, connection: u64) {

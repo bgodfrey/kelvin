@@ -8,12 +8,14 @@ use super::CommandError;
 
 pub const ADD_TYPED: &str = "item.add_typed";
 pub const REPLACE_TYPED: &str = "item.replace_typed";
+pub const APPLY_SCHEMATIC: &str = "schematic.apply_typed";
 pub const SET_NET_CLASS_ASSIGNMENTS: &str = "net_classes.set_assignments";
 
 #[derive(Debug, Clone, Default)]
 pub struct Typed {
     pub nets: Option<Vec<String>>,
     pub items: Vec<BoardItem>,
+    pub schematic: Vec<super::sch_typed::SchEdit>,
 }
 
 fn staged_item(commit: &mut Commit, args: &Value) -> Result<BoardItem, CommandError> {
@@ -64,6 +66,7 @@ pub(super) fn run(commit: &mut Commit, command: &str, args: &Value) -> Option<Re
     match command {
         ADD_TYPED => Some(add_typed(commit, args)),
         REPLACE_TYPED => Some(replace_typed(commit, args)),
+        APPLY_SCHEMATIC => Some(super::sch_typed::apply_schematic(commit)),
         SET_NET_CLASS_ASSIGNMENTS if crate::backplane::compatible() => Some(set_net_class_assignments(commit, args)),
         _ => None,
     }

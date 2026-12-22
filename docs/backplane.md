@@ -88,11 +88,25 @@ read is left out of them, so a client sees an unknown field and not a silent los
 | `PlaceFootprintFromLibrary`, `OptimizeTracks` (`optimize-tracks`), `RefillZones` with a zone list, `ImportNetlist` | `pcb/backplane.rs` |
 | `GetLibraryStatuses`, `ReloadLibrary`, `LoadAllLibraries` | `backplane/libraries.rs` |
 
+Schematics (`headless-sch`, `symbol-from-libid`, `api-field-fixes`), in `crates/api/src/sch` and `crates/engine/src/core`:
+
+| Request | Kelvin code |
+|---|---|
+| Opening a schematic: junctions older files imply, the clean-up of wires, the shown sheet references, the root sheet's id | `core/sch_headless.rs` |
+| `GetSchematicHierarchy`, `GetItems`, `GetItemsById`, `GetSchematicNetlist`, `GetDocumentModifiedState` | `sch/{backplane,pack,pack_symbol,document}.rs` |
+| `CreateItems`, `UpdateItems`, `DeleteItems`, `PlaceSymbolFromLibrary`, `BeginCommit`, `EndCommit`: symbols, wires, buses, lines, junctions, no-connects, bus entries, labels, sheets with their pins, texts, text boxes, shapes | `sch/{edit,unpack,unpack_symbol}.rs`, `core/sch_typed.rs` |
+| `SaveDocument` (every sheet of the hierarchy, and the project file with its sheet list, net classes set by directive labels and the title block's revision), `RevertDocument` | `sch/document.rs`, `core/board_save_as.rs` |
+| `Get`/`SetPageSettings`, `Get`/`SetTitleBlockInfo` of a sheet | `sch/document.rs` |
+
+ERC checks the annotation in every run, as bp.17.3 does, not only from the dialog. The pin of a power flag names no net.
+
 With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: the fork keeps its library tables there.
 
 Not there yet: `SetBoardDesignRules` (refused), `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
 checks Kelvin does not have (left out of `GetBoardDesignRules`), the messages for custom properties, ellipses, line endings
-and copper thieving, countersink sizes as `Distance`, and the schematic, simulation, plan, routing and embedded editor APIs.
+and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols, and the
+simulation, plan, routing and embedded editor APIs. Changing design variants or the file of an existing sheet through the
+schematic API is refused with a message.
 
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
 keeps the rectangle. Saving the project adds KiCad 10.0's default settings and keeps `design_settings` at version 3; the fork
@@ -109,6 +123,19 @@ Not copied from bp.17.3:
 - It also gives the footprint's texts the angle 0 in the footprint, whatever they had.
 - `FormatRuleFromProto` writes `min_resolved_spokes` and its number without a space, so bp.17.3 refuses its own rule.
 
+Nor these, of its schematic API:
+
+- A sheet created with the name of a file that exists gets an empty screen, and saving empties the file. Kelvin shows the file.
+- An update that changes the file name of a sheet keeps the old contents under the new name. Kelvin refuses it.
+- A symbol sent back unchanged gets a second, equal copy of its definition in the file (`GND_10_1`), and one whose definition has
+  its own name loses the library nickname. In Kelvin neither changes.
+- Resizing a sheet moves its first pin to the corner. Kelvin keeps the place that was sent.
+- Two power symbols placed one after the other get the same reference (`#PWR01`). Kelvin numbers them on.
+- Sending back a large hierarchy unchanged can fail with "Duplicate connectivity source identity".
+- Saving writes over a file that another program changed after it was read. Kelvin refuses, as it does for boards.
+
+Inside an open commit Kelvin shows the client its own new items and sheets; bp.17.3 shows them after the commit.
+
 ## Checked
 
 API, Kelvin against bp.17.3, each on its own project copies:
@@ -124,6 +151,20 @@ API, Kelvin against bp.17.3, each on its own project copies:
 - Custom rules: 40 of 48 rules, one per constraint type and form, give the same answer and file; the others are the five refused
   types, the `min_resolved_spokes` bug (2) and `layer_mode`, which only Kelvin reports back.
 - Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
+
+Schematic API, on the 7 projects with schematics:
+
+- Every answer to a read is equal, apart from ids bp.17.3 draws anew on each load.
+- Every symbol, wire, label, sheet, text and shape sent back unchanged leaves all saved files as they were.
+- Seven groups of edits (`phase0/sch_edit.py`): answers, netlists and saved files are equal but for the list above, the symbol body
+  style that bp.17.3 saves as 0 after placing, and default settings in the project file.
+- Operations of `kicad_edit`, in turn on three projects: the answers are equal on two of them, but for two fields only the fork
+  has; on the third (board F, where the added parts repeat references that exist) they differ in which of the
+  repeated parts an ERC entry names, and by the loose power symbol below. The saved files are equal but for
+  bp.17.3's extra copies of definitions.
+- ERC (by rule) and net names are equal on all 7, but for the no-connect pin of board G below, also with duplicate references.
+- Board and schematic open together (`phase0/sch_safety.py`): saving one leaves the other's files alone, a revert brings back the
+  saved state, and a file changed outside is not written over.
 
 A Backplane hub keeps two KiCad servers. A third project stops one of them, at times during an edit, which then fails with
 `AS_UNHANDLED`; bp.17.3 does the same.
@@ -169,6 +210,7 @@ Backplane learns a runtime's features from `manifest.json` in its root folder, n
 | ODB++: everything in a folder named after the board, plus stackup, metadata, tenting and rout files | all boards |
 | S-expression netlist lists the symbol libraries | all with schematics |
 | Netlist leaves out a no-connect pin (J1 pin 3) | board G |
+| ERC `pin_not_connected` for a power symbol whose only connection is a loose wire: Kelvin reports it beside `wire_dangling`, as KiCad 10.0 does; bp.17.3 reports only the wire | board F, after deleting a part |
 
 Found with bp.13.5, on the demo projects and board A:
 

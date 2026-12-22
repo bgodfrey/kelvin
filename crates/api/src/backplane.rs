@@ -15,7 +15,7 @@ pub(crate) use project::check_project;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::backplane::{BOARD_FILE_VERSION, SCHEMATIC_FILE_VERSION};
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::project::lockfile;
 
 use crate::kiapi::backplane as bp;
@@ -23,6 +23,7 @@ use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
 use crate::pcb::PcbHandler;
+use crate::sch::SchHandler;
 use crate::server::{bad_request, run, status, ApiResult, ApiServer};
 
 pub const VERSION: (u32, u32, u32) = (10, 99, 0);
@@ -30,7 +31,7 @@ pub const FULL_VERSION: &str = concat!("10.99.0-kelvin.", env!("CARGO_PKG_VERSIO
 const UPSTREAM_COMMIT: &str = "261e1b10f3e24282078273705a289f0c57aa6fd9";
 const API_VERSION: i32 = 2;
 const CAPABILITIES: &[&str] =
-    &["api-server", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "optimize-tracks", "rules-insert-position"];
+    &["api-server", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "optimize-tracks", "rules-insert-position", "headless-sch", "symbol-from-libid", "api-field-fixes"];
 const UNSAVED: &str = "unsaved changes; save first or pass force";
 
 pub fn description() -> serde_json::Value {
@@ -98,8 +99,9 @@ impl ApiServer {
     }
 
     fn open_document(&mut self, request: &cmd::OpenDocument) -> Result<cmd::OpenDocumentResponse, ApiResponseStatus> {
-        if request.r#type() != ct::DocumentType::DoctypePcb {
-            return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin's API opens boards only"));
+        let schematic = request.r#type() == ct::DocumentType::DoctypeSchematic;
+        if !schematic && request.r#type() != ct::DocumentType::DoctypePcb {
+            return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin's API opens boards and schematics only"));
         }
         if request.path.is_empty() {
             return Err(bad_request("OpenDocument requires a non-empty path"));
@@ -110,43 +112,112 @@ impl ApiServer {
             let message = format!("cannot open a document from project '{}' because project '{}' is already open.", name(&project), name(open));
             return Err(bad_request(message));
         }
-        if self.pcb.is_some() {
+        if if schematic { self.sch.is_some() } else { self.pcb.is_some() } {
             return Err(bad_request("a document of this type is already open"));
         }
-        let file = if project.is_file() { project.clone() } else { project.with_extension("kicad_pcb") };
-        let engine = Engine::open(&file).map_err(|error| bad_request(error.to_string()))?;
-        if engine.design().board.is_none() {
-            let reason = engine.load_errors().first().map_or_else(|| "the project has no board".to_string(), ToString::to_string);
-            return Err(bad_request(reason));
-        }
-        self.engine = engine;
-        let mut pcb = PcbHandler::new();
-        pcb.save_gate = self.save_gate;
-        let document = pcb.document(&self.engine)?;
-        self.pcb = Some(pcb);
+        self.load_project(&project, schematic)?;
+        let document = if schematic {
+            let document = crate::sch::backplane::open_document(&self.engine)?;
+            self.sch = Some(SchHandler::new());
+            document
+        } else {
+            let mut pcb = PcbHandler::new();
+            pcb.save_gate = self.save_gate;
+            let document = pcb.document(&self.engine)?;
+            self.pcb = Some(pcb);
+            document
+        };
         let foreign_lock = foreign_lock(&project);
         self.project = Some(project);
         Ok(cmd::OpenDocumentResponse { document: Some(document), foreign_lock })
     }
 
-    fn close_document(&mut self, request: &cmd::CloseDocument) -> Result<(), ApiResponseStatus> {
-        let Some(pcb) = &self.pcb else {
-            return Err(bad_request("No document is currently open"));
-        };
-        if let Some(asked) = &request.document {
-            if asked.r#type() != ct::DocumentType::DoctypePcb {
-                return Err(bad_request("Requested document type does not match any open document"));
+    fn load_project(&mut self, project: &Path, schematic: bool) -> Result<(), ApiResponseStatus> {
+        if self.project.is_some() {
+            let changed = self.engine.disk_changes();
+            if changed.is_empty() {
+                return has_document(&self.engine, schematic);
             }
-            if let Some(ct::document_specifier::Identifier::BoardFilename(name)) = &asked.identifier
-                && !name.is_empty()
-                && asked.identifier != pcb.document(&self.engine)?.identifier
-            {
-                return Err(bad_request("Requested document does not match the open document"));
+            if self.engine.has_unsaved_changes() || self.staged_calls() > 0 {
+                let files: Vec<String> = changed.iter().map(|file| file.display().to_string()).collect();
+                return Err(bad_request(format!("{} changed on disk while this project has unsaved changes; save or close the open document first", files.join(", "))));
             }
         }
-        self.engine = Engine::empty();
-        self.pcb = None;
-        self.project = None;
+        let engine = open_project(project)?;
+        has_document(&engine, schematic)?;
+        if self.pcb.is_some() {
+            has_document(&engine, false)?;
+        }
+        if self.sch.is_some() {
+            has_document(&engine, true)?;
+        }
+        self.engine = engine;
         Ok(())
     }
+
+    fn close_document(&mut self, request: &cmd::CloseDocument) -> Result<(), ApiResponseStatus> {
+        if self.pcb.is_none() && self.sch.is_none() {
+            return Err(bad_request("No document is currently open"));
+        }
+        let schematic = match &request.document {
+            None => self.pcb.is_none(),
+            Some(asked) => {
+                let schematic = asked.r#type() == ct::DocumentType::DoctypeSchematic;
+                let open = if schematic { self.sch.is_some() } else { asked.r#type() == ct::DocumentType::DoctypePcb && self.pcb.is_some() };
+                if !open {
+                    return Err(bad_request("Requested document type does not match any open document"));
+                }
+                if let (Some(pcb), false, Some(ct::document_specifier::Identifier::BoardFilename(name))) = (&self.pcb, schematic, &asked.identifier)
+                    && !name.is_empty()
+                    && asked.identifier != pcb.document(&self.engine)?.identifier
+                {
+                    return Err(bad_request("Requested document does not match the open document"));
+                }
+                let name = self.engine.project.as_ref().map(|project| project.name.as_str());
+                if schematic && asked.project.as_ref().is_some_and(|project| name.is_some_and(|name| name != project.name)) {
+                    return Err(bad_request("Requested document does not match the open project"));
+                }
+                schematic
+            }
+        };
+        if self.pcb.is_some() && self.sch.is_some() {
+            if unsaved(&self.engine, schematic) {
+                if unsaved(&self.engine, !schematic) || self.engine.settings_modified() {
+                    return Err(bad_request("the board and the schematic both have unsaved changes; save one of them before closing the other"));
+                }
+                let project = self.project.clone().unwrap_or_default();
+                let engine = open_project(&project)?;
+                has_document(&engine, !schematic)?;
+                self.engine = engine;
+            }
+        } else {
+            self.engine = Engine::empty();
+            self.project = None;
+        }
+        if schematic {
+            self.sch = None;
+        } else {
+            self.pcb = None;
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn unsaved(engine: &Engine, schematic: bool) -> bool {
+    engine.modified().iter().any(|doc| matches!(doc, DocId::Screen(_)) == schematic)
+}
+
+pub(crate) fn open_project(project: &Path) -> Result<Engine, ApiResponseStatus> {
+    let file = [project.to_path_buf(), project.with_extension("kicad_pcb"), project.with_extension("kicad_sch")].into_iter().find(|file| file.is_file());
+    let mut engine = Engine::open(file.as_deref().unwrap_or(project)).map_err(|error| bad_request(error.to_string()))?;
+    engine.finish_headless_load().map_err(|error| bad_request(error.to_string()))?;
+    Ok(engine)
+}
+
+fn has_document(engine: &Engine, schematic: bool) -> Result<(), ApiResponseStatus> {
+    let (found, kind) = if schematic { (engine.design().schematic.is_some(), "schematic") } else { (engine.design().board.is_some(), "board") };
+    if found {
+        return Ok(());
+    }
+    Err(bad_request(engine.load_errors().first().cloned().unwrap_or_else(|| format!("the project has no {kind}"))))
 }

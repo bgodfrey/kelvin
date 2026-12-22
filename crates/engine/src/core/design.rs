@@ -109,10 +109,16 @@ const PAD_BOXES_KEPT: usize = 8;
 
 impl Design {
     pub fn snapshot(&self) -> Design {
+        let mut copy = self.schematic_snapshot();
+        copy.board = self.board.clone();
+        copy
+    }
+
+    pub fn schematic_snapshot(&self) -> Design {
         Design {
             dir: self.dir.clone(),
             schematic: self.schematic.clone(),
-            board: self.board.clone(),
+            board: None,
             drawing_sheet_doc: None,
             sheet_links: self.sheet_links.clone(),
             net_settings: self.net_settings.clone(),

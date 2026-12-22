@@ -383,7 +383,7 @@ fn push_screen(schematic: &mut Schematic, file: PathBuf, screen: Screen) -> usiz
     schematic.screens.len() - 1
 }
 
-pub(crate) fn normalize(path: &Path) -> PathBuf {
+pub fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
         match component {

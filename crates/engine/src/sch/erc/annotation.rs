@@ -16,8 +16,8 @@ pub fn project_annotation_settings(netlist: &Netlist) -> AnnotationSettings {
     AnnotationSettings::from_project(|key| netlist.loaded.project.as_ref().and_then(|project| project.get(key)).and_then(|value| value.as_i64()))
 }
 
-pub fn annotation_markers(netlist: &Netlist, settings: &AnnotationSettings) -> Vec<Marker> {
-    let mut references = hierarchy_symbols(netlist);
+pub fn annotation_markers(netlist: &Netlist, settings: &AnnotationSettings, filter: SymbolFilter) -> Vec<Marker> {
+    let mut references = hierarchy_symbols(netlist, filter);
     if references.is_empty() {
         return Vec::new();
     }
@@ -41,18 +41,18 @@ pub fn annotation_markers(netlist: &Netlist, settings: &AnnotationSettings) -> V
         .collect()
 }
 
-fn hierarchy_symbols(netlist: &Netlist) -> Vec<Reference> {
+fn hierarchy_symbols(netlist: &Netlist, filter: SymbolFilter) -> Vec<Reference> {
     let schematic = &netlist.loaded.schematic;
     let mut references = Vec::new();
     for &sheet in &netlist.loaded.hierarchy {
-        sheet_symbols(&mut references, schematic, &schematic.hierarchy[sheet], SymbolFilter::All, false);
+        sheet_symbols(&mut references, schematic, &schematic.hierarchy[sheet], filter, false);
     }
     references
 }
 
 pub fn export_job_warnings(netlist: &mut Netlist) -> Vec<&'static str> {
     let mut warnings = Vec::new();
-    let mut references = hierarchy_symbols(netlist);
+    let mut references = hierarchy_symbols(netlist, SymbolFilter::All);
     if !references.is_empty() && !check_annotation(&mut references, &project_annotation_settings(netlist)).is_empty() {
         warnings.push("Warning: schematic has annotation errors, please use the schematic editor to fix them");
     }

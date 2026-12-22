@@ -779,7 +779,7 @@ fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
-fn top_names(engine: &Engine) -> Vec<String> {
+pub fn top_names(engine: &Engine) -> Vec<String> {
     let design = engine.design();
     let schematic = design.schematic();
     let root = &schematic.screens[schematic.top_levels[0].screen].file;

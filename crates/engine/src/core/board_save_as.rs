@@ -6,6 +6,8 @@ use serde_json::json;
 
 use super::{Engine, SaveError};
 use crate::project::local_settings::LocalSettings;
+use crate::sch::connectivity::netclass::label_assignments;
+use crate::sch::connectivity::rule_area::screen_rule_areas;
 
 pub fn ensure_extension(path: &Path, extension: &str) -> PathBuf {
     let name = path.to_string_lossy();
@@ -27,6 +29,36 @@ impl Engine {
     pub fn save_all_but_board(&mut self) -> Result<Vec<PathBuf>, SaveError> {
         let held = self.modified.remove(&super::DocId::Board);
         let saved = self.save();
+        if held {
+            self.mark_unsaved(super::DocId::Board);
+        }
+        saved
+    }
+
+    // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/api/sch_api_save.cpp SaveSchematic.
+    pub fn save_every_sheet(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        let schematic = self.design.schematic();
+        let top_names = super::checks::top_names(self);
+        let mut settings = vec![
+            ("board.ipc2581.sch_revision", json!(schematic.screens[schematic.top_levels[0].screen].screen.title_block.revision)),
+            ("sheets", super::sch_project::hierarchy_sheets(schematic, &top_names)),
+        ];
+        if self.modified.iter().any(|doc| matches!(doc, super::DocId::Screen(_))) {
+            let resolver = crate::sch::connectivity::design::Design::new(schematic, top_names, self.design.text_vars.clone());
+            let graph = super::sch_connection::recalculate(&self.design, &resolver);
+            let areas: Vec<_> = schematic.screens.iter().map(|loaded| screen_rule_areas(&loaded.screen.items)).collect();
+            settings.push(("net_settings.netclass_assignments", json!(label_assignments(&graph, &areas))));
+        }
+        if let Some(project) = &mut self.project {
+            for (key, value) in settings {
+                if project.file.get(key) != Some(&value) {
+                    project.file.set(key, value);
+                    self.project_modified = true;
+                }
+            }
+        }
+        let held = self.modified.remove(&super::DocId::Board);
+        let saved = self.save_writing_board(true, super::Editor::Schematic).map(|(written, _)| written);
         if held {
             self.mark_unsaved(super::DocId::Board);
         }

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::backplane;
 use kelvin_engine::core::{apply_loaded_net_settings, Call, Engine};
 use kelvin_engine::richio::write_text;
 use kelvin_engine::kiid::Kiid;
@@ -14,8 +15,9 @@ use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
 use kelvin_engine::project::local_settings::LocalSettings;
 use kelvin_engine::project::project_file::ProjectFile;
 
-use super::info::validate_document;
+use super::info::{save_board, validate_document};
 use super::{board, PcbHandler};
+use crate::backplane::unsaved;
 use crate::editor::apply_as;
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
@@ -120,7 +122,7 @@ impl PcbHandler {
             return Err(bad_request(format!("save path '{shown}' must have a kicad_pcb extension")));
         }
         if board(engine)?.0 == destination {
-            return engine.save().map(|_| ()).map_err(|error| bad_request(error.to_string()));
+            return save_board(engine);
         }
         let include_project = request.options.as_ref().is_none_or(|options| options.include_project);
         write_copy(engine, &destination, include_project).map_err(|error| bad_request(error.to_string()))
@@ -129,12 +131,15 @@ impl PcbHandler {
     // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) pcbnew/api/api_handler_pcb.cpp.
     pub(super) fn handle_get_document_modified_state(&self, engine: &Engine, request: &cmd::GetDocumentModifiedState) -> Result<cmd::GetDocumentModifiedStateResponse, ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
-        let state = if engine.has_unsaved_changes() { cmd::DocumentModifiedState::DmsModified } else { cmd::DocumentModifiedState::DmsUnmodified };
+        let state = if unsaved(engine, false) || engine.settings_modified() { cmd::DocumentModifiedState::DmsModified } else { cmd::DocumentModifiedState::DmsUnmodified };
         Ok(cmd::GetDocumentModifiedStateResponse { state: state as i32 })
     }
 
     pub(super) fn handle_revert_document(&mut self, engine: &mut Engine, request: &cmd::RevertDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
+        if backplane::compatible() && unsaved(engine, true) {
+            return Err(bad_request("the schematic of this project has unsaved changes; save it before reverting the board"));
+        }
         let path = board(engine)?.0.to_path_buf();
         let previous = std::mem::replace(engine, Engine::open(&path).map_err(|error| bad_request(error.to_string()))?);
         if self.keep_reverted {

@@ -627,9 +627,11 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     pub(super) fn add_item(&mut self, sg: SgId, item: ItemId) {
+        // Forced by Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/connectivity/conn_facts.cpp: a pin of a part outside the netlist names no net.
+        let names_nothing = crate::backplane::compatible() && self.table.items[item].ty == ItemType::Pin && self.driver_priority(Some(item)) == Priority::None;
         let subgraph = &mut self.subgraphs[sg];
         subgraph.items.insert(item);
-        if self.table.items[item].is_driver() {
+        if self.table.items[item].is_driver() && !names_nothing {
             subgraph.drivers.insert(item);
         }
         match self.table.items[item].ty {

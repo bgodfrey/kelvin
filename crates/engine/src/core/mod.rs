@@ -20,6 +20,8 @@ mod sch_inspection;
 pub mod commands;
 pub mod commit;
 pub mod typed_items;
+mod sch_headless;
+pub mod sch_typed;
 mod design_block;
 mod parts_library;
 pub mod design;

@@ -119,6 +119,7 @@ impl Engine {
         if self.writes_every_sheet(editor) && let Some(schematic) = &design.schematic {
             files.extend((0..schematic.screens.len()).map(|index| design.file(DocId::Screen(index)).to_path_buf()));
         }
+        files.retain(|file| !self.left_hierarchy(file));
         files.retain(|file| design.schematic.as_ref().is_none_or(|schematic| schematic.kept_from_writing(file).is_none()));
         if self.project_modified || !files.is_empty() {
             files.extend(self.project.as_ref().map(|project| project.path.clone()));
@@ -129,6 +130,12 @@ impl Engine {
         files.sort();
         files.dedup();
         files
+    }
+
+    fn left_hierarchy(&self, file: &std::path::Path) -> bool {
+        let Some(schematic) = self.design.schematic.as_ref().filter(|_| crate::backplane::compatible()) else { return false };
+        let screen = schematic.screens.iter().position(|loaded| loaded.file == file);
+        screen.is_some_and(|screen| !schematic.hierarchy.iter().any(|path| path.screen == screen))
     }
 
     pub(crate) fn check_disk(&self, files: &[PathBuf]) -> Result<(), SaveError> {
@@ -163,6 +170,10 @@ impl Engine {
         let Some(schematic) = &self.design.schematic else { return held };
         for (index, loaded) in schematic.screens.iter().enumerate() {
             let doc = DocId::Screen(index);
+            if self.left_hierarchy(&loaded.file) {
+                self.modified.remove(&doc);
+                continue;
+            }
             let edited = self.modified.contains(&doc);
             if !edited && !every_sheet {
                 continue;
@@ -189,7 +200,7 @@ impl Engine {
         }
     }
 
-    fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
+    pub(super) fn save_writing_board(&mut self, board_now: bool, editor: Editor) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_allowed()?;
         let mut later = LaterWrites { stamps: self.disk.clone(), ..LaterWrites::default() };
         match self.write_modified(board_now, editor, &mut later) {

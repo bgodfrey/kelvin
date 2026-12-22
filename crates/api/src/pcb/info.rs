@@ -37,6 +37,9 @@ pub(super) fn validate_document(engine: &Engine, document: Option<&ct::DocumentS
     if validate_document_internal(engine, &document) {
         return Ok(());
     }
+    if kelvin_engine::backplane::compatible() && document.r#type() == ct::DocumentType::DoctypeSchematic {
+        return Err(unhandled());
+    }
     let name = match &document.identifier {
         Some(ct::document_specifier::Identifier::BoardFilename(name)) => name.clone(),
         _ => String::new(),
@@ -337,22 +340,7 @@ impl PcbHandler {
 
     pub(super) fn handle_set_title_block_info(&self, engine: &mut Engine, client: &str, request: &cmd::SetTitleBlockInfo) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
-        let Some(block) = &request.title_block else { return Err(bad_request("SetTitleBlockInfo requires title_block")) };
-        let args = serde_json::json!({
-            "title": block.title,
-            "date": block.date,
-            "revision": block.revision,
-            "company": block.company,
-            "comment1": block.comment1,
-            "comment2": block.comment2,
-            "comment3": block.comment3,
-            "comment4": block.comment4,
-            "comment5": block.comment5,
-            "comment6": block.comment6,
-            "comment7": block.comment7,
-            "comment8": block.comment8,
-            "comment9": block.comment9,
-        });
+        let args = title_block_arguments(request)?;
         apply_as(engine, client, &[Call { command: "board.set_title_block".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
@@ -376,8 +364,13 @@ impl PcbHandler {
 
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
-        engine.save().map(|_| ()).map_err(|error| bad_request(error.to_string()))
+        save_board(engine)
     }
+}
+
+pub(super) fn save_board(engine: &mut Engine) -> Result<(), ApiResponseStatus> {
+    let saved = if kelvin_engine::backplane::compatible() { engine.save_all_but_schematic() } else { engine.save() };
+    saved.map(|_| ()).map_err(|error| bad_request(error.to_string()))
 }
 
 pub(super) fn item_uuid(item: ItemRef) -> Kiid {
@@ -388,4 +381,23 @@ pub(super) fn item_uuid(item: ItemRef) -> Kiid {
         ItemRef::Drawing(drawing, _) => drawing.uuid(),
         _ => unreachable!("a connected item is a pad, track, zone or shape"),
     }
+}
+
+pub(crate) fn title_block_arguments(request: &cmd::SetTitleBlockInfo) -> Result<serde_json::Value, ApiResponseStatus> {
+    let Some(block) = &request.title_block else { return Err(bad_request("SetTitleBlockInfo requires title_block")) };
+    Ok(serde_json::json!({
+        "title": block.title,
+        "date": block.date,
+        "revision": block.revision,
+        "company": block.company,
+        "comment1": block.comment1,
+        "comment2": block.comment2,
+        "comment3": block.comment3,
+        "comment4": block.comment4,
+        "comment5": block.comment5,
+        "comment6": block.comment6,
+        "comment7": block.comment7,
+        "comment8": block.comment8,
+        "comment9": block.comment9,
+    }))
 }
