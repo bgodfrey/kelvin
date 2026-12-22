@@ -108,9 +108,10 @@ fn slivers(pts: &[V2]) -> Vec<V2> {
     found
 }
 
-pub fn find_slivers(board: &ExprBoard) -> Vec<Vec<V2>> {
+pub fn find_slivers(board: &ExprBoard, examined: Lset) -> Vec<Vec<V2>> {
     let layers = Lset::all_cu_mask(board.board.copper_layer_count).seq();
-    layers
+    let wanted: Vec<PcbLayerId> = layers.iter().copied().filter(|&layer| examined.contains(layer)).collect();
+    let mut found = wanted
         .chunks(SLIVER_LAYERS_AT_ONCE)
         .flat_map(|chunk| {
             chunk
@@ -121,7 +122,9 @@ pub fn find_slivers(board: &ExprBoard) -> Vec<Vec<V2>> {
                 })
                 .collect::<Vec<_>>()
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into_iter();
+    layers.iter().map(|&layer| if examined.contains(layer) { found.next().expect("each examined layer has its result") } else { Vec::new() }).collect()
 }
 
 pub fn run(run: &mut DrcRun) -> bool {

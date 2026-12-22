@@ -13,6 +13,7 @@ use super::{Git, Repo, VcsError};
 pub(super) const AUTHOR_NAME: &str = "KiCad";
 pub(super) const AUTHOR_EMAIL: &str = "noreply@kicad.org";
 const STALE_LOCK_SECONDS: u64 = 300;
+const LOCK_ATTEMPTS: usize = 4;
 const LOCKED: &str = "History repository is locked";
 const BACKUPS_SUFFIX: &str = "-backups";
 
@@ -44,8 +45,14 @@ pub struct LocalHistory {
     pub(super) config: HistoryConfig,
 }
 
+struct DetachedBackup {
+    commit: String,
+    message: String,
+    head: Option<String>,
+    index: PathBuf,
+}
+
 pub(super) struct HistoryLock {
-    #[cfg(windows)]
     _handle: std::fs::File,
     #[cfg(not(windows))]
     path: PathBuf,
@@ -54,21 +61,24 @@ pub(super) struct HistoryLock {
 impl HistoryLock {
     pub(super) fn acquire(history: &Path) -> Result<HistoryLock, String> {
         let path = history.join(".repo.lock");
-        let age = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok());
-        if age.is_some_and(|age| age > Duration::from_secs(STALE_LOCK_SECONDS)) {
-            let _ = std::fs::remove_file(&path);
+        for _ in 0..LOCK_ATTEMPTS {
+            let age = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok());
+            if age.is_some_and(|age| age > Duration::from_secs(STALE_LOCK_SECONDS)) && !break_stale_lock(&path) {
+                continue;
+            }
+            let Some(lock) = HistoryLock::hold(path.clone())? else { continue };
+            #[cfg(windows)]
+            if swap_lock_path(history).try_exists().unwrap_or(true) {
+                return Err(LOCKED.to_string());
+            }
+            return Ok(lock);
         }
-        let lock = HistoryLock::hold(path)?;
-        #[cfg(windows)]
-        if swap_lock_path(history).try_exists().unwrap_or(true) {
-            return Err(LOCKED.to_string());
-        }
-        Ok(lock)
+        Err(LOCKED.to_string())
     }
 
     #[cfg(windows)]
     pub(super) fn for_recovery(history: &Path) -> Result<HistoryLock, String> {
-        Self::hold(swap_lock_path(history))
+        Self::hold(swap_lock_path(history))?.ok_or_else(|| LOCKED.to_string())
     }
 
     // Forced by Windows: a directory with an open file inside cannot be renamed, so the lock of a swap stands beside it.
@@ -84,7 +94,7 @@ impl HistoryLock {
         Ok(self)
     }
 
-    fn hold(path: PathBuf) -> Result<HistoryLock, String> {
+    fn hold(path: PathBuf) -> Result<Option<HistoryLock>, String> {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(windows)]
@@ -93,14 +103,47 @@ impl HistoryLock {
             use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_FLAG_DELETE_ON_CLOSE, FILE_GENERIC_WRITE, FILE_SHARE_READ};
             options.access_mode(FILE_GENERIC_WRITE | DELETE).share_mode(FILE_SHARE_READ).custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
         }
-        let _handle = options.open(&path).map_err(|_| LOCKED.to_string())?;
-        Ok(HistoryLock {
-            #[cfg(windows)]
-            _handle,
+        let handle = options.open(&path).map_err(|_| LOCKED.to_string())?;
+        #[cfg(not(windows))]
+        match handle.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => return Err(LOCKED.to_string()),
+            // Forced by file systems without flock: a failed claim leaves the lock to the age rule alone.
+            Err(std::fs::TryLockError::Error(_)) => {}
+            Ok(()) => {
+                if !is_the_file_at(&handle, &path) {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(HistoryLock {
+            _handle: handle,
             #[cfg(not(windows))]
             path,
-        })
+        }))
     }
+}
+
+#[cfg(not(windows))]
+fn is_the_file_at(open: &std::fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(open), Ok(at_path)) = (open.metadata(), std::fs::metadata(path)) else { return false };
+    (open.dev(), open.ino()) == (at_path.dev(), at_path.ino())
+}
+
+fn break_stale_lock(path: &Path) -> bool {
+    #[cfg(not(windows))]
+    {
+        let Ok(probe) = std::fs::File::open(path) else { return true };
+        match probe.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => return true,
+            Ok(()) if !is_the_file_at(&probe, path) => return false,
+            _ => {}
+        }
+        let _ = std::fs::remove_file(path);
+    }
+    #[cfg(windows)]
+    let _ = std::fs::remove_file(path);
+    true
 }
 
 #[cfg(not(windows))]
@@ -242,7 +285,7 @@ impl LocalHistory {
         self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{path}")]).map(drop)
     }
 
-    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> SnapshotResult {
+    fn stage_changes(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> Result<Option<String>, ()> {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -252,21 +295,19 @@ impl LocalHistory {
             }
         }
         if wanted.is_empty() && held.is_empty() {
-            return SnapshotResult::NoChanges;
+            return Ok(None);
         }
         let existing: Vec<&str> = wanted.iter().map(String::as_str).filter(|path| self.project.join(path).is_file()).collect();
         if !existing.is_empty() {
             let mut args = vec!["add", "--force", "--"];
             args.extend(&existing);
-            if self.git.run(&args).is_err() {
-                return SnapshotResult::Error;
-            }
+            self.git.run(&args).map_err(drop)?;
         }
-        if held.iter().any(|(path, blob)| self.stage_blob(path, blob).is_err()) {
-            return SnapshotResult::Error;
+        for (path, blob) in held {
+            self.stage_blob(path, blob).map_err(drop)?;
         }
-        let Ok(parent_tree) = self.head_tree() else { return SnapshotResult::Error };
-        let Ok(numstat) = self.git.run(&["diff", "--cached", "--numstat", "-z", "--no-renames", &parent_tree]) else { return SnapshotResult::Error };
+        let parent_tree = self.head_tree().map_err(drop)?;
+        let numstat = self.git.run(&["diff", "--cached", "--numstat", "-z", "--no-renames", &parent_tree]).map_err(drop)?;
         let changed: Vec<(usize, usize, &str)> = numstat
             .split('\0')
             .filter(|record| !record.is_empty())
@@ -277,7 +318,7 @@ impl LocalHistory {
             })
             .collect();
         if changed.is_empty() {
-            return SnapshotResult::NoChanges;
+            return Ok(None);
         }
         let mut message = if title.is_empty() { String::new() } else { format!("{title}: ") };
         message.push_str(&format!("{} files changed", changed.len()));
@@ -285,10 +326,55 @@ impl LocalHistory {
             let updated = added.min(deleted);
             message.push_str(&format!("\n{path} {}/{}/{updated}", added - updated, deleted - updated));
         }
-        match Repo::commit_index(&self.git, &message, AUTHOR_NAME, AUTHOR_EMAIL, false) {
-            Ok(()) => SnapshotResult::Committed,
-            Err(_) => SnapshotResult::Error,
+        Ok(Some(message))
+    }
+
+    pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> SnapshotResult {
+        match self.stage_changes(files, held, title) {
+            Err(()) => SnapshotResult::Error,
+            Ok(None) => SnapshotResult::NoChanges,
+            Ok(Some(message)) => match Repo::commit_index(&self.git, &message, AUTHOR_NAME, AUTHOR_EMAIL, false) {
+                Ok(()) => SnapshotResult::Committed,
+                Err(_) => SnapshotResult::Error,
+            },
         }
+    }
+
+    fn detached_backup(&self, files: &[PathBuf]) -> Result<Option<DetachedBackup>, String> {
+        let index = self.history.join(".git").join("index.pre-restore");
+        let _ = std::fs::remove_file(&index);
+        match std::fs::copy(self.history.join(".git").join("index"), &index) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err("Failed to create pre-restore backup".to_string()),
+            _ => {}
+        }
+        let scratch = LocalHistory { git: self.git.with_index(&index), ..self.clone() };
+        let outcome = scratch
+            .stage_changes(files, &[], "Pre-restore backup")
+            .and_then(|staged| {
+                staged
+                    .map(|message| {
+                        let head = scratch.git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
+                        let parents: Vec<String> = head.iter().cloned().collect();
+                        let commit = Repo::write_commit(&scratch.git, &message, AUTHOR_NAME, AUTHOR_EMAIL, &parents).map_err(drop)?;
+                        Ok(DetachedBackup { commit, message, head, index: index.clone() })
+                    })
+                    .transpose()
+            });
+        if !matches!(outcome, Ok(Some(_))) {
+            let _ = std::fs::remove_file(&index);
+        }
+        outcome.map_err(|()| "Failed to create pre-restore backup".to_string())
+    }
+
+    fn attach_backup(&self, backup: &DetachedBackup) -> Result<(), String> {
+        let attached = Repo::move_head(&self.git, &backup.commit, &backup.message, false, backup.head.as_deref())
+            .map_err(|error| error.to_string())
+            .and_then(|()| std::fs::rename(&backup.index, self.history.join(".git").join("index")).map_err(|error| error.to_string()));
+        if let Err(error) = attached {
+            let _ = std::fs::remove_file(&backup.index);
+            return Err(format!("The files were restored, but the history could not record the pre-restore backup: {error}"));
+        }
+        Ok(())
     }
 
     fn commit_snapshot_for_project(&self, files: &[PathBuf], title: &str) -> bool {
@@ -471,15 +557,21 @@ impl LocalHistory {
             return Err(format!("Commit not found {hash}"));
         }
         let backup_files = collect_project_files(&self.project);
-        if !backup_files.is_empty() && self.commit_snapshot_locked(&backup_files, "Pre-restore backup") == SnapshotResult::Error {
-            return Err("Failed to create pre-restore backup".to_string());
-        }
+        let backup = if backup_files.is_empty() { None } else { self.detached_backup(&backup_files)? };
         let temp = reserve_directory(&self.project, "temp")?;
         let result = self.overlay_snapshot(hash, left_alone, expected, &temp.join("files"));
         if check_restore_path(&self.project, &temp).is_ok() {
             let _ = crate::fs_retry::remove_dir_all(&temp);
         }
-        result?;
+        if let Err(error) = result {
+            if let Some(backup) = &backup {
+                let _ = std::fs::remove_file(&backup.index);
+            }
+            return Err(error);
+        }
+        if let Some(backup) = &backup {
+            self.attach_backup(backup)?;
+        }
         let result_files = collect_project_files(&self.project);
         self.commit_snapshot_locked(&result_files, &format!("Restored from {hash}"));
         self.tag_save_at_head("project");

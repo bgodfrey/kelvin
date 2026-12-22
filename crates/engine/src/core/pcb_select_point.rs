@@ -140,12 +140,6 @@ fn footprint_index(board: &Board, footprint: &Footprint) -> Option<usize> {
     board.footprints.iter().position(|candidate| std::ptr::eq(&**candidate, footprint))
 }
 
-fn index_in<T>(items: &[T], item: &T) -> Option<usize> {
-    let offset = (item as *const T as usize).checked_sub(items.as_ptr() as usize)?;
-    let index = offset / std::mem::size_of::<T>().max(1);
-    items.get(index).filter(|found| std::ptr::eq(*found, item)).map(|_| index)
-}
-
 fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = threads.min(items.len());
     if threads <= 1 {
@@ -207,7 +201,7 @@ impl PickGeometry {
     pub fn carried(old: std::sync::Arc<PickGeometry>, old_board: &Board, board: &Board) -> PickGeometry {
         let footprints = kept_places(&old_board.footprints, &board.footprints, |fp| fp.uuid, |a, b| std::ptr::eq::<Footprint>(&**a, &**b) || a == b);
         let drawings = if std::ptr::eq(&*old_board.drawings, &*board.drawings) { (0..board.drawings.len()).map(Some).collect() } else { kept_places(&old_board.drawings, &board.drawings, Drawing::uuid, |a, b| a == b) };
-        let zones = if std::ptr::eq(&*old_board.zones, &*board.zones) { (0..board.zones.len()).map(Some).collect() } else { kept_places(&old_board.zones, &board.zones, |zone| zone.uuid, |a, b| a == b) };
+        let zones = if crate::pcb::shared::Shared::all_ptr_eq(&old_board.zones, &board.zones) { (0..board.zones.len()).map(Some).collect() } else { kept_places(&old_board.zones, &board.zones, |zone| zone.uuid, |a, b| a == b) };
         let place = |list: &[Option<usize>], i: u32| list.get(i as usize).copied().flatten().map(|j| j as u32);
         let moved = |item: ItemId| -> Option<ItemId> {
             Some(match item {
@@ -407,7 +401,7 @@ impl PickGeometry {
     }
 
     fn zone_area(&self, board: &Board, zone: &Zone) -> f64 {
-        match index_in(&board.zones, zone).and_then(|index| self.zone_areas.get(index)) {
+        match board.zones.iter().position(|item| std::ptr::eq(&**item, zone)).and_then(|index| self.zone_areas.get(index)) {
             Some(cell) => *cell.get_or_init(|| zone_coverage_area(zone)),
             None => zone_coverage_area(zone),
         }

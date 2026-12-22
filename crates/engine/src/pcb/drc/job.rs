@@ -187,9 +187,22 @@ impl DrcBoard {
     }
 
     pub fn new(path: &Path, board: Board, project: Option<ProjectFile>) -> DrcBoard {
+        DrcBoard::keeping(path, board, project, None)
+    }
+
+    pub(crate) fn keeping(path: &Path, mut board: Board, project: Option<ProjectFile>, kept: Option<(ConnectivityData, bool)>) -> DrcBoard {
         let full = absolute(path);
+        let loading = phase("load: settings and triangulations");
         let (settings, ()) = rayon::join(|| BoardSettings::load(project.as_ref(), &board, &full), || cache_zone_triangulations(&board));
-        DrcBoard::with_settings(path, board, project, settings)
+        drop(loading);
+        let Some((mut connectivity, carried)) = kept else { return DrcBoard::with_settings(path, board, project, settings) };
+        let propagating = phase("load: kept connectivity");
+        connectivity.propagate_nets(&mut board);
+        if carried {
+            connectivity.rebuild_ratsnest(&mut board);
+        }
+        drop(propagating);
+        DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
     pub fn with_loaded_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings, keep_nets: bool, carried: Option<ConnectivityData>) -> DrcBoard {
@@ -212,7 +225,10 @@ impl DrcBoard {
     }
 
     fn with_settings(path: &Path, mut board: Board, project: Option<ProjectFile>, settings: BoardSettings) -> DrcBoard {
+        let connecting = phase("load: board connectivity");
         let connectivity = build_connectivity(&mut board);
+        drop(connecting);
+        let _state = phase("load: state");
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)
     }
 
@@ -341,16 +357,20 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir, false))
 }
 
+pub fn drawing_sheet_file(board: &Path, name: &str) -> PathBuf {
+    let dir = absolute(board).parent().map(Path::to_path_buf).unwrap_or_default();
+    dir.join(Environment::from_process().expand(name, true))
+}
+
 pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
     let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     if name.is_empty() {
         return DrawingSheet::default_sheet();
     }
-    let dir = absolute(board).parent().map(Path::to_path_buf).unwrap_or_default();
     let embedded = embedded_sheet_path(&name, |embedded| contents.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
     let path = match embedded {
         Some((_, path)) => path,
-        None => dir.join(Environment::from_process().expand(&name, true)),
+        None => drawing_sheet_file(board, &name),
     };
     let loaded = match fs::read_to_string(&path) {
         Ok(text) => DrawingSheet::parse(&text).map_err(|error| error.to_string()),

@@ -235,8 +235,12 @@ fn claim(s: &mut State, file: &Path, override_foreign: bool) -> Option<Vec<Lockf
     let mut locks = Vec::new();
     for (i, path) in project_lock_files(file).iter().enumerate() {
         let mut lock = Lockfile::new(path);
-        if !lock.valid() && ((lock.is_locked_by_me() && !lock.held_by_other_process()) || override_foreign) {
-            lock.override_lock(true);
+        if !lock.valid() {
+            if override_foreign {
+                lock.override_lock(true);
+            } else if lock.is_locked_by_me() && !lock.held_by_other_process() {
+                lock.reclaim(true);
+            }
         }
         if !lock.valid() && i == 0 {
             s.manager.prompt = Some(Prompt::Locked { file: file.to_path_buf(), user: lock.username.clone(), host: lock.hostname.clone() });

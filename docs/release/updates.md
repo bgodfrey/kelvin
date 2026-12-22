@@ -49,6 +49,8 @@ Agent registrations name the command line launcher, not the program of one versi
 
 The launcher itself is not replaced by an update. It changes only when it must, and then by hand (the release notes say so); its protocol (`state/` markers and two environment variables) stays compatible.
 
+A launcher of 0.2.0 or 0.2.1 lets a bad mark win over an ok mark. A newer app removes the bad mark and the refusal when it writes ok, so those launchers read only ok; the one case left is such a launcher marking a version bad after another copy of it already wrote ok, which stays bad until the launcher files are replaced by hand.
+
 ## How an update is installed on Windows and Linux
 
 1. The running Kelvin downloads the three files into `state/<version>/`, checks the signature, renames the download to its trusted name only when the hash matched, copies it into a private folder `stage-<id>` while hashing the copy, unpacks that copy with limits (a deadline, a cap on the listing and on the unpacked bytes), requires `Kelvin/app-<version>` with no links, checks that the files equal the list inside it and that the package says the release's version, syncs every file and folder, and moves the unpacked version to `state/<version>/unit`. The archive is deleted.

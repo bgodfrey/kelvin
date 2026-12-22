@@ -280,21 +280,18 @@ pub(crate) const SETTLE: Duration = Duration::from_millis(150);
 
 #[cfg(target_os = "macos")]
 pub(crate) mod metal {
-    //! Present times from a CAMetalLayer. wgpu acquires and presents the drawable itself and
-    //! exposes neither, so the traced window's layer becomes an instance of a subclass of its
-    //! own class whose `nextDrawable` adds a Metal presented handler to each drawable it
-    //! returns. Only that layer changes, only while tracing or while a transparent window with
-    //! a shadow needs to know when its frames land (`macos_window_shape`), and it gets its
-    //! class back when the hook drops.
+    //! Present times from Rune's native Metal backend, which acquires each drawable from its
+    //! CAMetalLayer itself and adds Metal's public presented handler to it (`Log::track`), while
+    //! tracing or while a transparent window with a shadow needs to know when its frames land
+    //! (`macos_window_shape`). wgpu's Metal backend acquires and presents the drawable inside
+    //! wgpu and exposes neither, so a surface on it reports no present times: no layer's class
+    //! changes.
 
     use super::{Presented, Source};
     use objc2_metal::MTLDrawable;
-    use objc2_video::rc::Retained;
-    use objc2_video::runtime::{AnyClass, AnyObject, ClassBuilder, ProtocolObject, Sel};
-    use objc2_video::{Message, msg_send, sel};
+    use objc2_video::runtime::ProtocolObject;
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::ffi::CString;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
@@ -313,8 +310,8 @@ pub(crate) mod metal {
         unsafe { CFRunLoopWakeUp(CFRunLoopGetMain()) }
     }
 
-    /// Drawables acquired and presented on a hooked layer.
-    #[derive(Default)]
+    /// Drawables acquired and presented on a hooked surface.
+    #[derive(Debug, Default)]
     pub(crate) struct Log {
         next: AtomicU64,
         acquired: AtomicU64,
@@ -330,6 +327,24 @@ pub(crate) mod metal {
     impl Log {
         /// A log that only tracks which drawable is on screen, for a window that isn't traced.
         pub(crate) fn untraced() -> Self { Log { untraced: true, ..Default::default() } }
+
+        /// Numbers a drawable just acquired and reports when it reaches the screen.
+        pub(crate) fn track(log: &Arc<Log>, drawable: &ProtocolObject<dyn MTLDrawable>) {
+            let seq = log.next.fetch_add(1, Ordering::Relaxed) + 1;
+            log.acquired.store(seq, Ordering::Release);
+            let log = log.clone();
+            let handler = block2_metal::RcBlock::new(move |d: NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                // SAFETY: Metal passes the presented drawable for the handler's duration.
+                let at = unsafe { d.as_ref() }.presentedTime();
+                if !log.untraced { log.presented.lock().unwrap().push((seq, at)); }
+                if at > 0.0 {
+                    log.on_screen.fetch_max(seq, Ordering::AcqRel);
+                    if log.watch.load(Ordering::Acquire) { wake_main(); }
+                }
+            });
+            // SAFETY: Metal copies the block.
+            unsafe { drawable.addPresentedHandler(block2_metal::RcBlock::as_ptr(&handler)); }
+        }
 
         /// The drawable the last `nextDrawable` returned, once.
         pub(crate) fn acquired(&self) -> Option<u64> {
@@ -362,115 +377,36 @@ pub(crate) mod metal {
         if media >= media_now { now + delta } else { now.checked_sub(delta).unwrap_or(now) }
     }
 
-    /// A hooked layer: its address, original class and log.
-    struct Hooked { addr: usize, base: &'static AnyClass, log: Arc<Log> }
+    /// The log a surface reports its drawables' present times to, while a [`LayerHook`] lives.
+    pub(crate) type Presents = Arc<Mutex<Option<Arc<Log>>>>;
 
-    static LAYERS: Mutex<Vec<Hooked>> = Mutex::new(Vec::new());
-
-    unsafe extern "C-unwind" fn next_drawable(this: &AnyObject, _: Sel) -> *mut AnyObject {
-        let addr = this as *const AnyObject as usize;
-        let hooked = LAYERS.lock().unwrap().iter().find(|h| h.addr == addr).map(|h| (h.base, h.log.clone()));
-        let base = match hooked {
-            Some((base, _)) => base,
-            // The hook dropped while another subclass (key-value observing) sat on top of ours,
-            // so the class stayed. Skip every hooked class, or `super` lands back here.
-            None => original_class(this.class()),
-        };
-        // SAFETY: `base` is the layer's original CAMetalLayer class; the result is +0.
-        let drawable: *mut AnyObject = unsafe { msg_send![super(this, base), nextDrawable] };
-        if let (Some((_, log)), Some(raw)) = (hooked, NonNull::new(drawable)) {
-            let seq = log.next.fetch_add(1, Ordering::Relaxed) + 1;
-            log.acquired.store(seq, Ordering::Release);
-            let handler = block2_metal::RcBlock::new(move |d: NonNull<ProtocolObject<dyn MTLDrawable>>| {
-                // SAFETY: Metal passes the presented drawable for the handler's duration.
-                let at = unsafe { d.as_ref() }.presentedTime();
-                if !log.untraced { log.presented.lock().unwrap().push((seq, at)); }
-                if at > 0.0 {
-                    log.on_screen.fetch_max(seq, Ordering::AcqRel);
-                    if log.watch.load(Ordering::Acquire) { wake_main(); }
-                }
-            });
-            // SAFETY: nextDrawable returns a CAMetalDrawable, which conforms to MTLDrawable;
-            // Metal copies the block.
-            unsafe {
-                let drawable = raw.cast::<ProtocolObject<dyn MTLDrawable>>().as_ref();
-                drawable.addPresentedHandler(block2_metal::RcBlock::as_ptr(&handler));
-            }
-        }
-        drawable
-    }
-
-    const HOOKED_PREFIX: &str = "RunePresentTimed_";
-
-    /// The superclass of the hooked class nearest the root in `class`'s chain.
-    fn original_class(class: &'static AnyClass) -> &'static AnyClass {
-        let mut hooked = None;
-        let mut next = Some(class);
-        while let Some(class) = next {
-            if class.name().to_bytes().starts_with(HOOKED_PREFIX.as_bytes()) { hooked = Some(class); }
-            next = class.superclass();
-        }
-        hooked.and_then(AnyClass::superclass).expect("next_drawable only runs on a hooked class")
-    }
-
-    /// The hooked subclass of `base`, made once per class.
-    fn hooked_class(base: &AnyClass) -> Option<&'static AnyClass> {
-        static CLASSES: Mutex<Vec<(usize, &'static AnyClass)>> = Mutex::new(Vec::new());
-        let mut classes = CLASSES.lock().unwrap();
-        let key = base as *const AnyClass as usize;
-        if let Some((_, class)) = classes.iter().find(|(k, _)| *k == key) { return Some(class); }
-        let name = CString::new(format!("{HOOKED_PREFIX}{}", base.name().to_str().ok()?)).ok()?;
-        let class = match ClassBuilder::new(&name, base) {
-            Some(mut builder) => {
-                // SAFETY: the signature matches -[CAMetalLayer nextDrawable].
-                unsafe { builder.add_method(sel!(nextDrawable), next_drawable as unsafe extern "C-unwind" fn(_, _) -> _); }
-                builder.register()
-            }
-            None => AnyClass::get(&name)?,
-        };
-        classes.push((key, class));
-        Some(class)
-    }
-
-    /// A surface's layer, reporting present times to a [`Log`] until dropped.
+    /// A surface's drawables, reporting present times to a [`Log`] until dropped.
     pub(crate) struct LayerHook {
-        layer: Retained<AnyObject>,
-        base: &'static AnyClass,
-        class: &'static AnyClass,
+        #[cfg_attr(not(feature = "metal-backend"), allow(dead_code))]
+        slot: Presents,
     }
 
     impl LayerHook {
-        /// `None` when the surface isn't a plain CAMetalLayer on Metal.
+        /// `None` when the surface isn't Rune's native Metal backend, which acquires each
+        /// drawable itself and numbers it through [`Log::track`].
         pub(crate) fn attach(surface: &wgpu::Surface<'_>, log: Arc<Log>) -> Option<Self> {
-            // SAFETY: the layer is only retained and has its class swapped for a subclass of its
-            // class without state; wgpu keeps using it as a CAMetalLayer.
-            // Under wgpu's lock until the class is swapped, so wgpu doesn't use the layer in between.
-            crate::gpu::with_layer(surface, |layer| Self::hook(layer.retain(), log))?
-        }
-
-        fn hook(layer: Retained<AnyObject>, log: Arc<Log>) -> Option<Self> {
-            let metal = AnyClass::get(c"CAMetalLayer")?;
-            let base = layer.class();
-            // SAFETY: isKindOfClass: takes any class.
-            let is_metal: bool = unsafe { msg_send![&*layer, isKindOfClass: metal] };
-            if !is_metal { return None; }
-            let class = hooked_class(base)?;
-            LAYERS.lock().unwrap().push(Hooked { addr: Retained::as_ptr(&layer) as usize, base, log });
-            // SAFETY: the subclass adds no ivars, so the instance layout is unchanged.
-            unsafe { AnyObject::set_class(&layer, class) };
-            Some(LayerHook { layer, base, class })
+            #[cfg(feature = "metal-backend")]
+            {
+                let slot = crate::gpu::metal::presents(surface)?;
+                *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(log);
+                Some(LayerHook { slot })
+            }
+            #[cfg(not(feature = "metal-backend"))]
+            {
+                let _ = (surface, log);
+                None
+            }
         }
     }
 
     impl Drop for LayerHook {
         fn drop(&mut self) {
-            // Leave a class someone else swapped in since (key-value observing) alone.
-            if std::ptr::eq(self.layer.class(), self.class) {
-                // SAFETY: restores the original class; layouts are identical.
-                unsafe { AnyObject::set_class(&self.layer, self.base) };
-            }
-            let addr = Retained::as_ptr(&self.layer) as usize;
-            LAYERS.lock().unwrap().retain(|h| h.addr != addr);
+            *self.slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
     }
 

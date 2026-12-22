@@ -14,7 +14,6 @@ use crate::libeval::drc_rule::DrcConstraintType;
 
 use super::super::expr::item::ItemId;
 use super::super::expr::sharded::OnceMap;
-use super::super::board::Board;
 use super::super::expr::ExprBoard;
 use super::super::item::{
     Drawing,
@@ -33,8 +32,8 @@ use super::eval::maximum_clearance;
 use super::geometry::zone_bbox;
 use super::item_props::{clearance_overrides, is_on_copper_layer, zone_of};
 use super::provider::for_each_geometry_item;
-use super::copper_clearance::ZoneSegments;
 use super::rtree::DrcRtree;
+use super::zone_query::CopperZone;
 
 const _: fn() = || {
     fn send_sync<T: Send + Sync>() {}
@@ -56,12 +55,11 @@ pub struct DrcCaches {
     item_clearance: OnceLock<i32>,
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
-    copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
+    copper_zone_queries: OnceMap<ItemId, Option<Arc<CopperZone>>>,
     copper_slivers: OnceLock<Vec<Vec<V2>>>,
+    sliver_layers: Lset,
     run_caches: Option<Arc<RunCaches>>,
 }
-
-type ZoneFills = Vec<(PcbLayerId, Arc<ShapePolySet>)>;
 
 pub type Spots = Vec<(V2, V2)>;
 
@@ -71,44 +69,51 @@ pub enum CopperRef<'a> {
     Fill(Option<Arc<ShapePolySet>>),
 }
 
-enum Copper {
-    Pad(Shared<Footprint>, usize),
-    Track(BoardTrack),
-    Fill(Option<Arc<ShapePolySet>>),
+struct DigestWriter(blake3::Hasher);
+
+impl std::fmt::Write for DigestWriter {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.0.update(text.as_bytes());
+        Ok(())
+    }
 }
 
-impl Copper {
-    fn of(item: &CopperRef) -> Copper {
+fn digest_write(writer: &mut DigestWriter, args: std::fmt::Arguments) {
+    std::fmt::Write::write_fmt(writer, args).expect("a digest takes every write");
+}
+
+fn copper_digest(items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32) -> blake3::Hash {
+    let mut writer = DigestWriter(blake3::Hasher::new());
+    digest_write(&mut writer, format_args!("{max_error} {epsilon} {widths:?} {};", items.len()));
+    for item in items {
         match item {
-            CopperRef::Pad(footprint, pad) => Copper::Pad((*footprint).clone(), *pad),
-            CopperRef::Track(track) => Copper::Track((*track).clone()),
-            CopperRef::Fill(fill) => Copper::Fill(fill.clone()),
+            CopperRef::Pad(footprint, pad) => digest_write(&mut writer, format_args!("P{:?};", footprint.pads[*pad])),
+            CopperRef::Track(track) => digest_write(&mut writer, format_args!("T{track:?};")),
+            CopperRef::Fill(None) => digest_write(&mut writer, format_args!("N;")),
+            CopperRef::Fill(Some(poly)) => {
+                digest_write(&mut writer, format_args!("F{};", poly.outline_count()));
+                for polygon in poly.cpolygons() {
+                    digest_write(&mut writer, format_args!("{};", polygon.len()));
+                    for chain in polygon {
+                        if chain.arc_count() > 0 {
+                            digest_write(&mut writer, format_args!("A{chain:?};"));
+                            continue;
+                        }
+                        digest_write(&mut writer, format_args!("{} {} {};", chain.cpoints().len(), chain.is_closed(), chain.width()));
+                        for point in chain.cpoints() {
+                            writer.0.update(&point.x.to_le_bytes());
+                            writer.0.update(&point.y.to_le_bytes());
+                        }
+                    }
+                }
+            }
         }
     }
-
-    fn is_current(&self, item: &CopperRef) -> bool {
-        match (self, item) {
-            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => std::ptr::eq::<Footprint>(&**a, &***b) && a_pad == b_pad,
-            _ => true,
-        }
-    }
-
-    fn is(&self, item: &CopperRef) -> bool {
-        match (self, item) {
-            (Copper::Pad(a, a_pad), CopperRef::Pad(b, b_pad)) => self.is_current(item) || a.pads[*a_pad] == b.pads[*b_pad],
-            (Copper::Track(a), CopperRef::Track(b)) => a == *b,
-            (Copper::Fill(Some(a)), CopperRef::Fill(Some(b))) => Arc::ptr_eq(a, b),
-            (Copper::Fill(None), CopperRef::Fill(None)) => true,
-            _ => false,
-        }
-    }
+    writer.0.finalize()
 }
 
 struct NarrowSpots {
-    items: Vec<Copper>,
-    max_error: i32,
-    widths: Vec<i32>,
-    epsilon: i32,
+    digest: blake3::Hash,
     spots: Arc<Vec<Spots>>,
     used: AtomicU64,
 }
@@ -125,87 +130,66 @@ struct TextShape {
 #[derive(Default)]
 pub struct RunCaches {
     generation: AtomicU64,
-    zone_trees: Mutex<HashMap<(ItemId, Kiid), (ZoneFills, Arc<DrcRtree>)>>,
     narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
     text_shapes: RwLock<HashMap<Kiid, Arc<TextShape>>>,
-    zone_segments: Mutex<HashMap<(ItemId, Kiid, PcbLayerId), (Arc<ShapePolySet>, Arc<ZoneSegments>)>>,
 }
 
 impl RunCaches {
-    fn zone_tree(&self, zone: (ItemId, Kiid), fills: ZoneFills, build: impl FnOnce() -> DrcRtree) -> Arc<DrcRtree> {
-        if let Some((built_from, tree)) = self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).get(&zone)
-            && built_from.len() == fills.len()
-            && built_from.iter().zip(&fills).all(|((a, a_fill), (b, b_fill))| a == b && Arc::ptr_eq(a_fill, b_fill))
-        {
-            return tree.clone();
-        }
-        let tree = Arc::new(build());
-        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).insert(zone, (fills, tree.clone()));
-        tree
-    }
-
-    fn zone_segments(&self, key: (ItemId, Kiid, PcbLayerId), fill: Arc<ShapePolySet>, build: impl FnOnce(&ShapePolySet) -> ZoneSegments) -> Arc<ZoneSegments> {
-        if let Some((built_from, segments)) = self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).get(&key)
-            && Arc::ptr_eq(built_from, &fill)
-        {
-            return segments.clone();
-        }
-        let segments = Arc::new(build(&fill));
-        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).insert(key, (fill, segments.clone()));
-        segments
-    }
-
     fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
+        let digest = copper_digest(items, max_error, widths, epsilon);
         let cached = self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
-        if let Some(cached) = cached
-            && cached.max_error == max_error
-            && cached.widths == widths
-            && cached.epsilon == epsilon
-            && cached.items.len() == items.len()
-            && cached.items.iter().zip(items).all(|(a, b)| a.is(b))
-        {
-            if cached.items.iter().zip(items).all(|(a, b)| a.is_current(b)) {
-                cached.used.store(self.generation.load(Ordering::Relaxed), Ordering::Relaxed);
-            } else {
-                self.store_narrow_spots(key, items, max_error, widths, epsilon, cached.spots.clone());
-            }
+        if let Some(cached) = cached.filter(|cached| cached.digest == digest) {
+            cached.used.store(self.generation.load(Ordering::Relaxed), Ordering::Relaxed);
             return cached.spots.clone();
         }
         let spots = Arc::new(find());
-        self.store_narrow_spots(key, items, max_error, widths, epsilon, spots.clone());
-        spots
-    }
-
-    fn store_narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, spots: Arc<Vec<Spots>>) {
         let used = AtomicU64::new(self.generation.load(Ordering::Relaxed));
-        let entry = NarrowSpots { items: items.iter().map(Copper::of).collect(), max_error, widths: widths.to_vec(), epsilon, spots, used };
-        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(entry));
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(NarrowSpots { digest, spots: spots.clone(), used }));
+        spots
     }
 
     #[cfg(test)]
     pub fn entries(&self) -> usize {
-        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).len() + self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).len() + self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).len() + self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).len() + self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).len()
+    }
+
+    #[cfg(test)]
+    pub fn held_bytes(&self) -> usize {
+        fn shape_bytes(shape: &Shape) -> usize {
+            std::mem::size_of::<Shape>()
+                + match shape {
+                    Shape::Compound(compound) => compound.shapes().iter().map(shape_bytes).sum(),
+                    Shape::LineChain(chain) => chain.heap_bytes(),
+                    Shape::PolySet(poly) => poly.heap_bytes(),
+                    _ => 0,
+                }
+        }
+        let spots: usize = self
+            .narrow_spots
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|entry| std::mem::size_of::<NarrowSpots>() + entry.spots.capacity() * std::mem::size_of::<Spots>() + entry.spots.iter().map(|spots| spots.capacity() * std::mem::size_of::<(V2, V2)>()).sum::<usize>())
+            .sum();
+        let texts: usize = self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).values().map(|entry| std::mem::size_of::<TextShape>() + entry.shown.capacity() + shape_bytes(&entry.shape)).sum();
+        spots + texts
     }
 
     pub fn clear(&self) {
-        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).clear();
-        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
-    pub fn evict(&self, board: &Board, keep_text_shapes: bool, keep_narrow_spots: bool) {
+    pub fn between_checks(&self, keep_narrow_spots: bool) {
+        self.evict(false, keep_narrow_spots);
+        self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    pub fn evict(&self, keep_text_shapes: bool, keep_narrow_spots: bool) {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let used = |stamp: &AtomicU64| stamp.load(Ordering::Relaxed) == generation;
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| keep_narrow_spots || used(&entry.used));
         self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).retain(|_, entry| keep_text_shapes || used(&entry.used));
-        let live = |zone: ItemId| match zone {
-            ItemId::Zone(index) => board.zones.get(index as usize),
-            ItemId::FpZone { footprint, zone } => board.footprints.get(footprint as usize).and_then(|footprint| footprint.zones.get(zone as usize)),
-            _ => None,
-        };
-        self.zone_trees.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid), _| live(zone).is_some_and(|data| data.uuid == uuid));
-        self.zone_segments.lock().unwrap_or_else(PoisonError::into_inner).retain(|&(zone, uuid, _), _| live(zone).is_some_and(|data| data.uuid == uuid));
     }
 
     fn text_shape(&self, text: &Text, shown: String, in_footprint: bool, max_error: i32, draw: impl FnOnce() -> Shape) -> Arc<Shape> {
@@ -371,8 +355,9 @@ impl DrcCaches {
             item_clearance: OnceLock::new(),
             zone_bboxes,
             copper_items: OnceLock::new(),
-            copper_zone_trees: OnceMap::default(),
+            copper_zone_queries: OnceMap::default(),
             copper_slivers: OnceLock::new(),
+            sliver_layers: engine.examined_layers(copper),
             run_caches: engine.run_caches(),
         }
     }
@@ -409,7 +394,7 @@ impl DrcCaches {
         if let Some(found) = self.copper_slivers.get() {
             return found;
         }
-        let found = super::sliver_checker::find_slivers(board);
+        let found = super::sliver_checker::find_slivers(board, self.sliver_layers);
         self.copper_slivers.get_or_init(|| found)
     }
 
@@ -436,17 +421,6 @@ impl DrcCaches {
             .clone()
     }
 
-    pub fn zone_segments(&self, board: &ExprBoard, zone: ItemId, layer: PcbLayerId, build: impl FnOnce(&ShapePolySet) -> ZoneSegments) -> Arc<ZoneSegments> {
-        let fill = board.zone_fill(zone, layer);
-        match &self.run_caches {
-            Some(shared) => {
-                let uuid = zone_of(board.board, zone).expect("a zone").uuid;
-                shared.zone_segments((zone, uuid, layer), fill, build)
-            }
-            None => Arc::new(build(&fill)),
-        }
-    }
-
     pub fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
         match &self.run_caches {
             Some(shared) => shared.narrow_spots(key, items, max_error, widths, epsilon, find),
@@ -465,30 +439,40 @@ impl DrcCaches {
         }
     }
 
-    pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<DrcRtree>> {
-        self.copper_zone_trees.get_or_init(zone, || {
-            let pcb = board.board;
-            let data = zone_of(pcb, zone)?;
-            if data.is_rule_area || !is_on_copper_layer(pcb, zone) {
+    pub fn copper_zone(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<CopperZone>> {
+        self.copper_zone_queries.get_or_init(zone, || {
+            let data = zone_of(board.board, zone)?;
+            if data.is_rule_area || !is_on_copper_layer(board.board, zone) {
                 return None;
             }
-            let build = || {
-                let mut tree = DrcRtree::new();
-                for layer in data.layers.seq() {
-                    if layer.is_copper() {
-                        tree.insert(board, zone, layer, 0, false);
-                    }
-                }
-                tree
-            };
-            Some(match &self.run_caches {
-                Some(shared) => {
-                    let filled = data.layers.seq().into_iter().filter(|layer| layer.is_copper() && data.fills.contains_key(layer));
-                    let fills = filled.map(|layer| (layer, board.zone_fill(zone, layer))).collect();
-                    shared.zone_tree((zone, data.uuid), fills, build)
-                }
-                None => Arc::new(build()),
-            })
+            CopperZone::new(board, zone).map(Arc::new)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::track::Track;
+
+    #[test]
+    fn narrow_spots_are_found_again_when_any_copper_input_changes_and_reused_when_none_does() {
+        let caches = RunCaches::default();
+        let track = |width: i32, end_x: i32| BoardTrack::Track(Track { start: V2::new(0, 0), mid: None, end: V2::new(end_x, 0), width, layer: F_CU, has_solder_mask: false, local_solder_mask_margin: None, net: 1, locked: false, uuid: Kiid::NIL });
+        let mut finds = 0;
+        let mut spots = |track: &BoardTrack, widths: &[i32]| {
+            caches.narrow_spots((1, F_CU), &[CopperRef::Track(track)], 5_000, widths, 10, || {
+                finds += 1;
+                vec![vec![(V2::new(finds, 0), V2::new(finds, 1))]]
+            });
+        };
+        let (first, wider, longer) = (track(200_000, 1_000_000), track(250_000, 1_000_000), track(200_000, 2_000_000));
+        spots(&first, &[100_000]);
+        spots(&first.clone(), &[100_000]);
+        spots(&wider, &[100_000]);
+        spots(&longer, &[100_000]);
+        spots(&longer, &[120_000]);
+        assert_eq!(finds, 4, "an equal input reuses the spots; a changed width, end or minimum width finds them again");
     }
 }

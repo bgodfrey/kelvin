@@ -128,6 +128,9 @@ pub struct DrcEngine {
     examined_nets: Option<Arc<HashSet<i32>>>,
     examined_items: Option<Arc<HashSet<Kiid>>>,
     examined_near: Option<Arc<Vec<Box2I>>>,
+    examined_layers: Option<Lset>,
+    examined_zones: Option<Arc<HashSet<Kiid>>>,
+    examined_local_items: Option<Arc<HashSet<Kiid>>>,
 }
 
 impl DrcEngine {
@@ -166,6 +169,9 @@ impl DrcEngine {
             examined_nets: None,
             examined_items: None,
             examined_near: None,
+            examined_layers: None,
+            examined_zones: None,
+            examined_local_items: None,
         };
         engine.load_implicit_rules(board);
         let loaded = rules.map_or(Ok(()), |text| engine.load_rules(text, source, &board.layer_choices)).and_then(|()| engine.compile_rules());
@@ -489,6 +495,30 @@ impl DrcEngine {
 
     pub fn examine_near(&mut self, boxes: Arc<Vec<Box2I>>) {
         self.examined_near = Some(boxes);
+    }
+
+    pub fn examine_layers(&mut self, layers: Lset) {
+        self.examined_layers = Some(layers);
+    }
+
+    pub fn examine_local_items(&mut self, items: Arc<HashSet<Kiid>>) {
+        self.examined_local_items = Some(items);
+    }
+
+    pub(crate) fn examines_local_item(&self, uuid: Kiid) -> bool {
+        self.examined_local_items.as_ref().is_none_or(|items| items.contains(&uuid))
+    }
+
+    pub fn examine_zones(&mut self, zones: Arc<HashSet<Kiid>>) {
+        self.examined_zones = Some(zones);
+    }
+
+    pub(crate) fn examined_layers(&self, all: Lset) -> Lset {
+        self.examined_layers.map_or(all, |layers| layers.and(all))
+    }
+
+    pub(crate) fn examines_zone(&self, uuid: Kiid) -> bool {
+        self.examined_zones.as_ref().is_none_or(|zones| zones.contains(&uuid))
     }
 
     pub(crate) fn examines_all_places(&self) -> bool {

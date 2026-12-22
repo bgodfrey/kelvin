@@ -60,6 +60,9 @@ pub(super) fn drc_notice(checks: &Checks, revision: u64) -> Option<DrcNotice> {
     if checks.stale(revision) {
         return Some(DrcNotice { sentence: "DRC has not run since your last edit. Run DRC from the Inspect menu.".to_owned(), run_drc: true });
     }
+    if checks.updated_after_edit() {
+        return Some(DrcNotice { sentence: "DRC was updated only near your last edit. Run a full DRC from the Inspect menu.".to_owned(), run_drc: true });
+    }
     let errors = checks.drc.as_ref().map_or(0, |finished| finished.markers.errors);
     let noun = if errors == 1 { "error" } else { "errors" };
     (errors > 0).then(|| DrcNotice { sentence: format!("DRC shows {errors} {noun}."), run_drc: false })

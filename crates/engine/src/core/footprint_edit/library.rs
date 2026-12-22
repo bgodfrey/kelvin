@@ -41,6 +41,7 @@ pub(in super::super) const NEW: CommandDef = CommandDef {
         ArgDef::new("package", ArgKind::Json, "Instead of pads, a land pattern from datasheet sizes in mm, such as {\"type\":\"connector\",\"rows\":4,\"columns\":1,\"pitch\":2.54,\"body\":[2.54,10.16],\"pad\":[1.7,1.7],\"drill\":1.0}. Types: chip (length, width, terminal; each a number or [min,max]), soic, sot (pins, pitch, body and span, lead_length, lead_width, or land {pad:[w,h],spacing}), qfp (pins, pitch, span, body, lead_length, lead_width), qfn (the same without body), bga (rows, columns, pitch, body, ball), dip (pins, pitch, row_spacing, body, pad, drill), connector (rows, columns, pitch, body, pad, row_pitch?, drill?; pads count row by row from the top left, pin 1 at the origin). Not with pads; omit both to create a footprint without pads."),
         ArgDef::new("description", ArgKind::Text, "Footprint description.").default("\"\""),
         ArgDef::new("pin1_mark_mm", ArgKind::Json, "With pads only: [x,y], the centre of a filled 0.3 mm pin 1 dot on the front silkscreen. Refused without a pad numbered 1, or nearer than 0.1 mm to a pad mask opening."),
+        ArgDef::new("pin_numbers", ArgKind::Json, "With package only: the pin numbers of the symbol that will use the footprint, in the order its pins are listed. When some of them name no pad and their count is the pad count, the pads take these numbers in package order instead of 1 to N; otherwise the pads keep their numbers."),
     ],
     kicad_actions: &["pcbnew.ModuleEditor.newFootprint"],
     run: new_footprint,
@@ -293,6 +294,10 @@ fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if pin1_mark.is_some() && !matches!(laid_out, Some(("pads", _))) {
         return Err(CommandError::argument("pin1_mark_mm", "goes with pads; a package draws its own pin 1 mark".to_string()));
     }
+    let pin_numbers = args.opt_json("pin_numbers").filter(|numbers| !numbers.is_null());
+    if pin_numbers.is_some() && !matches!(laid_out, Some(("package", _))) {
+        return Err(CommandError::argument("pin_numbers", "goes with package; pads carry their own numbers".to_string()));
+    }
     if let Some((argument, layout)) = laid_out {
         if footprint_exists(commit.design(), nickname, &dir, &base) {
             return Err(CommandError::Refused(format!("Footprint '{nickname}:{base}' already exists.")));
@@ -303,7 +308,11 @@ fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         } else {
             crate::parts::create::package_land(&base, layout, description)
         };
-        let footprint = built.map_err(|e| CommandError::argument(argument, e.to_string()))?;
+        let mut footprint = built.map_err(|e| CommandError::argument(argument, e.to_string()))?;
+        if let Some(numbers) = pin_numbers {
+            let numbers: Vec<String> = serde_json::from_value(numbers.clone()).map_err(|e| CommandError::argument("pin_numbers", e.to_string()))?;
+            crate::parts::create::number_pads_by_pins(&mut footprint, &numbers).map_err(|e| CommandError::argument("pin_numbers", e.to_string()))?;
+        }
         let issues = crate::pcb::footprint_editor::checker::run_checks(&footprint, None, &commit.design().footprint_editor.settings);
         if !issues.is_empty() {
             let settings = crate::pcb::design_settings::BoardDesignSettings::load(None, &crate::pcb::board::Board::default());

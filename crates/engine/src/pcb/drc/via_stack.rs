@@ -140,7 +140,11 @@ pub fn run(run: &mut DrcRun) -> bool {
     if !run.is_error_limit_exceeded(DrcCode::MicroviaStackNotFilled) {
         check_loose_microvias(run);
     }
-    if !run.cancelled && !(run.is_error_limit_exceeded(DrcCode::MicroviaCrossesCore) && run.is_error_limit_exceeded(DrcCode::MicroviaSpansDielectrics)) {
+    !run.cancelled
+}
+
+pub fn run_constructability(run: &mut DrcRun) -> bool {
+    if !(run.is_error_limit_exceeded(DrcCode::MicroviaCrossesCore) && run.is_error_limit_exceeded(DrcCode::MicroviaSpansDielectrics)) {
         check_constructability(run);
     }
     !run.cancelled

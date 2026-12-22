@@ -108,9 +108,10 @@ setup/rule_editor/mod.rs	whole design	2
 setup/rules.rs	whole design	1
 setup/stackup.rs	whole design	1
 shell/agentbar/agents.rs	file	2
+shell/agentbar/models.rs	file	1
 shell/agentbar/run.rs	file	3
 shell/agentbar/run.rs	process	1
-shell/agentbar/run.rs	wait	2
+shell/agentbar/run.rs	wait	9
 shell/agentbar/store.rs	file	6
 shell/append_board.rs	whole design	1
 shell/attach.rs	wait	8

@@ -104,6 +104,7 @@ impl fmt::Display for ConfigError {
 }
 
 pub struct Ask<'a> {
+    pub choice: &'a super::models::Choice,
     pub prompt: &'a str,
     pub session: Option<&'a str>,
     pub kelvin: &'a Path,
@@ -282,6 +283,7 @@ impl Agent {
             Like::Claude => {
                 stdin = user_line(ask.prompt);
                 let mut args = words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__kelvin", "--append-system-prompt", BRIEF]);
+                ask.choice.append(self.like, &mut args);
                 if let Some(session) = session {
                     args.extend(words(&["--resume", session]));
                 }
@@ -289,6 +291,7 @@ impl Agent {
             }
             Like::Codex => {
                 let mut args = codex_head(&work);
+                ask.choice.append(self.like, &mut args);
                 let mut settings = self.codex_settings(&work, home.as_ref());
                 settings.extend([
                     format!("mcp_servers.kelvin.command={}", toml_string(&kelvin)),

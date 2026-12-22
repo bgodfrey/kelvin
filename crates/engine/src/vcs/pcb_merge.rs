@@ -51,7 +51,7 @@ impl Item<'_> {
 fn item_set(board: &Board) -> Vec<Item<'_>> {
     let mut items: Vec<Item> = Vec::new();
     items.extend(board.tracks.iter().map(Item::Track));
-    items.extend(board.zones.iter().map(Item::Zone));
+    items.extend(board.zones.iter().map(|zone| Item::Zone(zone)));
     items.extend(board.generators.iter().map(Item::Generator));
     items.extend(board.footprints.iter().map(|footprint| Item::Footprint(footprint)));
     items.extend(board.drawings.iter().map(Item::Drawing));

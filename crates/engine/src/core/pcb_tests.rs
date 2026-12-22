@@ -86,7 +86,7 @@ fn kitchen_sink() -> (crate::pcb::board::Board, Vec<BoardItem>) {
     items.extend(board.footprints.iter().map(|footprint| BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(footprint))));
     items.extend(board.drawings.iter().cloned().map(BoardItem::Drawing));
     items.extend(board.tracks.iter().cloned().map(BoardItem::Track));
-    items.extend(board.zones.iter().cloned().map(|mut zone| {
+    items.extend(board.zones.iter().map(|zone| crate::pcb::zone::Zone::clone(zone)).map(|mut zone| {
         zone.is_filled = false;
         zone.fills.clear();
         BoardItem::Zone(zone)

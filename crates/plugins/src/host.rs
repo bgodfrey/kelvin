@@ -9,9 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-
 use kelvin_engine::parts::datasheet::text::Page;
-
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
@@ -64,6 +62,7 @@ pub(crate) struct HostState {
     mode: Mode,
     pub(crate) by_user: bool,
     pub(crate) attached: bool,
+    pub(crate) app: Option<Value>,
     pub(crate) doubtful: bool,
     clean: DraftMark,
     sdk: std::cell::OnceCell<Vec<kelvin_engine::ax::Doc>>,
@@ -97,6 +96,7 @@ impl HostState {
             mode,
             by_user: false,
             attached: false,
+            app: script.app.clone(),
             doubtful: false,
             clean,
             sdk: Default::default(),
@@ -434,7 +434,7 @@ impl Host<'_> {
             }
             "summary" => {
                 permissions.require_any_read("kelvin.summary")?;
-                facade::summary(self.engine, permissions, parse(op, args)?)
+                facade::summary(self.engine, permissions, self.state.app.as_ref(), parse(op, args)?)
             }
             "connections" => facade::trace(self.engine, permissions, args),
             "find" => {

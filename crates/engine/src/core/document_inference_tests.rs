@@ -136,6 +136,21 @@ fn a_command_without_document_runs_on_the_only_schematic() {
 }
 
 #[test]
+fn issue_39_a_label_or_no_connect_at_a_point_runs_on_the_only_schematic() {
+    let point = [25_400_000, 25_400_000];
+
+    let (_dir, mut engine) = one_schematic("label-add");
+    runs_without_document(&mut engine, "label.add", json!({ "text": "CANH", "at": point }));
+
+    let (_dir, mut engine) = one_schematic("no-connect-add");
+    runs_without_document(&mut engine, "no_connect.add", json!({ "at": point }));
+
+    let mut engine = three_schematics("label-add-refusal");
+    let refused = engine.apply_batch(&[call("label.add", json!({ "text": "CANH", "at": point }))]).unwrap_err().to_string();
+    assert!(refused.contains("3 schematic documents") && refused.contains("b.kicad_sch"), "{refused}");
+}
+
+#[test]
 fn queries_without_document_run_on_the_only_schematic() {
     let (_dir, mut engine) = one_schematic("queries");
     engine

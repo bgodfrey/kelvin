@@ -612,6 +612,8 @@ fn before_running(s: &State, editor: &Editor) -> Option<El> {
             Some(("DRC has not run on this board yet.".to_owned(), c.warning))
         } else if s.checks.stale(revision) {
             Some(("DRC has not run since your last edit.".to_owned(), c.warning))
+        } else if s.checks.updated_after_edit() {
+            Some(("DRC was updated only near your last edit. Run a full DRC.".to_owned(), c.warning))
         } else {
             let errors = s.checks.drc.as_ref().map_or(0, |finished| finished.markers.errors);
             (errors > 0).then(|| (format!("DRC shows {errors} {}.", if errors == 1 { "error" } else { "errors" }), c.warning))

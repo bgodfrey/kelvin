@@ -65,7 +65,7 @@ Each call gets one line back: `{"ok": value}` or `{"error": "message"}`. For mos
 
 One call runs at a time on a connection. During a call, any line but a cancel is dropped and answered with `a call is already waiting; cancel it first`, ahead of the first call's reply. `{"cancel": true}` has no reply of its own. A call that waits for review, waits its turn or runs beside the frame is answered with `{"error": "cancelled by the client"}`. A change that was already applied stays. While no call is waiting, a line that is not JSON ends the session.
 
-Other errors a client can meet: `the app closed`, `the app has no project open`, `the user stopped this agent in Kelvin; it can do nothing more` and `unknown tool: <name>`.
+Other errors a client can meet: `the app closed`, `the app has no project open`, `the user stopped this agent in Kelvin; it can do nothing more` and `unknown tool: <name>`. With no project open the text goes on with the design the session was last served: ``the app has no project open; this session last served `Board V2` (<path>). Ask the person to open a project: calls follow the design that is open``. When a dialog is open, the text names it instead: ``the app has no project open; Kelvin is asking 'Recover unsaved changes', and the person must answer it in the app first``. While a project loads it reads ``the app is opening `<file>`; repeat the call``.
 
 ### Names the app answers
 
@@ -102,16 +102,27 @@ The wire refuses `open` because the app holds its own project. `redo` applies at
 
 The app also answers every engine command and every design query by its own name, with `_` for each dot: `item.move` is `item_move`. A command called this way goes to the person's review, like `edit`. The Git queries are not answered by their own names; `query` takes them. The command and query families grow with the engine. A new name of any other kind goes into the table above.
 
+### Which design a session serves
+
+A session works on the design of its own tab while it is busy, and follows the tab the person has in front of them once it is idle. Busy means a call that runs or waits, a proposal that waits for review, an agent started from the agent bar, or a last call that ended less than 60 s ago. When an idle session makes its next call and another project is in front (opened in a new tab, switched to, or left when its tab closed), the app moves the session and answers that one call, whatever it is, with `{"error": "design_changed", "moved": true, "applied": false, "bound": {"project", "path"}, "active": {"project", "path"}, "next": ...}` and does nothing else; the call after it works on the open design.
+
+Each session also keeps the design it last read as its bound design. When the open design changes under a session (another project opens in its tab), the first write (`execute`, `plugin` run, `edit`, `apply_batch`, a command by its own name, `save`, `vcs`, `project`, `render` with `save`) is refused with the same fields (`moved` is false) and nothing changes. A whole `summary` that is not `format: "json"` (`open` reads one) reads the design that is open now and binds the session to it; reads of any other kind already answer from the open design. The `format: "json"` summary that `do` reads after a script never rebinds, so a `do` cannot save a design that its script did not edit.
+
+The whole `summary` (`open` and `kelvin.summary()` in a script) carries `app: {pid, port, project}`: the process that answered, the port it listens on and the path of the open project file. A call that answers without this field was not answered by the app. A standalone `kelvin mcp PROJECT` session never has it.
+
+A level refusal in an attached session reads `this session runs at level L: the app's Session access is X, the MCP server asked level Y (or: asked for no level), the project's .kelvin/agent-level is Z (or: the project has no .kelvin/agent-level file); the cap that holds is ...`. The client adds `this MCP server was started with --level Y, KELVIN_LEVEL=W` for the flags that it was started with.
+
 ### Edits made while the person works
 
 A write that rests on an old read is refused, and nothing changes. Attached sessions in Trusted mode apply at once, so the app keeps, per session, the revision of the agent's last read (`open`, `render`, any query) or last passed write, and refuses the next write when a change that the agent did not make came after it. Review and Auto-apply are not guarded by default: Review shows a proposal to the person, and Auto-apply puts the person in front of each run. `if_revision` guards them too.
 
-Guarded calls are `execute`, `plugin` run, `edit`, `apply_batch` and every command by its own name; `undo` and `save` are not. Two refusals, both `{"applied": false}`:
+Guarded calls are `execute`, `plugin` run, `edit`, `apply_batch` and every command by its own name; `undo` and `save` are not. Three refusals, all `{"applied": false}`:
 
 | `error` | When | Fields |
 | --- | --- | --- |
 | `stale_revision` | The design changed since the agent's read, or since the revision in `if_revision` | `you_saw`, `now`, `changed` (the last 4 changes: `by`, `what`, `items`, `more_items`), `earlier_changes`, `changed_unknown` (more than 64 edits since, so the list is partial), `next` |
 | `user_is_dragging` | The person holds an item in a drag or a tool gesture | `next` |
+| `design_changed` | The session moved to the design in front after it was idle (any call, `moved: true`), or another design opened under it and it writes (`save`, `vcs`, `project` and `render` with `save` are guarded too) | `moved`, `bound`, `active` (each `project`, `path`), `next` |
 
 `do` takes `if_revision`, the revision a call rests on (`kelvin.summary().revision` in a script, `now` in a refusal). The app refuses the call when its revision is another number, in every mode. In a local `kelvin mcp` session the `do` tool makes the same check. The agent's own edits never count as a change, so its writes in a row pass. `open {}` reads the design as it is now, and the same call then passes.
 

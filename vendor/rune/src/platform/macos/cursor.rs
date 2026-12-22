@@ -2,8 +2,6 @@
 //! cursors, which winit would size in pixels (twice too big on Retina).
 
 use std::cell::RefCell;
-#[cfg(feature = "macos-background-cursor")]
-use std::cell::Cell;
 
 use objc2::rc::Retained;
 use objc2::{msg_send, msg_send_id};
@@ -114,8 +112,6 @@ pub(crate) fn set_ns_cursor(cursor: Cursor) {
         static CELL: Option<Retained<NSObject>> = image_cursor(Some("cell"));
     }
     let Some(class) = objc2::runtime::AnyClass::get("NSCursor") else { return };
-    #[cfg(feature = "macos-background-cursor")]
-    sets_cursor_in_background();
     // SAFETY: NSCursor class methods and -set on the main thread.
     unsafe {
         let image = match cursor {
@@ -135,53 +131,27 @@ pub(crate) fn set_ns_cursor(cursor: Cursor) {
             (None, C::ResizeColumn) => msg_send_id![class, resizeLeftRightCursor],
             (None, C::ResizeRow) => msg_send_id![class, resizeUpDownCursor],
             (None, C::Crosshair) => msg_send_id![class, crosshairCursor],
-            // Public from macOS 15; before that only as the private selectors winit uses.
-            (None, C::ZoomIn) => named(class, &[objc2::sel!(zoomInCursor), objc2::sel!(_zoomInCursor)]),
-            (None, C::ZoomOut) => named(class, &[objc2::sel!(zoomOutCursor), objc2::sel!(_zoomOutCursor)]),
+            // Public from macOS 15; before that the system's own cursor image, else the arrow.
+            (None, C::ZoomIn) => named(class, objc2::sel!(zoomInCursor), "zoomin"),
+            (None, C::ZoomOut) => named(class, objc2::sel!(zoomOutCursor), "zoomout"),
             (None, _) => msg_send_id![class, arrowCursor],
         };
         if let Some(ns) = ns { let _: () = msg_send![&*ns, set]; }
     }
 }
 
-/// The first of `selectors` NSCursor answers, else the arrow.
+/// The cursor `selector` gives when NSCursor answers it (a public class method of a newer
+/// macOS), else the system's cursor image `name` (`image_cursor`), else the arrow.
 ///
 /// # Safety
-/// Main thread; each selector is a class method returning an NSCursor.
-unsafe fn named(class: &objc2::runtime::AnyClass, selectors: &[objc2::runtime::Sel]) -> Option<Retained<NSObject>> {
-    for &sel in selectors {
-        // SAFETY: the caller's; `respondsToSelector:` guards the send.
-        unsafe {
-            let responds: bool = msg_send![class, respondsToSelector: sel];
-            if responds { return msg_send_id![class, performSelector: sel]; }
-        }
-    }
-    // SAFETY: as above.
-    unsafe { msg_send_id![class, arrowCursor] }
-}
-
-/// The window server ignores `[NSCursor set]` from an app that isn't active, which an overlay's
-/// app usually isn't. WindowServer's per-connection `SetsCursorInBackground` property lifts
-/// that; it's private, so it's opt-in (`macos-background-cursor`), looked up at run time and
-/// skipped if it's gone. Without the feature none of its names are in the binary.
-#[cfg(feature = "macos-background-cursor")]
-fn sets_cursor_in_background() {
-    use std::ffi::{c_char, c_void};
-    thread_local! { static DONE: Cell<bool> = const { Cell::new(false) }; }
-    if DONE.with(|done| done.replace(true)) { return; }
-    unsafe extern "C" { fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void; }
-    #[link(name = "CoreFoundation", kind = "framework")]
-    unsafe extern "C" { static kCFBooleanTrue: *const c_void; }
-    const RTLD_DEFAULT: *mut c_void = -2isize as *mut c_void;
-    // SAFETY: both symbols have these C signatures; the key and value outlive the call.
+/// Main thread; `selector` is a class method returning an NSCursor.
+unsafe fn named(class: &objc2::runtime::AnyClass, selector: objc2::runtime::Sel, name: &str) -> Option<Retained<NSObject>> {
+    // SAFETY: the caller's; `respondsToSelector:` guards the send.
     unsafe {
-        let (main, set) = (dlsym(RTLD_DEFAULT, c"_CGSDefaultConnection".as_ptr()), dlsym(RTLD_DEFAULT, c"CGSSetConnectionProperty".as_ptr()));
-        if main.is_null() || set.is_null() { return; }
-        let main: extern "C" fn() -> i32 = std::mem::transmute(main);
-        let set: extern "C" fn(i32, i32, *const c_void, *const c_void) -> i32 = std::mem::transmute(set);
-        let key = objc2_foundation::NSString::from_str("SetsCursorInBackground");
-        let connection = main();
-        set(connection, connection, (&*key as *const objc2_foundation::NSString).cast(), kCFBooleanTrue);
+        let responds: bool = msg_send![class, respondsToSelector: selector];
+        if responds { return msg_send_id![class, performSelector: selector]; }
+        if let Some(cursor) = image_cursor(Some(name)) { return Some(cursor); }
+        msg_send_id![class, arrowCursor]
     }
 }
 

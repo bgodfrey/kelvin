@@ -31,6 +31,8 @@ pub mod zip;
 #[cfg(test)]
 mod carry_over_tests;
 #[cfg(test)]
+mod lock_race_tests;
+#[cfg(test)]
 mod manager_tests;
 #[cfg(test)]
 mod pcm_tests;

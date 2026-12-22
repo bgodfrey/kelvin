@@ -31,7 +31,7 @@ fn solid_on(zone: &Zone, pad: &Pad, layer: PcbLayerId) -> bool {
 }
 
 fn pours(board: &Board) -> impl Iterator<Item = (usize, &Zone)> {
-    board.zones.iter().enumerate().filter(|(_, zone)| !zone.is_rule_area && zone.net > 0 && zone.teardrop_type == TeardropType::None && zone.is_filled)
+    board.zones.iter().map(|zone| &**zone).enumerate().filter(|(_, zone)| !zone.is_rule_area && zone.net > 0 && zone.teardrop_type == TeardropType::None && zone.is_filled)
 }
 
 fn solid_zone(board: &Board, pad: &Pad) -> Option<(usize, Vec<String>)> {

@@ -5,6 +5,7 @@ use kelvin_ax::access::{Access, Level};
 use kelvin_ax::attach::tool_name;
 use kelvin_ax::ax::TOOLS;
 use kelvin_engine::core::QUERIES;
+use kelvin_plugins::Failure;
 use serde_json::{Value, json};
 
 use super::{State, calls_of};
@@ -44,16 +45,39 @@ impl State {
     pub(super) fn admit_agent(&mut self, session: u64, tool: &str, args: &mut Value) -> Result<(), String> {
         let access = self.access_of(session)?;
         let engine = self.engine.as_mut().ok_or("the app has no project open")?;
-        let said = |failure: kelvin_plugins::Failure| failure.to_string();
-        if let Some(def) = QUERIES.iter().find(|def| tool_name(def.name) == tool) {
-            return access.admit(Some(engine), "query", &mut json!({ "name": def.name, "args": args })).map_err(said);
-        }
-        if !TOOLS.iter().any(|def| def.name == tool)
+        let admitted = if let Some(def) = QUERIES.iter().find(|def| tool_name(def.name) == tool) {
+            access.admit(Some(engine), "query", &mut json!({ "name": def.name, "args": args }))
+        } else if !TOOLS.iter().any(|def| def.name == tool)
             && let Ok(Some(mut calls)) = calls_of(tool, args)
         {
-            return access.calls(engine, &mut calls, tool == "preview_batch").map_err(said);
+            access.calls(engine, &mut calls, tool == "preview_batch")
+        } else {
+            access.admit(Some(engine), tool, args)
+        };
+        admitted.map_err(|failure| self.level_refusal(session, failure))
+    }
+
+    pub(super) fn level_refusal(&self, session: u64, mut failure: Failure) -> String {
+        if !failure.error.starts_with("needs level") {
+            return failure.to_string();
         }
-        access.admit(Some(engine), tool, args).map_err(said)
+        let configured = self.agent_bar.home.as_ref().and_then(|home| crate::shell::agentbar::agents::level(&home.config).ok()).unwrap_or_default();
+        let asked = self.agents.levels.get(&session).and_then(|held| held.asked);
+        let pin = self.engine.as_ref().and_then(|engine| kelvin_ax::access::pinned_level(&engine.design().dir));
+        let below_session_access = configured.min(asked.unwrap_or(configured));
+        let effective = below_session_access.min(pin.unwrap_or(configured));
+        let ask = asked.map_or_else(|| "the MCP server asked for no level".to_owned(), |level| format!("the MCP server asked level {}", level.name()));
+        let file = pin.map_or_else(|| "the project has no .kelvin/agent-level file".to_owned(), |level| format!("the project's .kelvin/agent-level is {}", level.name()));
+        let (holder, hint) = if pin.is_some_and(|pin| pin < below_session_access) {
+            ("the project's .kelvin/agent-level", "edit or remove .kelvin/agent-level in the project folder; it can only lower the level")
+        } else if asked.is_some_and(|asked| asked < configured) {
+            ("--level or KELVIN_LEVEL of the MCP server", "start the MCP server without the lower --level or KELVIN_LEVEL")
+        } else {
+            ("the app's Session access", "raise Session access in the app's agent bar; --level, KELVIN_LEVEL and .kelvin/agent-level can only lower it")
+        };
+        failure.cause = format!("this session runs at level {}: the app's Session access is {}, {ask}, {file}; the cap that holds is {holder}", effective.name(), configured.name());
+        failure.hint = hint.to_owned();
+        failure.to_string()
     }
 
     fn written_over_in_a_tab(&self, operation: &str, args: &Value) -> Result<bool, String> {
@@ -76,13 +100,13 @@ impl State {
                 Some(def) if kelvin_engine::core::REWRITES.contains(&def.name) => Err(replaces(def.name)),
                 Some(def) => {
                     let needed = kelvin_plugins::operation(def.name).map_or(Level::All, |op| kelvin_plugins::level_for(&op, &sargs));
-                    level.require(needed, def.name).map_err(|failure| failure.to_string())
+                    level.require(needed, def.name).map_err(|failure| self.level_refusal(session, failure))
                 }
                 None => Err(format!("no Git command has this name: {name}")),
             },
             _ => match kelvin_engine::core::project::find_project_op(&name) {
                 Some(def) if matches!(def.name, "project.import_schematic" | "project.import_board") => Err(replaces(def.name)),
-                Some(def) => level.require(kelvin_plugins::project_needs(def.name, &sargs, &folder), def.name).map_err(|failure| failure.to_string()).and_then(|()| match self.written_over_in_a_tab(def.name, &sargs)? {
+                Some(def) => level.require(kelvin_plugins::project_needs(def.name, &sargs, &folder), def.name).map_err(|failure| self.level_refusal(session, failure)).and_then(|()| match self.written_over_in_a_tab(def.name, &sargs)? {
                     true => Err(replaces(def.name)),
                     false => Ok(()),
                 }),

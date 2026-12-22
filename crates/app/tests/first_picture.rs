@@ -35,12 +35,10 @@ fn open(root: &Path, project: &Path, frames: &str, size: &str) -> (String, Vec<P
 }
 
 const BAR_H: u32 = 52;
-const STATUS_H: u32 = 26;
 const SIDEBAR_W: u32 = 244;
-const INSPECTOR_W: u32 = 272;
 
 fn board_canvas(window: [u32; 2]) -> [u32; 4] {
-    [SIDEBAR_W, BAR_H, window[0] - SIDEBAR_W - INSPECTOR_W, window[1] - BAR_H - STATUS_H]
+    [SIDEBAR_W, BAR_H, window[0] - SIDEBAR_W, window[1] - BAR_H]
 }
 
 fn middle_of_the_canvas(frame: &Path) -> Vec<u8> {
@@ -51,7 +49,7 @@ fn middle_of_the_canvas(frame: &Path) -> Vec<u8> {
 }
 
 #[test]
-#[ignore = "release: first picture integration copies pic_programmer demo opens frames size 924x822 stored not rewritten no jump"]
+#[ignore = "release: first picture integration copies pic_programmer demo opens frames size 1196x848 stored not rewritten no jump"]
 fn an_open_keeps_the_boards_picture_and_the_next_open_of_the_same_board_shows_it_without_a_jump() {
     let reference = PathBuf::from(std::env::var_os("KELVIN_REF").expect("KELVIN_REF names the KiCad reference directory"));
     let root = std::env::temp_dir().join(format!("kelvin-first-picture-run-{}", std::process::id()));
@@ -68,7 +66,7 @@ fn an_open_keeps_the_boards_picture_and_the_next_open_of_the_same_board_shows_it
     assert!(!log.contains("first picture: shown"), "{log}");
     let (size, kept) = stored(&cache, &log);
     let [_, _, width, height] = board_canvas([1440, 900]);
-    assert_eq!(size, [width, height], "the picture is the board canvas between the default docks, under the bar and above the status bar, from a bare file name:\n{log}");
+    assert_eq!(size, [width, height], "the picture is the board canvas beside the sidebar and under the bar, from a bare file name:\n{log}");
 
     let (log, frames) = open(&root, &project, "second", "1440x900");
     assert!(log.contains("first picture: shown"), "{log}");

@@ -195,7 +195,7 @@ fn selected_for_lines(commit: &Commit, ids: &[Kiid], library: Option<DocId>) -> 
                 Drawing::Shape(shape) if shape.uuid == id && matches!(shape.base.shape, ShapeType::Poly | ShapeType::Rectangle) => Some(Selected::Shape(shape.clone())),
                 _ => None,
             });
-            let zone = || footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(zone.clone()));
+            let zone = || footprint.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone)));
             if let Some(item) = shape.or_else(zone) {
                 found.push(item);
             }
@@ -216,7 +216,7 @@ fn selected_for_lines(commit: &Commit, ids: &[Kiid], library: Option<DocId>) -> 
             }
             _ => None,
         });
-        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(zone.clone()));
+        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone)));
         if let Some(item) = shape.or_else(zone) {
             found.push(item);
         }

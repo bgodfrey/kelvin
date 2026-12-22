@@ -1,28 +1,20 @@
 use super::*;
 
 #[test]
-fn drag_subclass_changes_only_the_selected_instance() {
-    // NSObject exercises the Objective-C class operation without constructing a window
-    // or requiring an AppKit event loop on the test thread.
-    use objc2::{ffi, rc::Retained};
-    let selected = objc2_foundation::NSObject::new();
-    let sibling = objc2_foundation::NSObject::new();
+fn the_titlebar_guard_is_a_class_of_its_own_and_leaves_nsview_alone() {
+    use objc2::ffi;
+    let guard = guard_class().expect("AppKit is linked");
+    assert_eq!(guard.name(), GUARD_CLASS);
+    let view = AnyClass::get("NSView").unwrap();
     unsafe {
-        let selected_ptr = Retained::as_ptr(&selected).cast_mut().cast();
-        let sibling_ptr = Retained::as_ptr(&sibling).cast_mut().cast();
-        let base = ffi::object_getClass(selected_ptr);
         let selector = sel!(mouseDownCanMoveWindow).as_ptr();
-        let original = ffi::class_getInstanceMethod(base, selector);
-        scope_drag_regions(&selected);
-        let scoped = ffi::object_getClass(selected_ptr);
-        assert_ne!(scoped, base);
-        assert_eq!(ffi::class_getSuperclass(scoped), base);
-        assert_eq!(ffi::class_getInstanceSize(scoped), ffi::class_getInstanceSize(base));
-        assert_eq!(ffi::object_getClass(sibling_ptr), base);
-        assert_eq!(ffi::class_getInstanceMethod(base, selector), original);
-        let moves: Bool = msg_send![&*selected, mouseDownCanMoveWindow];
+        let before = ffi::class_getInstanceMethod(view as *const AnyClass as *const _, selector);
+        assert_eq!(ffi::class_getSuperclass(guard as *const AnyClass as *const _), view as *const AnyClass as *const _);
+        let instance: Retained<AnyObject> = msg_send_id![msg_send_id![guard, alloc], init];
+        let moves: Bool = msg_send![&*instance, mouseDownCanMoveWindow];
         assert!(!moves.as_bool());
-        scope_drag_regions(&selected);
-        assert_eq!(ffi::object_getClass(selected_ptr), scoped);
+        let first: Bool = msg_send![&*instance, acceptsFirstMouse: std::ptr::null::<AnyObject>()];
+        assert!(first.as_bool());
+        assert_eq!(ffi::class_getInstanceMethod(view as *const AnyClass as *const _, selector), before);
     }
 }

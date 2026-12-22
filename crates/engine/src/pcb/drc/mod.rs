@@ -26,6 +26,7 @@ pub mod geometry;
 pub mod hole_size;
 pub mod interactive_courtyard_clearance;
 pub mod hole_to_hole;
+pub mod incremental;
 pub mod inspection;
 mod inspection_clearance;
 mod inspection_diff;
@@ -58,9 +59,16 @@ pub mod track_width;
 pub mod via_diameter;
 pub mod via_stack;
 pub mod zone_connections;
+pub mod zone_query;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod incremental_formal_tests;
+#[cfg(test)]
+mod incremental_sweep_tests;
+#[cfg(test)]
+mod incremental_tests;
 #[cfg(test)]
 mod tests_clearance;
 #[cfg(test)]

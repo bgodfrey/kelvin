@@ -164,7 +164,7 @@ pub fn auto_assign_zone_priorities(board: &mut Board) -> bool {
         return false;
     }
     let original_priorities: Vec<u32> = board.zones.iter().map(|zone| zone.priority).collect();
-    let outlines: Vec<ShapePolySet> = board.zones.iter().map(zone_outline_poly_set).collect();
+    let outlines: Vec<ShapePolySet> = board.zones.iter().map(|zone| zone_outline_poly_set(zone)).collect();
     let pairs = find_overlapping_pairs(board, &outlines);
     if pairs.is_empty() {
         return false;

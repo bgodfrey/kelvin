@@ -131,11 +131,31 @@ pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(P
 }
 
 impl ConnectivityData {
+    pub fn shrink_to_fit(&mut self) {
+        self.algo.shrink_to_fit();
+        for net in &mut self.nets {
+            net.shrink_to_fit();
+        }
+        self.nets.shrink_to_fit();
+        self.dynamic_ratsnest.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        self.algo.heap_bytes() + self.nets.iter().map(RnNet::heap_bytes).sum::<usize>() + self.dynamic_ratsnest.capacity() * std::mem::size_of::<RnDynamicLine>()
+    }
+
     pub fn build(board: &mut impl NetTarget) -> ConnectivityData {
         let _building = crate::pcb::drc::phase::phase("connectivity: build");
         let mut data = ConnectivityData::default();
+        let items = crate::pcb::drc::phase::phase("connectivity: items");
         data.algo.build(board.board());
-        data.internal_recalculate_ratsnest(board);
+        drop(items);
+        let propagating = crate::pcb::drc::phase::phase("connectivity: propagate");
+        data.propagate_nets(board);
+        drop(propagating);
+        let _ratsnest = crate::pcb::drc::phase::phase("connectivity: ratsnest");
+        data.rebuild_ratsnest(board);
         data
     }
 
@@ -143,10 +163,14 @@ impl ConnectivityData {
         let _building = crate::pcb::drc::phase::phase("connectivity: build keeping nets");
         let mut data = ConnectivityData::default();
         data.algo.build(board.board());
-        data.algo.keep_nets = true;
-        data.propagate_nets(board);
-        data.algo.keep_nets = false;
+        data.propagate_keeping_nets(board);
         data
+    }
+
+    pub fn propagate_keeping_nets(&mut self, board: &mut impl NetTarget) {
+        self.algo.keep_nets = true;
+        self.propagate_nets(board);
+        self.algo.keep_nets = false;
     }
 
     pub fn build_before_ratsnest(board: &mut impl NetTarget) -> (ConnectivityData, StaleNetRefs) {

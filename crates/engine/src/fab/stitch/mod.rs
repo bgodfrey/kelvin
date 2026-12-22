@@ -270,6 +270,7 @@ impl Shaped {
         let poured = board
             .zones
             .iter()
+            .map(|zone| &**zone)
             .chain(board.footprints.iter().flat_map(|footprint| &footprint.zones))
             .filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && zone.net == request.net)
             .fold(Lset::EMPTY, |all, zone| all.or(zone.layers.and(Lset::all_cu_mask(board.copper_layer_count))));

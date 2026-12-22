@@ -135,7 +135,7 @@ pub(super) const LABEL_ADD: CommandDef = CommandDef {
     description: "Adds a net label, a global label, a hierarchical label, or a directive label (netclass flag) at a \
                   point or on a pin. On a pin, the label points away from the symbol unless an orientation is given.",
     args: &[
-        ArgDef::new("document", ArgKind::Text, "The schematic document; optional when a pin names it."),
+        DOCUMENT,
         ArgDef::new("kind", ArgKind::Text, "The label kind.")
             .values(&["label", "global_label", "hierarchical_label", "netclass_flag"])
             .default("\"label\""),
@@ -175,11 +175,7 @@ pub(super) const NO_CONNECT_ADD: CommandDef = CommandDef {
     effects: &[],
     title: "Add no-connect flag",
     description: "Adds a no-connect flag at a point or on a pin.",
-    args: &[
-        ArgDef::new("document", ArgKind::Text, "The schematic document; optional when a pin names it."),
-        ArgDef::new("at", ArgKind::Anchor, "[x, y] in nanometres, or REF:PIN.").required(),
-        NEW_ID,
-    ],
+    args: &[DOCUMENT, ArgDef::new("at", ArgKind::Anchor, "[x, y] in nanometres, or REF:PIN.").required(), NEW_ID],
     kicad_actions: &["eeschema.InteractiveDrawing.placeNoConnect"],
     run: no_connect_add,
 };
@@ -731,11 +727,17 @@ pub(super) fn spin_for(outward: V2) -> SpinStyle {
     }
 }
 
-fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+fn anchored_document(commit: &mut Commit, args: &Args) -> Result<(DocId, V2, Option<PinAt>), CommandError> {
     let design = commit.design();
     let doc = optional_document(design, args)?;
     let (doc, position, pin) = resolve_anchor(design, doc, "at", args.anchor("at"))?;
-    let doc = doc.ok_or_else(|| CommandError::argument("document", "a label at a point needs a document".to_string()))?;
+    let doc = doc.map_or_else(|| schematic_document_for_commit(commit, args), Ok)?;
+    Ok((doc, position, pin))
+}
+
+fn label_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (doc, position, pin) = anchored_document(commit, args)?;
+    let design = commit.design();
     let kind = match args.text("kind") {
         "global_label" => LabelKind::Global,
         "hierarchical_label" => LabelKind::Hierarchical,
@@ -810,10 +812,7 @@ fn junction_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn no_connect_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let design = commit.design();
-    let doc = optional_document(design, args)?;
-    let (doc, position, _) = resolve_anchor(design, doc, "at", args.anchor("at"))?;
-    let doc = doc.ok_or_else(|| CommandError::argument("document", "a flag at a point needs a document".to_string()))?;
+    let (doc, position, _) = anchored_document(commit, args)?;
     commit.add(doc, Item::Sch(SchItem::NoConnect(NoConnect { position, uuid: new_id(args) })))
 }
 

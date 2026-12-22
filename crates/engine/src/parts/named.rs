@@ -4,16 +4,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::check::{Verification, verify};
-use super::create::{PinSpec, explicit_land, linked_symbol, package_land};
+use super::create::{PinSpec, explicit_land, linked_symbol, number_pads_by_pins, package_land};
 use super::{FileWrite, LIBRARY_NICKNAME, NAME_BYTES, PartError, PartLibrary, cleaned};
 use crate::core::Design;
 use crate::libeval::drc_rule::Severity;
-use crate::library::LibraryKind;
+use crate::library::tables::LibraryScopeName;
+use crate::library::{LibraryKind, LibraryManager, LibraryRow};
 use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::footprint_editor::checker::run_checks;
-use crate::pcb::write_footprint;
+use crate::pcb::{parse_footprint, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 use crate::sch::symbol_editor::{dialog_symbol_name, symbol_name_in_use};
@@ -58,6 +59,38 @@ pub struct PlannedNamed {
     pub writes: Vec<FileWrite>,
     pub symbol: LibSymbol,
     pub footprint: Footprint,
+    pub rows: Option<[LibraryRow; 2]>,
+}
+
+impl PlannedNamed {
+    pub fn stage_in(&self, manager: &mut LibraryManager) -> Result<(), PartError> {
+        let text = |extension: &str| {
+            let write = self.writes.iter().find(|write| write.path.extension().is_some_and(|found| found == extension));
+            write.and_then(|write| std::str::from_utf8(&write.bytes).ok()).ok_or_else(|| bad(format!("the plan has no .{extension} text to stage")))
+        };
+        let symbols = parse_symbol_lib(text("kicad_sym")?).map_err(|error| bad(error.to_string()))?;
+        let footprint = parse_footprint(text("kicad_mod")?).map_err(|error| bad(error.to_string()))?;
+        manager.stage(&self.report.library, symbols, &self.footprint.fpid.item, footprint, self.rows.clone()).map_err(|error| bad(error.to_string()))
+    }
+}
+
+fn staged_rows(project: &Path, library: &str, symbol_uri: &str, folder_uri: &str) -> [LibraryRow; 2] {
+    let row = |kind: LibraryKind, uri: &str, path: PathBuf| LibraryRow {
+        nickname: library.to_string(),
+        library_type: "KiCad".to_string(),
+        uri: uri.to_string(),
+        path,
+        options: String::new(),
+        description: TABLE_DESCRIPTION.to_string(),
+        disabled: false,
+        hidden: false,
+        scope: LibraryScopeName::Project,
+        table: project.join(kind.table_file()),
+    };
+    [
+        row(LibraryKind::Symbol, symbol_uri, project.join("libs").join(format!("{library}.kicad_sym"))),
+        row(LibraryKind::Footprint, folder_uri, project.join("libs").join(format!("{library}.pretty"))),
+    ]
 }
 
 fn bad(message: impl Into<String>) -> PartError {
@@ -167,6 +200,10 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         (None, Some(pads)) => explicit_land(footprint_name, pads, &spec.description, spec.pin1_mark_mm.as_ref())?,
         (None, None) => return Err(bad("give pads, each placed in mm, or a package of datasheet sizes")),
     };
+    if spec.package.is_some() {
+        let pin_numbers: Vec<String> = spec.pins.iter().map(|pin| pin.number.clone()).collect();
+        number_pads_by_pins(&mut footprint, &pin_numbers)?;
+    }
     footprint.fpid = LibId { library: library.to_string(), item: footprint_name.to_string() };
     let errors = footprint_errors(design, &footprint);
     if !errors.is_empty() {
@@ -185,7 +222,8 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         let (names, lacks) = if symbol_registered { ("sym-lib-table", "fp-lib-table") } else { ("fp-lib-table", "sym-lib-table") };
         return Err(bad(format!("{names} registers the library {library} and {lacks} does not; complete or remove that registration first, or name another library")));
     }
-    let registered = symbol_registered;
+    let staged = design.library_manager.staged(library);
+    let registered = symbol_registered || staged.is_some();
     if !registered {
         for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
             if design.library_manager.row(kind, library).is_ok() {
@@ -197,12 +235,16 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         }
     }
 
-    let mut symbols = existing_symbols(&symbol_file)?;
+    let mut symbols = match staged {
+        Some((held, _)) => held.clone(),
+        None => existing_symbols(&symbol_file)?,
+    };
     if symbol_name_in_use(&symbols, name) {
         return Err(bad(format!("{library}:{name} already exists, and this call never replaces a symbol; choose another name")));
     }
     let footprint_file = format!("{footprint_name}.kicad_mod");
-    let taken = std::fs::read_dir(&folder).is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().to_lowercase() == footprint_file.to_lowercase()));
+    let staged_taken = staged.is_some_and(|(_, held)| held.holds(footprint_name));
+    let taken = staged_taken || std::fs::read_dir(&folder).is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().to_lowercase() == footprint_file.to_lowercase()));
     if taken {
         return Err(bad(format!("{library}:{footprint_name} already exists, and this call never replaces a footprint; choose another footprint_name")));
     }
@@ -214,6 +256,7 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         FileWrite { path: folder.join(&footprint_file), bytes: write_footprint(&named).into_bytes() },
         FileWrite { path: symbol_file, bytes: write_symbol_lib(&symbols).into_bytes() },
     ];
+    let rows = (!registered).then(|| staged_rows(&project, library, &symbol_uri, &folder_uri));
     if !registered {
         writes.push(table_write(&project, "sym-lib-table", symbol_table, library, symbol_uri));
         writes.push(table_write(&project, "fp-lib-table", folder_table, library, folder_uri));
@@ -235,7 +278,7 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         }],
         written: Vec::new(),
     };
-    Ok(PlannedNamed { report, writes, symbol, footprint })
+    Ok(PlannedNamed { report, writes, symbol, footprint, rows })
 }
 
 #[cfg(test)]

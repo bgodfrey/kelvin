@@ -112,6 +112,18 @@ fn dist(a: V2, b: V2) -> u32 {
 }
 
 impl RnNet {
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.nodes.shrink_to_fit();
+        self.board_edges.shrink_to_fit();
+        self.rn_edges.shrink_to_fit();
+        self.made.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        std::mem::size_of::<RnNet>() + self.nodes.capacity() * std::mem::size_of::<AnchorId>() + (self.board_edges.capacity() + self.rn_edges.capacity()) * std::mem::size_of::<CnEdge>() + self.made.capacity() * std::mem::size_of::<CnAnchor>()
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.dirty
     }

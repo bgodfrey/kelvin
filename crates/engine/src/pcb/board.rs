@@ -54,7 +54,7 @@ pub struct Board {
     pub embedded_fonts: bool,
     pub embedded_files: EmbeddedFiles,
     pub points: Vec<Point>,
-    pub zones: Shared<Vec<Zone>>,
+    pub zones: Vec<Shared<Zone>>,
     pub groups: Vec<Group>,
     pub generators: Vec<Generator>,
     pub markers: Vec<super::marker::PcbMarker>,
@@ -105,7 +105,7 @@ impl Default for Board {
             embedded_fonts: false,
             embedded_files: EmbeddedFiles::new(),
             points: Vec::new(),
-            zones: Shared::default(),
+            zones: Vec::new(),
             groups: Vec::new(),
             generators: Vec::new(),
             markers: Vec::new(),
@@ -456,7 +456,7 @@ impl Parser<'_> {
             "zone" => {
                 let zone = self.parse_zone()?;
                 if zone.total_vertices() > 0 {
-                    self.board_mut().zones.push(zone);
+                    self.board_mut().zones.push(Shared::new(zone));
                 }
             }
             "group" => {
@@ -775,7 +775,7 @@ impl Out<'_> {
             self.format_point(point);
         }
         self.format_in_parallel(&tracks, 512, |out, track| out.format_track(track, &cu_stack));
-        let mut zones: Vec<&Zone> = board.zones.iter().collect();
+        let mut zones: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).collect();
         if by_net_name {
             zones.sort_by_key(|zone| match zone.teardrop_type {
                 super::zone::TeardropType::None => (false, zone.uuid, 0),

@@ -237,6 +237,7 @@ pub(super) fn pins(engine: &Engine, names: &Names, query: &Query) -> Result<Vec<
                     ("net", Cell::Text(net_name.to_owned())),
                     ("type", Cell::Text(pin_type_token(electrical).to_owned())),
                     ("ref", Cell::Text(designator.to_owned())),
+                    ("number", Cell::Text(pin.number.clone())),
                     ("x", Cell::Number(sch_mm(i64::from(pos.x)))),
                     ("y", Cell::Number(sch_mm(i64::from(pos.y)))),
                     ("sheet", Cell::Text(names.sheet(sheet).to_owned())),

@@ -181,7 +181,6 @@ impl Panel {
     /// Once per event-loop turn: keeps the view (it hosts the layer the overlay draws into) and
     /// samples the pointer, through the timed poll when it is due and `poll` allows it.
     pub fn observe_pointer(&self, now: Instant, poll: bool) {
-        self.keep_view();
         if self.presence.get().visible() && self.pointer.wanted() && !(poll && self.poll_pointer(now)) { self.pointer.observe(&self.panel, None); }
     }
     pub fn set_input(&self, input: OverlayInput) {

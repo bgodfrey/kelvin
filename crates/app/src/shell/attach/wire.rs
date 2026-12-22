@@ -33,7 +33,7 @@ pub enum Event {
 }
 
 impl Event {
-    pub(super) fn session(&self) -> Option<u64> {
+    pub(crate) fn session(&self) -> Option<u64> {
         match self {
             Event::Connected { .. } => None,
             Event::Call { session, .. } | Event::Cancel { session } | Event::Disconnected { session } => Some(*session),

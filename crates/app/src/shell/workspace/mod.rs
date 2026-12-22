@@ -162,9 +162,15 @@ pub(crate) fn route_agent_event(s: &mut State, event: super::attach::Event) -> O
     if s.owns_agent_event(&event) {
         return Some(event);
     }
+    let (session, now) = (event.session(), s.ui.now);
     match s.workspace.tabs.iter_mut().filter_map(|tab| tab.parked.as_deref_mut()).find(|parked| parked.owns_agent_event(&event)) {
         Some(parked) => {
+            if let Some(departing) = session.and_then(|session| parked.release_session(session, now)) {
+                s.agents.arrive(departing, now);
+                return Some(event);
+            }
             parked.agents.queue(event);
+            parked.agents.note_frame(now);
             parked.agent_events();
             None
         }
@@ -525,6 +531,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     shared::ask_when_due(s);
     for tab in &mut s.workspace.tabs {
         if let Some(parked) = tab.parked.as_deref_mut() {
+            parked.agents.note_frame(now);
             changed |= parked.autosave_tick(now) | parked.agent_events() | super::agentbar::poll(parked);
         }
     }

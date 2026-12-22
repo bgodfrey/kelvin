@@ -892,7 +892,7 @@ mod tests {
             track(3, [10.0, 21.0], [18.0, 21.0], 0.25, 12),
             track(3, [10.0, 22.0], [16.0, 22.0], 0.4, 13),
         ];
-        *board.zones = vec![pour(3, [30.0, 30.0, 40.0, 40.0], 14)];
+        board.zones = vec![pour(3, [30.0, 30.0, 40.0, 40.0], 14).into()];
         let (engine, _dir) = opened("measure-neck", board);
         let neck = engine.ax().neck("GND", None).unwrap();
         assert_eq!((neck.neck_mm * 1000.0).round() as i64, 250, "{neck:?}");
@@ -907,7 +907,7 @@ mod tests {
     #[test]
     fn coverage_of_a_full_pour_is_one_and_of_an_empty_box_is_zero() {
         let mut board = Board::default();
-        *board.zones = vec![pour(3, [10.0, 10.0, 20.0, 20.0], 21)];
+        board.zones = vec![pour(3, [10.0, 10.0, 20.0, 20.0], 21).into()];
         let (engine, _dir) = opened("measure-coverage", board);
         let full = engine.ax().coverage(Some("GND"), "F.Cu", Some([10.0, 10.0, 20.0, 20.0]), None).unwrap();
         assert_eq!(full.coverage, Some(1.0), "{full:?}");
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn coverage_of_a_stale_fill_says_stale() {
         let mut board = Board::default();
-        *board.zones = vec![pour(3, [10.0, 10.0, 20.0, 20.0], 31)];
+        board.zones = vec![pour(3, [10.0, 10.0, 20.0, 20.0], 31).into()];
         let (mut engine, _dir) = opened("measure-stale", board);
         let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "board.add_via", "args": { "at": ["15mm", "15mm"], "diameter": "0.6mm", "drill": "0.3mm", "net": "GND" } }])).unwrap();
         let resolved = engine.ax().resolve(&calls).unwrap();

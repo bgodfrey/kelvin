@@ -1,0 +1,43 @@
+# name | model | invariant | constants (key=value, space separated) | expected: ok or violated
+clean-lostwork-unix | RecoveryProtocol | NoLostWork | Unix=TRUE | ok
+clean-lostwork-win | RecoveryProtocol | NoLostWork | Unix=FALSE | ok
+clean-falsesaved-win | RecoveryProtocol | NoFalseSaved | Unix=FALSE | ok
+finding-false-mark-after-lock-failure | RecoveryProtocol | NoFalseSaved | Unix=TRUE | violated
+clean-keeps | RecoveryProtocol | KeepsWhatItReplaces | Unix=TRUE | ok
+clean-noclobber | RecoveryProtocol | NoClobber | Unix=TRUE | ok
+clean-newer | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE | ok
+finding-restore-buries-draft | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE | violated
+finding-partial-save-buries-draft | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE | violated
+finding-draft-needs-a-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE | violated
+finding-restore-blocked-by-lock | RecoveryProtocol | RestoreCanLock | Unix=TRUE | violated
+finding-offer-for-saved-work | RecoveryProtocol | OfferSound | Unix=FALSE | violated
+finding-restore-race | RecoveryProtocol | NoClobber | QuietRestore=FALSE | violated
+ok-restore-not-blocked-win | RecoveryProtocol | RestoreCanLock | Unix=FALSE | ok
+break-blindsuppress | RecoveryProtocol | NoLostWork | Break=blindsuppress | violated
+break-nojournal | RecoveryProtocol | OfferSound | Break=nojournal Unix=FALSE | violated
+break-norecheck | RecoveryProtocol | RestoreNeverReplacesNewer | Break=norecheck Unix=FALSE | violated
+break-nobackup | RecoveryProtocol | KeepsWhatItReplaces | Break=nobackup | violated
+break-tagold | RecoveryProtocol | NoFalseSaved | Break=tagold Unix=FALSE | violated
+break-frommem | RecoveryProtocol | NoFalseSaved | Break=frommem Unix=FALSE | violated
+break-noteafter | RecoveryProtocol | OfferSound | Break=noteafter Unix=FALSE | violated
+fixed-restore-keeps-the-offer | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE Fixes={"detachedbackup"} | ok
+fixed-partial-save-keeps-drafts | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE Fixes={"atomicdraft"} | ok
+fixed-draft-needs-no-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE Fixes={"keepbase"} | ok
+fixed-lostwork-all | RecoveryProtocol | NoLostWork | Unix=TRUE Fixes={"detachedbackup","atomicdraft","keepbase"} | ok
+finding-lock-race-unix | HistoryLock | Exclusion | Unix=TRUE | violated
+finding-lock-race-unix-file | HistoryLock | HolderHasFile | Unix=TRUE | violated
+finding-lock-race-orphan | HistoryLock | Exclusion | Unix=TRUE Orphan=TRUE MaxTime=2 | violated
+finding-lock-removes-foreign-file | HistoryLock | RemovesOnlyOwn | Unix=TRUE | violated
+break-lock-noflock | HistoryLock | Exclusion | Unix=TRUE Break=noflock | violated
+fixed-lock-verify | HistoryLock | Exclusion | Unix=TRUE Break=verify | ok
+fixed-lock-verify-file | HistoryLock | HolderHasFile | Unix=TRUE Break=verify | ok
+fixed-lock-verify-removes | HistoryLock | RemovesOnlyOwn | Unix=TRUE Break=verify | ok
+fixed-lock-verify-orphan | HistoryLock | Exclusion | Unix=TRUE Orphan=TRUE MaxTime=2 Break=verify | ok
+fixed-lock-verify-orphan-removes | HistoryLock | RemovesOnlyOwn | Unix=TRUE Orphan=TRUE MaxTime=2 Break=verify | ok
+break-verify-without-a | HistoryLock | Exclusion | Unix=TRUE Break=v-no-a | violated
+break-verify-without-b | HistoryLock | Exclusion | Unix=TRUE Break=v-no-b | violated
+break-verify-without-c | HistoryLock | HolderHasFile | Unix=TRUE Break=v-no-c | violated
+break-verify-without-c-removes | HistoryLock | RemovesOnlyOwn | Unix=TRUE Break=v-no-c | violated
+lock-win | HistoryLock | Exclusion | Unix=FALSE | ok
+lock-win-file | HistoryLock | HolderHasFile | Unix=FALSE | ok
+break-winshare | HistoryLock | Exclusion | Unix=FALSE Break=winshare | violated

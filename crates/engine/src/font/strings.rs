@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/string_utils.cpp (EscapeString, UnescapeString, PrintableCharCount, EscapeHTML) and common/common.cpp (ExpandTextVars, ResolveTextVars).
 const MAX_RESOLVE_DEPTH: i32 = 6;
-const ESCAPED_DOLLAR: &str = "<<<ESC_DOLLAR:";
+pub(crate) const ESCAPED_DOLLAR: &str = "<<<ESC_DOLLAR:";
 const ESCAPED_AT: &str = "<<<ESC_AT:";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

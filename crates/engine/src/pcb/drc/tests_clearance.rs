@@ -329,7 +329,7 @@ fn interactive_courtyard_conflicts_with_a_footprint_keepout() {
     zone.layers = Lset::of(&[F_CU]);
     let corner = |x: f64, y: f64| V2::new(mm_to_iu(x), mm_to_iu(y));
     zone.outline = vec![LineChain { points: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)], closed: true, ..LineChain::default() }];
-    board.zones.push(zone);
+    board.zones.push(zone.into());
     let drc = DrcBoard::from_board(board);
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);
@@ -635,4 +635,56 @@ fn unassigned_copper_graphics_report_shorts_and_clearance_against_unassigned_pad
     let shorts: Vec<_> = violations.iter().filter(|v| v.code == DrcCode::ShortingItems).map(|v| v.message.as_str()).collect();
     assert_eq!(shorts, ["Items shorting two nets (nets <no net> and <no net>)"], "{violations:?}");
     assert_eq!(violations.iter().filter(|v| v.code == DrcCode::Clearance).count(), 1, "{violations:?}");
+}
+
+#[test]
+fn zone_segment_candidates_of_the_block_sweep_are_the_rtree_candidates_in_kicads_order() {
+    use super::copper_clearance::ZoneSegments;
+    use crate::geom::rtree::RTree;
+    use crate::geom::seg::Seg;
+    use crate::geom::vector2d::V2;
+    fn next(state: &mut u64, range: i32) -> i32 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state % range as u64) as i32
+    }
+    fn random_seg(state: &mut u64, reach: i32) -> Seg {
+        let a = V2::new(next(state, 200) * 1000, next(state, 200) * 1000);
+        let b = V2::new(a.x + (next(state, 2 * reach + 1) - reach) * 1000, a.y + (next(state, 2 * reach + 1) - reach) * 1000);
+        if a.x > b.x { Seg::new(b, a) } else { Seg::new(a, b) }
+    }
+    let ends = |seg: &Seg| (seg.a.x, seg.a.y, seg.b.x, seg.b.y);
+    let bounds = |seg: &Seg, grow: i32| ([seg.a.x.min(seg.b.x) - grow, seg.a.y.min(seg.b.y) - grow], [seg.a.x.max(seg.b.x) + grow, seg.a.y.max(seg.b.y) + grow]);
+    let mut state = 0x9e37_79b9_7f4a_7c15;
+    let mut segments: Vec<Seg> = (0..3_000).map(|index| random_seg(&mut state, if index % 50 == 0 { 150 } else { 6 })).collect();
+    let sweep = ZoneSegments::from_segments(segments.clone());
+    segments.sort_by_key(ends);
+    let mut tree = RTree::new();
+    for (index, seg) in segments.iter().enumerate() {
+        let (min, max) = bounds(seg, 0);
+        tree.insert(min, max, index as u32);
+    }
+    let (mut visited, mut cut) = (0, 0);
+    for round in 0..2_000 {
+        let reference = random_seg(&mut state, if round % 10 == 0 { 100 } else { 6 });
+        let clearance = next(&mut state, 8) * 500;
+        let (min, max) = bounds(&reference, clearance);
+        let mut found = Vec::new();
+        tree.search(min, max, |index| {
+            found.push(index);
+            true
+        });
+        found.sort_unstable();
+        let expected: Vec<_> = found.iter().map(|&index| ends(&segments[index as usize])).take_while(|&(ax, ..)| reference.b.x >= ax).collect();
+        cut += found.len() - expected.len();
+        let mut got = Vec::new();
+        sweep.for_each_candidate(&reference, clearance, |seg| {
+            got.push(ends(seg));
+            true
+        });
+        assert_eq!(got, expected, "reference {:?} clearance {clearance}", ends(&reference));
+        visited += got.len();
+    }
+    assert!(visited > 10_000 && cut > 1_000, "{visited} candidates visited, {cut} cut by KiCad's break");
 }

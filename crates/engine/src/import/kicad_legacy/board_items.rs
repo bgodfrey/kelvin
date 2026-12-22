@@ -175,7 +175,7 @@ impl LegacyBoard {
                     }
                     zone.hatch_style = outline_hatch;
                     zone.hatch_pitch = ZONE_BORDER_HATCH_DIST.clamp(ZONE_BORDER_HATCH_MIN, ZONE_BORDER_HATCH_MAX);
-                    self.board.zones.push(zone);
+                    self.board.zones.push(zone.into());
                 }
                 return Ok(());
             }

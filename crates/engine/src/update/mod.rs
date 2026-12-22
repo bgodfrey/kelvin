@@ -1,5 +1,7 @@
 mod bundle;
 mod fetch;
+#[cfg(test)]
+mod gate;
 mod journal;
 mod side;
 mod swap;
@@ -175,12 +177,14 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
         forget(&file);
         let incoming = folder.join("incoming");
         fetch::download(archive, &incoming, stop, chunk, pauses).map_err(Failure::Interrupted)?;
+        side::failpoint("downloaded");
         let hash = trust::hash_of(&incoming).map_err(Failure::Interrupted)?;
         if hash != expected {
             forget(&folder);
             return Err(Failure::Rejected(format!("{name} does not match its checksum in SHA256SUMS")));
         }
         std::fs::rename(&incoming, &file).map_err(|error| Failure::Interrupted(format!("{}: {error}", file.display())))?;
+        side::failpoint("archive-verified");
     }
     if !staged {
         unpack_download(&folder, &file, &expected, release, work)?;
@@ -188,6 +192,7 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
     let ready = Ready { version: release.version.clone(), root: install.root.clone() };
     let json = serde_json::to_vec(&ready).map_err(|error| Failure::Interrupted(error.to_string()))?;
     write_file(&folder.join("ready.json"), &json)?;
+    side::failpoint("ready-written");
     Ok(ready)
 }
 

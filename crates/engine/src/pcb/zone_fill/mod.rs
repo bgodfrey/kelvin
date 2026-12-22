@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/zone_filler.cpp (ZONE_FILLER::Fill and its helpers), with FillAllZones of
 // pcbnew/tools/zone_filler_tool.cpp.
 
+mod board_index;
 mod connect;
 mod copper;
 mod dag;
@@ -14,6 +15,8 @@ pub(crate) mod spokes;
 #[cfg(test)]
 mod tests;
 mod zone_geom;
+
+use board_index::BoardIndex;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -49,7 +52,7 @@ use super::drc::geometry::{zone_bbox, zone_outline_poly_set, Courtyard};
 use super::expr::item::ItemId;
 use super::expr::memo::FunctionMemo;
 use super::expr::ExprBoard;
-use super::layer::{Lset, PcbLayerId, EDGE_CUTS, MARGIN};
+use super::layer::{Lset, PcbLayerId};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
 use super::polyline::LineChain;
@@ -103,7 +106,7 @@ fn fill_every_zone(board: &mut Board, rules: &FillRules) -> FillReport {
 }
 
 pub fn fill_board_zones_without_teardrops_with_progress(board: &mut Board, path: &Path, project: Option<&ProjectFile>, progress: &ProgressReporter, rules_text: Option<&str>, rules_name: &str) -> FillReport {
-    with_rules_texts(board, path, project, rules_text, rules_name, |board, rules| {
+    with_rules_texts(memo::Pass::Whole, board, path, project, rules_text, rules_name, |board, rules| {
         fill_every_zone(board, &FillRules { progress: Some(progress), ..*rules })
     })
 }
@@ -117,7 +120,34 @@ pub fn fill_board_zones_subset(board: &mut Board, path: &Path, zones: &[u32]) ->
 }
 
 pub fn fill_board_zones_subset_with_progress(board: &mut Board, path: &Path, project: Option<&ProjectFile>, zones: &[u32], progress: &ProgressReporter, rules_text: Option<&str>, rules_name: &str) -> FillReport {
-    with_rules_texts(board, path, project, rules_text, rules_name, |board, rules| fill(board, &FillRules { progress: Some(progress), ..*rules }, zones))
+    with_rules_texts(memo::Pass::Whole, board, path, project, rules_text, rules_name, |board, rules| fill(board, &FillRules { progress: Some(progress), ..*rules }, zones))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fill_board_zones_subset_keeping_nets(board: &mut Board, path: &Path, project: Option<&ProjectFile>, zones: &[u32], progress: &ProgressReporter, rules_text: Option<&str>, rules_name: &str, carried: Option<ConnectivityData>) -> FillReport {
+    with_rules_texts(memo::Pass::Partial, board, path, project, rules_text, rules_name, |board, rules| match validate_rules(board, rules) {
+        Ok(()) => {
+            let connectivity = match carried {
+                Some(mut connectivity) => {
+                    connectivity.propagate_keeping_nets(board);
+                    connectivity
+                }
+                None => ConnectivityData::build_keeping_nets(board),
+            };
+            fill_with_connectivity(board, &FillRules { progress: Some(progress), ..*rules }, zones, Some(connectivity))
+        }
+        Err(error) => FillReport::refusing(&error),
+    })
+}
+
+pub fn set_conditional_flashing_for_fills(board: &mut Board, path: &Path, project: Option<&ProjectFile>) {
+    let max_error = BoardDesignSettings::load(project, board).max_error;
+    let board_cu = Lset::all_cu_mask(board.copper_layer_count);
+    let setting = super::drc::phase::phase("flashing: set");
+    flashing::set_conditional_flashing(board, board_cu, max_error);
+    drop(setting);
+    let _reevaluating = super::drc::phase::phase("flashing: reevaluate");
+    flashing::reevaluate_flashing(board, board_cu, memo::for_board(path).as_deref());
 }
 
 pub fn fill_zones_with_project(board: &mut Board, path: &Path, project: &ProjectFile) -> FillReport {
@@ -126,7 +156,7 @@ pub fn fill_zones_with_project(board: &mut Board, path: &Path, project: &Project
 
 pub fn fill_board_zones_with_progress(board: &mut Board, path: &Path, project: Option<&ProjectFile>, progress: &ProgressReporter, rules_text: Option<&str>, rules_name: &str) -> FillReport {
     memo::set_enabled(true);
-    with_rules_texts(board, path, project, rules_text, rules_name, |board, rules| {
+    with_rules_texts(memo::Pass::Whole, board, path, project, rules_text, rules_name, |board, rules| {
         fill_all_zones(board, &FillRules { progress: Some(progress), ..*rules })
     })
 }
@@ -152,10 +182,10 @@ pub(crate) fn with_board_rules(board: &mut Board, path: &Path, run: impl FnOnce(
 
 fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFile>, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     let (text, name) = rules_file_text(path);
-    with_rules_texts(board, path, project.as_ref(), text.as_deref(), &name, run)
+    with_rules_texts(memo::Pass::Whole, board, path, project.as_ref(), text.as_deref(), &name, run)
 }
 
-fn with_rules_texts(board: &mut Board, path: &Path, project: Option<&ProjectFile>, rules_text: Option<&str>, rules_name: &str, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
+fn with_rules_texts(pass: memo::Pass, board: &mut Board, path: &Path, project: Option<&ProjectFile>, rules_text: Option<&str>, rules_name: &str, run: impl FnOnce(&mut Board, &FillRules) -> FillReport) -> FillReport {
     op_trace::reset();
     let _scope = op_trace::scope("rules_load");
     let read = |extension: &str| std::fs::read_to_string(path.with_extension(extension)).ok();
@@ -180,7 +210,7 @@ fn with_rules_texts(board: &mut Board, path: &Path, project: Option<&ProjectFile
     let report = run(board, &rules);
     let started = std::time::Instant::now();
     if memo.is_some() {
-        memo::finish_fill(path);
+        memo::finish_fill(path, pass);
     }
     if op_trace::enabled() {
         eprintln!("TRACE after the fill: memo pass {:.3} s", started.elapsed().as_secs_f64());
@@ -446,42 +476,6 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
 struct RuleParts {
     courtyards: Vec<Arc<Courtyard>>,
     component_classes: Vec<Arc<ComponentClass>>,
-}
-
-struct BoardIndex {
-    boxes: HashMap<ItemId, Box2I>,
-    copper_drawings: Vec<Vec<u32>>,
-}
-
-impl BoardIndex {
-    fn new(board: &Board, worker: &Worker) -> BoardIndex {
-        let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
-        items.extend((0..board.drawings.len() as u32).map(ItemId::Drawing));
-        for (f, fp) in board.footprints.iter().enumerate() {
-            let footprint = f as u32;
-            items.push(ItemId::Footprint(footprint));
-            items.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
-            items.extend((0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
-            items.extend((0..fp.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint, drawing }));
-        }
-        let boxes: Vec<Vec<(ItemId, Box2I)>> =
-            items.par_chunks(64).map(|chunk| chunk.iter().map(|&item| (item, worker.expr.bounding_box(item))).collect()).collect();
-        let knockout_layers: Vec<PcbLayerId> = Lset::all_cu().seq().into_iter().chain([EDGE_CUTS, MARGIN]).collect();
-        let copper_drawings = board
-            .footprints
-            .par_iter()
-            .enumerate()
-            .map(|(f, fp)| {
-                (0..fp.drawings.len() as u32)
-                    .filter(|&drawing| {
-                        let item = ItemId::FpDrawing { footprint: f as u32, drawing };
-                        knockout_layers.iter().any(|&layer| item.is_on_layer(board, layer))
-                    })
-                    .collect()
-            })
-            .collect();
-        BoardIndex { boxes: boxes.into_iter().flatten().collect(), copper_drawings }
-    }
 }
 
 fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData, parts: &RuleParts, state: &mut FillState, to_fill: &[FillKey]) -> Option<Vec<(FillKey, FillCaches)>> {

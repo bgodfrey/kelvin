@@ -178,11 +178,9 @@ fn contract_the_stricter_of_level_and_the_environment_gates_a_save() {
     assert_eq!(code, 0, "{out}{err}");
 }
 
-#[test]
-fn contract_a_draft_left_by_another_session_is_never_replaced() {
-    let (dir, board) = project("draft");
+fn leave_a_draft(dir: &Path) {
     let mut mcp = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .current_dir(&dir)
+        .current_dir(dir)
         .args(["mcp", "b.kicad_pro"])
         .env("KELVIN_OFFLINE", "1")
         .env("KICAD_CONFIG_HOME", dir.join("config"))
@@ -202,6 +200,12 @@ fn contract_a_draft_left_by_another_session_is_never_replaced() {
     }
     drop(mcp.stdin.take());
     mcp.wait_with_output().unwrap();
+}
+
+#[test]
+fn contract_a_draft_left_by_another_session_is_never_replaced() {
+    let (dir, board) = project("draft");
+    leave_a_draft(&dir);
     let before = std::fs::read(&board).unwrap();
     let (code, out, err) = kelvin(&dir, &["b.kicad_pro", TITLE.replace("viaonce", "other").as_str(), "--save"], None, None);
     assert_eq!(code, 1, "{out}{err}");
@@ -247,4 +251,39 @@ fn contract_a_preview_of_a_failed_build_exits_one_with_the_spec_problem() {
     assert!(report["reply"]["build_failed"].as_str().is_some_and(|cause| cause.contains("preferred")), "{out}");
     assert_eq!(std::fs::read(&board).unwrap(), before);
     assert_eq!(std::fs::read_to_string(dir.join("b.kicad_sch")).unwrap(), schematic);
+}
+
+#[test]
+fn issue_38_a_file_replaced_by_another_tool_after_a_saved_run_is_not_a_draft_that_blocks_the_next_save() {
+    let (dir, board) = project("replaced");
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", SHORT, "--save"], None, None);
+    assert_eq!(code, 3, "{out}{err}");
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", TITLE, "--save"], None, None);
+    assert_eq!(code, 0, "{out}{err}");
+    std::fs::write(&board, two_nets()).unwrap();
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", TITLE.replace("viaonce", "second").as_str(), "--save"], None, None);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(std::fs::read_to_string(&board).unwrap().contains("(title \"second\")"));
+}
+
+#[test]
+fn issue_38_discard_draft_drops_the_draft_an_earlier_session_left_and_the_refusal_names_it() {
+    let (dir, board) = project("discard");
+    leave_a_draft(&dir);
+    let before = std::fs::read(&board).unwrap();
+    let other = TITLE.replace("viaonce", "other");
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", other.as_str(), "--save"], None, None);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("--discard-draft"), "{err}");
+    assert_eq!(std::fs::read(&board).unwrap(), before);
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", other.as_str(), "--save", "--discard-draft", "--json"], None, None);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(object(&out)["discarded_draft"], true, "{out}");
+    assert!(std::fs::read_to_string(&board).unwrap().contains("(title \"other\")"));
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", TITLE, "--save", "--discard-draft", "--json"], None, None);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(object(&out)["discarded_draft"].is_null(), "no draft was left, so none was dropped: {out}");
+    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", "return 1", "--discard-draft", "--level", "read"], None, None);
+    assert_eq!(code, 1, "{out}{err}");
+    assert!(err.contains("--discard-draft needs level design"), "{err}");
 }

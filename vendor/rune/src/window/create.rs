@@ -83,15 +83,13 @@ impl<S: 'static> Host<S> {
         #[cfg(not(target_os = "windows"))]
         let a11y = self.a11y_adapter(&window);
         #[cfg(target_os = "macos")]
-        crate::native_menu::adopt_standard_view();
-        #[cfg(target_os = "macos")]
         let panel = if self.macos_window.nonactivating_panel {
             Some(crate::platform::macos::Panel::adopt_window(&window, size, &self.macos_window).ok_or("could not create nonactivating panel")?)
         } else { None };
         #[cfg(target_os = "macos")]
-        crate::platform::macos::configure_window(&window, &self.macos_window);
+        let appearance = crate::platform::macos::configure_window(&window, &self.macos_window);
         #[cfg(target_os = "macos")]
-        crate::platform::macos::drop::install(&window);
+        let drops = crate::platform::macos::drop::install(&window);
         if self.options.click_through && let Err(error) = window.set_cursor_hittest(false) {
             eprintln!("click-through unavailable for {}: {error}", self.native_handle.key());
         }
@@ -233,6 +231,8 @@ impl<S: 'static> Host<S> {
             prime,
             launch_drawables,
             _spot: crate::platform::macos::traffic_lights::Spot::new(&window),
+            _appearance: appearance,
+            _drops: drops,
         };
         // Making the GPU and surface took part of the cloak's wait; the frame gets all of it.
         #[cfg(target_os = "windows")]

@@ -132,7 +132,8 @@ fn escape_goes_back_stops_or_closes_by_stage_through_the_real_key_handler() {
     assert_eq!(stage(&rt.state), Stage::Draft);
     assert!(report(&rt.state).gh.is_none() && report(&rt.state).notice.as_deref().is_some_and(|notice| notice.contains("stopped waiting for gh")), "gh is not asked again while it still runs");
 
-    let (slow, slow_record) = fake_gh(&dir, "hang");
+    let slow_dir = scratch("report-escape-slow");
+    let (slow, slow_record) = fake_gh(&slow_dir, "hang");
     reported(&mut rt, |s| {
         begin(s, setup(facts(false), None, Some(slow), None));
         titled(s, "t");

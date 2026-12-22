@@ -383,7 +383,7 @@ impl Design {
         let footprints = slots(List::Footprints, board.footprints.len()).zip(board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint)));
         let drawings = slots(List::Drawings, board.drawings.len()).zip(board.drawings.iter().map(BoardRef::Drawing));
         let tracks = slots(List::Tracks, board.tracks.len()).zip(board.tracks.iter().map(BoardRef::Track));
-        let zones = slots(List::Zones, board.zones.len()).zip(board.zones.iter().map(BoardRef::Zone));
+        let zones = slots(List::Zones, board.zones.len()).zip(board.zones.iter().map(|zone| BoardRef::Zone(zone)));
         let points = slots(List::Points, board.points.len()).zip(board.points.iter().map(BoardRef::Point));
         let groups = slots(List::Groups, board.groups.len()).zip(board.groups.iter().map(BoardRef::Group));
         let generators = slots(List::Generators, board.generators.len()).zip(board.generators.iter().map(BoardRef::Generator));
@@ -478,7 +478,7 @@ impl Design {
                     List::Footprints => BoardItem::Footprint(Footprint::clone(&board.footprints[index])),
                     List::Drawings => BoardItem::Drawing(board.drawings[index].clone()),
                     List::Tracks => BoardItem::Track(board.tracks[index].clone()),
-                    List::Zones => BoardItem::Zone(board.zones[index].clone()),
+                    List::Zones => BoardItem::Zone(crate::pcb::zone::Zone::clone(&board.zones[index])),
                     List::Points => BoardItem::Point(board.points[index].clone()),
                     List::Groups => BoardItem::Group(board.groups[index].clone()),
                     List::Generators => BoardItem::Generator(board.generators[index].clone()),
@@ -647,7 +647,7 @@ impl Design {
                     BoardItem::Footprint(item) => board.footprints.insert(index, item.into()),
                     BoardItem::Drawing(item) => board.drawings.insert(index, item),
                     BoardItem::Track(item) => board.tracks.insert(index, item),
-                    BoardItem::Zone(item) => board.zones.insert(index, item),
+                    BoardItem::Zone(item) => board.zones.insert(index, item.into()),
                     BoardItem::Point(item) => board.points.insert(index, item),
                     BoardItem::Group(item) => board.groups.insert(index, item),
                     BoardItem::Generator(item) => board.generators.insert(index, item),
@@ -685,7 +685,7 @@ impl Design {
                     List::Footprints => Held::Footprint(board.footprints.remove(index)),
                     List::Drawings => Held::Item(Item::Board(BoardItem::Drawing(board.drawings.remove(index)))),
                     List::Tracks => Held::Item(Item::Board(BoardItem::Track(board.tracks.remove(index)))),
-                    List::Zones => Held::Item(Item::Board(BoardItem::Zone(board.zones.remove(index)))),
+                    List::Zones => Held::Item(Item::Board(BoardItem::Zone(board.zones.remove(index).into_inner()))),
                     List::Points => Held::Item(Item::Board(BoardItem::Point(board.points.remove(index)))),
                     List::Groups => Held::Item(Item::Board(BoardItem::Group(board.groups.remove(index)))),
                     List::Generators => Held::Item(Item::Board(BoardItem::Generator(board.generators.remove(index)))),

@@ -2,7 +2,7 @@ mod ipc;
 mod land;
 mod schematic;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -198,6 +198,35 @@ fn match_pads(pins: &BTreeSet<String>, footprint: &Footprint) -> Result<(), Part
     let bare: BTreeSet<String> = pads.difference(pins).cloned().collect();
     if !bare.is_empty() {
         return Err(bad(format!("pads {} have no pin; add each to pins, with the type no_connect if the datasheet leaves it unused", listed(&bare))));
+    }
+    Ok(())
+}
+
+pub(crate) fn number_pads_by_pins(footprint: &mut Footprint, pin_numbers: &[String]) -> Result<(), PartError> {
+    let numbers: Vec<&str> = pin_numbers.iter().map(|number| number.trim()).collect();
+    let plain = |number: &&str| !number.is_empty() && matches!(expand_stacked_pin_notation(number), (list, true) if list.len() == 1);
+    if numbers.is_empty() || !numbers.iter().all(plain) || numbers.iter().collect::<BTreeSet<_>>().len() != numbers.len() {
+        return Ok(());
+    }
+    let mut unique = BTreeSet::new();
+    let pads: Vec<String> = numbered_pads(footprint).map(|pad| pad.number.clone()).filter(|number| unique.insert(number.clone())).collect();
+    let loose: BTreeSet<String> = numbers.iter().filter(|number| !unique.contains(**number)).map(|number| number.to_string()).collect();
+    if loose.is_empty() {
+        return Ok(());
+    }
+    if pads.len() != numbers.len() {
+        return Err(bad(format!(
+            "pins {} have no pad in this package, which has {} pads for {} pins; to give pads any numbers, give pads (an explicit list with at_mm per number) instead of a package",
+            listed(&loose),
+            pads.len(),
+            numbers.len()
+        )));
+    }
+    let renumbered: BTreeMap<&str, &str> = pads.iter().map(String::as_str).zip(numbers.iter().copied()).collect();
+    for pad in &mut footprint.pads {
+        if let Some(number) = renumbered.get(pad.number.as_str()) {
+            pad.number = number.to_string();
+        }
     }
     Ok(())
 }

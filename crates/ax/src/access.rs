@@ -135,6 +135,10 @@ impl Access {
     }
 }
 
+pub fn pinned_level(design: &Path) -> Option<Level> {
+    pinned(&folder_of(design)).ok().flatten()
+}
+
 fn pinned(folder: &Path) -> Result<Option<Level>, Failure> {
     let file = folder.join(PIN);
     let unreadable = |cause: String| Failure::new("bad level pin", file.display().to_string(), cause, "the file holds one word: read, design, project or all");

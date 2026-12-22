@@ -36,7 +36,7 @@ fn bench_nets(board: &Board, count: usize) -> BTreeSet<i32> {
     for (code, name) in board.nets.iter().enumerate().skip(1) {
         let code = code as i32;
         let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == code && pad.attribute != PadAttrib::Npth).count();
-        let zoned = board.zones.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.zones.iter())).any(|zone| zone.net == code);
+        let zoned = board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|footprint| footprint.zones.iter())).any(|zone| zone.net == code);
         let routed = board.tracks.iter().any(|track| track.net() == code && matches!(track, BoardTrack::Track(_)));
         if (2..=8).contains(&pads) && !zoned && routed {
             candidates.push((fnv(name), code));
@@ -565,7 +565,7 @@ fn named_areas_keep_both_parents_and_recheck_swapped_temporary_tracks() {
     let items = [named_area((100.0, 100.0), (102.0, 102.0)), probe_smd(1, (90.0, 90.0), "A"), probe_smd(2, (91.0, 90.0), "B")].concat();
     let mut pcb = board("temporary-area", &items).design().pcb().clone();
     pcb.zones[0].layers = Lset::of(&[F_CU]);
-    let mut local = pcb.zones[0].clone();
+    let mut local = crate::pcb::zone::Zone::clone(&pcb.zones[0]);
     local.uuid = Kiid::random();
     local.layers = Lset::of(&[B_CU]);
     pcb.footprints[0].zones.push(local);

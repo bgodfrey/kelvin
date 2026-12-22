@@ -1,0 +1,27 @@
+# case | overrides of ProjectLock.cfg (key=value, TLA+ syntax)
+cur-stale        | Initial="stale" Protocol="current"
+cur-stale-win    | Initial="stale" Protocol="current" Mandatory=TRUE
+cur-none         | Initial="none" Protocol="current"
+cur-live         | Initial="live" Protocol="current"
+cur-stale-rel    | Initial="stale" Protocol="current" CanRelease=TRUE
+fix-stale        | Initial="stale" Protocol="fixed"
+fix-none         | Initial="none" Protocol="fixed"
+fix-live         | Initial="live" Protocol="fixed"
+fix-stale-rel    | Initial="stale" Protocol="fixed" CanRelease=TRUE MaxCrashes=1
+fix-none-rel     | Initial="none" Protocol="fixed" CanRelease=TRUE MaxCrashes=1
+fix-live-rel     | Initial="live" Protocol="fixed" CanRelease=TRUE MaxCrashes=1
+fix-stale-3      | Procs={p1,p2,p3} MaxGen=6 Initial="stale" Protocol="fixed" CanRelease=TRUE MaxCrashes=1
+brk-swallow      | Initial="stale" Protocol="fixed" Break="swallow"
+brk-swallow-none | Initial="none" Protocol="fixed" Break="swallow"
+brk-noverify     | Initial="stale" Protocol="fixed" CanRelease=TRUE Break="noverify"
+brk-noexcl       | Initial="stale" Protocol="fixed" Break="noexcl"
+brk-leakprobe    | Initial="stale" Protocol="fixed" Break="leakprobe"
+brk-keepshared   | Initial="none" Protocol="fixed" Break="keepshared"
+fix-stale-win    | Initial="stale" Protocol="fixed" Mandatory=TRUE
+fix-none-win     | Initial="none" Protocol="fixed" Mandatory=TRUE
+fix-stale-win-rel | Initial="stale" Protocol="fixed" Mandatory=TRUE CanRelease=TRUE MaxCrashes=1
+fix-none-win-rel | Initial="none" Protocol="fixed" Mandatory=TRUE CanRelease=TRUE MaxCrashes=1
+brk-removeany    | Initial="none" Protocol="fixed" Mandatory=TRUE Break="removeany"
+brk-removeany-stale | Initial="stale" Protocol="fixed" Mandatory=TRUE Break="removeany"
+brk-removeunlocked | Initial="none" Protocol="fixed" Mandatory=TRUE Break="removeunlocked"
+brk-removeunlocked-stale | Initial="stale" Protocol="fixed" Mandatory=TRUE Break="removeunlocked"

@@ -56,7 +56,7 @@ pub static ZONE_MANAGER: Dialog = Dialog {
 };
 
 pub fn manager_zones(board: &Board) -> Vec<&Zone> {
-    let mut zones: Vec<&Zone> = board.zones.iter().filter(|zone| !zone.is_rule_area && zone.teardrop_type == TeardropType::None && zone.layers.and(Lset::all_cu()).any()).collect();
+    let mut zones: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).filter(|zone| !zone.is_rule_area && zone.teardrop_type == TeardropType::None && zone.layers.and(Lset::all_cu()).any()).collect();
     zones.sort_by(|left, right| right.priority.cmp(&left.priority).then_with(|| right.uuid.to_string().cmp(&left.uuid.to_string())));
     zones.truncate(ROWS);
     zones

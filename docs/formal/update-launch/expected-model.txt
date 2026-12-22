@@ -1,0 +1,25 @@
+# row result: what `verify.sh model` must see. A break row must be violated; a clean row must hold.
+clean holds
+clean3 holds
+clean2l holds
+pre-RunningFolderPresent holds
+pre-SpawnedFolderPresent holds
+pre-OpenedNotBad holds
+okbad violated
+badreach violated
+orphan violated
+orphanfix holds
+orphanpower violated
+orphanpowerfix holds
+refusal violated
+refusalfix holds
+nosync violated
+nomark violated
+noclaim violated
+noprevious violated
+nocheck violated
+backwards violated
+nolock-all holds
+mac-all holds
+macnorecheck violated
+macnoseal violated

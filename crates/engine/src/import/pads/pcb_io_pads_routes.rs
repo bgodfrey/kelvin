@@ -301,7 +301,7 @@ impl PcbIoPads<'_> {
                 zone.outline.push(model_chain(&outline));
                 set_border_display_style(&mut zone);
 
-                self.board.zones.push(zone);
+                self.board.zones.push(zone.into());
             } else {
                 for i in 0..copper.outline.len() - 1 {
                     let (p1, p2) = (&copper.outline[i], &copper.outline[i + 1]);
@@ -429,7 +429,7 @@ impl PcbIoPads<'_> {
                 zone.pad_connection = ZoneConnection::Full;
             }
 
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
             pour_zone_map.insert(pour_def.name.clone(), self.board.zones.len() - 1);
         }
 

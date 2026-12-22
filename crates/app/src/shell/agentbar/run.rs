@@ -83,13 +83,30 @@ struct Turns {
     since: Mutex<Instant>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static AT_GAP: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn at_gap() {
+    if let Some(act) = AT_GAP.take() {
+        act();
+    }
+}
+
 impl Turns {
     fn write(self: &Arc<Self>, line: String) -> std::io::Result<()> {
-        if self.stdin.lock().unwrap_or_else(PoisonError::into_inner).is_none() {
-            return Err(std::io::ErrorKind::BrokenPipe.into());
+        {
+            let stdin = self.stdin.lock().unwrap_or_else(PoisonError::into_inner);
+            if stdin.is_none() {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.busy.store(true, Ordering::SeqCst);
+            *self.since.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
         }
-        self.busy.store(true, Ordering::SeqCst);
-        *self.since.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        #[cfg(test)]
+        at_gap();
         let turns = self.clone();
         std::thread::Builder::new().name("kelvin-agent-prompt".into()).spawn(move || {
             if let Some(stdin) = turns.stdin.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
@@ -101,10 +118,11 @@ impl Turns {
 
     fn close_when_idle(this: &Weak<Self>, after: Duration) -> bool {
         let Some(turns) = this.upgrade() else { return false };
+        let mut stdin = turns.stdin.lock().unwrap_or_else(PoisonError::into_inner);
         if turns.busy.load(Ordering::SeqCst) || turns.since.lock().unwrap_or_else(PoisonError::into_inner).elapsed() < after {
             return true;
         }
-        turns.stdin.lock().unwrap_or_else(PoisonError::into_inner).take();
+        stdin.take();
         false
     }
 }
@@ -286,5 +304,38 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::BufRead;
+
+    use super::*;
+
+    #[test]
+    fn a_prompt_written_as_the_idle_watcher_closes_the_input_is_delivered_or_refused() {
+        let dir = crate::test_ref::scratch("idle-race");
+        let script = dir.join("agent.py");
+        std::fs::write(&script, "import sys\nfor line in sys.stdin:\n    print('got:' + line.strip(), flush=True)\n").unwrap();
+        let mut child = Command::new(super::super::tests::python()).arg(&script).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let turns = Arc::new(Turns { stdin: Mutex::new(child.stdin.take()), busy: AtomicBool::new(false), since: Mutex::new(Instant::now()) });
+        let watcher = Arc::downgrade(&turns);
+        AT_GAP.set(Some(Box::new(move || {
+            Turns::close_when_idle(&watcher, Duration::ZERO);
+        })));
+        let wrote = turns.write("hello\n".into());
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let (send, heard) = channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            let _ = out.read_line(&mut line);
+            let _ = send.send(line);
+        });
+        let line = heard.recv_timeout(Duration::from_secs(20)).expect("the agent neither answered nor closed");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(wrote.is_err() || line.trim() == "got:hello", "write reported success but the prompt never reached the agent (it heard {line:?})");
     }
 }

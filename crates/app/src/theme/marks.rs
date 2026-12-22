@@ -11,6 +11,10 @@ pub fn agent_mark(index: usize) -> Color {
     }
 }
 
+pub fn claude_mark() -> Color {
+    oklch(0.67, 0.13, 39.0)
+}
+
 pub fn agent_mark_halo() -> Color {
     oklch(0.1, 0.0, 0.0).alpha(0.55)
 }

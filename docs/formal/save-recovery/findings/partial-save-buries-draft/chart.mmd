@@ -1,0 +1,54 @@
+---
+title: "Save, autosave and the recovery offer"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: atRisk
+    lg2: recovery
+    lg3: working
+    lg4: Breaks PartialSaveKeepsDrafts
+    lg5: Path to the PartialSaveKeepsDrafts bug
+  }
+  class lg0 teal
+  class lg1 yellow
+  class lg2 blue
+  class lg3 tan
+  class lg4 breaks
+  class lg5 bugPath
+  s0: Kelvin is not running
+  s1: Kelvin starts and looks for a crash
+  s2: Project open
+  s3: Autosave is writing
+  s4: Save is writing the files
+  s5: History is recording the save
+  s6: Kelvin is not running, unsaved work in the history
+  [*] --> s0
+  s0 --> s1: you start Kelvin
+  s1 --> s1: Kelvin looks for a crash and finds an offer or none
+  s1 --> s2: the project opens
+  s2 --> s2: you edit a document
+  s2 --> s3: the autosave timer fires
+  s3 --> s3: the first autosave takes the lock to mark the files as opened or the first autosave commits the files as opened or the first autosave marks them saved or the first autosave drops the lock or the autosave takes the lock or the autosave commits the draft or the autosave drops the lock or the autosave notes which files moved under it or the autosave reads the files on disk or the autosave writes its record of the files on disk or the autosave ends
+  s3 --> s2: the autosave ends
+  s2 --> s4: you press Save
+  s4 --> s4: the save starts its journal or the save takes the next file or the save writes the file's line in its journal or the save writes the file or the write fails
+  s4 --> s5: Kelvin says the save failed
+  s5 --> s5: the history job of the save starts or the save reads its files for the history or the save takes the lock for its commit or the save commits its files
+  s5 --> s6: Kelvin crashes
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 teal
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 tan
+  class s2 bugPath
+  class s3 tan
+  class s3 bugPath
+  class s4 tan
+  class s4 bugPath
+  class s5 tan
+  class s5 bugPath
+  class s6 yellow
+  class s6 breaks
+  class s6 bugPath

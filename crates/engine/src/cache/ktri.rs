@@ -77,7 +77,7 @@ fn encode_fill(polygons: &ShapePolySet) -> Vec<u8> {
     for index in 0..count {
         let polygon = polygons.triangulated_polygon(index as i32);
         block.extend_from_slice(&polygon.get_source_outline_index().to_le_bytes());
-        block.extend_from_slice(&(polygon.triangles().len() as u32).to_le_bytes());
+        block.extend_from_slice(&(polygon.get_triangle_count() as u32).to_le_bytes());
         block.extend_from_slice(&(polygon.vertices().len() as u32).to_le_bytes());
         for tri in polygon.triangles() {
             block.extend_from_slice(&tri.a.to_le_bytes());
@@ -147,7 +147,7 @@ fn decode_fill(block: &[u8], rings: &[Ring]) -> Result<Vec<TriangulatedPolygon>,
     if at != block.len() {
         return Err(CacheError::Damaged("bytes after the last polygon"));
     }
-    if rings.iter().any(|ring| ring.has_area) && polygons.iter().all(|polygon| polygon.triangles().is_empty()) {
+    if rings.iter().any(|ring| ring.has_area) && polygons.iter().all(|polygon| polygon.get_triangle_count() == 0) {
         return Err(CacheError::Damaged("no triangles for an outline with an area"));
     }
     Ok(polygons)

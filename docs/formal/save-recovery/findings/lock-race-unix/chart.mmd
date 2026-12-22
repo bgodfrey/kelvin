@@ -1,0 +1,68 @@
+---
+title: "History lock: two processes find the same dead holder's lock"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: broken
+    lg1: working
+    lg2: Breaks Exclusion
+    lg3: Path to the Exclusion bug
+  }
+  class lg0 yellow
+  class lg1 teal
+  class lg2 breaks
+  class lg3 bugPath
+  s0: nobody at the lock (lock file there)
+  s1: the app has read the age of the lock file (lock file there)
+  s2: the app has opened the lock file that is there (lock file there)
+  s3: the app holds the lock of the file it opened (lock file there)
+  s4: the app holds the lock of the file it opened#59; a second Kelvin has read the age of the lock file (lock file there)
+  s5: the app is about to create the lock file#59; a second Kelvin has read the age of the lock file (no lock file)
+  s6: the app has created the lock file, not locked it yet#59; a second Kelvin has read the age of the lock file (lock file there)
+  s7: the app has created the lock file, not locked it yet#59; a second Kelvin has opened the lock file that is there (lock file there)
+  s8: the app has created the lock file, not locked it yet#59; a second Kelvin holds the lock of the file it opened (lock file there)
+  s9: the app is inside#59; a second Kelvin holds the lock of the file it opened (lock file there)
+  s10: the app is inside#59; a second Kelvin is about to create the lock file (no lock file)
+  s11: the app is inside#59; a second Kelvin has created the lock file, not locked it yet (lock file there)
+  s12: the app and a second Kelvin are both inside
+  [*] --> s0
+  s0 --> s1: the app reads the age of the lock file
+  s1 --> s2: the app opens the lock file that is there
+  s2 --> s3: the app locks the file it opened
+  s3 --> s4: a second Kelvin reads the age of the lock file
+  s4 --> s5: the app removes the lock file at the path and lets go of its lock
+  s5 --> s6: the app creates a new lock file
+  s6 --> s7: a second Kelvin opens the lock file that is there
+  s7 --> s8: a second Kelvin locks the file it opened
+  s8 --> s9: the app locks its new file
+  s9 --> s10: a second Kelvin removes the lock file at the path and lets go of its lock
+  s10 --> s11: a second Kelvin creates a new lock file
+  s11 --> s12: a second Kelvin locks its new file
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 teal
+  class s0 bugPath
+  class s1 teal
+  class s1 bugPath
+  class s2 teal
+  class s2 bugPath
+  class s3 teal
+  class s3 bugPath
+  class s4 teal
+  class s4 bugPath
+  class s5 teal
+  class s5 bugPath
+  class s6 teal
+  class s6 bugPath
+  class s7 teal
+  class s7 bugPath
+  class s8 teal
+  class s8 bugPath
+  class s9 teal
+  class s9 bugPath
+  class s10 teal
+  class s10 bugPath
+  class s11 teal
+  class s11 bugPath
+  class s12 yellow
+  class s12 breaks
+  class s12 bugPath

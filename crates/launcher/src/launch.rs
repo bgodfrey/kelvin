@@ -503,4 +503,36 @@ mod tests {
         assert!(!layout::in_use(&layout::presence(&state, "0.2.1")), "and is free when the command ends");
         let _ = std::fs::remove_dir_all(&setup.root);
     }
+
+    #[test]
+    fn a_version_that_one_copy_failed_to_open_while_a_second_copy_of_it_opened_is_confirmed_and_is_not_left_bad() {
+        let setup = setup("double");
+        let state = setup.state();
+        let beside = setup.root.join("beside");
+        std::fs::create_dir_all(&beside).unwrap();
+        let (dir, report) = (beside.display(), setup.report.display());
+        let both = format!("if mkdir '{dir}/first' 2>/dev/null; then echo first >> '{report}'; while [ ! -e '{dir}/first.go' ]; do sleep 0.02; done; kill -9 $$; fi; echo second >> '{report}'; while [ ! -e '{dir}/second.go' ]; do sleep 0.02; done; {}; {}; sleep 0.3", setup.mark("0.2.1", "window"), setup.mark("0.2.1", "ok"));
+        setup.version("0.2.1", Some("pending"), &both, "exit 0");
+        setup.version("0.2.0", None, &setup.records("0.2.0"), "exit 0");
+        let patient = Limits { confirm: Duration::from_secs(30), watch: true };
+        let launch = |root: PathBuf| std::thread::spawn(move || start(&root, Role::Gui, &[], &Limits { confirm: patient.confirm, watch: true }));
+        let seen = |text: &str| {
+            let started = Instant::now();
+            while !std::fs::read_to_string(&setup.report).unwrap_or_default().contains(text) && started.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let first = launch(setup.root.clone());
+        seen("first");
+        let second = launch(setup.root.clone());
+        seen("second");
+        std::fs::write(beside.join("first.go"), b"").unwrap();
+        assert_eq!(first.join().unwrap().unwrap(), 0);
+        seen("0.2.0 watch=");
+        assert!(std::fs::read_to_string(&setup.report).unwrap().contains("0.2.0 watch="), "the copy that died sent the first launcher to the version before it");
+        std::fs::write(beside.join("second.go"), b"").unwrap();
+        assert_eq!(second.join().unwrap().unwrap(), 0);
+        assert_eq!(standing(&state, "0.2.1"), Standing::Confirmed, "a version that drew its first frame is not bad because another copy of it died first");
+        let _ = std::fs::remove_dir_all(&setup.root);
+    }
 }

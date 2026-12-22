@@ -12,6 +12,7 @@ use kelvin_engine::jobs::{RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::pcb::drc::code::DrcCode;
 use kelvin_engine::pcb::text::FieldId;
 use kelvin_engine::pcb::drc::marker_list::{DrcMarker, DrcMarkers};
+use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::sch::erc::marker_list::ErcMarker;
 use kelvin_render::sch::ScreenMarker;
 use kelvin_engine::sch::erc::item::ErcCode;
@@ -605,9 +606,15 @@ impl State {
             return;
         };
         let text: Result<ReportText, String> = match checker {
-            Checker::Design => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
+            Checker::Design if !self.checks.updated_after_edit() => DrcInput::new(engine).map_err(|e| e.to_string()).map(|input| {
                 let markers = self.checks.drc.as_ref().map_or_else(DrcMarkers::empty, |finished| finished.markers.clone());
                 Box::new(move || Ok(input.marker_report(&markers, units.0, severities, json))) as ReportText
+            }),
+            Checker::Design => DrcInput::new(engine).map_err(|e| e.to_string()).map(|mut input| {
+                let refill = self.checks.refill_zones;
+                let test_footprints = self.checks.test_footprints && engine.design().schematic.is_some() && input.use_open_schematic(engine).is_ok();
+                let options = RunOptions { units: units.0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, test_footprints };
+                Box::new(move || input.full_report(refill, options, severities, json).map_err(|e| e.to_string())) as ReportText
             }),
             Checker::Electrical => erc_input(engine).map_err(|e| e.to_string()).map(|loaded| {
                 Box::new(move || erc_report_file(&loaded, severities, units.1, json, show_all_errors, None).map_err(|e| e.to_string())) as ReportText

@@ -1,0 +1,5 @@
+control uncaught
+restore-moves-head-when-it-fails caught
+baseline-not-kept caught
+lock-ignores-a-refused-flock uncaught
+lock-does-not-check-its-file uncaught

@@ -298,7 +298,7 @@ fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> 
     }
     for (old, new) in board.zones.iter().zip(&updated.zones) {
         if old != new {
-            let new = new.clone();
+            let new = crate::pcb::zone::Zone::clone(new);
             commit.modify(DocId::Board, old.uuid, |item| *item = Item::Board(BoardItem::Zone(new)))?;
         }
     }

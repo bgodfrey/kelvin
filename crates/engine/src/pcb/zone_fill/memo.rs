@@ -15,6 +15,12 @@ static SLOT_ADDED: Condvar = Condvar::new();
 const IDLE_RELEASE_AFTER: Duration = Duration::from_secs(60);
 const TOTAL_BUDGET_BYTES: usize = DEFAULT_BUDGET_BYTES;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    Whole,
+    Partial,
+}
+
 struct Slot {
     path: PathBuf,
     memo: Arc<Memo>,
@@ -59,10 +65,13 @@ fn slot_for(path: &Path) -> Arc<Memo> {
     memo
 }
 
-pub fn finish_fill(path: &Path) {
+pub fn finish_fill(path: &Path, pass: Pass) {
     let mut owners = owners();
     if let Some(slot) = owners.iter().find(|slot| slot.path == path) {
-        slot.memo.end_pass();
+        match pass {
+            Pass::Whole => slot.memo.end_pass(),
+            Pass::Partial => slot.memo.end_partial_pass(),
+        }
     }
     release_least_recent_over(&mut owners, path, TOTAL_BUDGET_BYTES);
 }

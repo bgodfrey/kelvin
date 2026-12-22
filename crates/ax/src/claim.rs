@@ -13,19 +13,21 @@ pub fn take(file: &Path) -> Result<Claim, String> {
     let mut locks = Vec::new();
     for path in project_lock_files(file) {
         let mut lock = Lockfile::new(&path);
-        if !lock.valid() {
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            if lock.held_by_other_process() {
-                return Err(format!("{name} is open in Kelvin (locked by {} on {}). Use `kelvin mcp --attach` to work in that window, or close it first.", lock.username, lock.hostname));
-            }
-            if !lock.is_locked_by_me() {
-                return Err(format!("{name} is locked by {} on {}. Close it there, or delete {} if that program is no longer running.", lock.username, lock.hostname, lock.lock_filename.display()));
-            }
-            lock.override_lock(true);
+        if !lock.valid() && (lock.held_by_other_process() || !lock.is_locked_by_me() || !lock.reclaim(true)) {
+            return Err(refusal(&path, &lock));
         }
         locks.push(lock);
     }
     Ok(Claim { _locks: locks })
+}
+
+fn refusal(path: &Path, lock: &Lockfile) -> String {
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    if lock.held_by_other_process() {
+        format!("{name} is open in Kelvin (locked by {} on {}). Use `kelvin mcp --attach` to work in that window, or close it first.", lock.username, lock.hostname)
+    } else {
+        format!("{name} is locked by {} on {}. Close it there, or delete {} if that program is no longer running.", lock.username, lock.hostname, lock.lock_filename.display())
+    }
 }
 
 #[cfg(test)]

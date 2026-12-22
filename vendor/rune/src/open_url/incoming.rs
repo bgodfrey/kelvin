@@ -3,9 +3,10 @@
 //! `App::on_open_file`.
 //!
 //! winit 0.30 doesn't forward them, so on macOS Rune listens for the get-URL Apple event itself
-//! (`kInternetEventClass`/`kAEGetURL`), and takes files through `application:openURLs:`, which
-//! it adds to winit's app delegate: AppKit's own open-documents handler calls it. The event loop
-//! installs both before it starts (`prepare`) and keeps the links and files that arrive until a
+//! (`kInternetEventClass`/`kAEGetURL`) and for the open-documents event (`odoc`), through handler
+//! objects of its own classes; nothing is added to winit's app delegate. The event loop
+//! installs both before it starts (`prepare`; a window that listens installs the open-documents
+//! one again, since AppKit's launch replaces it with its own) and keeps the links and files that arrive until a
 //! window whose app has the hook starts (`listen`), so the link or file that launched the app
 //! arrives too, whichever window has the hook. Once every window has started (`settle`), the
 //! get-URL handler goes again if none had a hook. An app that installed its own handler before
@@ -117,6 +118,7 @@ impl Inbox {
         let url_hook = app.on_open_url;
         let file_hook = app.on_open_file;
         if url_hook.is_none() && file_hook.is_none() { return None; }
+        if file_hook.is_some() { glue.install_documents(); }
         let mut state = self.state.lock().unwrap();
         let (mut listeners, kept, accepting) = match std::mem::replace(&mut state.funnel, Funnel::Closed) {
             // `Listening` and `Launch` already have the handlers; `Unprepared` and `Closed`
@@ -245,9 +247,8 @@ pub(crate) fn prepare() {
     INBOX.launched(super::instance::launch_links());
 }
 
-/// A link from a later launch of the app (Windows, Linux, `single_instance`), or the Dock menu's
-/// jump list entry (macOS, `native_menu`).
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+/// A link from a later launch of the app (Windows, Linux, `single_instance`).
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(crate) fn receive(url: String) { INBOX.receive(url); }
 
 /// A file from a later launch of the app (Windows, Linux, `single_instance`).
@@ -283,13 +284,13 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::ffi::{c_char, c_void};
+    use std::ffi::c_void;
     use std::sync::OnceLock;
     use objc2::rc::autoreleasepool;
-    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, NSObject, Sel};
+    use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, NSObject, Sel};
     use objc2::{ClassType, class, msg_send, sel};
-    use objc2_app_kit::NSApplication;
     use objc2_foundation::{MainThreadMarker, NSString, NSURL};
+    use crate::platform::macos::apple_event;
 
     /// `'GURL'`: `kInternetEventClass` and `kAEGetURL`.
     const GET_URL: u32 = u32::from_be_bytes(*b"GURL");
@@ -299,10 +300,6 @@ mod mac {
     #[link(name = "CoreServices", kind = "framework")]
     unsafe extern "C" {
         fn AEGetEventHandler(class: u32, id: u32, handler: *mut *const c_void, refcon: *mut *mut c_void, system: u8) -> i16;
-    }
-
-    unsafe extern "C" {
-        fn class_addMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> Bool;
     }
 
     /// The URL string of a get-URL event.
@@ -324,51 +321,37 @@ mod mac {
         if caught.is_err() { eprintln!("rune: open-url handler panicked"); }
     }
 
-    /// `application:openURLs:`. A file URL is a file; any other is a link, as AppKit sends
-    /// links here too once the delegate answers the method.
-    extern "C" fn open_urls(_: *mut AnyObject, _: Sel, _: *mut AnyObject, urls: *mut AnyObject) {
+    /// The open-documents Apple event (`odoc`): each file URL in its direct object is a file.
+    unsafe extern "C" fn open_documents(_: *mut AnyObject, _: Sel, event: *mut AnyObject, _reply: *mut AnyObject) {
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             autoreleasepool(|_| {
-                // SAFETY: AppKit passes an array of URLs, or nil.
-                let Some(urls) = (unsafe { urls.as_ref() }) else { return };
-                let count: usize = unsafe { msg_send![urls, count] };
-                for i in 0..count {
-                    let url: *mut NSURL = unsafe { msg_send![urls, objectAtIndex: i] };
-                    // SAFETY: the array holds URLs; the URL calls take a live receiver.
-                    let Some(url) = (unsafe { url.as_ref() }) else { continue };
-                    let is_file: bool = unsafe { msg_send![url, isFileURL] };
-                    if is_file {
-                        let path = unsafe { url.filePathURL() }.and_then(|url| unsafe { url.path() });
+                // SAFETY: AppKit passes the event, or nil.
+                let Some(event) = (unsafe { event.as_ref() }) else { return };
+                // SAFETY: Foundation reads of a live descriptor, which return autoreleased objects or nil.
+                unsafe {
+                    let list: *mut AnyObject = msg_send![event, paramDescriptorForKeyword: apple_event::DIRECT_OBJECT];
+                    let Some(list) = list.as_ref() else { return };
+                    let count: isize = msg_send![list, numberOfItems];
+                    let items: Vec<*mut AnyObject> = if count == 0 { vec![list as *const AnyObject as *mut AnyObject] }
+                        else { (1..=count).map(|i| msg_send![list, descriptorAtIndex: i]).collect() };
+                    for item in items {
+                        let Some(item) = item.as_ref() else { continue };
+                        let url: *mut NSURL = msg_send![item, fileURLValue];
+                        let Some(url) = url.as_ref() else { continue };
+                        let path = url.filePathURL().and_then(|url| url.path());
                         if let Some(path) = path { super::INBOX.arrive(super::Incoming::File(path.to_string().into())); }
-                    } else if let Some(link) = unsafe { url.absoluteString() } {
-                        super::INBOX.receive(link.to_string());
                     }
                 }
             })
         }));
-        if caught.is_err() { eprintln!("rune: open-urls handler panicked"); }
+        if caught.is_err() { eprintln!("rune: open-documents handler panicked"); }
     }
 
-    /// Adds `application:openURLs:` to the app delegate's class, unless it answers it already
-    /// (a later winit, or an app's own delegate keeps the files). Main thread only.
+    /// Makes Rune's object the handler of open-documents Apple events, which replaces AppKit's
+    /// own. Main thread only.
     pub(super) fn install_documents() {
-        let Some(mtm) = MainThreadMarker::new() else { return };
-        let app = NSApplication::sharedApplication(mtm);
-        let selector = sel!(application:openURLs:);
-        // SAFETY: AppKit calls and a runtime change on the main thread. The added function has
-        // the selector's ABI, and adding a method the class lacks leaves its others alone.
-        unsafe {
-            let delegate: *mut AnyObject = msg_send![&app, delegate];
-            let Some(delegate) = delegate.as_ref() else { return };
-            let answers: bool = msg_send![delegate, respondsToSelector: selector];
-            if answers { return; }
-            let imp = open_urls as extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject);
-            if !class_addMethod(delegate.class(), selector, imp as *const c_void, c"v@:@@".as_ptr()).as_bool() {
-                eprintln!("rune: could not add the open-files method to the app delegate");
-                return;
-            }
-            // AppKit caches which optional methods its delegate answers when it is set.
-            let _: () = msg_send![&app, setDelegate: delegate];
+        if !apple_event::install("RuneOpenDocumentsHandler", apple_event::CORE, apple_event::OPEN_DOCUMENTS, open_documents) {
+            eprintln!("rune: could not take over the open-documents event");
         }
     }
 

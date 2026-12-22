@@ -29,7 +29,7 @@ fn test_item(run: &mut DrcRun, item: ItemId, outline: &ShapePolySet) {
     }
     let clipped_fill = zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area) || zone_of(pcb, item).is_some() && !is_teardrop_area(pcb, item);
     let skipped_pad = pad_of(pcb, item).is_some_and(|(_, pad)| pad.property == PadProp::Castellated || pad.attribute == PadAttrib::Conn);
-    if clipped_fill || skipped_pad || !run.engine.examines_near(|| board.bounding_box(item)) {
+    if clipped_fill || skipped_pad {
         return;
     }
     let layers: Vec<PcbLayerId> = match item.view(pcb) {

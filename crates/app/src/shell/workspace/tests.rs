@@ -483,50 +483,6 @@ fn a_save_of_a_sheet_that_another_tab_holds_asks_that_tab_before_it_writes() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-fn agent_ask(s: &mut State, send: &std::sync::mpsc::Sender<super::super::attach::Event>, tool: &str, args: serde_json::Value) -> std::sync::mpsc::Receiver<Result<serde_json::Value, String>> {
-    let (reply, answer) = std::sync::mpsc::channel();
-    send.send(super::super::attach::Event::Call { session: 1, tool: tool.into(), args, reply }).unwrap();
-    for _ in 0..4 {
-        s.agent_events();
-        poll(s, 0.0);
-    }
-    let started = std::time::Instant::now();
-    while s.agents.proposing.is_some() || s.workspace.parked().any(|parked| parked.agents.proposing.is_some()) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
-        s.agent_events();
-        poll(s, 0.0);
-        std::thread::yield_now();
-    }
-    answer
-}
-
-#[test]
-fn an_attached_agent_stays_with_its_project_when_the_window_shows_another_tab() {
-    let (mut s, _, _) = two_projects("agent");
-    assert!(activate(&mut s, 0));
-    let (send, events) = std::sync::mpsc::channel();
-    s.agents.events = Some(events);
-    send.send(super::super::attach::Event::Connected { session: 1, name: "Probe".into(), run: None, level: None }).unwrap();
-    s.agent_events();
-    let on_pic = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
-    assert!(activate(&mut s, 1));
-    assert!(s.agents.events.is_some(), "the window keeps the agent listener");
-    let after_switch = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
-    assert_eq!(after_switch, on_pic, "the session still reads its own project");
-    let ecc83_depth = s.engine.as_ref().unwrap().undo_depth();
-    let edit = json!({ "calls": [{ "command": "symbol.set_fields", "args": { "edits": [{ "reference": "R1", "field": "Value", "value": "agent-4k7" }] } }] });
-    let answer = agent_ask(&mut s, &send, "apply_batch", edit);
-    assert_eq!(tabs(&s)[0].agent.as_deref(), Some("Probe"), "the pic_programmer tab shows the proposal that waits in it");
-    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth, "the shown project is untouched");
-    assert!(activate(&mut s, 0));
-    s.settle_proposal(true);
-    assert!(answer.recv().unwrap().is_ok());
-    let netlist = s.engine.as_ref().unwrap().query("schematic.kicad_netlist", &json!({})).unwrap();
-    assert!(netlist["text"].as_str().unwrap().contains("agent-4k7"), "the edit lands in the agent's project");
-    assert!(activate(&mut s, 1));
-    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), ecc83_depth);
-}
-
 #[test]
 fn an_open_dialog_stays_with_its_tab_and_applies_to_its_own_project() {
     let (mut s, _, _) = two_projects("dialog");
@@ -948,3 +904,5 @@ fn saving_the_board_still_asks_about_the_jobset_before_replacement() {
     assert_eq!(tabs(&s).len(), 1);
     assert_eq!(std::fs::read(file).unwrap(), original);
 }
+
+mod agent;

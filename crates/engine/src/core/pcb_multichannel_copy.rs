@@ -140,7 +140,7 @@ impl Env<'_> {
         match id {
             ItemId::Track(at) => board.tracks.get(at as usize).map(|track| BoardItem::Track(track.clone())),
             ItemId::Drawing(at) => board.drawings.get(at as usize).map(|drawing| BoardItem::Drawing(drawing.clone())),
-            ItemId::Zone(at) => board.zones.get(at as usize).map(|zone| BoardItem::Zone(zone.clone())),
+            ItemId::Zone(at) => board.zones.get(at as usize).map(|zone| BoardItem::Zone(Zone::clone(zone))),
             _ => None,
         }
     }
@@ -227,7 +227,7 @@ impl Env<'_> {
     fn listed_other_items(&self, ids: impl Iterator<Item = Kiid>) -> Vec<BoardItem> {
         let board = self.board();
         let wanted: BTreeSet<Kiid> = ids.collect();
-        let zones = board.zones.iter().filter(|zone| wanted.contains(&zone.uuid)).map(|zone| BoardItem::Zone(zone.clone()));
+        let zones = board.zones.iter().filter(|zone| wanted.contains(&zone.uuid)).map(|zone| BoardItem::Zone(Zone::clone(zone)));
         let drawings = board
             .drawings
             .iter()
@@ -595,7 +595,7 @@ impl<'a> Context<'a> {
         }
 
         if !target.scratch {
-            let mut zone = target_zone.clone();
+            let mut zone = Zone::clone(target_zone);
             zone.outline = vec![new_outline];
             plan.zones.insert(target.zone, zone);
         }

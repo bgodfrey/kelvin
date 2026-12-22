@@ -56,7 +56,7 @@ fn blank(source: &Board) -> Board {
     board.footprints.clear();
     board.drawings = Shared::new(Vec::new());
     board.tracks = Shared::new(Vec::new());
-    board.zones = Shared::new(Vec::new());
+    board.zones = Vec::new();
     board.points.clear();
     board.groups.clear();
     board.generators.clear();
@@ -177,7 +177,7 @@ fn push(board: &mut Board, item: BoardItem) {
         BoardItem::Footprint(footprint) => board.footprints.push(Shared::new(footprint)),
         BoardItem::Drawing(drawing) => board.drawings.push(drawing),
         BoardItem::Track(track) => board.tracks.push(track),
-        BoardItem::Zone(zone) => board.zones.push(zone),
+        BoardItem::Zone(zone) => board.zones.push(zone.into()),
         BoardItem::Point(point) => board.points.push(point),
         BoardItem::Group(group) => board.groups.push(group),
         BoardItem::Generator(generator) => board.generators.push(generator),

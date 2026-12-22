@@ -17,6 +17,10 @@ impl<T> Shared<T> {
         Arc::ptr_eq(&a.0, &b.0)
     }
 
+    pub fn all_ptr_eq(a: &[Shared<T>], b: &[Shared<T>]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Shared::ptr_eq(a, b))
+    }
+
     pub fn downgrade(this: &Shared<T>) -> std::sync::Weak<T> {
         Arc::downgrade(&this.0)
     }

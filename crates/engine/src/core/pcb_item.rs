@@ -348,7 +348,7 @@ pub fn parse_text(board: &Board, text: &str) -> Result<(Vec<BoardItem>, Vec<Stri
     items.extend(parsed.footprints.into_iter().map(|footprint| BoardItem::Footprint(footprint.into_inner())));
     items.extend(parsed.drawings.into_inner().into_iter().map(BoardItem::Drawing));
     items.extend(parsed.tracks.into_inner().into_iter().map(BoardItem::Track));
-    items.extend(parsed.zones.into_inner().into_iter().map(BoardItem::Zone));
+    items.extend(parsed.zones.into_iter().map(|zone| BoardItem::Zone(zone.into_inner())));
     items.extend(parsed.points.into_iter().map(BoardItem::Point));
     items.extend(parsed.groups.into_iter().map(BoardItem::Group));
     items.extend(parsed.generators.into_iter().map(BoardItem::Generator));

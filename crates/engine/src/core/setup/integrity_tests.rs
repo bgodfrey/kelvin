@@ -47,7 +47,7 @@ fn with(mut value: Value, pointer: &str, key: &str, field: Value) -> Value {
 fn new_zone(engine: &mut Engine) -> crate::pcb::zone::Zone {
     let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
     apply(engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square }));
-    engine.design().pcb().zones.last().unwrap().clone()
+    crate::pcb::zone::Zone::clone(engine.design().pcb().zones.last().unwrap())
 }
 
 #[test]

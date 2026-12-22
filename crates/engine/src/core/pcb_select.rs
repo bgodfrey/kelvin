@@ -666,7 +666,7 @@ pub(super) fn item_id(board: &Board, candidate: Candidate) -> ItemId {
             BoardRef::Footprint(footprint) => ItemId::Footprint(footprint_index(footprint)),
             BoardRef::Drawing(drawing) => ItemId::Drawing(index(board.drawings.iter().position(|item| std::ptr::eq(item, drawing)))),
             BoardRef::Track(track) => ItemId::Track(index(board.tracks.iter().position(|item| std::ptr::eq(item, track)))),
-            BoardRef::Zone(zone) => ItemId::Zone(index(board.zones.iter().position(|item| std::ptr::eq(item, zone)))),
+            BoardRef::Zone(zone) => ItemId::Zone(index(board.zones.iter().position(|item| std::ptr::eq(&**item, zone)))),
             BoardRef::Point(point) => ItemId::Point(index(board.points.iter().position(|item| std::ptr::eq(item, point)))),
             BoardRef::Group(group) => ItemId::Group(index(board.groups.iter().position(|item| std::ptr::eq(item, group)))),
             BoardRef::Generator(generator) => ItemId::Generator(index(board.generators.iter().position(|item| std::ptr::eq(item, generator)))),
@@ -864,7 +864,7 @@ fn board_refs(board: &Board) -> impl Iterator<Item = BoardRef<'_>> {
     let footprints = board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint));
     let drawings = board.drawings.iter().map(BoardRef::Drawing);
     let tracks = board.tracks.iter().map(BoardRef::Track);
-    let zones = board.zones.iter().map(BoardRef::Zone);
+    let zones = board.zones.iter().map(|zone| BoardRef::Zone(zone));
     let points = board.points.iter().map(BoardRef::Point);
     let groups = board.groups.iter().map(BoardRef::Group);
     let generators = board.generators.iter().map(BoardRef::Generator);

@@ -5,7 +5,7 @@ use kelvin_engine::core::Engine;
 use serde_json::json;
 
 use crate::Mode;
-use crate::tests::{go, value};
+use crate::tests::{error, go, value};
 
 const SCHEMATIC: &str = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n";
 
@@ -26,6 +26,76 @@ fn a_connected_pin_without_a_copper_pad_refuses_the_whole_board_before_placement
     let valid = script.replace("Resistor_SMD:R_0603_1608Metric", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical");
     let fixed = value(go(&mut engine, &valid, Mode::Apply));
     assert_eq!(fixed["placed"], 2, "{fixed}");
+}
+
+const CREATE_LOCAL_FOO: &str = r#"kelvin.lib.create({library:"Local", register:true, brief:true, name:"Foo", reference:"J",
+  package:{type:"connector", rows:1, columns:2, pitch:2.54, body:[5.08,2.54], pad:[1.7,1.7], drill:1.0},
+  pins:[{number:1,name:"A",type:"passive"},{number:2,name:"B",type:"passive"}]})"#;
+const CREATE_LOCAL_BAR: &str = r#"kelvin.lib.create({library:"Local", register:true, brief:true, name:"Bar", reference:"J",
+  package:{type:"connector", rows:1, columns:3, pitch:2.54, body:[7.62,2.54], pad:[1.7,1.7], drill:1.0},
+  pins:[{number:1,name:"A",type:"passive"},{number:2,name:"B",type:"passive"},{number:3,name:"C",type:"passive"}]})"#;
+const BUILD_FOO: &str = r#"kelvin.build({parts: [{ref: "J1", symbol: "Local:Foo", footprint: "Local:Foo"}]})"#;
+
+fn files_under(dir: &std::path::Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(folder) = pending.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                found.insert(path.clone(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn issue_40_a_preview_builds_from_the_library_it_created_and_a_second_create_adds_to_it() {
+    let (_dir, mut engine) = project("build-own-library-preview");
+    let script = format!(
+        r#"const foo = {CREATE_LOCAL_FOO};
+        const bar = {CREATE_LOCAL_BAR};
+        const again = (() => {{ try {{ {CREATE_LOCAL_FOO}; return "created twice"; }} catch (e) {{ return e.cause; }} }})();
+        const built = kelvin.build({{parts: [{{ref: "J1", symbol: "Local:Foo", footprint: "Local:Foo"}}, {{ref: "J2", symbol: "Local:Bar", footprint: "Local:Bar"}}]}});
+        return {{foo_created: foo.library_created, bar_created: bar.library_created, notes: bar.notes, again, placed: built.placed, local: kelvin.lib.libraries({{kind: "symbol", match: "Local"}}).libraries.map(row => row.count)}}"#
+    );
+    let reply = value(go(&mut engine, &script, Mode::Preview));
+    assert_eq!(reply["foo_created"], true, "{reply}");
+    assert_eq!(reply["bar_created"], false, "{reply}");
+    assert!(reply["again"].as_str().unwrap().contains("Local:Foo already exists"), "{reply}");
+    assert_eq!(reply["placed"], 2, "{reply}");
+    assert_eq!(reply["local"], json!([2]), "{reply}");
+    assert!(!reply["notes"].to_string().contains("preview writes nothing"), "{reply}");
+}
+
+#[test]
+fn issue_40_a_preview_leaves_the_project_folder_byte_identical_and_its_library_ends_with_the_run() {
+    let (dir, mut engine) = project("build-own-library-leaves-nothing");
+    let before = files_under(&dir);
+    let preview = value(go(&mut engine, &format!("{CREATE_LOCAL_FOO}; return {BUILD_FOO}"), Mode::Preview));
+    assert_eq!(preview["placed"], 1, "{preview}");
+    assert_eq!(files_under(&dir), before);
+
+    let later = value(go(&mut engine, &format!("return {BUILD_FOO}"), Mode::Preview));
+    assert!(later["problems"][0]["why"].as_str().unwrap().contains("no symbol library is named \"Local\""), "{later}");
+    assert_eq!(files_under(&dir), before);
+}
+
+#[test]
+fn issue_42_a_pin_row_has_the_pin_number_and_an_unknown_field_is_refused_as_for_a_symbol_row() {
+    let (_dir, mut engine) = project("find-pin-fields");
+    value(go(&mut engine, r#"return kelvin.build({parts: [{ref: "R1", symbol: "Device:R"}], unused: "leave"})"#, Mode::Apply));
+    let pins = value(go(&mut engine, r#"return kelvin.find({kind: "pin", ref: "R1", fields: ["ref", "number", "name"]})"#, Mode::Apply));
+    let mut numbers: Vec<&str> = pins["pins"].as_array().unwrap().iter().map(|row| row["number"].as_str().unwrap()).collect();
+    numbers.sort_unstable();
+    assert_eq!(numbers, ["1", "2"], "{pins}");
+    for kind in ["pin", "symbol"] {
+        let refused = error(go(&mut engine, &format!(r#"return kelvin.find({{kind: "{kind}", ref: "R1", fields: ["bogus"]}})"#), Mode::Apply));
+        assert!(refused.contains("\"bogus\" is not a field of a") && refused.contains(&format!("{kind} row")), "{refused}");
+    }
 }
 
 #[test]

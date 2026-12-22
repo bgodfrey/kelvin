@@ -264,6 +264,9 @@ pub(super) fn drc_summary(s: &State) -> Option<String> {
 }
 
 fn risk(s: &State) -> Option<String> {
+    if s.checks.updated_after_edit() {
+        return job_run::notice_for(s).map(|notice| notice.sentence);
+    }
     let violations = s.checks.drc.as_ref().is_some_and(|drc| drc.markers.errors + drc.markers.warnings > 0);
     if violations {
         return drc_summary(s);

@@ -44,6 +44,7 @@ pub struct Script {
     pub reads: Vec<std::path::PathBuf>,
     pub shell_docs: Option<fn() -> Vec<kelvin_engine::ax::Doc>>,
     pub refill: bool,
+    pub app: Option<Value>,
 }
 
 impl Script {
@@ -62,6 +63,7 @@ impl Script {
             reads: Vec::new(),
             shell_docs: None,
             refill: true,
+            app: None,
         }
     }
 }
@@ -388,6 +390,7 @@ impl Session {
             Mode::Park if !diff.is_empty() => parked = Some(engine.park_draft(draft)),
             Mode::Apply | Mode::Park | Mode::Preview => engine.abort_draft(draft),
         }
+        engine.unstage_libraries();
         if taken_back && let Some(withdrawn) = self.state.outputs.withdraw() {
             self.state.logs.warn(withdrawn);
         }
@@ -600,7 +603,7 @@ mod refill_tests {
     }
 
     fn pour(engine: &Engine) -> Zone {
-        engine.design().board.as_ref().unwrap().1.zones[0].clone()
+        Zone::clone(&engine.design().board.as_ref().unwrap().1.zones[0])
     }
 
     #[test]

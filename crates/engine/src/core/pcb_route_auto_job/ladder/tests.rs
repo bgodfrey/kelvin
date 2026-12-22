@@ -46,7 +46,7 @@ fn a_retry_cannot_replace_the_first_route_if_its_pour_cannot_be_verified() {
     assert_eq!(judge(&plan, base, &inputs, base.clone(), trial.clone(), &Job::default()), Ok(1));
     let mut bad = crate::pcb::zone::Zone::new();
     bad.layers.set(F_CU);
-    trial.zones.push(bad);
+    trial.zones.push(bad.into());
     assert_eq!(judge(&plan, base, &inputs, base.clone(), trial, &Job::default()), Err(Refusal::Check("invalid zone outline".into())));
 }
 

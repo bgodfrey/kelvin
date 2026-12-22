@@ -167,9 +167,11 @@ fn min_checker(run: &mut DrcRun, spots: &[(V2, V2)], layer: PcbLayerId, min_widt
         at.sort();
         let mut contributing: Vec<ItemId> = at.into_iter().filter(|&item| hit_test(run, item, location, min_width)).collect();
         for &zone in &run.caches.copper_zones {
-            let Some(tree) = run.caches.copper_zone_tree(run.board, zone) else { continue };
-            let hit = zone_of(run.board.board, zone).is_some_and(|z| z.hit_test_filled_area(layer, location, min_width));
-            if !tree.objects_at(location, layer, min_width).is_empty() && hit {
+            if !zone_of(run.board.board, zone).is_some_and(|z| z.hit_test_filled_area(layer, location, min_width)) {
+                continue;
+            }
+            let Some(query) = run.caches.copper_zone(run.board, zone) else { continue };
+            if query.has_object_at(run.board, location, layer, min_width) {
                 contributing.push(zone);
             }
         }
@@ -222,15 +224,15 @@ pub fn run(run: &mut DrcRun) -> bool {
         for index in 0..pcb.tracks.len() as u32 {
             let item = ItemId::Track(index);
             match item.view(pcb) {
-                ItemRef::Via(via) if flash_layer(run.board, item, layer) => add(via.net, layer, item),
-                ItemRef::Track(track) if item.is_on_layer(pcb, layer) => add(track.net, layer, item),
+                ItemRef::Via(via) if engine.examines_net(via.net) && flash_layer(run.board, item, layer) => add(via.net, layer, item),
+                ItemRef::Track(track) if engine.examines_net(track.net) && item.is_on_layer(pcb, layer) => add(track.net, layer, item),
                 _ => {}
             }
         }
         for (f, fp) in pcb.footprints.iter().enumerate() {
             for (p, pad) in fp.pads.iter().enumerate() {
                 let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
-                if flash_layer(run.board, item, layer) {
+                if engine.examines_net(pad.net) && flash_layer(run.board, item, layer) {
                     add(pad.net, layer, item);
                 }
             }

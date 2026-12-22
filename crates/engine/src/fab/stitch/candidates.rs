@@ -115,7 +115,7 @@ impl<'a> Obstacles<'a> {
     pub fn new(rules: Rules<'a>) -> Obstacles<'a> {
         let board = rules.board;
         let (closed, outline) = crate::pcb::board_outline::board_polygon_outlines(board, false);
-        let zones: Vec<&Zone> = board.zones.iter().chain(board.footprints.iter().flat_map(|footprint| &footprint.zones)).collect();
+        let zones: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|footprint| &footprint.zones)).collect();
         let pours = zones
             .iter()
             .filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && zone.net == rules.net)

@@ -1,19 +1,20 @@
 //! Drags from other apps onto a window, on macOS. winit's window takes only file paths, so a
 //! drag carrying none was refused: the screenshot thumbnail, Photos and browsers' images send a
-//! file promise, Safari and canvases bare image data. The content view becomes the window's
-//! drag destination instead (a per-instance subclass, as `own_window_dragging` makes): a file
-//! promise is received into a temporary folder and image data is written there as a file, so a
-//! drop still reaches `El::on_drop_files` as paths. AppKit says where the drag is at every step,
-//! so the host needn't sample the pointer.
+//! file promise, Safari and canvases bare image data. The window becomes the drag destination
+//! for all of those types, and a delegate object of Rune's own answers AppKit's destination
+//! messages; every other message goes on to winit's delegate (`forwardingTargetForSelector:`),
+//! so winit's window events are untouched. A file promise is received into a temporary folder
+//! and image data is written there as a file, so a drop still reaches `El::on_drop_files` as
+//! paths. AppKit says where the drag is at every step, so the host needn't sample the pointer.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use objc2::rc::{Retained, autoreleasepool};
-use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{class, msg_send, msg_send_id, sel};
-use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSView};
-use objc2_foundation::{NSArray, NSDictionary, NSError, NSPoint, NSString, NSURL};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability};
+use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSView, NSWindow};
+use objc2_foundation::{MainThreadMarker, NSArray, NSDictionary, NSError, NSObject, NSPoint, NSString, NSURL};
 
 /// One step of a drag over a content view, in points from its top-left.
 #[derive(Debug, PartialEq)]
@@ -67,29 +68,69 @@ impl Item {
     }
 }
 
-/// The content view of `window` takes drags of files, file promises and image data.
-pub(crate) fn install(window: &winit::window::Window) {
-    let Some(view) = crate::platform::macos::content_view(window) else { return };
-    // SAFETY: main thread (windows are created there), on winit's live content view.
-    unsafe {
-        let base = view.class();
-        if !base.name().contains("RuneDrops_") {
-            let name = format!("RuneDrops_{}", base.name());
-            let class = match ClassBuilder::new(&name, base) {
-                Some(mut b) => {
-                    b.add_method(sel!(draggingEntered:), entered as unsafe extern "C" fn(_, _, _) -> _);
-                    b.add_method(sel!(draggingUpdated:), updated as unsafe extern "C" fn(_, _, _) -> _);
-                    b.add_method(sel!(draggingExited:), exited as unsafe extern "C" fn(_, _, _));
-                    b.add_method(sel!(prepareForDragOperation:), prepare as unsafe extern "C" fn(_, _, _) -> _);
-                    b.add_method(sel!(performDragOperation:), perform as unsafe extern "C" fn(_, _, _) -> _);
-                    b.register()
-                }
-                None => match AnyClass::get(&name) { Some(c) => c, None => return },
-            };
-            // Only this instance's class changes, to a subclass without ivars.
-            AnyObject::set_class(&view, class);
+declare_class!(
+    struct WindowDelegate;
+    unsafe impl ClassType for WindowDelegate {
+        type Super = NSObject;
+        type Mutability = mutability::MainThreadOnly;
+        const NAME: &'static str = "RuneWindowDelegate";
+    }
+    impl DeclaredClass for WindowDelegate { type Ivars = Retained<NSObject>; }
+    unsafe impl WindowDelegate {
+        #[method_id(forwardingTargetForSelector:)]
+        fn forwarding_target(&self, _selector: Sel) -> Option<Retained<NSObject>> { Some(self.ivars().clone()) }
+
+        #[method(respondsToSelector:)]
+        fn responds_to(&self, selector: Sel) -> bool {
+            // SAFETY: plain messages to NSObject and winit's delegate.
+            let own: bool = unsafe { msg_send![super(self), respondsToSelector: selector] };
+            own || unsafe { msg_send![&**self.ivars(), respondsToSelector: selector] }
         }
-        view.registerForDraggedTypes(&NSArray::from_vec(registered_types()));
+
+        #[method(draggingEntered:)]
+        fn entered(&self, info: &AnyObject) -> usize { unsafe { update(info) } }
+
+        #[method(draggingUpdated:)]
+        fn updated(&self, info: &AnyObject) -> usize { unsafe { update(info) } }
+
+        #[method(draggingExited:)]
+        fn exited(&self, info: *mut AnyObject) { unsafe { exited(info) } }
+
+        #[method(prepareForDragOperation:)]
+        fn prepare(&self, info: &AnyObject) -> Bool { unsafe { prepare(info) } }
+
+        #[method(performDragOperation:)]
+        fn perform(&self, info: &AnyObject) -> Bool { unsafe { perform(info) } }
+    }
+);
+
+/// A window's drag destination, until it drops: winit's delegate goes back then.
+pub(crate) struct Drops {
+    window: Retained<NSWindow>,
+    winit: Retained<NSObject>,
+    _delegate: Retained<WindowDelegate>,
+}
+
+/// `window` takes drags of files, file promises and image data. `None` when its delegate is not winit's.
+pub(crate) fn install(window: &winit::window::Window) -> Option<Drops> {
+    let mtm = MainThreadMarker::new()?;
+    let win = crate::platform::macos::ns_window(window)?;
+    // SAFETY: main thread (windows are created there), on winit's live window.
+    unsafe {
+        let winit: Option<Retained<NSObject>> = msg_send_id![&*win, delegate];
+        let winit = winit?;
+        if winit.class().name() != "WinitWindowDelegate" { return None; }
+        let delegate: Retained<WindowDelegate> = msg_send_id![super(mtm.alloc().set_ivars(winit.clone())), init];
+        let _: () = msg_send![&*win, setDelegate: &*delegate];
+        let _: () = msg_send![&*win, registerForDraggedTypes: &*NSArray::from_vec(registered_types())];
+        Some(Drops { window: win, winit, _delegate: delegate })
+    }
+}
+
+impl Drop for Drops {
+    fn drop(&mut self) {
+        // SAFETY: main thread; winit's delegate is the window's again.
+        unsafe { let _: () = msg_send![&*self.window, setDelegate: &*self.winit]; }
     }
 }
 
@@ -239,22 +280,30 @@ unsafe fn location(view: &NSView, info: &AnyObject) -> (f32, f32) {
     (p.x as f32, y as f32)
 }
 
-fn key(view: &AnyObject) -> usize { view as *const AnyObject as usize }
+fn key(view: &NSView) -> usize { view as *const NSView as usize }
 
-unsafe fn view(this: &AnyObject) -> &NSView {
-    // SAFETY: these methods are only on the content view's subclass.
-    unsafe { &*(this as *const AnyObject).cast::<NSView>() }
+thread_local! {
+    /// The content view the drag in progress is over, for a `draggingExited:` that comes without its info.
+    static ACTIVE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The content view of the window `info`'s drag is over.
+unsafe fn content_view(info: &AnyObject) -> Option<Retained<NSView>> {
+    let window: Option<Retained<NSWindow>> = unsafe { msg_send_id![info, draggingDestinationWindow] };
+    window?.contentView()
 }
 
 unsafe fn pasteboard(info: &AnyObject) -> Retained<NSPasteboard> { unsafe { msg_send_id![info, draggingPasteboard] } }
 
 /// A drag entered or moved: Enter when it starts to be taken, then Move.
-unsafe fn update(this: &AnyObject, info: &AnyObject) -> usize {
+unsafe fn update(info: &AnyObject) -> usize {
     autoreleasepool(|_| unsafe {
-        let key = key(this);
+        let Some(view) = content_view(info) else { return 0 };
+        let key = key(&view);
+        ACTIVE.with(|a| a.set(key));
         let mask: usize = msg_send![info, draggingSourceOperationMask];
         let op = operation(mask);
-        let at = location(view(this), info);
+        let at = location(&view, info);
         if op == 0 {
             if over(key) { push(key, Step::Leave); }
             return 0;
@@ -270,22 +319,20 @@ unsafe fn update(this: &AnyObject, info: &AnyObject) -> usize {
     })
 }
 
-unsafe extern "C" fn entered(this: &AnyObject, _: Sel, info: &AnyObject) -> usize { unsafe { update(this, info) } }
-
-unsafe extern "C" fn updated(this: &AnyObject, _: Sel, info: &AnyObject) -> usize { unsafe { update(this, info) } }
-
-unsafe extern "C" fn exited(this: &AnyObject, _: Sel, _info: *mut AnyObject) {
-    if over(key(this)) { push(key(this), Step::Leave); }
+unsafe fn exited(info: *mut AnyObject) {
+    let key = unsafe { info.as_ref().and_then(|info| content_view(info)) }.map_or_else(|| ACTIVE.with(|a| a.get()), |view| key(&view));
+    if over(key) { push(key, Step::Leave); }
 }
 
-unsafe extern "C" fn prepare(this: &AnyObject, _: Sel, _info: &AnyObject) -> Bool { Bool::new(over(key(this))) }
+unsafe fn prepare(info: &AnyObject) -> Bool { Bool::new(unsafe { content_view(info) }.is_some_and(|view| over(key(&view)))) }
 
 /// The drop: files at once, image data once written, and file promises once their sources
 /// have written them, all in one `Step::Drop`.
-unsafe extern "C" fn perform(this: &AnyObject, _: Sel, info: &AnyObject) -> Bool {
-    let key = key(this);
+unsafe fn perform(info: &AnyObject) -> Bool {
     autoreleasepool(|_| unsafe {
-        let at = location(view(this), info);
+        let Some(view) = content_view(info) else { return Bool::NO };
+        let key = key(&view);
+        let at = location(&view, info);
         let pb = pasteboard(info);
         let items = items(&pb);
         let mut dir = None;

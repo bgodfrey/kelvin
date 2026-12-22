@@ -145,7 +145,7 @@ pub fn free_teardrop_ids(rebuilt: &mut Board, mut taken: BTreeSet<Kiid>) {
 }
 
 fn teardrop_zones(board: &Board) -> BTreeMap<Kiid, &Zone> {
-    board.zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect()
+    board.zones.iter().map(|zone| &**zone).filter(|zone| zone.is_teardrop_area()).map(|zone| (zone.uuid, zone)).collect()
 }
 
 fn merge_teardrops(commit: &mut Commit, rebuilt: &Board) -> Result<(), CommandError> {
@@ -154,7 +154,7 @@ fn merge_teardrops(commit: &mut Commit, rebuilt: &Board) -> Result<(), CommandEr
     let new = teardrop_zones(rebuilt);
     let removed: Vec<Kiid> = old.keys().filter(|id| !new.contains_key(id)).copied().collect();
     let changed: Vec<Zone> = new.iter().filter(|(id, zone)| old.get(id).is_some_and(|before| before != *zone)).map(|(_, zone)| (*zone).clone()).collect();
-    let added: Vec<Zone> = rebuilt.zones.iter().filter(|zone| zone.is_teardrop_area() && !old.contains_key(&zone.uuid)).cloned().collect();
+    let added: Vec<Zone> = rebuilt.zones.iter().filter(|zone| zone.is_teardrop_area() && !old.contains_key(&zone.uuid)).map(|zone| (**zone).clone()).collect();
     for id in removed {
         commit.remove(DocId::Board, id)?;
     }

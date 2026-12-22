@@ -5,6 +5,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -12,6 +13,9 @@ use super::platform::{host_name, user_id};
 
 pub const LOCK_FILE_PREFIX: &str = "~";
 pub const LOCK_FILE_EXTENSION: &str = "lck";
+
+const SHARED_LOCK_TRIES: u32 = 50;
+const SHARED_LOCK_PAUSE: Duration = Duration::from_millis(4);
 
 pub fn lock_path(file: &Path) -> PathBuf {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -72,6 +76,21 @@ pub fn inspect(file: &Path) -> Option<ForeignLock> {
     Some(ForeignLock { lock_file, username, hostname, held })
 }
 
+fn shared_lock_soon(file: &File) -> Result<(), TryLockError> {
+    for _ in 1..SHARED_LOCK_TRIES {
+        match file.try_lock_shared() {
+            Err(TryLockError::WouldBlock) => std::thread::sleep(SHARED_LOCK_PAUSE),
+            done => return done,
+        }
+    }
+    file.try_lock_shared()
+}
+
+fn replaced(lock: &Path, file: &File) -> bool {
+    let Ok(ours) = file.try_clone().and_then(same_file::Handle::from_file) else { return false };
+    !same_file::Handle::from_path(lock).is_ok_and(|named| named == ours)
+}
+
 #[derive(Debug)]
 struct Hold {
     path: PathBuf,
@@ -80,10 +99,29 @@ struct Hold {
 
 impl Hold {
     // Forced by Windows: an exclusive lock stops KiCad and Kelvin from reading the owner, so the holder shares the lock and a probe asks for it exclusively.
-    fn new(path: &Path) -> Hold {
+    fn new(path: &Path) -> Option<Hold> {
+        let shared = match File::open(path) {
+            Ok(file) => match shared_lock_soon(&file) {
+                Err(TryLockError::WouldBlock) => return None,
+                Ok(()) => Some(file),
+                Err(TryLockError::Error(_)) => None,
+            },
+            Err(_) => None,
+        };
         let key = held_key(path);
         *held_here().entry(key.clone()).or_default() += 1;
-        Hold { path: key, _shared: File::open(path).ok().filter(|file| file.try_lock_shared().is_ok()) }
+        Some(Hold { path: key, _shared: shared })
+    }
+
+    fn created(path: &Path, file: File) -> Option<Hold> {
+        match file.try_lock_shared() {
+            Err(TryLockError::WouldBlock) => return None,
+            Ok(()) | Err(TryLockError::Error(_)) if replaced(path, &file) => return None,
+            _ => {}
+        }
+        let key = held_key(path);
+        *held_here().entry(key.clone()).or_default() += 1;
+        Some(Hold { path: key, _shared: Some(file) })
     }
 }
 
@@ -140,31 +178,70 @@ impl Lockfile {
             return lock;
         }
         lock.lock_filename = path;
-        match OpenOptions::new().write(true).create_new(true).open(&lock.lock_filename) {
+        lock.create();
+        lock
+    }
+
+    fn create(&mut self) {
+        match OpenOptions::new().write(true).create_new(true).open(&self.lock_filename) {
             Ok(mut file) => {
-                lock.file_created = true;
-                lock.status = true;
-                lock.username = user_id();
-                lock.hostname = host_name();
-                if file.write_all(lock_info(&lock.username, &lock.hostname).as_bytes()).is_err() {
-                    let _ = std::fs::remove_file(&lock.lock_filename);
-                    lock.file_created = false;
-                    lock.status = false;
-                    lock.error_msg = "Failed to access lock file".into();
+                self.file_created = true;
+                self.status = true;
+                self.username = user_id();
+                self.hostname = host_name();
+                if file.write_all(lock_info(&self.username, &self.hostname).as_bytes()).is_err() {
+                    if file.try_lock().is_ok() && !replaced(&self.lock_filename, &file) {
+                        let _ = std::fs::remove_file(&self.lock_filename);
+                    }
+                    self.file_created = false;
+                    self.status = false;
+                    self.error_msg = "Failed to access lock file".into();
+                } else if let Some(hold) = Hold::created(&self.lock_filename, file) {
+                    self.hold = Some(hold);
                 } else {
-                    drop(file);
-                    lock.hold = Some(Hold::new(&lock.lock_filename));
+                    self.file_created = false;
+                    self.status = false;
+                    self.report_existing();
                 }
             }
-            Err(_) if lock.lock_filename.is_file() => {
-                let (username, hostname) = read_owner(&lock.lock_filename).unwrap_or_default();
-                lock.username = username;
-                lock.hostname = hostname;
-                lock.error_msg = "Lock file already exists".into();
-            }
-            Err(_) => lock.error_msg = "Failed to access lock file".into(),
+            Err(_) if self.lock_filename.is_file() => self.report_existing(),
+            Err(_) => self.error_msg = "Failed to access lock file".into(),
         }
-        lock
+    }
+
+    fn report_existing(&mut self) {
+        let (username, hostname) = read_owner(&self.lock_filename).unwrap_or_default();
+        self.username = username;
+        self.hostname = hostname;
+        self.error_msg = "Lock file already exists".into();
+    }
+
+    pub fn reclaim(&mut self, remove_on_release: bool) -> bool {
+        if self.file_created || held_here().contains_key(&held_key(&self.lock_filename)) {
+            return self.override_lock(remove_on_release);
+        }
+        let stale = match File::open(&self.lock_filename) {
+            Ok(stale) => Some(stale),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return false,
+        };
+        if let Some(stale) = &stale {
+            match stale.try_lock() {
+                Ok(()) => {}
+                Err(TryLockError::WouldBlock) => return false,
+                Err(TryLockError::Error(_)) => return self.override_lock(remove_on_release),
+            }
+            if replaced(&self.lock_filename, stale) || std::fs::remove_file(&self.lock_filename).is_err() {
+                return false;
+            }
+        }
+        self.create();
+        if !self.file_created {
+            return false;
+        }
+        self.remove_on_release = remove_on_release;
+        self.error_msg.clear();
+        true
     }
 
     pub fn override_lock(&mut self, remove_on_release: bool) -> bool {
@@ -180,7 +257,8 @@ impl Lockfile {
             self.status |= borrowed;
             return borrowed;
         }
-        self.hold = Some(Hold::new(&self.lock_filename));
+        let Some(hold) = Hold::new(&self.lock_filename) else { return false };
+        self.hold = Some(hold);
         self.username = user;
         self.hostname = host;
         self.file_created = true;

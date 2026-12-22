@@ -60,7 +60,7 @@ fn auto_assign_priorities(commit: &mut Commit, _args: &Args) -> Result<(), Comma
         .iter()
         .zip(&assigned.zones)
         .filter(|(old, new)| old.priority != new.priority)
-        .map(|(_, new)| (new.uuid, new.clone()))
+        .map(|(_, new)| (new.uuid, crate::pcb::zone::Zone::clone(new)))
         .collect();
     for (id, zone) in changes {
         commit.modify(DocId::Board, id, |slot| *slot = Item::Board(BoardItem::Zone(zone)))?;

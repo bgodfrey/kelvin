@@ -300,7 +300,7 @@ impl CadstarPcbArchiveLoader {
                 zone.do_not_allow_tracks = area.no_tracks;
                 zone.do_not_allow_zone_fills = area.no_tracks;
                 zone.do_not_allow_vias = area.no_vias;
-                self.board.zones.push(zone);
+                self.board.zones.push(zone.into());
                 if area.placement {
                     self.warning(format!(
                         "The CADSTAR area '{}' is marked as a placement area in CADSTAR. Placement areas are not supported in KiCad. Only the supported elements for the area were imported.",
@@ -418,7 +418,7 @@ impl CadstarPcbArchiveLoader {
             } else {
                 zone.pad_connection = ZoneConnection::Full;
             }
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
             self.zones_map.entry(cs_template.id.clone()).or_insert(self.board.zones.len() - 1);
         }
         for layer in self.power_plane_layers.clone() {
@@ -438,7 +438,7 @@ impl CadstarPcbArchiveLoader {
                         zone.min_island_area = -1;
                         zone.priority = 0;
                         zone.net = self.get_kicad_net(&netid);
-                        self.board.zones.push(zone);
+                        self.board.zones.push(zone.into());
                     }
                 }
             }
@@ -511,7 +511,7 @@ impl CadstarPcbArchiveLoader {
                 let mut fill = zone_outline(&zone);
                 fill.fracture(true);
                 set_filled_polys_list(&mut zone, layer, &fill);
-                self.board.zones.push(zone);
+                self.board.zones.push(zone.into());
             }
         }
     }

@@ -1,0 +1,93 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use super::agents::{Agent, Like};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    pub model: String,
+    pub effort: String,
+}
+
+#[derive(Deserialize)]
+struct Model {
+    slug: String,
+    display_name: String,
+    visibility: String,
+    #[serde(default)]
+    supported_reasoning_levels: Vec<Level>,
+}
+
+#[derive(Deserialize)]
+struct Level {
+    effort: String,
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct Catalog {
+    models: Vec<Model>,
+}
+
+const EFFORTS: &[(&str, &str)] = &[("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("ultra", "Ultra"), ("persistent", "Persistent")];
+const CLAUDE: &[(&str, &str)] = &[("sonnet", "Sonnet"), ("opus", "Opus"), ("haiku", "Haiku"), ("fable", "Fable")];
+
+fn valid_slug(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
+}
+
+impl Catalog {
+    pub fn read(agent: &Agent) -> Self {
+        if agent.like != Like::Codex {
+            return Self::default();
+        }
+        let dir = agent.env.iter().find(|(k, _)| k == "CODEX_HOME").map(|(_, v)| PathBuf::from(v))
+            .or_else(|| std::env::var_os("CODEX_HOME").map(PathBuf::from))
+            .or_else(|| std::env::home_dir().map(|dir| dir.join(".codex")));
+        dir.and_then(|dir| std::fs::read(dir.join("models_cache.json")).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+    }
+
+    pub fn names(&self, like: Like) -> Vec<(&str, &str)> {
+        match like {
+            Like::Claude => CLAUDE.to_vec(),
+            Like::Codex => self.models.iter().filter(|m| m.visibility == "list" && valid_slug(&m.slug)).map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
+            Like::Droid => Vec::new(),
+        }
+    }
+
+    pub fn efforts(&self, like: Like, model: &str) -> Vec<(&'static str, &'static str)> {
+        if like == Like::Codex && let Some(selected) = self.models.iter().find(|m| m.slug == model) {
+            return EFFORTS.iter().copied().filter(|(id, _)| selected.supported_reasoning_levels.iter().any(|l| l.effort == *id)).collect();
+        }
+        EFFORTS[..if like == Like::Claude { 5 } else { 3 }].to_vec()
+    }
+}
+
+impl Choice {
+    pub(super) fn append(&self, like: Like, args: &mut Vec<String>) {
+        if like == Like::Droid {
+            return;
+        }
+        if valid_slug(&self.model) {
+            args.extend(["--model".into(), self.model.clone()]);
+        }
+        if EFFORTS.iter().any(|(id, _)| *id == self.effort) {
+            match like {
+                Like::Codex => args.extend(["-c".into(), format!("model_reasoning_effort=\"{}\"", self.effort)]),
+                Like::Claude => args.extend(["--effort".into(), self.effort.clone()]),
+                Like::Droid => {}
+            }
+        }
+    }
+
+    pub(super) fn title(&self, field: super::Menu) -> String {
+        if field == super::Menu::Effort {
+            return EFFORTS.iter().find(|(id, _)| *id == self.effort).map_or("Default", |(_, label)| label).to_string();
+        }
+        match self.model.as_str() {
+            "" => "Default".into(),
+            id => CLAUDE.iter().find(|(key, _)| *key == id).map_or_else(|| id.replacen("gpt-", "GPT-", 1), |(_, name)| name.to_string()),
+        }
+    }
+}

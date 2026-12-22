@@ -4,6 +4,7 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::item::Drawing;
+use crate::pcb::shared::Shared;
 use crate::pcb::track::BoardTrack;
 
 use super::design::{List, Slot};
@@ -65,7 +66,7 @@ fn carry(mut data: ConnectivityData, old: &Board, new: &Board, unique: bool) -> 
     let plans = [
         plan(List::Footprints, &old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?,
         plan(List::Tracks, &old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b)?,
-        plan(List::Zones, &old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| a == b)?,
+        plan(List::Zones, &old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| Shared::ptr_eq(a, b) || a == b)?,
         plan(List::Drawings, &old.drawings, &new.drawings, unique, Drawing::uuid, |a, b| a == b)?,
     ];
     for plan in &plans {

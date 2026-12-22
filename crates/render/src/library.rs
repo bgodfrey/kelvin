@@ -248,7 +248,7 @@ pub fn zone_preview(board: &Board, zones: &[&kelvin_engine::pcb::zone::Zone], ch
         design: board.design.clone(),
         nets: board.nets.clone(),
         drawings: board.drawings.iter().filter(|drawing| drawing.layer() == kelvin_engine::pcb::layer::EDGE_CUTS).cloned().collect::<Vec<_>>().into(),
-        zones: zones.iter().copied().cloned().collect::<Vec<_>>().into(),
+        zones: zones.iter().copied().cloned().map(Into::into).collect(),
         ..Board::default()
     };
     let connectivity = build_connectivity(&mut shown);

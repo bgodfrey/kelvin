@@ -13,14 +13,15 @@ use crate::mcp::Recover;
 use crate::session::{Session, agent_open};
 use crate::surface::do_once;
 
-pub const USAGE: &str = "usage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL]
+pub const USAGE: &str = "usage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL] [--discard-draft]
 
 Runs one JavaScript script on one project, for agents without MCP. The script is the body of a function: return the result, and call kelvin.* as in kelvin mcp's do tool (kelvin ax search QUERY finds the names).
   PROJECT         a .kicad_pro, .kicad_pcb or .kicad_sch file, its name without extension, or a folder holding one design; only this path is opened, nothing is created, and a path outside its folder needs level all.
   CODE            the script, or - to read it from standard input (at most 4194304 bytes, as in kelvin mcp)
   --save          run for real and write the project through the checked save, as do {save: true} does; without it the script is a preview, its edits are shown and rolled back, and nothing is written
-  --json          print one JSON object: ok, exit, mode, level, saved, dropped_unsaved_edits and the reply or error
+  --json          print one JSON object: ok, exit, mode, level, saved, dropped_unsaved_edits, discarded_draft (only when --discard-draft dropped one) and the reply or error
   --level LEVEL   read, design, project or all; the stricter of --level and KELVIN_LEVEL wins, and the project's own pin can only lower it (default project)
+  --discard-draft drop the unsaved work that an earlier session left (it blocks --save) and read the files from disk, as open {discard: true} does in kelvin mcp; it needs level design or higher and does nothing when there is no draft
 A script runs at most 120 seconds. A save that the checks hold back (new errors, changed rules, unchecked files) is refused, and kelvin do has no accept or expected_rules: use kelvin mcp for that.
 Exit codes: 0 done, 1 failed, 2 bad command line, 3 --save did not save. Unsaved design edits are dropped. Direct file outputs such as registered libraries can survive a refused save. Check the files in the reply. No draft, result id or job outlives this command.";
 
@@ -33,6 +34,7 @@ struct Request {
     code: String,
     save: bool,
     json: bool,
+    discard_draft: bool,
     level: Option<Level>,
 }
 
@@ -42,18 +44,19 @@ struct Done {
     reply: Result<Value, String>,
     saved: bool,
     dropped: bool,
+    discarded_draft: bool,
     draft: Option<String>,
     stopped: Option<&'static str>,
 }
 
 impl Done {
     fn failed(level: Level, message: String) -> Done {
-        Done { exit: FAILED, level, reply: Err(message), saved: false, dropped: false, draft: None, stopped: None }
+        Done { exit: FAILED, level, reply: Err(message), saved: false, dropped: false, discarded_draft: false, draft: None, stopped: None }
     }
 }
 
 fn parse(args: &[String], variable: Option<&str>) -> Result<Request, String> {
-    let (mut words, mut save, mut json, mut flag): (Vec<String>, bool, bool, Option<String>) = (Vec::new(), false, false, None);
+    let (mut words, mut save, mut json, mut discard_draft, mut flag): (Vec<String>, bool, bool, bool, Option<String>) = (Vec::new(), false, false, false, None);
     let mut rest = args.iter();
     while let Some(word) = rest.next() {
         if word == "--" {
@@ -63,6 +66,8 @@ fn parse(args: &[String], variable: Option<&str>) -> Result<Request, String> {
             save = true;
         } else if word == "--json" {
             json = true;
+        } else if word == "--discard-draft" {
+            discard_draft = true;
         } else if word == "--level" || word.starts_with("--level=") {
             if flag.is_some() {
                 return Err("--level is given twice".to_owned());
@@ -85,7 +90,7 @@ fn parse(args: &[String], variable: Option<&str>) -> Result<Request, String> {
     if project.is_empty() {
         return Err("PROJECT is empty".to_owned());
     }
-    Ok(Request { project, code, save, json, level: asked_level(flag.as_deref(), variable)? })
+    Ok(Request { project, code, save, json, discard_draft, level: asked_level(flag.as_deref(), variable)? })
 }
 
 fn script(bytes: Vec<u8>) -> Result<String, String> {
@@ -128,12 +133,21 @@ fn once(request: &Request, code: String) -> Done {
         return Done::failed(session.access.level(), message);
     }
     let level = session.access.level();
+    let mut discarded_draft = false;
+    if request.discard_draft {
+        if level < Level::Design {
+            return Done::failed(level, format!("--discard-draft needs level design or higher, and this run is at level {} (from --level, KELVIN_LEVEL or the project's .kelvin/agent-level)", level.name()));
+        }
+        if let Some(engine) = &session.engine {
+            discarded_draft = session.recovery.keep_current(engine);
+        }
+    }
     if request.save {
         if level < Level::Design {
             return Done::failed(level, format!("--save needs level design or higher, and this run is at level {} (from --level, KELVIN_LEVEL or the project's .kelvin/agent-level)", level.name()));
         }
         if let Err(why) = session.recovery.before_write() {
-            return Done::failed(level, format!("{why} kelvin do keeps no draft and cannot recover one; use kelvin mcp for that."));
+            return Done::failed(level, format!("{why} kelvin do keeps no draft and cannot recover one: run it again with --discard-draft to drop that draft and read the files from disk, or inspect the draft with kelvin mcp first."));
         }
     }
     let mut draft = None;
@@ -168,13 +182,16 @@ fn once(request: &Request, code: String) -> Done {
         Ok(value) if stopped.is_some() || !value["build_failed"].is_null() => FAILED,
         Ok(_) => 0,
     };
-    Done { exit, level, reply, saved, dropped, draft, stopped }
+    Done { exit, level, reply, saved, dropped, discarded_draft, draft, stopped }
 }
 
 fn report(request: &Request, done: &Done) {
     let mode = if request.save { "save" } else { "preview" };
     if request.json {
         let mut object = json!({ "ok": done.exit == 0, "exit": done.exit, "mode": mode, "level": done.level.name(), "saved": done.saved, "dropped_unsaved_edits": done.dropped });
+        if done.discarded_draft {
+            object["discarded_draft"] = json!(true);
+        }
         match &done.reply {
             Ok(reply) => object["reply"] = reply.clone(),
             Err(message) => object["error"] = serde_json::from_str::<Value>(message).ok().filter(Value::is_object).unwrap_or_else(|| json!(message)),
@@ -191,6 +208,9 @@ fn report(request: &Request, done: &Done) {
     match &done.reply {
         Ok(reply) => say(toon::to_string(reply).trim_end()),
         Err(message) => eprintln!("{}", message.trim_end()),
+    }
+    if done.discarded_draft {
+        eprintln!("kelvin do: dropped the draft that an earlier session left; the files on disk are the saved state.");
     }
     if let Some(note) = &done.draft {
         eprintln!("{}", note.trim_end());
@@ -213,7 +233,7 @@ pub fn run(args: &[String]) -> i32 {
     let request = match parse(args, variable.as_deref()) {
         Ok(request) => request,
         Err(message) => {
-            eprintln!("kelvin do: {message}\nusage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL]; kelvin do --help explains it");
+            eprintln!("kelvin do: {message}\nusage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL] [--discard-draft]; kelvin do --help explains it");
             return USAGE_ERROR;
         }
     };

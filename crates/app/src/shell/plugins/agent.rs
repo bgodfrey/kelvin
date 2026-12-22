@@ -60,6 +60,7 @@ impl State {
         script.callable = self.native.callable();
         script.selection = self.selected_references();
         script.limits = Limits::agent();
+        script.app = Some(self.app_facts());
         self.settle_tools();
         let engine = self.engine.as_mut().ok_or("the app has no project open")?;
         let run = kelvin_plugins::Session::start(engine, script, if args.preview { Mode::Preview } else { Mode::Park }).map_err(|failure| codemode::failed(&failure, &[], out))?;

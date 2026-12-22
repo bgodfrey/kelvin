@@ -2,22 +2,20 @@
 
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_foundation::MainThreadMarker;
-use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability};
+use objc2::{ClassType, DeclaredClass, declare_class, msg_send, mutability};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSPanel, NSWindow, NSResponder, NSScreen, NSView};
-use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
-use crate::{KeyPolicy, OverlayInput, OverlayLevel, OverlayOptions, OverlaySupport};
+use objc2_app_kit::{NSPanel, NSWindow, NSResponder, NSScreen};
+use objc2_foundation::{NSObject, NSRect};
+use crate::{KeyPolicy, OverlayInput, OverlayOptions, OverlaySupport};
 use std::{cell::{Cell, RefCell}, rc::Rc, time::Instant};
 
-#[doc(hidden)]
-pub mod appearance;
+pub(crate) mod appearance;
+pub(crate) mod apple_event;
 pub(crate) mod cursor;
 pub(crate) mod drop;
 mod geometry;
 mod hold;
 pub(crate) mod help;
-#[doc(hidden)]
-pub mod panel_bridge;
 mod pointer;
 pub(crate) mod presence;
 mod presentation;
@@ -67,12 +65,6 @@ declare_class!(
             if self.ivars().constrain { unsafe { msg_send![super(self), constrainFrameRect: frame, toScreen: screen] } }
             else { frame }
         }
-        #[method(sendEvent:)]
-        fn send_event(&self, event: &NSEvent) {
-            // Without its view the panel would swallow this click and every later one.
-            if crate::platform::macos::panel_bridge::reattach(self.as_super()) { eprintln!("rune: panel lost its view; reattached on input"); }
-            unsafe { let _: () = msg_send![super(self), sendEvent: event]; }
-        }
     }
 );
 
@@ -103,9 +95,9 @@ pub(crate) fn ns_window(window: &winit::window::Window) -> Option<Retained<NSWin
     content_view(window)?.window()
 }
 
-pub(crate) fn configure_window(window: &winit::window::Window, options: &crate::MacWindowOptions) {
-    crate::platform::macos::appearance::install();
+pub(crate) fn configure_window(window: &winit::window::Window, options: &crate::MacWindowOptions) -> Option<appearance::AppearanceGuard> {
     if let Some(window) = ns_window(window) { configure_native(&window, options); }
+    appearance::AppearanceGuard::new(window)
 }
 
 fn configure_native(window: &NSWindow, options: &crate::MacWindowOptions) {
@@ -139,8 +131,8 @@ pub(crate) fn show_without_focus(window: &winit::window::Window) {
 /// An overlay's non-activating panel. winit's content view (with the Metal layer wgpu draws
 /// into) moves into it, so clicks reach Rune through winit while the app never activates and
 /// the panel only becomes key on request. winit's own window stays hidden and gets its view back on drop.
+#[allow(dead_code)]
 pub(crate) struct Panel {
-    bridge: Option<crate::platform::macos::panel_bridge::Bridge>,
     monitors: RefCell<Option<MouseMonitors>>,
     pointer: Rc<PointerState>,
     options: OverlayOptions,
@@ -170,75 +162,8 @@ impl Panel {
         Some(panel)
     }
 
-    fn adopt_kind(window: &winit::window::Window, at: crate::overlay::Placement, interactive: bool, options: &OverlayOptions, wake: Option<crate::Waker>, ordinary: bool) -> Option<Panel> {
-        use objc2_app_kit::{NSBackingStoreType, NSColor, NSWindowCollectionBehavior, NSWindowStyleMask};
-        let mtm = MainThreadMarker::new()?;
-        crate::platform::macos::appearance::install();
-        let view = content_view(window)?;
-        let ns_window = view.window()?;
-        let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(at.size.0 as f64, at.size.1 as f64));
-        // SAFETY: AppKit calls on the main thread; the panel is retained by `Panel`.
-        let presence = Rc::new(Cell::new(Presence::new(options.exclude_from_capture)));
-        let style = if ordinary { ns_window.styleMask() } else { NSWindowStyleMask::Borderless };
-        let panel = unsafe {
-            let panel: Retained<OverlayPanel> = msg_send_id![super(mtm.alloc().set_ivars(PanelFlags { keys: options.keys == KeyPolicy::OnDemand, presence: presence.clone(), constrain: ordinary })),
-                initWithContentRect: rect,
-                styleMask: style | NSWindowStyleMask::NonactivatingPanel,
-                backing: NSBackingStoreType::NSBackingStoreBuffered,
-                defer: false];
-            Retained::cast::<NSPanel>(panel)
-        };
-        unsafe {
-            panel.setReleasedWhenClosed(false);
-            panel.setFloatingPanel(true);
-            panel.setBecomesKeyOnlyIfNeeded(options.keys == KeyPolicy::None);
-            panel.setHidesOnDeactivate(false);
-            panel.setBackgroundColor(Some(&NSColor::clearColor()));
-            panel.setCollectionBehavior(
-                NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::Stationary
-                    | NSWindowCollectionBehavior::IgnoresCycle
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary
-                    // Over other apps' full-screen Spaces too (macOS 13+; earlier ignores the bit).
-                    | NSWindowCollectionBehavior::CanJoinAllApplications,
-            );
-        }
-        let native = crate::MacWindowOptions::default().shadow(false)
-            .level(match options.level { OverlayLevel::Status => 25, OverlayLevel::AboveStatus => 26, OverlayLevel::AboveOverlays => 27 });
-        configure_native(&panel, &native);
-        if ordinary {
-            panel.setTitle(&ns_window.title());
-            panel.setLevel(3);
-            panel.setHasShadow(ns_window.hasShadow());
-            // SAFETY: both retained windows are owned on the AppKit main thread.
-            unsafe {
-                panel.setContentMinSize(ns_window.contentMinSize());
-                panel.setContentMaxSize(ns_window.contentMaxSize());
-            }
-            panel.setFrame_display(ns_window.frame(), false);
-        }
-        panel.setOpaque(false);
-        panel.setIgnoresMouseEvents(options.input.resolved(interactive) != OverlayInput::All);
-        panel.setAcceptsMouseMovedEvents(true);
-        if options.prewarm {
-            unsafe { panel.setAlphaValue(0.0); }
-            panel.setIgnoresMouseEvents(true);
-        }
-        // defer:NO creates the WindowServer identity while hidden. Never publish a sentinel
-        // (-1/0) cast to CGWindowID as a successful native creation.
-        if unsafe { panel.windowNumber() } <= 0 { return None; }
-        ns_window.setContentView(None);
-        panel.setContentView(Some(&view));
-        let pointer = Rc::new(PointerState::new(options.input.resolved(interactive), options.follow_pointer));
-        let bridge = if ordinary { crate::platform::macos::panel_bridge::Bridge::new_window(&ns_window, &panel, &view) }
-            else { crate::platform::macos::panel_bridge::Bridge::new(&ns_window, &panel, &view, Some(pointer.clone())) };
-        if bridge.is_none() {
-            panel.setContentView(None);
-            ns_window.setContentView(Some(&view));
-            return None;
-        }
-        panel.setDelegate(unsafe { ns_window.delegate() }.as_deref());
-        Some(Panel { bridge, monitors: RefCell::new(None), pointer, options: options.clone(), follow_pointer: Cell::new(options.follow_pointer), pointer_poll: Cell::new(None), presence, wake, panel, window: ns_window, view })
+    fn adopt_kind(_window: &winit::window::Window, _at: crate::overlay::Placement, _interactive: bool, _options: &OverlayOptions, _wake: Option<crate::Waker>, _ordinary: bool) -> Option<Panel> {
+        None
     }
 
     /// On the primary screen (the one with the menu bar), in AppKit's bottom-left coordinates.
@@ -253,19 +178,6 @@ impl Panel {
 
     pub fn rect(&self, at: crate::overlay::Placement, options: &OverlayOptions) -> Option<NSRect> {
         overlay_rect_on(at, options, self.panel.screen().map(|s| screen_id(&s)))
-    }
-
-    /// Reattaches winit's view if something outside Rune took it from the panel, here or in
-    /// `sendEvent:`. Clicks recorded while it was gone were never delivered, so native capture
-    /// starts over, and a press the runtime still holds is released where the pointer was.
-    fn keep_view(&self) {
-        // SAFETY: plain readbacks on the main thread; nothing is retained.
-        let (content, window): (*const NSView, *const NSWindow) = unsafe {
-            (msg_send![&*self.panel, contentView], msg_send![&*self.view, window])
-        };
-        let attached = std::ptr::eq(content, &*self.view) && std::ptr::eq(window.cast::<NSPanel>(), &*self.panel);
-        if !attached && crate::platform::macos::panel_bridge::reattach(&self.panel) { eprintln!("rune: panel lost its view; reattached"); }
-        if crate::platform::macos::panel_bridge::take_reattached(&self.panel) { self.pointer.view_lost(); }
     }
 
     /// Whether none of the panel is on screen: covered, or its displays asleep. Reads as
@@ -302,7 +214,6 @@ impl Drop for Panel {
     fn drop(&mut self) {
         self.monitors.get_mut().take();
         self.panel.setDelegate(None);
-        self.bridge.take();
         self.panel.orderOut(None);
         self.panel.setContentView(None);
         self.window.setContentView(Some(&self.view));

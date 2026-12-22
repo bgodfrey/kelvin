@@ -288,7 +288,7 @@ pub fn frame(board: &Board) -> Board {
     frame.footprints = Vec::new();
     frame.tracks = Shared::new(Vec::new());
     frame.drawings = Shared::new(Vec::new());
-    frame.zones = Shared::new(Vec::new());
+    frame.zones = Vec::new();
     frame.markers.clear();
     frame.zone_triangulations = Default::default();
     frame

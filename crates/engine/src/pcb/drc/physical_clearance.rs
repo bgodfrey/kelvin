@@ -208,10 +208,10 @@ impl Physical<'_, '_> {
             if !test_clearance && !test_holes {
                 return;
             }
-            let zone_tree = self.run.caches.copper_zone_tree(board, zone_item);
+            let zone_query = self.run.caches.copper_zone(board, zone_item);
             let collide = |shape: ShapeRef, clearance: i32| -> Option<(i32, V2)> {
-                match &zone_tree {
-                    Some(tree) if layer.is_copper() => tree.query_colliding_actual(&item_bbox, shape, layer, clearance),
+                match &zone_query {
+                    Some(query) if layer.is_copper() => query.query_colliding_actual(board, &item_bbox, shape, layer, clearance),
                     _ => {
                         let mut actual = 0;
                         let mut pos = V2::ZERO;

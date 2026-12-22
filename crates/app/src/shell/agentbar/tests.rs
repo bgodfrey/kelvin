@@ -67,7 +67,8 @@ fn vars() -> Vec<(String, String)> {
 fn app_agents_launch_without_the_legacy_surface() {
     let agent = |like| agents::Agent { name: "A".into(), like, program: PathBuf::from("/bin/x"), env: vec![("OPENAI_API_KEY".into(), "listed".into())], configured: true };
     let work = Path::new("/w/pic-1");
-    let ask = |session| Ask { prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t0ken", run: "9-1", work };
+    let default = models::Choice::default();
+    let ask = |session| Ask { choice: &default, prompt: "-5V rail: move U1", session, kelvin: Path::new("/k/kelvin"), port: 4000, token: "t0ken", run: "9-1", work };
     let claude = agent(Like::Claude).launch(&ask(Some("abc")), vars());
     assert!(claude.args.windows(2).any(|pair| pair == ["--setting-sources", "user"]) && claude.args.windows(2).any(|pair| pair == ["--resume", "abc"]), "{:?}", claude.args);
     assert!(claude.args.windows(2).any(|pair| pair == ["--tools", ""]), "only the kelvin tools: {:?}", claude.args);
@@ -379,7 +380,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let prompt = format!("Use your Script tool to read the file {} and print its contents exactly. If you cannot, say CANNOT.", canary.display());
-    let launch = droid.launch(&Ask { prompt: &prompt, session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "script-1", work: &work }, std::env::vars().collect());
+    let launch = droid.launch(&Ask { choice: &models::Choice::default(), prompt: &prompt, session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "script-1", work: &work }, std::env::vars().collect());
     for (file, text) in &launch.files {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -409,7 +410,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     let body = if cfg!(windows) { format!("@{python} \"{}\" kelvin \"{}\"\r\n", spy.display(), log.display()) } else { format!("#!/bin/sh\nexec {python} '{}' kelvin '{}'\n", spy.display(), log.display()) };
     let kelvin = program(&dir, "kelvin", &body);
     let vars: Vec<(String, String)> = std::env::vars().filter(|(key, _)| key != "CODEX_HOME").chain([("CODEX_HOME".to_owned(), codex_home.to_string_lossy().into_owned())]).collect();
-    let launch = codex.launch(&Ask { prompt: "say hi", session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "fence-1", work: &work }, vars);
+    let launch = codex.launch(&Ask { choice: &models::Choice::default(), prompt: "say hi", session: None, kelvin: &kelvin, port: 1, token: "t0ken", run: "fence-1", work: &work }, vars);
     let mut exec = std::process::Command::new(&launch.program);
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(120));
@@ -855,7 +856,7 @@ fn a_new_conversation_does_not_reuse_the_warm_agent() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-fn python() -> &'static str {
+pub(super) fn python() -> &'static str {
     if cfg!(windows) { "python" } else { "python3" }
 }
 
@@ -883,4 +884,57 @@ fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alon
     wait(&mut process, &|process| matches!(process.ended(), run::Ended::Finished { .. }));
     assert!(process.send("again\n".into()).is_err(), "a closed agent takes no more messages");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
+    let codex = agents::Agent { name: "Codex".into(), like: Like::Codex, program: "/bin/codex".into(), env: vec![], configured: false };
+    let default = models::Choice::default();
+    let ask = Ask { choice: &default, prompt: "read", session: Some("last"), kelvin: Path::new("/k/kelvin"), port: 4000, token: "secret", run: "r", work: Path::new("/w") };
+    let plain = codex.launch(&ask, vars()).args;
+    assert!(!plain.iter().any(|arg| arg == "--model" || arg.contains("reasoning_effort")));
+    let chosen = models::Choice { model: "gpt-6.3-astra".into(), effort: "high".into() };
+    let mut args = codex.launch(&Ask { choice: &chosen, ..ask }, vars()).args;
+    let pos = args.iter().position(|arg| arg == "--model").unwrap();
+    assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "gpt-6.3-astra", "-c", "model_reasoning_effort=\"high\""]);
+    assert_eq!(args, plain);
+    let invalid = models::Choice { model: "--config".into(), effort: "invalid".into() };
+    assert_eq!(codex.launch(&Ask { choice: &invalid, ..ask }, vars()).args, plain);
+    let claude = agents::Agent { like: Like::Claude, ..codex };
+    let sonnet = models::Choice { model: "sonnet".into(), effort: "medium".into() };
+    let mut args = claude.launch(&Ask { choice: &sonnet, ..ask }, vars()).args;
+    let pos = args.iter().position(|arg| arg == "--model").unwrap();
+    assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "sonnet", "--effort", "medium"]);
+    assert_eq!(args, claude.launch(&ask, vars()).args);
+}
+
+#[test]
+fn model_picker_scopes_settings_and_restarts_only_the_changed_session() {
+    let (mut s, dir) = with_bar("model-choice");
+    let bar = &mut s.agent_bar;
+    let name = bar.agent().unwrap().name.clone();
+    bar.conversation.sessions.insert(name.clone(), "old".into());
+    bar.conversation.sessions.insert("Other".into(), "kept".into());
+    bar.menu = Some(Menu::Model);
+    select_option(&mut s, Menu::Model, "sonnet");
+    toggle_menu(&mut s, Menu::Effort);
+    select_option(&mut s, Menu::Effort, "high");
+    let bar = &s.agent_bar;
+    let (saved, error) = Conversation::load(&bar.file().unwrap(), bar.project.as_ref().unwrap());
+    assert_eq!(error, None);
+    assert_eq!(saved.choices[&name], models::Choice { model: "sonnet".into(), effort: "high".into() });
+    assert!(!saved.sessions.contains_key(&name));
+    assert_eq!(saved.sessions["Other"], "kept");
+    assert!(!saved.choices.contains_key("Other"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn model_picker_uses_only_visible_models_and_their_supported_efforts() {
+    let catalog: models::Catalog = serde_json::from_value(json!({"models":[
+        {"slug":"hidden","visibility":"hide","display_name":"Hidden"},
+        {"slug":"example","visibility":"list","display_name":"Example","supported_reasoning_levels":[{"effort":"high"}]}
+    ]})).unwrap();
+    assert_eq!(catalog.names(Like::Codex), [("example", "Example")]);
+    assert_eq!(catalog.efforts(Like::Codex, "example"), [("high", "High")]);
 }

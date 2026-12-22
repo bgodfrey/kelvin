@@ -81,15 +81,20 @@ impl std::error::Error for VcsError {}
 pub struct Git {
     dir: PathBuf,
     git_dir: Option<PathBuf>,
+    index: Option<PathBuf>,
 }
 
 impl Git {
     pub fn new(dir: &Path) -> Git {
-        Git { dir: dir.to_path_buf(), git_dir: None }
+        Git { dir: dir.to_path_buf(), git_dir: None, index: None }
     }
 
     pub fn with_git_dir(git_dir: &Path, work_tree: &Path) -> Git {
-        Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()) }
+        Git { dir: work_tree.to_path_buf(), git_dir: Some(git_dir.to_path_buf()), index: None }
+    }
+
+    pub(crate) fn with_index(&self, index: &Path) -> Git {
+        Git { index: Some(index.to_path_buf()), ..self.clone() }
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
@@ -107,6 +112,9 @@ impl Git {
             .env("GIT_LITERAL_PATHSPECS", "1")
             .env("LC_ALL", "C")
             .stdin(Stdio::null());
+        if let Some(index) = &self.index {
+            command.env("GIT_INDEX_FILE", index);
+        }
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         command

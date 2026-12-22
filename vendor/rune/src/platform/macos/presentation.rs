@@ -102,7 +102,6 @@ fn fade(panel: &Retained<NSPanel>, presence: &Rc<Cell<Presence>>, alpha: f64, ov
 impl Panel {
     /// Reveals the panel, fading its alpha in over `fade` (instantly when zero).
     pub fn show(&self, fade: Duration) {
-        self.keep_view();
         let effects = step(&self.presence, Event::Show { fade });
         self.refresh_monitors();
         self.pointer.observe(&self.panel, self.wake.as_ref());

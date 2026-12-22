@@ -26,7 +26,7 @@ fn add(engine: &mut Engine, text: String) {
 }
 
 fn teardrops(engine: &Engine) -> Vec<crate::pcb::zone::Zone> {
-    engine.design().pcb().zones.iter().filter(|zone| zone.is_teardrop_area()).cloned().collect()
+    engine.design().pcb().zones.iter().filter(|zone| zone.is_teardrop_area()).map(|zone| (**zone).clone()).collect()
 }
 
 fn two_pairs() -> Engine {

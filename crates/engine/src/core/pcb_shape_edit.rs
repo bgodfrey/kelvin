@@ -125,7 +125,7 @@ fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
 pub(super) fn find_zone(design: &Design, id: Kiid) -> Option<(Kiid, &Zone)> {
     let board = design.pcb();
     let wanted = |zone: &&Zone| zone.uuid == id && zone.teardrop_type == TeardropType::None;
-    if let Some(zone) = board.zones.iter().find(wanted) {
+    if let Some(zone) = board.zones.iter().map(|zone| &**zone).find(wanted) {
         return Some((id, zone));
     }
     board.footprints.iter().find_map(|footprint| footprint.zones.iter().find(wanted).map(|zone| (footprint.uuid, zone)))

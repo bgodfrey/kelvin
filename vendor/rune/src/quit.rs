@@ -1,6 +1,6 @@
 //! The app quitting, as one signal whatever starts it: `Tx::quit` or `AppHandle::quit` from any
-//! window, the last window closing, macOS Quit (?Q, the Dock, logout and shutdown, which AppKit
-//! asks the app delegate about with `applicationShouldTerminate:`), and a Windows logoff or
+//! window, the last window closing, macOS Quit (?Q, the Dock, logout and shutdown, which Rune takes
+//! from the quit Apple event and the app menu's Quit item), and a Windows logoff or
 //! shutdown (`WM_QUERYENDSESSION`, then `WM_ENDSESSION`). Every open window's `App::on_quit`
 //! runs once when it starts, before any window closes for it, and [`quitting`] holds from then
 //! on, so a window's `on_close` can tell the app ending from the user closing that one window.
@@ -248,6 +248,11 @@ pub(crate) fn install(send: impl Fn(bool) -> bool + 'static, ask: impl Fn() -> b
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let _ = (send, ask);
 }
+
+/// Gives the Quit item of the app's menus (`terminate:`, no target) Rune's quit target, so the
+/// held windows are asked before ⌘Q quits. Main thread, after the menus change.
+#[cfg(target_os = "macos")]
+pub(crate) fn claim_menu_items(app: &objc2_app_kit::NSApplication) { mac::claim_menu_items(app); }
 
 static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

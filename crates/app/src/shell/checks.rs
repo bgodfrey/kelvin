@@ -1,4 +1,5 @@
 use crate::shell::feedback::Kind;
+mod after_edit;
 pub(in crate::shell) mod edit;
 pub(crate) mod inspect;
 mod detail;

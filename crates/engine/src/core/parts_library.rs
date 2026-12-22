@@ -8,7 +8,7 @@ use super::design::read_library;
 use super::queries::QueryDef;
 use super::{CommandError, DocId, Engine};
 use crate::design_block::FileOp;
-use crate::parts::{Fetcher, ImportOptions, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, plan_import, prepare_import, search};
+use crate::parts::{Fetcher, ImportOptions, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, PlannedNamed, plan_import, prepare_import, search};
 
 const DEFAULT_ROWS: i64 = 10;
 
@@ -82,6 +82,14 @@ impl Engine {
     pub fn library_has_unsaved_edits(&self, nickname: &str) -> bool {
         let symbols = self.design.libraries.iter().enumerate().any(|(index, doc)| doc.nickname == nickname && self.modified.contains(&DocId::SymbolLib(index)));
         symbols || self.design.library_footprints.iter().enumerate().any(|(index, doc)| doc.target.in_library && doc.target.nickname == nickname && self.modified.contains(&DocId::Footprint(index)))
+    }
+
+    pub fn stage_planned_library(&mut self, planned: &PlannedNamed) -> Result<(), PartError> {
+        planned.stage_in(&mut self.design.library_manager)
+    }
+
+    pub fn unstage_libraries(&mut self) {
+        self.design.library_manager.unstage_all();
     }
 
     pub fn reread_library(&mut self, nickname: &str) {

@@ -1,0 +1,5 @@
+# bigger bounds than matrix.txt (MaxTok 2, MaxCrash 1, MaxCommits 6): run with MATRIX=matrix-deep.txt run-all.sh
+deep-lostwork-win-crash2 | RecoveryProtocol | NoLostWork | Unix=FALSE MaxCrash=2 MaxCommits=7 | ok
+deep-falsesaved-win-crash2 | RecoveryProtocol | NoFalseSaved | Unix=FALSE MaxCrash=2 MaxCommits=7 | ok
+deep-lostwork-unix-crash2 | RecoveryProtocol | NoLostWork | Unix=TRUE MaxCrash=2 MaxCommits=7 | ok
+deep-fixed-lostwork-tok3 | RecoveryProtocol | NoLostWork | Unix=FALSE MaxTok=3 MaxCommits=7 Fixes={"detachedbackup","atomicdraft","keepbase"} | ok

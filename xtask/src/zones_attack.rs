@@ -417,7 +417,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
             zone.net = 0;
             zone.layers = Lset::of(&[layers[random.below(layers.len())]]);
             zone.outline = vec![LineChain { shapes: kelvin_engine::geom::point_shapes::PointShapes::plain(points.len()), points, arcs: Vec::new(), closed: true }];
-            board.zones.push(zone);
+            board.zones.push(zone.into());
             true
         }
         30 => {
@@ -440,7 +440,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
             zone.priority = random.below(3) as u32;
             zone.layers = Lset::of(&[layers[random.below(layers.len())]]);
             zone.outline = vec![chain];
-            board.zones.push(zone);
+            board.zones.push(zone.into());
             true
         }
         _ => false,

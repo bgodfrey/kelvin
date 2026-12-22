@@ -3,6 +3,8 @@
 
 use std::sync::OnceLock;
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
@@ -102,12 +104,10 @@ impl RuleAreas {
 }
 
 fn check_item(run: &mut DrcRun, anti_track_keepouts: &DrcRtree, areas: Option<&RuleAreas>, item: ItemId) {
-    let _item = super::phase::accrue("disallow item");
-    if !run.engine.examines_near(|| run.board.bounding_box(item)) {
+    if !run.engine.examines_local_item(item.uuid(run.board.board)) || !run.engine.examines_near(|| run.board.bounding_box(item)) {
         return;
     }
     if !run.is_error_limit_exceeded(DrcCode::TextOnEdgecuts) {
-        let _edge = super::phase::accrue("disallow text on edge");
         check_text_on_edge_cuts(run, item);
     }
     if run.is_error_limit_exceeded(DrcCode::AllowedItems) || is_keepout_zone(run.board.board, item) {
@@ -175,7 +175,8 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
+    let (engine, board) = (run.engine, run.board.board);
+    let units: Vec<(usize, ItemId)> = items.into_par_iter().enumerate().filter(|&(_, item)| engine.examines_local_item(item.uuid(board))).collect();
     let areas = RuleAreas::of(run.engine, run.board);
     drop(setup);
     let _items = phase("disallow: items");

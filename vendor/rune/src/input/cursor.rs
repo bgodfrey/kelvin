@@ -7,9 +7,7 @@ pub(crate) mod os;
 /// nearest ancestor's; text fields default to [`Cursor::Text`], everything else to the arrow.
 ///
 /// A macOS overlay is rarely the key window, so it sets its cursor directly while the pointer
-/// is over its hit area. macOS honours that only while the overlay's app is frontmost, unless
-/// `rune` is built with the `macos-background-cursor` feature. That feature uses a private
-/// WindowServer property (`SetsCursorInBackground`), so App Store review may reject the app.
+/// is over its hit area. macOS honours that only while the overlay's app is frontmost.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Cursor {

@@ -510,8 +510,8 @@ fn zone_changes(boards: &Boards) -> Vec<Change> {
     };
     let key = |net: &str, zone: &Zone| (net.to_string(), zone.layers.seq(), zone.outline.first().and_then(|chain| chain.points.first().copied()));
     let pairs = paired(
-        boards.before.zones.iter().filter(plain).collect(),
-        boards.after.zones.iter().filter(plain).collect(),
+        boards.before.zones.iter().map(|zone| &**zone).filter(plain).collect(),
+        boards.after.zones.iter().map(|zone| &**zone).filter(plain).collect(),
         |zone: &Zone| zone.uuid,
         |zone: &Zone| key(boards.nets.name_in_after(zone.net), zone),
         |zone: &Zone| key(boards.after.net_name(zone.net), zone),

@@ -26,6 +26,7 @@ pub(crate) struct Remote {
     hello: Value,
     pub(crate) keys: kelvin_ax::do_keys::Keys,
     observed: Observations,
+    pub(crate) source: String,
 }
 
 const OBSERVE: &str = "observe";
@@ -72,7 +73,7 @@ impl Remote {
         let mut writer = stream.try_clone()?;
         let line = Arc::new(Mutex::new(Line { socket: stream.try_clone()?, cancelled: false }));
         writeln!(writer, "{hello}")?;
-        Ok(Remote { reader: BufReader::new(stream), writer, line, port, hello, keys: Default::default(), observed: Default::default() })
+        Ok(Remote { reader: BufReader::new(stream), writer, line, port, hello, keys: Default::default(), observed: Default::default(), source: String::new() })
     }
 
     pub(crate) fn begin_observing(&mut self, args: &Value) {
@@ -127,6 +128,13 @@ impl mcp::Recover for Remote {
 
     fn stops_jobs(&self) -> bool {
         false
+    }
+
+    fn explain(&self, error: String) -> String {
+        if self.source.is_empty() || !error.contains("this session runs at level") {
+            return error;
+        }
+        format!("{error}\nthis MCP server was started with {}", self.source)
     }
 }
 
@@ -466,6 +474,19 @@ mod tests {
         drop(remote);
         let sent: Vec<Value> = app.join().unwrap().into_iter().skip(1).map(|message| message.get("tool").unwrap_or(&message["cancel"]).clone()).collect();
         assert_eq!(sent, [json!("summary"), json!(true), json!("check")]);
+    }
+
+    #[test]
+    fn a_level_refusal_from_the_app_says_how_this_server_was_started_and_other_errors_stay_as_they_are() {
+        let sent = against(App::Observes, |remote| {
+            let refusal = "needs level design (item.move): this session runs at level read: the app's Session access is all, the MCP server asked level read".to_owned();
+            assert_eq!(remote.explain(refusal.clone()), refusal);
+            remote.source = "--level read, KELVIN_LEVEL=all".to_owned();
+            assert_eq!(remote.explain(refusal.clone()), format!("{refusal}\nthis MCP server was started with --level read, KELVIN_LEVEL=all"));
+            let other = "the app has no project open".to_owned();
+            assert_eq!(remote.explain(other.clone()), other);
+        });
+        assert_eq!(sent, Vec::<Value>::new());
     }
 
     #[test]

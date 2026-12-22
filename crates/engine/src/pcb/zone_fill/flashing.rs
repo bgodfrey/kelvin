@@ -1,4 +1,5 @@
 use super::*;
+use super::super::pad::ZoneLayerOverrides;
 pub(super) fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
     let zones: Vec<(usize, ShapePolySet, Box2I)> =
         board.zones.iter().enumerate().map(|(i, zone)| (i, zone_outline_poly_set(zone), zone_bbox(zone))).collect();
@@ -104,52 +105,68 @@ pub(super) fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_er
         .collect();
 
     for (t, overrides) in via_overrides {
+        let mut value = ZoneLayerOverrides::default();
+        value.extend(overrides);
+        if matches!(&board.tracks[t], BoardTrack::Via(via) if via.zone_layer_overrides == value) {
+            continue;
+        }
         let BoardTrack::Via(via) = &mut board.tracks[t] else { unreachable!() };
-        via.zone_layer_overrides.clear();
-        via.zone_layer_overrides.extend(overrides);
+        via.zone_layer_overrides = value;
     }
     for (f, p, overrides) in pad_overrides {
-        let pad = &mut board.footprints[f].pads[p];
-        pad.zone_layer_overrides.reset_values();
-        pad.zone_layer_overrides.extend(overrides);
+        let mut value = board.footprints[f].pads[p].zone_layer_overrides;
+        value.reset_values();
+        value.extend(overrides);
+        if board.footprints[f].pads[p].zone_layer_overrides != value {
+            board.footprints[f].pads[p].zone_layer_overrides = value;
+        }
     }
 }
 
 pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Option<&Memo>) {
+    let querying = crate::pcb::drc::phase::phase("flashing: queries");
     let copper_count = board.copper_layer_count;
-    let mut via_queries: Vec<(usize, PcbLayerId, i32, crate::geom::V2, i32)> = Vec::new();
-    for (t, track) in board.tracks.iter().enumerate() {
-        let BoardTrack::Via(via) = track else { continue };
-        let hole_radius = via.drill_value(&board.legacy, board.net_name(via.net)) / 2;
-        for layer in via.layer_set(copper_count, board.design.tent_vias_front, board.design.tent_vias_back).and(board_cu).seq() {
-            if via.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
-                continue;
+    let shared: &Board = &*board;
+    let via_queries: Vec<(usize, PcbLayerId, i32, crate::geom::V2, i32)> = shared
+        .tracks
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(t, track)| match track {
+            BoardTrack::Via(via) => {
+                let hole_radius = via.drill_value(&shared.legacy, shared.net_name(via.net)) / 2;
+                let layers = via.layer_set(copper_count, shared.design.tent_vias_front, shared.design.tent_vias_back).and(board_cu).seq();
+                layers.into_iter().filter(|&layer| via.zone_layer_override(layer) == ZoneLayerOverride::ForceFlashed).map(|layer| (t, layer, via.net, via.pos, hole_radius.max(via.width(layer) / 2))).collect::<Vec<_>>()
             }
-            via_queries.push((t, layer, via.net, via.pos, hole_radius.max(via.width(layer) / 2)));
-        }
-    }
-    let mut pad_queries: Vec<(usize, usize, PcbLayerId, i32, crate::geom::V2, i32)> = Vec::new();
-    for (f, fp) in board.footprints.iter().enumerate() {
-        for (p, pad) in fp.pads.iter().enumerate() {
-            let drill = pad.padstack.drill.size;
-            let hole_radius = if drill.x > 0 && drill.y > 0 { drill.x.min(drill.y) / 2 } else { 0 };
-            for layer in pad.padstack.layer_set.and(board_cu).seq() {
-                if pad.zone_layer_override(layer) != ZoneLayerOverride::ForceFlashed {
-                    continue;
-                }
-                let size = pad.padstack.copper_layer(layer).shape.size;
-                pad_queries.push((f, p, layer, pad.net, pad.pos, hole_radius.max(size.x.min(size.y) / 2)));
-            }
-        }
-    }
+            _ => Vec::new(),
+        })
+        .collect();
+    let pad_queries: Vec<(usize, usize, PcbLayerId, i32, crate::geom::V2, i32)> = shared
+        .footprints
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(f, fp)| {
+            fp.pads.iter().enumerate().flat_map(move |(p, pad)| {
+                let drill = pad.padstack.drill.size;
+                let hole_radius = if drill.x > 0 && drill.y > 0 { drill.x.min(drill.y) / 2 } else { 0 };
+                let layers = pad.padstack.layer_set.and(board_cu).seq();
+                layers.into_iter().filter(move |&layer| pad.zone_layer_override(layer) == ZoneLayerOverride::ForceFlashed).map(move |layer| {
+                    let size = pad.padstack.copper_layer(layer).shape.size;
+                    (f, p, layer, pad.net, pad.pos, hole_radius.max(size.x.min(size.y) / 2))
+                })
+            })
+        })
+        .collect();
     let wanted: HashSet<(i32, PcbLayerId)> = via_queries.iter().map(|q| (q.2, q.1)).chain(pad_queries.iter().map(|q| (q.3, q.2))).collect();
-    let jobs: Vec<(&Zone, PcbLayerId)> = board
+    let jobs: Vec<(&Zone, PcbLayerId)> = shared
         .zones
         .iter()
+        .map(|zone| &**zone)
         .filter(|zone| !zone.is_rule_area)
         .flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer)))
         .filter(|(zone, layer)| wanted.contains(&(zone.net, *layer)))
         .collect();
+    drop(querying);
+    let indexing = crate::pcb::drc::phase::phase("flashing: indexes");
     let indexes: Vec<Option<Arc<PolyContainmentIndex>>> = jobs
         .par_iter()
         .map(|&(zone, layer)| {
@@ -183,6 +200,8 @@ pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Optio
             })
         })
         .collect();
+    drop(indexing);
+    let _reaching = crate::pcb::drc::phase::phase("flashing: reaches");
     let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, Arc<PolyContainmentIndex>)>> = HashMap::new();
     for ((zone, layer), index) in jobs.into_iter().zip(indexes) {
         if let Some(index) = index {
@@ -194,8 +213,8 @@ pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Optio
             .get(&(net, layer))
             .is_some_and(|zones| zones.iter().any(|(bbox, index)| bbox.inflated_by(radius).contains(center) && index.contains(center, radius)))
     };
-    let changes: Vec<(usize, PcbLayerId)> = via_queries.iter().filter(|&&(_, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(t, layer, ..)| (t, layer)).collect();
-    let pad_changes: Vec<(usize, usize, PcbLayerId)> = pad_queries.iter().filter(|&&(_, _, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(f, p, layer, ..)| (f, p, layer)).collect();
+    let changes: Vec<(usize, PcbLayerId)> = via_queries.par_iter().filter(|&&(_, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(t, layer, ..)| (t, layer)).collect();
+    let pad_changes: Vec<(usize, usize, PcbLayerId)> = pad_queries.par_iter().filter(|&&(_, _, layer, net, center, reach)| !reaches(net, layer, center, reach)).map(|&(f, p, layer, ..)| (f, p, layer)).collect();
     for (t, layer) in changes {
         let BoardTrack::Via(via) = &mut board.tracks[t] else { unreachable!() };
         via.zone_layer_overrides.insert(layer, ZoneLayerOverride::ForceNoZoneConnection);

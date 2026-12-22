@@ -4,7 +4,7 @@ use crate::project::project_file::ProjectFile;
 
 use super::super::board::Board;
 use super::super::drc::engine::RulesError;
-use super::{with_rules_texts, FillReport};
+use super::{memo::Pass, with_rules_texts, FillReport};
 
 pub(crate) fn identify_t_fillets(board: &mut Board, path: &Path, project: &ProjectFile) -> Result<(), RulesError> {
     use super::super::zone::{TeardropType, Zone};
@@ -17,7 +17,7 @@ pub(crate) fn identify_t_fillets(board: &mut Board, path: &Path, project: &Proje
     let (text, name) = super::rules_file_text(path);
     update_board_teardrops(&mut rebuilt, path, project, text.as_deref(), &name, &Default::default())?;
     let key = |zone: &Zone| (zone.first_layer(), zone.net, zone.outline.iter().map(|chain| chain.points.clone()).collect::<Vec<_>>());
-    let mut fillets: std::collections::HashSet<_> = rebuilt.zones.iter().filter(|zone| zone.t_junction).map(key).collect();
+    let mut fillets: std::collections::HashSet<_> = rebuilt.zones.iter().filter(|zone| zone.t_junction).map(|zone| key(zone)).collect();
     for zone in board.zones.iter_mut().filter(|zone| zone.teardrop_type == TeardropType::TrackEnd) {
         zone.t_junction = fillets.remove(&key(zone));
     }
@@ -35,7 +35,7 @@ pub fn update_board_teardrops_after_edit(
     other_ids: &std::collections::BTreeSet<crate::kiid::Kiid>,
 ) -> Result<(), RulesError> {
     let mut outcome = Ok(());
-    with_rules_texts(board, path, project, rules_text, rules_name, |board, rules| {
+    with_rules_texts(Pass::Whole, board, path, project, rules_text, rules_name, |board, rules| {
         outcome = super::super::teardrop::update_teardrops_after_edit(board, rules, anchors, edit, other_ids);
         FillReport::done(true, Vec::new())
     });
@@ -51,7 +51,7 @@ pub fn update_board_teardrops(
     other_ids: &std::collections::BTreeSet<crate::kiid::Kiid>,
 ) -> Result<(), RulesError> {
     let mut outcome = Ok(());
-    with_rules_texts(board, path, Some(project), rules_text, rules_name, |board, rules| {
+    with_rules_texts(Pass::Whole, board, path, Some(project), rules_text, rules_name, |board, rules| {
         outcome = super::super::teardrop::update_teardrops_with(board, rules, other_ids).map(drop);
         FillReport::done(true, Vec::new())
     });

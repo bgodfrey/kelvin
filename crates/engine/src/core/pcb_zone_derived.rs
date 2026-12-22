@@ -55,7 +55,7 @@ fn source_zone(commit: &Commit, args: &Args) -> Result<Zone, CommandError> {
         .zones
         .iter()
         .find(|zone| zone.uuid == id && zone.teardrop_type == crate::pcb::zone::TeardropType::None)
-        .cloned()
+        .map(|zone| Zone::clone(zone))
         .ok_or_else(|| CommandError::argument("zone", format!("{id} is not a zone of the board")))
 }
 

@@ -228,7 +228,7 @@ fn duplicate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         Some("") => Some(0),
         Some(name) => Some(board.find_net_by_name(name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?),
     };
-    let mut zone = source.clone();
+    let mut zone = crate::pcb::zone::Zone::clone(source);
     zone.uuid = Kiid::random();
     zone.un_fill();
     zone.set_layer_set(layers);

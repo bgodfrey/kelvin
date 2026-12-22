@@ -122,6 +122,32 @@ fn a_history_being_swapped_can_be_renamed_and_keeps_other_writers_out() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_history_lock_that_a_live_holder_has_kept_past_the_stale_limit_is_not_taken_by_a_second_process() {
+    use super::local_history::HistoryLock;
+    let temp = Temp::new();
+    let history = temp.path().join(".history");
+    std::fs::create_dir_all(&history).unwrap();
+    let holder = HistoryLock::acquire(&history).unwrap();
+    modified_at(&history, ".repo.lock", -301);
+    assert!(HistoryLock::acquire(&history).is_err(), "a second process took the lock while its holder still ran");
+    drop(holder);
+    assert!(!history.join(".repo.lock").exists());
+    drop(HistoryLock::acquire(&history).expect("the released lock must not block"));
+}
+
+#[test]
+fn a_history_lock_left_by_a_holder_that_died_is_broken_after_the_stale_limit() {
+    use super::local_history::HistoryLock;
+    let temp = Temp::new();
+    let history = temp.path().join(".history");
+    write(&history, ".repo.lock", "");
+    assert!(HistoryLock::acquire(&history).is_err(), "a fresh lock blocks");
+    modified_at(&history, ".repo.lock", -301);
+    drop(HistoryLock::acquire(&history).expect("a lock older than the limit with no live holder must be broken"));
+}
+
 #[test]
 fn a_fresh_lock_blocks_a_snapshot() {
     let temp = Temp::new();
@@ -368,4 +394,23 @@ fn a_view_state_file_rewritten_at_close_does_not_date_the_last_save_of_the_proje
     modified_at(&dir, "board.kicad_prl", -60);
     let offer = history.recovery_offer().expect("the autosave is the newer work");
     assert!(offer.saved + Duration::from_secs(1800) < offer.autosaved, "{offer:?}");
+}
+
+#[test]
+fn a_restore_that_fails_after_its_backup_commit_leaves_the_draft_offered() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    let history = an_autosave_over_a_saved_board(&dir);
+    write(&dir, "board.kicad_sch", "saved");
+    let (offer, expected) = history.checked_recovery_offer().expect("a crash leaves the autosave to offer");
+    let board = dir.join("board.kicad_sch");
+    let writable = std::fs::metadata(&board).unwrap().permissions();
+    let mut read_only = writable.clone();
+    read_only.set_readonly(true);
+    std::fs::set_permissions(&board, read_only).unwrap();
+    let failure = history.restore_offer(&offer, &expected).unwrap_err();
+    std::fs::set_permissions(&board, writable).unwrap();
+    assert!(failure.contains("Overlay failed"), "{failure}");
+    assert_eq!(std::fs::read_to_string(&board).unwrap(), "saved");
+    assert!(history.recovery_offer().is_some(), "the restore did not finish: the draft {} must still be offered", offer.head);
 }

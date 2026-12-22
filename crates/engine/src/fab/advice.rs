@@ -293,7 +293,7 @@ mod tests {
         zone.is_filled = true;
         zone.outline = vec![chain.clone()];
         zone.fills = BTreeMap::from([(F_CU, ZoneFill { outlines: vec![chain], islands: BTreeSet::from([0]) })]);
-        *board.zones = vec![zone];
+        board.zones = vec![zone.into()];
         board
     }
 

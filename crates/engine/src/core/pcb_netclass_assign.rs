@@ -33,7 +33,7 @@ fn net_of(board: &Board, id: Kiid) -> Option<i32> {
         BoardTrack::Track(track) => (track.uuid == id).then_some(track.net),
         BoardTrack::Via(via) => (via.uuid == id).then_some(via.net),
     });
-    let on_zone = || board.zones.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.zones.iter())).find(|zone| zone.uuid == id).map(|zone| zone.net);
+    let on_zone = || board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|footprint| footprint.zones.iter())).find(|zone| zone.uuid == id).map(|zone| zone.net);
     let on_pad = || board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.uuid == id).map(|pad| pad.net);
     on_track.or_else(on_zone).or_else(on_pad)
 }

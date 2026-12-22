@@ -91,7 +91,7 @@ impl Kind {
             ),
             Kind::Zone => (&["id", "net", "layers", "priority"], &["name", "keepout", "teardrop", "x1", "y1", "x2", "y2"]),
             Kind::Shape => (&["id", "layer", "shape", "width", "loose", "gap"], &["x1", "y1", "x2", "y2", "points", "points_more", "closed", "filled", "name", "ends"]),
-            Kind::Pin => (&["pin", "name", "net", "type"], &["x", "y", "sheet", "id", "unit", "ref"]),
+            Kind::Pin => (&["pin", "name", "net", "type"], &["x", "y", "sheet", "id", "unit", "ref", "number"]),
             Kind::Label => (&["text", "scope", "sheet"], &["x", "y", "net", "id"]),
             Kind::Sheet => (&["sheet", "page", "file", "parts", "labels"], &["id"]),
             Kind::Field => (&["on", "ref", "field", "text", "sheet", "shown"], &["x", "y", "id", "layer"]),

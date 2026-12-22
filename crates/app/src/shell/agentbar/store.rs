@@ -35,6 +35,8 @@ pub struct Conversation {
     pub agent: Option<String>,
     #[serde(default)]
     pub sessions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub choices: BTreeMap<String, super::models::Choice>,
     #[serde(default)]
     pub turns: Vec<Turn>,
     #[serde(default)]

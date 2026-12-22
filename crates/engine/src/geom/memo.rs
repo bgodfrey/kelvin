@@ -100,6 +100,12 @@ impl Memo {
         self.touch();
     }
 
+    pub fn end_partial_pass(&self) {
+        let budget = self.budget();
+        self.with_store(|store| store.evict_to(budget));
+        self.touch();
+    }
+
     pub fn stats(&self) -> (u64, u64) {
         (self.hits.load(Ordering::Relaxed), self.misses.load(Ordering::Relaxed))
     }

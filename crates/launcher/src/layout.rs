@@ -66,10 +66,10 @@ pub fn marked(state: &Path, version: &str, kind: &str) -> Result<bool, std::io::
 
 pub fn standing(state: &Path, version: &str) -> Standing {
     let there = |kind: &str| marked(state, version, kind);
-    match (there("bad"), there("ok"), there("pending")) {
+    match (there("ok"), there("bad"), there("pending")) {
         (Err(_), _, _) | (_, Err(_), _) | (_, _, Err(_)) => Standing::Unreadable,
-        (Ok(true), _, _) => Standing::Bad,
-        (_, Ok(true), _) => Standing::Confirmed,
+        (Ok(true), _, _) => Standing::Confirmed,
+        (_, Ok(true), _) => Standing::Bad,
         (_, _, Ok(true)) => Standing::Pending,
         _ => Standing::Trusted,
     }
@@ -141,7 +141,22 @@ pub fn remove_mark(state: &Path, version: &str, kind: &str) -> std::io::Result<(
 }
 
 pub fn confirm(state: &Path, version: &str) -> std::io::Result<()> {
-    write_mark(state, version, "ok", "")
+    write_mark(state, version, "ok", "")?;
+    forgive(state, version)
+}
+
+fn forgive(state: &Path, version: &str) -> std::io::Result<()> {
+    remove_mark(state, version, "bad")?;
+    let path = state.join("refused.txt");
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let own = format!("{version}\t");
+    if !text.lines().any(|line| line.starts_with(&own)) {
+        return Ok(());
+    }
+    let kept: String = text.lines().filter(|line| !line.starts_with(&own)).map(|line| format!("{line}\n")).collect();
+    let next = state.join("refused.txt.new");
+    std::fs::write(&next, kept)?;
+    std::fs::rename(&next, &path)
 }
 
 pub fn refuse(state: &Path, version: &str, reason: &str) -> std::io::Result<()> {
@@ -152,7 +167,11 @@ pub fn refuse(state: &Path, version: &str, reason: &str) -> std::io::Result<()> 
 
 pub fn mark_bad(state: &Path, version: &str, reason: &str) -> std::io::Result<()> {
     write_mark(state, version, "bad", reason)?;
-    refuse(state, version, reason)
+    refuse(state, version, reason)?;
+    if marked(state, version, "ok")? {
+        forgive(state, version)?;
+    }
+    Ok(())
 }
 
 pub fn hold(state: &Path, version: &str, limit: Duration) -> Result<File, String> {
@@ -252,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_marker_decides_what_a_version_is_and_a_bad_mark_wins() {
+    fn a_marker_decides_what_a_version_is_and_an_ok_mark_wins_over_a_bad_one() {
         let root = folder("standing");
         let state = root.join(STATE);
         assert_eq!(standing(&state, "0.2.1"), Standing::Trusted);
@@ -260,9 +279,22 @@ mod tests {
         assert_eq!(standing(&state, "0.2.1"), Standing::Pending);
         confirm(&state, "0.2.1").unwrap();
         assert_eq!(standing(&state, "0.2.1"), Standing::Confirmed);
-        mark_bad(&state, "0.2.1", "it did not open\nat all").unwrap();
-        assert_eq!(standing(&state, "0.2.1"), Standing::Bad);
-        assert_eq!(std::fs::read_to_string(state.join("refused.txt")).unwrap(), "0.2.1\tit did not open at all\n");
+        mark_bad(&state, "0.2.1", "a copy died").unwrap();
+        assert_eq!(standing(&state, "0.2.1"), Standing::Confirmed, "a copy that opened settles it, in either order");
+        assert!(std::fs::read_to_string(state.join("refused.txt")).unwrap_or_default().is_empty() && !mark(&state, "0.2.1", "bad").exists(), "and the bad mark and refusal it wrote are taken back");
+        write_mark(&state, "0.2.6", "ok", "").unwrap();
+        write_mark(&state, "0.2.6", "bad", "an older launcher wrote this").unwrap();
+        assert_eq!(standing(&state, "0.2.6"), Standing::Confirmed, "both marks on disk read as confirmed");
+        write_mark(&state, "0.2.4", "pending", "").unwrap();
+        mark_bad(&state, "0.2.4", "it did not open\nat all").unwrap();
+        assert_eq!(standing(&state, "0.2.4"), Standing::Bad);
+        assert_eq!(std::fs::read_to_string(state.join("refused.txt")).unwrap(), "0.2.4\tit did not open at all\n");
+        refuse(&state, "0.2.5", "another").unwrap();
+        write_mark(&state, "0.2.4", "bad", "late").unwrap();
+        confirm(&state, "0.2.4").unwrap();
+        assert_eq!(standing(&state, "0.2.4"), Standing::Confirmed);
+        assert!(!mark(&state, "0.2.4", "bad").exists(), "a copy that opened takes back the bad mark an older launcher would read");
+        assert_eq!(std::fs::read_to_string(state.join("refused.txt")).unwrap(), "0.2.5\tanother\n", "and the refusal of that version only");
         assert!(Standing::Trusted.known_good() && Standing::Confirmed.known_good() && !Standing::Pending.known_good() && !Standing::Bad.known_good() && !Standing::Unreadable.known_good());
         std::fs::create_dir_all(mark(&state, "0.2.2", "ok")).unwrap();
         assert_eq!(standing(&state, "0.2.2"), Standing::Unreadable, "a folder where a marker should be is not a confirmation and not an absence");

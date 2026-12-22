@@ -291,7 +291,7 @@ pub fn parse_board(
                         zone.is_filled = true;
                         zone.clearance = rules.min_clearance;
                         zone.min_thickness = rules.track_min_width;
-                        board.zones.push(zone);
+                        board.zones.push(zone.into());
                     }
                     "POLY" => {
                         let klayer = layer_to_ki(int(at(line, 4)?)?);
@@ -317,7 +317,7 @@ pub fn parse_board(
                             zone.outline.push(crate::import::easyeda::common::line_chain(&contour));
                         }
                         pours_to_fill.entry(uuid).or_insert(board.zones.len());
-                        board.zones.push(zone);
+                        board.zones.push(zone.into());
                     }
                 }
             }
@@ -337,7 +337,7 @@ pub fn parse_board(
                 zone.clearance = 0;
                 zone.min_thickness = 0;
                 zone.teardrop_type = TeardropType::Unspecified;
-                board.zones.push(zone);
+                board.zones.push(zone.into());
             }
             "REGION" => {
                 string_at(line, 1)?;
@@ -346,7 +346,7 @@ pub fn parse_board(
                 for contour in closed_contours(at(line, 6)?, false)? {
                     let mut zone = rule_area(&flags, klayer);
                     zone.outline.push(crate::import::easyeda::common::line_chain(&contour));
-                    board.zones.push(zone);
+                    board.zones.push(zone.into());
                 }
             }
             "PAD" => {

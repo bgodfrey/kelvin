@@ -169,6 +169,28 @@ impl<T> Pending<T> {
     }
 }
 
+pub fn lower_priority() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_LOWEST};
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    }
+}
+
+const BACKGROUND_STACK: usize = 16 << 20;
+
+pub fn background_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .stack_size(BACKGROUND_STACK)
+            .thread_name(|index| format!("kelvin-background-{index}"))
+            .start_handler(|_| lower_priority())
+            .build()
+            .expect("the background thread pool starts")
+    })
+}
+
 pub fn run_on_thread_or_here(name: &str, work: impl FnOnce() + Send + 'static) {
     if let Err(work) = spawn_or_give_back(name, work) {
         work();

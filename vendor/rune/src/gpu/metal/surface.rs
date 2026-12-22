@@ -18,6 +18,9 @@ use super::{MetalDevice, Obj, Shared, send_sync};
 pub(crate) struct MetalSurface {
     layer: Retained<CAMetalLayer>,
     configured: Mutex<Option<(Arc<Shared>, wgpu::TextureFormat)>>,
+    /// Where each drawable reaches the screen, while a present-time log listens (`LayerHook`).
+    #[cfg(target_os = "macos")]
+    presents: crate::frame::present_time::metal::Presents,
 }
 
 #[derive(Debug)]
@@ -43,11 +46,18 @@ pub(super) unsafe fn create(target: wgpu::SurfaceTargetUnsafe) -> DispatchSurfac
     };
     // SAFETY: `into_raw` hands over its retain of a CAMetalLayer.
     let layer = unsafe { Retained::from_raw(layer.into_raw().as_ptr().cast::<CAMetalLayer>()) }.expect("a CAMetalLayer");
-    DispatchSurface::custom(MetalSurface { layer, configured: Mutex::new(None) })
+    DispatchSurface::custom(MetalSurface {
+        layer,
+        configured: Mutex::new(None),
+        #[cfg(target_os = "macos")]
+        presents: Default::default(),
+    })
 }
 
 impl MetalSurface {
     pub(super) fn layer(&self) -> &CAMetalLayer { &self.layer }
+    #[cfg(target_os = "macos")]
+    pub(super) fn presents(&self) -> &crate::frame::present_time::metal::Presents { &self.presents }
 }
 
 /// The `NSWindow` hosting `layer`: the first ancestor layer with a delegate is the backing
@@ -131,6 +141,10 @@ impl SurfaceInterface for MetalSurface {
         if occluded(&self.layer) { return none(wgpu::SurfaceStatus::Occluded, shared) }
         if let Some(shared) = &shared { shared.pace(); }
         let Some(drawable) = autoreleasepool(|_| self.layer.nextDrawable()) else { return none(wgpu::SurfaceStatus::Timeout, shared) };
+        #[cfg(target_os = "macos")]
+        if let Some(log) = self.presents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() {
+            crate::frame::present_time::metal::Log::track(&log, objc2_video::runtime::ProtocolObject::<dyn objc2_metal::MTLDrawable>::from_ref(&*drawable));
+        }
         let texture = MetalTexture { raw: Arc::new(TextureRaw::drawable(drawable.texture(), format)) };
         let output = MetalOutput { drawable: Some(drawable), transaction: self.layer.presentsWithTransaction(), shared };
         (Some(DispatchTexture::custom(texture)), wgpu::SurfaceStatus::Good, DispatchSurfaceOutputDetail::custom(output))

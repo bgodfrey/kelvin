@@ -121,9 +121,10 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry {
         name: "microvia_stack",
         run: Some(via_stack::run),
-        codes: &[MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics],
+        codes: &[MicroviaStackNotFilled],
         phase: Some("Checking hole aspect ratios and microvia stacks..."),
     },
+    ProviderEntry { name: "microvia_constructability", run: Some(via_stack::run_constructability), codes: &[MicroviaCrossesCore, MicroviaSpansDielectrics], phase: None },
     ProviderEntry {
         name: "solder_mask",
         run: Some(solder_mask::run),
@@ -162,7 +163,7 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     },
 ];
 
-const BACKPLANE_PROVIDERS: [&str; 2] = ["line_width", "microvia_stack"];
+const BACKPLANE_PROVIDERS: [&str; 3] = ["line_width", "microvia_stack", "microvia_constructability"];
 
 pub fn providers() -> impl Iterator<Item = &'static ProviderEntry> {
     PROVIDERS.iter().filter(|entry| crate::backplane::compatible() || !BACKPLANE_PROVIDERS.contains(&entry.name))

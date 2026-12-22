@@ -1,0 +1,28 @@
+# name | spec | constants (key=value, space separated) | invariants to check (comma separated) | note
+# The code as it is. clean*, orphan* and *-all rows check all their invariants in one run, the others once per invariant.
+clean | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 PartSynced=TRUE | TypeOK,KnownGoodStartable,UserFileKept,NoHalfVisible,NeverBackwards,PendingBeforeVisible,RunningFolderPresent,SpawnedFolderPresent,LauncherFailsOnlyWhenNothingStarts,OpenedNotBad | two app copies, one launcher run, one kill or power loss (finding C is excluded by PartSynced=TRUE, finding B by leaving NoOrphanContent to the orphan rows)
+clean3 | UpdaterLaunch | MaxApps=3 MaxLaunch=1 MaxCrash=1 PartSynced=TRUE | TypeOK,KnownGoodStartable,UserFileKept,NoHalfVisible,NeverBackwards,PendingBeforeVisible,RunningFolderPresent,SpawnedFolderPresent,LauncherFailsOnlyWhenNothingStarts,OpenedNotBad | three copies
+clean2l | UpdaterLaunch | MaxApps=2 MaxLaunch=2 MaxCrash=1 PartSynced=TRUE | TypeOK,KnownGoodStartable,UserFileKept,NoHalfVisible,NeverBackwards,PendingBeforeVisible,RunningFolderPresent,SpawnedFolderPresent,LauncherFailsOnlyWhenNothingStarts,OpenedNotBad | two launcher runs
+pre | UpdaterLaunch | Prefilled=TRUE PartSynced=TRUE MaxApps=3 MaxLaunch=2 MaxCrash=1 MaxPrep=0 | RunningFolderPresent,SpawnedFolderPresent,OpenedNotBad | three installed versions, an old copy open: tidy and two launcher runs against each other
+# Findings in the model that the code has (or had)
+okbad | UpdaterLaunch | Prefilled=TRUE PartSynced=TRUE MaxApps=3 MaxLaunch=2 MaxCrash=1 MaxPrep=0 Break="oldmarks" | OpenedNotBad | BUG 1 before 62e63a87d7 (pre-OpenedNotBad is the fixed code on the same space): one copy dies, the launcher marks the version bad, another copy of it opens and writes ok, and bad beats ok
+badreach | UpdaterLaunch | PartSynced=TRUE MaxApps=3 MaxLaunch=1 MaxCrash=0 MaxPrep=1 | BadIsReachable | the opposite rule: a version no copy opened is marked bad, refused and retired (the invariant is expected to be violated; its trace is the proof)
+orphan | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=0 Break="recordfirst" | NoOrphanContent | BUG A before the fix: a quit or kill while the retired folder is deleted leaves its unit without a record
+orphanfix | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=0 | NoOrphanContent | BUG A fixed: the unit goes first, the record last
+orphanpower | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 FromDurable=FALSE | NoOrphanContent | BUG B before the fix: a power loss after the move loses the unsynced record
+orphanpowerfix | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 FromDurable=TRUE | NoOrphanContent | BUG B fixed: the record, its folder entry and the state folder synced before the move
+refusal | UpdaterLaunch | MaxApps=2 MaxLaunch=0 MaxCrash=1 MaxPrep=2 PartSynced=FALSE | NoFalseRefusal | FINDING C (open): a power loss leaves a damaged .part, the resumed download fails its hash and the release is refused for good
+refusalfix | UpdaterLaunch | MaxApps=2 MaxLaunch=0 MaxCrash=1 MaxPrep=2 PartSynced=TRUE | NoFalseRefusal | each chunk synced holds
+# Deliberate breaks of the code, each must violate the named invariant
+nosync | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 Break="nosync" | NoHalfVisible | stage renames the unit into place before sync_tree
+nomark | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 Break="nomark" | PendingBeforeVisible | install renames before it writes the pending mark
+noclaim | UpdaterLaunch | Prefilled=TRUE PartSynced=TRUE MaxApps=3 MaxLaunch=1 MaxCrash=0 MaxPrep=0 Break="noclaim" | RunningFolderPresent | retire does not take the exclusive presence lock
+noprevious | UpdaterLaunch | Prefilled=TRUE PartSynced=TRUE MaxApps=3 MaxLaunch=1 MaxCrash=0 MaxPrep=0 Break="noprevious" | KnownGoodStartable | tidy keeps no older known-good version
+nocheck | UpdaterLaunch | MaxApps=2 MaxLaunch=1 MaxCrash=1 Break="nocheck" | UserFileKept | settle deletes without comparing against the file list
+backwards | UpdaterLaunch | PartSynced=TRUE MaxApps=2 MaxLaunch=0 MaxCrash=0 MaxPrep=2 Break="backwards" | NeverBackwards | install does not require a newer version than the newest installed
+# A break that finds nothing: the model does not need state/lock between install and cleanup for these rules
+nolock-all | UpdaterLaunch | MaxApps=3 MaxLaunch=1 MaxCrash=1 Break="nolock" | NoHalfVisible,NeverBackwards,KnownGoodStartable,UserFileKept | tidy and install do not share state/lock: expected to hold
+# macOS
+mac-all | MacSwap | MaxCrash=2 MaxApps=3 MaxUser=2 | RootWhole,NeverBackwards,UserFileKept,OldKept,StageHasJournal,OneAtATime | the swap, the helper and the recovery, two kills, three copies
+macnorecheck | MacSwap | MaxCrash=1 MaxApps=2 MaxUser=1 Break="norecheck" | NeverBackwards | the helper does not recheck that the staged version is newer than the installed one
+macnoseal | MacSwap | MaxCrash=0 MaxApps=2 MaxUser=1 Break="noseal" | UserFileKept | the retire step deletes older previous/ entries without verifying their seal

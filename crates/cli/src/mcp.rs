@@ -75,6 +75,9 @@ pub trait Recover {
     fn stops_jobs(&self) -> bool {
         true
     }
+    fn explain(&self, error: String) -> String {
+        error
+    }
 }
 
 fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Result<ToolOutput, String> {
@@ -84,6 +87,7 @@ fn called<S: Recover>(session: &mut S, tool: &Tool<S>, arguments: Value) -> Resu
         let cause = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("no message");
         Err(format!("Kelvin failed inside {}: {cause}. The design that this server held was closed without a save; open it again", tool.name))
     });
+    let reply = reply.map_err(|error| session.explain(error));
     crate::jobs::noted(reply, cut.then(|| format!("why was shortened to {} characters for the activity line", kelvin_ax::do_tool::WHY_MAX)))
 }
 

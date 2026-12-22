@@ -57,7 +57,7 @@ pub fn typed_power_layers(board: &Board) -> Vec<PcbLayerId> {
 }
 
 pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: Option<i32>, at: V2) -> Result<TrackImpedance, NoImpedance> {
-    let planes: Vec<&Zone> = board.zones.iter().filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None).collect();
+    let planes: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None).collect();
     let assumed = planes.is_empty();
     let typed = typed_power_layers(board);
     let reference = |other: PcbLayerId, adjacent: bool| if assumed { adjacent } else { (typed.is_empty() || typed.contains(&other)) && planes.iter().any(|zone| covers(zone, other, at)) };

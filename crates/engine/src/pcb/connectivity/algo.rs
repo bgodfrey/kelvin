@@ -2,12 +2,10 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
+use std::sync::{Arc, Mutex};
 
 use rayon::prelude::*;
 
-use crate::geom::shape_poly_set::{ShapePolySet, Threads};
-use crate::geom::V2;
 use crate::geom::stl_sort;
 
 use crate::pcb::board::Board;
@@ -16,14 +14,17 @@ use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T, PC
 use crate::pcb::layer::*;
 use crate::pcb::pad::ZoneLayerOverride;
 use crate::pcb::pad_geom::PadShapes;
-use crate::pcb::polyline::LineChain;
-use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, Renumbered, ZoneLayer};
 
+mod item_map;
 mod stored;
+mod triangulations;
+pub use item_map::{Holders, ItemMap};
 use stored::with_stored_triangulations;
 pub use stored::zone_triangulation_text;
+pub use triangulations::{cache_zone_fill_triangulation, ZoneTriangulations};
+pub(crate) use triangulations::{zone_fill_poly_set, zone_layer_items};
 
 const SEQUENTIAL_BELOW: usize = 64;
 
@@ -72,106 +73,22 @@ pub struct IsolatedIslands {
     pub single_connection_outlines: Vec<i32>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Holders {
-    Footprints,
-    Tracks,
-    Zones,
-    Shapes,
-}
-
-type Entry = Option<Vec<ItemId>>;
-
-#[derive(Default)]
-pub struct ItemMap {
-    pads: Vec<Vec<Entry>>,
-    tracks: Vec<Entry>,
-    zones: Vec<Entry>,
-    shapes: Vec<Entry>,
-}
-
-fn grown<T: Default>(list: &mut Vec<T>, index: u32) -> &mut T {
-    let index = index as usize;
-    if list.len() <= index {
-        list.resize_with(index + 1, T::default);
-    }
-    &mut list[index]
-}
-
-fn opened<T: Default>(list: &mut Vec<T>, at: usize) {
-    if at < list.len() {
-        list.insert(at, T::default());
-    }
-}
-
-fn closed<T>(list: &mut Vec<T>, at: usize) {
-    if at < list.len() {
-        list.remove(at);
-    }
-}
-
-impl ItemMap {
-    fn entry(&self, item: ItemRef) -> Option<&Entry> {
-        match item {
-            ItemRef::Pad { footprint, pad } => self.pads.get(footprint as usize)?.get(pad as usize),
-            ItemRef::Track(index) => self.tracks.get(index as usize),
-            ItemRef::Zone(index) => self.zones.get(index as usize),
-            ItemRef::Shape(index) => self.shapes.get(index as usize),
+impl ConnectivityAlgo {
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.list.shrink_to_fit();
+        for cluster in self.conn_clusters.iter_mut().chain(&mut self.ratsnest_clusters) {
+            cluster.shrink_to_fit();
         }
+        self.conn_clusters.shrink_to_fit();
+        self.ratsnest_clusters.shrink_to_fit();
+        self.net_changes.shrink_to_fit();
+        self.unsettled.shrink_to_fit();
     }
 
-    fn entry_mut(&mut self, item: ItemRef) -> &mut Entry {
-        match item {
-            ItemRef::Pad { footprint, pad } => grown(grown(&mut self.pads, footprint), pad),
-            ItemRef::Track(index) => grown(&mut self.tracks, index),
-            ItemRef::Zone(index) => grown(&mut self.zones, index),
-            ItemRef::Shape(index) => grown(&mut self.shapes, index),
-        }
-    }
-
-    pub fn get(&self, item: &ItemRef) -> Option<&Vec<ItemId>> {
-        self.entry(*item)?.as_ref()
-    }
-
-    pub fn contains_key(&self, item: &ItemRef) -> bool {
-        self.get(item).is_some()
-    }
-
-    pub fn insert(&mut self, item: ItemRef, ids: Vec<ItemId>) {
-        *self.entry_mut(item) = Some(ids);
-    }
-
-    pub fn remove(&mut self, item: &ItemRef) -> Option<Vec<ItemId>> {
-        self.contains_key(item).then(|| self.entry_mut(*item).take()).flatten()
-    }
-
-    fn renumber(&mut self, items: &[Option<ItemId>]) {
-        let entries = self.pads.iter_mut().flatten().chain(&mut self.tracks).chain(&mut self.zones).chain(&mut self.shapes);
-        for ids in entries.flatten() {
-            *ids = ids.iter().filter_map(|&id| items[id]).collect();
-        }
-    }
-
-    pub fn push(&mut self, item: ItemRef, id: ItemId) {
-        self.entry_mut(item).get_or_insert_with(Vec::new).push(id);
-    }
-
-    pub fn open(&mut self, holders: Holders, at: usize) {
-        match holders {
-            Holders::Footprints => opened(&mut self.pads, at),
-            Holders::Tracks => opened(&mut self.tracks, at),
-            Holders::Zones => opened(&mut self.zones, at),
-            Holders::Shapes => opened(&mut self.shapes, at),
-        }
-    }
-
-    pub fn close(&mut self, holders: Holders, at: usize) {
-        match holders {
-            Holders::Footprints => closed(&mut self.pads, at),
-            Holders::Tracks => closed(&mut self.tracks, at),
-            Holders::Zones => closed(&mut self.zones, at),
-            Holders::Shapes => closed(&mut self.shapes, at),
-        }
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let clusters = |list: &[CnCluster]| list.iter().map(CnCluster::heap_bytes).sum::<usize>();
+        self.list.heap_bytes() + self.item_map.heap_bytes() + clusters(&self.conn_clusters) + clusters(&self.ratsnest_clusters) + self.net_changes.capacity() * std::mem::size_of::<(ItemRef, i32)>() + self.dirty_nets.capacity() + self.unsettled.capacity() * std::mem::size_of::<ItemId>()
     }
 }
 
@@ -189,88 +106,6 @@ pub struct ConnectivityAlgo {
     unsettled: Vec<ItemId>,
     zone_nets_for_every_via: bool,
     pairs_as_built: bool,
-}
-
-type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
-
-#[derive(Default)]
-pub struct ZoneTriangulations {
-    entries: RwLock<HashMap<(usize, PcbLayerId), (Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>, ZoneLayers)>>,
-    pub fill_memo: Weak<crate::geom::memo::Memo>,
-}
-
-fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
-    source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
-}
-
-fn outline_points(outlines: &[LineChain]) -> Arc<Vec<(Vec<V2>, bool)>> {
-    Arc::new(outlines.iter().map(|outline| (outline.points.clone(), outline.closed)).collect())
-}
-
-impl ZoneTriangulations {
-    #[cfg(test)]
-    pub(crate) fn entries(&self) -> Vec<((usize, i32), Arc<Vec<(Vec<V2>, bool)>>, Arc<ShapePolySet>)> {
-        let mut entries: Vec<_> = self.entries.read().expect("no thread panics while it holds the zone triangulations").iter().map(|(&(zone, layer), (source, poly, _))| ((zone, layer.0), source.clone(), poly.clone())).collect();
-        entries.sort_by_key(|entry| entry.0);
-        entries
-    }
-}
-
-impl Clone for ZoneTriangulations {
-    fn clone(&self) -> ZoneTriangulations {
-        ZoneTriangulations { entries: RwLock::new(self.entries.read().expect("no thread panics while it holds the zone triangulations").clone()), fill_memo: self.fill_memo.clone() }
-    }
-}
-
-impl std::fmt::Debug for ZoneTriangulations {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("ZoneTriangulations")
-    }
-}
-
-pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
-    zone_fill_entry(board, zone, layer, Threads::Caller).0
-}
-
-fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threads) -> (Arc<ShapePolySet>, ZoneLayers) {
-    let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
-    let cache = &board.zone_triangulations.entries;
-    let cached = cache
-        .read()
-        .expect("no thread panics while it holds the zone triangulations")
-        .get(&(zone, layer))
-        .filter(|(source, _, _)| same_outlines(source, outlines))
-        .map(|(_, poly, layers)| (poly.clone(), layers.clone()));
-    if let Some(entry) = cached {
-        return entry;
-    }
-    let mut poly = board.zones[zone].fill_poly_set(layer);
-    poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo.upgrade().as_deref());
-    let entry = (Arc::new(poly), ZoneLayers::default());
-    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
-    entry
-}
-
-fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<ZoneLayer>> {
-    let teardrop = is_teardrop(&board.zones[zone]);
-    let (fill, layers) = zone_fill_entry(board, zone, layer, Threads::Pool);
-    let build = || (0..fill.outline_count()).map(|j| Arc::new(ZoneLayer::new(&fill, layer, j, teardrop))).collect::<Vec<_>>();
-    let (built_for_teardrop, built) = layers.get_or_init(|| (teardrop, build()));
-    if *built_for_teardrop == teardrop { built.clone() } else { build() }
-}
-
-pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>, memo: Option<&crate::geom::memo::Memo>) {
-    let cache = &board.zone_triangulations.entries;
-    if cache.read().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
-        return;
-    }
-    let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
-    poly.cache_triangulation_memo(true, false, Threads::Pool, memo);
-    cache.write().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
-}
-
-fn is_teardrop(zone: &Zone) -> bool {
-    zone.teardrop_type != TeardropType::None
 }
 
 fn zone_layer_jobs(board: &Board) -> Vec<(usize, PcbLayerId)> {

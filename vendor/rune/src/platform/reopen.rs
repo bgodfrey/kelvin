@@ -2,10 +2,11 @@
 //! Spotlight or `open` while it runs. Without this an app whose windows Rune hid (⌘W with
 //! `keep_running`, `hide`) stays invisible, because AppKit only brings back minimized windows.
 //!
-//! AppKit answers the reopen Apple event itself and asks the app delegate
-//! `applicationShouldHandleReopen:hasVisibleWindows:`. winit's delegate doesn't implement it,
-//! so Rune adds the method to the delegate's class once (`install`). The method only sends an
-//! event to the loop; `App::on_reopen` hooks and the default (`target`) run from it, like any
+//! AppKit answers the reopen Apple event (`rapp`) itself and asks the app delegate
+//! `applicationShouldHandleReopen:hasVisibleWindows:`. winit's delegate doesn't implement it, and
+//! Rune adds nothing to winit's classes, so Rune's own handler object takes the Apple event
+//! instead (`install`). The handler only sends an event to the loop; `App::on_reopen` hooks and
+//! the default (`target`, which also brings back what AppKit would restore) run from it, like any
 //! other wake, never inside the AppKit callback.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,72 +47,36 @@ static HIDES: AtomicU64 = AtomicU64::new(0);
 /// A number larger than every earlier one, for the order windows hid in.
 pub(crate) fn stamp() -> u64 { HIDES.fetch_add(1, Ordering::Relaxed) + 1 }
 
-/// What the reopen method answers AppKit: whether AppKit should run its own reopen handling.
-/// When AppKit sees a visible window its handling changes nothing, and the activation that
-/// came with the reopen already brought the app forward, to the window's Space; so it goes
-/// ahead. Otherwise Rune brings the window back itself, unless the event never reached Rune's
-/// loop (it has exited), when AppKit still restores what it can.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-pub(crate) fn appkit_handles(sent: bool, appkit_sees_visible: bool) -> bool { !sent || appkit_sees_visible }
-
 #[cfg(target_os = "macos")]
 pub(crate) use mac::{accessory, front, install, unhide};
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use std::cell::{Cell, RefCell};
-    use std::ffi::{c_char, c_void};
-    use objc2::{msg_send, sel};
-    use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+    use std::cell::RefCell;
+    use objc2::runtime::{AnyObject, Sel};
     use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
     use objc2_foundation::MainThreadMarker;
+    use crate::platform::macos::apple_event;
 
     thread_local! {
         /// Sends the reopen to Rune's loop; false once the loop is gone.
         static REOPEN: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
-        /// The delegate class Rune added the method to.
-        static HOOKED: Cell<*const AnyClass> = const { Cell::new(std::ptr::null()) };
     }
 
-    unsafe extern "C" {
-        fn class_addMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> Bool;
-    }
-
-    extern "C" fn should_handle_reopen(_: *mut AnyObject, _: Sel, _: *mut AnyObject, visible: Bool) -> Bool {
+    unsafe extern "C" fn reopen_event(_: *mut AnyObject, _: Sel, _event: *mut AnyObject, _reply: *mut AnyObject) {
         let sent = std::panic::catch_unwind(|| {
             REOPEN.with(|reopen| reopen.try_borrow().ok().and_then(|f| f.as_ref().map(|f| f())).unwrap_or(false))
-        }).unwrap_or_else(|_| { eprintln!("rune: reopen callback panicked"); false });
-        Bool::new(super::appkit_handles(sent, visible.as_bool()))
+        });
+        if sent.is_err() { eprintln!("rune: reopen callback panicked"); }
     }
 
     /// Calls `reopen` on the main thread each time the app is reopened; it returns whether the
-    /// event reached Rune's loop. Adds the reopen method to the app delegate's class unless the
-    /// class already answers it (a later winit, or an app's own delegate), in which case
-    /// reopening stays with that delegate. Main thread only; a later call replaces `reopen`.
+    /// event reached Rune's loop. Makes Rune's object the handler of the reopen Apple event, which
+    /// replaces AppKit's own. Main thread only; a later call replaces `reopen`.
     pub(crate) fn install(reopen: impl Fn() -> bool + 'static) {
-        let Some(mtm) = MainThreadMarker::new() else { return };
-        let app = NSApplication::sharedApplication(mtm);
-        let selector = sel!(applicationShouldHandleReopen:hasVisibleWindows:);
-        // SAFETY: AppKit calls and runtime changes on the main thread. The added function has
-        // the selector's ABI (`types`: BOOL is `bool` on Apple silicon, `signed char` on Intel),
-        // and adding a method the class lacks leaves its other methods and instances alone.
-        unsafe {
-            let delegate: *mut AnyObject = msg_send![&app, delegate];
-            let Some(delegate) = delegate.as_ref() else { return };
-            let class = delegate.class();
-            if !HOOKED.with(|hooked| std::ptr::eq(hooked.get(), class)) {
-                let answers: bool = msg_send![delegate, respondsToSelector: selector];
-                if answers { return; }
-                let types = if cfg!(target_arch = "aarch64") { c"B@:@B" } else { c"c@:@c" };
-                let imp = should_handle_reopen as extern "C" fn(*mut AnyObject, Sel, *mut AnyObject, Bool) -> Bool;
-                if !class_addMethod(class, selector, imp as *const c_void, types.as_ptr()).as_bool() {
-                    eprintln!("rune: could not add the reopen method to the app delegate");
-                    return;
-                }
-                HOOKED.with(|hooked| hooked.set(class));
-                // AppKit caches which optional methods its delegate answers when it is set.
-                let _: () = msg_send![&app, setDelegate: delegate];
-            }
+        if !apple_event::install("RuneReopenHandler", apple_event::CORE, apple_event::REOPEN, reopen_event) {
+            eprintln!("rune: could not take over the reopen event");
+            return;
         }
         REOPEN.with(|r| if let Ok(mut r) = r.try_borrow_mut() { *r = Some(Box::new(reopen)); });
     }
@@ -182,13 +147,6 @@ mod tests {
         assert!(!has_visible(&[panel, closed]));
         assert_eq!(target(&[panel, closed]), None);
         assert_eq!(target(&[panel, closed, window(false, Some(1))]), Some(2));
-    }
-
-    #[test]
-    fn appkit_handles_a_reopen_unless_rune_brings_a_window_back() {
-        assert!(appkit_handles(true, true), "a window shows: AppKit's handling, which changes nothing");
-        assert!(!appkit_handles(true, false), "none shows: Rune's");
-        assert!(appkit_handles(false, false), "the loop is gone: AppKit's");
     }
 
     #[test]

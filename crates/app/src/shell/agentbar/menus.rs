@@ -75,6 +75,20 @@ pub(super) fn provider(s: &State, width: f32) -> El {
         let entry = item(c, format!("agent-pick-{index}"), mark_icon(c, Some(agent.like), 16.0), &agent.name, detail.as_deref(), index == bar.chosen);
         menu = menu.child(if running && index != bar.chosen { super::super::chrome::disabled_with(entry, Some("Stop the run to switch agent")) } else { entry.on_press(move |s: &mut State| choose(s, index)) });
     }
+    if !running && super::line::of(s) == super::Line::Ask && bar.agent().is_some_and(|agent| agent.like != super::agents::Like::Droid) {
+        menu = menu.child(rule(c));
+        let choice = bar.choice();
+        for (field, key, title) in [(Menu::Model, "agent-menu-model", "Model"), (Menu::Effort, "agent-menu-effort", "Reasoning effort")] {
+            let value = choice.title(field);
+            let entry = super::view::soft(c, key, format!("{title}. {value}")).px(space::ROW_PAD).gap(crate::theme::step::S1H).radius(radius::ROW)
+                .child(text(title).font(ty::LABEL_STRONG).color(c.ink))
+                .child(rune::spacer())
+                .child(Cut::Tail.text(value).font(ty::LABEL).color(c.ink_muted).max_lines(1))
+                .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
+                .on_press(move |s: &mut State| toggle_menu(s, field));
+            menu = menu.child(entry);
+        }
+    }
     if let Some(problem) = bar.problem.as_deref().filter(|_| !bar.agents.is_empty()) {
         menu = menu.child(rule(c)).child(note(c, problem.to_owned()));
     }
@@ -122,4 +136,30 @@ pub(super) fn mode(s: &State, width: f32) -> El {
         .child(item(c, "agent-mode-trusted", lead(), mode_name(AgentMode::TrustedLive), Some("Apply edits and save inside the project without asking. Undo the run any time."), current == AgentMode::TrustedLive).on_press(pick(AgentMode::TrustedLive)))
         .child(rule(c))
         .child(access)
+}
+
+pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
+    let c = &s.theme.c;
+    let bar = &s.agent_bar;
+    let Some(agent) = bar.agent() else { return el() };
+    let choice = bar.choice();
+    let (title, selected, entries) = if field == Menu::Model {
+        ("Model", &choice.model, bar.catalog.names(agent.like))
+    } else {
+        ("Reasoning effort", &choice.effort, bar.catalog.efforts(agent.like, &choice.model))
+    };
+    let mut menu = super::super::chrome::scrolled(card(c, "agent-options", width).max_h(room))
+        .child(note(c, format!("{} · {title}", agent.name)));
+    for (id, label) in std::iter::once(("", "Default")).chain(entries.iter().copied()) {
+        let value = id.to_owned();
+        menu = menu.child(item(c, format!("agent-option-{id}"), el().w(2.0), label, None, selected == id)
+            .on_press(move |s: &mut State| super::select_option(s, field, &value)));
+    }
+    if entries.is_empty() && field == Menu::Model {
+        menu = menu.child(note(c, "No local model list. Run Codex once and reopen this menu.".to_owned()));
+    }
+    if bar.conversation.sessions.contains_key(&agent.name) {
+        menu = menu.child(rule(c)).child(note(c, "Changing this starts a fresh session. Earlier messages stay in History.".to_owned()));
+    }
+    menu
 }

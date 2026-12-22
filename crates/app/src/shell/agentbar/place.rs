@@ -42,6 +42,7 @@ pub fn covered_above(_s: &State) -> f32 {
 
 pub(super) fn fits(menu: Menu, line: Line) -> bool {
     match menu {
+        Menu::Model | Menu::Effort => line == Line::Ask,
         Menu::Provider => !matches!(line, Line::Off | Line::Review),
         Menu::Mode | Menu::History => matches!(line, Line::Ask | Line::Working) && (menu == Menu::History || line == Line::Ask),
         Menu::Edits => line == Line::Review,
@@ -52,7 +53,8 @@ fn popover(s: &State, line: Line, width: f32, room: f32) -> Option<El> {
     let menu = s.agent_bar.menu.filter(|menu| fits(*menu, line))?;
     let at_start = |menu: El| row().w_full().child(menu);
     Some(match menu {
-        Menu::Provider => at_start(menus::provider(s, width)),
+        Menu::Model | Menu::Effort => at_start(menus::options(s, menu, width, room)),
+        Menu::Provider => at_start(super::super::chrome::scrolled(menus::provider(s, width).max_h(room))),
         Menu::Mode => row().w_full().justify_end().child(menus::mode(s, width)),
         Menu::History => at_start(answer::history(s, width, room)),
         Menu::Edits => at_start(review::details(s, width, room)?),

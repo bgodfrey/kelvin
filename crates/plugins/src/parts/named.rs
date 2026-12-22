@@ -25,6 +25,7 @@ pub(super) fn create(engine: &mut Engine, reach: &Reach, written: &mut Outputs, 
         written.asked_to_show = true;
     }
     if reach.dry {
+        engine.stage_planned_library(&planned).map_err(|error| refused(OP, error))?;
         return Ok(serde_json::to_value(&planned.report).expect("a part report serializes"));
     }
     for write in &planned.writes {

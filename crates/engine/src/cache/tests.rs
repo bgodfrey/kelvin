@@ -198,7 +198,7 @@ fn fifty_thousand_random_damages_of_a_payload_are_refused_or_decode_to_valid_ind
                 Ok(fills) => {
                     for polygons in fills.into_iter().flatten() {
                         for polygon in polygons {
-                            assert!(polygon.triangles().iter().all(|tri| [tri.a, tri.b, tri.c].iter().all(|&index| index >= 0 && (index as usize) < polygon.vertices().len())));
+                            assert!(polygon.triangles().all(|tri| [tri.a, tri.b, tri.c].iter().all(|&index| index >= 0 && (index as usize) < polygon.vertices().len())));
                         }
                     }
                     0
@@ -329,7 +329,7 @@ fn corpus_boards() -> Vec<PathBuf> {
 }
 
 fn board_digest(board: &crate::pcb::board::Board) -> Vec<String> {
-    board.zone_triangulations.entries().into_iter().map(|(job, source, poly)| format!("{job:?} {source:?} {}", digest(&poly))).collect()
+    board.zone_triangulations.entries().into_iter().map(|(job, poly)| format!("{job:?} {:?} {}", (0..poly.outline_count()).map(|index| poly.coutline(index).cpoints()).collect::<Vec<_>>(), digest(&poly))).collect()
 }
 
 #[test]
@@ -561,7 +561,7 @@ fn forged_entry_is_refused_and_overwritten(name: &str, forged: impl Fn() -> Vec<
     let hex = entry.file_stem().expect("a name").to_str().expect("hex").to_owned();
     let key = Key(std::array::from_fn(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).expect("hex")));
     let honest_bytes = std::fs::read(&entry).expect("the entry is read");
-    let rings: Vec<Vec<Ring>> = board.zone_triangulations.entries().iter().map(|(_, source, _)| source.iter().map(|(points, _)| Ring::of(points)).collect()).collect();
+    let rings: Vec<Vec<Ring>> = board.zone_triangulations.entries().iter().map(|&((zone, layer), _)| board.zones[zone].fills.get(&crate::pcb::layer::PcbLayerId(layer)).map_or(Vec::new(), |fill| fill.outlines.iter().map(|outline| Ring::of(&outline.points)).collect())).collect();
     let fills: Vec<Option<Arc<ShapePolySet>>> = rings
         .iter()
         .map(|rings| {

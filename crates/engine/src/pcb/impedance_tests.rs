@@ -49,7 +49,7 @@ fn an_inner_layer_reads_as_stripline_between_its_neighbours_and_a_pair_reads_dif
 #[test]
 fn once_a_board_has_planes_only_a_layer_with_a_plane_here_is_a_reference() {
     let mut board = four_layers();
-    board.zones.push(plane(B_CU, 0, 10_000_000));
+    board.zones.push(plane(B_CU, 0, 10_000_000).into());
     let over_signal_layer = track_impedance(&board, IN1_CU, 200_000, None, HERE).expect("the plane two layers down");
     assert_eq!((over_signal_layer.model, over_signal_layer.references.as_slice(), over_signal_layer.planes_assumed), (LineModel::BuriedMicrostrip, [B_CU].as_slice(), false));
     let farther = track_impedance(&board, F_CU, 200_000, None, HERE).expect("the plane on the far side");

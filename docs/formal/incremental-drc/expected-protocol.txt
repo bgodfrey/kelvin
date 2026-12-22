@@ -1,0 +1,7 @@
+none holds
+label violated
+drop violated
+share violated
+merge violated
+lose violated
+flag violated

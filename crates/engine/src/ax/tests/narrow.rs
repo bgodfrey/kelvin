@@ -13,23 +13,24 @@ use crate::pcb::track::{BoardTrack, Track, Via};
 
 use super::super::scene::Scene;
 
+mod formal;
 mod places;
 
-struct Dice(u64);
+pub(crate) struct Dice(pub(crate) u64);
 
 impl Dice {
-    fn below(&mut self, bound: usize) -> usize {
+    pub(crate) fn below(&mut self, bound: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 % bound.max(1) as u64) as usize
     }
 
-    fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+    pub(crate) fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
         items.get(self.below(items.len()))
     }
 
-    fn shift(&mut self, reach: i32) -> i32 {
+    pub(crate) fn shift(&mut self, reach: i32) -> i32 {
         self.below(2 * reach as usize + 1) as i32 - reach
     }
 }
@@ -38,15 +39,15 @@ fn mm(value: i32) -> String {
     format!("{}mm", f64::from(value) / 1e6)
 }
 
-fn point(at: V2) -> Value {
+pub(crate) fn point(at: V2) -> Value {
     json!([mm(at.x), mm(at.y)])
 }
 
-fn id(uuid: Kiid) -> String {
+pub(crate) fn id(uuid: Kiid) -> String {
     format!("id:{uuid}")
 }
 
-fn segments(board: &Board) -> Vec<&Track> {
+pub(crate) fn segments(board: &Board) -> Vec<&Track> {
     board.tracks.iter().filter_map(|track| match track { BoardTrack::Track(segment) => Some(segment), BoardTrack::Via(_) => None }).collect()
 }
 
@@ -58,7 +59,7 @@ fn moved(uuid: Kiid, dice: &mut Dice, reach: i32) -> Value {
     json!({ "command": "item.move", "args": { "ids": [id(uuid)], "dx": mm(dice.shift(reach)), "dy": mm(dice.shift(reach)) } })
 }
 
-fn deleted(uuid: Kiid) -> Value {
+pub(crate) fn deleted(uuid: Kiid) -> Value {
     json!({ "command": "item.delete", "args": { "ids": [id(uuid)] } })
 }
 
@@ -70,16 +71,16 @@ fn line(layer: &str, from: V2, to: V2) -> Value {
     json!({ "command": "board.add_line", "args": { "layer": layer, "start": point(from), "end": point(to) } })
 }
 
-fn near(dice: &mut Dice, at: V2, reach: i32) -> V2 {
+pub(crate) fn near(dice: &mut Dice, at: V2, reach: i32) -> V2 {
     V2::new(at.x + dice.shift(reach), at.y + dice.shift(reach))
 }
 
-const KINDS: [&str; 25] = [
+pub(crate) const KINDS: [&str; 25] = [
     "move a footprint", "turn a footprint", "move a track", "delete a track", "add a track", "add a loose track", "move a via", "delete a via", "add a via", "widen a track",
     "change a track's layer", "change a track's net", "add a silk line", "add a mask line", "add a user line", "add a copper line", "delete or move a drawing", "move a field", "move a zone", "add an edge line", "add a keepout", "fill the zones", "set a severity", "set a constraint", "undo",
 ];
 
-fn call(kind: &str, board: &Board, dice: &mut Dice) -> Option<Value> {
+pub(crate) fn call(kind: &str, board: &Board, dice: &mut Dice) -> Option<Value> {
     let footprints: Vec<_> = board.footprints.iter().collect();
     let tracks = segments(board);
     let vias = vias(board);

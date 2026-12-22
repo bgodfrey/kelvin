@@ -144,6 +144,12 @@ pub(crate) fn layer<'s>(surface: &'s wgpu::Surface<'_>) -> Option<&'s objc2_vide
     surface.as_custom::<surface::MetalSurface>().map(|s| -> &objc2_video::runtime::AnyObject { s.layer() })
 }
 
+/// Where the surface reports its drawables' present times, for `LayerHook`.
+#[cfg(target_os = "macos")]
+pub(crate) fn presents(surface: &wgpu::Surface<'_>) -> Option<crate::frame::present_time::metal::Presents> {
+    surface.as_custom::<surface::MetalSurface>().map(|s| s.presents().clone())
+}
+
 macro_rules! send_sync {
     ($($t:ty),*) => { $(
         // SAFETY: Metal devices, queues, resources and events are thread-safe; command buffers,

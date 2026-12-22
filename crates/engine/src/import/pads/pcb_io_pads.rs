@@ -716,7 +716,7 @@ impl PcbIoPads<'_> {
             zone.outline.push(model_chain(&ko_chain));
             set_border_display_style(&mut zone);
 
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
         }
     }
 

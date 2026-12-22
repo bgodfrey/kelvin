@@ -88,7 +88,7 @@ impl<'a> PolygonTriangulation<'a> {
         if let Some(hint) = hint_data
             && hint.vertices().len() == self.set.vertices.len()
         {
-            self.result.set_triangles(hint.triangles());
+            self.result.copy_triangles_from(hint);
             return true;
         }
         let retval = self.earcut_list(first_vertex);

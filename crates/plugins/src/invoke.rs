@@ -259,5 +259,6 @@ fn script(engine: &Engine, plugin: &Plugin, invocation: Invocation<'_>) -> Resul
         shell_docs: None,
         reads,
         refill: false,
+        app: None,
     })
 }

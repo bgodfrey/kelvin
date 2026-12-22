@@ -92,6 +92,7 @@ unsafe fn add_app_items(app: &NSApplication, menu: &NSMenu) {
         }
         app.setServicesMenu(Some(&services));
         relabel_app_items(menu);
+        crate::quit::claim_menu_items(app);
     }
 }
 
@@ -189,6 +190,7 @@ pub(crate) fn add_standard(app: &NSApplication) {
             if standard.shift { flags |= NSEventModifierFlags::NSEventModifierFlagShift; }
             entry.setKeyEquivalentModifierMask(flags);
             entry.setTag(STANDARD);
+            entry.setTarget(Some(&*super::standard_macos::target(mtm)));
             menu.addItem(&entry);
         }
     }

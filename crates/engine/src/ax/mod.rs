@@ -23,7 +23,7 @@ mod scene;
 mod sought;
 mod summary;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub mod toon;
 mod units;
 

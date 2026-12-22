@@ -113,7 +113,7 @@ fn stale_zones(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], item: B
 }
 
 fn zone_boxes(board: &Board, reach: impl Fn(&Zone) -> i32) -> Vec<(&Zone, Box2I)> {
-    board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone).inflated_by(reach(zone)))).collect()
+    board.zones.iter().map(|zone| &**zone).filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone).inflated_by(reach(zone)))).collect()
 }
 
 fn silk(layer: PcbLayerId) -> bool {
@@ -209,7 +209,7 @@ fn clearance_reach<'a>(design: &Design, board: &Board, project: Option<&ProjectF
         Picker::Changed { doc: DocId::Board, item, .. } | Picker::Deleted { doc: DocId::Board, item, .. } => item.board_ref(),
         _ => None,
     });
-    let zones = board.zones.iter().map(BoardRef::Zone);
+    let zones = board.zones.iter().map(|zone| BoardRef::Zone(zone));
     let footprints = board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint));
     let thermal = engine.query_worst_constraint(DrcConstraintType::ThermalReliefGap, false).map_or(0, |worst| worst.value.min());
     let widest = zones.chain(footprints).chain(held).map(own_reach).fold(max_clearance_value(&engine, &expr).max(thermal), i32::max);
@@ -231,7 +231,7 @@ pub(super) fn damaged_within_reach<'a>(design: &Design, project: Option<&Project
     };
     marked.clear();
     mark(design, board, &zone_boxes(board, zone_reach), pickers, true, &mut marked);
-    let mut spreading: Vec<&Zone> = board.zones.iter().filter(|zone| holds_pour(zone) && marked.contains(&zone.uuid)).collect();
+    let mut spreading: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).filter(|zone| holds_pour(zone) && marked.contains(&zone.uuid)).collect();
     while let Some(higher) = spreading.pop() {
         for lower in board.zones.iter().filter(|zone| holds_pour(zone)) {
             if lower.net != higher.net

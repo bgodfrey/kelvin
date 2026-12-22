@@ -129,7 +129,9 @@ pub(crate) fn create(engine: &mut Engine, reach: &Reach, written: &mut Outputs, 
         }
     }
     if reach.dry {
-        return Ok(serde_json::to_value(planned.report).expect("a part report serializes"));
+        let mut report = planned.report;
+        report.notes.push(unseen_in_preview(&report.symbol_id));
+        return Ok(serde_json::to_value(report).expect("a part report serializes"));
     }
     for write in &planned.writes {
         written.provisional(OP, &write.path)?;
@@ -141,6 +143,10 @@ pub(crate) fn create(engine: &mut Engine, reach: &Reach, written: &mut Outputs, 
         relative(&mut shown, &project);
     }
     Ok(shown)
+}
+
+fn unseen_in_preview(id: &str) -> String {
+    format!("preview writes nothing, so {id} is not in the libraries for kelvin.build or kelvin.lib later in this script; run the library call without preview first, then build")
 }
 
 fn relative(report: &mut Value, project: &Path) {

@@ -11,7 +11,7 @@ use crate::project::Project;
 use crate::project::env_vars::{Environment, stock_data_dir};
 use crate::project::pcm_libraries::load_global_tables;
 use crate::project::user_settings_dir;
-use crate::sch::lib_symbol::LibSymbol;
+use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 
 use super::footprint::{FootprintLibrary, directory_stamp};
 use super::symbol::SymbolLibrary;
@@ -35,6 +35,13 @@ pub(super) const RECHECK_AFTER: Duration = Duration::from_secs(1);
 
 type Cache<T> = Mutex<BTreeMap<String, Cached<T>>>;
 
+#[derive(Debug, Clone)]
+struct Staged {
+    symbols: Arc<SymbolLibrary>,
+    footprints: Arc<FootprintLibrary>,
+    rows: Option<[LibraryRow; 2]>,
+}
+
 #[derive(Debug)]
 pub struct LibraryManager {
     pub environment: Environment,
@@ -46,6 +53,7 @@ pub struct LibraryManager {
     problems: Vec<TableProblem>,
     symbols: Cache<SymbolLibrary>,
     footprints: Cache<FootprintLibrary>,
+    staged: BTreeMap<String, Staged>,
 }
 
 impl LibraryManager {
@@ -64,6 +72,7 @@ impl LibraryManager {
             problems: Vec::new(),
             symbols: Mutex::default(),
             footprints: Mutex::default(),
+            staged: BTreeMap::new(),
         };
         manager.reload_tables();
         manager
@@ -80,6 +89,7 @@ impl LibraryManager {
             problems: self.problems.clone(),
             symbols: Mutex::default(),
             footprints: Mutex::default(),
+            staged: self.staged.clone(),
         }
     }
 
@@ -105,12 +115,49 @@ impl LibraryManager {
             problems.extend(found);
             rows
         };
-        let (symbol_rows, footprint_rows) = (rows(LibraryKind::Symbol), rows(LibraryKind::Footprint));
+        let (mut symbol_rows, mut footprint_rows) = (rows(LibraryKind::Symbol), rows(LibraryKind::Footprint));
+        for [symbol_row, footprint_row] in self.staged.values().filter_map(|staged| staged.rows.as_ref()) {
+            for (list, row) in [(&mut symbol_rows, symbol_row), (&mut footprint_rows, footprint_row)] {
+                if !list.iter().any(|known| known.nickname == row.nickname) {
+                    list.push(row.clone());
+                }
+            }
+        }
         forget_changed_rows(self.symbols.get_mut().expect("a library load does not panic"), &self.symbol_rows, &symbol_rows);
         forget_changed_rows(self.footprints.get_mut().expect("a library load does not panic"), &self.footprint_rows, &footprint_rows);
         self.symbol_rows = symbol_rows;
         self.footprint_rows = footprint_rows;
         self.problems = problems;
+    }
+
+    pub fn stage(&mut self, nickname: &str, symbols: SymbolLib, footprint_name: &str, footprint: Footprint, rows: Option<[LibraryRow; 2]>) -> Result<(), LibraryError> {
+        if let Some([symbol_row, footprint_row]) = &rows {
+            self.symbol_rows.push(symbol_row.clone());
+            self.footprint_rows.push(footprint_row.clone());
+        }
+        let dir = self.library_path(LibraryKind::Footprint, nickname)?;
+        let base = match self.staged.get(nickname) {
+            Some(staged) => Some(staged.footprints.clone()),
+            None => self.footprint_library(nickname).ok(),
+        };
+        let mut held = base.as_ref().map(|base| base.held_footprints().clone()).unwrap_or_default();
+        held.insert(footprint_name.to_string(), footprint);
+        let footprints = Arc::new(FootprintLibrary::with_held(base.as_deref(), nickname, &dir, held));
+        let symbols = Arc::new(SymbolLibrary::of(nickname, FileStamp { modified: None, len: 0, files: 0 }, symbols));
+        let kept = self.staged.remove(nickname).and_then(|staged| staged.rows);
+        self.staged.insert(nickname.to_string(), Staged { symbols, footprints, rows: rows.or(kept) });
+        Ok(())
+    }
+
+    pub fn staged(&self, nickname: &str) -> Option<(&SymbolLib, &FootprintLibrary)> {
+        self.staged.get(nickname).map(|staged| (&staged.symbols.lib, staged.footprints.as_ref()))
+    }
+
+    pub fn unstage_all(&mut self) {
+        if !self.staged.is_empty() {
+            self.staged.clear();
+            self.reload_tables();
+        }
     }
 
     pub fn for_project(project: &Project) -> LibraryManager {
@@ -154,21 +201,27 @@ impl LibraryManager {
     }
 
     pub fn symbol_library(&self, nickname: &str) -> Result<Arc<SymbolLibrary>, LibraryError> {
+        if let Some(staged) = self.staged.get(nickname) {
+            return Ok(staged.symbols.clone());
+        }
         let row = self.enabled_row(LibraryKind::Symbol, nickname)?;
         cached(&self.symbols, row, || FileStamp::of(&row.path), |row| SymbolLibrary::load(row, &|id| self.symbol(&id.format()).ok()))
     }
 
     pub fn footprint_library(&self, nickname: &str) -> Result<Arc<FootprintLibrary>, LibraryError> {
+        if let Some(staged) = self.staged.get(nickname) {
+            return Ok(staged.footprints.clone());
+        }
         let row = self.enabled_row(LibraryKind::Footprint, nickname)?;
         cached(&self.footprints, row, || directory_stamp(&row.path), FootprintLibrary::load)
     }
 
     pub fn loaded_symbol_library(&self, nickname: &str) -> Option<Arc<SymbolLibrary>> {
-        peek(&self.symbols, nickname)
+        self.staged.get(nickname).map(|staged| staged.symbols.clone()).or_else(|| peek(&self.symbols, nickname))
     }
 
     pub fn loaded_footprint_library(&self, nickname: &str) -> Option<Arc<FootprintLibrary>> {
-        peek(&self.footprints, nickname)
+        self.staged.get(nickname).map(|staged| staged.footprints.clone()).or_else(|| peek(&self.footprints, nickname))
     }
 
     pub fn all_loaded(&self, kind: LibraryKind) -> bool {

@@ -6,6 +6,7 @@ use crate::shell::confirm::{Reply, answer};
 use crate::shell::{View, open};
 
 mod cancel_open;
+mod library_save_kill;
 
 #[test]
 fn a_time_reads_as_year_month_day_and_the_recovered_name_counts_up_when_it_exists() {

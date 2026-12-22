@@ -1,0 +1,182 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Warning: Please run the Java VM which executes TLC with a throughput optimized garbage collector by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 0 and seed 2559724924565687040 with 1 worker on 14 cores with 12288MB heap and 64MB offheap memory [pid: 88741] (Mac OS X 27.0.1 aarch64, Eclipse Adoptium 17.0.21.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/hridyaagrawal/.t3/worktrees/kelvin/t3-89bedbab-a6517bd64a630341/docs/formal/save-recovery/HistoryLock.tla
+Parsing file /private/var/folders/w9/p_fpb3_x05n45_bt9_3wp5hw0000gn/T/statechart-w8K1q8/statechart-JXSmDJ/tmp-verdict-1/Integers.tla
+Parsing file /private/var/folders/w9/p_fpb3_x05n45_bt9_3wp5hw0000gn/T/statechart-w8K1q8/statechart-JXSmDJ/tmp-verdict-1/FiniteSets.tla
+Parsing file /private/var/folders/w9/p_fpb3_x05n45_bt9_3wp5hw0000gn/T/statechart-w8K1q8/statechart-JXSmDJ/tmp-verdict-1/TLC.tla
+Parsing file /private/var/folders/w9/p_fpb3_x05n45_bt9_3wp5hw0000gn/T/statechart-w8K1q8/statechart-JXSmDJ/tmp-verdict-1/Naturals.tla
+Parsing file /private/var/folders/w9/p_fpb3_x05n45_bt9_3wp5hw0000gn/T/statechart-w8K1q8/statechart-JXSmDJ/tmp-verdict-1/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module HistoryLock
+Starting... (2026-12-21 15:10:33)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-21 15:10:34.
+Error: Invariant Exclusion is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"idle", "idle">>
+/\ file = [exists |-> TRUE, who |-> 0, ino |-> 1, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<0, 0>>
+/\ saw = <<"none", "none">>
+
+State 2: <ReadAge line 63, col 5 to line 66, col 72 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"aged", "idle">>
+/\ file = [exists |-> TRUE, who |-> 0, ino |-> 1, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "none">>
+
+State 3: <BOpen line 70, col 5 to line 74, col 70 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"probed", "idle">>
+/\ file = [exists |-> TRUE, who |-> 0, ino |-> 1, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<1, 0>>
+/\ saw = <<"stale", "none">>
+
+State 4: <BLock line 78, col 5 to line 82, col 63 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<1, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"locked", "idle">>
+/\ file = [exists |-> TRUE, who |-> 0, ino |-> 1, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<1, 0>>
+/\ saw = <<"stale", "none">>
+
+State 5: <ReadAge line 63, col 5 to line 66, col 72 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<1, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"locked", "aged">>
+/\ file = [exists |-> TRUE, who |-> 0, ino |-> 1, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<1, 0>>
+/\ saw = <<"stale", "stale">>
+
+State 6: <BRemove line 94, col 5 to line 100, col 52 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"hold", "aged">>
+/\ file = [exists |-> FALSE, who |-> 0, ino |-> 0, born |-> 0]
+/\ own = <<0, 0>>
+/\ nextIno = 2
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "stale">>
+
+State 7: <Create line 113, col 5 to line 121, col 57 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"flocking", "aged">>
+/\ file = [exists |-> TRUE, who |-> 1, ino |-> 2, born |-> 2]
+/\ own = <<2, 0>>
+/\ nextIno = 3
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "stale">>
+
+State 8: <BOpen line 70, col 5 to line 74, col 70 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"flocking", "probed">>
+/\ file = [exists |-> TRUE, who |-> 1, ino |-> 2, born |-> 2]
+/\ own = <<2, 0>>
+/\ nextIno = 3
+/\ probe = <<0, 2>>
+/\ saw = <<"stale", "stale">>
+
+State 9: <BLock line 78, col 5 to line 82, col 63 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 2, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"flocking", "locked">>
+/\ file = [exists |-> TRUE, who |-> 1, ino |-> 2, born |-> 2]
+/\ own = <<2, 0>>
+/\ nextIno = 3
+/\ probe = <<0, 2>>
+/\ saw = <<"stale", "stale">>
+
+State 10: <HLock line 125, col 5 to line 131, col 65 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 2, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"inside", "locked">>
+/\ file = [exists |-> TRUE, who |-> 1, ino |-> 2, born |-> 2]
+/\ own = <<2, 0>>
+/\ nextIno = 3
+/\ probe = <<0, 2>>
+/\ saw = <<"stale", "stale">>
+
+State 11: <BRemove line 94, col 5 to line 100, col 52 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"inside", "hold">>
+/\ file = [exists |-> FALSE, who |-> 0, ino |-> 0, born |-> 0]
+/\ own = <<2, 0>>
+/\ nextIno = 3
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "stale">>
+
+State 12: <Create line 113, col 5 to line 121, col 57 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 0, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"inside", "flocking">>
+/\ file = [exists |-> TRUE, who |-> 2, ino |-> 3, born |-> 2]
+/\ own = <<2, 3>>
+/\ nextIno = 4
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "stale">>
+
+State 13: <HLock line 125, col 5 to line 131, col 65 of module HistoryLock>
+/\ bad = FALSE
+/\ flock = <<0, 0, 2, 0, 0>>
+/\ alive = <<TRUE, TRUE>>
+/\ now = 2
+/\ pc = <<"inside", "inside">>
+/\ file = [exists |-> TRUE, who |-> 2, ino |-> 3, born |-> 2]
+/\ own = <<2, 3>>
+/\ nextIno = 4
+/\ probe = <<0, 0>>
+/\ saw = <<"stale", "stale">>
+
+1178 states generated, 575 distinct states found, 154 states left on queue.
+The depth of the complete state graph search is 13.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 4).
+Finished in 00s at (2026-12-21 15:10:34)
+

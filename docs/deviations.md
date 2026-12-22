@@ -239,6 +239,30 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: when the swap succeeds, the trimmed history is the one that KiCad writes (`cargo xtask vcs` 21 of 21 against real `git`). No other file differs.
 - Decided: 2026-11-22 11:41, the orchestrator; the `Test:` line says why the rollback has no test.
 
+### Local history: a lock whose holder is alive is not stale
+
+- Lane: 022-suspect-bugs
+- Reason class: loses or corrupts work
+- KiCad source: `common/history_lock.cpp`, `HISTORY_LOCK_MANAGER::IsLockStale` and `BreakStaleLock` (lines 244 to 300), called from `acquireFileLock`
+- KiCad does: removes `.repo.lock` when its modification time is more than `HistoryLockStaleTimeout` (300 s) old, whoever holds it. The file is written once, so a restore that runs longer than 300 s (the pre-restore backup commit, the extraction and the copy of each file all run under the lock) loses the lock to the next process, and two processes then rewrite the project and the history at once.
+- Kelvin does: on macOS and Linux, `HistoryLock::hold` (`crates/engine/src/vcs/local_history.rs`) takes an exclusive `flock` on the lock file, and `break_stale_lock` removes an old file only when it can take that `flock` itself. The operating system drops the `flock` when the holder dies, so a lock left by a crashed holder is still broken after 300 s, and a lock of a running holder never is. On Windows nothing changes: the holder keeps the file open without delete sharing, so the removal of a live lock already fails. On a file system without `flock` the age rule stands alone, as in KiCad. A process that locks a file it opened checks that its file is still the one at the path (same device and inode), and starts again when it is not; a lock that `hold` finds locked by another process is refused ("History repository is locked"); the path is removed only while the flock is held. Without these checks two processes that find the same dead holder's lock in the same few milliseconds could both end up holding a lock (`docs/formal/save-recovery/HistoryLock.tla`).
+- Why: with the exact port a long restore can have its lock taken while it still rewrites the project files.
+- Test: `a_history_lock_that_a_live_holder_has_kept_past_the_stale_limit_is_not_taken_by_a_second_process` (macOS and Linux) and `a_history_lock_left_by_a_holder_that_died_is_broken_after_the_stale_limit` (`crates/engine/src/vcs/tests_history.rs`).
+- Outputs: no file differs. A lock that is held makes the second process stop with "History repository is locked", the outcome of a fresh lock.
+- Decided: 2026-12-21, asked for by the orchestrator in the brief of lane 022-suspect-bugs.
+
+### Local history restore: the pre-restore backup commit moves HEAD only after the files are restored
+
+- Lane: 022-fv-save
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp`, `LOCAL_HISTORY::RestoreCommit` (the `commitSnapshotWithLock` call with the title "Pre-restore backup", lines 2423 to 2445)
+- KiCad does: commits the files as they are on disk ("Pre-restore backup") and moves HEAD to that commit, then copies the files of the chosen commit over the project. When the copy stops (a file changed under it, a copy fails) or the program dies, HEAD stays on the backup commit.
+- Kelvin does: `restore_locked` (`crates/engine/src/vcs/local_history.rs`) builds the same commit on a scratch copy of the index, with the same files, message, author and parent, and leaves HEAD where it was. When the copy has succeeded, HEAD moves to the backup commit, the scratch index becomes the index, and the "Restored from" commit follows as before. When the copy fails, nothing moved.
+- Why: Kelvin offers the newest draft of unsaved work from the commit at HEAD. A backup commit that holds the disk as it is, on top of that draft, makes the history say "nothing newer" and the draft is never offered again; the dialog text tells the user to reopen the project, which does not bring it back.
+- Test: `a_restore_that_fails_after_its_backup_commit_leaves_the_draft_offered` (`crates/engine/src/vcs/tests_history.rs`).
+- Outputs: no commit, message, author, parent or tag differs. After a restore that finishes the history is the same objects in the same order. Only a restore that stops leaves the history without the backup commit; its files are still in the `_restore_backup_*` folder.
+- Decided: 2026-12-21, approved by the orchestrator for lane 022-fv-save.
+
 ### IPC API `InteractiveMoveItems`: a cancelled move
 
 - Lane: interchange
@@ -691,10 +715,10 @@ KiCad has no bound in these four readers; it crashes or does not answer. The orc
 - Reason class: loses or corrupts work
 - KiCad source: `include/lockfile.h`, `LOCKFILE`; its callers override a lock of their own user and host as stale.
 - KiCad does: a second program of the same user takes the lock over while the first one still edits, and each save drops the other's work.
-- Kelvin does: the holder keeps a shared OS lock on the lock file (`crates/engine/src/project/lockfile.rs`, file content unchanged). A second Kelvin process finds it held: the window shows the "already open" question, and `kelvin mcp` and the writing CLI commands refuse (`crates/ax/src/claim.rs`). A lock that no process holds is taken over as KiCad does, except that the CLI and `kelvin mcp` do not take over another user's or host's lock. On a volume without OS locks KiCad's rule applies.
-- Why: two writers of one design lose work.
-- Test: `project::manager_tests::a_lock_held_by_a_live_handle_is_reported_and_a_dead_one_is_not`, `claim::tests::kelvin_ax_claim_refuses_a_project_whose_lock_a_live_process_holds_and_names_attach`.
-- Outputs: the lock file holds the same bytes.
+- Kelvin does: the holder keeps a shared OS lock on the lock file (`crates/engine/src/project/lockfile.rs`, file content unchanged). A second Kelvin process finds it held: the window shows the "already open" question, and `kelvin mcp` and the writing CLI commands refuse (`crates/ax/src/claim.rs`). A lock that no process holds is taken over as KiCad does, except that the CLI and `kelvin mcp` do not take over another user's or host's lock. On a volume without OS locks KiCad's rule applies. The takeover of a lock that no process holds is one step that only one process can win (`Lockfile::reclaim`): it locks the dead owner's file exclusively, removes it, creates a new one, and takes the shared lock on the handle that created it, and a process that creates a lock file does the same at once and gives it up when another process got there first. A process whose write into its new lock file fails (Windows refuses a write while another process probes the file) removes the file only when it holds the exclusive lock on it and the path still names it; KiCad removes whatever file is at the path, which can be a live process's new lock. KiCad overrides a lock of its own user only when no other KiCad runs (`Pgm().SingleInstance()->IsAnotherRunning()` in `common/eda_draw_frame.cpp` `LockFile`), so two KiCads cannot both take it; Kelvin runs several processes at once, so the lock file decides. "Open anyway" stays KiCad's `OverrideLock`: it writes over the file whoever holds it.
+- Why: two writers of one design lose work. Without the single step, processes that started together both took a dead owner's lock (627 and 677 of 1500 test rounds, 20 and 27 of them from no lock file at all).
+- Test: `project::manager_tests::a_lock_held_by_a_live_handle_is_reported_and_a_dead_one_is_not`, `claim::tests::kelvin_ax_claim_refuses_a_project_whose_lock_a_live_process_holds_and_names_attach`, `project::lock_race_tests::two_claimants_that_both_passed_the_probe_do_not_both_take_a_dead_owners_lock`, `project::lock_race_tests::processes_that_claim_one_project_lock_at_the_same_instant_never_both_own_it`.
+- Outputs: the lock file holds the same bytes. The model is `docs/formal/project-lock/`.
 - Decided: the orchestrator, 2026-12-10: approved (the class "loses the user's work"; no file Kelvin writes differs).
 
 ## Lane pf-exports
@@ -1637,3 +1661,18 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: `a_one_sample_spike_in_fifty_thousand_points_survives_the_decimation_and_reaches_the_plot`, `split_panes_stack_one_unit_each_and_draw_every_cursor_in_each_pane_at_the_same_x` (`crates/app/src/simulator/plot.rs`); `a_singular_matrix_in_a_netlist_without_node_zero_is_a_missing_ground_and_with_it_is_not`, `a_missing_model_names_the_element_of_the_netlist_that_uses_it` (`failure.rs`); `the_fix_buttons_of_a_failure_card_show_the_symbol_open_its_model_and_ground_the_circuit` (`crates/app/src/shell/simulator_tests.rs`).
 - Outputs: the traces, the CSV, the measurements and the workbook keep KiCad's values; `Add ground` is the only action that edits the schematic (one undo step); it places `power:GND` on pin 2 of the first `V` symbol.
 - Decided: owner, 2026-12-20 (the plan).
+
+## Lane 022-incremental-drc (0.2.2)
+
+### The design checks update after each finished edit while Checks is open
+
+- Lane: 022-incremental-drc
+- Reason class: cannot exist outside KiCad (the owner's design of 2026-12-20: "so we can improve the DRC speed w/o wasting battery/memory"; the orchestrator decides the entry)
+- KiCad source: pcbnew/dialogs/dialog_drc.cpp (OnRunDRCClick); pcbnew/board_commit.cpp:231 (zones refill on commit only with `m_AutoRefillZones`, default false)
+- KiCad does: runs DRC only when the user presses Run in the DRC dialog; the markers stay as they were after an edit until the next run.
+- Kelvin does: after the first run of the design checks, each finished edit (a track dropped, a part moved, an undo or redo) starts a check of what the edit changed while the Checks panel is open (`crates/app/src/shell/checks/after_edit.rs`, `State::poll_after_edit`). Nothing runs on a timer, during a drag or another gesture, or while a draft is open; a drag that starts while a check runs stops that check, and the check runs again when the drag ends. With Checks closed nothing runs, and the panel checks the accumulated changes when it opens. The check is `pcb::drc::incremental::check`: it equals a full run of the panel (refill of every zone on a copy, then DRC) and refills, on a scratch copy, only the zones that the edit reaches. The document's zone fills never change: only the explicit Run keeps its refill, as before.
+- Why: a full run after each edit wastes time and battery on a large board; without the update the panel shows results of a board that no longer exists.
+- Test: `pcb::drc::incremental_tests::incremental_checks_after_random_edits_equal_full_checks` (random edits on corpus boards; each incremental result equals the full run, marker for marker and in the same order), `shell::checks::after_edit::tests::a_finished_edit_updates_the_design_checks_and_a_drag_or_draft_stops_and_holds_them`.
+- Outputs: none differ. The markers, their order, items, severities, exclusions, counts and overflow flags equal those of a full run of the same board. No file changes: the saved board keeps its fills until the user refills. As a backstop no output reads an updated result: while the panel shows one, Save of the report runs a full check (`DrcInput::full_report`) instead of writing the shown markers, and the notice before a fab output (plot, drill, positions, STEP, the jobset's exports) asks for a full run (`Checks::updated_after_edit`). The `drc.report` query, the jobs and `kelvin pcb drc` always run a full check.
+- Test: `shell::checks::after_edit::tests::a_result_updated_after_an_edit_never_reaches_a_saved_report_or_passes_the_check_before_a_fab_output`.
+- Decided: pending, named for the orchestrator in the lane report of 2026-12-20.

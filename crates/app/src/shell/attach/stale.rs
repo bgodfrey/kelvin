@@ -14,7 +14,7 @@ pub(super) struct Seen {
 
 pub(super) type SeenBy = BTreeMap<u64, Seen>;
 
-fn writes(tool: &str, args: &Value) -> bool {
+pub(super) fn writes(tool: &str, args: &Value) -> bool {
     let previewing = args["preview"] == true;
     match tool {
         "execute" | "edit" => !previewing,

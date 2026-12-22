@@ -36,7 +36,7 @@ fn targets(engine: &mut Engine, planes: &[&str]) -> Value {
 
 fn checked(engine: &Engine, report: &Value, planes: &[&str]) -> Vec<(String, String, f64, f64)> {
     let mut board = engine.design().pcb().clone();
-    board.zones.extend(planes.iter().map(|layer| plane(layer)));
+    board.zones.extend(planes.iter().map(|layer| plane(layer).into()));
     let mut rows = Vec::new();
     for target in report["targets"].as_array().unwrap() {
         let ohms = if target["profile"].as_str().unwrap().ends_with("differential") { 90.0 } else { 50.0 };
@@ -64,7 +64,7 @@ fn read_on_board(engine: &Engine, report: &Value) -> Vec<(String, String, f64, f
         let mut zone = plane(&name);
         let (x0, y0, x1, y1) = (low.x, low.y, low.x + size.0 as i32, low.y + size.1 as i32);
         zone.outline = vec![LineChain { points: vec![V2::new(x0, y0), V2::new(x1, y0), V2::new(x1, y1), V2::new(x0, y1)], closed: true, ..LineChain::default() }];
-        board.zones.push(zone);
+        board.zones.push(zone.into());
     }
     let points: Vec<V2> = (1..10).flat_map(|i| (1..10).map(move |j| (i, j))).map(|(i, j)| V2::new(low.x + (size.0 * i / 10) as i32, low.y + (size.1 * j / 10) as i32)).collect();
     let mut read = Vec::new();

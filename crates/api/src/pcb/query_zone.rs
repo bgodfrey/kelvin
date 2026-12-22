@@ -53,11 +53,11 @@ fn with_zone(board: &Board, zone: Zone) -> (Board, usize) {
     let mut board = board.clone();
     let index = match board.zones.iter().position(|candidate| candidate.uuid == zone.uuid) {
         Some(index) => {
-            board.zones[index] = zone;
+            board.zones[index] = zone.into();
             index
         }
         None => {
-            board.zones.push(zone);
+            board.zones.push(zone.into());
             board.zones.len() - 1
         }
     };

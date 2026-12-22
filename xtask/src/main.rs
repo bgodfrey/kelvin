@@ -32,6 +32,7 @@ mod release_tests;
 mod test_bar;
 mod file_size;
 mod empty_hint;
+mod rune_classes;
 mod swallow;
 mod scenes;
 mod scene_honesty;
@@ -287,6 +288,7 @@ fn run() -> ExitCode {
         ["release-tests"] => release_tests::run(&[]),
         ["file-size"] => file_size::run(&[]),
         ["swallow"] => swallow::run(&[]),
+        ["rune-class-check"] => rune_classes::run(&[]),
         ["readme-claims"] => readme_claims::run(),
         ["scene-honesty", rest @ ..] => scene_honesty::run(rest),
         ["scenes", rest @ ..] => scenes::run(rest),

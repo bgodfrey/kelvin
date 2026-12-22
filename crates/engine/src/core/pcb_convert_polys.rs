@@ -200,7 +200,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> (Vec<Selected>, Parents, Option<D
             Drawing::Barcode(barcode) if barcode.uuid == id => Some(Selected::Barcode(barcode.clone())),
             _ => None,
         });
-        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(zone.clone()));
+        let zone = || board.zones.iter().find(|zone| zone.uuid == id).map(|zone| Selected::Zone(Zone::clone(zone)));
         let track = || {
             board.tracks.iter().find_map(|item| match item {
                 BoardTrack::Track(track) if track.uuid == id => Some(Selected::Track(track.clone())),

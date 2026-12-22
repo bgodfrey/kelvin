@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::geom::shape::{Shape, ShapeRef};
@@ -509,7 +511,8 @@ pub fn run(run: &mut DrcRun) -> bool {
         *uuid_counts.entry(item.uuid(pcb)).or_default() += 1;
     }
     let shared_reports = Mutex::new(HashSet::new());
-    let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
+    let engine = run.engine;
+    let units: Vec<(usize, ItemId)> = items.into_par_iter().enumerate().filter(|&(_, item)| uuid_counts[&item.uuid(pcb)] > 1 || engine.examines_near(|| board.bounding_box(item))).collect();
     run.for_each_unit(&units, |run, &(done, item)| {
         let shared_uuid = uuid_counts[&item.uuid(pcb)] > 1;
         if shared_uuid && run.is_speculative() {
@@ -543,7 +546,6 @@ pub fn run(run: &mut DrcRun) -> bool {
 }
 
 fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, outline: &ShapePolySet) {
-    let _item = super::phase::accrue("edge item");
     let board = test.run.board;
     let pcb = board.board;
     let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);

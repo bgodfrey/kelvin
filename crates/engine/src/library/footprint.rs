@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/footprint_info.cpp, pcbnew/footprint_info_impl.cpp and the FP_CACHE of pcbnew/pcb_io/kicad_sexpr.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -29,6 +29,7 @@ pub struct FootprintLibrary {
     pub infos: Vec<FootprintInfo>,
     pub terms: Vec<Vec<SearchTerm>>,
     pub errors: Vec<ItemError>,
+    held: BTreeMap<String, Footprint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,7 +103,7 @@ impl FootprintLibrary {
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
         let terms = infos.iter().map(|info| search_terms(&row.nickname, info)).collect();
-        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), plugin: None, stamp, infos, terms, errors })
+        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), plugin: None, stamp, infos, terms, errors, held: BTreeMap::new() })
     }
 
     fn load_with_plugin(row: &LibraryRow, plugin: &'static LibraryPlugin) -> Result<FootprintLibrary, LibraryError> {
@@ -122,7 +123,25 @@ impl FootprintLibrary {
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
         let terms = infos.iter().map(|info| search_terms(&row.nickname, info)).collect();
-        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: path.clone(), plugin: Some(plugin), stamp, infos, terms, errors })
+        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: path.clone(), plugin: Some(plugin), stamp, infos, terms, errors, held: BTreeMap::new() })
+    }
+
+    pub(super) fn with_held(base: Option<&FootprintLibrary>, nickname: &str, dir: &Path, held: BTreeMap<String, Footprint>) -> FootprintLibrary {
+        let mut infos: Vec<FootprintInfo> = base.map(|base| base.infos.iter().filter(|info| !held.contains_key(&info.name)).cloned().collect()).unwrap_or_default();
+        infos.extend(held.iter().map(|(name, footprint)| FootprintInfo::new(name, footprint)));
+        infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
+        let terms = infos.iter().map(|info| search_terms(nickname, info)).collect();
+        let stamp = base.map_or(FileStamp { modified: None, len: 0, files: 0 }, |base| base.stamp);
+        let errors = base.map(|base| base.errors.clone()).unwrap_or_default();
+        FootprintLibrary { nickname: nickname.to_string(), dir: dir.to_path_buf(), plugin: None, stamp, infos, terms, errors, held }
+    }
+
+    pub fn holds(&self, name: &str) -> bool {
+        self.held.keys().any(|held| held.eq_ignore_ascii_case(name))
+    }
+
+    pub(super) fn held_footprints(&self) -> &BTreeMap<String, Footprint> {
+        &self.held
     }
 
     pub fn path_of(&self, name: &str) -> PathBuf {
@@ -133,6 +152,11 @@ impl FootprintLibrary {
         if let Some(plugin) = self.plugin {
             let loaded = (plugin.footprint_load)(&self.dir, name, &mut WxLog::default()).map_err(|message| LibraryError::Read { path: self.dir.clone(), message })?;
             let mut footprint = loaded.ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })?;
+            footprint.fpid = LibId { library: self.nickname.clone(), item: name.to_string() };
+            return Ok(footprint);
+        }
+        if let Some(held) = self.held.get(name) {
+            let mut footprint = held.clone();
             footprint.fpid = LibId { library: self.nickname.clone(), item: name.to_string() };
             return Ok(footprint);
         }

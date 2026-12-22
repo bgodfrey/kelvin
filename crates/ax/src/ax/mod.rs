@@ -878,12 +878,12 @@ struct Saved {
     history: Option<String>,
 }
 
-fn record_in_history(engine: &Engine, written: &[std::path::PathBuf], title: String) -> String {
+fn record_in_history(engine: &Engine, title: String) -> String {
     let config = HistoryConfig::load();
     if !config.enabled {
         return "not recorded: the project's local history is switched off".to_owned();
     }
-    match LocalHistory::with_config(&engine.design().dir, config).commit_snapshot(written, &title) {
+    match LocalHistory::with_config(&engine.design().dir, config).mark_the_files_on_disk_as_saved(&title) {
         true => title,
         false => "not recorded: Git committed nothing".to_owned(),
     }
@@ -924,7 +924,7 @@ fn save(engine: &mut Engine, args: Value, out: Out) -> Result<Reply, AxError> {
         format!("the schematic was in the older file format {version}; as in KiCad 10, a changed schematic writes every sheet in format {}", kelvin_engine::sch::SEXPR_SCHEMATIC_FILE_VERSION)
     });
     let warning = engine.save_warning(&written);
-    let history = author.and_then(|author| engine.run_title(&author)).map(|title| record_in_history(engine, &written, title));
+    let history = author.and_then(|author| engine.run_title(&author)).map(|title| record_in_history(engine, title));
     let next: Vec<Hint> = warning.iter().map(|_| Hint::new("edit", "create the project file, then save again").arg("calls", json!([{ "command": CREATE_PROJECT_CALL }]))).collect();
     let dir = engine.design().dir.clone();
     let written = written.iter().map(|path| path.strip_prefix(&dir).unwrap_or(path).to_string_lossy().replace('\\', "/")).collect();

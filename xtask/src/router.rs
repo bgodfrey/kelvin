@@ -43,7 +43,7 @@ fn connections(board: &Board) -> Vec<Connection> {
             .flat_map(|fp| fp.pads.iter())
             .filter(|pad| pad.net == code && pad.attribute != PadAttrib::Npth)
             .collect();
-        let has_zone = board.zones.iter().chain(board.footprints.iter().flat_map(|fp| fp.zones.iter())).any(|z| z.net == code);
+        let has_zone = board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|fp| fp.zones.iter())).any(|z| z.net == code);
         let tracks: Vec<&BoardTrack> = board.tracks.iter().filter(|t| track_net(t) == code).collect();
         let Some(layer) = tracks.iter().find_map(|t| match t {
             BoardTrack::Track(track) => Some(track.layer),

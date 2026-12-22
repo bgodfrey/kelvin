@@ -26,6 +26,7 @@ use crate::pcb::drc::code::DrcCode;
 use crate::kiid::Kiid;
 use crate::pcb::drc::describe::item_description;
 use crate::pcb::drc::engine::{DrcEngine, RulesError};
+use crate::pcb::drc::incremental::{self, Checked, Outcome, Refused, Source, Wanted};
 use crate::pcb::drc::inspection::Inspector;
 use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::layer::{F_CU, PcbLayerId};
@@ -664,6 +665,18 @@ impl DrcInput {
         report_text(&context, &violations, severities, json)
     }
 
+    pub fn full_report(mut self, refill: bool, options: RunOptions, severities: i32, json: bool) -> Result<String, DrcRefused> {
+        if refill {
+            self.refill_zones(&ProgressReporter::new(0));
+        }
+        self.report(options, severities, json, None)
+    }
+
+    pub fn check_after_edit<T>(self, base: Option<&Checked>, wanted: Wanted, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> Result<Outcome<T>, Refused> {
+        let source = Source { path: &self.path, project: self.project.as_ref(), rules: self.rules.as_deref(), rules_file: &self.rules_file };
+        incremental::check(&source, self.board.clone(), wanted, base, progress, use_run)
+    }
+
     pub fn report(self, options: RunOptions, severities: i32, json: bool, progress: Option<&ProgressReporter>) -> Result<String, DrcRefused> {
         self.run(options, progress, |context, _, violations, _| report_text(context, violations, severities, json))
     }
@@ -710,7 +723,7 @@ fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext
 
 fn zone_fill_json(filled: &Board, report: &FillReport) -> Value {
     let fillable = |zone: &&Zone| !zone.is_rule_area;
-    let zones: Vec<&Zone> = filled.zones.iter().filter(fillable).collect();
+    let zones: Vec<&Zone> = filled.zones.iter().map(|zone| &**zone).filter(fillable).collect();
     let empty: Vec<String> = zones.iter().filter(|zone| zone.fills.values().all(|fill| fill.outlines.is_empty())).map(|zone| zone.uuid.to_string()).collect();
     let footprint_zones = filled.footprints.iter().flat_map(|footprint| &footprint.zones).filter(fillable).count();
     let complete = report.refill_converged && report.refused.is_empty();

@@ -1,10 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_copper_clearance.cpp.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use crate::geom::box2::Box2I;
-use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{Shape, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -318,7 +317,7 @@ impl Clearance<'_, '_> {
             return;
         }
         let treeing = phase::accrue("zone tree");
-        let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone_item) else { return };
+        let Some(zone_query) = self.run.caches.copper_zone(board, zone_item) else { return };
         drop(treeing);
         let mut constraint = Constraint::new(DrcConstraintType::Null);
         let mut clearance = -1;
@@ -337,7 +336,7 @@ impl Clearance<'_, '_> {
         let _query = phase::accrue("zone query");
         if !self.ignored(&constraint) && clearance > 0 {
             let item_shape = effective_parent_shape(board, item, layer);
-            if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
+            if let Some((actual, pos)) = zone_query.query_colliding_actual(board, &item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
                 let detail = self.clearance_detail(&constraint, clearance, actual);
                 let path = self.item_path(pos, item, zone_item, layer, actual);
                 self.report_with_path(DrcCode::Clearance, [item, zone_item], pos, layer, &detail, Some(&constraint), path);
@@ -353,7 +352,7 @@ impl Clearance<'_, '_> {
                 let constraint = self.eval(DrcConstraintType::HoleClearance, item, zone_item, layer);
                 let clearance = constraint.value.min();
                 if !self.ignored(&constraint) && clearance > 0 {
-                    if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, ShapeRef::Segment(&hole), layer, self.sub_e(clearance)) {
+                    if let Some((actual, pos)) = zone_query.query_colliding_actual(board, &item_bbox, ShapeRef::Segment(&hole), layer, self.sub_e(clearance)) {
                         let detail = self.clearance_detail(&constraint, clearance, actual);
                         let zone_shape = board.effective_shape(zone_item, layer);
                         let path = DrcRun::two_shape_path(pos, ShapeRef::Segment(&hole), zone_shape.as_ref(), actual);
@@ -383,9 +382,9 @@ impl Clearance<'_, '_> {
         if !worst_case_bbox.intersects(&self.run.caches.zone_bbox(zone_item)) {
             return;
         }
-        let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone_item) else { return };
+        let Some(zone_query) = self.run.caches.copper_zone(board, zone_item) else { return };
         let item_shape = board.effective_shape(text, layer);
-        if inherited_net.is_none() && zone_tree.query_colliding_box(&item_bbox, item_shape.as_ref(), layer) {
+        if inherited_net.is_none() && zone_query.query_colliding_box(board, &item_bbox, item_shape.as_ref(), layer) {
             *inherited_net = Some(zone.net);
         }
         if *inherited_net == Some(zone.net) {
@@ -394,7 +393,7 @@ impl Clearance<'_, '_> {
         let constraint = self.eval(DrcConstraintType::Clearance, text, zone_item, layer);
         let clearance = constraint.value.min();
         if !self.ignored(&constraint) && clearance >= 0 {
-            if let Some((actual, pos)) = zone_tree.query_colliding_actual(&item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
+            if let Some((actual, pos)) = zone_query.query_colliding_actual(board, &item_bbox, item_shape.as_ref(), layer, self.sub_e(clearance)) {
                 let (code, detail) = match *inherited_net {
                     Some(inherited) if test_shorts && actual == 0 => (DrcCode::ShortingItems, nets_detail(board, inherited, zone.net)),
                     _ => (DrcCode::Clearance, self.clearance_detail(&constraint, clearance, actual)),
@@ -689,17 +688,13 @@ impl Clearance<'_, '_> {
                 continue;
             }
             let indices = zone_idx_by_layer.get(&layer).cloned().unwrap_or_default();
-            for &ii in &indices {
-                let zone = copper_zones[ii];
-                if !zone_of(pcb, zone).expect("a copper zone").fills.contains_key(&layer) {
-                    continue;
-                }
-                poly_segments.insert((ii, layer), self.run.caches.zone_segments(board, zone, layer, ZoneSegments::of));
-            }
             for (position, &ia) in indices.iter().enumerate() {
                 let zone_a = zone_of(pcb, copper_zones[ia]).expect("a copper zone");
                 for &ib in &indices[position + 1..] {
                     let zone_b = zone_of(pcb, copper_zones[ib]).expect("a copper zone");
+                    if !self.run.engine.examines_zone(zone_a.uuid) && !self.run.engine.examines_zone(zone_b.uuid) {
+                        continue;
+                    }
                     let same_net = zone_a.net == zone_b.net && zone_a.net >= 0;
                     if same_net && zone_a.priority != zone_b.priority {
                         continue;
@@ -742,30 +737,23 @@ impl Clearance<'_, '_> {
                 let constraint = self.eval(DrcConstraintType::Clearance, zone_a, zone_b, layer);
                 let clearance = constraint.value.min();
                 if !self.ignored(&constraint) && clearance > 0 {
-                    let (Some(reference), Some(test)) = (poly_segments.get(&(ia, layer)), poly_segments.get(&(ib, layer))) else { continue };
-                    let (ref_segments, test_segments, test_tree) = (&reference.segments, &test.segments, test.tree());
-                    let mut candidates = Vec::new();
-                    'scan: for ref_segment in ref_segments {
-                        candidates.clear();
-                        let (min, max) = segment_box(ref_segment, clearance);
-                        test_tree.search(min, max, |index| {
-                            candidates.push(index);
-                            true
-                        });
-                        candidates.sort_unstable();
-                        for &index in &candidates {
-                            let test_segment = &test_segments[index as usize];
-                            if ref_segment.b.x < test_segment.a.x {
-                                break;
-                            }
+                    let mut segments = |index: usize| poly_segments.entry((index, layer)).or_insert_with(|| Arc::new(ZoneSegments::of(&board.zone_fill(copper_zones[index], layer)))).clone();
+                    let (reference, test) = (segments(ia), segments(ib));
+                    for ref_segment in &reference.segments {
+                        let mut found = None;
+                        test.for_each_candidate(ref_segment, clearance, |test_segment| {
                             let (pt, _, dist_sq) = ref_segment.nearest_points(test_segment);
                             let actual = ((dist_sq as f64).sqrt() + 0.5).floor() as i32;
                             if actual < clearance {
-                                let detail = self.clearance_detail(&constraint, clearance, actual.max(0));
-                                let path = self.item_path(pt, zone_a, zone_b, layer, actual);
-                                self.report_with_path(DrcCode::Clearance, [zone_a, zone_b], pt, layer, &detail, Some(&constraint), path);
-                                break 'scan;
+                                found = Some((pt, actual));
                             }
+                            found.is_none()
+                        });
+                        if let Some((pt, actual)) = found {
+                            let detail = self.clearance_detail(&constraint, clearance, actual.max(0));
+                            let path = self.item_path(pt, zone_a, zone_b, layer, actual);
+                            self.report_with_path(DrcCode::Clearance, [zone_a, zone_b], pt, layer, &detail, Some(&constraint), path);
+                            break;
                         }
                     }
                 }
@@ -781,9 +769,12 @@ fn segment_box(seg: &Seg, margin: i32) -> ([i32; 2], [i32; 2]) {
     ([x0, y0], [x1, y1])
 }
 
-pub struct ZoneSegments {
+const SEGMENT_BLOCK: usize = 32;
+
+pub(super) struct ZoneSegments {
     segments: Vec<Seg>,
-    tree: OnceLock<RTree<u32, i32>>,
+    blocks: Vec<[i32; 3]>,
+    reach: Vec<i32>,
 }
 
 impl ZoneSegments {
@@ -791,29 +782,44 @@ impl ZoneSegments {
         let mut segments = Vec::with_capacity(fill.full_point_count() as usize);
         let mut it = fill.citerate_segments_with_holes();
         while it.valid() {
-            let mut seg = it.get(fill);
-            if seg.a.x > seg.b.x {
-                seg = seg.reversed();
-            }
-            segments.push(seg);
+            let seg = it.get(fill);
+            segments.push(if seg.a.x > seg.b.x { seg.reversed() } else { seg });
             it.advance(fill);
         }
-        segments.sort_by(|a, b| (a.a.x, a.a.y, a.b.x, a.b.y).cmp(&(b.a.x, b.a.y, b.b.x, b.b.y)));
-        ZoneSegments { segments, tree: OnceLock::new() }
+        ZoneSegments::from_segments(segments)
     }
 
-    fn tree(&self) -> &RTree<u32, i32> {
-        self.tree.get_or_init(|| {
-            let mut tree = RTree::new();
-            for (index, seg) in self.segments.iter().enumerate() {
-                let (min, max) = segment_box(seg, 0);
-                tree.insert(min, max, index as u32);
+    pub(super) fn from_segments(mut segments: Vec<Seg>) -> ZoneSegments {
+        segments.sort_by(|a, b| (a.a.x, a.a.y, a.b.x, a.b.y).cmp(&(b.a.x, b.a.y, b.b.x, b.b.y)));
+        let blocks: Vec<[i32; 3]> = segments
+            .chunks(SEGMENT_BLOCK)
+            .map(|block| block.iter().fold([i32::MIN, i32::MAX, i32::MIN], |[x, low, high], seg| [x.max(seg.b.x), low.min(seg.a.y.min(seg.b.y)), high.max(seg.a.y.max(seg.b.y))]))
+            .collect();
+        let reach = blocks.iter().scan(i32::MIN, |reach, block| {
+            *reach = (*reach).max(block[0]);
+            Some(*reach)
+        }).collect();
+        ZoneSegments { segments, blocks, reach }
+    }
+
+    pub(super) fn for_each_candidate(&self, reference: &Seg, clearance: i32, mut visit: impl FnMut(&Seg) -> bool) {
+        let (min, max) = segment_box(reference, clearance);
+        let end = self.segments.partition_point(|seg| seg.a.x <= reference.b.x);
+        let first = self.reach.partition_point(|&reach| reach < min[0]);
+        for block in first..end.div_ceil(SEGMENT_BLOCK) {
+            let [right, low, high] = self.blocks[block];
+            if right < min[0] || low > max[1] || high < min[1] {
+                continue;
             }
-            tree
-        })
+            for seg in &self.segments[block * SEGMENT_BLOCK..((block + 1) * SEGMENT_BLOCK).min(end)] {
+                let (seg_min, seg_max) = segment_box(seg, 0);
+                if seg_min[0] <= max[0] && seg_max[0] >= min[0] && seg_min[1] <= max[1] && seg_max[1] >= min[1] && !visit(seg) {
+                    return;
+                }
+            }
+        }
     }
 }
-
 
 fn free_pad_boxes(board: &ExprBoard) -> Vec<Box2I> {
     let pcb = board.board;

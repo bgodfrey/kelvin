@@ -174,7 +174,7 @@ fn a_pick_cache_carried_over_deletes_undos_and_moves_equals_a_fresh_one_after_ea
         if !board.zones.is_empty() {
             let removed = board.zones.remove(0);
             steps.push(("delete of a zone", board.clone()));
-            board.zones.push(removed);
+            board.zones.push(removed.into());
             steps.push(("the zone added at the end", board.clone()));
         }
         let mut geometry = Arc::new(PickGeometry::new(&start));

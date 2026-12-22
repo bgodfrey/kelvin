@@ -380,7 +380,7 @@ pub(super) struct BaseFills {
     previous_checkpoint_cuts: BTreeSet<String>,
     cut_log: Vec<Entry>,
     prefix_cuts: BTreeMap<usize, Vec<i32>>,
-    dfm_fill: Option<(Shared<Vec<BoardTrack>>, Shared<Vec<Zone>>)>,
+    dfm_fill: Option<(Shared<Vec<BoardTrack>>, Vec<Shared<Zone>>)>,
 }
 
 impl BaseFills {

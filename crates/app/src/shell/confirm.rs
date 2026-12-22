@@ -125,6 +125,10 @@ impl Confirm {
         self.open.is_some() || !self.queue.is_empty()
     }
 
+    pub(crate) fn asking(&self) -> Option<&str> {
+        self.open.as_deref().or_else(|| self.queue.front().map(|dialog| &**dialog)).map(|dialog| dialog.title.as_str())
+    }
+
     pub fn clear_do_not_show_again_dialogs(&mut self) {
         self.do_not_show_again.clear();
     }

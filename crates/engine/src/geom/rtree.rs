@@ -137,6 +137,10 @@ pub struct RTree<D, E: RTreeElem, const N: usize = 2> {
 }
 
 impl<D, E: RTreeElem, const N: usize> RTree<D, E, N> {
+    pub fn shrink_to_fit(&mut self) {
+        self.nodes.shrink_to_fit();
+    }
+
     pub fn heap_bytes(&self) -> usize {
         self.nodes.capacity() * std::mem::size_of::<Node<E, D, N>>()
     }

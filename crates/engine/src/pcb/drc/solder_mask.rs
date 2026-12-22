@@ -547,9 +547,9 @@ impl SolderMask<'_, '_> {
             if !inflated.intersects(&self.run.caches.zone_bbox(zone)) {
                 continue;
             }
-            let Some(zone_tree) = self.run.caches.copper_zone_tree(board, zone) else { continue };
+            let Some(zone_query) = self.run.caches.copper_zone(board, zone) else { continue };
             let shape = board.effective_shape(item, mask_layer);
-            let Some((_, pos)) = zone_tree.query_colliding_actual(item_bbox, shape.as_ref(), target_layer, clearance) else { continue };
+            let Some((_, pos)) = zone_query.query_colliding_actual(board, item_bbox, shape.as_ref(), target_layer, clearance) else { continue };
             let items = if is_mask_aperture(board, item) && zone_net >= 0 {
                 match self.check_mask_aperture(item, zone, target_layer, zone_net) {
                     Some(colliding) => vec![item, colliding, zone],

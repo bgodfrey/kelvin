@@ -155,7 +155,7 @@ impl Container<'_> {
 
     pub(super) fn add_zone(&mut self, zone: Zone) {
         match self {
-            Container::Board(board) => board.zones.push(zone),
+            Container::Board(board) => board.zones.push(zone.into()),
             Container::Footprint(footprint, _) => footprint.zones.push(zone),
         }
     }

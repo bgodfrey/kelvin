@@ -497,6 +497,8 @@
     args: { selection: [move.ref], x: Math.round(move.x * 1e6), y: Math.round(move.y * 1e6), orientation: move.angle },
   });
 
+  const libraryRules = new Set(["lib_footprint_issues", "lib_footprint_mismatch"]);
+
   const build = (spec, pourForBuild, copperState) => {
     const problems = [];
     const problem = (entry) => {
@@ -1715,7 +1717,8 @@
                 return false;
               }
               const drc = k.drc({ refill: true, parity: true });
-              if (drc.errors || drc.warnings || drc.unconnected.length || drc.parity.length || drc.coverage?.parity !== "compared" || drc.zone_fill?.complete !== true) return false;
+              const libraryFindings = severity => drc.rules.filter(row => row.severity === severity && libraryRules.has(row.rule)).reduce((total, row) => total + row.count, 0);
+              if (drc.errors > libraryFindings("error") || drc.warnings > libraryFindings("warning") || drc.unconnected.length || drc.parity.length || drc.coverage?.parity !== "compared" || drc.zone_fill?.complete !== true) return false;
               done.repositioned = shorter.length;
               return { ...candidate, finish: done };
             });

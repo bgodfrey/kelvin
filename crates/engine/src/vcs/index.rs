@@ -89,31 +89,39 @@ impl Repo {
         change
     }
 
-    pub(crate) fn commit_index(git: &Git, message: &str, name: &str, email: &str, amend: bool) -> Result<(), CommitError> {
+    pub(crate) fn write_commit(git: &Git, message: &str, name: &str, email: &str, parents: &[String]) -> Result<String, CommitError> {
         if name.is_empty() || email.is_empty() {
             return Err(CommitError("Failed to create author signature: the name and the email must not be empty".to_string()));
         }
         let tree = git.run(&["write-tree"]).map_err(|error| failure("Failed to write tree", error))?;
-        let tree = tree.trim();
+        let mut args = vec!["commit-tree", tree.trim()];
+        for parent in parents {
+            args.extend(["-p", parent]);
+        }
+        let env = [("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_COMMITTER_NAME", name), ("GIT_COMMITTER_EMAIL", email)];
+        let commit = git.run_with(&args, &env, message.as_bytes(), None).map_err(|error| failure("Failed to create commit", error))?;
+        Ok(commit.trim().to_string())
+    }
+
+    pub(crate) fn move_head(git: &Git, commit: &str, message: &str, amend: bool, old: Option<&str>) -> Result<(), CommitError> {
+        let first_line = message.lines().next().unwrap_or_default();
+        let reflog = format!("{}: {first_line}", if amend { "commit (amend)" } else { "commit" });
+        let mut update = vec!["update-ref", "-m", &reflog, "HEAD", commit];
+        if let Some(old) = old {
+            update.push(old);
+        }
+        git.run(&update).map_err(|error| failure("Failed to create commit", error)).map(drop)
+    }
+
+    pub(crate) fn commit_index(git: &Git, message: &str, name: &str, email: &str, amend: bool) -> Result<(), CommitError> {
         let old = git.try_run(&["rev-parse", "--verify", "-q", "HEAD"]).map(|oid| oid.trim().to_string());
         let parents: Vec<String> = match (&old, amend) {
             (Some(_), true) => git.try_run(&["rev-parse", "HEAD^@"]).unwrap_or_default().lines().map(str::to_string).collect(),
             (Some(old), false) => vec![old.clone()],
             (None, _) => Vec::new(),
         };
-        let mut args = vec!["commit-tree", tree];
-        for parent in &parents {
-            args.extend(["-p", parent]);
-        }
-        let env = [("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_COMMITTER_NAME", name), ("GIT_COMMITTER_EMAIL", email)];
-        let commit = git.run_with(&args, &env, message.as_bytes(), None).map_err(|error| failure("Failed to create commit", error))?;
-        let first_line = message.lines().next().unwrap_or_default();
-        let reflog = format!("{}: {first_line}", if amend { "commit (amend)" } else { "commit" });
-        let mut update = vec!["update-ref", "-m", &reflog, "HEAD", commit.trim()];
-        if let Some(old) = &old {
-            update.push(old);
-        }
-        git.run(&update).map_err(|error| failure("Failed to create commit", error)).map(drop)
+        let commit = Self::write_commit(git, message, name, email, &parents)?;
+        Self::move_head(git, &commit, message, amend, old.as_deref())
     }
 
     pub fn commit(&self, files: &[String], message: &str, author_name: &str, author_email: &str) -> Result<(), CommitError> {

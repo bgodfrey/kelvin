@@ -1,0 +1,8 @@
+reclaim-ignores-live-holder caught
+creator-ignores-lost-lock caught
+creator-skips-shared-lock caught
+creator-skips-identity-check uncaught
+reclaim-skips-identity-check uncaught
+failed-write-removes-file-without-lock uncaught
+unreadable-path-counts-as-ours uncaught
+reclaim-not-used-by-take-over caught

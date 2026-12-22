@@ -43,7 +43,7 @@ impl CnAnchor {
 pub enum ItemGeometry {
     None,
     Pad(Box<PadShapes>),
-    Shape(ShapeCompound),
+    Shape(Box<ShapeCompound>),
 }
 
 pub struct ZoneLayer {
@@ -68,6 +68,11 @@ fn boxes_overlap(a: &[i32; 4], b: &[i32; 4]) -> bool {
 }
 
 impl TriangleIndex {
+    #[cfg(test)]
+    fn heap_bytes(&self) -> usize {
+        self.upper.capacity() * std::mem::size_of::<Vec<[i32; 4]>>() + self.upper.iter().map(|level| level.capacity() * std::mem::size_of::<[i32; 4]>()).sum::<usize>() + self.ids.capacity() * 4
+    }
+
     fn new(mut entries: Vec<([i32; 4], u32)>) -> TriangleIndex {
         let leaves = entries.len().div_ceil(INDEX_FANOUT);
         let slice = (leaves as f64).sqrt().ceil().max(1.0) as usize * INDEX_FANOUT;
@@ -126,6 +131,11 @@ impl TriangleIndex {
 }
 
 impl ZoneLayer {
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        std::mem::size_of::<ZoneLayer>() + self.polys.capacity() * std::mem::size_of::<(u32, u32)>() + self.index.heap_bytes()
+    }
+
     pub fn new(fill: &Arc<ShapePolySet>, layer: PcbLayerId, subpoly_index: i32, teardrop: bool) -> ZoneLayer {
         let mut zl = ZoneLayer { layer, subpoly_index, fill: fill.clone(), teardrop, polys: Vec::new(), index: TriangleIndex::default() };
         if teardrop {
@@ -136,7 +146,7 @@ impl ZoneLayer {
             let tri_poly = fill.triangulated_polygon(ii as i32);
             if tri_poly.get_source_outline_index() == subpoly_index {
                 zl.polys.push((count, ii));
-                count = u32::try_from(count as usize + tri_poly.triangles().len()).expect("a fill outline holds fewer than 2^32 triangles");
+                count = u32::try_from(count as usize + tri_poly.get_triangle_count()).expect("a fill outline holds fewer than 2^32 triangles");
             }
         }
         let mut entries = Vec::with_capacity(count as usize);
@@ -154,12 +164,24 @@ impl ZoneLayer {
     fn tri(&self, id: u32) -> TriRef<'_> {
         let (first, ii) = self.polys[self.polys.partition_point(|&(first, _)| first <= id) - 1];
         let poly = self.fill.triangulated_polygon(ii as i32);
-        TriRef { tri: poly.triangles()[(id - first) as usize], parent: poly }
+        TriRef { tri: poly.triangle((id - first) as usize), parent: poly }
     }
 
     fn tri_box(&self, id: u32) -> [i32; 4] {
         let bbox = self.tri(id).bbox(0);
         [bbox.x(), bbox.y(), bbox.right(), bbox.bottom()]
+    }
+
+    pub fn fill(&self) -> &Arc<ShapePolySet> {
+        &self.fill
+    }
+
+    pub fn indexed_triangles(&self) -> Option<usize> {
+        (!self.teardrop).then_some(self.index.ids.len())
+    }
+
+    pub fn any_triangle(&self, query: [i32; 4], mut hit: impl FnMut(TriRef<'_>) -> bool) -> bool {
+        self.index.any(query, &|id| self.tri_box(id), |id| hit(self.tri(id)))
     }
 
     pub fn may_touch_track(&self, track_bbox: Box2I) -> bool {
@@ -415,6 +437,37 @@ pub struct CnList {
     deleted_anchors: usize,
 }
 
+impl CnList {
+    pub(crate) fn shrink_to_fit(&mut self) {
+        for item in &mut self.items {
+            item.connected.shrink_to_fit();
+            item.anchors.shrink_to_fit();
+        }
+        self.items.shrink_to_fit();
+        self.order.shrink_to_fit();
+        self.anchors.shrink_to_fit();
+        self.index.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        let item = |item: &CnItem| item.connected.capacity() * std::mem::size_of::<ItemId>() + item.anchors.capacity() * std::mem::size_of::<AnchorId>() + match &item.geometry { ItemGeometry::Pad(_) => std::mem::size_of::<PadShapes>(), ItemGeometry::Shape(_) => std::mem::size_of::<ShapeCompound>(), ItemGeometry::None => 0 };
+        self.items.capacity() * std::mem::size_of::<CnItem>() + self.items.iter().map(item).sum::<usize>() + self.order.capacity() * std::mem::size_of::<ItemId>() + self.anchors.capacity() * std::mem::size_of::<CnAnchor>() + self.index.heap_bytes()
+    }
+}
+
+impl CnCluster {
+    pub(crate) fn shrink_to_fit(&mut self) {
+        self.items.shrink_to_fit();
+        self.net_ranks.shrink_to_fit();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heap_bytes(&self) -> usize {
+        std::mem::size_of::<CnCluster>() + self.items.capacity() * std::mem::size_of::<ItemId>() + self.net_ranks.capacity() * std::mem::size_of::<(i32, i32)>()
+    }
+}
+
 pub struct Renumbered {
     pub items: Vec<Option<ItemId>>,
     pub anchors: Vec<Option<AnchorId>>,
@@ -550,7 +603,7 @@ impl CnList {
         let max_error = board.design.max_error;
         let mut item = CnItem::new(board, parent, PCB_SHAPE_T, true);
         item.bbox = shape.base.bounding_box(max_error);
-        item.geometry = ItemGeometry::Shape(shape.effective_shape(max_error));
+        item.geometry = ItemGeometry::Shape(Box::new(shape.effective_shape(max_error)));
         item.set_layers(shape.layer, shape.layer);
         let id = self.push_item(item);
         for p in shape.connection_points(max_error) {

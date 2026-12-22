@@ -304,7 +304,7 @@ fn pick_nets(board: &Board, count: usize, seed: u64) -> BTreeSet<i32> {
     for (code, name) in board.nets.iter().enumerate().skip(1) {
         let code = code as i32;
         let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter()).filter(|pad| pad.net == code && pad.attribute != PadAttrib::Npth).count();
-        let zoned = board.zones.iter().chain(board.footprints.iter().flat_map(|fp| fp.zones.iter())).any(|z| z.net == code);
+        let zoned = board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|fp| fp.zones.iter())).any(|z| z.net == code);
         let routed = board.tracks.iter().filter(|t| track_net(t) == code).any(|t| matches!(t, BoardTrack::Track(_)));
         if (2..=8).contains(&pads) && !zoned && routed {
             candidates.push((fnv(name, seed), code));

@@ -39,7 +39,7 @@ pub(crate) struct SummaryOf {
     of: Option<String>,
 }
 
-pub(crate) fn summary(engine: &Engine, permissions: &Permissions, args: SummaryOf) -> Result<Value, Failure> {
+pub(crate) fn summary(engine: &Engine, permissions: &Permissions, app: Option<&Value>, args: SummaryOf) -> Result<Value, Failure> {
     let ax = engine.ax();
     let Some(name) = args.of else {
         let mut whole = plain(ax.summary());
@@ -49,6 +49,7 @@ pub(crate) fn summary(engine: &Engine, permissions: &Permissions, args: SummaryO
                     parts.remove(part);
                 }
             }
+            parts.extend(app.map(|app| ("app".to_owned(), app.clone())));
         }
         return Ok(whole);
     };

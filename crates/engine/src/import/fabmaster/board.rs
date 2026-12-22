@@ -460,7 +460,7 @@ impl Fabmaster {
         if outline.coutline(0).point_count() >= 3 {
             zone.outline = outline.cpolygons()[0].iter().map(line_chain).collect();
             outlines.push(outline.coutline(0).clone());
-            board.zones.push(zone);
+            board.zones.push(zone.into());
         }
     }
 

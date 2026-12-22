@@ -88,7 +88,7 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
     let new_pours = filled.zones.iter().filter(|zone| !zone.is_teardrop_area());
     for ((index, old), new) in old_pours.zip(new_pours) {
         if old != new {
-            changes.push((Slot { list: List::Zones, index }, BoardItem::Zone(new.clone())));
+            changes.push((Slot { list: List::Zones, index }, BoardItem::Zone(crate::pcb::zone::Zone::clone(new))));
         }
     }
     let old_teardrops: Vec<_> = board.zones.iter().enumerate().filter(|(_, zone)| zone.is_teardrop_area()).collect();
@@ -97,7 +97,7 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
     let stale_teardrops: Vec<(Slot, Kiid)> =
         if teardrops_changed { old_teardrops.iter().rev().map(|&(index, zone)| (Slot { list: List::Zones, index }, zone.uuid)).collect() } else { Vec::new() };
     let new_teardrops: Vec<BoardItem> =
-        if teardrops_changed { rebuilt_teardrops.iter().map(|zone| BoardItem::Zone((*zone).clone())).collect() } else { Vec::new() };
+        if teardrops_changed { rebuilt_teardrops.iter().map(|zone| BoardItem::Zone(crate::pcb::zone::Zone::clone(zone))).collect() } else { Vec::new() };
     for (index, (old, new)) in board.tracks.iter().zip(&filled.tracks).enumerate() {
         if let (BoardTrack::Via(_), BoardTrack::Via(_)) = (old, new)
             && old != new

@@ -185,7 +185,7 @@ impl TeardropManager<'_> {
                 self.track_keepouts.push((zone.layers, outline.bbox(0), outline));
             }
         };
-        board.zones.iter().for_each(&mut gather_keepout);
+        board.zones.iter().map(|zone| &**zone).for_each(&mut gather_keepout);
         board.footprints.iter().flat_map(|footprint| &footprint.zones).for_each(&mut gather_keepout);
         self.edges = collect_edges(expr, self.max_error);
         self.edge_shapes = self.edges.iter().map(|edge| edge_shape(expr, edge)).collect();

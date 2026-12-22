@@ -314,9 +314,10 @@
     if (named) return call("part_create", { checked: true, picture, brief, spec: { library, name, footprint_name: spec.footprint_name, description, reference, package: body, pads: body === undefined ? layout : undefined, pin1_mark_mm, pins: contacts } });
     if (register) return call("part_create", { checked: true, picture, brief, spec: { name, description, reference, package: body, pins: contacts } });
     const footprint = footprint_library + ":" + footprint_name;
+    const numbers = contacts.every((pin) => pin.number !== undefined) ? { pin_numbers: contacts.map((pin) => String(pin.number)) } : {};
     try {
       apply([
-        { command: "footprint.new", args: { library: footprint_library, name: footprint_name, description, ...(body === undefined ? { pads: layout, pin1_mark_mm } : { package: body }) } },
+        { command: "footprint.new", args: { library: footprint_library, name: footprint_name, description, ...(body === undefined ? { pads: layout, pin1_mark_mm } : { package: body, ...numbers }) } },
         { command: "lib_symbol.from_pins", args: { library, name, reference, description, pins: contacts, footprint } },
       ]);
     } catch (error) {
@@ -451,7 +452,6 @@
       const kind = filter.kind ?? "part";
       const names = filter.fields.map((name) => (own(columns, name) ? columns[name] : name));
       filter.fields = names.flatMap((name) => {
-        if (kind === "pin" && name === "number") return ["pin"];
         if (kind === "pad" && (name === "pin" || name === "number")) return ["pad"];
         if (["pad", "via", "zone", "hole"].includes(kind) && name === "layer") return ["layers"];
         if (kind === "hole" && ["size", "width", "diameter", "dia"].includes(name)) return ["drill"];

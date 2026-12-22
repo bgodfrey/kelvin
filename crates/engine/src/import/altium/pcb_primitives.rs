@@ -124,7 +124,7 @@ impl AltiumPcb<'_> {
 
     pub(super) fn helper_pcp_shape_as_board_keepout_region(&mut self, shape: &Shape, altium_layer: u32, restrictions: u8) {
         if let Some(zone) = self.keepout_zone(shape, altium_layer, restrictions) {
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
         }
     }
 

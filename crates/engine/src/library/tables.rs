@@ -89,8 +89,7 @@ pub fn merged_rows(kind: LibraryKind, files: &TableFiles, environment: &Environm
 }
 
 pub fn configured_rows(kind: LibraryKind, settings_dir: Option<&Path>, project_dir: Option<&Path>, environment: &Environment) -> Vec<LibraryRow> {
-    let stock = crate::project::env_vars::stock_data_dir();
-    merged_rows(kind, &TableFiles::find(kind, settings_dir, stock.as_deref(), project_dir), environment).0
+    merged_rows(kind, &TableFiles::find(kind, settings_dir, None, project_dir), environment).0
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -278,6 +277,17 @@ mod tests {
         let files = TableFiles::find(LibraryKind::Symbol, Some(&user_dir), Some(&stock_dir), None);
         let (rows, _) = merged_rows(LibraryKind::Symbol, &files, &environment);
         assert_eq!(nicknames(&rows), [("Mine", "m.kicad_sym", false)]);
+    }
+
+    #[test]
+    fn a_settings_folder_without_library_tables_gives_the_checks_no_libraries_whatever_the_stock_template_lists() {
+        let stock = crate::project::env_vars::stock_data_dir().expect("KICAD_CLI is set");
+        assert!(stock.join("template/fp-lib-table").is_file() && stock.join("template/sym-lib-table").is_file());
+        let dir = TempDir::new("no-tables");
+        let environment = Environment::from_process();
+        for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
+            assert_eq!(configured_rows(kind, Some(&dir.0), None, &environment), Vec::new());
+        }
     }
 
     #[test]

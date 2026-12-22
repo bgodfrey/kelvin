@@ -1,0 +1,43 @@
+---
+title: "Save, autosave and the recovery offer"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: recovery
+    lg2: working
+    lg3: Breaks OfferSound in some cases
+    lg4: Path to the OfferSound bug
+  }
+  class lg0 teal
+  class lg1 blue
+  class lg2 tan
+  class lg3 mayBreak
+  class lg4 bugPath
+  s0: Kelvin is not running
+  s1: Kelvin starts and looks for a crash
+  s2: Project open
+  s3: Save is writing the files
+  s4: History is recording the save
+  [*] --> s0
+  s0 --> s1: you start Kelvin
+  s1 --> s1: Kelvin looks for a crash and finds an offer or none
+  s1 --> s2: the project opens
+  s2 --> s2: you edit a document
+  s2 --> s3: you press Save
+  s3 --> s3: the save starts its journal or the save takes the next file or the save writes the file's line in its journal or the save writes the file
+  s3 --> s4: Kelvin says Saved
+  s4 --> s4: the history job of the save starts or the save takes the lock to mark the files as opened or the save commits the files as opened or the save marks them saved or the save drops the lock or the save reads its files for the history or another program writes a project file or the save takes the lock for its commit or the save commits its files
+  s4 --> s0: Kelvin crashes
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 teal
+  class s0 mayBreak
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 tan
+  class s2 bugPath
+  class s3 tan
+  class s3 bugPath
+  class s4 tan
+  class s4 bugPath

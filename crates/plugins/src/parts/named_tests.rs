@@ -51,6 +51,43 @@ fn refused(engine: &mut Engine, folder: &Path, spec: &str, said: &str) {
     assert_eq!(tree(folder), before, "a refused call changes nothing");
 }
 
+const OBD_PACKAGE: &str = "{type: 'connector', rows: 1, columns: 5, pitch: 2.54, body: [12.7, 2.54], pad: [1.7, 1.7], drill: 1.0}";
+const OBD_PINS: [&str; 5] = ["16:+12V", "6:CAN_H", "14:CAN_L", "4:GND1", "5:GND2"];
+
+fn pins_of(rows: &[&str]) -> String {
+    let each: Vec<String> = rows.iter().map(|row| row.split_once(':').unwrap()).map(|(number, name)| format!("{{number: {number}, name: '{name}', type: 'passive'}}")).collect();
+    format!("[{}]", each.join(", "))
+}
+
+fn pad_numbers(folder: &Path, name: &str) -> Vec<String> {
+    let mut pads = parse_footprint(&read(folder, &format!("libs/Local.pretty/{name}.kicad_mod"))).unwrap().pads;
+    pads.sort_by_key(|pad| (pad.pos.x, pad.pos.y));
+    pads.into_iter().map(|pad| pad.number).collect()
+}
+
+#[test]
+fn issue_41_pins_numbered_other_than_1_to_n_number_the_pads_of_a_package_in_the_order_listed() {
+    let (mut engine, folder) = project("named-package-numbers");
+    let part = |name: &str, rows: &[&str]| format!("library: 'Local', name: '{name}', reference: 'J', package: {OBD_PACKAGE}, pins: {}", pins_of(rows));
+    create(&mut engine, &format!("{{register: true, {}}}", part("OBD", &OBD_PINS)));
+    assert_eq!(pad_numbers(&folder, "OBD"), ["16", "6", "14", "4", "5"]);
+
+    create(&mut engine, &format!("{{register: true, {}}}", part("Perm", &["3:C", "1:A", "2:B"]).replace("columns: 5", "columns: 3")));
+    assert_eq!(pad_numbers(&folder, "Perm"), ["1", "2", "3"], "numbers 1 to N keep their pads");
+
+    let four = part("Four", &OBD_PINS[..4]);
+    refused(&mut engine, &folder, &format!("{{register: true, {four}}}"), "give pads");
+
+    let script = format!(
+        "const made = kelvin.lib.create({{{}}}); return {{made, pads: [...kelvin.find({{kind: 'pad', document: 'Local:OBD2'}})].sort((a, b) => a.x - b.x || a.y - b.y).map((pad) => pad.number)}}",
+        part("OBD2", &OBD_PINS)
+    );
+    let both = value(go(&mut engine, &script, Mode::Apply));
+    assert_eq!(both["pads"], serde_json::json!(["16", "6", "14", "4", "5"]), "{both}");
+    let text = error(go(&mut engine, &format!("return kelvin.lib.create({{{four}}})"), Mode::Apply));
+    assert!(text.contains("give pads"), "{text}");
+}
+
 #[test]
 fn manual_pads_in_a_named_library_write_the_pair_and_register_the_library_in_one_call() {
     let (mut engine, folder) = project("named-manual");

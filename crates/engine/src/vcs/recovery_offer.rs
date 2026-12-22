@@ -11,6 +11,7 @@ const VIEW_STATE_EXTENSION: &str = ".kicad_prl";
 const OPENED: &str = "open";
 const DISK_UNDER_AUTOSAVE: &str = "kelvin-disk-under-autosave";
 const SAVE_JOURNAL: &str = "kelvin-save-journal";
+const PENDING_BASELINE: &str = "kelvin-pending-baseline";
 const DRAFTED: &str = "draft";
 const ROUTE_CANDIDATE: &str = "route-candidate";
 const AUTOSAVE_BASES: &str = "kelvin-autosave-base";
@@ -197,6 +198,25 @@ impl LocalHistory {
 
     pub fn drop_save_journal(&self) {
         let _ = std::fs::remove_file(self.history.join(SAVE_JOURNAL));
+    }
+
+    pub fn keep_baseline(&self, as_opened: &[(String, String)]) {
+        let record: String = std::iter::once(format!("{}\n", std::process::id())).chain(as_opened.iter().map(|(path, blob)| format!("{blob}\t{path}\n"))).collect();
+        let file = self.history.join(PENDING_BASELINE);
+        if let Err(error) = crate::atomic_file::write(&file, record.as_bytes()) {
+            let _ = crate::fs_retry::remove_file(&file);
+            eprintln!("kelvin: local history: {}: {error}", file.display());
+        }
+    }
+
+    pub(super) fn kept_baseline(&self) -> Option<Vec<(String, String)>> {
+        let record = std::fs::read_to_string(self.history.join(PENDING_BASELINE)).ok()?;
+        let mut lines = record.lines();
+        (lines.next()? == std::process::id().to_string()).then(|| lines.filter_map(|line| line.split_once('\t')).map(|(blob, path)| (path.to_owned(), blob.to_owned())).collect())
+    }
+
+    pub(super) fn drop_kept_baseline(&self) {
+        let _ = std::fs::remove_file(self.history.join(PENDING_BASELINE));
     }
 
     fn written_by_an_unfinished_save(&self, held: &BTreeMap<String, String>) -> (HashSet<String>, HashSet<String>) {

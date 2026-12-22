@@ -12,10 +12,78 @@ pub struct Tri {
     pub c: i32,
 }
 
+#[derive(Clone, Debug)]
+enum Triangles {
+    Narrow(Vec<[u16; 3]>),
+    Wide(Vec<Tri>),
+}
+
+impl Default for Triangles {
+    fn default() -> Triangles {
+        Triangles::Narrow(Vec::new())
+    }
+}
+
+fn narrow(tri: Tri) -> Option<[u16; 3]> {
+    Some([u16::try_from(tri.a).ok()?, u16::try_from(tri.b).ok()?, u16::try_from(tri.c).ok()?])
+}
+
+fn wide([a, b, c]: [u16; 3]) -> Tri {
+    Tri { a: a.into(), b: b.into(), c: c.into() }
+}
+
+impl Triangles {
+    fn of(triangles: &[Tri]) -> Triangles {
+        if triangles.iter().all(|&tri| narrow(tri).is_some()) {
+            Triangles::Narrow(triangles.iter().map(|&tri| narrow(tri).expect("every index fits")).collect())
+        } else {
+            Triangles::Wide(triangles.to_vec())
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Triangles::Narrow(triangles) => triangles.len(),
+            Triangles::Wide(triangles) => triangles.len(),
+        }
+    }
+
+    fn get(&self, index: usize) -> Tri {
+        match self {
+            Triangles::Narrow(triangles) => wide(triangles[index]),
+            Triangles::Wide(triangles) => triangles[index],
+        }
+    }
+
+    fn push(&mut self, tri: Tri) {
+        match self {
+            Triangles::Narrow(triangles) => match narrow(tri) {
+                Some(small) => triangles.push(small),
+                None => *self = Triangles::Wide(triangles.iter().copied().map(wide).chain([tri]).collect()),
+            },
+            Triangles::Wide(triangles) => triangles.push(tri),
+        }
+    }
+
+    fn heap_bytes(&self) -> usize {
+        match self {
+            Triangles::Narrow(triangles) => triangles.capacity() * std::mem::size_of::<[u16; 3]>(),
+            Triangles::Wide(triangles) => triangles.capacity() * std::mem::size_of::<Tri>(),
+        }
+    }
+
+    fn shrink_to_fit(&mut self) {
+        match self {
+            Triangles::Narrow(triangles) => triangles.shrink_to_fit(),
+            Triangles::Wide(triangles) => triangles.shrink_to_fit(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct TriangulatedPolygon {
     source_outline: i32,
-    triangles: Vec<Tri>,
+    triangles: Triangles,
     vertices: Vec<V2>,
 }
 
@@ -27,7 +95,7 @@ pub struct TriRef<'a> {
 
 impl TriangulatedPolygon {
     pub fn heap_bytes(&self) -> usize {
-        self.triangles.capacity() * std::mem::size_of::<Tri>() + self.vertices.capacity() * std::mem::size_of::<V2>()
+        self.triangles.heap_bytes() + self.vertices.capacity() * std::mem::size_of::<V2>()
     }
 
     pub fn shrink_to_fit(&mut self) {
@@ -36,20 +104,20 @@ impl TriangulatedPolygon {
     }
 
     pub fn new(source_outline: i32) -> TriangulatedPolygon {
-        TriangulatedPolygon { source_outline, triangles: Vec::new(), vertices: Vec::new() }
+        TriangulatedPolygon { source_outline, triangles: Triangles::default(), vertices: Vec::new() }
     }
 
     pub fn from_parts(source_outline: i32, triangles: Vec<Tri>, vertices: Vec<V2>) -> TriangulatedPolygon {
-        TriangulatedPolygon { source_outline, triangles, vertices }
+        TriangulatedPolygon { source_outline, triangles: Triangles::of(&triangles), vertices }
     }
 
     pub fn clear(&mut self) {
         self.vertices.clear();
-        self.triangles.clear();
+        self.triangles = Triangles::default();
     }
 
     pub fn get_triangle(&self, index: usize) -> (V2, V2, V2) {
-        let tri = self.triangles[index];
+        let tri = self.triangles.get(index);
         (self.vertices[tri.a as usize], self.vertices[tri.b as usize], self.vertices[tri.c as usize])
     }
 
@@ -73,12 +141,21 @@ impl TriangulatedPolygon {
         self.source_outline = index;
     }
 
-    pub fn triangles(&self) -> &[Tri] {
-        &self.triangles
+    pub fn triangle(&self, index: usize) -> Tri {
+        self.triangles.get(index)
     }
 
+    pub fn triangles(&self) -> impl ExactSizeIterator<Item = Tri> + '_ {
+        (0..self.triangles.len()).map(|index| self.triangles.get(index))
+    }
+
+    #[cfg(test)]
     pub fn set_triangles(&mut self, triangles: &[Tri]) {
-        self.triangles = triangles.to_vec();
+        self.triangles = Triangles::of(triangles);
+    }
+
+    pub fn copy_triangles_from(&mut self, other: &TriangulatedPolygon) {
+        self.triangles = other.triangles.clone();
     }
 
     pub fn vertices(&self) -> &[V2] {
@@ -100,7 +177,7 @@ impl TriangulatedPolygon {
     }
 
     pub fn tri_refs(&self) -> impl Iterator<Item = TriRef<'_>> {
-        self.triangles.iter().map(move |&tri| TriRef { tri, parent: self })
+        self.triangles().map(move |tri| TriRef { tri, parent: self })
     }
 }
 
@@ -173,4 +250,26 @@ pub(crate) fn triangulation_heap_bytes(polys: &[TriangulatedPolygon]) -> usize {
 pub(crate) fn shrink_triangulation(polys: &mut Vec<TriangulatedPolygon>) {
     polys.iter_mut().for_each(TriangulatedPolygon::shrink_to_fit);
     polys.shrink_to_fit();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn triangles_past_the_u16_index_range_keep_every_index_and_their_order() {
+        let small = [Tri { a: 0, b: 1, c: 65_535 }, Tri { a: 7, b: 3, c: 2 }];
+        let large = Tri { a: 65_536, b: 4, c: 70_000 };
+        let mut grown = TriangulatedPolygon::new(0);
+        for tri in small.iter().chain([&large, &small[1]]) {
+            grown.add_triangle(tri.a, tri.b, tri.c);
+        }
+        let all: Vec<Tri> = small.iter().copied().chain([large, small[1]]).collect();
+        assert_eq!(grown.triangles().collect::<Vec<_>>(), all);
+        assert_eq!(TriangulatedPolygon::from_parts(0, all.clone(), Vec::new()).triangles().collect::<Vec<_>>(), all);
+        let narrow = TriangulatedPolygon::from_parts(0, small.to_vec(), Vec::new());
+        assert_eq!(narrow.triangles().collect::<Vec<_>>(), small);
+        assert_eq!(narrow.heap_bytes(), 2 * 6);
+        assert_eq!(TriangulatedPolygon::from_parts(0, vec![Tri { a: -1, b: 0, c: 1 }], Vec::new()).triangle(0), Tri { a: -1, b: 0, c: 1 });
+    }
 }

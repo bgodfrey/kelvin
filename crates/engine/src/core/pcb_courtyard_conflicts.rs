@@ -177,8 +177,8 @@ impl std::fmt::Debug for CourtyardCache {
 }
 
 fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules: &RulesText) -> Cached {
-    let zones: Vec<Zone> = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..zone.clone() }).collect();
-    let board = Board { tracks: Default::default(), zones: zones.into(), markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };
+    let zones: Vec<crate::pcb::shared::Shared<Zone>> = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..(**zone).clone() }.into()).collect();
+    let board = Board { tracks: Default::default(), zones, markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
     let connectivity = ConnectivityData::default();

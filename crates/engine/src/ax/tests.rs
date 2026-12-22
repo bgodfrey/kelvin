@@ -9,7 +9,7 @@ mod paging;
 mod saved;
 mod grid;
 mod spatial;
-mod narrow;
+pub(crate) mod narrow;
 mod scoped;
 mod wires;
 mod holes;

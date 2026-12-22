@@ -93,9 +93,16 @@ pub fn autosave_write(snapshot: Snapshot, config: &HistoryConfig, baseline: Opti
     if snapshot.files.is_empty() {
         return snapshot.kept_back;
     }
-    if let Some(as_opened) = baseline.filter(|_| config.enabled) {
-        let edited: Vec<&str> = snapshot.files.iter().map(|(relative, ..)| relative.as_str()).collect();
-        LocalHistory::with_config(&snapshot.dir, config.clone()).mark_as_saved(as_opened, &edited, AUTOSAVE_BASELINE);
+    if config.enabled {
+        let history = LocalHistory::with_config(&snapshot.dir, config.clone());
+        if let Some(as_opened) = baseline.or_else(|| history.kept_baseline()) {
+            let edited: Vec<&str> = snapshot.files.iter().map(|(relative, ..)| relative.as_str()).collect();
+            if !history.mark_as_saved(as_opened.clone(), &edited, AUTOSAVE_BASELINE) {
+                history.keep_baseline(&as_opened);
+                return false;
+            }
+            history.drop_kept_baseline();
+        }
     }
     let Snapshot { dir, files, moved, stamps, route_candidate, .. } = snapshot;
     let drafted: Vec<String> = files.iter().map(|(relative, ..)| relative.clone()).collect();

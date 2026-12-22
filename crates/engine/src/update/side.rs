@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -14,6 +15,8 @@ use super::{Failure, Ready, swap, trust, unpack};
 static PRESENT: OnceLock<File> = OnceLock::new();
 
 pub(super) fn failpoint(step: &str) {
+    #[cfg(test)]
+    super::gate::reach(step);
     if super::local_source().is_ok_and(|source| source.is_some()) && std::env::var("KELVIN_UPDATE_CRASH_AT").is_ok_and(|at| at == step) {
         std::process::exit(86);
     }
@@ -74,7 +77,9 @@ pub(super) fn staged(folder: &Path, expected: &str, version: &str) -> bool {
 pub(super) fn stage(folder: &Path, archive: &Path, expected: &str, version: &str) -> Result<(), Failure> {
     let (interrupted, unit) = (Failure::Interrupted, folder.join("unit"));
     super::forget(&folder.join(STAGED_FROM));
+    failpoint("from-forgotten");
     super::forget(&unit);
+    failpoint("unit-forgotten");
     for entry in std::fs::read_dir(folder).map_err(|error| interrupted(named(folder, error)))?.flatten() {
         if entry.file_name().to_string_lossy().starts_with("stage-") {
             super::forget(&entry.path());
@@ -96,9 +101,12 @@ pub(super) fn stage(folder: &Path, archive: &Path, expected: &str, version: &str
     }
     failpoint("extracted");
     sync_tree(&staged).map_err(interrupted)?;
+    failpoint("synced");
     std::fs::rename(&staged, &unit).map_err(|error| interrupted(named(&unit, error)))?;
+    failpoint("unit-staged");
     super::write_file(&folder.join(STAGED_FROM), expected.as_bytes())?;
     layout::sync_dir(folder).map_err(|error| interrupted(named(folder, error)))?;
+    failpoint("from-written");
     super::forget(&scratch);
     Ok(())
 }
@@ -151,6 +159,7 @@ pub(super) fn install(install: &Install, work: &Work, running: &str, ready: &Rea
     let interrupted = Failure::Interrupted;
     std::fs::create_dir_all(&work.0).map_err(|error| interrupted(named(&work.0, error)))?;
     let _guard = journal::lock(work).map_err(interrupted)?.ok_or_else(|| interrupted("another Kelvin is working on an update".to_owned()))?;
+    failpoint("install-locked");
     let held = newest(install).into_iter().chain([running.to_owned()]).find(|held| !newer(&ready.version, held));
     if let Some(held) = held {
         return Err(interrupted(format!("{} is not newer than the installed {held}", ready.version)));
@@ -162,6 +171,7 @@ pub(super) fn install(install: &Install, work: &Work, running: &str, ready: &Rea
     if std::fs::symlink_metadata(&target).is_ok() {
         return Err(interrupted(format!("{} is in the way of the new version", target.display())));
     }
+    failpoint("checked");
     let unit = folder.join("unit");
     let found = installed_version(&unit).map_err(|error| interrupted(format!("the downloaded version cannot be read: {error}")))?;
     let changed = differences(&unit, true).map_err(interrupted)?;
@@ -169,15 +179,18 @@ pub(super) fn install(install: &Install, work: &Work, running: &str, ready: &Rea
         super::forget(&folder);
         return Err(interrupted("the downloaded files changed; the update is downloaded again".to_owned()));
     }
+    failpoint("unit-checked");
     layout::write_mark(&install.state, &ready.version, "pending", "").map_err(|error| interrupted(named(&install.state, error)))?;
     failpoint("marked");
     std::fs::rename(&unit, &target).map_err(|error| {
         let _ = layout::remove_mark(&install.state, &ready.version, "pending");
         interrupted(named(&target, error))
     })?;
+    failpoint("renamed");
     layout::sync_dir(&install.root).map_err(|error| interrupted(named(&install.root, error)))?;
     failpoint("moved");
     super::forget(&folder);
+    failpoint("forgotten");
     match relaunch {
         Some(arguments) => start(install, running, &arguments),
         None => Ok(()),
@@ -208,6 +221,7 @@ fn confirm_for(install: &Install, running: &str, launched: Option<&str>) -> bool
 
 const RETIRED: &str = "retired-";
 const OWNER: &str = "kelvin-retired 1";
+const CONDEMNED: &str = "deleting";
 
 fn claim(install: &Install, version: &str) -> Result<File, String> {
     let holder = layout::presence(&install.state, version);
@@ -235,6 +249,7 @@ fn put_back(install: &Install, home: &Path, version: &str, reason: &str) {
     let (unit, target) = (home.join("unit"), install.root.join(layout::app_folder_name(version)));
     match std::fs::rename(&unit, &target) {
         Ok(()) => {
+            failpoint("put-back");
             keep_note(install, version, &target, reason);
             if let Err(error) = std::fs::remove_file(home.join("from")).and_then(|()| std::fs::remove_dir(home)) {
                 swap::note(&Work(install.state.clone()).log(), &named(home, error));
@@ -247,30 +262,59 @@ fn put_back(install: &Install, home: &Path, version: &str, reason: &str) {
     }
 }
 
+fn condemn(install: &Install, home: &Path) {
+    let condemned = home.join(CONDEMNED);
+    let removed = match std::fs::rename(home.join("unit"), &condemned) {
+        Ok(()) => {
+            failpoint("unit-condemned");
+            swap::remove(&condemned)
+        }
+        Err(_) if condemned.exists() => swap::remove(&condemned),
+        Err(error) => Err(named(home, error)),
+    };
+    failpoint("unit-removed");
+    if let Err(error) = removed.and_then(|()| swap::remove(home)) {
+        swap::note(&Work(install.state.clone()).log(), &format!("cleaning up: {error}"));
+    }
+}
+
 fn settle(install: &Install, home: &Path, version: &str) {
     let unit = home.join("unit");
-    match differences(&unit, true) {
-        Ok(found) if found.is_empty() => {
-            if let Err(error) = swap::remove(home) {
-                swap::note(&Work(install.state.clone()).log(), &format!("cleaning up: {error}"));
-            }
-        }
+    let checked = differences(&unit, true);
+    failpoint("settle-checked");
+    match checked {
+        Ok(found) if found.is_empty() => condemn(install, home),
         Ok(found) => put_back(install, home, version, &format!("it holds files that are not Kelvin's ({})", found.iter().take(3).cloned().collect::<Vec<_>>().join(", "))),
         Err(error) => put_back(install, home, version, &format!("its file list cannot be checked ({error})")),
     }
 }
 
+fn write_record(install: &Install, home: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = File::create(home.join("from"))?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    layout::sync_dir(home)?;
+    layout::sync_dir(&install.state)
+}
+
 fn retire(install: &Install, folder: &Path, version: &str) -> Result<(), String> {
     let holder = claim(install, version)?;
+    failpoint("retire-claimed");
     let id = journal::fresh_id();
     let home = install.state.join(format!("{RETIRED}{id}"));
     std::fs::create_dir(&home).map_err(|error| named(&home, error))?;
-    if let Err(error) = std::fs::write(home.join("from"), record(version, &id)).and_then(|()| std::fs::rename(folder, home.join("unit"))) {
+    failpoint("retire-home");
+    if let Err(error) = write_record(install, &home, &record(version, &id)).and_then(|()| {
+        failpoint("retire-recorded");
+        std::fs::rename(folder, home.join("unit"))
+    }) {
         let _ = std::fs::remove_file(home.join("from"));
         let _ = std::fs::remove_dir(&home);
         return Err(named(folder, error));
     }
+    failpoint("retire-moved");
     layout::sync_dir(&install.root).map_err(|error| named(&install.root, error))?;
+    failpoint("retire-synced");
     settle(install, &home, version);
     drop(holder);
     Ok(())
@@ -282,7 +326,7 @@ fn resume(install: &Install) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(id) = name.strip_prefix(RETIRED) else { continue };
         let home = entry.path();
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || std::fs::remove_dir(&home).is_ok() {
             continue;
         }
         let version = std::fs::read_to_string(home.join("from")).ok().and_then(|text| {
@@ -296,7 +340,7 @@ fn resume(install: &Install) {
             continue;
         };
         let names: Vec<String> = std::fs::read_dir(&home).into_iter().flatten().flatten().map(|inside| inside.file_name().to_string_lossy().into_owned()).collect();
-        if names.iter().any(|inside| inside != "from" && inside != "unit") {
+        if names.iter().any(|inside| inside != "from" && inside != "unit" && inside != CONDEMNED) {
             swap::note(&log, &format!("cleaning up: {} holds more than Kelvin put there and is left alone", home.display()));
             continue;
         }
@@ -307,7 +351,10 @@ fn resume(install: &Install) {
                 continue;
             }
         };
-        if names.iter().any(|inside| inside == "unit") {
+        failpoint("resume-claimed");
+        if names.iter().any(|inside| inside == CONDEMNED) {
+            condemn(install, &home);
+        } else if names.iter().any(|inside| inside == "unit") {
             settle(install, &home, &version);
         } else if let Err(error) = std::fs::remove_file(home.join("from")).and_then(|()| std::fs::remove_dir(&home)) {
             swap::note(&log, &named(&home, error));
@@ -342,6 +389,7 @@ fn drop_stale(install: &Install, work: &Work, running: &str) {
             }
         }
     }
+    failpoint("downloads-dropped");
     for entry in std::fs::read_dir(install.state.join(layout::MARKS)).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let stale = match name.rsplit_once('.') {
@@ -363,8 +411,11 @@ pub(super) fn tidy(install: &Install, work: &Work, running: &str) {
             return;
         }
     };
+    failpoint("tidy-locked");
     resume(install);
+    failpoint("resumed");
     drop_stale(install, work, running);
+    failpoint("stale-dropped");
     let all = layout::candidates(&install.root);
     let previous = all.iter().filter(|candidate| candidate.standing.known_good() && newer(running, &candidate.version)).map(|candidate| candidate.version.clone()).next();
     for candidate in &all {
@@ -379,3 +430,7 @@ pub(super) fn tidy(install: &Install, work: &Work, running: &str) {
 #[cfg(all(test, not(target_os = "macos")))]
 #[path = "side_tests.rs"]
 mod tests;
+
+#[cfg(all(test, not(target_os = "macos")))]
+#[path = "crash_tests.rs"]
+mod crash_tests;

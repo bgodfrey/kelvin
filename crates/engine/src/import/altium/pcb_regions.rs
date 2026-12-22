@@ -167,7 +167,7 @@ impl AltiumPcb<'_> {
                 }
             }
             self.polygons.push(Some(index));
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
         }
         if reader.get_remaining_bytes() != 0 {
             return Err(AltiumError("Polygons6 stream is not fully parsed".into()));
@@ -233,7 +233,7 @@ impl AltiumPcb<'_> {
             self.helper_create_board_outline(&elem.outline);
         } else if elem.kind == AltiumRegionKind::PolygonCutout || elem.is_keepout {
             if let Some(zone) = self.region_keepout_zone(elem) {
-                self.board.zones.push(zone);
+                self.board.zones.push(zone.into());
             }
         } else if elem.is_teardrop {
             let linechain = shape_line_chain_from_altium_vertices(&elem.outline);
@@ -254,7 +254,7 @@ impl AltiumPcb<'_> {
                 zone.fills.insert(klayer, ZoneFill { outlines, islands: Default::default() });
             }
             zone.is_filled = true;
-            self.board.zones.push(zone);
+            self.board.zones.push(zone.into());
         } else if elem.kind == AltiumRegionKind::DashedOutline {
             let mut klayer = self.get_kicad_layer(elem.layer);
             if klayer == UNDEFINED_LAYER {

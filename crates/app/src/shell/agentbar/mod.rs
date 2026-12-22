@@ -3,6 +3,7 @@ mod answer;
 mod glyph;
 mod line;
 mod menus;
+mod models;
 mod place;
 mod review;
 pub mod run;
@@ -39,6 +40,8 @@ pub const LIFT: f32 = super::frame::ABOVE_PALETTE;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
     Provider,
+    Model,
+    Effort,
     Mode,
     History,
     Edits,
@@ -93,6 +96,7 @@ pub struct Bar {
     pub open: bool,
     sent: bool,
     menu: Option<Menu>,
+    catalog: models::Catalog,
     pub preview_off: Option<u64>,
     pub edit_at: usize,
     drafts: HashMap<PathBuf, String>,
@@ -110,6 +114,10 @@ pub struct Bar {
 }
 
 impl Bar {
+    fn choice(&self) -> models::Choice {
+        self.agent().and_then(|agent| self.conversation.choices.get(&agent.name)).cloned().unwrap_or_default()
+    }
+
     fn file(&self) -> Option<PathBuf> {
         Some(store::file_for(&self.home.as_ref()?.store, self.project.as_ref()?))
     }
@@ -315,8 +323,47 @@ pub(super) fn edits_open(s: &State) -> bool {
 
 fn toggle_menu(s: &mut State, menu: Menu) {
     let bar = &mut s.agent_bar;
+    if matches!(menu, Menu::Model | Menu::Effort) {
+        if bar.running.is_some() {
+            return;
+        }
+        let Some(agent) = bar.agent() else { return };
+        bar.catalog = models::Catalog::read(agent);
+    }
     bar.menu = if bar.menu == Some(menu) { None } else { Some(menu) };
     bar.edit_at = 0;
+}
+
+fn select_option(s: &mut State, field: Menu, value: &str) {
+    let bar = &mut s.agent_bar;
+    if bar.running.is_some() || bar.menu != Some(field) {
+        return;
+    }
+    let Some(agent) = bar.agent() else { return };
+    let mut choice = bar.choice();
+    let name = agent.name.clone();
+    let warm = bar.warm.as_ref().is_some_and(|warm| warm.key == agent.key());
+    match field {
+        Menu::Model => {
+            choice.model = value.to_owned();
+            if !bar.catalog.efforts(agent.like, value).iter().any(|(id, _)| *id == choice.effort) {
+                choice.effort.clear();
+            }
+        }
+        Menu::Effort => choice.effort = value.to_owned(),
+        _ => return,
+    }
+    bar.menu = Some(Menu::Provider);
+    if bar.choice() == choice {
+        return;
+    }
+    if warm {
+        stop(s);
+    }
+    let bar = &mut s.agent_bar;
+    bar.conversation.sessions.remove(&name);
+    bar.conversation.choices.insert(name, choice);
+    bar.save();
 }
 
 fn close_menu(s: &mut State) -> Option<Menu> {
@@ -409,7 +456,7 @@ pub fn submit(s: &mut State) {
     let started = match warmed {
         Some(running) => Ok(running),
         None => {
-            let launch = agent.launch(&Ask { prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work }, vars);
+            let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work }, vars);
             Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, key })
         }
     };
@@ -554,6 +601,10 @@ pub fn joined(s: &mut State, session: u64, run: Option<&str>) {
 
 pub fn holds_run(s: &State, run: &str) -> bool {
     s.agent_bar.running.as_ref().is_some_and(|running| running.run == run) || s.agent_bar.warm.as_ref().is_some_and(|warm| warm.run == run)
+}
+
+pub fn serves_run(s: &State, session: u64) -> bool {
+    s.agent_bar.running.as_ref().is_some_and(|running| running.sessions.contains(&session)) || s.agent_bar.warm.as_ref().is_some_and(|warm| warm.sessions.contains(&session))
 }
 
 pub fn called(s: &mut State, session: u64, tool: &str, args: &Value) {

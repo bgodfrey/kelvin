@@ -117,5 +117,5 @@ fn bus_migration_targets_the_other_bus_then_closes_without_a_third_edit() {
     assert!(s.palette.form.is_none());
     assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 2);
     assert_eq!(s.engine.as_ref().unwrap().query("schematic.bus_migrations", &serde_json::json!({})).unwrap()["migrations"], serde_json::json!([]));
-    std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+    let _ = std::fs::remove_dir_all(project.parent().unwrap());
 }

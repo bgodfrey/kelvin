@@ -83,7 +83,7 @@ fn update(board: &Path) -> Outcome {
         };
         *kinds.entry(shown.to_string()).or_default() += 1;
     }
-    let teardrop = |board: &Board, id: &str| board.zones.iter().find(|zone| zone.uuid.to_string() == id && zone.is_teardrop_area()).cloned();
+    let teardrop = |board: &Board, id: &str| board.zones.iter().find(|zone| zone.uuid.to_string() == id && zone.is_teardrop_area()).map(|zone| Zone::clone(zone));
     let added: Vec<_> = applied.diff.added.iter().filter(|change| teardrop(after, &change.id).is_none()).collect();
     let removed: Vec<_> = applied.diff.removed.iter().filter(|change| teardrop(&before, &change.id).is_none()).collect();
     if !added.is_empty() || !removed.is_empty() {

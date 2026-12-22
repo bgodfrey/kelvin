@@ -237,12 +237,6 @@ pub use platform::win32::raise_threads;
 pub use platform::app_icon::set_app_icon_resource;
 #[cfg(target_vendor = "apple")]
 pub use platform::embed;
-#[cfg(target_os = "macos")]
-#[doc(hidden)]
-pub use platform::macos::appearance as macos_appearance;
-#[cfg(target_os = "macos")]
-#[doc(hidden)]
-pub use platform::macos::panel_bridge as macos_panel_bridge;
 pub use platform::scroll_bars::ScrollBars;
 #[doc(hidden)]
 pub use platform::scroll_bars::current_runtime_id;

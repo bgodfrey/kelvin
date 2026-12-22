@@ -9,6 +9,7 @@ const SELECTION_SHOWN: usize = 20;
 impl State {
     fn seen_by_the_person(&self) -> Map<String, Value> {
         let mut seen = Map::new();
+        seen.insert("app".into(), self.app_facts());
         seen.insert("shown".into(), json!(self.ui.view.name()));
         match self.ui.view {
             View::Board => {

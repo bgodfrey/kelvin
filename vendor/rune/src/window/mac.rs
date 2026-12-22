@@ -1,10 +1,11 @@
 //! macOS titlebar behaviour: drag regions, the full-screen watch, the titlebar inset and the
 //! double-click action.
 
+use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{msg_send, sel, ClassType};
-use objc2_app_kit::{NSEvent, NSPanel, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2::{msg_send, msg_send_id, sel, ClassType};
+use objc2_app_kit::{NSEvent, NSPanel, NSView, NSWindowButton, NSWindowStyleMask};
+use objc2_foundation::{NSRect, NSString, NSUserDefaults};
 use winit::window::Window;
 use crate::platform::macos::{content_view, ns_window};
 
@@ -12,13 +13,44 @@ use crate::platform::macos::{content_view, ns_window};
 #[path = "mac_tests.rs"]
 mod tests;
 
+const GUARD_CLASS: &str = "RuneTitlebarGuard";
+
+/// `NSViewWidthSizable`, and `NSViewMinYMargin` for the top edge of an unflipped parent.
+const WIDTH_SIZABLE: usize = 2;
+const MIN_Y_MARGIN: usize = 8;
+
 unsafe extern "C" fn cannot_move_window(_: &AnyObject, _: Sel) -> Bool {
     Bool::NO
 }
 
+unsafe extern "C" fn accepts_first_mouse(_: &AnyObject, _: Sel, _: *mut AnyObject) -> Bool {
+    Bool::YES
+}
+
+/// A view of Rune's own, with no handlers, that sits over the titlebar band of winit's content
+/// view: AppKit asks the view a press lands on whether it may move the window, and this one says
+/// no, so only `.window_drag()` regions move it. Every event it doesn't handle goes up the
+/// responder chain to winit's view as before. Registered classes live for the process lifetime.
+fn guard_class() -> Option<&'static AnyClass> {
+    if let Some(class) = AnyClass::get(GUARD_CLASS) { return Some(class); }
+    let mut builder = ClassBuilder::new(GUARD_CLASS, AnyClass::get("NSView")?)?;
+    // SAFETY: the signatures match -[NSView mouseDownCanMoveWindow] and -[NSView acceptsFirstMouse:].
+    unsafe {
+        builder.add_method(sel!(mouseDownCanMoveWindow), cannot_move_window as unsafe extern "C" fn(_, _) -> _);
+        builder.add_method(sel!(acceptsFirstMouse:), accepts_first_mouse as unsafe extern "C" fn(_, _, _) -> _);
+    }
+    Some(builder.register())
+}
+
+/// The window's titlebar guard, if it has one.
+fn drag_guard(view: &NSView) -> Option<Retained<NSView>> {
+    // SAFETY: reading the view's subviews on the main thread.
+    unsafe { view.subviews() }.to_vec_retained().into_iter().find(|v| v.class().name() == GUARD_CLASS)
+}
+
 /// The content view stops AppKit from moving the window when the titlebar band is pressed;
-/// only `.window_drag()` regions move it. Install an equal-sized subclass on this instance,
-/// never a method on winit's shared class. Other windows keep their original class.
+/// only `.window_drag()` regions move it. A guard subview of Rune's own class covers the band
+/// of this window's content view; winit's view and its class are not touched.
 pub fn own_window_dragging(window: &Window) {
     let Some(view) = content_view(window) else { return };
     let Some(win) = view.window() else { return };
@@ -27,26 +59,35 @@ pub fn own_window_dragging(window: &Window) {
     let borderless = !win.styleMask().contains(NSWindowStyleMask::Titled);
     let chrome = super::Chrome { full_size_content: full_size, drag_regions: true, ..super::Chrome::DEFAULT };
     if !super::uses_drag_regions(chrome, borderless, panel.as_bool()) { return; }
-    unsafe { scope_drag_regions(&view) };
+    if drag_guard(&view).is_none() {
+        let Some(class) = guard_class() else { return };
+        // SAFETY: a new view of Rune's class, added to a live view on the main thread.
+        unsafe {
+            let guard: Retained<NSView> = msg_send_id![msg_send_id![class, alloc], initWithFrame: view.bounds()];
+            let mask = if view.isFlipped() { WIDTH_SIZABLE } else { WIDTH_SIZABLE | MIN_Y_MARGIN };
+            let _: () = msg_send![&*guard, setAutoresizingMask: mask];
+            view.addSubview(&guard);
+        }
+    }
+    sync_drag_guard(window);
 }
 
-/// Main-thread native views only. The subclass adds no ivars, preserving winit's layout,
-/// methods and deallocation. Registered classes live for the process lifetime.
-unsafe fn scope_drag_regions(view: &AnyObject) {
-    let base = view.class();
-    if base.name().starts_with("RuneDragRegions_") { return; }
-    let name = format!("RuneDragRegions_{}", base.name());
-    let class = match ClassBuilder::new(&name, base) {
-        Some(mut builder) => {
-            // SAFETY: the signature matches -[NSView mouseDownCanMoveWindow].
-            unsafe { builder.add_method(sel!(mouseDownCanMoveWindow), cannot_move_window as unsafe extern "C" fn(_, _) -> _) };
-            builder.register()
-        }
-        None => AnyClass::get(&name).expect("register Rune drag-region view"),
-    };
-    // SAFETY: called on a live view on the main thread. Only its isa changes, to a subclass
-    // without ivars; the original class is never modified.
-    unsafe { AnyObject::set_class(view, class) };
+/// Sizes the guard to the titlebar band (the window's height less its content layout rect), and
+/// hides it in full screen, where there is no titlebar to move the window from.
+pub fn sync_drag_guard(window: &Window) {
+    let (Some(view), Some(win)) = (content_view(window), ns_window(window)) else { return };
+    let Some(guard) = drag_guard(&view) else { return };
+    let full_screen = win.styleMask().contains(NSWindowStyleMask::FullScreen);
+    // SAFETY: reading the window's geometry and setting a Rune view's frame on the main thread.
+    unsafe {
+        let band = (win.frame().size.height - win.contentLayoutRect().size.height).max(0.0);
+        let bounds = view.bounds();
+        let height = band.min(bounds.size.height);
+        let y = if view.isFlipped() { bounds.origin.y } else { bounds.origin.y + bounds.size.height - height };
+        let frame = NSRect::new(objc2_foundation::NSPoint::new(bounds.origin.x, y), objc2_foundation::NSSize::new(bounds.size.width, height));
+        if guard.frame() != frame { guard.setFrame(frame); }
+        if guard.isHidden() != full_screen { guard.setHidden(full_screen); }
+    }
 }
 
 /// Redraws the window once it has entered or left full screen, so the redraw can place the
@@ -143,7 +184,7 @@ pub fn native_titlebar_band(window: &Window) -> f32 {
     if !mask.contains(NSWindowStyleMask::Titled | NSWindowStyleMask::FullSizeContentView) || mask.contains(NSWindowStyleMask::FullScreen) {
         return 0.0;
     }
-    if content_view(window).is_some_and(|v| v.class().name().starts_with("RuneDragRegions_")) { return 0.0; }
+    if content_view(window).is_some_and(|v| drag_guard(&v).is_some()) { return 0.0; }
     // SAFETY: reading the window's geometry on the main thread.
     let content = unsafe { win.contentLayoutRect() };
     (win.frame().size.height - content.size.height).max(0.0) as f32

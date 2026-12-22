@@ -17,6 +17,7 @@ use crate::pcb::track::BoardTrack;
 use super::check::Found;
 use super::names::Names;
 use super::region::EXACT_REACH;
+use super::sought::Sought;
 
 const TRACK_CODES: [DrcCode; 4] = [DrcCode::DanglingTrack, DrcCode::DanglingVia, DrcCode::TrackOnPostMachinedLayer, DrcCode::TrackNotCenteredOnVia];
 const SILK_AND_MASK_CODES: [DrcCode; 3] = [DrcCode::SilkClearance, DrcCode::SilkMaskClearance, DrcCode::SoldermaskBridge];
@@ -84,13 +85,21 @@ impl Narrowed {
     pub(super) fn carries(&self, found: &Found, net_of: impl Fn(&Kiid) -> Option<i32>) -> bool {
         let is = |code: &DrcCode| code.settings_key() == found.code;
         let unexamined = |tracks: &Arc<HashSet<Kiid>>| found.uuids.first().is_some_and(|track| !tracks.contains(track));
-        let unaffected = |nets: &Arc<HashSet<i32>>| found.uuids.first().and_then(&net_of).is_some_and(|net| !nets.contains(&net));
+        let unaffected = |nets: &Arc<HashSet<i32>>| !replaced(&listed_nets(found, &net_of), nets);
         self.skipped.iter().any(is) || (TRACK_CODES.iter().any(is) && self.tracks.as_ref().is_some_and(unexamined)) || (COPPER_CODES.iter().any(is) && self.nets.as_ref().is_some_and(unaffected))
     }
+}
 
-    pub(super) fn needs_nets(&self) -> bool {
-        self.nets.is_some()
-    }
+fn is_copper(found: &Found) -> bool {
+    COPPER_CODES.iter().any(|code| code.settings_key() == found.code)
+}
+
+fn listed_nets(found: &Found, net_of: &impl Fn(&Kiid) -> Option<i32>) -> Vec<Option<i32>> {
+    found.uuids.iter().map(net_of).collect()
+}
+
+fn replaced(listed: &[Option<i32>], nets: &HashSet<i32>) -> bool {
+    listed.is_empty() || listed.iter().any(|net| net.is_none_or(|net| nets.contains(&net)))
 }
 
 pub(super) struct Edit<'a> {
@@ -102,10 +111,12 @@ pub(super) struct Edit<'a> {
     pub(super) margin: i32,
     pub(super) base: &'a [Found],
     pub(super) board_uuid: Kiid,
+    pub(super) net_reach: i32,
+    pub(super) sought: &'a Sought,
 }
 
 pub(super) fn narrowed(edit: Edit, board: &Board, names: &Names) -> Narrowed {
-    let Edit { mut boxes, items, renetted, mut touch, nets, margin, base, board_uuid } = edit;
+    let Edit { mut boxes, items, renetted, mut touch, nets, margin, base, board_uuid, net_reach, sought } = edit;
     let renetted_ids: HashSet<Kiid> = renetted.iter().map(|(id, _)| *id).collect();
     let renets = !renetted_ids.is_empty();
     if !renetted_ids.is_empty() {
@@ -141,8 +152,51 @@ pub(super) fn narrowed(edit: Edit, board: &Board, names: &Names) -> Narrowed {
     if silk_and_mask_unreached {
         skipped.extend(SILK_AND_MASK_CODES);
     }
-    let nets = nets.filter(|_| touch.copper && !renets).map(Arc::new);
+    let nets = nets.filter(|_| touch.copper && !renets).map(|edited| Arc::new(examined_nets(edited, board, names, &boxes, net_reach, base, sought)));
     Narrowed { skipped, tracks: within_limit.then(|| Arc::new(tracks)), nets, zones_hidden: (0, board.zones.len()) }
+}
+
+fn examined_nets(edited: HashSet<i32>, board: &Board, names: &Names, boxes: &[Box2I], net_reach: i32, base: &[Found], sought: &Sought) -> HashSet<i32> {
+    let mut nets = edited;
+    if net_reach > 0 {
+        let near: Vec<Box2I> = boxes.iter().map(|bbox| bbox.inflated_by(EXACT_REACH.saturating_add(net_reach))).collect();
+        nets.extend(nets_near(board, names, &near));
+    }
+    let findings: Vec<&Found> = base.iter().filter(|found| is_copper(found)).collect();
+    sought.prime(&findings.iter().flat_map(|found| found.uuids.iter().copied()).collect::<Vec<_>>());
+    let net_of = |uuid: &Kiid| sought.net_of(uuid, board);
+    let listed: Vec<Vec<Option<i32>>> = findings.iter().map(|found| listed_nets(found, &net_of)).collect();
+    loop {
+        let more: HashSet<i32> = listed.iter().filter(|nets_of| replaced(nets_of, &nets)).flatten().flatten().copied().filter(|net| !nets.contains(net)).collect();
+        if more.is_empty() {
+            return nets;
+        }
+        nets.extend(more);
+    }
+}
+
+fn nets_near(board: &Board, names: &Names, near: &[Box2I]) -> HashSet<i32> {
+    let max_error = board.design.max_error;
+    let mut nets = HashSet::new();
+    nets.extend(board.tracks.iter().zip(names.track_boxes(board)).filter(|(_, bbox)| meets(near, bbox)).map(|(track, _)| track.net()));
+    nets.extend(board.zones.iter().filter(|zone| !zone.is_rule_area && meets(near, &zone_bbox(zone))).map(|zone| zone.net));
+    nets.extend(board.drawings.iter().filter_map(|drawing| shape_net(drawing).filter(|_| drawing_bbox(board, None, drawing).is_none_or(|bbox| meets(near, &bbox)))));
+    for (footprint, whole) in board.footprints.iter().zip(names.whole_boxes(board)) {
+        if !meets(near, whole) {
+            continue;
+        }
+        nets.extend(footprint.pads.iter().filter(|pad| meets(near, &pad_bbox(pad, max_error))).map(|pad| pad.net));
+        nets.extend(footprint.zones.iter().filter(|zone| !zone.is_rule_area && meets(near, &zone_bbox(zone))).map(|zone| zone.net));
+        nets.extend(footprint.drawings.iter().filter_map(|drawing| shape_net(drawing).filter(|_| drawing_bbox(board, Some(footprint), drawing).is_none_or(|bbox| meets(near, &bbox)))));
+    }
+    nets
+}
+
+fn shape_net(drawing: &Drawing) -> Option<i32> {
+    match drawing {
+        Drawing::Shape(shape) => Some(shape.net),
+        _ => None,
+    }
 }
 
 fn meets(reach: &[Box2I], bbox: &Box2I) -> bool {

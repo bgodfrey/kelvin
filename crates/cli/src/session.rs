@@ -307,6 +307,7 @@ pub fn attach(port: Option<&str>, level: Option<Level>, source: &str) -> i32 {
             return 1;
         }
     };
+    remote.source = source.to_owned();
     let tools = attached_tools();
     let stdin = std::io::stdin();
     let instructions = if bare_instructions() { String::new() } else if legacy_surface() { codemode::INSTRUCTIONS.to_owned() } else { do_tool::instructions(true) };

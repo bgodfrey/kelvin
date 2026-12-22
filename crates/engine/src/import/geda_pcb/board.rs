@@ -392,7 +392,7 @@ fn layer_polygon(board: &mut Board, reader: &mut LineReader, conv_unit: f64, lay
     if chain.point_count() >= 3 {
         zone.outline = vec![chain];
         zone.is_filled = false;
-        board.zones.push(zone);
+        board.zones.push(zone.into());
     }
     Ok(())
 }

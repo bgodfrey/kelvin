@@ -33,6 +33,9 @@ fn test_footprint_courtyard_definitions(run: &mut DrcRun) {
         if !run.report_progress_every(index, board.board.footprints.len(), 500) {
             return;
         }
+        if !run.engine.examines_local_item(fp.uuid) {
+            continue;
+        }
         let courtyard = &board.courtyards[index];
         if courtyard.is_malformed() {
             if run.is_error_limit_exceeded(DrcCode::MalformedCourtyard) {
@@ -63,6 +66,7 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
     let fp_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
     let front_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, F_CRTYD).bbox(0)).collect();
     let back_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, B_CRTYD).bbox(0)).collect();
+    let examined: Vec<bool> = pcb.footprints.iter().map(|fp| run.engine.examines_local_item(fp.uuid)).collect();
     let no_hole_tests = |run: &DrcRun| run.is_error_limit_exceeded(DrcCode::PthInCourtyard) && run.is_error_limit_exceeded(DrcCode::NpthInCourtyard);
     for (position, &a) in footprints.iter().enumerate() {
         if !run.report_progress_every(position, footprints.len(), 100) {
@@ -82,6 +86,9 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
         back_a_worst.inflate_by(largest);
         let fp_a_bbox = fp_bboxes[a];
         for &b in &footprints[position + 1..] {
+            if !examined[a] && !examined[b] {
+                continue;
+            }
             let front_b = board.courtyard(b, F_CRTYD);
             let back_b = board.courtyard(b, B_CRTYD);
             if front_b.outline_count() == 0 && back_b.outline_count() == 0 && no_hole_tests(run) {

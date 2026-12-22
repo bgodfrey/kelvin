@@ -29,8 +29,12 @@ pub(super) struct Native {
     /// The new window's first frames, which may draw before AppKit reports it on screen.
     pub(super) prime: Prime,
     pub(super) launch_drawables: super::LaunchDrawables,
-    /// Forgets the window's traffic-light spot.
+    /// Forgets the window's traffic-light spot and the notifications that keep it.
     pub(super) _spot: crate::platform::macos::traffic_lights::Spot,
+    /// Holds the window's appearance observer, which hands winit's delegate only real appearances.
+    pub(super) _appearance: Option<crate::platform::macos::appearance::AppearanceGuard>,
+    /// Hands the window's drags to Rune's drop destination and gives winit's delegate back at the end.
+    pub(super) _drops: Option<crate::platform::macos::drop::Drops>,
 }
 
 /// Whether a frame may presume the window on screen before AppKit says so: `Host::try_create`'s

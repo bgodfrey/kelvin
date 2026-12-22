@@ -12,6 +12,7 @@ pub(super) fn place_chrome(window: &Window, chrome: Chrome) -> f32 {
         if let Some(p) = chrome.traffic_lights {
             crate::platform::macos::traffic_lights::place(window, p);
         }
+        mac::sync_drag_guard(window);
         mac::titlebar_inset(window)
     }
     #[cfg(not(target_os = "macos"))]

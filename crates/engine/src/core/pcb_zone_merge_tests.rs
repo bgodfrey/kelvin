@@ -34,7 +34,7 @@ fn filled_parts(board: &Board) -> (Vec<crate::pcb::zone::Zone>, Vec<crate::pcb::
         }
         footprint
     };
-    (board.zones.to_vec(), board.footprints.iter().map(|footprint| forced(footprint)).collect(), board.tracks.to_vec())
+    (board.zones.iter().map(|zone| crate::pcb::zone::Zone::clone(zone)).collect(), board.footprints.iter().map(|footprint| forced(footprint)).collect(), board.tracks.to_vec())
 }
 
 #[test]

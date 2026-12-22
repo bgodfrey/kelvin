@@ -1,0 +1,54 @@
+---
+title: "Save, autosave and the recovery offer"
+---
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: idle
+    lg1: atRisk
+    lg2: recovery
+    lg3: working
+    lg4: Breaks RestoreKeepsOffer in some cases
+    lg5: Path to the RestoreKeepsOffer bug
+  }
+  class lg0 teal
+  class lg1 yellow
+  class lg2 blue
+  class lg3 tan
+  class lg4 mayBreak
+  class lg5 bugPath
+  s0: Kelvin is not running
+  s1: Kelvin starts and looks for a crash
+  s2: Project open
+  s3: Autosave is writing
+  s4: Kelvin is not running, unsaved work in the history
+  s5: Recovery offer on screen
+  s6: Restoring the draft
+  [*] --> s0
+  s0 --> s1: you start Kelvin
+  s1 --> s1: Kelvin looks for a crash and finds an offer or none
+  s1 --> s2: the project opens
+  s2 --> s2: you edit a document
+  s2 --> s3: the autosave timer fires
+  s3 --> s3: the first autosave takes the lock to mark the files as opened or the first autosave commits the files as opened or the first autosave marks them saved or the first autosave drops the lock or the autosave takes the lock or the autosave commits the draft
+  s3 --> s4: Kelvin crashes
+  s4 --> s1: you start Kelvin
+  s1 --> s5: Kelvin looks for a crash and finds an offer or none
+  s5 --> s6: you press Restore
+  s6 --> s6: the restore takes the history lock or the restore checks the offer again under the lock or another program writes a project file or the restore commits a Pre-restore backup
+  s6 --> s4: the restore checks the files on disk
+  classDef mayBreak fill:#fff3e6,stroke:#e8730c,stroke-width:2.5px,color:#b85a06
+  class s0 teal
+  class s0 bugPath
+  class s1 blue
+  class s1 bugPath
+  class s2 tan
+  class s2 bugPath
+  class s3 tan
+  class s3 bugPath
+  class s4 yellow
+  class s4 mayBreak
+  class s4 bugPath
+  class s5 blue
+  class s5 bugPath
+  class s6 blue
+  class s6 bugPath

@@ -270,7 +270,7 @@ impl RouteSession {
 pub(super) struct BoardShape {
     footprints: Vec<usize>,
     drawings: usize,
-    zones: usize,
+    zones: Vec<usize>,
     groups: usize,
     generators: usize,
     nets: usize,
@@ -281,7 +281,7 @@ impl BoardShape {
         BoardShape {
             footprints: board.footprints.iter().map(crate::pcb::shared::Shared::addr).collect(),
             drawings: crate::pcb::shared::Shared::addr(&board.drawings),
-            zones: crate::pcb::shared::Shared::addr(&board.zones),
+            zones: board.zones.iter().map(crate::pcb::shared::Shared::addr).collect(),
             groups: board.groups.len(),
             generators: board.generators.len(),
             nets: board.nets.len(),

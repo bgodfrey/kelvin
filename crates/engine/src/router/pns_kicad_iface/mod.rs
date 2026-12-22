@@ -413,7 +413,7 @@ impl RouterIface for KicadIface<'_> {
     }
 
     fn get_zone_name(&self, zone: &BoardItemRef) -> String {
-        let zones = self.board.zones.iter().chain(self.board.footprints.iter().flat_map(|fp| fp.zones.iter()));
+        let zones = self.board.zones.iter().map(|zone| &**zone).chain(self.board.footprints.iter().flat_map(|fp| fp.zones.iter()));
         zones.into_iter().find(|z| z.uuid == zone.uuid).map_or_else(String::new, |z| z.name.clone())
     }
 }

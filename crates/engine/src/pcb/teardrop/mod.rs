@@ -378,7 +378,7 @@ impl<'r> TeardropManager<'r> {
         let BoardTrack::Track(source_track) = &board.tracks[source as usize] else { unreachable!("a teardrop source is a track") };
         let source_track = source_track.clone();
         let with_mask = source_track.has_solder_mask && source_track.layer.is_external_copper();
-        board.zones.push(create_teardrop(variant, points, &source_track, uuid));
+        board.zones.push(create_teardrop(variant, points, &source_track, uuid).into());
         self.foreign_ids.insert(uuid);
         if with_mask {
             self.foreign_ids.insert(mask_uuid_for(uuid));
@@ -391,7 +391,7 @@ impl<'r> TeardropManager<'r> {
         let mask = with_mask.then(|| self.create_teardrop_mask(&expr, variant, points, source, &source_track, uuid));
         self.put_back(expr);
         if let Some(mask) = mask {
-            board.zones.push(mask);
+            board.zones.push(mask.into());
         }
     }
 

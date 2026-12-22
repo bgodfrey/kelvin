@@ -513,7 +513,7 @@ impl PcadPolygon {
                     }
                     _ => {}
                 }
-                board.zones.push(zone);
+                board.zones.push(zone.into());
             }
         }
     }

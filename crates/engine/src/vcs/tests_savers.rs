@@ -571,3 +571,18 @@ fn a_file_written_while_its_draft_is_stored_is_reported_changed() {
     let offer = history.recovery_offer().unwrap();
     assert_eq!(history.draft_state(&offer).changed, ["board.kicad_pcb"]);
 }
+
+#[test]
+fn an_autosave_after_a_baseline_mark_that_the_lock_refused_is_still_offered() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "board.kicad_pcb", BOARD);
+    let config = HistoryConfig { user_settings: temp.path().join("settings"), ..HistoryConfig::default() };
+    let history = LocalHistory::with_config(&dir, config.clone());
+    assert!(history.init());
+    write(&dir, ".history/.repo.lock", "");
+    assert!(!autosave_write(autosave_snapshot(&retitled(&dir, "one")), &config, Some(Vec::new()), &[]));
+    std::fs::remove_file(dir.join(".history").join(".repo.lock")).unwrap();
+    assert!(autosave_write(autosave_snapshot(&retitled(&dir, "two")), &config, None, &[]));
+    assert!(history.recovery_offer().is_some(), "the draft of the second autosave holds work that the files do not");
+}

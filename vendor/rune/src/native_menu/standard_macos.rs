@@ -1,26 +1,81 @@
-//! Installs the standard items in `NSApp.mainMenu` (`default_macos::add_standard`) and adds
-//! their actions to winit's view, so a focused Rune window answers them instead of AppKit
-//! swallowing the keys. AppKit consumes a
-//! key equivalent whose item is disabled (no responder implements its action), so without
-//! these methods ⌘C would never reach Rune's own text editing. Main thread only.
-use super::{default_macos, standard::{self, KeyDown, Standard, ITEMS}};
+//! Installs the standard items in `NSApp.mainMenu` (`default_macos::add_standard`) with a target
+//! of Rune's own class, so a focused Rune window answers them instead of AppKit swallowing the
+//! keys. AppKit consumes a key equivalent whose item is disabled (no responder implements its
+//! action), so without a target ⌘C would never reach Rune's own text editing. The target runs the
+//! action on the key window's view when that is a Rune window's, and otherwise sends it down the
+//! responder chain as an item without a target would. Nothing is added to winit's view class.
+//! Main thread only.
+use super::{default_macos, standard::{self, KeyDown, Standard}};
 use crate::runtime::Unhandled;
-use std::{cell::Cell, ffi::{c_char, c_void}, sync::Arc};
-use objc2::{ClassType, msg_send, rc::Retained, runtime::{AnyClass, AnyObject, Bool, Sel}};
-use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPanel, NSView, NSWindow, NSWindowButton};
-use objc2_foundation::{MainThreadMarker, NSObjectProtocol, NSPoint, NSProcessInfo, NSString};
+use std::{cell::{Cell, RefCell}, sync::Arc};
+use objc2::{ClassType, DeclaredClass, declare_class, msg_send, msg_send_id, mutability, rc::Retained, runtime::{AnyClass, AnyObject}};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenuItem, NSPanel, NSView, NSWindow, NSWindowButton};
+use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSPoint, NSProcessInfo, NSString};
 
 thread_local! {
     static INSTALLED: Cell<bool> = const { Cell::new(false) };
     /// Whether a window start has looked for winit's default menu yet.
     static CHECKED: Cell<bool> = const { Cell::new(false) };
-    static HOOKED: Cell<bool> = const { Cell::new(false) };
+    static TARGET: RefCell<Option<Retained<StandardTarget>>> = const { RefCell::new(None) };
     /// What the key a menu item is handing Rune does if no handler takes it: a standard item's
     /// own ⌘-letter, or whatever key an app's `keys_first` item was picked by.
     static UNHANDLED: Cell<Option<(Option<char>, Unhandled)>> = const { Cell::new(None) };
 }
-unsafe extern "C" {
-    fn class_addMethod(class: *const AnyClass, selector: Sel, implementation: *const c_void, types: *const c_char) -> Bool;
+
+declare_class!(
+    pub(super) struct StandardTarget;
+    unsafe impl ClassType for StandardTarget {
+        type Super = NSObject;
+        type Mutability = mutability::MainThreadOnly;
+        const NAME: &'static str = "RuneStandardTarget";
+    }
+    impl DeclaredClass for StandardTarget { type Ivars = (); }
+    unsafe impl StandardTarget {
+        #[method(undo:)]
+        fn undo(&self, sender: *mut AnyObject) { act("undo:", sender) }
+        #[method(redo:)]
+        fn redo(&self, sender: *mut AnyObject) { act("redo:", sender) }
+        #[method(cut:)]
+        fn cut(&self, sender: *mut AnyObject) { act("cut:", sender) }
+        #[method(copy:)]
+        fn copy(&self, sender: *mut AnyObject) { act("copy:", sender) }
+        #[method(paste:)]
+        fn paste(&self, sender: *mut AnyObject) { act("paste:", sender) }
+        #[method(selectAll:)]
+        fn select_all(&self, sender: *mut AnyObject) { act("selectAll:", sender) }
+        #[method(performMiniaturize:)]
+        fn minimize(&self, sender: *mut AnyObject) { act("performMiniaturize:", sender) }
+        #[method(performClose:)]
+        fn close(&self, sender: *mut AnyObject) { act("performClose:", sender) }
+        #[method(validateMenuItem:)]
+        fn validate(&self, item: &NSMenuItem) -> bool {
+            if rune_view().is_some() { return true.into(); }
+            let Some(mtm) = MainThreadMarker::new() else { return false.into() };
+            // SAFETY: main thread; asks the responder chain who would take the action.
+            unsafe {
+                let Some(action) = item.action() else { return false.into() };
+                let target: *mut AnyObject = msg_send![&*NSApplication::sharedApplication(mtm), targetForAction: action, to: std::ptr::null::<AnyObject>(), from: item];
+                (!target.is_null()).into()
+            }
+        }
+    }
+);
+
+/// The target the standard items take, made once.
+pub(super) fn target(mtm: MainThreadMarker) -> Retained<StandardTarget> {
+    // SAFETY: `init` on a freshly allocated main-thread object with no ivars.
+    TARGET.with(|t| t.borrow_mut().get_or_insert_with(|| unsafe { msg_send_id![super(mtm.alloc::<StandardTarget>().set_ivars(())), init] }).clone())
+}
+
+/// The key window's view, when it is a Rune window's: the first responder of a window that is not a panel.
+fn rune_view() -> Option<Retained<NSView>> {
+    let (mtm, class) = (MainThreadMarker::new()?, AnyClass::get("WinitView")?);
+    // SAFETY: main thread (a menu action or validation); the window and view are retained.
+    unsafe {
+        let window = NSApplication::sharedApplication(mtm).keyWindow().filter(|w| !w.isKindOfClass(NSPanel::class()))?;
+        let responder = window.firstResponder().filter(|r| r.isKindOfClass(class))?;
+        Some(Retained::cast(responder))
+    }
 }
 
 /// At a window's start: the standard items, when the app asked (`App::standard_menus`) or the
@@ -34,7 +89,6 @@ pub(crate) fn install(opt_in: bool) {
     if !opt_in && !default { return; }
     INSTALLED.with(|i| i.set(true));
     default_macos::add_standard(&app);
-    hook_view_class();
 }
 
 /// The window host, for a key press it maps to `key`: what to do if no handler takes it, when
@@ -49,14 +103,12 @@ pub(crate) fn take_unhandled(key: &crate::KeyEvent) -> Option<Unhandled> {
 /// happens only if none takes it. False when a click picked the item, or the keyboard is
 /// elsewhere (another view, an overlay panel): the caller runs it.
 pub(super) fn defer_key(run: Arc<dyn Fn() + Send + Sync>) -> bool {
-    let (Some(mtm), Some(class)) = (MainThreadMarker::new(), AnyClass::get("WinitView")) else { return false };
+    let Some(mtm) = MainThreadMarker::new() else { return false };
+    let Some(view) = rune_view() else { return false };
     // SAFETY: main thread (a menu action); the event, window and view are retained.
     unsafe {
         let app = NSApplication::sharedApplication(mtm);
         let Some(event) = app.currentEvent().filter(|e| e.r#type() == NSEventType::KeyDown) else { return false };
-        let Some(window) = app.keyWindow().filter(|w| !w.isKindOfClass(NSPanel::class())) else { return false };
-        let Some(responder) = window.firstResponder().filter(|r| r.isKindOfClass(class)) else { return false };
-        let view: Retained<NSView> = Retained::cast(responder);
         UNHANDLED.with(|u| u.set(Some((None, Unhandled::Menu(run.clone())))));
         commit_composition(&view);
         view.keyDown(&event);
@@ -66,27 +118,19 @@ pub(super) fn defer_key(run: Arc<dyn Fn() + Send + Sync>) -> bool {
     true
 }
 
-/// After each window creation: winit registers its view class with the first window.
-pub(crate) fn adopt() { hook_view_class(); }
-
-fn hook_view_class() {
-    if !INSTALLED.with(Cell::get) || HOOKED.with(Cell::get) { return; }
-    // Every Rune window's content view is a WinitView (or a per-instance subclass of it).
-    let Some(class) = AnyClass::get("WinitView") else { return };
-    for item in &ITEMS {
-        // SAFETY: runtime mutation on the main thread. The implementation has the exact
-        // `-(void)action:(id)sender` ABI. Adding never replaces a method the class defines.
-        let added = unsafe { class_addMethod(class, Sel::register(item.action), action as *const c_void, c"v@:@".as_ptr()) };
-        if !added.as_bool() { eprintln!("rune: standard menus: the window view already answers {}", item.action); }
-    }
-    HOOKED.with(|h| h.set(true));
-}
-
-extern "C" fn action(this: *mut AnyObject, selector: Sel, _sender: *mut AnyObject) {
-    let Some(item) = standard::by_action(selector.name()) else { return };
-    // SAFETY: AppKit sends menu actions on the main thread to a live WinitView.
-    let view = unsafe { &*(this as *const NSView) };
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { perform(view, item) })).is_err() {
+/// A standard item's action: on the key window's Rune view, else down the responder chain.
+fn act(action: &str, sender: *mut AnyObject) {
+    let Some(item) = standard::by_action(action) else { return };
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let Some(view) = rune_view() else {
+        // SAFETY: main thread; the sender is the menu item AppKit passed.
+        unsafe {
+            let _: bool = msg_send![&*NSApplication::sharedApplication(mtm), sendAction: objc2::runtime::Sel::register(action), to: std::ptr::null::<AnyObject>(), from: sender];
+        }
+        return;
+    };
+    // SAFETY: AppKit sends menu actions on the main thread; the view is a live Rune window's.
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { perform(&view, item) })).is_err() {
         eprintln!("rune: standard menu action panicked");
     }
 }

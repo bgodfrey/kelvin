@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`f49b30f`. Rust 1.99.1.
+`a6b2551` (merged 21 December 2026). Rust 1.99.1.
 
 ## Why the schematic results differ
 
@@ -28,6 +28,11 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 | DRC `copper_outside_board` | `drc_test_provider_edge_clearance.cpp`, `testCopperOutsideBoard` | `pcb/drc/copper_outside_board.rs` |
 | DRC `microvia_stack_not_filled`, `microvia_crosses_core`, `microvia_spans_dielectrics` | `drc_test_provider_via_stack.cpp`, `pcb_track.cpp` `CollectMicroviaColumns` | `pcb/drc/via_stack.rs` |
 | The microvia diameter minimum is the board's microvia minimum, not the net class's preferred diameter; new names of net class rules | `drc_engine.cpp`, `loadImplicitRules` | `pcb/drc/engine.rs` |
+
+Upstream's DRC after an edit (`pcb/drc/incremental/`) checks only what the edit can change and keeps the other findings. The
+checks above take part in it: line widths, microvia construction and copper outside the outline are checked again for the
+changed items, microvia stacks for the whole board. Upstream's sweep test, run with the switch on, gave the same findings as
+the full check after each of 298 edits on a copy of a project and on a small board that breaks each of these rules.
 
 Not ported, because no board seen uses them: DRC `microvia_stack_depth` and `hole_aspect_ratio` (custom rules only),
 `malformed_microvia_stack_span` (via stack objects), hole distances of slots, and the flex, net chain and via stitch checks.

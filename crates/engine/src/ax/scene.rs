@@ -26,13 +26,13 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::{drawing_bbox, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, MARGIN, PcbLayerId};
 use crate::pcb::track::BoardTrack;
-use crate::pcb::zone::Zone;
 
 use super::Slots;
 use super::check::{Found, GLOBAL_CODES, REGION_SKIPS, canonical_order, collect, is_maintained, maintained_codes, reach_needed};
 use super::find::net_of;
 use crate::pcb::drc::cache::{MaxClearances, max_clearance_value, max_clearances};
 use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::incremental::same_frame;
 use super::names::{Boxes, Names};
 use super::narrow::{self, Edit, Narrowed, Touch};
 use super::region::{EXACT_REACH, Members, Named, Region, RuleReach, board_reach, frame};
@@ -310,7 +310,7 @@ impl Scene {
         canonical_order(&mut global);
         canonical_order(&mut local);
         let margin = needed.max(board_reach(&propagated));
-        scoped.run_caches().evict(&propagated, false, false);
+        scoped.run_caches().evict(false, false);
         let unique = unique_uuids(&prepared);
         Scene { global, local, refused: refused.map(|refused| refused.to_string()), named: reach.named(&propagated), renetted: renetted(&prepared, &propagated), scoped, source: prepared, margin, dirty: None, connectivity: Mutex::new(Some(connectivity)), silk, silk_pending: HashSet::new(), narrowed: Narrowed::default(), unique, boxes: OnceLock::new(), courtyards, layers }
     }
@@ -358,7 +358,7 @@ impl Scene {
             let boxes = changes.iter().flat_map(|change| change.boxes.iter().copied()).collect();
             let margin = base.margin.max(board_reach(propagated)).saturating_add(EXACT_REACH).saturating_add(design.solder_mask_to_copper_clearance.max(0));
             examined = Arc::new(changed.iter().copied().chain(renetted.iter().map(|(id, _)| *id)).collect());
-            narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, nets: nets.clone(), margin, base: &base.global, board_uuid }, propagated, names);
+            narrowed = narrow::narrowed(Edit { boxes, items: &changed, renetted: &renetted, touch, nets: nets.clone(), margin, base: &base.global, board_uuid, net_reach: design.min_conn.saturating_mul(2), sought: items }, propagated, names);
             *stash.borrow_mut() = Some(own);
             Narrowing { items: Some(examined.clone()), courtyards: kept_courtyards.clone(), layers: kept_layers, ..narrowed.narrowing() }
         };
@@ -391,9 +391,6 @@ impl Scene {
         let (fresh_maintained, mut global): (Vec<Found>, Vec<Found>) = global.into_iter().partition(|found| is_maintained(found.provider));
         let _splice = phase("updated: splice and sub board");
         let net_of_found = |uuid: &Kiid| items.net_of(uuid, &propagated);
-        if narrowed.needs_nets() {
-            items.prime(&base.global.iter().filter_map(|found| found.uuids.first().copied()).collect::<Vec<_>>());
-        }
         global.extend(base.global.iter().filter(|found| narrowed.carries(found, net_of_found)).cloned());
         let silk_skipped = narrowed.skips(DrcCode::SilkClearance);
         let (silk, silk_pending) = if silk_skipped { (base.silk.clone(), Arc::unwrap_or_clone(stale)) } else { (silk, HashSet::new()) };
@@ -430,7 +427,7 @@ impl Scene {
         let mut local: Vec<Found> = base.local.iter().filter(|found| kept(found)).cloned().chain(fresh).chain(fresh_maintained).collect();
         canonical_order(&mut global);
         canonical_order(&mut local);
-        scoped.run_caches().evict(&propagated, silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
+        scoped.run_caches().evict(silk_skipped, narrowed.skips(DrcCode::ConnectionWidth));
         Scene { global, local, refused: base.refused.clone(), named, renetted: own, scoped, source: prepared, margin, dirty: Some(dirty.len()), connectivity: Mutex::new(Some(connectivity)), silk, silk_pending, narrowed, unique: base.unique, boxes, courtyards, layers }
     }
 
@@ -661,14 +658,14 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
             changes.push(Change { nets, boxes, items, part_or_zone: false, full: false, touch });
         }
     }
-    if !std::ptr::eq(&*old.zones, &*new.zones) {
+    if !crate::pcb::shared::Shared::all_ptr_eq(&old.zones, &new.zones) {
         for (was, now) in paired(&old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| a == b)? {
-            let full = [was, now].into_iter().flatten().any(|zone: &Zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
+            let full = [was, now].into_iter().flatten().any(|zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
             before.extend(was.map(|zone| zone.uuid));
             after.extend(now.map(|zone| zone.uuid));
             let items = [was, now].into_iter().flatten().map(|zone| zone.uuid).collect();
-            let nets = Some([was, now].into_iter().flatten().map(|zone: &Zone| zone.net).collect());
-            changes.push(Change { nets, boxes: [was, now].into_iter().flatten().map(zone_bbox).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
+            let nets = Some([was, now].into_iter().flatten().map(|zone| zone.net).collect());
+            changes.push(Change { nets, boxes: [was, now].into_iter().flatten().map(|zone| zone_bbox(zone)).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
         }
     }
     if !std::ptr::eq(&*old.drawings, &*new.drawings) {
@@ -751,59 +748,4 @@ fn paired<'a, T>(old: &'a [T], new: &'a [T], unique: bool, uuid: impl Fn(&T) -> 
     }
     pairs.extend(old.iter().filter(|item| !after.contains_key(&uuid(item))).map(|item| (Some(item), None)));
     Some(pairs)
-}
-
-fn same_frame(a: &Board, b: &Board) -> bool {
-    let Board {
-        file_format_version_at_load,
-        generator,
-        legacy_teardrops,
-        page,
-        title_block,
-        layers,
-        enabled_layers,
-        copper_layer_count,
-        design,
-        plot_params,
-        properties,
-        variants,
-        current_variant,
-        nets,
-        footprints: _,
-        drawings: _,
-        tracks: _,
-        embedded_fonts,
-        embedded_files,
-        points,
-        zones: _,
-        groups,
-        generators,
-        markers,
-        legacy,
-        file_name,
-        project: _,
-        zone_triangulations: _,
-    } = a;
-    *file_format_version_at_load == b.file_format_version_at_load
-        && *generator == b.generator
-        && *legacy_teardrops == b.legacy_teardrops
-        && *page == b.page
-        && *title_block == b.title_block
-        && *layers == b.layers
-        && *enabled_layers == b.enabled_layers
-        && *copper_layer_count == b.copper_layer_count
-        && *design == b.design
-        && *plot_params == b.plot_params
-        && *properties == b.properties
-        && *variants == b.variants
-        && *current_variant == b.current_variant
-        && *nets == b.nets
-        && *embedded_fonts == b.embedded_fonts
-        && *embedded_files == b.embedded_files
-        && *points == b.points
-        && *groups == b.groups
-        && *generators == b.generators
-        && *markers == b.markers
-        && *legacy == b.legacy
-        && *file_name == b.file_name
 }

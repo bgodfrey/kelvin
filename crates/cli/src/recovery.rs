@@ -193,10 +193,12 @@ impl Recovery {
         }
     }
 
-    pub(crate) fn keep_current(&mut self, engine: &Engine) {
-        if self.offer.take().is_some() {
+    pub(crate) fn keep_current(&mut self, engine: &Engine) -> bool {
+        let had_offer = self.offer.take().is_some();
+        if had_offer {
             self.settle(engine);
         }
+        had_offer
     }
 
     fn settle(&mut self, engine: &Engine) {

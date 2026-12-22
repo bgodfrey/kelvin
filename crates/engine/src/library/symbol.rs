@@ -113,14 +113,18 @@ impl SymbolLibrary {
                 live_library(symbols)
             }
         };
+        Ok(SymbolLibrary::of(&row.nickname, stamp, lib))
+    }
+
+    pub fn of(nickname: &str, stamp: FileStamp, lib: SymbolLib) -> SymbolLibrary {
         let mut entries: Vec<(SymbolInfo, Vec<SearchTerm>)> = lib
             .symbols
             .iter()
-            .map(|symbol| (SymbolInfo::new(&lib, symbol), search_terms(&row.nickname, &lib, symbol)))
+            .map(|symbol| (SymbolInfo::new(&lib, symbol), search_terms(nickname, &lib, symbol)))
             .collect();
         entries.sort_by(|a, b| str_num_cmp_ignore_case(&a.0.name, &b.0.name));
         let (infos, terms) = entries.into_iter().unzip();
-        Ok(SymbolLibrary { nickname: row.nickname.clone(), stamp, lib, infos, terms })
+        SymbolLibrary { nickname: nickname.to_string(), stamp, lib, infos, terms }
     }
 
     pub fn symbol(&self, name: &str) -> Result<&LibSymbol, LibraryError> {

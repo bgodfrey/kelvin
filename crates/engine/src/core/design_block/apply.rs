@@ -175,8 +175,8 @@ fn plan_one(commit: &Commit, linked: &Linked) -> Result<Applied, String> {
     let block_center = block_zone.outline.first().map_or_else(Default::default, |chain| outline_centre(&chain.points));
     let dest_center = dest_zone.outline.first().map_or_else(Default::default, |chain| outline_centre(&chain.points));
     let (block_zone_at, dest_zone_at) = (temp.zones.len(), temp.zones.len() + 1);
-    temp.zones.push(block_zone);
-    temp.zones.push(dest_zone);
+    temp.zones.push(block_zone.into());
+    temp.zones.push(dest_zone.into());
     let block_area = RuleArea {
         zone: block_zone_at,
         name: String::new(),

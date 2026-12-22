@@ -468,7 +468,7 @@ impl PcbIoEagle {
                         self.set_keepout_settings_to_zone(&mut zone, c.layer);
                         append_circle_zone(&mut zone, Self::point(c.x, c.y), radius, width);
                         set_border_display_style(&mut zone, HatchStyle::DiagonalEdge);
-                        self.board.zones.push(zone);
+                        self.board.zones.push(zone.into());
                     } else {
                         let layer = self.kicad_layer(c.layer);
                         if layer != UNDEFINED_LAYER {
@@ -494,7 +494,7 @@ impl PcbIoEagle {
                             rotate_zone(&mut zone, rect_center(&r), EdaAngle(rot.degrees));
                         }
                         set_border_display_style(&mut zone, HatchStyle::DiagonalEdge);
-                        self.board.zones.push(zone);
+                        self.board.zones.push(zone.into());
                     }
                 }
                 "hole" => {
@@ -509,7 +509,7 @@ impl PcbIoEagle {
                 }
                 "polygon" => {
                     if let Some(zone) = self.load_polygon(gr)? {
-                        self.board.zones.push(zone);
+                        self.board.zones.push(zone.into());
                     }
                 }
                 "dimension" => {
@@ -865,7 +865,7 @@ impl PcbIoEagle {
                             if !zone.is_rule_area {
                                 zone.net = net_code;
                             }
-                            self.board.zones.push(zone);
+                            self.board.zones.push(zone.into());
                             zones.push(self.board.zones.len() - 1);
                         }
                     }

@@ -81,7 +81,7 @@ impl Ax<'_> {
             .zones
             .iter()
             .filter(|zone| zone.is_rule_area && (zone.do_not_allow_tracks || zone.do_not_allow_footprints))
-            .map(zone_bbox)
+            .map(|zone| zone_bbox(zone))
             .filter(|bounds| bounds.intersects(&window))
             .collect();
         let wires: Vec<(V2, V2, Box2I)> = self.engine.design().connectivity().map(|connectivity| connectivity.unconnected_edges()).unwrap_or_default().into_iter().map(|edge| (edge.source_pos, edge.target_pos, Box2I::by_corners(edge.source_pos, edge.target_pos))).collect();

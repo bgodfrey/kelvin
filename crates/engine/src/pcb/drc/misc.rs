@@ -42,18 +42,22 @@ pub const ALL_BASIC_ITEMS: [i32; 14] = [
 
 pub fn run(run: &mut DrcRun) -> bool {
     if !run.is_error_limit_exceeded(DrcCode::InvalidOutline) {
+        let _outline = super::phase::phase("misc: outline");
         super::misc_outline::test_outline(run);
     }
     if !run.is_error_limit_exceeded(DrcCode::DisabledLayerItem) {
+        let _disabled = super::phase::phase("misc: disabled layers");
         test_disabled_layers(run);
     }
     if !run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) {
+        let _vars = super::phase::phase("misc: text vars");
         test_text_vars(run);
     }
     if !run.is_error_limit_exceeded(DrcCode::AssertionFailure)
         || !run.is_error_limit_exceeded(DrcCode::GenericWarning)
         || !run.is_error_limit_exceeded(DrcCode::GenericError)
     {
+        let _assertions = super::phase::phase("misc: assertions");
         test_assertions(run);
     }
     if !run.is_error_limit_exceeded(DrcCode::MissingTuningProfile) {
@@ -62,10 +66,13 @@ pub fn run(run: &mut DrcRun) -> bool {
     !run.cancelled
 }
 
-fn items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
+fn examined_items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
+    let (engine, pcb) = (run.engine, run.board.board);
     let mut items = Vec::new();
     run.for_each_geometry_item(types, Lset(u128::MAX), |item| {
-        items.push(item);
+        if engine.examines_local_item(item.uuid(pcb)) {
+            items.push(item);
+        }
         true
     });
     items
@@ -74,7 +81,7 @@ fn items_of(run: &DrcRun, types: &[i32]) -> Vec<ItemId> {
 fn test_disabled_layers(run: &mut DrcRun) {
     let pcb = run.board.board;
     let disabled = Lset::all_cu().without(pcb.enabled_layers);
-    let items = items_of(run, &ALL_BASIC_ITEMS);
+    let items = examined_items_of(run, &ALL_BASIC_ITEMS);
     for (index, &item) in items.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::DisabledLayerItem) || !run.report_progress_every(index, items.len(), 2000) {
             return;
@@ -146,6 +153,10 @@ fn test_assertion(run: &mut DrcRun, item: Option<ItemId>, text: &str, position: 
     matched
 }
 
+fn can_hold_variable(raw: &str) -> bool {
+    raw.contains(['$', '%', '{']) || raw.contains(crate::font::strings::ESCAPED_DOLLAR)
+}
+
 fn has_unresolved_variable(text: &str) -> bool {
     text.find("${").is_some_and(|at| text[at..].contains('}'))
 }
@@ -157,12 +168,15 @@ fn test_text_vars(run: &mut DrcRun) {
         let display = folder.to_string_lossy();
         environment.set("KIPRJMOD", &if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() });
     }
-    let items = items_of(run, &ITEM_TYPES);
+    let items = examined_items_of(run, &ITEM_TYPES);
     for (index, &item) in items.iter().enumerate() {
         if run.is_error_limit_exceeded(DrcCode::UnresolvedVariable) || !run.report_progress_every(index, items.len(), 2000) {
             return;
         }
         let Some(text) = text_of(pcb, item) else { continue };
+        if !can_hold_variable(&text.base.text) {
+            continue;
+        }
         let position = item_position(run.board, item);
         let layer = item.layer(pcb);
         if test_assertion(run, Some(item), &text.base.text, position, MarkerLayer::Board(layer)) {
@@ -207,7 +221,7 @@ fn test_assertions(run: &mut DrcRun) {
         return;
     }
     let pcb = run.board.board;
-    for item in items_of(run, &[]) {
+    for item in examined_items_of(run, &[]) {
         if run.is_error_limit_exceeded(DrcCode::AssertionFailure) {
             continue;
         }

@@ -284,7 +284,7 @@ impl<'a> Builder<'a> {
         }
 
         let merged = merge_zones_with_same_outline(new_zones);
-        self.board.zones.extend(merged);
+        self.board.zones.extend(merged.into_iter().map(Into::into));
     }
 
     pub fn create_tables(&mut self) {
@@ -348,7 +348,7 @@ impl<'a> Builder<'a> {
                     }
                     set_filled_polys_list(&mut zone, fill.layer, &fractured);
                     zone.is_filled = true;
-                    self.board.zones.push(zone);
+                    self.board.zones.push(zone.into());
                 } else {
                     let mut shape = Shape::new(ShapeType::Poly);
                     set_poly_shape(&mut shape.base, &fractured);

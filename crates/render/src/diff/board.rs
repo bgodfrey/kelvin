@@ -132,7 +132,7 @@ impl<'a> Index<'a> {
 
     fn zone(&self, id: Kiid) -> Option<&'a Zone> {
         match self.items.get(&id)? {
-            ItemId::Zone(i) => Some(&self.board.zones[*i]),
+            ItemId::Zone(i) => Some(&*self.board.zones[*i]),
             ItemId::FpZone(f, i) => Some(&self.board.footprints[*f].zones[*i]),
             _ => None,
         }
