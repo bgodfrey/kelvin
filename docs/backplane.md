@@ -153,18 +153,34 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`; `SelectItems` by reference, pin (selects the part) and id | `SelectItems` by net, place or box; symbol, footprint, Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme | Selection changed, dialogs, reload on a disk change, progress, comments, markers, checks, plan view |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` by reference, pin (selects the part) and id | `SelectItems` by net, place or box; symbol, footprint, Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested; attached, detached; theme; document reloaded, reload conflict | Selection changed, dialogs, progress, comments, markers, checks, plan view |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when that editor has changes, because Kelvin holds both in one project.
 
-Fixed on the way, with the switch off too: the first change to a view that was never shown, with a part selected, framed the
-part for a canvas of size zero (a wild zoom; a crash in debug builds).
+When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 
-Checked on a private X server with software Vulkan: a stand-in host that follows the hub's calls (`phase0/embed/host.py`, boards F and G
-and one more), and Backplane 0.17.3's own client (`phase0/trial-edit/client.py`, one more): open, click, Ctrl+K, move a track and
-save, schematic, back to the board. Not checked: a real graphics card, two editors in one client, macOS and Windows (not built).
+- With nothing unsaved the project is read on a thread and swapped in; view, sheet, layers and selection stay. A file that does not
+  load is left alone, with a notice.
+- With unsaved work nothing is loaded. Kelvin asks, and posts `ET_RELOAD_CONFLICT`; the first answer, here or by
+  `ResolveConflict`, counts. After a reload over unsaved work a notice offers the old design back.
+- The fork decides per document. Kelvin reads the project as a whole, so unsaved work in the schematic also holds back a changed board.
+- As with the fork, no event says that the person kept their copy in the editor itself, so Backplane's own row stays until the next reload.
+
+Fixed on the way, with the switch off too:
+
+- A box or line drawn before the first text of a sheet put the ground behind the texts on top of them: only slivers of the
+  letters showed. That ground was also darkened when a selection dims the rest.
+- "Reload", then "Save", in the question about a file that changed on disk asked the same question again without end.
+- The first change to a view that was never shown, with a part selected, framed the part for a canvas of size zero (a wild
+  zoom; a crash in debug builds).
+
+Checked on a private X server with software Vulkan: a stand-in host that follows the hub's calls (`phase0/embed/host.py`, board F and
+one more; on G, which has only schematics, the windows, keys and theme but no edit, selection or closing with changes), changes on
+disk (`reload.py`, boards E, F and one more; `sheets.py`, sub-sheets of G), and Backplane 0.17.3's own client
+(`phase0/trial-edit/client.py`, one more): open, click, Ctrl+K, move a track and save, schematic, back to the board, a change on disk
+with and without unsaved work. Not checked: a real graphics card, two editors in one client, macOS and Windows (not built).
 
 ## Checked
 

@@ -18,6 +18,7 @@ pub struct Prim {
     pub layer: i32,
     pub item: usize,
     pub part: u32,
+    pub behind: bool,
     pub color: [f32; 4],
     pub shape: Shape,
 }
@@ -32,6 +33,7 @@ pub struct Gal<'a> {
     pub out: &'a mut Vec<Prim>,
     pub layer: i32,
     pub item: usize,
+    pub behind: bool,
     pub stroke_color: Color4d,
     pub fill_color: Color4d,
     pub is_stroke: bool,
@@ -57,6 +59,7 @@ impl<'a> Gal<'a> {
             out,
             layer,
             item,
+            behind: false,
             stroke_color: Color4d::BLACK,
             fill_color: Color4d::BLACK,
             is_stroke: true,
@@ -69,7 +72,7 @@ impl<'a> Gal<'a> {
         if color.a <= 0.0 {
             return;
         }
-        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, color: rgba(&color), shape });
+        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, behind: self.behind, color: rgba(&color), shape });
     }
 
     fn stroke(&mut self, shape: Shape) {
@@ -83,7 +86,7 @@ impl<'a> Gal<'a> {
     }
 
     pub fn draw_bitmap(&mut self, min: V2D, max: V2D, image: Image) {
-        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, color: [1.0; 4], shape: Shape::Image { min: round(min), max: round(max), image: Arc::new(image) } });
+        self.out.push(Prim { layer: self.layer, item: self.item, part: NO_PART, behind: self.behind, color: [1.0; 4], shape: Shape::Image { min: round(min), max: round(max), image: Arc::new(image) } });
     }
 
     pub fn draw_line(&mut self, a: V2D, b: V2D) {

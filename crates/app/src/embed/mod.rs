@@ -3,6 +3,7 @@
 
 mod commands;
 mod keys;
+mod reload;
 mod x11;
 
 use std::collections::VecDeque;
@@ -19,7 +20,7 @@ use kelvin_api::server::busy_response;
 use kelvin_engine::kiid::Kiid;
 use rune::Waker;
 
-pub use commands::{dress, drawn, poll};
+pub use commands::{dress, drawn, poll, reload};
 use keys::{Chord, DEFAULT_RESERVED};
 use x11::Windows;
 

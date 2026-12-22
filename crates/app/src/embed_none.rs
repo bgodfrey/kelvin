@@ -38,6 +38,10 @@ pub fn answer_first(api: Box<Callback>) -> Box<Callback> {
 
 pub fn dress(_: &mut State) {}
 
+pub fn reload(_: &mut State) -> bool {
+    false
+}
+
 pub fn drawn(_: &State) {}
 
 pub fn poll(_: &mut State, _: f64, _: &mut Tx) -> bool {

@@ -119,6 +119,7 @@ fn listed(names: &[String]) -> String {
 }
 
 const OUTSIDE: &str = "Another program";
+const ABOUT: &str = "changed elsewhere";
 
 pub(crate) fn external(s: &mut State, files: &[PathBuf]) -> bool {
     s.workspace.ensure_first();
@@ -152,8 +153,23 @@ fn forget(s: &mut State) -> Vec<ChangedElsewhere> {
     }).unwrap_or_default()
 }
 
+pub(crate) fn withdraw(s: &mut State) {
+    forget(s);
+    confirm::withdraw(s, ABOUT);
+}
+
+pub(crate) fn keep(s: &mut State) {
+    if let Some(engine) = &s.engine {
+        engine.accept_disk_changes();
+    }
+    withdraw(s);
+}
+
 fn save_before_reload(s: &mut State) -> bool {
     let marks = forget(s);
+    if let Some(engine) = &s.engine {
+        engine.accept_disk_changes();
+    }
     let saved = s.save_now() && !s.unsaved_project();
     if !saved {
         let active = s.workspace.active;
@@ -206,10 +222,7 @@ pub(crate) fn ask(s: &mut State) {
     let dialog = Dialog::new(&title, &message, |s: &mut State, answer| {
         let active = s.workspace.active;
         if answer.reply == Reply::No {
-            if let Some(engine) = &s.engine {
-                engine.accept_disk_changes();
-            }
-            forget(s);
+            keep(s);
             return;
         }
         if let Some(tab) = s.workspace.tabs.get_mut(active) {
@@ -223,6 +236,7 @@ pub(crate) fn ask(s: &mut State) {
             reload(s);
         });
     })
+    .about(ABOUT)
     .icon(Icon::Warning)
     .extra(&names.join("\n"))
     .buttons(&[(Reply::Yes, "Reload"), (Reply::No, "Keep this copy")], Some(if dirty { Reply::No } else { Reply::Yes }));
@@ -230,6 +244,9 @@ pub(crate) fn ask(s: &mut State) {
 }
 
 fn reload(s: &mut State) {
+    if crate::embed::reload(s) {
+        return;
+    }
     let Some(file) = opened_file(s) else { return };
     let title = tabs(s).get(s.workspace.active).map(|tab| tab.title.clone()).unwrap_or_default();
     crate::project_manager::demo::reopen(s, file, move |s, file| {

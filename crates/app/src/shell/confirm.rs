@@ -90,6 +90,7 @@ struct Check {
 }
 
 pub struct Dialog {
+    about: Option<&'static str>,
     title: String,
     message: String,
     extra: Option<String>,
@@ -136,6 +137,7 @@ impl Confirm {
 impl Dialog {
     pub fn new(title: &str, message: &str, then: impl FnOnce(&mut State, Answer) + 'static) -> Dialog {
         Dialog {
+            about: None,
             title: title.to_string(),
             message: message.to_string(),
             extra: None,
@@ -172,6 +174,11 @@ impl Dialog {
         if !extra.is_empty() {
             self.extra = Some(extra.to_string());
         }
+        self
+    }
+
+    pub fn about(mut self, about: &'static str) -> Dialog {
+        self.about = Some(about);
         self
     }
 
@@ -252,6 +259,13 @@ pub fn show(s: &mut State, dialog: Dialog) {
         return;
     }
     s.confirm.open = Some(Box::new(dialog));
+}
+
+pub fn withdraw(s: &mut State, about: &'static str) {
+    s.confirm.queue.retain(|dialog| dialog.about != Some(about));
+    if s.confirm.open.as_ref().is_some_and(|dialog| dialog.about == Some(about)) {
+        s.confirm.open = s.confirm.queue.pop_front();
+    }
 }
 
 #[cfg(test)]

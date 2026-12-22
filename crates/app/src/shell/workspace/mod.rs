@@ -200,7 +200,7 @@ fn title_of(s: &State) -> String {
     }
 }
 
-pub(super) fn opened_file(s: &State) -> Option<PathBuf> {
+pub(crate) fn opened_file(s: &State) -> Option<PathBuf> {
     match (&s.opening, s.engine.as_ref()) {
         (_, Some(engine)) => {
             let design = engine.design();
@@ -531,8 +531,12 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     changed
 }
 
+pub(crate) fn away_or_saving(s: &State) -> bool {
+    s.away.is_some() || s.saving.is_some()
+}
+
 fn poll_disk(s: &mut State, now: f64) -> bool {
-    if rune::is_headless() || !matches!(s.opening, Opening::Ready) || s.confirm.is_open() || s.away.is_some() || s.saving.is_some() {
+    if crate::embed::on() || rune::is_headless() || !matches!(s.opening, Opening::Ready) || s.confirm.is_open() || away_or_saving(s) {
         return false;
     }
     if now - s.workspace.last_disk_poll < 2.0 {

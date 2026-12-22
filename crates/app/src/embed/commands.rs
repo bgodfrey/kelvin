@@ -13,6 +13,7 @@ use kelvin_engine::kiid::Kiid;
 use rune::Tx;
 
 use super::keys::Chord;
+use super::reload::Watch;
 use super::x11::KINDS;
 use super::{SESSION, Session};
 use crate::preferences::appearance::Choice;
@@ -24,7 +25,7 @@ const SAMPLE: f64 = 0.25;
 const SETTLED: f64 = 0.25;
 const REPLY_SENT: f64 = 0.1;
 
-type Answer<T> = Result<T, ApiResponseStatus>;
+pub(super) type Answer<T> = Result<T, ApiResponseStatus>;
 
 #[derive(Default)]
 pub struct Main {
@@ -35,6 +36,7 @@ pub struct Main {
     start_theme: Option<ThemeMode>,
     own_appearance: Option<Choice>,
     quit_at: Option<f64>,
+    watch: Watch,
 }
 
 fn kind_of(view: View) -> Option<FrameKind> {
@@ -50,7 +52,7 @@ fn view_of(kind: FrameKind) -> Option<View> {
     [View::Board, View::Schematic, View::Board3d].into_iter().find(|view| kind_of(*view) == Some(kind))
 }
 
-fn known(kind: i32) -> Answer<FrameKind> {
+pub(super) fn known(kind: i32) -> Answer<FrameKind> {
     let kind = FrameKind::try_from(kind).unwrap_or(FrameKind::FkUnknown);
     if KINDS.contains(&kind) { Ok(kind) } else { Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not embed {}", kind.as_str_name()))) }
 }
@@ -226,6 +228,8 @@ impl Main {
             Command::Attach(request) => link.answer(attach(session, &request)),
             Command::ReservedKeys(request) => link.answer(reserve(session, &request)),
             Command::Select(request) => link.answer(select(s, &request)),
+            Command::Reload(request) => link.answer(self.watch.reload(s, session, &request)),
+            Command::Resolve(request) => link.answer(self.watch.resolve(s, session, &request)),
         }
     }
 
@@ -364,6 +368,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let _ = asked.reply.send(reply);
         changed = true;
     }
+    changed |= main.watch.poll(s, session, now, tx);
     main.report_view(s, session);
     main.sample(s, session, now, tx);
     if let Some((_, since)) = main.undrawn {
@@ -373,6 +378,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.wake_at(at);
     }
     changed
+}
+
+pub fn reload(s: &mut State) -> bool {
+    let Some(session) = SESSION.get() else { return false };
+    session.main.lock().unwrap_or_else(PoisonError::into_inner).watch.after_the_dialog(s, session);
+    true
 }
 
 pub fn drawn(s: &State) {

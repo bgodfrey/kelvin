@@ -26,6 +26,8 @@ pub enum Command {
     Close(pb::Close),
     Theme(pb::SetTheme),
     Select(pb::SelectItems),
+    Reload(pb::ReloadDocument),
+    Resolve(pb::ResolveConflict),
 }
 
 pub enum Routed {
@@ -251,6 +253,8 @@ impl Embed {
             Some("Close") => parse(&request).map(Command::Close),
             Some("SetTheme") => parse(&request).map(Command::Theme),
             Some("SelectItems") => parse(&request).map(Command::Select),
+            Some("ReloadDocument") => parse(&request).map(Command::Reload),
+            Some("ResolveConflict") => parse(&request).map(Command::Resolve),
             Some(_) => return Routed::Answer(self.unhandled(&name)),
         };
         match command {

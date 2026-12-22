@@ -7,7 +7,7 @@ use kelvin_engine::kiid::Kiid;
 use super::State;
 
 impl State {
-    pub(super) fn reselect_existing(&mut self) {
+    pub(crate) fn reselect_existing(&mut self) {
         let mut ids = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.selected));
         self.drop_deleted(&mut ids);
         self.set_selection(ids);

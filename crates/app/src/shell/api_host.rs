@@ -360,7 +360,7 @@ impl State {
         self.refresh(BoardChange::Whole);
     }
 
-    fn after_api_revert(&mut self, previous: Engine) {
+    pub(crate) fn after_revert(&mut self, previous: Engine, title: &str) {
         if let Some(engine) = self.engine.as_mut() {
             engine.host_app(knows_action);
             engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
@@ -370,7 +370,7 @@ impl State {
         self.engine_swapped();
         if worth_keeping(&previous) {
             self.hold_discarded(Discarded::Design(Box::new(previous)));
-            self.say_kept("A plugin reverted the project", "Your design and its undo history were kept.", RESTORE);
+            self.say_kept(title, "Your design and its undo history were kept.", RESTORE);
         }
     }
 
@@ -584,7 +584,7 @@ impl State {
                     let reply = server.handle_with(engine, request.connection, &request.bytes);
                     view = server.view().or(view);
                     if let Some(previous) = server.take_reverted() {
-                        self.after_api_revert(previous);
+                        self.after_revert(previous, "A plugin reverted the project");
                         known_markers = self.engine.as_ref().map(marker_ids).unwrap_or_default();
                     }
                     if let Some(old) = old_variables {
