@@ -82,6 +82,9 @@ message LibraryTableEntry
 
   // True if the library is writable (system libraries are usually not)
   bool writable = 9;
+
+  // The table's library type, such as KiCad; empty stands for KiCad. Backplane 0.17.3 sends it, bp.17.3 has no such field.
+  string plugin_type = 100;
 }
 
 

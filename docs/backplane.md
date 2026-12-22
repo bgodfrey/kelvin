@@ -122,6 +122,9 @@ Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`), `
 are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
 with `deg`, as the fork writes them.
 
+Library table entries have `plugin_type` (field 100), which Backplane 0.17.3 sends and bp.17.3 does not know: there, adding or
+making a library with `lib_table` fails, and with Kelvin it works.
+
 Libraries: bp.17.3 has no handler for `UpdateLibraryTableEntry` and `DeleteLibraryTableEntry` (Backplane then edits the table file
 and sends `ReloadLibrary`), and no `ImportLibraryItems` or `SaveLibraryItems`, so Kelvin answers those as unhandled too. Requests
 for design block libraries are unhandled.

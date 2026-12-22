@@ -27,6 +27,8 @@ use crate::utils::pack_any;
 use ct::library_command_status::Code;
 use ct::{LibraryLoadStatus, LibraryTableScope, LibraryType};
 
+const NATIVE: &str = "KiCad";
+
 fn answer(code: Code, message: Option<String>) -> ct::LibraryCommandStatus {
     ct::LibraryCommandStatus { code: code as i32, error_message: message }
 }
@@ -57,6 +59,7 @@ fn table_entry(library_type: LibraryType, row: &LibraryRow) -> ct::LibraryTableE
         disabled: row.disabled,
         hidden: row.hidden,
         writable: !row.disabled && atomic_file::is_writable(&row.path),
+        plugin_type: row.library_type.clone(),
     }
 }
 
@@ -177,16 +180,18 @@ pub(super) fn add_entry(engine: &mut Engine, request: &cmd::AddLibraryTableEntry
     }
     let row = LibraryTableRow {
         nickname: entry.nickname.clone(),
-        library_type: "KiCad".to_string(),
+        library_type: if entry.plugin_type.is_empty() { NATIVE.to_string() } else { entry.plugin_type.clone() },
         uri: if scope == LibraryScopeName::Project { project_uri(&entry.uri) } else { entry.uri.clone() },
         options: format_options(&entry.options.clone().into_iter().collect()),
         description: entry.description.clone(),
         disabled: entry.disabled,
         hidden: entry.hidden,
     };
+    let native = row.library_type == NATIVE;
     let library = row.resolved_uri(&engine.libraries().environment, path.parent().unwrap_or(Path::new("")));
     table.rows.push(row);
-    let written = create_library(kind, &library, entry.disabled).and_then(|()| atomic_file::write(&path, table.write().as_bytes()).map_err(|error| error.to_string()));
+    let made = if native { create_library(kind, &library, entry.disabled) } else { Ok(()) };
+    let written = made.and_then(|()| atomic_file::write(&path, table.write().as_bytes()).map_err(|error| error.to_string()));
     if let Err(error) = written {
         return Ok(answer(Code::LcsError, Some(error)));
     }
@@ -318,6 +323,17 @@ mod tests {
             assert_eq!((row.uri.as_str(), row.writable), (format!("${{KIPRJMOD}}/{made}").as_str(), true));
             assert!(items(&engine, &cmd::GetLibraryItems { r#type: library_type as i32, nickname: vec!["new".to_string()] }).unwrap().items.is_empty());
         }
+    }
+
+    #[test]
+    fn a_library_of_another_format_keeps_its_type_and_no_file_is_made_for_it() {
+        let directory = pic_programmer_copy("library-other");
+        let mut engine = Engine::open(&directory.join("pic_programmer.kicad_pcb")).unwrap();
+        let mut request = entry(LibraryType::LtFootprint, "vendor", "vendor/parts");
+        request.entry.as_mut().unwrap().plugin_type = "Altium Designer".to_string();
+        assert_eq!(add_entry(&mut engine, &request).unwrap().code(), Code::LcsOk);
+        assert!(!directory.join("vendor").exists());
+        assert!(fs::read_to_string(directory.join("fp-lib-table")).unwrap().contains("(type \"Altium Designer\")"));
     }
 
     #[test]
