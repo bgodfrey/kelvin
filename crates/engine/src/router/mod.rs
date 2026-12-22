@@ -46,6 +46,7 @@ mod pns_via_group;
 pub mod pns_walkaround;
 pub mod pcb_tuning_pattern;
 pub mod router_tool;
+pub mod sketch;
 pub mod time_limit;
 
 #[cfg(test)]

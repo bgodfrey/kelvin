@@ -583,7 +583,7 @@ fn named_areas_keep_both_parents_and_recheck_swapped_temporary_tracks() {
     });
     let ask = |layer, x, width| {
         let track = |index, net, x, width| RuleItem::Dummy(DummyUpdate {
-            kind: DummyKind::Track, index, layer, net, start: V2::new(x, 100_500_000), end: Some(V2::new(x, 101_500_000)), width,
+            kind: DummyKind::Track, index, layer, net, start: V2::new(x, 100_500_000), end: Some(V2::new(x, 101_500_000)), width, via: None,
         });
         let a = track(0, 1, 95_000_000, Some(200_000));
         let b = track(1, 2, x, width);

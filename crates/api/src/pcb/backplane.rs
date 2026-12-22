@@ -50,6 +50,7 @@ impl PcbHandler {
             "kiapi.board.commands.PlaceFootprintFromLibrary" => run(request, |client, request| self.place_footprint_from_library(engine, connection, client, &request)),
             "kiapi.backplane.SaveFootprintToLibrary" => run(request, |client, request| self.save_footprint_to_library(engine, connection, client, &request)),
             "kiapi.backplane.OptimizeTracks" => run(request, |client, request| self.optimize_tracks(engine, connection, client, &request)),
+            "kiapi.backplane.SketchRoute" => run(request, |client, request| self.sketch_route(engine, connection, client, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |client, request: bc::RefillZones| self.refill_zones(engine, client, &request)),
             "kiapi.board.commands.ImportNetlist" => run(request, |client, request| import_netlist(engine, client, &request)),
             "kiapi.board.commands.GetBoardDesignRules" => run(request, |_, request: bc::GetBoardDesignRules| {

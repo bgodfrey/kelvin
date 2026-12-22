@@ -111,6 +111,7 @@ pub type ItemFilter<'f> = &'f dyn Fn(ItemRef<'_>) -> bool;
 pub struct CollisionSearchOptions<'f> {
     pub different_nets_only: bool,
     pub override_clearance: i32,
+    pub override_positive_only: bool,
     pub limit_count: i32,
     pub kind_mask: i32,
     pub use_clearance_epsilon: bool,
@@ -123,6 +124,7 @@ impl Default for CollisionSearchOptions<'_> {
         CollisionSearchOptions {
             different_nets_only: true,
             override_clearance: -1,
+            override_positive_only: false,
             limit_count: -1,
             kind_mask: -1,
             use_clearance_epsilon: true,

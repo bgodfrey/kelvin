@@ -70,7 +70,7 @@ fn track_uuid(item: &BoardTrack) -> Kiid {
     }
 }
 
-fn board_via_type(via_type: ViaType) -> PcbViaType {
+pub(in crate::router) fn board_via_type(via_type: ViaType) -> PcbViaType {
     match via_type {
         ViaType::Blind => PcbViaType::Blind,
         ViaType::Buried => PcbViaType::Buried,
@@ -276,7 +276,7 @@ impl KicadIface<'_> {
         (0u32..).map(|copy| Kiid::from_name(&format!("{content} {copy}"))).find(|id| !used(id)).expect("a board holds fewer than 2^32 equal items")
     }
 
-    fn create_board_item(&self, item: ItemRef<'_>) -> Option<BoardTrack> {
+    pub(in crate::router) fn create_board_item(&self, item: ItemRef<'_>) -> Option<BoardTrack> {
         let mut new_item = match item.kind() {
             ARC_T => {
                 let arc = &item.as_arc().expect("an arc item is an arc").arc;

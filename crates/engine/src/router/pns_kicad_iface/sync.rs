@@ -92,7 +92,7 @@ impl KicadIface<'_> {
         self.generator_members.contains(&uuid)
     }
 
-    pub(super) fn via_drill_value(&self, via: &PcbVia) -> i32 {
+    pub(in crate::router) fn via_drill_value(&self, via: &PcbVia) -> i32 {
         if via.padstack.drill.size.x > 0 {
             return via.padstack.drill.size.x;
         }

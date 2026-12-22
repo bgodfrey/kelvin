@@ -32,6 +32,14 @@ pub enum DummyKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedVia {
+    pub via_type: ViaType,
+    pub top: PcbLayerId,
+    pub bottom: PcbLayerId,
+    pub size: Option<(i32, i32)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DummyUpdate {
     pub kind: DummyKind,
     pub index: usize,
@@ -40,6 +48,7 @@ pub struct DummyUpdate {
     pub start: V2,
     pub end: Option<V2>,
     pub width: Option<i32>,
+    pub via: Option<PlacedVia>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -294,6 +303,15 @@ impl BoardRules {
                         via.padstack.drill.start = update.layer;
                         via.net = update.net;
                         via.pos = update.start;
+                        if let Some(placed) = update.via {
+                            via.via_type = placed.via_type;
+                            via.padstack.drill.start = placed.top;
+                            via.padstack.drill.end = placed.bottom;
+                            if let Some((diameter, drill)) = placed.size {
+                                via.padstack.copper_layer_mut(F_CU).shape.size = V2::new(diameter, diameter);
+                                via.padstack.drill.size = V2::new(drill, drill);
+                            }
+                        }
                     }
                 }
                 ItemId::Track(slot as u32)
@@ -321,6 +339,12 @@ impl BoardRules {
         let a = self.set_tool_item(if matches!(a, ToolItem::Via { .. }) { 2 } else { 0 }, a);
         let b = b.map(|b| self.set_tool_item(1, b));
         self.with(|expr| self.engine.eval_rules(expr, ty, Some(a), b, layer))
+    }
+
+    pub fn eval_via(&self, ty: DrcConstraintType, via: &Via, layer: PcbLayerId) -> Constraint {
+        let slot = self.first_dummy + 8;
+        self.board.borrow_mut().tracks[slot] = BoardTrack::Via(via.clone());
+        self.with(|expr| self.engine.eval_rules(expr, ty, Some(ItemId::Track(slot as u32)), None, layer))
     }
 
     pub fn eval(&self, ty: DrcConstraintType, a: Option<RuleItem>, b: Option<RuleItem>, layer: PcbLayerId) -> Constraint {

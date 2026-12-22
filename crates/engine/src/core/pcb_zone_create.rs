@@ -27,7 +27,7 @@ use super::design::{DocId, Item};
 use super::pcb_draw::{DOCUMENT, add_drawing, checked_point, drawing_layer, new_shape};
 use super::pcb_item::BoardItem;
 use super::pcb_zone_edit::{EDIT_ZONE, edit_zones};
-use super::CommandError;
+use super::{CommandError, Engine};
 
 pub(super) const ADD_POLYGON: CommandDef = CommandDef {
     name: "board.add_polygon",
@@ -139,6 +139,12 @@ pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.InteractiveDrawing.ruleArea"],
     run: add_rule_area,
 };
+
+impl Engine {
+    pub fn new_zone(&self) -> Zone {
+        default_zone(self.project.as_ref())
+    }
+}
 
 fn default_zone(project: Option<&Project>) -> Zone {
     let mut zone = Zone::new();

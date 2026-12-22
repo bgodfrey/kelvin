@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use rustc_hash::FxHashMap as HashMap;
 
+use crate::backplane::compatible;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
@@ -12,18 +13,21 @@ use crate::pcb::board::Board;
 use crate::pcb::drc::dp_suffix::match_dp_suffix;
 use crate::pcb::drc::engine::Constraint as DrcConstraint;
 use crate::pcb::drc::eval::is_net_tie_exclusion;
-use crate::pcb::drc::item_props::{has_drilled_hole, is_keepout_zone, is_on_copper_layer, pad_of, zone_of};
+use crate::pcb::drc::item_props::{has_drilled_hole, has_hole, is_keepout_zone, is_on_copper_layer, pad_of, zone_of};
 use crate::pcb::expr::item::{all_items, ItemId as BoardId};
 use crate::pcb::item::{PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
-use crate::pcb::layer::{PcbLayerId, EDGE_CUTS, MARGIN};
+use crate::pcb::layer::{PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
 use crate::pcb::pad::PadAttrib;
+use crate::pcb::track::ViaType as PcbViaType;
 use crate::router::pns_item::{BoardItemRef, ItemId, ItemRef, NetHandle, ARC_T, HOLE_T, LINE_T, SEGMENT_T, VIA_T};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::{Constraint, ConstraintType, RuleResolver};
 use crate::router::pns_router::RouterIface;
+use crate::router::pns_via::{Via, ViaType};
 use crate::settings::layer_ids::PCB_LAYER_ID_COUNT;
 
-use super::rules::{BoardRules, DummyKind, DummyUpdate, RuleItem};
+use super::commit::board_via_type;
+use super::rules::{BoardRules, DummyKind, DummyUpdate, PlacedVia, RuleItem};
 use super::{board_layer_from_pns, net_code};
 
 const PCBNEW_LAYER_ID_START: i32 = 0;
@@ -36,6 +40,7 @@ struct TempSide {
     layer_end: i32,
     kind: i32,
     free_pad: bool,
+    micro: bool,
 }
 
 impl TempSide {
@@ -48,6 +53,7 @@ impl TempSide {
             layer_end: layers.end(),
             kind: item.kind(),
             free_pad: item.is_free_pad(),
+            micro: owning_via(item).is_some_and(|via| via.via_type == ViaType::Microvia),
         }
     }
 }
@@ -66,6 +72,10 @@ pub struct PcbnewRuleResolver<'b> {
 
 fn is_hole(item: Option<ItemRef<'_>>) -> bool {
     item.is_some_and(|i| i.of_kind(HOLE_T))
+}
+
+fn owning_via(item: ItemRef<'_>) -> Option<&Via> {
+    item.as_via().or_else(|| item.parent_pad_via().and_then(|owner| owner.as_via()))
 }
 
 fn host_type(ty: ConstraintType) -> DrcConstraintType {
@@ -185,7 +195,19 @@ impl<'b> PcbnewRuleResolver<'b> {
         self.board_id(parent)
     }
 
-    fn get_board_item(item: ItemRef<'_>, layer: PcbLayerId, index: usize) -> Option<RuleItem> {
+    fn placed_via(&self, item: ItemRef<'_>) -> PlacedVia {
+        match owning_via(item) {
+            Some(via) => PlacedVia {
+                via_type: board_via_type(via.via_type),
+                top: self.board_layer(via.base.layers.start()),
+                bottom: self.board_layer(via.base.layers.end()),
+                size: Some((via.diameter(via.base.layers.start()), via.drill)),
+            },
+            None => PlacedVia { via_type: PcbViaType::Through, top: F_CU, bottom: B_CU, size: None },
+        }
+    }
+
+    fn get_board_item(&self, item: ItemRef<'_>, layer: PcbLayerId, index: usize) -> Option<RuleItem> {
         let kind = match item.kind() {
             ARC_T => DummyKind::Arc,
             VIA_T | HOLE_T => DummyKind::Via,
@@ -194,7 +216,8 @@ impl<'b> PcbnewRuleResolver<'b> {
         };
         let end = (kind != DummyKind::Via).then(|| item.anchor(1));
         let net = if item.net().is_null() { -1 } else { net_code(item.net()) };
-        Some(RuleItem::Dummy(DummyUpdate { kind, index, layer, net, start: item.anchor(0), end, width: None }))
+        let via = (kind == DummyKind::Via && compatible()).then(|| self.placed_via(item));
+        Some(RuleItem::Dummy(DummyUpdate { kind, index, layer, net, start: item.anchor(0), end, width: None, via }))
     }
 
     fn evaluate_line_segments(
@@ -219,6 +242,7 @@ impl<'b> PcbnewRuleResolver<'b> {
                 start: chain.cpoint(i),
                 end: Some(chain.cpoint(i + 1)),
                 width: Some(line.width()),
+                via: None,
             });
             let constraint = if line_is_first {
                 self.rules.eval(ty, Some(dummy), opposing, layer)
@@ -243,13 +267,13 @@ impl<'b> PcbnewRuleResolver<'b> {
             let (a1, a2) = (chain_a.cpoint(i), chain_a.cpoint(i + 1));
             let mut box_a = segment_box(a1, a2);
             box_a.inflate_by(proximity);
-            let dummy_a = DummyUpdate { kind: DummyKind::Track, index: 0, layer, net: net(a), start: a1, end: Some(a2), width: Some(line_a.width()) };
+            let dummy_a = DummyUpdate { kind: DummyKind::Track, index: 0, layer, net: net(a), start: a1, end: Some(a2), width: Some(line_a.width()), via: None };
             for j in 0..chain_b.segment_count() {
                 let (b1, b2) = (chain_b.cpoint(j), chain_b.cpoint(j + 1));
                 if !box_a.intersects(&segment_box(b1, b2)) {
                     continue;
                 }
-                let dummy_b = DummyUpdate { kind: DummyKind::Track, index: 1, layer, net: net(b), start: b1, end: Some(b2), width: Some(line_b.width()) };
+                let dummy_b = DummyUpdate { kind: DummyKind::Track, index: 1, layer, net: net(b), start: b1, end: Some(b2), width: Some(line_b.width()), via: None };
                 let constraint = self.rules.eval(ty, Some(RuleItem::Dummy(dummy_a)), Some(RuleItem::Dummy(dummy_b)), layer);
                 if pick_smaller_constraint(&mut best, constraint) {
                     return best;
@@ -416,9 +440,13 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
             return false;
         }
         if let Some(parent) = self.hole_parent(item) {
-            return has_drilled_hole(self.board, parent);
+            let any_hole = compatible() && parent.kicad_type(self.board) == PCB_PAD_T;
+            return if any_hole { has_hole(self.board, parent) } else { has_drilled_hole(self.board, parent) };
         }
         let parent = item.parent().or_else(|| item.parent_pad_via().and_then(|pv| pv.parent()));
+        if compatible() && parent.is_none() {
+            return owning_via(item).is_some_and(|via| matches!(via.via_type, ViaType::Through | ViaType::Blind | ViaType::Buried));
+        }
         parent.and_then(|p| self.rules.appended_track(p.uuid)).is_some_and(|index| self.rules.with(|expr| has_drilled_hole(expr.board, BoardId::Track(index))))
     }
 
@@ -443,7 +471,7 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
         }
         let zone = zone_of(self.board, zone_id).expect("a keepout is a zone");
 
-        let other = Self::get_board_item(item, self.board_layer(obstacle.layer()), 0);
+        let other = self.get_board_item(item, self.board_layer(obstacle.layer()), 0);
         *enforce = match other {
             None => false,
             Some(RuleItem::Dummy(dummy)) => match dummy.kind {
@@ -491,10 +519,10 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
 
         let host_constraint = if (line_a_segments || line_b_segments) && lines_bbox_overlap() {
             if let Some(a) = item_a.filter(|_| parent_a.is_none() && !line_a_segments) {
-                parent_a = Self::get_board_item(a, board_layer, 0);
+                parent_a = self.get_board_item(a, board_layer, 0);
             }
             if let Some(b) = item_b.filter(|_| parent_b.is_none() && !line_b_segments) {
-                parent_b = Self::get_board_item(b, board_layer, 1);
+                parent_b = self.get_board_item(b, board_layer, 1);
             }
 
             if line_a_segments && line_b_segments {
@@ -506,10 +534,10 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
             }
         } else {
             if let Some(a) = item_a.filter(|_| parent_a.is_none()) {
-                parent_a = Self::get_board_item(a, board_layer, 0);
+                parent_a = self.get_board_item(a, board_layer, 0);
             }
             if let Some(b) = item_b.filter(|_| parent_b.is_none()) {
-                parent_b = Self::get_board_item(b, board_layer, 1);
+                parent_b = self.get_board_item(b, board_layer, 1);
             }
             parent_a.map(|a| self.rules.eval(host, Some(a), parent_b, board_layer))
         };

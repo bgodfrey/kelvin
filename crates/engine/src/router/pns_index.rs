@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::box2::Box2I;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_index::ShapeIndex;
+use crate::geom::shape_rect::ShapeRect;
 
 use super::pns_item::{ItemId, ItemRef, NetHandle, INVALID_T};
 
@@ -102,6 +103,16 @@ impl Index {
             total += self.query_single(i as i32, shape, min_distance, visitor);
         }
         total
+    }
+
+    pub fn query_layer(&self, layer: i32, area: &Box2I, distance: i32, visitor: &mut impl FnMut(ItemId)) {
+        if let Some(index) = usize::try_from(layer).ok().and_then(|layer| self.sub_indices.get(layer)) {
+            let rect = ShapeRect::from_pos_size(area.origin(), area.width() as i32, area.height() as i32);
+            index.query(&ShapeRef::Rect(&rect), distance, |id| {
+                visitor(id);
+                true
+            });
+        }
     }
 
     pub fn get_items_for_net(&self, net: NetHandle) -> Option<&Vec<ItemId>> {

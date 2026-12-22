@@ -12,7 +12,7 @@ use super::pns_arc::Arc;
 use super::pns_hole::Hole;
 use super::pns_layerset::PnsLayerRange;
 use super::pns_line::Line;
-use super::pns_node::{CollisionSearchContext, NodeId, Obstacle, World};
+use super::pns_node::{CollisionSearchContext, CollisionSearchOptions, NodeId, Obstacle, World};
 use super::pns_router::RouterIface;
 use super::pns_segment::Segment;
 use super::pns_solid::Solid;
@@ -619,6 +619,38 @@ fn should_we_consider_hole_collisions(item: &ItemRef<'_>, head: &ItemRef<'_>) ->
 
 pub(super) type ViaClearances = rustc_hash::FxHashMap<(ItemId, ItemKey), i32>;
 
+pub(super) fn collision_candidate(item: &ItemRef<'_>, head: &ItemRef<'_>) -> bool {
+    !item.same(head) && should_we_consider_hole_collisions(item, head)
+}
+
+pub(super) fn collision_clearance(item: ItemRef<'_>, head: ItemRef<'_>, world: &World<'_>, options: &CollisionSearchOptions<'_>) -> i32 {
+    clearance_between(item, head, world, options, || world.get_clearance(item, head, options.use_clearance_epsilon))
+}
+
+fn clearance_between(item: ItemRef<'_>, head: ItemRef<'_>, world: &World<'_>, options: &CollisionSearchOptions<'_>, resolve: impl FnOnce() -> i32) -> i32 {
+    let resolver = world.get_rule_resolver();
+    let iface = world.iface();
+    let run_physical_only = resolver.is_some_and(|r| r.has_user_defined_physical_constraint());
+    let different_nets_only = options.different_nets_only && !(item.kind() == HOLE_T && head.kind() == HOLE_T);
+    let mut enforce = false;
+    let is_keepout = |a: &ItemRef<'_>, b: &ItemRef<'_>, enforce: &mut bool| resolver.is_some_and(|r| r.is_keepout(*a, *b, enforce));
+
+    if different_nets_only && item.net() == head.net() && !head.net().is_null() && !run_physical_only {
+        -1
+    } else if different_nets_only && (item.is_free_pad() || head.is_free_pad()) && !run_physical_only {
+        -1
+    } else if is_keepout(&item, &head, &mut enforce) || is_keepout(&head, &item, &mut enforce) {
+        if enforce { 0 } else { -1 }
+    } else if iface.is_some_and(|i| !i.is_flashed_on_layer_range(item, &head.layers()) || !i.is_flashed_on_layer_range(head, &item.layers())) {
+        -1
+    } else if options.override_clearance >= 0 && !options.override_positive_only {
+        options.override_clearance
+    } else {
+        let own = resolve();
+        if options.override_clearance >= 0 && own > 0 { options.override_clearance } else { own }
+    }
+}
+
 pub(super) fn collide_simple(
     this: Probe<'_>,
     head: Probe<'_>,
@@ -673,44 +705,17 @@ pub(super) fn collide_simple(
         return false;
     }
 
-    let iface = world.iface();
-    let mut different_nets_only = true;
-    let mut enforce = false;
-    let clearance;
-
-    if let Some(ctx) = ctx.as_ref() {
-        different_nets_only = ctx.options.different_nets_only;
-    }
-    if item.kind() == HOLE_T && hitem.kind() == HOLE_T {
-        different_nets_only = false;
-    }
-
-    let is_keepout = |a: &ItemRef<'_>, b: &ItemRef<'_>, enforce: &mut bool| {
-        resolver.is_some_and(|r| r.is_keepout(*a, *b, enforce))
-    };
-
-    if different_nets_only && item.net() == hitem.net() && !hitem.net().is_null() && !run_physical_only {
-        clearance = -1;
-    } else if different_nets_only && (item.is_free_pad() || hitem.is_free_pad()) && !run_physical_only {
-        clearance = -1;
-    } else if is_keepout(&item, &hitem, &mut enforce) || is_keepout(&hitem, &item, &mut enforce) {
-        clearance = if enforce { 0 } else { -1 };
-    } else if iface.is_some_and(|i| !i.is_flashed_on_layer_range(item, &hitem.layers())) {
-        clearance = -1;
-    } else if iface.is_some_and(|i| !i.is_flashed_on_layer_range(hitem, &item.layers())) {
-        clearance = -1;
-    } else if let Some(cl) = ctx.as_ref().map(|c| c.options.override_clearance).filter(|cl| *cl >= 0) {
-        clearance = cl;
-    } else {
-        let use_epsilon = ctx.as_ref().is_some_and(|c| c.options.use_clearance_epsilon);
-        let resolve = || world.get_clearance(item, hitem, use_epsilon);
-        clearance = match (via_clearances, item.id, head.key) {
+    let plain = CollisionSearchOptions { use_clearance_epsilon: false, ..CollisionSearchOptions::default() };
+    let options = ctx.as_ref().map_or(&plain, |ctx| ctx.options);
+    let clearance = clearance_between(item, hitem, world, options, || {
+        let resolve = || world.get_clearance(item, hitem, options.use_clearance_epsilon);
+        match (via_clearances, item.id, head.key) {
             (Some(cache), Some(id), ItemKey::Head | ItemKey::HeadHole) if this.key == ItemKey::Stored(id) => {
                 *cache.entry((id, head.key)).or_insert_with(resolve)
             }
             _ => resolve(),
-        };
-    }
+        }
+    });
 
     if clearance < 0 {
         return collisions_found;

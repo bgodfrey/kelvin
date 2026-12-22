@@ -185,6 +185,13 @@ impl Engine {
         self.preview_batch_staged(calls, look).map(|(diff, seen, _)| (diff, seen))
     }
 
+    pub fn preview_typed_with<R>(&mut self, calls: &[Call], typed: typed_items::Typed, look: impl FnOnce(&Design) -> R) -> Result<R, BatchError> {
+        let (pickers, _, _) = self.run(calls, typed)?;
+        let seen = look(&self.design);
+        self.put_back(pickers);
+        Ok(seen)
+    }
+
     pub fn undo(&mut self) -> Option<Applied> {
         #[cfg(any(test, debug_assertions))]
         if self.panic_in_undo {

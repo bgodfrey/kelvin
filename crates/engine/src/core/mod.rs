@@ -121,6 +121,8 @@ pub use pcb_route_couple::share_of;
 mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
+#[cfg(test)]
+mod sketch_route_tests;
 mod pcb_courtyard_conflicts;
 mod board_facts;
 pub use board_facts::CourtyardFacts;

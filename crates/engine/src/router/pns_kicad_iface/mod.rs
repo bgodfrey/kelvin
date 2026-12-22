@@ -34,6 +34,7 @@ use super::pns_sizes_settings::SizesSettings;
 use super::pns_solid::Solid;
 use super::pns_topology_dp::TuningBoardItems;
 
+pub(in crate::router) use commit::board_via_type;
 pub use commit::{BoardChange, BoardChanges, GeneratorChangeSet, GeneratorChanges};
 pub use preview::{Preview, PreviewItem, PreviewShape};
 pub use length::{length_board, length_calculation_item, tuning_board_items};

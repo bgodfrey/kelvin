@@ -23,11 +23,11 @@ use crate::server::{bad_request, run, status, ApiResult};
 const ARRAYS: [(&str, &str, &str); 6] =
     [("corridor", "corridors", "c"), ("plane", "planes", "p"), ("group", "groups", "g"), ("split", "splits", "s"), ("note", "notes", "n"), ("constraint", "constraints", "k")];
 
-struct Change<'a> {
-    client: &'a str,
-    label: &'a str,
-    op: &'a str,
-    items: Vec<String>,
+pub(super) struct Change<'a> {
+    pub client: &'a str,
+    pub label: &'a str,
+    pub op: &'a str,
+    pub items: Vec<String>,
 }
 
 fn is_agent(client: &str) -> bool {
@@ -59,7 +59,7 @@ fn merge_patch(target: &mut Value, patch: &Value) {
     }
 }
 
-fn audit(engine: &Engine, plan: &BoardPlan) -> Result<(Audit, Progress), ApiResponseStatus> {
+pub(super) fn audit(engine: &Engine, plan: &BoardPlan) -> Result<(Audit, Progress), ApiResponseStatus> {
     let (_, board) = board(engine)?;
     let project = engine.project.as_ref().map(|project| &project.file);
     let design = BoardDesignSettings::load(project, board);
@@ -69,7 +69,7 @@ fn audit(engine: &Engine, plan: &BoardPlan) -> Result<(Audit, Progress), ApiResp
     Ok((audit, progress))
 }
 
-fn plan(engine: &Engine) -> Result<Arc<BoardPlan>, ApiResponseStatus> {
+pub(super) fn plan(engine: &Engine) -> Result<Arc<BoardPlan>, ApiResponseStatus> {
     board(engine).map(|(_, board)| board.plan.clone())
 }
 
@@ -322,6 +322,10 @@ impl PcbHandler {
                 self.commit_plan(engine, next, Change { client, label: "Back to planning", op: "replan", items: Vec::new() })?;
                 answer(engine)
             }),
+            "RoutePlan" => run(request, |client, request: bp::RoutePlan| {
+                validate_document(engine, request.board.as_ref())?;
+                self.route_plan(engine, client, &request)
+            }),
             "VerifyPlan" => run(request, |client, request: bp::VerifyPlan| {
                 validate_document(engine, request.board.as_ref())?;
                 let mut next = (*plan(engine)?).clone();
@@ -337,7 +341,7 @@ impl PcbHandler {
         })
     }
 
-    fn commit_plan(&self, engine: &mut Engine, mut next: BoardPlan, change: Change) -> Result<(), ApiResponseStatus> {
+    pub(super) fn commit_plan(&self, engine: &mut Engine, mut next: BoardPlan, change: Change) -> Result<(), ApiResponseStatus> {
         let current = plan(engine)?;
         next.history.clone_from(&current.history);
         next.revision = current.revision;

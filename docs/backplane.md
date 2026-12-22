@@ -111,7 +111,7 @@ With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: t
 Not there yet: `SetBoardDesignRules` (refused), `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
 checks Kelvin does not have (left out of `GetBoardDesignRules`), the messages for custom properties, ellipses, line endings
 and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols, and the
-simulation, `SketchRoute` and `RoutePlan` APIs. Changing design variants or the file of an existing sheet through the
+simulation API. Changing design variants or the file of an existing sheet through the
 schematic API is refused with a message.
 
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
@@ -160,8 +160,19 @@ of the API, `pcb/plan/` of the engine). `GetPlan`, `ProposePlan`, `UpdatePlan`, 
 `VerifyPlan` work with and without a window. The plan is saved beside the board as `.kicad_plan`, in the fork's format, and
 each change is one undo step. Only the person approves: a client named `agent:...` is refused.
 
-Not there yet: `RoutePlan`, `SketchRoute`, the plan view in the editor and `SelectPlanItems`, so `routing-plan` is not among
-the announced capabilities and Backplane does not offer its plan tools with Kelvin.
+`SketchRoute` routes the unrouted connections of the named items, `RoutePlan` the approved corridors of the plan, a few nets per
+call, and then pours the approved planes. Both use the fork's sketch router, ported in `router/sketch/` of the engine, with the
+rules of the board. `SketchRoute` joins an open commit; each step of `RoutePlan` is an undo step for the copper and one for the
+progress. `BACKPLANE_SKETCH_TRACE=1` prints each search, as in the fork; `BACKPLANE_SKETCH_OFF` is not ported.
+
+With the switch the interactive router also takes over two changes of the fork: a via that is still being placed counts as a
+drilled hole, and so does a slotted pad hole, so new holes keep the hole-to-hole distance from them, also within one net; and
+the rules see the type, layers and size of such a via.
+
+bp.17.3 can route the same request differently from one run to the next: three or more connections between two parts are routed
+away from the part whose object has the lower memory address. Kelvin starts at the part that comes first in the board.
+
+Not there yet: the plan view in the editor and `SelectPlanItems` (`plan-keys`, `plan-view-api`, `plan-select`).
 
 Different on purpose: a plan file that cannot be read is never written over. bp.17.3 forgets the read error on `UpdatePlan`
 and then saves over the file.
@@ -280,6 +291,13 @@ API, Kelvin against bp.17.3, each on its own project copies:
   adding, changing and removing a library, listing it, saving footprints to it and placing one again. `lib_import`, and
   `lib_save` with `from` or `definition`, need `ImportLibraryItems` and `SaveLibraryItems`, which neither program has. The hub
   shortens a long library list by size, so it shows a few global libraries fewer with Kelvin, whose rows carry `plugin_type`.
+- Routing plan (`phase0/plan_check.py`), 49 steps each on boards A, C, F and G: the answers are equal but for the wording of JSON
+  errors and, on G, two roundings.
+- `SketchRoute` (`phase0/route_check.py`), 16 requests each on boards A to F, the tracks of one to 24 nets taken off and routed again:
+  tracks and vias are equal, and so is the length of each search. With rounded corners the reported total length differs by a few nm.
+  On board B 24 nets gave two results in bp.17.3, one per direction (above); Kelvin, started from either end, gives the same two. Not checked: board G.
+- `RoutePlan` (`phase0/route_plan_check.py`), step by step with stops, planes and an open commit, on boards A, C and F: equal but
+  for the thieving and lock settings of zones.
 - Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
 
 Schematic API, on the 7 projects with schematics:

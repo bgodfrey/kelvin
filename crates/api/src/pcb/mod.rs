@@ -30,8 +30,10 @@ mod query_shape;
 mod query_shape_poly;
 mod query_step;
 mod query_zone;
+mod route_plan;
 mod save_footprint;
 mod session;
+mod sketch_route;
 mod stackup;
 mod variants;
 
@@ -63,6 +65,7 @@ pub struct PcbHandler {
     commits: Commits,
     rules_read: BTreeMap<String, String>,
     session: session::Session,
+    plan_routing: route_plan::PlanRouting,
     item_settings: BTreeMap<Kiid, item_settings::ItemSettings>,
     pub(crate) save_gate: Option<SaveGate>,
     pub(crate) keep_reverted: bool,
@@ -79,7 +82,7 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), rules_read: BTreeMap::new(), session: session::Session::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), rules_read: BTreeMap::new(), session: session::Session::default(), plan_routing: route_plan::PlanRouting::default(), item_settings: BTreeMap::new(), save_gate: None, keep_reverted: false, reverted: None }
     }
 
     pub(crate) fn document(&self, engine: &Engine) -> Result<ct::DocumentSpecifier, ApiResponseStatus> {

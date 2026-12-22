@@ -245,6 +245,20 @@ impl World<'_> {
         None
     }
 
+    pub(in crate::router) fn items_nearby(&self, node: NodeId, layer: i32, area: &Box2I, distance: i32) -> Vec<ItemId> {
+        let data = self.node(node);
+        let mut items = Vec::new();
+        data.index.query_layer(layer, area, distance, &mut |id| items.push(id));
+        if data.parent.is_some() {
+            self.node(data.root).index.query_layer(layer, area, distance, &mut |id| {
+                if !self.overrides(node, id) {
+                    items.push(id);
+                }
+            });
+        }
+        items
+    }
+
     pub fn hit_test(&self, node: NodeId, point: V2) -> ItemSet {
         let mut items = ItemSet::new();
         let s = ShapeCircle::new(point, 0);
