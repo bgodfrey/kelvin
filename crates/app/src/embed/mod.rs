@@ -1,9 +1,11 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) common/backplane_embed.cpp and
 // kicad/kicad.cpp (--embedded, --parent-window, --toplevel-window, --api-socket, --parent-pid, --theme).
 
+mod checks;
 mod commands;
 mod keys;
 mod library;
+mod markers;
 mod reload;
 mod selection;
 mod x11;
@@ -23,6 +25,7 @@ use kelvin_engine::kiid::Kiid;
 use rune::Waker;
 
 pub use commands::{dress, drawn, poll, reload};
+pub use markers::{clicked, rings};
 use keys::{Chord, DEFAULT_RESERVED};
 use x11::Windows;
 
@@ -51,6 +54,7 @@ struct Session {
     asked: Mutex<VecDeque<Asked>>,
     shown: Mutex<VecDeque<FrameKind>>,
     waker: OnceLock<Waker>,
+    markers: Mutex<markers::Sets>,
     main: Mutex<commands::Main>,
 }
 
@@ -159,6 +163,7 @@ pub fn start() {
         asked: Mutex::default(),
         shown: Mutex::default(),
         waker: OnceLock::new(),
+        markers: Mutex::default(),
         main: Mutex::new(commands::Main::starting_in(options.theme)),
     };
     if SESSION.set(session).is_err() {

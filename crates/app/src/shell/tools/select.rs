@@ -17,7 +17,7 @@ use super::super::keymap::Action;
 use super::super::{State, View};
 use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
-pub(super) const DRAG_SLOP: f32 = 4.0;
+pub(crate) const DRAG_SLOP: f32 = 4.0;
 const DISAMBIGUATION_DELAY: f64 = 0.5;
 const BUSY_DELAY: f64 = 0.1;
 const HEADLESS_PICK_WAIT: f64 = 0.5;

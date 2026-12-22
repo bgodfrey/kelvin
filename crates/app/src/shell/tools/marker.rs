@@ -7,7 +7,7 @@ const MARKER_BODY: f64 = 13.0;
 const SCH_MARKER_SCALE: f64 = 1500.0;
 const BOARD_MARKER_SCALE_NM: f64 = 162_500.0;
 
-pub(super) fn marker_at(s: &State, local: [f32; 2]) -> Option<u32> {
+pub(crate) fn marker_at(s: &State, local: [f32; 2]) -> Option<u32> {
     let board = match s.ui.view {
         View::Board => true,
         View::Schematic => false,

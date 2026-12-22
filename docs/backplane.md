@@ -178,8 +178,8 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems` | Gerber and simulator frames |
-| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed | Dialogs, progress, comments, markers, checks, plan view |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker` | Gerber and simulator frames |
+| Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked | Dialogs, progress of other work, comments, plan view, `canvas-idle` |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the schematic has changes, because Kelvin holds both in one project.
@@ -195,6 +195,19 @@ The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability 
   has unsaved changes. Reloading the board or the schematic keeps the open items.
 - A symbol opened from the schematic is reported by its library name, as in the fork. `ShowFrame` with that same name keeps the
   schematic's copy open; the fork loads the library's symbol.
+
+Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
+`embed-host-markers`, `click-marker`):
+
+- A check started by the host leaves the view, the panel and the person's own check settings as they are. The results show in Kelvin's
+  Checks panel like those of a check started there.
+- The electrical check of the editor leaves power symbols out of the annotation test when the switch is on, as the fork does on every run.
+- A marker keeps its id while the same finding is found again. The host's markers are rings of a fixed size on screen, on the sheet they
+  belong to; one that names only items follows them.
+- Without a schematic the fork's design rule check ends with an error when `parity` is asked for, as Backplane always does; Kelvin checks the
+  board and leaves parity out.
+- Tested with `phase0/embed/marks.py` on Kelvin and bp.17.3, every marker compared by type, severity, text, place, items, layer and sheet:
+  board A equal (205), F equal but for the known `silk_overlap` (211 of 212 and 2 of 2), G 256 of 258, the rest in the table at the end.
 
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 
@@ -300,6 +313,7 @@ Backplane learns a runtime's features from `manifest.json` in its root folder, n
 | DRC `holes_co_located`: the board has 685 pairs; bp.13.5 reports 199 (the limit), bp.17.3 1, Kelvin 68. A KiCad bug, not copied: `testHoleAgainstHole` returns false for a via that shares no layer, which ends the search, so the count depends on the search tree's order | board B |
 | DRC `unconnected_items`, 24 of 499 (the limit) are other items | board D |
 | DRC `silk_overlap`, one more in the fork | board F |
+| DRC `silk_over_copper`: two markers sit 0.2 and 0.4 mm further along the same pad | board G |
 | ODB++: everything in a folder named after the board, plus stackup, metadata, tenting and rout files | all boards |
 | S-expression netlist lists the symbol libraries | all with schematics |
 | Netlist leaves out a no-connect pin (J1 pin 3) | board G |

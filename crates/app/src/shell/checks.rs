@@ -3,6 +3,7 @@ mod after_edit;
 pub(in crate::shell) mod edit;
 pub(crate) mod inspect;
 mod detail;
+mod host;
 mod list;
 mod measure;
 mod panel;
@@ -10,6 +11,7 @@ pub(super) mod price_cliffs;
 mod run;
 
 pub use edit::{CheckPick, pick};
+pub use host::Found;
 pub use measure::measurement_tag;
 pub use panel::{PANEL_MIN_W, PANEL_W, overlay, right_panel};
 pub use run::{Checker, Checks, Row, Section, erc_scene_finish, seed_erc_error};

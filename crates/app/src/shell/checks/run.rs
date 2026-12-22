@@ -180,6 +180,7 @@ pub struct Checks {
     pub(super) saving: Vec<Receiver<super::edit::SavedReport>>,
     pub picked: Vec<u32>,
     pub problem: Option<Problem>,
+    pub(super) for_the_host: bool,
     ids: HashMap<(Checker, String, u32), u32>,
     listed: [Vec<u32>; 2],
     next_id: u32,
@@ -215,6 +216,7 @@ impl Default for Checks {
             saving: Vec::new(),
             picked: Vec::new(),
             problem: None,
+            for_the_host: false,
             ids: HashMap::new(),
             listed: Default::default(),
             next_id: 1,
@@ -227,7 +229,7 @@ impl Checks {
         Checks { severities: self.severities, pages: self.pages, refill_zones: self.refill_zones, test_footprints: self.test_footprints, next_id: self.next_id, ..Checks::default() }
     }
 
-    fn list_ids(&mut self, checker: Checker) {
+    pub(super) fn list_ids(&mut self, checker: Checker) {
         let keys: Vec<&str> = match checker {
             Checker::Electrical => self.erc.iter().flat_map(|f| f.markers.markers.iter().map(|m| m.node.key.as_str())).collect(),
             Checker::Design => self.drc.iter().flat_map(|f| f.markers.markers.iter().map(|m| m.node.key.as_str())).collect(),
@@ -448,6 +450,9 @@ impl State {
         let of = self.engine.as_ref().map(|engine| (engine.stamp(), self.engine_nonce));
         self.checks.running = Some(Running { checker, progress, result, started: self.ui.now, phases, busy: false, of });
         self.checks.comment = None;
+        if self.checks.for_the_host {
+            return;
+        }
         self.set_view(match checker {
             Checker::Electrical => View::Schematic,
             Checker::Design => View::Board,

@@ -1,9 +1,18 @@
 // Port of KiCad 10.0.8 common/rc_item.cpp (RC_TREE_MODEL: rebuildTree, GetValue, PrevMarker, NextMarker).
 
+use crate::geom::V2;
 use crate::jobs::{RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::kiid::Kiid;
 
 pub const TREE_LIMIT: usize = 1000;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemDetail {
+    pub id: Kiid,
+    pub text: String,
+    pub at: V2,
+    pub sheet: String,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkerNode {
@@ -38,6 +47,10 @@ impl MarkerNode {
             normal: if severity == RPT_SEVERITY_EXCLUSION { code_severity } else { severity },
             excluded: false,
         }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     pub fn code_severity(&self) -> i32 {

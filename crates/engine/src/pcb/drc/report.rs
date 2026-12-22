@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use crate::rc_tree::ItemDetail;
 use crate::geom::vector2d::V2;
 use crate::kiid::Kiid;
 use crate::libeval::drc_rule::Severity;
@@ -378,6 +379,23 @@ impl<'a> ReportContext<'a> {
 
     pub fn item_text(&self, uuid: Kiid) -> String {
         self.lookup(uuid).map(|named| self.description(&named)).unwrap_or_default()
+    }
+
+    pub fn json_items(&self, violation: &Violation) -> Vec<ItemDetail> {
+        let item = |id: Kiid| {
+            let named = self.lookup(id)?;
+            let text = match &named {
+                Named::Board => self.description(&named),
+                Named::Item(item) => item_description(self.board.board, *item, EdaUnits::Mm),
+            };
+            Some(ItemDetail { id, text, at: self.position(&named), sheet: String::new() })
+        };
+        [violation.main_item(), violation.aux_item()].into_iter().filter_map(item).collect()
+    }
+
+    pub fn marker_layer_name(&self, violation: &Violation) -> String {
+        let layer = violation.marker_layer();
+        if layer.0 < 0 { String::new() } else { self.board.board.layer_name(layer) }
     }
 
     fn position(&self, named: &Named) -> V2 {

@@ -77,15 +77,17 @@ pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overr
     })
 }
 
+fn annotation_of_every_run(netlist: &Netlist, settings: &ErcSettings) -> Vec<Marker> {
+    // Forced by Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/erc/erc.cpp ERC_TESTER::TestAnnotation: every run checks the annotation, power symbols left out.
+    let mut markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::NonPower);
+    markers.retain(|marker| settings.is_test_enabled(marker.item.code));
+    markers
+}
+
 pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
-    // Forced by Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/erc/erc.cpp ERC_TESTER::TestAnnotation: every run checks the annotation.
-    let annotation = if crate::backplane::compatible() {
-        annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::NonPower)
-    } else {
-        Vec::new()
-    };
+    let annotation = if crate::backplane::compatible() { annotation_of_every_run(netlist, settings) } else { Vec::new() };
     let mut erc = Erc::new(netlist, settings);
-    for marker in annotation.into_iter().filter(|marker| settings.is_test_enabled(marker.item.code)) {
+    for marker in annotation {
         erc.screens.add(marker);
     }
     crate::trace::mark("erc: new");
@@ -93,7 +95,11 @@ pub fn run(netlist: &mut Netlist, settings: &ErcSettings) -> Vec<Marker> {
 }
 
 pub fn run_dialog(netlist: &mut Netlist, settings: &ErcSettings, progress: Option<&ProgressReporter>, show_all_errors: bool) -> Vec<Marker> {
-    let markers = annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::All);
+    let markers = if crate::backplane::compatible() {
+        annotation_of_every_run(netlist, settings)
+    } else {
+        annotation::annotation_markers(netlist, &annotation::project_annotation_settings(netlist), SymbolFilter::All)
+    };
     let mut erc = Erc::new(netlist, settings);
     erc.show_all_errors = show_all_errors;
     for marker in markers {

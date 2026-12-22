@@ -11,7 +11,7 @@ pub(super) mod autoroute_repair;
 pub(super) mod autoroute_panel;
 pub(super) mod autoroute_review;
 mod marker;
-use self::marker::marker_at;
+pub(crate) use self::marker::marker_at;
 pub mod hover;
 mod cursors;
 pub mod edit_keys;

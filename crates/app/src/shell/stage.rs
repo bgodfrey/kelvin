@@ -532,6 +532,15 @@ impl State {
         self.selection_bounds_in(view).into_iter().chain(on_nets).reduce(super::sheets::join)
     }
 
+    pub(crate) fn centre_of_items(&self, view: View, ids: &std::collections::HashSet<kelvin_engine::kiid::Kiid>) -> Option<V2> {
+        let (lo, hi) = match (view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => sheets.bounds(&self.canvases[SHEET].scene, ids),
+            (View::Board, _, Some(pcb)) => pcb.bounds(&self.canvases[BOARD].scene, ids),
+            _ => None,
+        }?;
+        Some(V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2))
+    }
+
     pub(crate) fn frame_for_the_host(&mut self, view: View, lo: V2, hi: V2) {
         self.frame(view.canvas(), lo, hi, false);
     }
@@ -892,6 +901,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
             out.push(super::chrome::ring(&s.theme.c, at, t.clamp(0.0, 1.0)));
         }
     }
+    out.extend(crate::embed::rings(s));
     out.extend(tools::overlay(s));
     out.extend(s.tour_slip_ring());
     out.extend(super::checks::measurement_tag(s));

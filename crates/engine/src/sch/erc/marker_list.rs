@@ -3,7 +3,7 @@
 
 use crate::geom::V2;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-use crate::rc_tree::{MarkerNode, Page, TREE_LIMIT, tab_title};
+use crate::rc_tree::{ItemDetail, MarkerNode, Page, TREE_LIMIT, tab_title};
 use crate::sch::netlist::Netlist;
 
 use super::describe::{Describer, Units, current_sheet};
@@ -30,6 +30,7 @@ pub struct ErcMarker {
     pub position: V2,
     pub sheet: String,
     pub sheets: Vec<String>,
+    pub details: Vec<ItemDetail>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +49,8 @@ impl ErcMarkers {
         let hierarchy = netlist.loaded.hierarchy.clone();
         let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(netlist.design));
         let mut describer = Describer::new(&netlist.graph, labels, units);
+        let labels = LabelText::new(&netlist.graph, &hierarchy, netlist.loaded.project.as_ref(), current_sheet(netlist.design));
+        let mut in_mm = Describer::new(&netlist.graph, labels, Units::Mm);
         let map = item_map(netlist);
         let design = netlist.design;
         let path = |k: usize| design.sheets[k].path.as_string();
@@ -59,15 +62,17 @@ impl ErcMarkers {
                 let mut node =
                     MarkerNode::new(serialize(netlist, marker), marker_severity(settings, marker), settings.severity(item.code), &item.error_message());
                 let parts = item.main.map(|main| (main, item.main_sheet)).into_iter().chain(item.main.and(item.aux).map(|aux| (aux, item.aux_sheet)));
+                let mut details = Vec::new();
                 for (part, sheet) in parts {
                     let part = mapped(netlist, &map, part);
                     node.add_item(super::report::item_uuid(netlist, part), &describer.describe(part, sheet));
+                    details.push(ItemDetail { id: super::report::item_uuid(netlist, part), text: in_mm.describe(part, sheet), at: in_mm.position(part), sheet: sheet.map(path).unwrap_or_default() });
                 }
                 node.set_comment(marker.excluded, &marker.comment);
                 let shows = |k: usize| item.specific_sheet.map_or(design.sheets[k].screen == marker.screen, |specific| specific == k);
                 let sheets: Vec<String> = hierarchy.iter().copied().filter(|&k| shows(k)).map(path).collect();
                 let sheet = item.main_sheet.filter(|&k| shows(k)).map(path).or_else(|| sheets.first().cloned()).unwrap_or_default();
-                ErcMarker { raw: index, node, code: item.code, position: marker.position, sheet, sheets }
+                ErcMarker { raw: index, node, code: item.code, position: marker.position, sheet, sheets, details }
             })
             .collect();
         ErcMarkers { markers: listed, errors, warnings, exclusions, ignored: ignored_tests(settings) }

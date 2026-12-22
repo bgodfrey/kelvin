@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::geom::V2;
 use crate::libeval::drc_rule::Severity;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-use crate::rc_tree::{MarkerNode, Page, TREE_LIMIT, tab_title};
+use crate::rc_tree::{ItemDetail, MarkerNode, Page, TREE_LIMIT, tab_title};
 
 use super::super::design_settings::BoardDesignSettings;
 use super::code::DrcCode;
@@ -65,6 +65,8 @@ pub struct DrcMarker {
     pub path: Option<(V2, V2)>,
     pub page: DrcPage,
     pub rule: Option<String>,
+    pub layer: String,
+    pub details: Vec<ItemDetail>,
     follows_test: bool,
     violation: Violation,
     listed: usize,
@@ -117,6 +119,8 @@ impl DrcMarkers {
             .into_iter()
             .flat_map(|(page, list)| list.iter().map(move |&i| (page, i, &violations[i])))
             .map(|(page, listed, violation)| DrcMarker {
+                layer: context.marker_layer_name(violation),
+                details: context.json_items(violation),
                 violation: violation.clone(),
                 listed,
                 node: marker_node(context, violation),
@@ -171,7 +175,7 @@ impl DrcMarkers {
         }
         node.set_comment(false, "");
         let listed = self.markers.iter().map(|marker| marker.listed + 1).max().unwrap_or(0);
-        self.markers.push(DrcMarker { node, code: violation.code, position: violation.position, path: None, page: DrcPage::Violations, rule: None, follows_test: false, violation: violation.clone(), listed });
+        self.markers.push(DrcMarker { node, code: violation.code, position: violation.position, path: None, page: DrcPage::Violations, rule: None, layer: String::new(), details: Vec::new(), follows_test: false, violation: violation.clone(), listed });
         self.recount();
     }
 

@@ -12,7 +12,9 @@ use kelvin_engine::core::DocId;
 use kelvin_engine::kiid::Kiid;
 use rune::Tx;
 
+use super::checks::Checking;
 use super::keys::Chord;
+use super::markers;
 use super::library;
 use super::reload::Watch;
 use super::selection::{self, Told};
@@ -40,6 +42,7 @@ pub struct Main {
     quit_at: Option<f64>,
     watch: Watch,
     told: Told,
+    pub(super) checking: Checking,
 }
 
 fn kind_of(view: View) -> Option<FrameKind> {
@@ -79,7 +82,7 @@ fn document(s: &State, kind: FrameKind) -> Option<PathBuf> {
     }
 }
 
-fn modified(s: &State, kind: FrameKind) -> bool {
+pub(super) fn modified(s: &State, kind: FrameKind) -> bool {
     if library::is_library(kind) {
         return library::modified(s, kind);
     }
@@ -254,6 +257,11 @@ impl Main {
             Command::Select(request) => link.answer(selection::select(s, session, &request)),
             Command::Reload(request) => link.answer(self.watch.reload(s, session, &request)),
             Command::Resolve(request) => link.answer(self.watch.resolve(s, session, &request)),
+            Command::RunChecks(request) => link.answer(self.checking.run(s, session, &request, now)),
+            Command::CancelProgress(request) => link.answer(Ok(self.checking.cancel(&request))),
+            Command::GetMarkers(request) => link.answer(markers::list(s, session, &mut self.checking, &request)),
+            Command::SetHostMarkers(request) => link.answer(markers::set(s, session, request)),
+            Command::ClickMarker(request) => link.answer(markers::click(s, session, &mut self.checking, &request)),
         }
     }
 
@@ -381,6 +389,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= main.watch.poll(s, session, now, tx);
+    main.checking.report(s, session, now);
     if changed {
         main.told.is_the_host_s(s);
     }

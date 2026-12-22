@@ -334,6 +334,9 @@ pub fn primary_at<const INDEX: usize>(s: &mut State, d: &Drag, tx: &mut Tx) {
         focus(s, index_view(INDEX));
     }
     if s.ui.view == index_view(INDEX) {
+        if d.phase == Phase::Up && !d.cancelled() && d.dx.hypot(d.dy) <= tools::select::DRAG_SLOP {
+            crate::embed::clicked(s, [d.x, d.y]);
+        }
         tools::primary(s, d, tx);
     }
 }

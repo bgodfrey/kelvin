@@ -345,3 +345,37 @@ fn erc_and_drc_take_libraries_from_a_chained_global_table() {
     assert!(matches!(found, Lookup::Loaded(ref dir) if *dir == stock.join("S.pretty")), "DRC finds the footprint library of the chained table");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn two_power_symbols_with_one_reference_are_reported_by_kicad_10_only() {
+    let symbol = |digit: &str, x: f64| {
+        format!(
+            "(symbol (lib_id \"power:GND\") (at {x} 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+             (uuid {digit}3333333-3333-4333-8333-333333333333) \
+             (property \"Reference\" \"#PWR01\" (at {x} 50.8 0)) (property \"Value\" \"GND\" (at {x} 53.34 0)) \
+             (pin \"1\" (uuid {digit}4444444-4444-4444-8444-444444444444)) \
+             (instances (project \"power\" (path \"/11111111-1111-4111-8111-111111111111\" (reference \"#PWR01\") (unit 1)))))"
+        )
+    };
+    let text = format!(
+        "(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") \
+         (uuid 11111111-1111-4111-8111-111111111111) (paper \"A4\") \
+         (lib_symbols (symbol \"power:GND\" (power) (property \"Reference\" \"#PWR\" (at 0 0 0)) (property \"Value\" \"GND\" (at 0 0 0)) \
+         (symbol \"GND_1_1\" (pin power_in line (at 0 0 270) (length 0) (name \"~\" (effects (font (size 1.27 1.27)))) \
+         (number \"1\" (effects (font (size 1.27 1.27)))))))) \
+         {} {} (sheet_instances (path \"/\" (page \"1\"))))",
+        symbol("3", 50.8),
+        symbol("4", 76.2)
+    );
+    let folder = crate::test_ref::scratch("erc-power-annotation");
+    let file = folder.join("power.kicad_sch");
+    std::fs::write(&file, text).expect("the schematic is written");
+    let duplicates = with_netlist(&file, |netlist| {
+        let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
+        let codes: Vec<ErcCode> = super::run_dialog(netlist, &settings, None, false).iter().map(|marker| marker.item.code).collect();
+        Ok(count_of(&codes, ErcCode::DuplicateReference))
+    })
+    .expect("the schematic loads");
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(duplicates, usize::from(!crate::backplane::compatible()));
+}

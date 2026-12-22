@@ -12,7 +12,7 @@ use crate::kiapi::backplane::embed::{self as pb, EventType, FrameKind};
 use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, failure_bytes, status};
 
-const CAPABILITIES: [&str; 3] = ["embed", "embed-frame-drawn", "embed-editor-requested"];
+const CAPABILITIES: [&str; 6] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker"];
 const MAX_EVENTS: usize = 1024;
 const DEFAULT_BATCH: usize = 256;
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -28,6 +28,11 @@ pub enum Command {
     Select(pb::SelectItems),
     Reload(pb::ReloadDocument),
     Resolve(pb::ResolveConflict),
+    RunChecks(pb::RunChecks),
+    CancelProgress(pb::CancelProgress),
+    GetMarkers(pb::GetMarkers),
+    SetHostMarkers(pb::SetHostMarkers),
+    ClickMarker(pb::ClickMarker),
 }
 
 pub enum Routed {
@@ -47,6 +52,7 @@ struct State {
     host: Host,
     scale: f64,
     frames: Vec<pb::FrameInfo>,
+    progress: Vec<pb::Progress>,
     reserved_keys: Vec<String>,
     chrome: pb::SetChromeResponse,
     theme: i32,
@@ -72,6 +78,7 @@ impl Embed {
                 host: Host::default(),
                 scale: 1.0,
                 frames: Vec::new(),
+                progress: Vec::new(),
                 reserved_keys: Vec::new(),
                 chrome,
                 theme: pb::ThemeMode::TmKicad as i32,
@@ -164,16 +171,28 @@ impl Embed {
         self.push(pb::Event { r#type: EventType::EtSelectionChanged as i32, frame: Some(frame), selection: Some(selection), ..pb::Event::default() });
     }
 
-    fn push(&self, mut event: pb::Event) {
+    pub fn post_progress(&self, frame: Option<pb::FrameInfo>, progress: pb::Progress) {
+        let mut state = self.state();
+        state.progress.retain(|job| job.id != progress.id);
+        if !progress.done {
+            state.progress.push(progress.clone());
+        }
+        drop(state);
+        self.push(pb::Event { r#type: EventType::EtProgress as i32, frame, progress: Some(progress), ..pb::Event::default() });
+    }
+
+    pub fn push(&self, mut event: pb::Event) -> u64 {
         let mut state = self.state();
         state.next += 1;
         event.seq = state.next;
+        let seq = event.seq;
         if state.events.len() == MAX_EVENTS {
             state.events.pop_front();
         }
         state.events.push_back(event);
         drop(state);
         self.changed.notify_all();
+        seq
     }
 
     fn next_events(&self, request: &pb::NextEvents, may_wait: bool) -> pb::NextEventsResponse {
@@ -205,6 +224,7 @@ impl Embed {
             reserved_keys: state.reserved_keys.clone(),
             events_socket: self.events_url.clone(),
             theme: state.theme,
+            progress: state.progress.clone(),
             ..pb::GetFramesResponse::default()
         }
     }
@@ -263,6 +283,11 @@ impl Embed {
             Some("SelectItems") => parse(&request).map(Command::Select),
             Some("ReloadDocument") => parse(&request).map(Command::Reload),
             Some("ResolveConflict") => parse(&request).map(Command::Resolve),
+            Some("RunChecks") => parse(&request).map(Command::RunChecks),
+            Some("CancelProgress") => parse(&request).map(Command::CancelProgress),
+            Some("GetMarkers") => parse(&request).map(Command::GetMarkers),
+            Some("SetHostMarkers") => parse(&request).map(Command::SetHostMarkers),
+            Some("ClickMarker") => parse(&request).map(Command::ClickMarker),
             Some(_) => return Routed::Answer(self.unhandled(&name)),
         };
         match command {
@@ -287,4 +312,26 @@ impl Embed {
 
 fn parse<M: prost::Name + Default>(request: &ApiRequest) -> Option<M> {
     request.message.as_ref()?.to_msg().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_is_listed_until_it_is_done_and_each_step_is_an_event() {
+        let embed = Embed::new("token".into(), "ipc:///run/k.sock.events".into());
+        let step = |id: u64, done: bool| pb::Progress { id, done, title: "Running DRC".into(), ..pb::Progress::default() };
+        embed.post_progress(None, step(1, false));
+        embed.post_progress(None, step(2, false));
+        embed.post_progress(None, step(1, false));
+        let running = |embed: &Embed| embed.get_frames().progress.iter().map(|job| job.id).collect::<Vec<_>>();
+        assert_eq!(running(&embed), [2, 1]);
+        embed.post_progress(None, step(1, true));
+        assert_eq!(running(&embed), [2]);
+        let seq = embed.push(pb::Event { r#type: EventType::EtChecksDone as i32, ..pb::Event::default() });
+        let events = embed.next_events(&pb::NextEvents::default(), true).events;
+        assert_eq!(events.iter().filter(|event| event.r#type == EventType::EtProgress as i32).count(), 4);
+        assert_eq!(events.last().map(|event| event.seq), Some(seq));
+    }
 }
