@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
-use super::{Audit, BoardPlan, PERSON, Progress, Status, TrackSpace, describe_layer, layer_chip};
+use super::{Audit, BoardPlan, Ids, PERSON, Progress, Status, TrackSpace, describe_layer, layer_chip};
+use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::layer::{B_CU, F_CU};
 
@@ -100,4 +101,50 @@ fn a_file_is_written_for_a_plan_and_an_unreadable_one_stays() {
     assert_eq!(unread.load_error, "plan format 7 is newer than this KiCad (1)");
     assert_eq!(unread.save_for(&board).unwrap(), None);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "{\"format\": 7}");
+}
+
+fn ids(of: &[&str]) -> Ids {
+    of.iter().map(|id| (*id).to_owned()).collect()
+}
+
+fn told(plan: &BoardPlan) -> Vec<(&str, &str, &str)> {
+    plan.constraints.iter().map(|c| (c.kind.as_str(), c.target.as_str(), c.text.as_str())).collect()
+}
+
+#[test]
+fn neighbours_moved_later_keep_their_order_and_stop_at_the_end() {
+    let mut plan = plan();
+    let orders = |plan: &BoardPlan| plan.corridors.iter().map(|corridor| corridor.order).collect::<Vec<_>>();
+    plan.reorder(&ids(&["c-1", "c-2"]), true);
+    assert_eq!(orders(&plan), [2, 3, 1]);
+    plan.reorder(&ids(&["c-1", "c-2"]), true);
+    assert_eq!(orders(&plan), [2, 3, 1]);
+    plan.reorder(&ids(&["c-2"]), false);
+    assert_eq!(orders(&plan), [3, 2, 1]);
+    assert_eq!(told(&plan), [("order", "c-1", "the person wants c-1 routed as number 2"), ("order", "c-2", "the person wants c-2 routed as number 2")]);
+}
+
+#[test]
+fn a_split_group_shares_the_width_and_a_merge_brings_the_nets_back_once() {
+    let mut plan = plan();
+    plan.corridors[0].width = 2_000_000;
+    let made = plan.split_group("c-1", &ids(&["D"])).expect("the group splits");
+    let new = plan.corridor(&made).unwrap();
+    assert_eq!((new.id.as_str(), new.group.as_str(), new.width, new.order, new.path[0]), ("c-4", "g-2", 500_000, 4, V2::new(0, 1_500_000)));
+    assert_eq!((plan.corridors[0].width, plan.groups[0].nets.join(","), plan.groups[1].nets.join(",")), (1_500_000, "A,B,C".to_owned(), "D".to_owned()));
+    plan.merge_groups(&ids(&["c-1", "c-4"]));
+    assert_eq!((plan.groups.len(), plan.groups[0].nets.join(",")), (1, "A,B,C,D".to_owned()));
+    assert_eq!(plan.corridor("c-4").unwrap().group, "g-1");
+    assert_eq!(told(&plan)[0], ("group", "g-2", "the person split 1 nets out of g-1 into g-2"));
+}
+
+#[test]
+fn an_unlocked_item_and_a_second_move_leave_no_old_word_for_the_agent() {
+    let mut plan = plan();
+    plan.toggle_lock(&ids(&["p-1"]));
+    plan.move_items(&ids(&["p-1"]), V2::new(1_000_000, 0));
+    plan.move_items(&ids(&["p-1"]), V2::new(0, -1_005_000));
+    plan.toggle_lock(&ids(&["p-1"]));
+    assert_eq!(told(&plan), [("path", "p-1", "the person moved p-1 by (0.00, -1.00) mm: keep it there")]);
+    assert!(plan.planes[0].edited && plan.planes[0].outline[0][0] == V2::new(1_000_000, -1_005_000));
 }

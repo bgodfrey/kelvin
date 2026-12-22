@@ -38,15 +38,18 @@ pub fn routable_layers(board: &Board, iface: &KicadIface<'_>) -> Vec<i32> {
     layers
 }
 
-fn pad_at(board: &Board, at: V2, layer: PcbLayerId) -> Option<&Pad> {
-    let hit = |pad: &&Pad| pad.is_on_layer(layer) && pad.hit_test(at, 0, board.design.max_error);
-    board.footprints.iter().flat_map(|footprint| &footprint.pads).find(hit)
+type PadHit<'a> = (&'a Pad, Box<dyn Fn(V2, i32) -> bool + 'a>);
+
+fn pad_hits(board: &Board) -> Vec<PadHit<'_>> {
+    let hit = |pad| -> PadHit<'_> { (pad, Box::new(pad.hit_tester(board.design.max_error))) };
+    board.footprints.iter().flat_map(|footprint| &footprint.pads).map(hit).collect()
 }
 
-fn stands_in_pad(board: &Board, via: &Via) -> bool {
-    [via.top_layer(), via.bottom_layer()]
-        .into_iter()
-        .any(|side| pad_at(board, via.pos, side).is_some_and(|pad| pad.net == via.net && pad.attribute == PadAttrib::Smd))
+fn stands_in_pad(pads: &[PadHit<'_>], via: &Via) -> bool {
+    [via.top_layer(), via.bottom_layer()].into_iter().any(|side| {
+        let at = pads.iter().find(|(pad, hit)| pad.is_on_layer(side) && hit(via.pos, 0));
+        at.is_some_and(|(pad, _)| pad.net == via.net && pad.attribute == PadAttrib::Smd)
+    })
 }
 
 fn type_order(via_type: BoardViaType) -> i32 {
@@ -71,6 +74,7 @@ pub fn board_conventions(board: &Board, iface: &KicadIface<'_>, options: &mut Sk
     let mut tracks_on: HashMap<PcbLayerId, usize> = HashMap::new();
     let mut spans: BTreeMap<(i32, i32, i32), Vec<Size>> = BTreeMap::new();
     let (mut tracks, mut vias, mut micro) = (0, 0, false);
+    let pads = pad_hits(board);
 
     for track in &board.tracks {
         let via = match track {
@@ -94,7 +98,7 @@ pub fn board_conventions(board: &Board, iface: &KicadIface<'_>, options: &mut Sk
             sizes.len() - 1
         });
         sizes[same].count += 1;
-        sizes[same].in_pads += usize::from(stands_in_pad(board, via));
+        sizes[same].in_pads += usize::from(stands_in_pad(&pads, via));
         vias += 1;
         micro |= via.via_type == BoardViaType::Micro;
     }

@@ -4,6 +4,7 @@
 mod audit;
 mod json;
 mod layer_text;
+mod person;
 mod progress;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,7 @@ use crate::geom::V2;
 
 pub use audit::{Audit, TrackSpace};
 pub use layer_text::{describe_layer, layer_chip};
+pub use person::{DrawnGroup, Ids};
 pub use progress::{Progress, marker_counts};
 
 pub const FORMAT: i64 = 1;

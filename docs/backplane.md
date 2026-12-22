@@ -293,9 +293,10 @@ API, Kelvin against bp.17.3, each on its own project copies:
   shortens a long library list by size, so it shows a few global libraries fewer with Kelvin, whose rows carry `plugin_type`.
 - Routing plan (`phase0/plan_check.py`), 49 steps each on boards A, C, F and G: the answers are equal but for the wording of JSON
   errors and, on G, two roundings.
-- `SketchRoute` (`phase0/route_check.py`), 16 requests each on boards A to F, the tracks of one to 24 nets taken off and routed again:
+- `SketchRoute` (`phase0/route_check.py`), 16 requests each on boards A to G, the tracks of one to 24 nets taken off and routed again:
   tracks and vias are equal, and so is the length of each search. With rounded corners the reported total length differs by a few nm.
-  On board B 24 nets gave two results in bp.17.3, one per direction (above); Kelvin, started from either end, gives the same two. Not checked: board G.
+  On board B 24 nets gave two results in bp.17.3, one per direction (above); Kelvin, started from either end, gives the same two. On
+  board G 4 nets gave two results in bp.17.3; Kelvin always gives one of them.
 - `RoutePlan` (`phase0/route_plan_check.py`), step by step with stops, planes and an open commit, on boards A, C and F: equal but
   for the thieving and lock settings of zones.
 - Unit tests: the same tests pass and fail as before the API was added, with the switch off and on.
