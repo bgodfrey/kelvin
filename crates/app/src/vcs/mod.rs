@@ -327,7 +327,7 @@ fn mark(status: &str) -> Option<Mark> {
     }
 }
 
-fn when(date: i64, now: i64, date_text: &str) -> String {
+pub(crate) fn when(date: i64, now: i64, date_text: &str) -> String {
     let minutes = (now - date) / 60;
     match minutes {
         ..1 => "Moments ago".to_owned(),

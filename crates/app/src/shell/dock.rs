@@ -46,6 +46,7 @@ pub enum BottomTab {
     NetInspector,
     Console,
     Plan,
+    Agents,
 }
 
 impl BottomTab {
@@ -56,6 +57,7 @@ impl BottomTab {
             BottomTab::NetInspector => "Net inspector",
             BottomTab::Console => "Console",
             BottomTab::Plan => "Routing plan",
+            BottomTab::Agents => "Agents",
         }
     }
 
@@ -66,6 +68,7 @@ impl BottomTab {
             BottomTab::NetInspector => "net-inspector",
             BottomTab::Console => "console",
             BottomTab::Plan => "routing-plan",
+            BottomTab::Agents => "agents",
         }
     }
 
@@ -76,6 +79,7 @@ impl BottomTab {
             "net-inspector" => Some(BottomTab::NetInspector),
             "console" => Some(BottomTab::Console),
             "routing-plan" => Some(BottomTab::Plan),
+            "agents" => Some(BottomTab::Agents),
             _ => None,
         }
     }
@@ -189,12 +193,16 @@ fn kind_name(kind: usize) -> &'static str {
 
 const BOARD_TABS: [BottomTab; 4] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console];
 const BOARD_TABS_AND_PLAN: [BottomTab; 5] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console, BottomTab::Plan];
+const BOARD_TABS_IN_THE_HOST: [BottomTab; 6] = [BottomTab::Autoroute, BottomTab::Search, BottomTab::NetInspector, BottomTab::Console, BottomTab::Plan, BottomTab::Agents];
+const SCHEMATIC_TABS_IN_THE_HOST: [BottomTab; 3] = [BottomTab::Search, BottomTab::Console, BottomTab::Agents];
 const SCHEMATIC_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
 const LIBRARY_TABS: [BottomTab; 2] = [BottomTab::Search, BottomTab::Console];
 const NO_TABS: [BottomTab; 0] = [];
 
 pub fn tabs_of(view: View) -> &'static [BottomTab] {
     match view {
+        View::Board if crate::embed::on() => &BOARD_TABS_IN_THE_HOST,
+        View::Schematic if crate::embed::on() => &SCHEMATIC_TABS_IN_THE_HOST,
         View::Board if kelvin_engine::backplane::compatible() => &BOARD_TABS_AND_PLAN,
         View::Board => &BOARD_TABS,
         View::Schematic => &SCHEMATIC_TABS,
@@ -855,7 +863,7 @@ fn header_of(s: &State, tab: BottomTab) -> Option<El> {
     let count = match tab {
         BottomTab::Search => s.search_pane.as_ref().map(|pane| format!("{} results", pane.rows.len())),
         BottomTab::NetInspector => s.net_inspector.as_ref().map(|inspector| format!("{} nets", inspector.rows.len())),
-        BottomTab::Autoroute | BottomTab::Console | BottomTab::Plan => None,
+        BottomTab::Autoroute | BottomTab::Console | BottomTab::Plan | BottomTab::Agents => None,
     };
     count.map(|count| text(count).font(ty::FIGURE).color(s.theme.c.ink_muted).ml(crate::theme::step::S4))
 }
@@ -867,6 +875,7 @@ fn body_of(s: &State, tab: BottomTab) -> El {
         BottomTab::Search => search_pane::view(s).unwrap_or_else(|| note("Nothing is being searched.", c)),
         BottomTab::NetInspector => net_inspector::view(s).unwrap_or_else(|| note("No net inspector is open.", c)),
         BottomTab::Console => console_body(s, c),
+        BottomTab::Agents => crate::embed::agents_panel(s).unwrap_or_else(|| note("No agent has worked on this project yet.", c)),
         BottomTab::Plan => super::plan::panel::body(s).unwrap_or_else(|| note("This board has no routing plan.", c)),
     };
     col().key("bottom-dock-body").grow(1.0).min_h(0.0).w_full().min_w(0.0).child(body)

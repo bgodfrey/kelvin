@@ -252,8 +252,8 @@ Comments (`crates/app/src/embed/comment.rs`, `core/sch_edit.rs` `item_boxes`; ca
   parts, pads, tracks, vias, zones, shapes, texts, symbols, pins, wires, labels, junctions and sheets are equal on boards A, F and G. The fork adds
   one junction of its own while it loads board F, with a new id each time.
 
-Editing together with agents (`core/coedit.rs`, `crates/api/src/coedit.rs`, `crates/app/src/embed/coedit.rs`). Two of three parts; Kelvin does
-not list the capability `coedit` until all three work:
+Editing together with agents (`core/coedit.rs`, `crates/api/src/coedit.rs`, `crates/app/src/embed/coedit.rs`),
+capability `coedit`:
 
 - Every change has an author: the client name of the request, `api` without one, and the person for the editor itself and for clients named
   `person:...`. Ctrl+Z and Ctrl+Y take the person's own changes only. A later change of an agent on the same items is taken back first, and
@@ -277,8 +277,14 @@ not list the capability `coedit` until all three work:
   change to another part at once, where the fork waits for the drop, and a read gives the dragged part's old place, where the fork gives the place
   under the pointer; the fork puts `*` before the title of a changed dialog; and when an agent changes a symbol's value while the person moves the
   symbol, the fork merges and still asks, Kelvin only merges.
-- Not there yet: the panel of the agents' tasks and changes, pausing and steering an agent, and marks on the canvas for what they change.
-  "See both" outlines items of the board only.
+- Seeing and controlling the agents (`crates/app/src/embed/agents.rs`): the tab Agents in the bottom dock opens by itself when the first agent
+  works. It has each agent's task and how many items it touched in the last ten minutes, Pause / Resume and "Steer..." (`ET_AGENT_CONTROL`), and
+  the last 200 changes; a click on one shows and selects its items, and "Undo this change" takes that one back. On the board each change flashes
+  for 1.5 s, and a dashed frame with the task surrounds what an agent touched in the last ten minutes, grey while it is paused.
+- Tested with `phase0/embed/coedit_panel.py` on Kelvin (board F, every button). In bp.17.3 only the look of the panel was compared: its buttons
+  were outside the test window, so its events were read in its source. Kelvin differs in these points: the tab is also in the schematic, one
+  click shows a change where the fork needs two, the time of a change reads "5 minutes ago", and the first change is marked at once.
+- "See both", the flashes and the frames are on the board only.
 
 When a file of the project changes on disk (looked at twice a second; taken once it is quiet for 0.3 s and complete):
 

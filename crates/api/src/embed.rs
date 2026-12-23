@@ -12,7 +12,7 @@ use crate::kiapi::backplane::embed::{self as pb, EventType, FrameKind};
 use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, failure_bytes, status};
 
-const CAPABILITIES: [&str; 10] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63", "plan-keys", "plan-view-api", "plan-select"];
+const CAPABILITIES: [&str; 11] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63", "plan-keys", "plan-view-api", "plan-select", "coedit"];
 const MAX_EVENTS: usize = 1024;
 const DEFAULT_BATCH: usize = 256;
 const MAX_WAIT: Duration = Duration::from_secs(60);

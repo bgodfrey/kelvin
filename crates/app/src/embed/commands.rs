@@ -343,7 +343,7 @@ fn reserve(session: &Session, request: &pb::SetReservedKeys) -> Answer<pb::SetRe
 }
 
 impl State {
-    fn select_from_the_host(&mut self, ids: HashSet<Kiid>, zoom: bool) {
+    pub(super) fn select_from_the_host(&mut self, ids: HashSet<Kiid>, zoom: bool) {
         self.set_selection(ids);
         if self.ui.view == View::Schematic {
             self.go_to_selected_sheet();
@@ -381,7 +381,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     main.plan.report(s, &session.link);
     super::coedit::report(s, &main.coedit, &session.link);
-    let mut changed = super::holds::apply_waiting(s);
+    let mut changed = super::holds::apply_waiting(s) | super::agents::poll(s, session, now, tx);
     if !main.watch.reselecting() {
         main.told.report(s, session);
     }

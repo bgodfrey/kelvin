@@ -903,6 +903,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
         }
     }
     out.extend(crate::embed::rings(s));
+    out.extend(crate::embed::agents_marks(s));
     out.extend(crate::embed::both_versions(s));
     out.extend(crate::embed::collision_bar(s));
     out.extend(tools::overlay(s));

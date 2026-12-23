@@ -146,6 +146,25 @@ impl Log {
         self.activities.insert(actor, Activity { updated: now_ms(), ..activity });
     }
 
+    pub fn set_state(&mut self, actor: &str, state: &str) {
+        let activity = self.activities.entry(actor.to_owned()).or_insert_with(|| Activity { task: String::new(), state: String::new(), updated: 0 });
+        (activity.state, activity.updated) = (state.to_owned(), now_ms());
+    }
+
+    pub fn at_work(&self) -> impl Iterator<Item = (&String, &Activity)> {
+        self.activities.iter().filter(|(_, activity)| activity.state != "idle")
+    }
+
+    pub fn recent_items(&self, actor: &str, window_ms: u64) -> BTreeSet<&String> {
+        let since = now_ms().saturating_sub(window_ms);
+        let own = |change: &&Change| change.actor.split('#').next() == Some(actor) && !change.undo;
+        self.changes.iter().rev().take_while(|change| change.at >= since).filter(own).flat_map(|change| change.created.iter().chain(&change.modified)).collect()
+    }
+
+    pub fn of_agents(&self) -> impl Iterator<Item = &Change> {
+        self.changes.iter().rev().filter(|change| !change.actor.is_empty() && change.actor != "file" && !change.undo)
+    }
+
     pub fn take_heard(&mut self) -> VecDeque<Heard> {
         std::mem::take(&mut self.heard)
     }
