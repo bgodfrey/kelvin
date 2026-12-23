@@ -70,6 +70,25 @@ fn widening_takes_the_widest_step_the_clearance_allows_and_undoes() {
 }
 
 #[test]
+fn widening_reports_a_second_fault_on_a_track_that_already_has_one() {
+    let other = "(net 4 \"M\") (segment (start 105 100.38) (end 125 100.38) (width 0.25) (layer \"F.Cu\") (net 4) (uuid \"aaaaaaaa-0000-4000-8000-000000000004\"))";
+    let mut engine = project_of("xray-widen-second-fault", 99.45, 20241229, other);
+    assert!(widen(&mut engine));
+    assert_eq!(width(&engine), 375_000, "0.5 mm would add a clearance fault to the second neighbour");
+}
+
+#[test]
+fn a_stopped_widening_leaves_the_board_as_it_was() {
+    let mut engine = project("xray-widen-stopped", 105.0);
+    let job = std::sync::Arc::new(super::job::Job::default());
+    engine.set_run_job(job.clone());
+    job.cancel();
+    assert!(!widen(&mut engine));
+    assert_eq!(width(&engine), 250_000);
+    assert_eq!(engine.undo_depth(), 0);
+}
+
+#[test]
 fn a_kicad_11_board_with_copper_kelvin_cannot_read_is_reported_incomplete_and_not_widened() {
     let ellipse = "(gr_ellipse (center 115 110) (radius_x 1) (radius_y 1) (rotation_angle 0) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.Cu\") (uuid \"77777777-7777-7777-7777-777777777777\"))";
     let mut engine = project_of("xray-widen-unread", 105.0, 20261031, ellipse);

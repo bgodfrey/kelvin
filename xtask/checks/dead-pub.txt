@@ -326,7 +326,6 @@ crates/render/src/renderer/mod.rs::set_page_table	no caller outside test code to
 crates/render/src/renderer/mod.rs::set_vis_preds	kept default-off renderer scaffolding (ruling O3), no caller yet
 crates/render/src/renderer/mod.rs::set_visible_sets	kept default-off renderer scaffolding (ruling O3), no caller yet
 crates/render/src/scene.rs::insert_lod	no caller outside test code today; kept (the checks lane removes no code)
-crates/render/src/scene.rs::set_tint	no caller outside test code today; kept (the checks lane removes no code)
 crates/render/src/scene.rs::slot_count	no caller outside test code today; kept (the checks lane removes no code)
 crates/render/src/scene/digest.rs::digest_drawn	no caller outside test code today; kept (the checks lane removes no code)
 crates/render/src/sch/build.rs::reissue	no caller outside test code today; kept (the checks lane removes no code)

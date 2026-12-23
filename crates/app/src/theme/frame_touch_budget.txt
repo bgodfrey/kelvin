@@ -259,6 +259,8 @@ shell/workspace/circuit.rs	whole design	2
 shell/workspace/memory.rs	file	1
 shell/workspace/scenes.rs	file	4
 shell/workspace/sync.rs	wait	1
+shell/xray/answers.rs	file	4
+shell/xray/scenes.rs	wait	2
 sim_model_dialog/mod.rs	whole design	5
 sim_model_dialog/scenes.rs	file	6
 simulator/analysis.rs	whole design	2

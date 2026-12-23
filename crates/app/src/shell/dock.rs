@@ -272,7 +272,7 @@ fn content_of(s: &State, view: View) -> [bool; 3] {
             (view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| simulator.docked()))),
         View::Footprint => ready,
         View::Gerber => s.gerbview.loaded() > 0 && (s.gerbview.selected.is_some() || s.gerbview.dcodes_open || s.gerbview.export.is_some() || s.gerbview.draw_params.is_some() || s.gerbview.print.is_some()),
-        View::Board3d => split::stored_both(s) && layout_of(s).checks,
+        View::Board3d => (split::stored_both(s) || s.xray_open()) && layout_of(s).checks,
         View::Symbol => s.symbol_editor.open.is_some(),
     };
     let bottom = !tabs_of(view).is_empty() && match view {
@@ -335,9 +335,16 @@ pub(crate) fn checks_open(s: &State) -> bool {
 }
 
 pub(super) fn open_checks(s: &mut State, _via: Via) {
+    s.close_xray();
     if !checks_open(s) {
         toggle_checks(s);
     }
+}
+
+pub(super) fn set_viewer_column(s: &mut State, open: bool) {
+    let previous = Frame::of(s, s.ui.window_size);
+    s.ui.docks[kind_of(View::Board3d)].checks = open;
+    finish(s, previous);
 }
 
 pub(super) fn toggle_checks(s: &mut State) -> bool {
@@ -815,6 +822,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
     let content_h = frame.free()[3] + frame.dock + frame.rail;
     if chat::shown(s) { return Some(chat::panel(s, frame.inspector, content_h)); }
     let body: El = match s.ui.view {
+        _ if checks_open(s) && s.xray_open() => super::xray::panel(s, frame.inspector, content_h),
         _ if checks_open(s) => checks::right_panel(s, frame.inspector, content_h),
         View::Gerber => gerbview::right(s, content_h),
         View::Symbol => symbol_editor::side(s, content_h),

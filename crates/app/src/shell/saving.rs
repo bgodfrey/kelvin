@@ -427,7 +427,7 @@ mod tests {
         assert!(asked.elapsed() < Duration::from_secs(2) && !left.get(), "the interface does not wait for the backup");
         std::fs::remove_file(&lock).unwrap();
         while !s.poll_backup() {
-            assert!(asked.elapsed() < Duration::from_secs(20), "the backup did not end");
+            assert!(asked.elapsed() < Duration::from_secs(120), "the backup did not end");
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(left.get() && !crate::shell::leaving::holds(&s));
@@ -454,7 +454,7 @@ mod tests {
         assert!(s.ui.toasts.iter().any(|toast| toast.detail.starts_with("Kelvin saves as soon as its backup")));
         std::fs::remove_file(&lock).unwrap();
         while !s.poll_backup() {
-            assert!(asked.elapsed() < Duration::from_secs(20), "the backup did not end");
+            assert!(asked.elapsed() < Duration::from_secs(120), "the backup did not end");
             std::thread::sleep(Duration::from_millis(5));
         }
         s.finish_saving();

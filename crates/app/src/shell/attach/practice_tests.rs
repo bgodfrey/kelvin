@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::mpsc::channel;
@@ -35,10 +35,11 @@ fn heard(s: &mut State, client: &mut Client) -> Option<Value> {
         match client.reader.read_line(&mut line) {
             Ok(0) => return None,
             Ok(_) => return serde_json::from_str(&line).ok(),
+            Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return None,
             Err(_) => {}
         }
     }
-    panic!("the client heard nothing");
+    panic!("the client heard nothing but {line:?}");
 }
 
 fn pumped(s: &mut State, done: impl Fn(&State) -> bool) {

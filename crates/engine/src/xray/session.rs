@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::kicad11::incomplete_copper;
 use crate::pcb::board::Board;
+use crate::progress_reporter::ProgressReporter;
 
 use super::XrayError;
 use super::network::{DcResult, Factored, LayerField, Network};
@@ -17,15 +18,23 @@ const CARRYING: f64 = 1e-6;
 type Probed = HashMap<(String, String, u64), Option<Path>>;
 
 #[derive(Debug, Clone, Default)]
-pub struct Stop(Arc<AtomicBool>);
+pub struct Stop {
+    asked: Arc<AtomicBool>,
+    watched: Option<Arc<ProgressReporter>>,
+}
 
 impl Stop {
+    pub(crate) fn watching(reporter: ProgressReporter) -> Stop {
+        Stop { watched: Some(Arc::new(reporter)), ..Stop::default() }
+    }
+
     pub fn stop(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.asked.store(true, Ordering::Relaxed);
     }
 
     pub(super) fn check(&self) -> Result<(), XrayError> {
-        if self.0.load(Ordering::Relaxed) { Err(XrayError::Stopped) } else { Ok(()) }
+        let stopped = self.asked.load(Ordering::Relaxed) || self.watched.as_ref().is_some_and(|reporter| reporter.is_cancelled());
+        if stopped { Err(XrayError::Stopped) } else { Ok(()) }
     }
 }
 
@@ -58,6 +67,10 @@ impl Xray {
 
     pub fn incomplete(&self) -> Option<String> {
         incomplete_copper(&self.board.unread())
+    }
+
+    pub(super) fn board(&self) -> &Board {
+        &self.board
     }
 
     pub fn setup(&self) -> &Setup {

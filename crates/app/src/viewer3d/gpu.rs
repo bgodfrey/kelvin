@@ -17,6 +17,7 @@ struct Gpu {
     canvas: Canvas3d,
     studio: Option<StudioCanvas>,
     generation: u64,
+    marked: (usize, u64),
 }
 
 #[derive(Default)]
@@ -46,7 +47,7 @@ impl Viewer3dGpu {
         let preview = &mut f.rt.state.viewer3d.preview;
         let Some(built) = &preview.built else { return };
         if self.preview.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0 });
+            self.preview = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0, marked: (0, 0) });
         }
         let gpu = self.preview.as_mut().expect("made above");
         if gpu.generation != preview.generation {
@@ -70,7 +71,7 @@ impl Viewer3dGpu {
         let viewer = &mut f.rt.state.viewer3d;
         let Some(built) = &viewer.built else { return };
         if self.gpu.as_ref().is_none_or(|gpu| gpu.key != key) {
-            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0 });
+            self.gpu = Some(Gpu { key, canvas: Canvas3d::new(device), studio: None, generation: 0, marked: (0, 0) });
         }
         let gpu = self.gpu.as_mut().expect("made above");
         if gpu.generation != viewer.generation {
@@ -91,6 +92,12 @@ impl Viewer3dGpu {
         }
         viewer.gizmo.set_viewport(0, 0, size.0 as i32, size.1 as i32);
         viewer.gizmo.set_axis_colors(axes);
+        let marks = (viewer.xray_marks.as_ref().map_or(0, |marks| std::sync::Arc::as_ptr(marks) as usize), viewer.generation);
+        if gpu.marked != marks {
+            gpu.canvas.set_marks(device, queue, &built.adapter, viewer.xray_marks.as_ref().map_or(&[], |marks| marks.as_slice()));
+            gpu.marked = marks;
+        }
+        gpu.canvas.aim_marks(&viewer.camera);
         if viewer.cfg.render_engine != 0 {
             viewer.tracing.advance(&built.raytrace, &viewer.camera, [size.0, size.1], viewer.generation, waker);
             if let Some(picture) = &viewer.tracing.picture {

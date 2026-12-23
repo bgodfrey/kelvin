@@ -33,7 +33,13 @@ pub(super) fn chips(s: &State) -> Vec<El> {
         .iter()
         .map(|(name, exit)| {
             let chip = mode_chip(c, name, exit);
-            if lens.as_deref() == Some(name.as_str()) { chip.role("button").help("Clear the focus lens").on_press(|s: &mut State| s.clear_lens()) } else { chip }
+            if lens.as_deref() == Some(name.as_str()) {
+                chip.role("button").help("Clear the focus lens").on_press(|s: &mut State| s.clear_lens())
+            } else if name == "X-ray" {
+                chip.role("button").help("Close X-ray").on_press(|s: &mut State| s.close_xray())
+            } else {
+                chip
+            }
         })
         .collect()
 }
@@ -62,6 +68,9 @@ impl State {
         }
         if self.ui.view == View::Board && let Some(chip) = self.lens_chip() {
             modes.push((chip, "Esc clears".to_owned()));
+        }
+        if self.ui.view == View::Board && self.xray_open() {
+            modes.push(("X-ray".to_owned(), if self.xray.stale { "Out of date" } else { "Esc closes" }.to_owned()));
         }
         match self.tools.active {
             Some(Active::Probe) => modes.push(("Probe".to_owned(), "Esc exits".to_owned())),

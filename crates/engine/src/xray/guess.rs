@@ -64,7 +64,7 @@ impl Part<'_> {
     }
 }
 
-fn is_ground(name: &str) -> bool {
+pub(super) fn is_ground(name: &str) -> bool {
     let short = name.rsplit('/').next().unwrap_or(name).to_ascii_uppercase();
     short.contains("GND") || short == "VSS" || short == "0V"
 }

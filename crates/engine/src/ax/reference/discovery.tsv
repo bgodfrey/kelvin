@@ -322,6 +322,7 @@ board.repeat_layout	replicate channel placement and routing to identical channel
 board.repeat_sheet	arrange one hierarchical block's components like another's
 board.generate_rule_areas	create placement regions per sheet for multichannel
 board.cleanup_tracks_and_vias	purge dead end copper redundant vias and overlapping segments
+board.xray_widen	thicken the supply traces that waste volts on the way to a chip|reduce IR drop on a power rail|fix a brownout caused by thin copper
 board.optimize_tracks	shorten and straighten zigzag traces with fewer corners
 board.footprint_associations	which library and symbol does this part come from
 board.reannotate	renumber reference designators by physical position on the PCB

@@ -180,7 +180,7 @@ fn checks_button(s: &State, window_w: f32) -> El {
         .items_center()
         .min_w(if s.tour.is_some() { 120.0 } else { 0.0 })
         .radius(radius::CHIP)
-        .fill(if live && super::dock::checks_open(s) { c.active } else { Color::TRANSPARENT })
+        .fill(if live && super::dock::checks_open(s) && !s.xray_open() { c.active } else { Color::TRANSPARENT })
         .role("button")
         .label(label)
         .children(super::tour::Cue::Checks.mark(s))

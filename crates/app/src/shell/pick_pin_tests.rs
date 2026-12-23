@@ -17,7 +17,12 @@ const BOARDS: [(&str, &str, usize, u64); 3] = [
 ];
 
 fn without_outline_fonts(board: &Path) {
+    static ONE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE_WRITER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let text = std::fs::read_to_string(board).unwrap();
+    if !text.contains("(face \"") {
+        return;
+    }
     let plain: String = text.split("(face \"").enumerate().map(|(n, part)| if n == 0 { part } else { part.split_once("\")").unwrap().1 }).collect();
     std::fs::write(board, plain).unwrap();
 }

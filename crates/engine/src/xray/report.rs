@@ -1,11 +1,15 @@
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::time::Instant;
 
 use serde::Serialize;
 
+use crate::pcb::board::Board;
+
 use super::XrayError;
+use super::guess::is_ground;
 use super::network::{DcResult, Narrow, Network, Piece, PieceKind, PinResult, PinRole, Probe, ViaResult};
-use super::setup::{Question, PinRef, Setup};
+use super::setup::{Question, PinRef, Setup, is_connector};
 use super::session::Xray;
 use super::thermal::{HotSpot, ThermalOptions, ThermalResult};
 
@@ -77,6 +81,8 @@ pub struct Report {
     pub hot_part: Option<String>,
     pub heat_watts: Option<f64>,
     pub part_watts: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heat_basis: Option<String>,
     pub densest: Option<Densest>,
     pub busiest_via: Option<ViaResult>,
     pub guesses: Vec<Guess>,
@@ -240,6 +246,42 @@ fn place(piece: &Piece) -> String {
     }
 }
 
+fn named(parts: &[&str]) -> String {
+    let shown = parts.iter().take(SHOWN).copied().collect::<Vec<_>>().join(", ");
+    match parts.len().saturating_sub(SHOWN) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
+fn heat_basis(board: &Board, setup: &Setup, heated: &[String]) -> String {
+    let drawing: BTreeSet<&str> =
+        setup.loads.iter().filter(|load| load.amps > 0.0 && !is_connector(&load.pin.reference)).map(|load| load.pin.reference.as_str()).collect();
+    let passes_on = |part: &str| {
+        let pads = board.footprints.iter().filter(|footprint| footprint.reference() == part).flat_map(|footprint| &footprint.pads);
+        let mut live = pads.filter(|pad| board.nets.get(pad.net as usize).is_some_and(|net| !net.is_empty() && !is_ground(net)));
+        live.any(|pad| !["power_in", "input", "no_connect"].iter().any(|kind| pad.pin_type.starts_with(kind)))
+    };
+    let included: Vec<&str> = heated.iter().map(String::as_str).collect();
+    let overstated: Vec<&str> = included.iter().copied().filter(|part| passes_on(part)).collect();
+    let left_out: Vec<&str> = drawing.iter().copied().filter(|part| !included.contains(part)).collect();
+    let mut out = if included.is_empty() {
+        "Chip heat is not included: the temperature is from copper and series parts only.".to_string()
+    } else {
+        format!("Chip heat included, as all the power each takes in: {}.", named(&included))
+    };
+    if !overstated.is_empty() {
+        let _ = write!(out, " May be overstated, because power can leave through their other pins: {}.", named(&overstated));
+    }
+    if !left_out.is_empty() {
+        let _ = write!(out, " Left out, because their current is not stated or cannot be worked out: {}.", named(&left_out));
+    }
+    if !overstated.is_empty() || !left_out.is_empty() {
+        out.push_str(" The hottest spot is an estimate, not a measurement.");
+    }
+    out
+}
+
 fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
     (f64::from(a[0]) - f64::from(b[0])).hypot(f64::from(a[1]) - f64::from(b[1]))
 }
@@ -294,6 +336,7 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Re
         hottest: thermal.as_ref().map(|thermal| thermal.peak.clone()),
         hottest_high_c: heat.zip(thermal.as_ref()).map(|(options, thermal)| thermal.peak.celsius + (thermal.peak.celsius - options.ambient_c) * HEAT_LOW),
         hot_part,
+        heat_basis: thermal.as_ref().map(|thermal| heat_basis(xray.board(), setup, &thermal.heated_parts)),
         densest: densest_of(&dc),
         busiest_via: dc.vias.iter().max_by(|a, b| a.amps.total_cmp(&b.amps)).cloned(),
         guesses,
@@ -423,6 +466,9 @@ impl Report {
                     let _ = writeln!(out, "  Why: no single part or trace explains it; the {milliwatts:.0} mW of heat spreads over the board.");
                 }
             }
+        }
+        if let Some(basis) = &self.heat_basis {
+            let _ = writeln!(out, "{basis}");
         }
         if let Some(spot) = &self.densest {
             let _ = writeln!(out, "Most crowded copper: {:.0} A per mm² on {} ({}) at {}.", spot.amps_per_mm2, spot.net, spot.layer, millimetres(spot.at));

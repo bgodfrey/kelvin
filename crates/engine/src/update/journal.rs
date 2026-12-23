@@ -125,14 +125,20 @@ fn named(path: &Path, error: impl std::fmt::Display) -> String {
 }
 
 pub(super) struct Guard {
-    _file: File,
+    file: File,
     pub work: Work,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
+    }
 }
 
 pub(super) fn lock(work: &Work) -> Result<Option<Guard>, String> {
     let file = open(&work.lock()).map_err(|error| named(&work.lock(), error))?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Guard { _file: file, work: work.clone() })),
+        Ok(()) => Ok(Some(Guard { file, work: work.clone() })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(named(&work.lock(), error)),
     }
@@ -309,6 +315,18 @@ mod tests {
         assert!(one.stage().file_name().unwrap().to_string_lossy().ends_with(&one.id));
         assert_eq!(one.staged().parent(), Some(one.stage().as_path()));
         assert_eq!(one.staged(), one.stage().join(root.file_name().unwrap()));
+    }
+
+    #[test]
+    fn the_install_lock_is_free_as_soon_as_its_holder_lets_go_even_while_a_child_process_still_has_a_copy_of_the_handle() {
+        let parent = folder("inherited");
+        let work = Work(parent.join("cache"));
+        let guard = held(&work);
+        let copy = guard.file.try_clone().unwrap();
+        drop(guard);
+        assert!(lock(&work).unwrap().is_some(), "a tidy or an update right after another one is not skipped");
+        drop(copy);
+        let _ = std::fs::remove_dir_all(&parent);
     }
 
     #[test]

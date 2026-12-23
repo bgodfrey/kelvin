@@ -8,6 +8,7 @@ pub mod glm;
 pub mod gpu;
 pub mod grid;
 pub mod layer_triangles;
+pub mod marks;
 pub mod model_3d;
 pub mod pbr;
 mod post_machining;

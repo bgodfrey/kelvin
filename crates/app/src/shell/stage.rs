@@ -124,6 +124,7 @@ impl State {
             pcb.dim_to = if kept.is_empty() { 0.30 } else { 0.55 };
             pcb.emphasize(&mut self.canvases[BOARD].scene, &emphasis.brightened, &emphasis.nets, emphasis.dim);
         }
+        self.xray_paint();
         self.sync_marker_path();
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
@@ -142,6 +143,7 @@ impl State {
         let (hover, dim) = tools::inspect_emphasis(self);
         brightened.extend(hover);
         brightened.extend(self.focus_items.iter().copied());
+        brightened.extend(self.xray_marked());
         let lens = self.lens.lit();
         brightened.extend(lens.iter().flat_map(|set| set.footprints.iter().copied()));
         let nets = self.net.into_iter().chain(self.also_nets.iter().copied()).chain(lens.iter().flat_map(|set| set.nets.iter().copied())).collect();
@@ -441,6 +443,10 @@ impl State {
     }
 
     pub fn go_to(&mut self, lo: V2, hi: V2, animate: bool) {
+        self.frame_on(lo, hi, GO_TO_SHARE, GO_TO_KEEP, animate);
+    }
+
+    pub(super) fn frame_on(&mut self, lo: V2, hi: V2, share: f64, keep: f64, animate: bool) {
         if hi.x < lo.x || hi.y < lo.y || self.canvases[self.ui.view.canvas()].pinned() {
             return;
         }
@@ -450,10 +456,10 @@ impl State {
         let viewport = canvas.viewport();
         let free = [(viewport[0] - insets[0] - insets[2]).max(1.0), (viewport[1] - insets[1] - insets[3]).max(1.0)];
         let size = [f64::from((hi.x - lo.x).max(1)), f64::from((hi.y - lo.y).max(1))];
-        let framed = (free[0] / (GO_TO_SHARE * size[0])).min(free[1] / (GO_TO_SHARE * size[1]));
+        let framed = (free[0] / (share * size[0])).min(free[1] / (share * size[1]));
         let target = framed.min(free[0].min(free[1]) / f64::from(context));
         let now = canvas.points_per_nm;
-        let scale = if now <= target && now >= target / GO_TO_KEEP { now } else { target };
+        let scale = if now <= target && now >= target / keep { now } else { target };
         let target = (canvas.centring(lo, hi, insets, scale), scale);
         canvas.fitted = false;
         if animate { canvas.fly_to(target, motion::SLOW.into()) } else { canvas.jump_to(target) }
@@ -707,8 +713,8 @@ fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
 }
 
 const GO_TO_CONTEXT_NM: i32 = 10_000_000;
-const GO_TO_SHARE: f64 = 3.0;
-const GO_TO_KEEP: f64 = 2.0;
+pub(super) const GO_TO_SHARE: f64 = 3.0;
+pub(super) const GO_TO_KEEP: f64 = 2.0;
 
 pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: bool) -> El {
     let c = &s.theme.c;
@@ -909,6 +915,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(tools::overlay(s));
     out.extend(s.tour_slip_ring());
     out.extend(super::checks::measurement_tag(s));
+    out.extend(super::xray::overlay(s));
     out.extend(super::find_bar::match_ring(s));
     out.extend(super::autoplace::overlay(s));
     out.extend(super::plugins::overlay(s));

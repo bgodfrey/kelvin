@@ -135,14 +135,15 @@ impl Network {
             }
         }
         let component: Vec<u32> = (0..count as u32).map(|node| connected.find(node)).collect();
-        let mut members: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        let mut members: Vec<Vec<u32>> = vec![Vec::new(); count];
         for node in 0..count as u32 {
-            members.entry(component[node as usize]).or_default().push(node);
+            members[component[node as usize] as usize].push(node);
         }
-        let mut found: BTreeMap<u32, Vec<Stamp>> = BTreeMap::new();
+        let mut found: Vec<Vec<Stamp>> = vec![Vec::new(); count];
         for &stamp in &stamps {
-            found.entry(component[stamp.0 as usize]).or_default().push(stamp);
+            found[component[stamp.0 as usize] as usize].push(stamp);
         }
+        let mut row_of = vec![None; count];
         let mut supplied: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         for (number, entry) in self.supplies.iter().enumerate() {
             if let Some(&first) = entry.pins.first() {
@@ -161,16 +162,18 @@ impl Network {
             let mut held: Vec<u32> = supplied[&root].iter().flat_map(|&number| &self.supplies[number].pins).map(|&pin| self.pin_dof(pin)).collect();
             held.sort_unstable();
             held.dedup();
-            let nodes = members.remove(&root).unwrap_or_default();
+            let nodes = std::mem::take(&mut members[root as usize]);
             let free: Vec<u32> = nodes.iter().copied().filter(|node| held.binary_search(node).is_err()).collect();
-            let row_of: BTreeMap<u32, usize> = free.iter().enumerate().map(|(row, &node)| (node, row)).collect();
+            for (row, &node) in free.iter().enumerate() {
+                row_of[node as usize] = Some(row);
+            }
             let mut entries = Vec::new();
             let mut boundary = Vec::new();
-            for &(i, j, value) in found.get(&root).map_or(&[][..], Vec::as_slice) {
-                match (row_of.get(&i), row_of.get(&j)) {
-                    (Some(&row), Some(&column)) => entries.push(Triplet::new(row.max(column), row.min(column), value)),
-                    (Some(&row), None) => boundary.push((row, j, value)),
-                    (None, Some(&column)) => boundary.push((column, i, value)),
+            for (i, j, value) in std::mem::take(&mut found[root as usize]) {
+                match (row_of[i as usize], row_of[j as usize]) {
+                    (Some(row), Some(column)) => entries.push(Triplet::new(row.max(column), row.min(column), value)),
+                    (Some(row), None) => boundary.push((row, j, value)),
+                    (None, Some(column)) => boundary.push((column, i, value)),
                     (None, None) => {}
                 }
             }

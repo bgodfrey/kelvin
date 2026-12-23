@@ -150,7 +150,7 @@ pub mod model;
 mod first_picture;
 pub(crate) mod launch;
 pub mod open;
-pub(crate) mod palette; mod lens;
+pub(crate) mod palette; mod lens; mod xray;
 mod pcb;
 mod ratsnest;
 mod probe;
@@ -647,7 +647,7 @@ pub struct State {
     Tab pub sheet_pin: Option<sheet_pin::Prompt>,
     Tab pub confirm: confirm::Confirm,
     Tab panic_reported: bool,
-    Tab pub focus_items: Vec<Kiid>, Tab pub lens: lens::LensState,
+    Tab pub focus_items: Vec<Kiid>, Tab pub lens: lens::LensState, Tab pub xray: Box<xray::XrayState>,
     Tab pub sheet_sync: Option<sheet_sync::Dialog>,
     Tab pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     Tab pub viewer3d: Box<viewer3d::Viewer3d>,
@@ -966,7 +966,7 @@ impl State {
             sheet_pin: None,
             confirm: confirm::Confirm::default(),
             panic_reported: false,
-            focus_items: Vec::new(), lens: Default::default(),
+            focus_items: Vec::new(), lens: Default::default(), xray: Default::default(),
             sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
@@ -1072,7 +1072,7 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
-        kelvin_engine::trace::mark("install: start");
+        kelvin_engine::trace::mark("install: start"); self.close_xray();
         self.agents_forget_project();
         self.finish_saving();
         self.forget_work_beside_the_frame();
@@ -1535,7 +1535,7 @@ impl State {
             self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
             return None;
         }
-        self.finish_board_rebuild();
+        self.finish_board_rebuild(); self.xray_unpaint();
         let board = &self.ghost_board().or_else(|| self.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board.clone()))?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
@@ -1598,7 +1598,7 @@ impl State {
             engine.prepare_board_lookups_later();
         }
         self.read_layer_alphas();
-        self.mark_board();
+        self.mark_board(); self.xray_paint();
         None
     }
 
@@ -1738,7 +1738,7 @@ impl State {
         (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
         self.ui.view = view; self.size_new_canvas();
         if split_open { workspace::split::view_changed(self); }
-        self.checks_follow_view(view);
+        self.checks_follow_view(view); self.xray_follows_view(view);
         self.ui.marquee = None;
         let marked = std::mem::take(&mut self.probe_other);
         let probe = marked && (!workspace::split::stored_both(self) || self.split.linked) && (!matches!(view, View::Schematic | View::Board) || self.cross_probing().cross_probing_on_selection);
@@ -2046,7 +2046,7 @@ impl State {
                 }
             }
             Action::ToggleChecks => {
-                let opened = dock::toggle_checks(self);
+                if self.xray_yields_to_checks() { return; } let opened = dock::toggle_checks(self);
                 if opened && self.checks.running.is_none() {
                     match self.ui.view {
                         View::Board => self.show_checker(checks::Checker::Design),
@@ -2066,7 +2066,7 @@ impl State {
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens),
+            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(),
             Action::HighlightNetSelection => self.highlight_net_selection(),
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
@@ -3074,7 +3074,7 @@ fn poll_shell(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | workspace::poll(s, now) | tour::poll(s, now, tx);
+    let versioned = s.take_saved() | s.poll_backup() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now) | find_bar::poll(s) | s.take_zone_fill() | s.poll_after_edit() | s.catch_up_sheet_emphasis() | tools::take_autoroute(s) | s.poll_stand_in_note() | s.poll_lens() | s.poll_xray() | workspace::poll(s, now) | tour::poll(s, now, tx);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | print_board::take_printers(s) | crate::pcm_dialog::poll(s) | crate::update_notice::poll(&mut s.updates) | crate::update_notice::announce(s) | whats_new::poll(s, tx) | crate::connect_agents::poll(s) | first_run | restyled | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_studio_capture() | s.take_stock_models() | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.step_3d_camera(now, tx);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);

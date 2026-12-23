@@ -505,3 +505,99 @@ fn a_chip_with_a_stated_current_heats_with_the_power_it_takes_in_and_a_guessed_o
     setup.loads[0].guessed = Some("a guess".to_string());
     assert!(watts(&setup) < 0.01);
 }
+
+#[test]
+fn the_report_names_the_chips_heated_those_that_may_pass_power_on_and_those_left_out() {
+    let nets = ["", "A", "GND", "OUT"];
+    let part = |reference: &str, x: f64, pads: &[(usize, &str)]| {
+        let pads: String = pads.iter().enumerate().map(|(at, (net, kind))| format!("(pad \"{}\" smd rect (at 0 {at}) (size 0.5 0.5) (layers \"F.Cu\") (net {net} \"{}\") (pintype \"{kind}\"))", at + 1, nets[*net])).collect();
+        format!("(footprint \"t:p\" (layer \"F.Cu\") (at {x} 0) (property \"Reference\" \"{reference}\" (at 0 0) (layer \"F.Fab\")) {pads})")
+    };
+    let items = [
+        "(gr_rect (start -5 -5) (end 35 5) (layer \"Edge.Cuts\") (stroke (width 0.1)))".to_string(),
+        "(net 2 \"GND\") (net 3 \"OUT\")".to_string(),
+        "(segment (start 0 0) (end 30 0) (width 2) (layer \"F.Cu\") (net 1))".to_string(),
+        smd("IN", 0.0, 0.0, 1.0, 1.0, "F.Cu"),
+        part("U1", 10.0, &[(1, "power_in"), (2, "power_in")]),
+        part("U2", 20.0, &[(1, "power_in"), (3, "output")]),
+        part("U3", 30.0, &[(1, "power_in")]),
+    ];
+    let board = board(2, &items.concat());
+    let mut setup = one_amp(0.005);
+    setup.loads = ["U1", "U2", "U3"].iter().map(|reference| Load { pin: PinRef::new(reference, "1"), ..setup.loads[0].clone() }).collect();
+    setup.loads[2].guessed = Some("a guess".to_string());
+    let report = analyze(&board, &setup, Some(&ThermalOptions::default())).unwrap();
+    assert_eq!(
+        report.heat_basis.as_deref(),
+        Some("Chip heat included, as all the power each takes in: U1, U2. May be overstated, because power can leave through their other pins: U2. Left out, because their current is not stated or cannot be worked out: U3. The hottest spot is an estimate, not a measurement.")
+    );
+}
+
+#[test]
+fn a_chain_of_rebuilds_over_random_edits_answers_bit_for_bit_as_a_fresh_build_does() {
+    struct Net {
+        width: u32,
+        branches: Vec<(u32, u32, u32)>,
+    }
+    let text = |nets: &[Net]| {
+        let pads = |reference: &str, x: f64, y: f64, net: usize, name: &str| pad(reference, x, y, &format!("(pad \"1\" smd rect (at 0 0) (size 0.2 0.2) (layers \"F.Cu\") (net {net} \"{name}\"))"));
+        let mut items = vec!["(net 2 \"B\") (net 3 \"C\") (net 4 \"GND\")".to_string()];
+        let mut uuid = 0;
+        let mut segment = |from: (f64, f64), to: (f64, f64), width: u32, net: usize| {
+            uuid += 1;
+            format!("(segment (start {} {}) (end {} {}) (width {}) (layer \"F.Cu\") (net {net}) (uuid \"00000000-0000-0000-0000-{uuid:012}\"))", from.0, from.1, to.0, to.1, f64::from(width) / 10.0)
+        };
+        for (at, net) in nets.iter().enumerate() {
+            let y = 5.0 * at as f64;
+            items.push(segment((0.0, y), (20.0, y), net.width, at + 1));
+            for &(x, length, width) in &net.branches {
+                items.push(segment((f64::from(x), y), (f64::from(x), y + f64::from(length) / 10.0), width, at + 1));
+            }
+        }
+        items.push(segment((0.0, -3.0), (20.0, -3.0), 10, 4));
+        for (reference, x, y, net, name) in [("S1", 0.0, 0.0, 1, "A"), ("R1", 20.0, 0.0, 1, "A"), ("R2", 0.0, 5.0, 2, "B"), ("L2", 20.0, 5.0, 2, "B"), ("S3", 0.0, 10.0, 3, "C"), ("L3", 20.0, 10.0, 3, "C"), ("G0", 0.0, -3.0, 4, "GND"), ("G1", 20.0, -3.0, 4, "GND")] {
+            items.push(pads(reference, x, y, net, name));
+        }
+        board(2, &items.concat())
+    };
+    let pin = |reference: &str| PinRef::new(reference, "1");
+    let mut setup = one_amp(0.005);
+    let supply = setup.supplies[0].clone();
+    setup.supplies = vec![
+        Supply { pins: vec![pin("S1")], return_pins: vec![pin("G0")], ..supply.clone() },
+        Supply { pins: vec![pin("S3")], ..supply.clone() },
+        Supply { pins: vec![pin("G0")], volts: 0.0, return_pins: Vec::new(), ..supply },
+    ];
+    let load = setup.loads[0].clone();
+    setup.loads = [("L2", 1.0), ("L3", 0.5), ("G1", -1.5)].map(|(reference, amps)| Load { pin: pin(reference), amps, ..load.clone() }).to_vec();
+    setup.links = vec![Link { part: "R".to_string(), a: vec![pin("R1")], b: vec![pin("R2")], ohms: 0.05, guessed: None, source: String::new() }];
+
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut random = move |below: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % u64::from(below)) as u32
+    };
+    let mut nets: Vec<Net> = (0..3).map(|_| Net { width: 10, branches: Vec::new() }).collect();
+    let stop = Stop::default();
+    let answers = |xray: &Xray| format!("{:?} {:?}", xray.paths(), xray.solve().unwrap());
+    let mut chain = Xray::build(&text(&nets), &setup, &stop).unwrap();
+    chain.paths();
+    let (mut reused, mut carried) = (0, 0);
+    for step in 0..60 {
+        let net = &mut nets[random(3) as usize];
+        match random(4) {
+            0 => net.width = 3 + random(20),
+            1 => net.branches.push((1 + random(19), 3 + random(15), 2 + random(10))),
+            2 => drop(net.branches.pop()),
+            _ => {}
+        }
+        let board = text(&nets);
+        chain = chain.rebuild(&board, &setup, &stop).unwrap();
+        reused += chain.factored.reused;
+        carried += chain.unchanged_paths();
+        assert!(answers(&chain) == answers(&Xray::build(&board, &setup, &stop).unwrap()), "step {step} differs from a fresh build");
+    }
+    assert!(reused > 30 && carried > 30, "the chain reused {reused} factorisations and {carried} paths");
+}

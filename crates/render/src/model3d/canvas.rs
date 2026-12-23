@@ -5,6 +5,7 @@ use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
 use super::camera::TrackBall;
+use super::marks::{Marks, Sheet};
 use super::gpu::{sample_count, Renderer3d, DEPTH_STENCIL_FORMAT, SAMPLE_COUNT};
 use super::render_3d_opengl::{redraw, Frame, GlState, SceneLists};
 use super::spheres_gizmo::SpheresGizmo;
@@ -39,6 +40,7 @@ pub struct Canvas3d {
     layout: wgpu::BindGroupLayout,
     shader: wgpu::ShaderModule,
     pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    marks: Marks,
 }
 
 pub(super) fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, sample_count: u32, usage: wgpu::TextureUsages) -> wgpu::Texture {
@@ -116,7 +118,7 @@ impl Canvas3d {
             placement,
             layout,
             shader,
-            pipelines: Vec::new(),
+            pipelines: Vec::new(), marks: Marks::new(device),
         }
     }
 
@@ -221,6 +223,14 @@ impl Canvas3d {
         encode_frame(renderer, &frame, encoder, targets.multisampled.as_ref(), &targets.depth, &targets.resolved);
     }
 
+    pub fn set_marks(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, adapter: &BoardAdapter, sheets: &[Sheet]) {
+        self.marks.set(device, queue, adapter, sheets);
+    }
+
+    pub fn aim_marks(&mut self, camera: &TrackBall) {
+        self.marks.aim(camera);
+    }
+
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
         let Some(targets) = &self.targets else { return };
         if !self.pipelines.iter().any(|(format, _)| *format == target.format) {
@@ -233,6 +243,7 @@ impl Canvas3d {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &targets.bind, &[]);
         pass.draw(0..4, 0..1);
+        self.marks.draw(device, queue, pass, target, rect);
     }
 }
 

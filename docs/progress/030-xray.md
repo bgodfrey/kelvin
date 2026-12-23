@@ -56,10 +56,33 @@ The outside check is the published result page only; KiPI's code was not opened 
 - KiPI: 42 of 65 differ by more than 2 %, the largest 3.3 % and 0.033 mV, on the +1V2 and +3V3 planes, Kelvin lower. The cause is not established (the page does not give its mesh or pad model).
 - HyperLynx: 34 of 57 differ by more than 2 %, all within 0.049 mV. The page gives HyperLynx's volts to 0.1 mV, so two rounded values can differ by that much.
 
+## Last round (2026-12-23)
+
+Widening on real boards, through `kelvin do` (the code the agent's `do` tool runs) on a debug build of `fc20a16124`; one real MCP `do` call was also made on pic_programmer. Design checks: Kelvin and kicad-cli, both with `--severity-all --all-track-errors --refill-zones`, on the board before and the saved copy. The counts by type are the same before and after, and the same in both programs, on all four boards (lib_footprint_issues stops at 199, KiCad's cap).
+
+| Board | Chip, net | Tracks | mOhm before, after |
+| --- | --- | --- | --- |
+| pic_programmer (2 layers) | U4, VCC | 17 | 50.93, 25.29 |
+| coldfire | U202, +3.3V | 6 | 20.47, 10.02 |
+| Glasgow | U31, +5V | 8 | 269.34, 254.58 |
+| Jetson | U49, +1V8 | 9 | 468.18, 348.88 |
+
+Glasgow without a named part refuses: the default pick, U30, has no track worth widening, and no other chip is tried.
+
+One Undo (engine test on the PC, not committed, run before the all-track-errors fix, which does not touch undo): the saved bytes are not the file's bytes, because Kelvin on Windows writes CRLF as KiCad does and an older format is upgraded on save. Line endings aside: pic_programmer and coldfire equal the original; Jetson equals `kicad-cli pcb upgrade --force` of the original; Glasgow equals it with uuids ignored (the 2022 format has items without one).
+
+Stop, release build of `6a110c7fa0` (before the all-track-errors fix): a whole widen took 20.8 s on Jetson and 40.3 s on vme-wren. A stop ended 0.12 to 1.12 s after the press on Jetson (presses at 1, 4, 8, 12 s) and 0.19 to 3.09 s on vme-wren (1, 4, 8, 12, 20 s). The 3.09 s was inside one zone-fill step: the zone filler looks for a stop only between steps. The board was unchanged each time. The widen time with all track errors on was not measured in release (drive C had 22 GB free).
+
+After a track edit, same release build: rebuild 0.97 s on Jetson (was 1.70), 0.110 s on Glasgow (was 0.152), 1.74 s on vme-wren (was 2.25); paths again 0.23, 0.012 and 0.25 s more. Rebuild plus paths is 1.20 s on Jetson (target 1) and 0.12 s on Glasgow (target 0.1): missed, accepted. A chain of 60 random edits matches a fresh build bit for bit.
+
+Heat on Glasgow (one profile): first thermal factorisation 2.0 s, five later rounds 0.3 to 0.6 s each, electric solves about 1 s in all. No change that reaches 3 s without risking accuracy was found; left as it is.
+
+KiPI gap (Kelvin 2 to 3 % lower on the planes): not the copper constant, temperature or plane thickness. 1.68e-8 or 20 C would both lower Kelvin's drops, and +3 % would need copper 7.6 K above 25 C where KiPI's board is at 25.5 to 26.6 C; the stackup is 35 um on all four layers.
+
 ## Left
 
-- Step 3: live update targets missed (above), Glasgow heat.
-- The fix finder has been run on the test boards only, not on a real board, and not called through the agent tool surface.
+- Live update and Glasgow heat targets missed (above).
+- The default widening pick does not try a second chip when the first has nothing to widen.
 - Narrowest place inside a zone: not done.
 
 ## Done

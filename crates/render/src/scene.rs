@@ -11,7 +11,7 @@ use crate::hit::{self, HitIndex, join};
 
 mod digest;
 mod dim;
-mod moving;
+mod moving; mod overlay;
 mod pool;
 mod query;
 
@@ -256,7 +256,7 @@ pub(crate) struct Layer {
     pub(crate) backdrop: bool,
     pub(crate) palette: Vec<[f32; 4]>,
     pub(crate) palette_dirty: bool,
-    pub(crate) highlighted: BTreeSet<u32>,
+    pub(crate) highlighted: BTreeSet<u32>, pub(crate) overlay: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -353,7 +353,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, backdrop: false, palette: Vec::new(), palette_dirty: false, highlighted: BTreeSet::new() });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, backdrop: false, palette: Vec::new(), palette_dirty: false, highlighted: BTreeSet::new(), overlay: false });
         LayerId(self.layers.len() as u32 - 1)
     }
 

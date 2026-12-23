@@ -914,7 +914,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("checks-problem", |s| checks::scene(s, "problem")),
     ("checks-drc-selected", |s| checks::scene(s, "drc-selected")),
-    ("checks-stale", |s| checks::scene(s, "stale")),
+    ("checks-stale", |s| checks::scene(s, "stale")), ("xray", xray::scenes::found), ("xray-dark", xray::scenes::found_dark), ("xray-narrowest", xray::scenes::narrowest), ("xray-heat", xray::scenes::heat), ("xray-heat-dark", xray::scenes::heat_dark), ("xray-3d", xray::scenes::found_3d), ("xray-3d-dark", xray::scenes::found_3d_dark), ("xray-3d-heat", xray::scenes::heat_3d), ("xray-stale", xray::scenes::stale), ("xray-running", xray::scenes::running), ("xray-supply", xray::scenes::supply), ("xray-supply-dark", xray::scenes::supply_dark),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
