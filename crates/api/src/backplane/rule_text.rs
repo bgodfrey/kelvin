@@ -59,8 +59,8 @@ const KINDS: &[(Kind, DrcConstraintType, &str)] = &[
     (Kind::CrctNetChainLength, DrcConstraintType::Null, "net_chain_length"),
     (Kind::CrctNetChainStubLength, DrcConstraintType::Null, "stub_length"),
     (Kind::CrctNetChainReturnPath, DrcConstraintType::Null, "return_path"),
-    (Kind::CrctMicroviaStackDepth, DrcConstraintType::Null, "microvia_stack_depth"),
-    (Kind::CrctHoleAspectRatio, DrcConstraintType::Null, "hole_aspect_ratio"),
+    (Kind::CrctMicroviaStackDepth, DrcConstraintType::MicroviaStackDepth, "microvia_stack_depth"),
+    (Kind::CrctHoleAspectRatio, DrcConstraintType::HoleAspectRatio, "hole_aspect_ratio"),
 ];
 
 const DISALLOWED: &[(Disallow, &str)] = &[

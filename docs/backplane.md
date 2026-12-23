@@ -27,6 +27,8 @@ for files older than the current format and `CleanUpConnections(GLOBAL_CLEANUP)`
 | DRC `line_width`: graphic and text box border widths; text thickness is reported under it. Settings `min_silk_line_width` and severity `line_width` win over the old `min_text_thickness` and `text_thickness` | `drc_test_provider_line_width.cpp`, `drc_test_provider_text_dims.cpp`, `board_design_settings.cpp` | `pcb/drc/line_width.rs`, `code.rs`, `pcb/design_settings.rs` |
 | DRC `copper_outside_board` | `drc_test_provider_edge_clearance.cpp`, `testCopperOutsideBoard` | `pcb/drc/copper_outside_board.rs` |
 | DRC `microvia_stack_not_filled`, `microvia_crosses_core`, `microvia_spans_dielectrics` | `drc_test_provider_via_stack.cpp`, `pcb_track.cpp` `CollectMicroviaColumns` | `pcb/drc/via_stack.rs` |
+| Custom rules `microvia_stack_depth` (hops of stacked microvias) and `hole_aspect_ratio` (depth to diameter of every plated hole, kept to three decimals) with their DRC checks | `drc_rule_parser.cpp`, `drc_test_provider_via_stack.cpp` | `libeval/drc_rules_parser.rs`, `pcb/drc/via_stack.rs` |
+| `pcb drc` with a rules file that cannot be read or compiled stops with "DRC incomplete" and exit code 3 instead of checking without the rules | `pcbnew_jobs_handler.cpp`, `JobExportDrc` | `pcb/drc/job.rs` |
 | The microvia diameter minimum is the board's microvia minimum, not the net class's preferred diameter; new names of net class rules | `drc_engine.cpp`, `loadImplicitRules` | `pcb/drc/engine.rs` |
 
 Upstream's DRC after an edit (`pcb/drc/incremental/`) checks only what the edit can change and keeps the other findings. The
@@ -34,8 +36,8 @@ checks above take part in it: line widths, microvia construction and copper outs
 changed items, microvia stacks for the whole board. Upstream's sweep test, run with the switch on, gave the same findings as
 the full check after each of 298 edits on a copy of a project and on a small board that breaks each of these rules.
 
-Not ported, because no board seen uses them: DRC `microvia_stack_depth` and `hole_aspect_ratio` (custom rules only),
-`malformed_microvia_stack_span` (via stack objects), hole distances of slots, and the flex, net chain and via stitch checks.
+Not ported, because no board seen uses them: DRC `malformed_microvia_stack_span` (via stack objects,
+which Kelvin refuses to open), hole distances of slots, and the flex, net chain and via stitch checks.
 
 The switch is read once per process (`engine/src/backplane.rs`).
 
@@ -126,8 +128,7 @@ has no severities until the project is read again, and Kelvin goes back to the d
 A violation accepted in Kelvin because of a pin conflict is saved both as a warning and as an error: Kelvin's own key does not tell
 them apart. One on a field's text is saved without the id the fork gives that field anew at each start.
 
-Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`), `microvia_stack_depth` and `hole_aspect_ratio`
-are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
+Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`) are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
 with `deg`, as the fork writes them.
 
 Library table entries have `plugin_type` (field 100), which Backplane 0.17.3 sends and bp.17.3 does not know: there, adding or
@@ -397,6 +398,10 @@ DRC after the port, item by item against bp.17.3 (`phase0/drc_check.py`): equal 
 listed in the next table. KiCad stops at 199 items per check, so where both reach the limit the lists hold different items; a
 build without the limit contained every item bp.17.3 reports of the new checks. With the switch off, all 7 boards give what
 they gave before.
+
+Custom rules on stack depth and hole aspect ratio (`phase0/via_rules_check.py`): nine sets of rules on copies of 8 boards, among them
+fractions, expressions, conditions, ignored rules and a value with a unit. Kelvin and bp.17.3 gave the same findings of both checks,
+message by message, and both refused the value with a unit.
 
 Saving (`phase0/save_check.py`, `save_edge.py`, `save_project.py`): the 57 board, schematic, symbol and footprint files of the 8 projects are
 saved with the same text as bp.17.3 saves them, apart from random UUIDs; saving again changes nothing, and bp.17.3 saves

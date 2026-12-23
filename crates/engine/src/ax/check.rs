@@ -265,7 +265,7 @@ pub(super) const REGION_SKIPS: [DrcCode; 18] = [
     DrcCode::CopperSliver,
 ];
 
-pub(super) const GLOBAL_CODES: [DrcCode; 11] = [
+pub(super) const GLOBAL_CODES: [DrcCode; 12] = [
     DrcCode::InvalidOutline,
     DrcCode::DanglingTrack,
     DrcCode::DanglingVia,
@@ -277,6 +277,7 @@ pub(super) const GLOBAL_CODES: [DrcCode; 11] = [
     DrcCode::SilkMaskClearance,
     DrcCode::SoldermaskBridge,
     DrcCode::MicroviaStackNotFilled,
+    DrcCode::MicroviaStackDepth,
 ];
 
 pub struct CheckJob {

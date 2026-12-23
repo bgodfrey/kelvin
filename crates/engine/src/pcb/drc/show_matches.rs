@@ -99,7 +99,7 @@ fn domain_spec(constraint: DrcConstraintType) -> DomainSpec {
             only(Domain::RoutingItems)
         }
         ViaDiameter | ViaCount => only(Domain::Vias),
-        HoleSize => only(Domain::HoleItems),
+        HoleSize | MicroviaStackDepth | HoleAspectRatio => only(Domain::HoleItems),
         AnnularWidth => only(Domain::PadsAndVias),
         MinResolvedSpokes => only(Domain::Pads),
         TextHeight | TextThickness => only(Domain::TextItems),

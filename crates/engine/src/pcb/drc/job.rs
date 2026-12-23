@@ -41,7 +41,7 @@ use super::super::text_vars;
 use super::super::write_board;
 use super::super::zone::TeardropType;
 use super::super::zone_fill::{fill_board_zones, refused_zone_warning, FillReport, MAX_REFILL_ITERATIONS};
-use super::engine::DrcEngine;
+use super::engine::{DrcEngine, RulesError};
 use super::phase::phase;
 use super::library_parity::FootprintLibraries;
 use super::provider::{BoardState, RunOptions};
@@ -295,8 +295,12 @@ impl DrcBoard {
     }
 
     pub fn engine(&self, board: &ExprBoard) -> DrcEngine {
+        self.checked_engine(board).0
+    }
+
+    fn checked_engine(&self, board: &ExprBoard) -> (DrcEngine, Option<RulesError>) {
         let rules = absolute(&self.path).with_extension("kicad_dru");
-        DrcEngine::new(board, rules.exists().then_some(rules.as_path())).0
+        DrcEngine::new(board, rules.exists().then_some(rules.as_path()))
     }
 
     pub fn engine_with_rules(&self, board: &ExprBoard, rules_text: Option<&str>, rules_name: &str) -> DrcEngine {
@@ -364,6 +368,14 @@ pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&Proj
         reporter.report(format!("Error loading drawing sheet '{name}': {message}"), Severity::Error);
         DrawingSheet::default_sheet()
     })
+}
+
+fn incomplete_drc(error: &RulesError) -> String {
+    let what = match error {
+        RulesError::Parse(error) => format!("{} in '{}', line {}, offset {}.", error.message, error.source, error.line_number, error.offset),
+        RulesError::Compile { rule, .. } => format!("Parse error in '{rule}', line 0, offset 0."),
+    };
+    format!("DRC incomplete: could not compile custom design rules.\n{what}\n")
 }
 
 fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
@@ -442,7 +454,11 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
         drc.finish_connectivity();
     }
     let expr = drc.expr_board();
-    let engine = drc.engine(&expr);
+    let (engine, broken_rules) = drc.checked_engine(&expr);
+    if let Some(error) = broken_rules.filter(|_| crate::backplane::compatible()) {
+        reporter.report(incomplete_drc(&error), Severity::Error);
+        return ERR_INVALID_INPUT_FILE;
+    }
     let exclusions = effective_exclusions(&expr);
     let options = RunOptions { units, report_all_track_errors: job.report_all_track_errors, test_footprints: check_parity };
     let mut violations = run_tests(&engine, &expr, &drc.state, options, None);

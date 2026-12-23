@@ -1,14 +1,19 @@
-// Port of BackplaneWorks KiCad 10.99.0-bp.17.3 pcbnew/drc/drc_test_provider_via_stack.cpp (checkColumn's fill test,
-// checkLooseMicrovias, checkConstructability's core and dielectric tests) and pcbnew/pcb_track.cpp (CollectMicroviaColumns).
+// Port of BackplaneWorks KiCad 10.99.0-bp.17.3 pcbnew/drc/drc_test_provider_via_stack.cpp (checkColumn,
+// checkLooseMicrovias, checkConstructability) and pcbnew/pcb_track.cpp (CollectMicroviaColumns).
 
 use std::collections::{HashMap, HashSet};
 
+use crate::geom::V2;
+use crate::libeval::drc_rule::{DrcConstraintType, Severity};
+
 use super::super::board_stackup::board_stackup;
 use super::super::expr::item::ItemId;
-use super::super::layer::{PcbLayerId, copper_stack};
+use super::super::layer::{PcbLayerId, UNDEFINED_LAYER, copper_stack};
+use super::super::pad::PadAttrib;
 use super::super::setup::{Stackup, StackupItem, StackupItemType};
 use super::super::track::{BoardTrack, Via, ViaType};
 use super::code::DrcCode;
+use super::engine::Constraint;
 use super::provider::DrcRun;
 
 struct Microvia<'a> {
@@ -81,70 +86,136 @@ fn collect_microvia_columns<'a>(run: &DrcRun<'a>) -> Vec<Vec<&'a Via>> {
     columns
 }
 
-fn check_loose_microvias(run: &mut DrcRun) {
+fn check_column(run: &mut DrcRun, column: &[&Via]) {
+    let Some(&top) = column.first() else { return };
+    let Some(item) = run.board.item_by_uuid(&top.uuid) else { return };
+    let constraint = run.engine.eval_rules(run.board, DrcConstraintType::MicroviaStackDepth, Some(item), None, item.layer(run.board.board));
+    if constraint.severity(run.engine) != Severity::Ignore && constraint.value.has_max() && column.len() as i32 > constraint.value.max() {
+        let message = format!("Stack is {} hops deep, limit is {}", column.len(), constraint.value.max());
+        report(run, DrcCode::MicroviaStackDepth, (item, top.pos), message, Some(&constraint));
+    }
+    if run.is_error_limit_exceeded(DrcCode::MicroviaStackNotFilled) {
+        return;
+    }
     let board_fills_vias = run.board.board.design.fill_vias;
+    for via in column.iter().filter(|via| !via.padstack.drill.is_filled.unwrap_or(board_fills_vias)) {
+        let Some(item) = run.board.item_by_uuid(&via.uuid) else { continue };
+        report(run, DrcCode::MicroviaStackNotFilled, (item, via.pos), String::new(), None);
+    }
+}
+
+fn check_loose_microvias(run: &mut DrcRun) {
     let columns = collect_microvia_columns(run);
     let count = columns.len();
     for (done, column) in columns.into_iter().enumerate() {
         if !run.report_progress_every(done, count, 250) {
             return;
         }
-        for via in column {
-            if !via.padstack.drill.is_filled.unwrap_or(board_fills_vias) {
-                report(run, DrcCode::MicroviaStackNotFilled, via, None);
+        check_column(run, &column);
+    }
+}
+
+fn report(run: &mut DrcRun, code: DrcCode, (item, position): (ItemId, V2), message: String, constraint: Option<&Constraint>) {
+    let board = run.board.board;
+    let mut violation = run.item(code, &[item], position, item.layer(board));
+    violation.message = message;
+    violation.rule = constraint.and_then(|constraint| run.violating_rule(constraint));
+    run.report_violation(violation);
+}
+
+fn stack_thickness(items: &[StackupItem]) -> i32 {
+    let counted = items.iter().filter(|item| matches!(item.item_type, StackupItemType::Dielectric | StackupItemType::Copper));
+    counted.flat_map(|item| &item.sublayers).map(|sublayer| sublayer.thickness).sum()
+}
+
+fn via_ends(stackup: &Stackup, via: &Via) -> Option<(usize, usize)> {
+    let ends = |item: &StackupItem| item.item_type == StackupItemType::Copper && (item.layer == via.top_layer() || item.layer == via.bottom_layer());
+    let first = stackup.items.iter().position(ends)?;
+    let last = stackup.items.iter().rposition(ends).filter(|&last| last != first)?;
+    Some((first, last))
+}
+
+fn via_hole_depth(stackup: &Stackup, via: &Via, first: usize, last: usize) -> i32 {
+    let (top, bottom) = (&stackup.items[first], &stackup.items[last]);
+    let (top_external, bottom_external) = (top.layer.is_external_copper(), bottom.layer.is_external_copper());
+    let (entry, exit) = if bottom_external && !top_external { (bottom, top) } else { (top, bottom) };
+    let leaves_through_far_foil = via.via_type != ViaType::Micro && top_external == bottom_external;
+    let inner = stack_thickness(&stackup.items[first + 1..last]) + stack_thickness(std::slice::from_ref(entry));
+    if leaves_through_far_foil { inner + stack_thickness(std::slice::from_ref(exit)) } else { inner }
+}
+
+fn check_aspect_ratio(run: &mut DrcRun, (item, position): (ItemId, V2), depth: i32, drill: i32) {
+    if drill <= 0 {
+        return;
+    }
+    let constraint = run.engine.eval_rules(run.board, DrcConstraintType::HoleAspectRatio, Some(item), None, UNDEFINED_LAYER);
+    if constraint.severity(run.engine) == Severity::Ignore || !constraint.value.has_max() {
+        return;
+    }
+    let limit = f64::from(constraint.value.max()) / 1000.0;
+    let ratio = f64::from(depth) / f64::from(drill);
+    if limit > 0.0 && ratio > limit {
+        report(run, DrcCode::HoleAspectRatio, (item, position), format!("Aspect ratio {ratio:.2} exceeds the {limit:.2} limit"), Some(&constraint));
+    }
+}
+
+fn check_microvia_dielectrics(run: &mut DrcRun, item: ItemId, via: &Via, between: &[StackupItem]) {
+    let dielectrics: Vec<&StackupItem> = between.iter().filter(|item| item.item_type == StackupItemType::Dielectric).collect();
+    let (top, bottom) = (via.top_layer().name(), via.bottom_layer().name());
+    if dielectrics.iter().any(|item| item.type_name == "core") {
+        let message = format!("The stackup gives the dielectric between {top} and {bottom} as core");
+        report(run, DrcCode::MicroviaCrossesCore, (item, via.pos), message, None);
+    }
+    if dielectrics.len() > 1 {
+        let message = format!("The stackup gives {} dielectrics between {top} and {bottom}", dielectrics.len());
+        report(run, DrcCode::MicroviaSpansDielectrics, (item, via.pos), message, None);
+    }
+}
+
+fn check_constructability(run: &mut DrcRun) {
+    let board = run.board.board;
+    let stackup = board_stackup(board);
+    let check_ratio = run.engine.has_rules_for_constraint_type(DrcConstraintType::HoleAspectRatio);
+    for (index, track) in board.tracks.iter().enumerate() {
+        if !run.report_progress_every(index, board.tracks.len(), 500) {
+            return;
+        }
+        let BoardTrack::Via(via) = track else { continue };
+        if !run.engine.examines_item(via.uuid) {
+            continue;
+        }
+        let Some((first, last)) = via_ends(&stackup, via) else { continue };
+        let item = ItemId::Track(index as u32);
+        if via.via_type == ViaType::Micro {
+            check_microvia_dielectrics(run, item, via, &stackup.items[first + 1..last]);
+        }
+        if check_ratio {
+            check_aspect_ratio(run, (item, via.pos), via_hole_depth(&stackup, via, first, last), run.via_drill_value(via, item));
+        }
+    }
+    if !check_ratio {
+        return;
+    }
+    let depth = stack_thickness(&stackup.items);
+    for (footprint, owner) in board.footprints.iter().enumerate() {
+        for (pad, drilled) in owner.pads.iter().enumerate() {
+            if drilled.attribute == PadAttrib::Pth && run.engine.examines_item(drilled.uuid) {
+                let size = drilled.padstack.drill.size;
+                check_aspect_ratio(run, (ItemId::Pad { footprint: footprint as u32, pad: pad as u32 }, drilled.pos), depth, size.x.min(size.y));
             }
         }
     }
 }
 
-fn report(run: &mut DrcRun, code: DrcCode, via: &Via, message: Option<String>) {
-    let Some(item) = run.board.item_by_uuid(&via.uuid) else { return };
-    let mut violation = run.item(code, &[item], via.pos, item.layer(run.board.board));
-    violation.message = message.unwrap_or_default();
-    run.report_violation(violation);
-}
-
-fn dielectrics_between<'s>(stackup: &'s Stackup, via: &Via) -> Option<impl Iterator<Item = &'s StackupItem>> {
-    let ends = |item: &StackupItem| item.item_type == StackupItemType::Copper && (item.layer == via.top_layer() || item.layer == via.bottom_layer());
-    let first = stackup.items.iter().position(ends)?;
-    let last = stackup.items.iter().rposition(ends).filter(|&last| last != first)?;
-    Some(stackup.items[first + 1..last].iter().filter(|item| item.item_type == StackupItemType::Dielectric))
-}
-
-fn check_constructability(run: &mut DrcRun) {
-    let stackup = board_stackup(run.board.board);
-    let vias: Vec<&Via> = microvias(run).map(|(_, via)| via).collect();
-    let count = vias.len();
-    for (done, via) in vias.into_iter().enumerate() {
-        if !run.report_progress_every(done, count, 500) {
-            return;
-        }
-        if !run.engine.examines_item(via.uuid) {
-            continue;
-        }
-        let Some(dielectrics) = dielectrics_between(&stackup, via) else { continue };
-        let dielectrics: Vec<&StackupItem> = dielectrics.collect();
-        let (top, bottom) = (via.top_layer().name(), via.bottom_layer().name());
-        if dielectrics.iter().any(|item| item.type_name == "core") {
-            let message = format!("The stackup gives the dielectric between {top} and {bottom} as core");
-            report(run, DrcCode::MicroviaCrossesCore, via, Some(message));
-        }
-        if dielectrics.len() > 1 {
-            let message = format!("The stackup gives {} dielectrics between {top} and {bottom}", dielectrics.len());
-            report(run, DrcCode::MicroviaSpansDielectrics, via, Some(message));
-        }
-    }
-}
-
 pub fn run(run: &mut DrcRun) -> bool {
-    if !run.is_error_limit_exceeded(DrcCode::MicroviaStackNotFilled) {
+    if !(run.is_error_limit_exceeded(DrcCode::MicroviaStackNotFilled) && run.is_error_limit_exceeded(DrcCode::MicroviaStackDepth)) {
         check_loose_microvias(run);
     }
     !run.cancelled
 }
 
 pub fn run_constructability(run: &mut DrcRun) -> bool {
-    if !(run.is_error_limit_exceeded(DrcCode::MicroviaCrossesCore) && run.is_error_limit_exceeded(DrcCode::MicroviaSpansDielectrics)) {
+    if ![DrcCode::HoleAspectRatio, DrcCode::MicroviaCrossesCore, DrcCode::MicroviaSpansDielectrics].into_iter().all(|code| run.is_error_limit_exceeded(code)) {
         check_constructability(run);
     }
     !run.cancelled

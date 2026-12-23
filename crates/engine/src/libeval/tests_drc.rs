@@ -112,6 +112,19 @@ fn parses_a_rule() {
 }
 
 #[test]
+fn a_hole_aspect_ratio_keeps_three_decimals_and_a_stack_depth_is_a_count() {
+    let source = "(version 1)\n(rule R\n   (constraint hole_aspect_ratio (max \"2 * 1.5 + 0.125\"))\n   (constraint microvia_stack_depth (max 2)))\n";
+    let parsed = DrcRulesParser::new(source, "test", &Host).parse(None);
+    if !crate::backplane::compatible() {
+        assert!(parsed.is_err());
+        return;
+    }
+    let rules = parsed.expect("both constraints are known");
+    let max = |ty| rules[0].find_constraint(ty).map(|constraint| constraint.value.max());
+    assert_eq!((max(DrcConstraintType::HoleAspectRatio), max(DrcConstraintType::MicroviaStackDepth)), (Some(3125), Some(2)));
+}
+
+#[test]
 fn reports_errors_with_positions() {
     let errors = reporter_errors("(version 1)\n(rule x\n  (constraint clearance (min 1mm) (bogus))\n)\n");
     assert_eq!(errors.len(), 1, "{errors:?}");

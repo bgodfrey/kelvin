@@ -60,6 +60,8 @@ pub enum DrcConstraintType {
     ViaDangling,
     BridgedMask,
     SolderMaskSliver,
+    MicroviaStackDepth,
+    HoleAspectRatio,
 }
 
 pub const DRC_DISALLOW_THROUGH_VIAS: i32 = 1 << 0;
@@ -365,13 +367,14 @@ pub fn is_component_class_selector(token: &str) -> bool {
 
 pub struct ExprEvaluator<F: EnvFamily> {
     pub result: i32,
+    pub result_as_double: f64,
     pub units: EdaUnits,
     compiler: Compiler<F>,
 }
 
 impl<F: EnvFamily> ExprEvaluator<F> {
     pub fn new(compiler: Compiler<F>) -> ExprEvaluator<F> {
-        ExprEvaluator { result: 0, units: EdaUnits::Mm, compiler }
+        ExprEvaluator { result: 0, result_as_double: 0.0, units: EdaUnits::Mm, compiler }
     }
 
     pub fn set_error_callback(&mut self, callback: super::vm::ErrorCallback) {
@@ -390,7 +393,8 @@ impl<F: EnvFamily> ExprEvaluator<F> {
         let result = ucode.run(&mut context);
 
         if result.var_type() == VarType::Numeric {
-            self.result = ki_round(result.as_double());
+            self.result_as_double = result.as_double();
+            self.result = ki_round(self.result_as_double);
             self.units = result.units();
         }
 

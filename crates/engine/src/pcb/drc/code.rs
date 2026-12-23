@@ -75,11 +75,13 @@ pub enum DrcCode {
     MicroviaStackNotFilled,
     MicroviaCrossesCore,
     MicroviaSpansDielectrics,
+    MicroviaStackDepth,
+    HoleAspectRatio,
 }
 
 use DrcCode::*;
 
-const BACKPLANE: [DrcCode; 4] = [CopperOutsideBoard, MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics];
+const BACKPLANE: [DrcCode; 6] = [CopperOutsideBoard, MicroviaStackNotFilled, MicroviaStackDepth, HoleAspectRatio, MicroviaCrossesCore, MicroviaSpansDielectrics];
 
 static BACKPLANE_ALL: LazyLock<Vec<DrcCode>> = LazyLock::new(|| [&DrcCode::ALL[..], &BACKPLANE].concat());
 
@@ -88,7 +90,7 @@ static BACKPLANE_WITH_SEVERITIES: LazyLock<Vec<DrcCode>> = LazyLock::new(|| {
         .iter()
         .flat_map(|&code| match code {
             EdgeClearance => vec![code, CopperOutsideBoard],
-            MicroviaDrillOutOfRange => vec![code, MicroviaStackNotFilled, MicroviaCrossesCore, MicroviaSpansDielectrics, ViaDiameter],
+            MicroviaDrillOutOfRange => vec![code, MicroviaStackNotFilled, MicroviaStackDepth, HoleAspectRatio, MicroviaCrossesCore, MicroviaSpansDielectrics, ViaDiameter],
             _ => vec![code],
         })
         .collect()
@@ -328,6 +330,8 @@ impl DrcCode {
             SchematicFieldsParity => ("Footprint field does not match symbol field", "footprint_symbol_field_mismatch"),
             CopperOutsideBoard => ("Copper outside board outline", "copper_outside_board"),
             MicroviaStackNotFilled => ("Microvia under microvia not filled", "microvia_stack_not_filled"),
+            MicroviaStackDepth => ("Microvia stack too deep", "microvia_stack_depth"),
+            HoleAspectRatio => ("Hole too deep for its diameter", "hole_aspect_ratio"),
             MicroviaCrossesCore => ("Microvia crosses core material", "microvia_crosses_core"),
             MicroviaSpansDielectrics => ("Microvia spans more than one dielectric", "microvia_spans_dielectrics"),
         }

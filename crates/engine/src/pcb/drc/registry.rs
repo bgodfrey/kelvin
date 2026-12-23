@@ -121,10 +121,10 @@ pub const PROVIDERS: &[ProviderEntry] = &[
     ProviderEntry {
         name: "microvia_stack",
         run: Some(via_stack::run),
-        codes: &[MicroviaStackNotFilled],
+        codes: &[MicroviaStackNotFilled, MicroviaStackDepth],
         phase: Some("Checking hole aspect ratios and microvia stacks..."),
     },
-    ProviderEntry { name: "microvia_constructability", run: Some(via_stack::run_constructability), codes: &[MicroviaCrossesCore, MicroviaSpansDielectrics], phase: None },
+    ProviderEntry { name: "microvia_constructability", run: Some(via_stack::run_constructability), codes: &[HoleAspectRatio, MicroviaCrossesCore, MicroviaSpansDielectrics], phase: None },
     ProviderEntry {
         name: "solder_mask",
         run: Some(solder_mask::run),

@@ -215,3 +215,31 @@ fn rule_areas_that_share_an_id_resolve_to_the_last_one_as_in_kicad_issue62() {
         assert_eq!(count(&mut reported_board("issue62", &board(areas)), DrcCode::AllowedItems), kicad, "case {index}");
     }
 }
+
+#[test]
+fn a_stack_of_microvias_and_a_narrow_hole_break_their_custom_rules() {
+    if !crate::backplane::compatible() {
+        return;
+    }
+    let micro = |at: &str, layers: &str| format!("(via micro (at {at}) (size 0.3) (drill 0.1) (layers {layers}) (net 0))");
+    let text = format!(
+        "(kicad_pcb (version 20241229) (generator \"test\") (general (thickness 1.6)) (paper \"A4\")
+        (layers (0 \"F.Cu\" signal) (4 \"In1.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal) (1 \"F.Mask\" user) (3 \"B.Mask\" user))
+        (net 0 \"\") {} {} (via (at 20 20) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 0)))",
+        micro("10 10", "\"F.Cu\" \"In1.Cu\""),
+        micro("10 10", "\"In1.Cu\" \"In2.Cu\""),
+    );
+    let dir = crate::test_ref::scratch("via-stack-rules");
+    let messages = |rules: &str| {
+        let path = dir.join("vias.kicad_dru");
+        std::fs::write(&path, format!("(version 1)\n{rules}\n")).expect("write the rule file");
+        let mut drc = DrcBoard::from_board(crate::pcb::parse_board(&text).expect("the board parses"));
+        ignore(&mut drc, DrcCode::all());
+        drc.design.set_severity(DrcCode::HoleAspectRatio, Severity::Error);
+        drc.design.set_severity(DrcCode::MicroviaStackDepth, Severity::Error);
+        run_with_rules(&mut drc, &path).into_iter().map(|violation| violation.message).collect::<Vec<_>>()
+    };
+    assert_eq!(messages("(rule depth (constraint microvia_stack_depth (max 1)))"), ["Stack is 2 hops deep, limit is 1"]);
+    assert_eq!(messages("(rule ratio (condition \"A.Via_Type == 'Through'\") (constraint hole_aspect_ratio (max 5.25)))"), ["Aspect ratio 5.27 exceeds the 5.25 limit"]);
+    assert!(messages("(rule ratio (constraint hole_aspect_ratio (max 5.25)) (severity ignore))").is_empty());
+}

@@ -13,6 +13,7 @@ use super::drc_rule::{
 use super::layers::{LayerSet, RESCUE, layers_matching};
 use super::units::{EdaDataType, EdaUnits, PcbUnitResolver, PcbUnitlessResolver, get_type_from_units, wild_compare_string};
 use super::vm::{EnvFamily, ErrorCallback};
+use crate::geom::util::ki_round;
 
 pub const DRC_RULE_FILE_VERSION: i32 = 20200610;
 
@@ -46,6 +47,10 @@ pub struct DrcRulesParser<'h, F: EnvFamily> {
 const CONSTRAINT_TYPES_WITHOUT_SLIVER: &str = "assertion, clearance, hole_clearance, edge_clearance, physical_clearance, physical_hole_clearance, courtyard_clearance, silk_clearance, hole_size, hole_to_hole, track_width, track_angle, track_segment_length, annular_width, disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, min_resolved_spokes, solder_mask_expansion, solder_paste_abs_margin, solder_paste_rel_margin, length, skew, via_count, via_dangling, via_diameter, diff_pair_gap or diff_pair_uncoupled";
 
 const CONSTRAINT_TYPES: &str = "assertion, clearance, hole_clearance, edge_clearance, physical_clearance, physical_hole_clearance, courtyard_clearance, silk_clearance, hole_size, hole_to_hole, track_width, track_angle, track_segment_length, annular_width, disallow, zone_connection, thermal_relief_gap, thermal_spoke_width, min_resolved_spokes, solder_mask_expansion, solder_mask_sliver, solder_paste_abs_margin, solder_paste_rel_margin, length, skew, via_count, via_dangling, via_diameter, diff_pair_gap, diff_pair_uncoupled or bridged_mask";
+
+fn expected_types(types: &str) -> String {
+    if crate::backplane::compatible() { types.replace("min_resolved_spokes, ", "min_resolved_spokes, microvia_stack_depth, hole_aspect_ratio, ") } else { types.to_string() }
+}
 
 fn constraint_type(kw: Kw) -> Option<DrcConstraintType> {
     use DrcConstraintType as C;
@@ -85,6 +90,8 @@ fn constraint_type(kw: Kw) -> Option<DrcConstraintType> {
         Kw::PhysicalClearance => C::PhysicalClearance,
         Kw::PhysicalHoleClearance => C::PhysicalHoleClearance,
         Kw::BridgedMask => C::BridgedMask,
+        Kw::MicroviaStackDepth if crate::backplane::compatible() => C::MicroviaStackDepth,
+        Kw::HoleAspectRatio if crate::backplane::compatible() => C::HoleAspectRatio,
         _ => return None,
     })
 }
@@ -458,7 +465,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             }
             _ if crate::backplane::compatible() && token.is_symbol() && self.lexer.cur_str() == "line_width" => token = Tok::Keyword(Kw::TextThickness),
             Tok::Right | Tok::Eof => {
-                self.report_error(&format!("Missing constraint type.|  Expected {CONSTRAINT_TYPES_WITHOUT_SLIVER}."), 0)?;
+                self.report_error(&format!("Missing constraint type.|  Expected {}.", expected_types(CONSTRAINT_TYPES_WITHOUT_SLIVER)), 0)?;
                 return Ok(());
             }
             _ => {}
@@ -468,7 +475,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             Tok::Keyword(kw) => constraint_type(kw),
             _ => None,
         }) else {
-            self.expected(CONSTRAINT_TYPES)?;
+            self.expected(&expected_types(CONSTRAINT_TYPES))?;
             return Ok(());
         };
         c.ty = ty;
@@ -478,7 +485,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
         }
 
         use DrcConstraintType as C;
-        let unitless = matches!(c.ty, C::ViaCount | C::MinResolvedSpokes | C::TrackAngle | C::ViaDangling | C::BridgedMask);
+        let unitless = matches!(c.ty, C::ViaCount | C::MinResolvedSpokes | C::TrackAngle | C::ViaDangling | C::BridgedMask | C::MicroviaStackDepth | C::HoleAspectRatio);
         let allows_time_domain = matches!(c.ty, C::Length | C::Skew);
 
         if c.ty == C::Disallow {
@@ -604,7 +611,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
                         self.report_error(&format!("Missing {} value.", kw.text()), 0)?;
                     } else {
                         let degrees = c.ty == C::TrackAngle && crate::backplane::compatible();
-                        let (value, units) = self.parse_value_with_units(offset, &expr, unitless && !(degrees && expr.contains("deg")))?;
+                        let (value, units) = self.parse_value_with_units(offset, &expr, unitless && !(degrees && expr.contains("deg")), c.ty == C::HoleAspectRatio)?;
                         let units = if degrees { EdaUnits::Degrees } else { units };
                         self.validate_and_set_value_with_units(&mut c, &mut units_type, allows_time_domain, value, units, kw)?;
                     }
@@ -662,7 +669,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
         Ok(())
     }
 
-    fn parse_value_with_units(&mut self, offset: i32, expr: &str, unitless: bool) -> Fallible<(i32, EdaUnits)> {
+    fn parse_value_with_units(&mut self, offset: i32, expr: &str, unitless: bool, ratio: bool) -> Fallible<(i32, EdaUnits)> {
         let failure: Arc<Mutex<Option<DsnParseError>>> = Arc::default();
         let reporter = self.reporter.clone();
         let line_number = self.lexer.cur_line_number();
@@ -689,7 +696,8 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
             return Err(error);
         }
 
-        Ok(if ok { (evaluator.result, evaluator.units) } else { (0, EdaUnits::Unscaled) })
+        let result = if ratio { ki_round(evaluator.result_as_double * 1000.0) } else { evaluator.result };
+        Ok(if ok { (result, evaluator.units) } else { (0, EdaUnits::Unscaled) })
     }
 
     fn parse_layer(&mut self, source: &mut String) -> Fallible<LayerSet> {

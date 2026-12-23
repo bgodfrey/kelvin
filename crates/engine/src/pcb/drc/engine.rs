@@ -36,7 +36,7 @@ const RULE_MEMO_LIMIT: usize = 250_000;
 pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
-const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::SolderMaskSliver as usize + 1;
+const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::HoleAspectRatio as usize + 1;
 const DRC_CODE_COUNT: usize = DrcCode::COUNT + 1;
 
 pub type ErrorLimits = [i32; DRC_CODE_COUNT];

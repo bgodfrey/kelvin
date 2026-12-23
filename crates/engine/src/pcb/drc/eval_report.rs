@@ -55,6 +55,13 @@ impl DrcEngine {
                     message_text_from_value(&PCB_IU_SCALE, EdaUnits::Unscaled, value.min() as f64, true, EdaDataType::Distance)
                 )
             }
+            MicroviaStackDepth => {
+                format!(
+                    "Checking {name} max microvia stack depth: {}.",
+                    message_text_from_value(&PCB_IU_SCALE, EdaUnits::Unscaled, value.max() as f64, true, EdaDataType::Distance)
+                )
+            }
+            HoleAspectRatio => format!("Checking {name} max hole aspect ratio: {:.3}.", f64::from(value.max()) / 1000.0),
             ZoneConnection => format!("Checking {name} zone connection: {}.", print_zone_connection(source.zone_connection)),
             TrackWidth | AnnularWidth | ViaDiameter | HoleSize | TextHeight | TextThickness | DiffPairGap | Length
             | ConnectionWidth | HoleToHole => {
