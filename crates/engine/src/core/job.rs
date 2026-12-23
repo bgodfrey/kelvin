@@ -69,6 +69,9 @@ pub struct Job {
     held: Mutex<Option<Duration>>,
     deadline: Mutex<Option<Instant>>,
     ceiling: Mutex<Option<(Instant, Duration)>>,
+    call: Mutex<Option<(Instant, Duration)>>,
+    after_route_ms: AtomicU64,
+    setup_ms: AtomicU64,
     routing: AtomicBool,
     checked_ms: AtomicU64,
     keeps_drafts: AtomicBool,
@@ -101,11 +104,20 @@ impl Job {
         self.ceiling.lock().expect("the ceiling lock is not poisoned").map(|(end, _)| end.saturating_duration_since(Instant::now()))
     }
 
+    pub fn keep_after_route(&self, time: Duration) {
+        self.after_route_ms.store(u64::try_from(time.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+
     fn ends(&self) -> Option<(Instant, Instant)> {
-        let (end, limit) = (*self.ceiling.lock().expect("the ceiling lock is not poisoned"))?;
+        let ceiling = *self.ceiling.lock().expect("the ceiling lock is not poisoned");
+        let call = *self.call.lock().expect("the call limit lock is not poisoned");
+        let (end, limit) = ceiling.into_iter().chain(call).min_by_key(|&(end, _)| end)?;
         if !self.routing.load(Ordering::Relaxed) {
             return Some((end, end));
         }
+        let kept = self.after_route_ms.load(Ordering::Relaxed).max(self.setup_ms.load(Ordering::Relaxed));
+        let after = Duration::from_millis(kept).min(limit / 2);
+        let end = end.checked_sub(after).unwrap_or(end);
         let check = Duration::from_millis(self.checked_ms.load(Ordering::Relaxed));
         let before = |margin: Duration| end.checked_sub(margin.min(limit)).unwrap_or(end);
         let search = (limit / 10).min(Duration::from_secs(10)).saturating_add(check.saturating_mul(3));
@@ -123,6 +135,7 @@ impl Job {
 
     pub(super) fn route_ended(&self) {
         self.routing.store(false, Ordering::Relaxed);
+        self.call.lock().expect("the call limit lock is not poisoned").take();
     }
 
     pub fn keep_drafts(&self) {
@@ -169,8 +182,10 @@ impl Job {
         let now = Instant::now();
         *self.started.lock().expect("the start lock is not poisoned") = now;
         *self.deadline.lock().expect("the deadline lock is not poisoned") = limit.map(|limit| now + limit);
+        *self.call.lock().expect("the call limit lock is not poisoned") = limit.map(|limit| (now + limit, limit));
         self.history.lock().expect("the history lock is not poisoned").clear();
         self.checked_ms.store(0, Ordering::Relaxed);
+        self.setup_ms.store(0, Ordering::Relaxed);
         self.routing.store(true, Ordering::Relaxed);
         let _ = self.cause.compare_exchange(STOPPED_BY_TIME, RUNNING, Ordering::Relaxed, Ordering::Relaxed);
     }
@@ -187,6 +202,9 @@ impl Job {
             held: Mutex::new(None),
             deadline: Mutex::new(limit.map(|limit| created + limit)),
             ceiling: Mutex::new(None),
+            call: Mutex::new(None),
+            after_route_ms: AtomicU64::new(0),
+            setup_ms: AtomicU64::new(0),
             routing: AtomicBool::new(false),
             checked_ms: AtomicU64::new(0),
             keeps_drafts: AtomicBool::new(false),
@@ -302,6 +320,9 @@ impl Job {
     pub fn set_phase(&self, phase: Phase) {
         self.phase.store(phase as u8, Ordering::Relaxed);
         let at = self.elapsed();
+        if phase == Phase::Routing && self.setup_ms.load(Ordering::Relaxed) == 0 {
+            self.setup_ms.store(u64::try_from(at.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
+        }
         self.history.lock().expect("the history lock is not poisoned").push((phase, at));
     }
 

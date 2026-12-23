@@ -15,6 +15,8 @@ CONSTANTS
     FromDurable,  \* TRUE: retire syncs its record before the move (the code does not today)
     PartSynced,   \* TRUE: the download syncs each chunk of the .part file (the code only flushes)
     Prefilled,    \* TRUE: three versions are installed, the newest is pending, and a copy of the oldest is already open
+    Grace,        \* TRUE: tidy keeps a bad version while a copy of it may still be starting (marked less than the launcher's confirm limit ago)
+    OldTidied,    \* TRUE: the prefilled open copy has run its own cleanup already
     Break         \* "none" is the code; any other name is one deliberate change, see matrix.txt
 
 Apps == 1..MaxApps
@@ -52,7 +54,7 @@ Init ==
              unit |-> [v \in Vs |-> "none"], frm |-> [v \in Vs |-> FALSE], rdy |-> [v \in Vs |-> FALSE],
              inc |-> [v \in Vs |-> "none"], incd |-> [v \in Vs |-> FALSE],
              ret |-> [i \in Ids |-> NoRet], pend |-> <<>>, ex |-> [v \in Vs |-> FALSE]]
-    /\ ap = [a \in Apps |-> IF Prefilled /\ a = 1 THEN [NoApp EXCEPT !.st = "run", !.ver = First, !.joined = TRUE, !.tdone = TRUE] ELSE NoApp]
+    /\ ap = [a \in Apps |-> IF Prefilled /\ a = 1 THEN [NoApp EXCEPT !.st = "run", !.ver = First, !.joined = TRUE, !.tdone = OldTidied] ELSE NoApp]
     /\ la = [l \in Ls |-> NoLa]
     /\ ik = Idle
     /\ tk = Idle
@@ -328,10 +330,14 @@ PDownload ==
 \* mod.rs prepare_in: the hash of incoming against SHA256SUMS; a mismatch is a verdict on the release (Rejected) and prepare() writes refused.txt
 PVerify ==
     /\ pr.pc = "verify" /\ fs.fld[pr.v]
-    /\ IF fs.incd[pr.v]
+    /\ IF fs.incd[pr.v] /\ Break = "norefetch"
           THEN /\ fs' = [fs EXCEPT !.refd = @ \cup {pr.v}, !.inc[pr.v] = "none", !.incd[pr.v] = FALSE, !.unit[pr.v] = "none", !.frm[pr.v] = FALSE, !.rdy[pr.v] = FALSE, !.fld[pr.v] = FALSE]
                /\ g' = [g EXCEPT !.dmg = TRUE]
                /\ pr' = PrIdle
+          ELSE IF fs.incd[pr.v]
+          THEN /\ fs' = [fs EXCEPT !.inc[pr.v] = "none", !.incd[pr.v] = FALSE]
+               /\ pr' = [pr EXCEPT !.pc = "download"]
+               /\ UNCHANGED g
           ELSE /\ fs' = [fs EXCEPT !.inc[pr.v] = "none"]
                /\ pr' = [pr EXCEPT !.pc = "forget_from"]
                /\ UNCHANGED g
@@ -560,7 +566,10 @@ TSnap ==
         snap == Snapshot
         older == {c \in 1..Len(snap) : Good(snap[c].s) /\ snap[c].v < run}
         previous == IF older = {} THEN 0 ELSE snap[CHOOSE c \in older : \A d \in older : c <= d].v
+        starting(v) == \/ \E a \in Apps : Alive(a) /\ ap[a].ver = v /\ ~ap[a].joined
+                       \/ \E l \in Ls : la[l].pc \in {"pick", "clear", "spawn"} /\ \E c \in la[l].i..Len(la[l].snap) : la[l].snap[c].v = v
         kept(c) == \/ c.v = run
+                   \/ (Grace /\ c.s = "Bad" /\ starting(c.v))
                    \/ c.s \in {"Pending", "Unreadable"}
                    \/ (Good(c.s) /\ (c.v > run \/ (c.v = previous /\ Break # "noprevious")))
         drop == SelectSeq(snap, LAMBDA c : ~kept(c))

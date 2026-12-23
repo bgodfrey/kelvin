@@ -11,9 +11,9 @@ Briefs: `~/kelvin-build/briefs/023-*.md`. Evidence: `~/kelvin-build/023/`. All l
 | X-ray screen | 030-xray-ui | Sonnet 5.6 medium | seat-app5 | running, takes solver commits from `023/xray-solver-ready.txt` |
 | Check my board | 030-check | Sonnet 5.6 medium | seat-ax | running |
 | Agent SPICE | 023-attach-sim | Opus 5.6 medium (the owner's choice) | seat-app4 | running, needs an independent review before the merge |
-| Autoroute limit | 023-autoroute-limit | Sonnet 5.6 medium | seat-eng2 | running |
+| Autoroute limit | 023-autoroute-limit | Sonnet 5.6 medium | seat-eng2 | merged f28f573347; tests on main pass (454), pushed |
 | Last five design checks | 023-drc-rest | Sonnet 5.6 medium | seat-eng3 | running |
-| Save recovery and updater | 023-recovery | Sonnet 5.6 medium | seat-router | running |
+| Save recovery and updater | 023-recovery | Sonnet 5.6 medium | seat-router | merged 8fe3236483; tests on main pass (278), pushed |
 
 Merge order: KiCad 11, the small lanes as they finish, check my board, X-ray solver, X-ray screen, agent SPICE. After each merge: `cargo check --workspace --all-targets` on seat-main and the lane's own tests. The full suite, the source checks, the KiCad comparisons and a fresh reader test of X-ray run on the combined main before the release question.
 
@@ -33,3 +33,10 @@ The owner: "huge code cleanup and de-bloating ... dead code, useless slop, ofc i
 
 - 2026-12-22 22:50: four 030 lanes were first resumed as children of the roadmap thread; stopped, committed, and restarted here.
 - 2026-12-22 22:55: disk cleanup, PC drive C from 32 to 54 GB free.
+- 2026-12-22 23:27: PC drive C fell to 2 GB free. Our incremental caches were about 34 GB; another project of the owner added about 13 GB (C:/pd-v2). Caches of idle seats cleared, 45 GB free; pc-sh now clears a seat's incremental cache above 5 GB (was 15).
+- 2026-12-23 02:40: merged 023-autoroute-limit. The command line now saves what was routed when the time runs out (exit 2). Left: 25 nets are still slow and not profiled; the app's zone refill after a run is outside the limit.
+- 2026-12-23 02:45: X-ray reader test 2: passes with currents, not without; 11 points sent to the lane (current beside the verdict, filters on purpose, words without currents).
+- 2026-12-23 03:04: merged 023-recovery (four faults, each seen failing before its fix). Open: update tests fail at random on Linux with parallel threads (busy lock), on main as well; the two app tests of the left-over lock never ran on Unix.
+- 2026-12-23 03:45: the site test failed on GitHub for a9275caa52: the autoroute change edited docs/manual/command-line.md without `pnpm manual`. Page rebuilt, 6 of 6 pass. Every merge gate now runs `pnpm test` in site/ as well.
+- 2026-12-23 03:45: X-ray reader test 3: passes with currents (confidence 8), right next step without them (6); 9 points sent to the lane.
+- 2026-12-23 03:45: drive C under its floor again; caches of the free seats cleared (28 GB free), pc-sh clears idle caches after 10 minutes (was 60) when the drive is under the floor.

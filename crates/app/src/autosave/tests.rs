@@ -985,3 +985,5 @@ fn a_poisoned_engine_never_replaces_the_recovery_copy() {
     assert_eq!(std::fs::read(&autosave).unwrap(), kept, "{label}");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+mod refused_mark;

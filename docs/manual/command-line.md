@@ -79,7 +79,7 @@ kelvin pcb autoroute board.kicad_pcb --require-complete
 kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2
 ```
 
-- `kelvin pcb autoroute BOARD` routes open connections and saves the board in place, or to `-o FILE`. Pass `--net NAME` (repeatable) to restrict nets, `--layers F.Cu,B.Cu` to put new tracks on those copper layers only, `--dry-run` to write nothing, `--max-seconds N` to set a time limit, `--retry` to try checked alternatives within that limit, and `--json` to print the full result. With `--require-complete`, it exits with `2` if any connection stays open. Pressing Ctrl-C ends the run and leaves the file untouched.
+- `kelvin pcb autoroute BOARD` routes open connections and saves the board in place, or to `-o FILE`. Pass `--net NAME` (repeatable) to restrict nets, `--layers F.Cu,B.Cu` to put new tracks on those copper layers only, `--dry-run` to write nothing, `--max-seconds N` to limit the whole run (opening, search, checks, zone refill and save), `--retry` to try checked alternatives within that limit, and `--json` to print the full result. When the time limit runs out, the routes that passed the checks are saved, the output lists what is not routed, and the exit code is `2`. With `--require-complete`, it exits with `2` if any connection stays open or time ran out, and writes nothing. Pressing Ctrl-C ends the run and leaves the file untouched.
 - `kelvin pcb optimize-tracks BOARD` shortens and straightens routed copper with the router's optimizer. Pass `--net NAME` (repeatable) or `--track UUID` (repeatable) to choose the tracks. With neither, every track is a target, and you cannot give both. `--effort low|medium|full` sets how much it does, `--remove-loops` also removes other lines between the same two points, `-o FILE.kicad_pcb` writes another file, and `--dry-run` only reports. Differential pairs, lines with arcs and locked tracks stay as they are.
 - `kelvin pcb stitch BOARD --net NAME` places stitching vias along the board edge, along a zone outline or in a grid over the filled copper of a zone (`--along edge|zone|area`), spaced 2 mm apart by default (`--spacing MM`). Any via that would break a design rule is skipped. `--keep-away NET=MM` (repeatable) keeps the vias at least that far from the copper of a net on every layer, for example from an antenna feed.
 
@@ -154,7 +154,7 @@ For long jobs and full tool arguments, see the [MCP reference](https://github.co
 | --- | --- |
 | `0` | The command finished and found nothing to report |
 | `1` | The command failed, was used wrongly, or had its save held back by checks |
-| `2` | A bad command line for `kelvin do`, or an incomplete autoroute with `--require-complete` |
+| `2` | A bad command line for `kelvin do`, an autoroute that ran out of time, or an incomplete autoroute with `--require-complete` |
 | `3` | A project or folder could not be read, `--save` did not save, or `kelvin plugin test` found new DRC or ERC errors |
 | `5` | Output was written and problems were found: failed rows in `kelvin pcb fab`, problems in `kelvin fab check`, or findings in `kelvin parts check` |
 

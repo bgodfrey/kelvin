@@ -176,9 +176,17 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
     if !staged && !(file.is_file() && trust::hash_of(&file).is_ok_and(|hash| hash == expected)) {
         forget(&file);
         let incoming = folder.join("incoming");
-        fetch::download(archive, &incoming, stop, chunk, pauses).map_err(Failure::Interrupted)?;
-        side::failpoint("downloaded");
-        let hash = trust::hash_of(&incoming).map_err(Failure::Interrupted)?;
+        let resumed = folder.join("incoming.part").exists();
+        let fetched = || {
+            fetch::download(archive, &incoming, stop, chunk, pauses).map_err(Failure::Interrupted)?;
+            side::failpoint("downloaded");
+            trust::hash_of(&incoming).map_err(Failure::Interrupted)
+        };
+        let mut hash = fetched()?;
+        if hash != expected && resumed {
+            forget(&incoming);
+            hash = fetched()?;
+        }
         if hash != expected {
             forget(&folder);
             return Err(Failure::Rejected(format!("{name} does not match its checksum in SHA256SUMS")));

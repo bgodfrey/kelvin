@@ -256,7 +256,7 @@ pub(super) fn retry(plan: &Plan, base: &Board, inputs: &RouterInputs, first: Rou
         return first;
     }
     let tried = first.open.retriable.len();
-    let limit = u64::try_from(args.int("max_seconds")).ok().filter(|&seconds| seconds > 0).map(Duration::from_secs);
+    let limit = super::time_limit(args);
     let whole_pass = job.elapsed();
     let mut strategies = STRATEGIES;
     if first.output["failed"].as_array().is_some_and(|rows| rows.len() == tried && rows.iter().all(|row| row["kind"] == "plane_split")) {

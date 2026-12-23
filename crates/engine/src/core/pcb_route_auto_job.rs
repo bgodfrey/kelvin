@@ -45,14 +45,14 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
     } else if resumed.is_some() && job.keeps_drafts() {
         job.draft().resume(request(args));
     }
-    job.restart(u64::try_from(args.int("max_seconds")).ok().filter(|&seconds| seconds > 0).map(std::time::Duration::from_secs));
+    job.restart(time_limit(args));
     let (mut inputs, setup_edited) = {
         let project = commit.staged_project();
         (RouterInputs::of(commit.design(), project.as_deref(), None, None), matches!(project, Some(Cow::Owned(_))))
     };
     let intent = DesignIntent::read(design,&inputs,args)?;
     let staged = resumed.as_ref().and_then(|resumed| resumed.planning(&board.1));
-    let (base, mut plan) = super::pcb_route_repair::prepare(staged.as_ref().unwrap_or(&board.1), design.file(DocId::Board),args,&inputs,intent,&job)?;
+    let (base, mut plan) = super::pcb_route_repair::prepare(staged.as_ref().unwrap_or(&board.1), design.file(DocId::Board),args,&inputs,intent,&job).map_err(|error| out_of_time(&job, error))?;
     if let Some(resumed) = &resumed {
         resumed.restrict(&mut plan, &base)?;
     }
@@ -72,6 +72,11 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         drop(commit.take_route_tool());
         None
     };
+    let resumable = commit.resume_at.filter(|(index, _)| *index == commit.current_call).map(|(_, revision)| revision);
+    let id = match commit.route_stamp.as_ref().filter(|_| args.bool("dry_run")) {
+        Some(of) => Some(run_id(commit.design().pcb(), args, plan.intent.as_deref(), of.revision)),
+        None => resumable.filter(|_| !args.bool("dry_run")).map(|revision| run_id(commit.design().pcb(), args, plan.intent.as_deref(), revision)),
+    };
     let (routed, tool) = route(&plan, &base, &inputs, tool, job.as_ref())?;
     let searched = routed.changes.len();
     let mut routed = follow_up(&plan, &base, &inputs, routed, args, resumed.as_ref(), job.as_ref());
@@ -80,13 +85,11 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         resumed.consume(commit);
     }
     routed.output["preset"] = super::pcb_route_contract::preset(args);
-    if !args.bool("dry_run") {
-        if let Some((_, revision)) = commit.resume_at.filter(|(index, _)| *index == commit.current_call) {
-            routed.output["run_id"] = run_id(commit.design().pcb(), args, plan.intent.as_deref(), revision);
-        }
-    }
     if args.bool("dry_run") {
-        return hold(commit, routed, args, plan.intent.as_deref());
+        return hold(commit, routed, args, id);
+    }
+    if let Some(id) = id {
+        routed.output["run_id"] = id;
     }
     if routed.repair.is_some() { return super::pcb_route_repair::apply_repair(commit,routed); }
     let stale = !routed.changes.is_empty() && commit.design().pcb().zones.iter().any(|zone| !zone.is_rule_area);
@@ -95,6 +98,17 @@ pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         commit.give_route_tool(tool);
     }
     Ok(())
+}
+
+fn time_limit(args: &Args) -> Option<Duration> {
+    u64::try_from(args.int("max_seconds")).ok().filter(|&seconds| seconds > 0).map(Duration::from_secs)
+}
+
+fn out_of_time(job: &Job, error: CommandError) -> CommandError {
+    if job.stopped_because() != Some("time_limit") {
+        return error;
+    }
+    CommandError::Refused("the time limit ran out before routing could start (the copper zones were being filled); nothing was routed or changed. Allow more time.".into())
 }
 
 pub struct AutorouteInput {
@@ -233,12 +247,16 @@ impl AutorouteInput {
         if let Some(intent) = &self.intent {
             self.inputs.add_clearance_rules(&intent.clearance_rules(&self.args)?);
         }
-        let (base, mut plan) = self.prepare(job)?;
+        if let Some(limit) = time_limit(&self.args) {
+            job.restart(Some(limit));
+        }
+        let id = run_id(&self.board, &self.args, self.intent.as_deref(), self.of.revision);
+        let (base, mut plan) = self.prepare(job).map_err(|error| out_of_time(job, error))?;
         plan.experiment = super::pcb_route_field::Experiment { direction: direction.into(), turns: turns.into(), shove_first, force_rebuild };
         let (routed, _) = route(&plan, &base, &self.inputs, None, job)?;
         let mut routed = follow_up(&plan, &base, &self.inputs, routed, &self.args, None, job);
         routed.output["preset"] = super::pcb_route_contract::preset(&self.args);
-        Ok(Autorouted::new(routed, self.of, &self.board, &self.args, self.intent.as_deref()))
+        Ok(Autorouted::new(routed, self.of, &self.args, id))
     }
 }
 
@@ -268,9 +286,8 @@ pub(super) const AUTOROUTE_ACCEPT: CommandDef = CommandDef {
 };
 
 impl Autorouted {
-    fn new(mut routed: Routed, of: Stamp, board: &Board, args: &Args, intent: Option<&super::pcb_route_intent::DesignIntent>) -> Self {
+    fn new(mut routed: Routed, of: Stamp, args: &Args, id: Value) -> Self {
         routed.open.request = request(args);
-        let id = run_id(board, args, intent, of.revision);
         routed.output["run_id"] = match routed.output["continued"].as_str() {
             Some(from) => json!(&sha256_hex(format!("{id}{from}").as_bytes())[..12]),
             None => id,
@@ -280,9 +297,11 @@ impl Autorouted {
     }
 }
 
-fn hold(commit: &mut Commit, routed: Routed, args: &Args, intent: Option<&super::pcb_route_intent::DesignIntent>) -> Result<(), CommandError> {
-    let of = commit.route_stamp.clone().ok_or_else(|| CommandError::Refused("Run a dry autoroute on its own.".into()))?;
-    let done = Arc::new(Autorouted::new(routed, of, commit.design().pcb(), args, intent));
+fn hold(commit: &mut Commit, routed: Routed, args: &Args, id: Option<Value>) -> Result<(), CommandError> {
+    let (Some(of), Some(id)) = (commit.route_stamp.clone(), id) else {
+        return Err(CommandError::Refused("Run a dry autoroute on its own.".into()));
+    };
+    let done = Arc::new(Autorouted::new(routed, of, args, id));
     let mut output = done.output().clone();
     offer(commit, &done.routed.open, &mut output, Some(done.clone()))?;
     commit.output(output);

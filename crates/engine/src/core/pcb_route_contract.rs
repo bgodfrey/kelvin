@@ -61,7 +61,7 @@ const ARGS: &[ArgDef] = &[
     ArgDef::new("via_cost", ArgKind::Integer, "The track length in nanometres that one via is worth to the path search: a longer way on one layer is taken up to this much before a via is placed.").default("30000000"),
     ArgDef::new("variants", ArgKind::Bool, "After the field search, try the fixed layer and via variants.").default("true"),
     ArgDef::new("timing", ArgKind::Bool, "Add the measured times of the stages and of the connections to the output. They differ from run to run; the rest of the output does not.").default("false"),
-    ArgDef::new("max_seconds", ArgKind::Integer, "Stop searching after this many seconds, then check and keep what is routed. 0 means no limit. A stopped run is not repeatable: the result then depends on the machine.").default("0"),
+    ArgDef::new("max_seconds", ArgKind::Integer, "Time limit in seconds for the whole run: search, checks and zone refill. At the limit it stops, keeps only routes that passed the checks, and reports stopped: time_limit with the rest in not_tried and failed. 0 means no limit. A stopped run is not repeatable: the result then depends on the machine.").default("0"),
     ArgDef::new("check", ArgKind::Text, "full (also when omitted): after the search, run the whole design rule check on the refilled result and list in warnings the new violations of codes the search does not guarantee. fast: skip that run.").values(&["full", "fast"]).default(r#""full""#),
     ArgDef::new("intent", ArgKind::Bool, "Use inferred routing priorities and constraints.").default("true"),
     ArgDef::new("confirm_hv", ArgKind::Texts, "Net names that you confirm are high voltage, for this run. Omit to confirm none."),

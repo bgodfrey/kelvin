@@ -414,3 +414,26 @@ fn a_restore_that_fails_after_its_backup_commit_leaves_the_draft_offered() {
     assert_eq!(std::fs::read_to_string(&board).unwrap(), "saved");
     assert!(history.recovery_offer().is_some(), "the restore did not finish: the draft {} must still be offered", offer.head);
 }
+
+#[test]
+fn a_restore_killed_before_its_commit_does_not_offer_the_old_files_back_without_naming_the_restored_one() {
+    let temp = Temp::new();
+    let dir = project(&temp);
+    write(&dir, "board.kicad_pcb", "saved board");
+    write(&dir, "board.kicad_sch", "saved");
+    assert!(snapshot_of(&dir, "saved"));
+    let history = LocalHistory::new(&dir);
+    assert!(history.tag_save("project"));
+    write(&dir, "board.kicad_sch", "changed outside");
+    write(&dir, "board.kicad_pcb", "drafted board");
+    assert!(history.commit_snapshot(&[dir.join("board.kicad_pcb")], "Autosave"));
+    write(&dir, "board.kicad_pcb", "saved board");
+    history.start_save_journal(&[]).unwrap().note(&dir.join("board.kicad_pcb"), "drafted board");
+    let (offer, expected) = history.checked_recovery_offer().expect("the drafted board is offered");
+    super::history_savers::KILL_AT.lock().unwrap().push((dir.clone(), super::history_savers::KillPoint::RestoreAttached));
+    assert!(history.restore_offer(&offer, &expected).unwrap_err().contains("killed"));
+    assert_eq!(std::fs::read_to_string(dir.join("board.kicad_pcb")).unwrap(), "drafted board");
+    if let Some(next) = history.recovery_offer() {
+        assert!(next.changed_since.iter().any(|(file, _)| file == "board.kicad_pcb"), "restoring {next:?} replaces the restored board without naming it");
+    }
+}

@@ -33,7 +33,7 @@ Quick path after a change: `model` and `tests`. Run `mutations` at a milestone, 
 
 Read every TLC result with `/statechart`, by name: it shows each invariant violation as its shortest path in plain words, and when a model passes it draws how the system moves between states. The view files `RecoveryProtocol.view.mjs` and `HistoryLock.view.mjs` in the same folder give it the words. Do not copy its commands or paths into this skill or its scripts. The reports of the findings (path in plain words, chart, TLC output) are kept under `docs/formal/save-recovery/findings/<name>/`.
 
-A counterexample is a finding only after you replay it against the real code, as a test, one step per model action. If a step cannot happen in the code, the model is wrong: fix the model and say what was wrong. If every step happens, it is a bug in the code: report it with the steps in the code's words, and do not weaken the model or the property. The replay tests live in `crates/engine/src/vcs/tests_history.rs`, `tests_savers.rs` and `crates/app/src/autosave/tests.rs`.
+A counterexample is a finding only after you replay it against the real code, as a test, one step per model action. If a step cannot happen in the code, the model is wrong: fix the model and say what was wrong. If every step happens, it is a bug in the code: report it with the steps in the code's words, and do not weaken the model or the property. The replay tests live in `crates/engine/src/vcs/tests_history.rs`, `tests_savers.rs`, `crates/app/src/autosave/tests.rs` and `autosave/tests/refused_mark.rs`.
 
 ## What each check covers
 
@@ -44,7 +44,7 @@ A counterexample is a finding only after you replay it against the real code, as
 | replay tests | bugs A, B, C (fixed); the crash points of a partial save | see "Known bugs" |
 | `mutate.py` | the tests catch the break of fix A (a failed restore moves HEAD) and of fix C (the kept baseline is not read); the two breaks of the Unix lock (a refused flock ignored, the file identity unchecked) are caught by no test and only by `HistoryLock.tla` (`v-no-a`, `v-no-b`); `expected-mutations.txt` lists the result of each | anchors in `local_history.rs` and `autosave_write.rs` |
 
-Sync commit: `3f4bb757ae`. Move this commit forward only after you have confirmed, by the maintenance steps below, that the verification describes the code at the new commit.
+Sync commit: `66263b5762`. Move this commit forward only after you have confirmed, by the maintenance steps below, that the verification describes the code at the new commit.
 
 ## When you change covered code
 
@@ -57,9 +57,7 @@ Sync commit: `3f4bb757ae`. Move this commit forward only after you have confirme
 
 ## Known bugs
 
-- **A restore killed between the backup commit and the "Restored from" commit** (`finding-newer-after-interrupted-restore`, model only, not replayed): with a save journal left by a failed save, the next offer names no file as changed and restoring it puts the files from before the first restore back. Both versions stay in the history. It comes from fix A.
-- **A crash between the baseline commit and its tag, then a refused baseline mark** (`finding-false-mark-after-orphan-lock`, Unix, model only): the next save commit holds the files as opened for an unwritten document and is tagged.
-- Fixed in this series: A (a failed restore hid the draft: `restore_locked`, de7c24180c), B (a partial save marked HEAD over the draft of an unsaved document: `commit_under_draft`; the model's `atomicdraft`, on in `RecoveryProtocol.cfg`), C (a refused baseline mark was dropped: `autosave_write`, 5b32d28437), the history lock race (c6544c66e0).
+- No open bug from the model. Fixed: A (a failed restore hid the draft: `restore_locked`, de7c24180c), B (a partial save marked HEAD over the draft of an unsaved document: `commit_under_draft`; the model's `atomicdraft`), C (a refused baseline mark was dropped: `autosave_write`, 5b32d28437), the history lock race (c6544c66e0), a restore killed before its "Restored from" commit that offered the old files back without naming the restored one (`attach_backup` builds that commit before HEAD moves; `atomicrestore`), a save after a refused baseline mark that tagged old content of an unwritten sheet (`mark_the_files_as_opened`; `keptcontent`).
 
 ## What this does not cover
 

@@ -49,7 +49,7 @@ A counterexample is a finding only after you replay it against the real code. Fo
 | `crash_tests.rs` | the install, cleanup and download sweeps run each actor to every failpoint and kill it there (`gate.rs`): install 7 steps, cleanup 19 steps, download 9 steps; two copies installing at once; a rename that a power cut loses; a child process killed in the middle of deleting a retired folder | `side.rs` `failpoint` names: `downloaded`, `archive-verified`, `from-forgotten`, `unit-forgotten`, `extracted`, `synced`, `unit-staged`, `from-written`, `ready-written`, `install-locked`, `checked`, `unit-checked`, `marked`, `renamed`, `moved`, `forgotten`, `tidy-locked`, `resumed`, `downloads-dropped`, `stale-dropped`, `retire-claimed`, `retire-home`, `retire-recorded`, `retire-moved`, `retire-synced`, `settle-checked`, `unit-condemned`, `unit-removed`, `put-back`, `resume-claimed` |
 | `launch.rs` and `layout.rs` tests | the double-launch race (one copy dies while another opens), the marks and their order | `launch.rs`, `layout.rs` |
 
-Sync commit: `09b027cc34` (the code and the models agree at this commit; the verification files were added after it). Move this commit forward only after you have confirmed, by the maintenance steps below, that the verification describes the code at the new commit.
+Sync commit: `66263b5762` (the code and the models agree at this commit; the verification files were added after it). Move this commit forward only after you have confirmed, by the maintenance steps below, that the verification describes the code at the new commit.
 
 ## When you change covered code
 
@@ -63,8 +63,8 @@ Sync commit: `09b027cc34` (the code and the models agree at this commit; the ver
 
 - Fixed: bug 1 (ok and bad written by two copies, bad won), bug E (empty `retired-<id>` after a kill), bug A (kill during the final delete leaves a unit without its record).
 - Fixed, model only (a power cut cannot be replayed on the real code): finding B (`retire` wrote `from` without `sync_all`; `write_record` now syncs the file, the retired folder and the state folder before the move; rows `orphanpower` and `orphanpowerfix`).
-- Open, model only: finding C (a power loss damages `incoming.part`, the resumed download fails its hash and the release is refused for good).
-- Open, narrow window (S4): `retire` can move the folder of a version that was marked bad while a copy of it was still being spawned.
+- Fixed: finding C (a power loss damages `incoming.part`; a resumed download that fails its hash is now fetched once from zero before the release is refused; rows `refusal`, `refusalfix`).
+- Fixed: S4 (`retire` moved the folder of a version that was marked bad while a copy of it was still starting; `tidy` keeps a bad version until its mark is older than the launcher's confirm limit; rows `spawned`, `spawnedfix`). A copy that takes longer than that limit to hold its presence lock is not covered.
 - Design, not a bug: on macOS a new version that cannot open is not rolled back (Sparkle model, the old bundle stays in `previous/`).
 
 ## What this does not cover

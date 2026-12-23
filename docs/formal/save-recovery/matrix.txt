@@ -6,12 +6,14 @@ clean-partial-save-win | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE 
 clean-restore-keeps-offer | RecoveryProtocol | RestoreKeepsOffer | Unix=TRUE | ok
 clean-draft-needs-no-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE | ok
 clean-falsesaved-win | RecoveryProtocol | NoFalseSaved | Unix=FALSE | ok
-finding-false-mark-after-orphan-lock | RecoveryProtocol | NoFalseSaved | Unix=TRUE | violated
+finding-false-mark-after-orphan-lock | RecoveryProtocol | NoFalseSaved | Unix=TRUE Fixes={"detachedbackup","atomicdraft","keepbase"} | violated
+fixed-false-mark-after-orphan-lock | RecoveryProtocol | NoFalseSaved | Unix=TRUE | ok
 finding-false-mark-after-lock-failure | RecoveryProtocol | NoFalseSaved | Unix=TRUE Fixes={"detachedbackup","atomicdraft"} | violated
 clean-keeps | RecoveryProtocol | KeepsWhatItReplaces | Unix=TRUE | ok
 clean-noclobber | RecoveryProtocol | NoClobber | Unix=TRUE | ok
 clean-newer | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE Fixes={"atomicdraft","keepbase"} | ok
-finding-newer-after-interrupted-restore | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE | violated
+finding-newer-after-interrupted-restore | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE Fixes={"detachedbackup","atomicdraft","keepbase"} | violated
+fixed-newer-after-interrupted-restore | RecoveryProtocol | RestoreNeverReplacesNewer | Unix=TRUE | ok
 finding-restore-buries-draft | RecoveryProtocol | RestoreKeepsOffer | Unix=FALSE Fixes={"atomicdraft","keepbase"} | violated
 finding-partial-save-buries-draft | RecoveryProtocol | PartialSaveKeepsDrafts | Unix=FALSE Fixes={"detachedbackup","keepbase"} | violated
 finding-draft-needs-a-mark | RecoveryProtocol | DraftNeedsNoMark | Unix=TRUE Fixes={"detachedbackup","atomicdraft"} | violated

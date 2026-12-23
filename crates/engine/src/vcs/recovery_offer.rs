@@ -288,12 +288,12 @@ impl LocalHistory {
         Ok(())
     }
 
+    pub(super) fn blob(&self, object: &str) -> Option<Vec<u8>> {
+        self.git.output(&["cat-file", "blob", object]).ok().filter(|output| output.status.success()).map(|output| output.stdout)
+    }
+
     fn blob_bytes(&self, commit: &str, path: &str) -> Result<Vec<u8>, String> {
-        let output = self.git.output(&["cat-file", "blob", &format!("{commit}:{path}")]).map_err(|e| e.to_string())?;
-        match output.status.success() {
-            true => Ok(output.stdout),
-            false => Err(format!("Cannot read {path} from the recovery copy")),
-        }
+        self.blob(&format!("{commit}:{path}")).ok_or_else(|| format!("Cannot read {path} from the recovery copy"))
     }
 
     fn matches_the_route_manifest(&self, board_of_the_draft: impl FnOnce(&str) -> Option<Vec<u8>>) -> bool {
@@ -412,10 +412,10 @@ impl LocalHistory {
 
     pub fn saved_content(&self, path: &str) -> Option<Vec<u8>> {
         let mark = self.latest_marked_ancestor(&self.head_hash())?;
-        self.git.output(&["cat-file", "blob", &format!("{mark}:{path}")]).ok().filter(|output| output.status.success()).map(|output| output.stdout)
+        self.blob(&format!("{mark}:{path}"))
     }
 
-    fn drop_what_a_save_has_written_since(&self, as_opened: &mut Vec<(String, String)>, edited: &[&str]) {
+    pub(super) fn drop_what_a_save_has_written_since(&self, as_opened: &mut Vec<(String, String)>, edited: &[&str]) {
         let saves: Vec<BTreeMap<String, String>> = ["sch", "pcb"].iter().filter_map(|kind| self.blobs(&format!("refs/tags/Last_Save_{kind}"))).collect();
         let paths: Vec<String> = as_opened.iter().map(|(path, _)| path.clone()).collect();
         let Some(on_disk) = self.blobs_on_disk(paths.iter()) else { return };

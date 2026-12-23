@@ -147,6 +147,7 @@ pub(super) enum KillPoint {
     DraftBuilt,
     HeadMoved,
     Tagged,
+    RestoreAttached,
 }
 
 #[cfg(test)]
@@ -229,7 +230,7 @@ impl LocalHistory {
     }
 
     #[cfg(test)]
-    fn reached(&self, point: KillPoint) -> Result<(), String> {
+    pub(super) fn reached(&self, point: KillPoint) -> Result<(), String> {
         match KILL_AT.lock().unwrap().iter().any(|(project, at)| *project == self.project && *at == point) {
             true => Err(format!("killed at {point:?}")),
             false => Ok(()),
@@ -237,7 +238,7 @@ impl LocalHistory {
     }
 
     #[cfg(not(test))]
-    fn reached(&self, _point: KillPoint) -> Result<(), String> {
+    pub(super) fn reached(&self, _point: KillPoint) -> Result<(), String> {
         Ok(())
     }
 

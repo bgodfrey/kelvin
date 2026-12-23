@@ -17,11 +17,19 @@ fn add(install: &Install, version: &str, standing: Standing) -> PathBuf {
     match standing {
         Standing::Confirmed => layout::confirm(&install.state, version).unwrap(),
         Standing::Pending => layout::write_mark(&install.state, version, "pending", "").unwrap(),
-        Standing::Bad => layout::mark_bad(&install.state, version, "it did not open").unwrap(),
+        Standing::Bad => {
+            layout::mark_bad(&install.state, version, "it did not open").unwrap();
+            marked_an_hour_ago(install, version);
+        }
         Standing::Unreadable => std::fs::create_dir_all(layout::mark(&install.state, version, "bad")).unwrap(),
         Standing::Trusted => {}
     }
     unit
+}
+
+fn marked_an_hour_ago(install: &Install, version: &str) {
+    let mark = std::fs::File::options().write(true).open(layout::mark(&install.state, version, "bad")).unwrap();
+    mark.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600)).unwrap();
 }
 
 fn versions(install: &Install) -> Vec<String> {
@@ -346,6 +354,7 @@ fn a_version_whose_marks_cannot_be_read_is_not_cleaned_up_and_marks_and_download
     layout::write_mark(&install.state, "0.1.1", "window", "").unwrap();
     layout::write_mark(&install.state, "0.1.1", "forwarded", "").unwrap();
     layout::write_mark(&install.state, "0.1.2", "bad", "no").unwrap();
+    marked_an_hour_ago(&install, "0.1.2");
     let (old_download, new_download) = (install.state.join("0.0.9"), install.state.join("9.9.8"));
     std::fs::create_dir_all(old_download.join("unit")).unwrap();
     std::fs::create_dir_all(new_download.join("unit")).unwrap();
@@ -387,5 +396,27 @@ fn a_staged_copy_is_reused_only_for_the_archive_it_was_unpacked_from_and_only_wh
     bytes[0] ^= 1;
     std::fs::write(&stock, bytes).unwrap();
     assert!(!staged(&folder, &from, NEW), "a file changed by one bit is not reused");
+    let _ = std::fs::remove_dir_all(&fixture.directory);
+}
+
+#[test]
+fn a_version_marked_bad_while_a_copy_of_it_is_still_starting_keeps_its_folder_until_a_later_cleanup() {
+    let (fixture, _) = prepared("side-spawned-bad");
+    let install = &fixture.install;
+    let unit = add(install, "0.3.1", Standing::Pending);
+    let program = super::super::target::app_program(&unit);
+    let (real, arguments): (PathBuf, &[&str]) = if cfg!(windows) { (PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &["-n", "30", "127.0.0.1"]) } else { (PathBuf::from("/bin/sleep"), &["30"]) };
+    std::fs::copy(real, &program).unwrap();
+    super::super::target::write_inventory(&unit).unwrap();
+    let mut spawned = std::process::Command::new(&program).args(arguments).stdout(std::process::Stdio::null()).spawn().unwrap();
+    layout::mark_bad(&install.state, "0.3.1", "another copy of it did not open").unwrap();
+    tidy(install, &fixture.work, OLD);
+    let kept = program.exists();
+    spawned.kill().unwrap();
+    spawned.wait().unwrap();
+    assert!(kept, "the folder was taken from under a copy that had not yet said it runs");
+    marked_an_hour_ago(install, "0.3.1");
+    tidy(install, &fixture.work, OLD);
+    assert!(!unit.exists(), "a later cleanup removes it");
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }

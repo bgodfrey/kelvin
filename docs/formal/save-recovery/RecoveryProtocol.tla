@@ -14,7 +14,7 @@ CONSTANTS
     Unix,         \* TRUE: .repo.lock stays after a crash (macOS, Linux); FALSE: Windows (handle, deleted on close)
     StaleAfter,   \* ticks until a lock file counts as older than 300 s
     Break,        \* "none" or the name of one deliberate break of the code
-    Fixes         \* the changes of the code that are on (the shipped code has all three): "detachedbackup", "atomicdraft", "keepbase"
+    Fixes         \* the changes of the code that are on (the shipped code has all five): "detachedbackup", "atomicdraft", "keepbase", "atomicrestore", "keptcontent"
 
 NIL == -9
 Kinds == {"pcb", "sch", "project"}
@@ -177,10 +177,16 @@ RCopyWrite ==
 
 RCopyDone == /\ st.pc = "r_copy" /\ st.ri > Len(DraftFiles) /\ st' = [st EXCEPT !.pc = IF "detachedbackup" \in Fixes THEN "r_attach" ELSE "r_commit"]
 
-\* The fix: the backup commit joins the history only after every file is installed.
+\* The fix: the backup commit joins the history only after every file is installed. With "atomicrestore" attach_backup
+\* builds the "Restored from" commit on the backup first and moves HEAD once, to it.
 RAttach ==
     /\ st.pc = "r_attach"
-    /\ st' = [st EXCEPT !.commits = IF st.hasBk THEN Append1(@, st.bk) ELSE @, !.pc = "r_commit"]
+    /\ LET made == IF st.hasBk THEN Append1(st.commits, st.bk) ELSE st.commits
+           under == IF Len(made) = 0 THEN Empty ELSE made[Len(made)]
+           restored == [f \in Files |-> IF Disk[f] # under[f] THEN Disk[f] ELSE under[f]]
+       IN IF "atomicrestore" \in Fixes /\ st.hasBk
+            THEN st' = [st EXCEPT !.commits = Append1(made, restored), !.pc = "r_tag"]
+            ELSE st' = [st EXCEPT !.commits = made, !.pc = "r_commit"]
 
 RCommit ==
     /\ st.pc = "r_commit"
@@ -383,10 +389,12 @@ HBTag ==
 
 HBUnlock == /\ st.pc = "hb_unlock" /\ st' = [st EXCEPT !.lock = "free", !.hasBase = FALSE, !.pc = "hc_collect"]
 
-\* The saver of commit_save: a written document is read from disk, any other from the last saved commit.
+\* The saver of commit_save: a written document is read from disk, any other from the last saved commit. With
+\* "keptcontent" a baseline whose mark was refused gives the content of a file that no save has written since.
 HCCollect ==
     /\ st.pc = "hc_collect"
     /\ st' = [st EXCEPT !.collected = [f \in Files |-> IF f \in st.written THEN Disk[f]
+                                                        ELSE IF "keptcontent" \in Fixes /\ st.hasBase /\ ~(\E t \in LastSaves : t[f] = Disk[f]) THEN st.base[f]
                                                         ELSE IF Break = "frommem" THEN st.mem[f]
                                                         ELSE IF MarkAnc = 0 THEN NIL ELSE Commits[MarkAnc][f]],
                         !.ti = 1, !.pc = "hc_lock"]

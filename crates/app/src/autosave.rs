@@ -52,6 +52,14 @@ pub(crate) mod kill_point {
 
     pub(crate) static STOP_BEFORE_THE_UNSAVED_DRAFT: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+    pub(crate) static THE_HISTORY_LOCK_IS_FREED_AFTER_THE_BASELINE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+    pub(super) fn free_the_history_lock_after_the_baseline(dir: &Path) {
+        if THE_HISTORY_LOCK_IS_FREED_AFTER_THE_BASELINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|freed| freed == dir) {
+            let _ = std::fs::remove_file(dir.join(".history").join(".repo.lock"));
+        }
+    }
+
     pub(super) fn stops_before_the_unsaved_draft(dir: &Path) -> bool {
         STOP_BEFORE_THE_UNSAVED_DRAFT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|stopped| stopped == dir)
     }
@@ -287,18 +295,16 @@ fn project_state_files(engine: &Engine) -> Vec<PathBuf> {
 
 fn commit_save(dir: &Path, config: HistoryConfig, sources: Vec<PathBuf>, not_written: Vec<PathBuf>, baseline: Option<JoinHandle<Stored>>, tags: &[(&str, &str)], draft: Option<(kelvin_engine::vcs::AutosaveSnapshot, &[String])>) -> bool {
     let history = LocalHistory::with_config(dir, config.clone());
-    if let Some(as_opened) = stored(baseline) {
-        if !history.mark_as_saved(as_opened.clone(), &[], BASELINE) {
-            history.keep_baseline(&as_opened);
-        }
-    }
+    let unmarked = history.mark_the_files_as_opened(stored(baseline));
+    #[cfg(test)]
+    kill_point::free_the_history_lock_after_the_baseline(dir);
     let mut manager = HistoryManager::new(history.clone());
     let root = dir.to_path_buf();
     let saver = move |_: &Path, data: &mut Vec<HistoryFileData>| {
         data.extend(sources.iter().filter_map(|source| {
             let relative_path = source.strip_prefix(&root).ok()?.to_string_lossy().replace('\\', "/");
             let (content, source_path) = match not_written.contains(source) {
-                true => (history.saved_content(&relative_path)?, None),
+                true => (unmarked.get(&relative_path).cloned().or_else(|| history.saved_content(&relative_path))?, None),
                 false => (std::fs::read(source).ok()?, Some(source.clone())),
             };
             Some(HistoryFileData { relative_path, content, source_path, prettify: None })

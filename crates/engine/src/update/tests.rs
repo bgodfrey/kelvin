@@ -293,3 +293,41 @@ fn agent_registrations_name_the_launcher_that_survives_updates_not_the_versioned
     assert_eq!(stable_cli(&loose), loose, "a program outside an install keeps its own path");
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+fn served_with_a_damaged_part(fixture: &mut Fixture, served: Vec<u8>) -> super::fetch::tests::Server {
+    let name = unpack::ASSET.unwrap();
+    let server = super::fetch::tests::serve(served, false);
+    fixture.release.assets.iter_mut().find(|asset| asset.name == name).unwrap().url = format!("http://127.0.0.1:{}/{name}", server.port);
+    std::fs::create_dir_all(fixture.downloaded()).unwrap();
+    let whole = std::fs::read(fixture.asset(name)).unwrap();
+    std::fs::write(fixture.downloaded().join("incoming.part"), vec![0; whole.len() / 2]).unwrap();
+    server
+}
+
+fn times_from_the_start(server: &super::fetch::tests::Server) -> usize {
+    server.requests.lock().unwrap().iter().filter(|range| range.starts_with("0-")).count()
+}
+
+#[test]
+fn a_partial_download_that_a_power_cut_damaged_is_fetched_again_from_the_start_and_the_release_is_not_refused() {
+    let mut fixture = build("damaged-part", NEW);
+    let whole = std::fs::read(fixture.asset(unpack::ASSET.unwrap())).unwrap();
+    let server = served_with_a_damaged_part(&mut fixture, whole);
+    fixture.prepare(&fixture.key).unwrap();
+    assert_eq!(times_from_the_start(&server), 1);
+    let _ = std::fs::remove_dir_all(&fixture.directory);
+}
+
+#[test]
+fn a_bad_file_is_still_refused_after_one_fetch_from_the_start() {
+    let mut fixture = build("damaged-part-bad", NEW);
+    let mut whole = std::fs::read(fixture.asset(unpack::ASSET.unwrap())).unwrap();
+    let middle = whole.len() - 1;
+    whole[middle] ^= 1;
+    let server = served_with_a_damaged_part(&mut fixture, whole);
+    let Failure::Rejected(reason) = fixture.prepare(&fixture.key).unwrap_err() else { panic!("a bad file is rejected") };
+    assert!(reason.contains("checksum"), "{reason}");
+    assert_eq!(times_from_the_start(&server), 1);
+    assert!(!fixture.downloaded().exists());
+    let _ = std::fs::remove_dir_all(&fixture.directory);
+}

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/eda_base_frame.cpp (doAutoSave) and the restore of common/dialogs/dialog_autosave_recovery.cpp.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -103,6 +104,19 @@ fn drafted(snapshot: Snapshot) -> (PathBuf, Vec<HistoryFileData>, impl FnOnce() 
         DraftNote { files: drafted, moved, route_candidate }
     };
     (dir, files, note)
+}
+
+impl LocalHistory {
+    pub fn mark_the_files_as_opened(&self, baseline: Option<AutosaveBlobs>) -> BTreeMap<String, Vec<u8>> {
+        let Some(mut as_opened) = baseline.or_else(|| self.kept_baseline()) else { return BTreeMap::new() };
+        if self.mark_as_saved(as_opened.clone(), &[], AUTOSAVE_BASELINE) {
+            self.drop_kept_baseline();
+            return BTreeMap::new();
+        }
+        self.keep_baseline(&as_opened);
+        self.drop_what_a_save_has_written_since(&mut as_opened, &[]);
+        as_opened.into_iter().filter_map(|(path, blob)| Some((path, self.blob(&blob)?))).collect()
+    }
 }
 
 pub fn commit_save_under_draft(manager: &mut HistoryManager, tags: &[(&str, &str)], draft: Snapshot, files_at_open: &[String]) -> bool {

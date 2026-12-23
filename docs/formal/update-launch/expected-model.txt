@@ -13,6 +13,10 @@ orphanpower violated
 orphanpowerfix holds
 refusal violated
 refusalfix holds
+spawned violated
+spawnedfix-SpawnedFolderPresent holds
+spawnedfix-RunningFolderPresent holds
+spawnedfix-OpenedNotBad holds
 nosync violated
 nomark violated
 noclaim violated

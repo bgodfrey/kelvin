@@ -217,16 +217,16 @@ fn download_up_to(asset: &Asset, target: &Path, stop: &AtomicBool, chunk: u64, p
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::update) mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
     use super::*;
 
-    struct Server {
-        port: u16,
-        requests: Arc<Mutex<Vec<String>>>,
+    pub(in crate::update) struct Server {
+        pub(in crate::update) port: u16,
+        pub(in crate::update) requests: Arc<Mutex<Vec<String>>>,
     }
 
     type Handler = Box<dyn Fn(&str, Option<(usize, usize)>, usize) -> Vec<u8> + Send>;
@@ -274,7 +274,7 @@ mod tests {
         format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").into_bytes()
     }
 
-    fn serve(file: Vec<u8>, fail_first_of_each: bool) -> Server {
+    pub(in crate::update) fn serve(file: Vec<u8>, fail_first_of_each: bool) -> Server {
         let failed = Mutex::new(std::collections::HashSet::new());
         serve_with(Box::new(move |_, range, _| {
             if fail_first_of_each && failed.lock().unwrap().insert(range) { bare("503 Busy") } else { answer(&file, range) }

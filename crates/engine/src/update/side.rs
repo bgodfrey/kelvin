@@ -402,6 +402,11 @@ fn drop_stale(install: &Install, work: &Work, running: &str) {
     }
 }
 
+fn a_copy_may_still_start(install: &Install, version: &str) -> bool {
+    let marked = std::fs::metadata(layout::mark(&install.state, version, "bad")).and_then(|meta| meta.modified());
+    marked.is_ok_and(|at| at.elapsed().map_or(true, |age| age < kelvin_launcher::LIMITS.confirm))
+}
+
 pub(super) fn tidy(install: &Install, work: &Work, running: &str) {
     let guard = match journal::lock(work) {
         Ok(Some(guard)) => guard,
@@ -419,7 +424,7 @@ pub(super) fn tidy(install: &Install, work: &Work, running: &str) {
     let all = layout::candidates(&install.root);
     let previous = all.iter().filter(|candidate| candidate.standing.known_good() && newer(running, &candidate.version)).map(|candidate| candidate.version.clone()).next();
     for candidate in &all {
-        let kept = candidate.version == running || matches!(candidate.standing, Standing::Pending | Standing::Unreadable) || (candidate.standing.known_good() && (newer(&candidate.version, running) || Some(&candidate.version) == previous.as_ref()));
+        let kept = candidate.version == running || matches!(candidate.standing, Standing::Pending | Standing::Unreadable) || (candidate.standing == Standing::Bad && a_copy_may_still_start(install, &candidate.version)) || (candidate.standing.known_good() && (newer(&candidate.version, running) || Some(&candidate.version) == previous.as_ref()));
         if !kept && let Err(error) = retire(install, &candidate.folder, &candidate.version) {
             swap::note(&work.log(), &format!("cleaning up: {error}"));
         }

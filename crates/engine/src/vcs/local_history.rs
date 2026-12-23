@@ -285,7 +285,7 @@ impl LocalHistory {
         self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{path}")]).map(drop)
     }
 
-    fn stage_changes(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> Result<Option<String>, ()> {
+    fn stage_changes(&self, files: &[PathBuf], held: &[(String, String)], title: &str, over: Option<&str>) -> Result<Option<String>, ()> {
         let mut wanted = Vec::new();
         for file in files {
             let relative = self.relative(file);
@@ -306,7 +306,10 @@ impl LocalHistory {
         for (path, blob) in held {
             self.stage_blob(path, blob).map_err(drop)?;
         }
-        let parent_tree = self.head_tree().map_err(drop)?;
+        let parent_tree = match over {
+            Some(commit) => commit.to_string(),
+            None => self.head_tree().map_err(drop)?,
+        };
         let numstat = self.git.run(&["diff", "--cached", "--numstat", "-z", "--no-renames", &parent_tree]).map_err(drop)?;
         let changed: Vec<(usize, usize, &str)> = numstat
             .split('\0')
@@ -330,7 +333,7 @@ impl LocalHistory {
     }
 
     pub(super) fn commit_holding_locked(&self, files: &[PathBuf], held: &[(String, String)], title: &str) -> SnapshotResult {
-        match self.stage_changes(files, held, title) {
+        match self.stage_changes(files, held, title, None) {
             Err(()) => SnapshotResult::Error,
             Ok(None) => SnapshotResult::NoChanges,
             Ok(Some(message)) => match Repo::commit_index(&self.git, &message, AUTHOR_NAME, AUTHOR_EMAIL, false) {
@@ -349,7 +352,7 @@ impl LocalHistory {
         }
         let scratch = LocalHistory { git: self.git.with_index(&index), ..self.clone() };
         let outcome = scratch
-            .stage_changes(files, &[], "Pre-restore backup")
+            .stage_changes(files, &[], "Pre-restore backup", None)
             .and_then(|staged| {
                 staged
                     .map(|message| {
@@ -366,8 +369,16 @@ impl LocalHistory {
         outcome.map_err(|()| "Failed to create pre-restore backup".to_string())
     }
 
-    fn attach_backup(&self, backup: &DetachedBackup) -> Result<(), String> {
-        let attached = Repo::move_head(&self.git, &backup.commit, &backup.message, false, backup.head.as_deref())
+    fn commit_over(&self, parent: &str, files: &[PathBuf], title: &str) -> Option<(String, String)> {
+        let message = self.stage_changes(files, &[], title, Some(parent)).ok()??;
+        let commit = Repo::write_commit(&self.git, &message, AUTHOR_NAME, AUTHOR_EMAIL, &[parent.to_string()]).ok()?;
+        Some((commit, message))
+    }
+
+    fn attach_backup(&self, backup: &DetachedBackup, restored: &str) -> Result<(), String> {
+        let scratch = LocalHistory { git: self.git.with_index(&backup.index), ..self.clone() };
+        let (commit, message) = scratch.commit_over(&backup.commit, &collect_project_files(&self.project), restored).unwrap_or_else(|| (backup.commit.clone(), backup.message.clone()));
+        let attached = Repo::move_head(&self.git, &commit, &message, false, backup.head.as_deref())
             .map_err(|error| error.to_string())
             .and_then(|()| std::fs::rename(&backup.index, self.history.join(".git").join("index")).map_err(|error| error.to_string()));
         if let Err(error) = attached {
@@ -574,8 +585,9 @@ impl LocalHistory {
             return Err(error);
         }
         if let Some(backup) = &backup {
-            self.attach_backup(backup)?;
+            self.attach_backup(backup, &format!("Restored from {hash}"))?;
         }
+        self.reached(super::history_savers::KillPoint::RestoreAttached)?;
         let result_files = collect_project_files(&self.project);
         self.commit_snapshot_locked(&result_files, &format!("Restored from {hash}"));
         self.tag_save_at_head("project");

@@ -33,7 +33,7 @@ Scope defaults to the board. A net list, item list or region implies its matchin
 | balanced | full | on | on | 120 s |
 | thorough | full | on | on | 600 s |
 
-Explicit values win. Omitting the preset preserves the existing unlimited search with balanced settings. The router's max_seconds bounds search. The do limit bounds the job. Wait controls when do returns a job ID.
+Explicit values win. Omitting the preset preserves the existing unlimited search with balanced settings. The router's max_seconds bounds its whole run: search, checks and zone refill. The do limit bounds the job. Wait controls when do returns a job ID.
 
 ## Continue a stopped run
 
@@ -80,7 +80,7 @@ Failure kinds include `blocked_channel`, `via_too_large`, `plane_split`, `no_pla
 | `via_cost` | `30000000` | The track length in nanometres that one via is worth to the path search: a longer way on one layer is taken up to this much before a via is placed. |
 | `variants` | `true` | After the field search, try the fixed layer and via variants. |
 | `timing` | `false` | Add the measured times of the stages and of the connections to the output. They differ from run to run; the rest of the output does not. |
-| `max_seconds` | `0` | Stop searching after this many seconds, then check and keep what is routed. 0 means no limit. A stopped run is not repeatable: the result then depends on the machine. |
+| `max_seconds` | `0` | Time limit in seconds for the whole run: search, checks and zone refill. At the limit it stops, keeps only routes that passed the checks, and reports stopped: time_limit with the rest in not_tried and failed. 0 means no limit. A stopped run is not repeatable: the result then depends on the machine. |
 | `check` | `"full"` | full (also when omitted): after the search, run the whole design rule check on the refilled result and list in warnings the new violations of codes the search does not guarantee. fast: skip that run. |
 | `intent` | `true` | Use inferred routing priorities and constraints. |
 | `confirm_hv` | `none` | Net names that you confirm are high voltage, for this run. Omit to confirm none. |

@@ -11,7 +11,7 @@ use crate::router::pns_kicad_iface::BoardChange;
 use crate::router::pns_kicad_iface::net_handle;
 
 use super::args::Args;
-use super::job::{Job, Phase};
+use super::job::{Job, Phase, Stop};
 use super::pcb_route::RouterInputs;
 use super::pcb_route_auto::{AUTOROUTE, Entry, Plan, Routed, rippable};
 use super::pcb_route_close::read_spec;
@@ -125,6 +125,22 @@ fn max_seconds_stops_a_run_and_keeps_a_valid_partial_result() {
     assert!(output["connections"].as_u64().is_some_and(|count| count > 0), "{output}");
     assert_eq!(output["not_tried_count"], output["connections"], "{output}");
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), text);
+}
+
+#[test]
+fn max_seconds_ends_the_checks_of_a_run_and_not_only_its_search() {
+    let job = Job::default();
+    job.restart(Some(Duration::ZERO));
+    assert_eq!(job.stop(), Stop::Finish);
+    assert_eq!(job.stopped_because(), Some("time_limit"));
+}
+
+#[test]
+fn a_background_run_takes_max_seconds_as_its_deadline() {
+    let (engine, _) = on_disk("report-limit-background", &fuzz_board(3), "", "{}");
+    let job = Job::default();
+    engine.autoroute_input(&json!({"max_seconds": 900})).unwrap().run(&job).unwrap();
+    assert!(job.search_time_left().is_some_and(|left| left <= Duration::from_secs(900)));
 }
 
 #[test]
