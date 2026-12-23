@@ -20,6 +20,11 @@
   <strong><a href="#download">Download</a></strong> · <a href="#from-schematic-to-assembly">Tour</a> · <a href="#agents">Agents</a> · <a href="#speed">Benchmarks</a>
 </p>
 
+<p align="center">
+  Sponsored by<br>
+  <a href="https://neon.com"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/neon-dark.svg"><img alt="Neon" src=".github/assets/neon-light.svg" height="52"></picture></a>
+</p>
+
 <a href=".github/assets/board-and-3d.png">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/board-and-3d.png">
