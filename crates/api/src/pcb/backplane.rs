@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use super::commit::call;
 use super::info::validate_document;
 use super::{board, resolve_item, ItemRef, PcbHandler};
-use crate::backplane::{design_rules, page, rules};
+use crate::backplane::{design_rules, page, rules, set_design_rules};
 use crate::board::{pack_footprint, BoardCtx};
 use crate::editor::apply_as;
 use crate::enums::layer_from_proto;
@@ -56,6 +56,10 @@ impl PcbHandler {
             "kiapi.board.commands.GetBoardDesignRules" => run(request, |_, request: bc::GetBoardDesignRules| {
                 validate_document(engine, request.board.as_ref())?;
                 design_rules::get(engine)
+            }),
+            "kiapi.board.commands.SetBoardDesignRules" => run(request, |client, request: bc::SetBoardDesignRules| {
+                validate_document(engine, request.board.as_ref())?;
+                set_design_rules::set(engine, client, &request.rules.unwrap_or_default())
             }),
             "kiapi.board.commands.GetCustomDesignRules" => run(request, |client, request: bc::GetCustomDesignRules| {
                 validate_document(engine, request.board.as_ref())?;

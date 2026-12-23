@@ -322,7 +322,8 @@ fn complete_teardrop_targets(document: &mut Value) {
         }
         None => default,
     });
-    *slot = Value::Array(complete.collect());
+    let t_junction = present.iter().filter(|entry| crate::backplane::compatible() && entry["td_target_name"] == "td_t_junction").cloned();
+    *slot = Value::Array(complete.chain(t_junction).collect());
 }
 
 const STROKE: (f64, f64) = (1e-6, 100.0);
@@ -411,7 +412,10 @@ impl ProjectFile {
                 }
             }
         }
-        let normalized: serde_json::Map<String, Value> = targets.iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
+        let mut normalized: serde_json::Map<String, Value> = targets.iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
+        if crate::backplane::compatible() && let Some(on) = entries.iter().rev().find_map(|entry| entry.get("td_ontjunction")) {
+            normalized.insert("td_ontjunction".to_string(), on.clone());
+        }
         self.set("board.design_settings.teardrop_options", json!([normalized]));
     }
 

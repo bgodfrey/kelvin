@@ -50,7 +50,7 @@ use super::queries::QueryDef;
 use super::{CommandError, Engine};
 use millimetres::{fold_millimetres, from_millimetres, refuse_unknown};
 
-pub use board_rules::{global_targets, pad_defaults, set_global_targets, GlobalTargets, FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
+pub use board_rules::{global_targets, load_teardrops, pad_defaults, set_global_targets, store_teardrops, GlobalTargets, Teardrop, FORMATTING, MASK_PASTE, STYLE_FLAGS, TEARDROPS, TEARDROP_TARGETS, TUNING_KINDS, TUNING_PATTERNS};
 pub use component_classes::COMPONENT_CLASSES;
 pub use enabled_layers::SET_ENABLED_LAYERS;
 pub use defaults::{DEFAULTS, LAYER_CLASSES, LINE_WIDTH_RANGE, TEXT_SIZE_RANGE, check_layer_class};
@@ -625,7 +625,8 @@ fn constraints_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let mut writes: Vec<(String, Value)> = Vec::new();
     for field in CONSTRAINTS.iter().flat_map(|group| group.fields) {
         let name = constraint_arg(field.key);
-        let path = format!("{DESIGN_SETTINGS}.{}", field.key);
+        let key = if crate::backplane::compatible() && name == "min_text_thickness" { "rules.min_silk_line_width" } else { field.key };
+        let path = format!("{DESIGN_SETTINGS}.{key}");
         match field.kind {
             ConstraintKind::Length => {
                 if let Some(mut value) = constraint_length(args, name)?.filter(|&value| current[name] != json!(value)) {

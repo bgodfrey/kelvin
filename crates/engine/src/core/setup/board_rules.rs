@@ -17,25 +17,26 @@ use super::{DESIGN_SETTINGS, mm, refuse_unknown};
 
 pub const TEARDROP_TARGETS: [(&str, &str); 3] = [("round", "td_round_shape"), ("rect", "td_rect_shape"), ("track", "td_track_end")];
 const T_JUNCTION_OPTION: &str = "td_ontjunction";
+const T_JUNCTION_NAME: &str = "td_t_junction";
 const TEARDROP_FIELDS: [&str; 8] = ["max_length", "max_width", "length_ratio", "width_ratio", "width_to_size_filter_ratio", "curved_edges", "allow_two_tracks", "prefer_zone_connection"];
 const T_JUNCTION_FIELDS: [&str; 9] = ["max_length", "max_width", "length_ratio", "width_ratio", "width_to_size_filter_ratio", "curved_edges", "allow_two_tracks", "prefer_zone_connection", "enabled"];
 const MEANDER_FIELDS: [&str; 6] = ["min_amplitude", "max_amplitude", "spacing", "corner_style", "corner_radius_percentage", "single_sided"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Teardrop {
-    enabled: bool,
-    max_length: i64,
-    max_width: i64,
-    length_ratio: f64,
-    width_ratio: f64,
-    filter_ratio: f64,
-    curved_edges: bool,
-    allow_two_tracks: bool,
-    on_pads_in_zones: bool,
+pub struct Teardrop {
+    pub enabled: bool,
+    pub max_length: i64,
+    pub max_width: i64,
+    pub length_ratio: f64,
+    pub width_ratio: f64,
+    pub filter_ratio: f64,
+    pub curved_edges: bool,
+    pub allow_two_tracks: bool,
+    pub on_pads_in_zones: bool,
 }
 
 impl Teardrop {
-    fn t_junction() -> Teardrop {
+    pub fn t_junction() -> Teardrop {
         Teardrop { max_length: 2_000_000, max_width: 6_000_000, length_ratio: 1.0, width_ratio: 3.0, filter_ratio: 1.0, curved_edges: true, ..Teardrop::default() }
     }
 }
@@ -56,18 +57,18 @@ impl Default for Teardrop {
     }
 }
 
-struct Teardrops {
-    options: [(&'static str, bool); 5],
-    targets: [Teardrop; 3],
-    t_junction: Option<Teardrop>,
-    t_junction_option: Option<bool>,
+pub struct Teardrops {
+    pub options: [(&'static str, bool); 5],
+    pub targets: [Teardrop; 3],
+    pub t_junction: Option<Teardrop>,
+    pub t_junction_option: Option<bool>,
 }
 
 fn iu_of(value: &Value) -> Option<i64> {
     value.as_f64().map(|mm| i64::from(mm_to_iu(mm)))
 }
 
-fn load_teardrops(file: &ProjectFile) -> Teardrops {
+pub fn load_teardrops(file: &ProjectFile) -> Teardrops {
     let mut list = Teardrops {
         options: [("td_onvia", true), ("td_onpthpad", true), ("td_onsmdpad", true), ("td_ontrackend", false), ("td_onroundshapesonly", false)],
         targets: [Teardrop::default(); 3],
@@ -78,7 +79,11 @@ fn load_teardrops(file: &ProjectFile) -> Teardrops {
         Some(Value::Array(entries)) => entries.iter().filter_map(Value::as_object).filter(|entry| !entry.is_empty()).cloned().collect(),
         _ => Vec::new(),
     };
+    let native = crate::backplane::compatible();
     for entry in entries("teardrop_options") {
+        if native && let Some(on) = entry.get(T_JUNCTION_OPTION).and_then(Value::as_bool) {
+            list.t_junction_option = Some(on);
+        }
         for (key, on) in &mut list.options {
             if let Some(value) = entry.get(*key).and_then(Value::as_bool) {
                 *on = value;
@@ -98,14 +103,17 @@ fn load_teardrops(file: &ProjectFile) -> Teardrops {
     }
     for entry in entries("teardrop_parameters") {
         let Some(name) = entry.get("td_target_name").and_then(Value::as_str) else { continue };
+        if native && name == T_JUNCTION_NAME {
+            read_entry(list.t_junction.get_or_insert_with(Teardrop::t_junction), &entry);
+        }
         let Some(index) = TEARDROP_TARGETS.iter().position(|(_, canonical)| *canonical == name) else { continue };
         read_entry(&mut list.targets[index], &entry);
     }
     if let Some(Value::Object(entry)) = file.get(&format!("{DESIGN_SETTINGS}.{T_JUNCTION_KEY}")) {
         let mut target = Teardrop::t_junction();
         read_entry(&mut target, entry);
-        list.t_junction = Some(target);
-        list.t_junction_option = entry.get(T_JUNCTION_OPTION).and_then(Value::as_bool);
+        list.t_junction.get_or_insert(target);
+        list.t_junction_option = list.t_junction_option.or(entry.get(T_JUNCTION_OPTION).and_then(Value::as_bool));
     }
     list
 }
@@ -282,10 +290,10 @@ fn target_entry(target: &Teardrop) -> Map<String, Value> {
     entry
 }
 
-fn store_teardrops(file: &mut ProjectFile, list: &Teardrops) {
+pub fn store_teardrops(file: &mut ProjectFile, list: &Teardrops) {
     let original = load_teardrops(file);
-    let options: Map<String, Value> = list.options.iter().map(|(key, value)| ((*key).to_string(), json!(value))).collect();
-    let parameters: Vec<Value> = TEARDROP_TARGETS
+    let mut options: Map<String, Value> = list.options.iter().map(|(key, value)| ((*key).to_string(), json!(value))).collect();
+    let mut parameters: Vec<Value> = TEARDROP_TARGETS
         .iter()
         .zip(&list.targets)
         .map(|((_, canonical), target)| {
@@ -294,10 +302,24 @@ fn store_teardrops(file: &mut ProjectFile, list: &Teardrops) {
             Value::Object(entry)
         })
         .collect();
+    let native = crate::backplane::compatible();
+    let unchanged = list.t_junction == original.t_junction && list.t_junction_option == original.t_junction_option;
+    let stored = |key: &str, holds: fn(&Value) -> bool| file.get(&format!("{DESIGN_SETTINGS}.{key}")).and_then(Value::as_array).is_some_and(|entries| entries.iter().any(holds));
+    let held = stored("teardrop_options", |entry| entry.get(T_JUNCTION_OPTION).is_some()) || stored("teardrop_parameters", |entry| entry["td_target_name"] == T_JUNCTION_NAME);
+    if native && (held || !unchanged) {
+        if let Some(on) = list.t_junction_option {
+            options.insert(T_JUNCTION_OPTION.to_string(), json!(on));
+        }
+        if let Some(target) = &list.t_junction {
+            let mut entry = target_entry(target);
+            entry.insert("td_target_name".to_string(), json!(T_JUNCTION_NAME));
+            parameters.push(Value::Object(entry));
+        }
+    }
     file.set(&format!("{DESIGN_SETTINGS}.teardrop_options"), json!([options]));
     file.set(&format!("{DESIGN_SETTINGS}.teardrop_parameters"), Value::Array(parameters));
     let t_junction_path = format!("{DESIGN_SETTINGS}.{T_JUNCTION_KEY}");
-    if list.t_junction == original.t_junction && list.t_junction_option == original.t_junction_option {
+    if native || unchanged {
         return;
     }
     if let Some(target) = &list.t_junction {

@@ -268,6 +268,12 @@ impl BoardDesignSettings {
                     Value::String(serialized) => {
                         self.drc_exclusions.insert(serialized.clone());
                     }
+                    Value::Object(_) if crate::backplane::compatible() => {
+                        if let Some((serialized, comment)) = crate::backplane::exclusion::read(entry) {
+                            self.drc_exclusions.insert(serialized.clone());
+                            self.drc_exclusion_comments.insert(serialized, comment);
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -295,14 +301,17 @@ impl BoardDesignSettings {
                 td.on_pads_in_zones = value;
             }
         }
+        let mut native_t_junction = false;
         for entry in entries("teardrop_parameters") {
+            native_t_junction |= crate::backplane::compatible() && entry.get("td_target_name").is_some_and(|name| name == "td_t_junction");
             let td = match entry.get("td_target_name").and_then(Value::as_str) {
                 Some("td_track_end") => &mut self.teardrop_track,
+                Some("td_t_junction") if crate::backplane::compatible() => &mut self.teardrop_t_junction,
                 _ => continue,
             };
             read_teardrop_entry(td, entry);
         }
-        if let Some(Value::Object(entry)) = json.get(T_JUNCTION_KEY) {
+        if let Some(Value::Object(entry)) = json.get(T_JUNCTION_KEY).filter(|_| !native_t_junction) {
             read_teardrop_entry(&mut self.teardrop_t_junction, entry);
         }
     }

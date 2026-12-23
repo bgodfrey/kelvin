@@ -91,6 +91,12 @@ impl ErcSettings {
                     Value::String(serialized) => {
                         settings.exclusions.insert(serialized.clone());
                     }
+                    Value::Object(_) if crate::backplane::compatible() => {
+                        if let Some((serialized, comment)) = crate::backplane::erc_exclusion::read(entry) {
+                            settings.exclusions.insert(serialized.clone());
+                            settings.exclusion_comments.insert(serialized, comment);
+                        }
+                    }
                     _ => {}
                 }
             }

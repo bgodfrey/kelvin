@@ -37,6 +37,7 @@ use crate::pcb::drc::marker_list::{DrcLists, DrcMarkers, drc_lists};
 use crate::pcb::drc::phase::phase;
 use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::report::{Providers, ReportContext, Violation, effective_exclusions, resolve_exclusions};
+use crate::backplane::{erc_exclusion, exclusion};
 use crate::pcb::drc::silk_clearance::{SilkCarry, SilkHits};
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::drc::show_matches::get_items_matching_rule;
@@ -80,14 +81,22 @@ impl CheckSettings {
     pub fn write(&self, project: &mut ProjectFile) {
         let saved = CheckSettings::load(project);
         if saved.drc_exclusions != self.drc_exclusions {
-            project.set("board.design_settings.drc_exclusions", exclusions_json(&self.drc_exclusions));
+            let exclusions = match crate::backplane::compatible() {
+                true => exclusion::write(project.get(exclusion::PATH), &self.drc_exclusions),
+                false => exclusions_json(&self.drc_exclusions),
+            };
+            project.set(exclusion::PATH, exclusions);
         }
         if saved.drc_severities != self.drc_severities {
             let severities = self.drc_severities.iter().map(|(code, severity)| (code.settings_key(), *severity as i32));
             project.set("board.design_settings.rule_severities", severities_json(severities));
         }
         if saved.erc_exclusions != self.erc_exclusions {
-            project.set("erc.erc_exclusions", exclusions_json(&self.erc_exclusions));
+            let exclusions = match crate::backplane::compatible() && erc_exclusion::stored_as_messages(project) {
+                true => erc_exclusion::write(project.get(erc_exclusion::PATH), &self.erc_exclusions),
+                false => exclusions_json(&self.erc_exclusions),
+            };
+            project.set(erc_exclusion::PATH, exclusions);
         }
         if saved.erc_severities != self.erc_severities {
             project.set("erc.rule_severities", severities_json(self.erc_severities.iter().map(|(code, severity)| (code.key(), *severity))));

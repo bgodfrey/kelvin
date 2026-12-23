@@ -66,6 +66,8 @@ With the switch, Kelvin saves in bp.17.3's formats: boards and footprints 202610
 | Bold stroke text: explicit thickness is a base width from 20260826; older files are divided by 1.6 on load, the pen is multiplied | `EDA_TEXT` | `backplane.rs`, `migrated_text_thickness`, `bold_pen_width` |
 | Reference images: PPI with its fraction from 20260623; older files are rescaled on load | `parsePCB_REFERENCE_IMAGE`, `parseImage` | `backplane.rs`, `drawing_sheet/png.rs` |
 | Negative line widths become 0; a footprint polygon drops a last point equal to its first; a filled symbol polyline whose last two points are equal is closed | `PCB_SHAPE`, `parseSymbolPolyLine` | `pcb/shape.rs`, `backplane.rs` |
+| Accepted DRC and ERC violations are objects in the project file (`marker`, `comment`), not texts; entries of checks Kelvin does not have are kept. ERC ones stay texts while the file's `erc` version is 0, which the fork then converts | `drc_exclusion.cpp`, `erc_exclusion.cpp` | `backplane/{exclusion,erc_exclusion}.rs` |
+| The T-junction entry of `teardrop_options` and `teardrop_parameters`; `min_silk_line_width` for `min_text_thickness` | `teardrop_parameters.cpp`, `board_design_settings.cpp` | `core/setup/board_rules.rs`, `core/setup.rs`, `project/project_file/defaults.rs` |
 | Checksums of embedded files use the corrected hash; the old one is accepted | `mmh3_hash.h`, `embedded_files.cpp` | `geom/mmh3_hash.rs`, `import/common/embedded_files.rs` |
 
 Refused on load, so never lost in a save: `custom_property`, ellipses, line endings (`start_shape`, `end_shape`),
@@ -87,7 +89,7 @@ read is left out of them, so a client sees an unknown field and not a silent los
 | `GetVersion`, open, close, save state, lock files, idle exit, orphaned sockets | `backplane.rs`, `nng.rs`, `server.rs` |
 | `UpdateItems` with part of a footprint (`footprint-partial-update`): what is not sent is kept. Texts already in the footprint turn with it; the angle sent for them counts only when it was changed | `board/footprint_update.rs` |
 | `GetCustomDesignRules`, `SetCustomDesignRules`, `EditCustomRules` (`rules-insert-position`): the rules file is edited in place, with its comments | `backplane/{rules,rule_edit,rule_text}.rs` |
-| `GetBoardDesignRules` | `backplane/design_rules.rs` |
+| `Get`/`SetBoardDesignRules`: one undo step, checked with the fork's limits before anything changes | `backplane/{design_rules,set_design_rules}.rs` |
 | `Get`/`SetNetClassAssignments`, the `project` of net class requests, schematic widths in nm | `backplane/{net_class_assignments,project}.rs`, `net_classes.rs` |
 | `Get`/`SetPageSettings` | `backplane/page.rs` |
 | `PlaceFootprintFromLibrary`, `OptimizeTracks` (`optimize-tracks`), `RefillZones` with a zone list, `ImportNetlist` | `pcb/backplane.rs` |
@@ -108,8 +110,8 @@ ERC checks the annotation in every run, as bp.17.3 does, not only from the dialo
 
 With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: the fork keeps its library tables there.
 
-Not there yet: `SetBoardDesignRules` (refused), `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
-checks Kelvin does not have (left out of `GetBoardDesignRules`), the messages for custom properties, ellipses, line endings
+Not there yet: `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
+checks Kelvin does not have (left out of `GetBoardDesignRules`, and `SetBoardDesignRules` leaves the stored ones alone), the messages for custom properties, ellipses, line endings
 and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols, and the
 simulation API. Changing design variants or the file of an existing sheet through the
 schematic API is refused with a message.
@@ -117,6 +119,12 @@ schematic API is refused with a message.
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
 keeps the rectangle. Saving the project adds KiCad 10.0's default settings and keeps `design_settings` at version 3; the fork
 writes version 4.
+
+`SetBoardDesignRules` replaces all severities and accepted violations, as in the fork, also when the request has none. The fork then
+has no severities until the project is read again, and Kelvin goes back to the defaults at once.
+
+A violation accepted in Kelvin because of a pin conflict is saved both as a warning and as an error: Kelvin's own key does not tell
+them apart. One on a field's text is saved without the id the fork gives that field anew at each start.
 
 Custom rules on net chains (`net_chain_length`, `stub_length`, `return_path`), `microvia_stack_depth` and `hole_aspect_ratio`
 are refused with the parser's error and the rules file is left as it was; Kelvin has no DRC for them. Track angles are read
@@ -327,6 +335,10 @@ API, Kelvin against bp.17.3, each on its own project copies:
 - 38 requests sent straight to the servers, on board F and one more: the answers are equal except for the severities of checks
   Kelvin does not have, the library load state (bp.17.3 loads on demand), `ReloadLibrary` (bp.17.3's server without windows has
   no handler) and the order of the netlist report. The saved rules file is equal; the saved board differs by the turned rectangles.
+- Board design rules on board F: every group set and read back, eight refused requests with the same messages, and the saved project;
+  equal but for the checks Kelvin does not have, the default settings and the settings' version.
+- Accepted ERC violations on board G's schematic: ten accepted in Kelvin show as accepted in bp.17.3, which saves them unchanged, and
+  Kelvin finds the same ten again. DRC entries saved by bp.17.3 stay as they are when Kelvin saves another change.
 - Custom rules: 40 of 48 rules, one per constraint type and form, give the same answer and file; the others are the five refused
   types, the `min_resolved_spokes` bug (2) and `layer_mode`, which only Kelvin reports back.
 - Library requests (`phase0/lib_check.py`), on boards A to G: tables, lists, about 60 to 130 library items and up to 25 saved

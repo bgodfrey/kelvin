@@ -8,6 +8,7 @@ pub(crate) mod page;
 mod project;
 mod rule_text;
 pub(crate) mod rules;
+pub(crate) mod set_design_rules;
 
 pub(crate) use project::check_project;
 
