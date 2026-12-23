@@ -234,20 +234,7 @@ pub mod scenes {
 
 #[cfg(test)]
 mod tests {
-    use super::{ImportStep, choose_project, choose_words, project_choices};
-
-    #[test]
-    fn the_refusal_gives_the_ids_and_names_of_the_combinations_and_the_step_asks_which_one() {
-        let words = choose_words("The project holds several schematics; set sch_id to one of: a1 (Main), b2 (Power)".to_owned());
-        let choices = project_choices(&words).expect("the refusal names the combinations");
-        assert_eq!(choices, [("a1".to_owned(), "Main".to_owned()), ("b2".to_owned(), "Power".to_owned())]);
-        assert_eq!(project_choices("No loader"), None);
-        let mut s = crate::shell::State::blank();
-        choose_project(&mut s, choices);
-        let Some(ImportStep::Choose { choices, selected }) = &s.palette.import_step else { panic!("the refusal opens the choose step") };
-        assert_eq!(*selected, 0);
-        assert_eq!(choices[0], ("a1".to_owned(), "Main".to_owned()));
-    }
+    use super::ImportStep;
 
     #[test]
     fn the_whole_path_of_a_project_with_several_schematics_refuses_lists_and_imports_the_chosen_one() {

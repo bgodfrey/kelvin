@@ -14,7 +14,7 @@ run() {
   sweep="KELVIN_SWEEP_ONLY=$boards KELVIN_SWEEP_CAP=${CAP:-6} KELVIN_SWEEP_ANCHORS=2 KELVIN_SWEEP_SECONDS=${SECONDS_PER:-40} cargo te every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_probes -- --ignored --nocapture"
   [ "${SWEEP:-1}" = 0 ] && sweep="true"
   for try in 1 2 3 4 5 6 7 8 9 10; do
-    (cd "$tree" && PC_SEAT=${PC_SEAT:-seat-eng2} "$HOME/kelvin-build/pc-sh" "$lane" "cargo te incremental_formal_tests -- --ignored --nocapture --test-threads=1; cargo te incremental_tests -- --test-threads=4; cargo te merge::tests -- --test-threads=4; $sweep") > "$out/mutation-$name.log" 2>&1
+    (cd "$tree" && PC_SEAT=${PC_SEAT:-seat-eng2} "$HOME/kelvin-build/pc-sh" "$lane" "cargo te incremental_formal_tests -- --include-ignored --nocapture --test-threads=1; cargo te incremental_tests -- --test-threads=4; cargo te merge::tests -- --test-threads=4; $sweep") > "$out/mutation-$name.log" 2>&1
     status=$?
     case $status in 76|75|255) sleep 30 ;; *) break ;; esac
   done

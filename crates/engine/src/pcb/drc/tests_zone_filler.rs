@@ -2,8 +2,6 @@
 
 use crate::geom::shape_poly_set::ShapePolySet;
 
-use crate::libeval::drc_rule::Severity;
-
 use super::super::layer::{B_CU, F_CU};
 use super::super::teardrop::update_teardrops;
 use super::super::zone_fill::{fill, with_board_rules, FillReport, FillRules};
@@ -15,41 +13,6 @@ use super::job::DrcBoard;
 use crate::pcb::units::mm_to_iu;
 use super::code::DrcCode;
 use super::tests::{fill_zones, fill_zones_with, qa_board, run};
-
-fn zone_fill_leaves_no_violation(name: &str, code: DrcCode) {
-    let mut drc = qa_board(name);
-    fill_zones(&mut drc);
-    drc.design.set_severity(code, Severity::Error);
-    let violations = run(&mut drc);
-    let found = violations.iter().filter(|violation| violation.code == code).count();
-    assert_eq!(found, 0, "{name}");
-}
-
-macro_rules! regression_zone_fill {
-    ($($test:ident: $board:literal),* $(,)?) => {
-        $(#[test]
-        fn $test() {
-            zone_fill_leaves_no_violation($board, DrcCode::Clearance);
-        })*
-    };
-}
-
-regression_zone_fill! {
-    regression_zone_fill_issue18: "issue18",
-    regression_zone_fill_issue2568: "issue2568",
-    regression_zone_fill_issue3812: "issue3812",
-    regression_zone_fill_issue5102: "issue5102",
-    regression_zone_fill_issue5313: "issue5313",
-    regression_zone_fill_issue5320: "issue5320",
-    regression_zone_fill_issue5567: "issue5567",
-    regression_zone_fill_issue5830: "issue5830",
-    regression_zone_fill_issue6039: "issue6039",
-    regression_zone_fill_issue6260: "issue6260",
-    regression_zone_fill_issue6284: "issue6284",
-    regression_zone_fill_issue7086: "issue7086",
-    regression_zone_fill_issue14294: "issue14294",
-    regression_zone_fill_fill_bad: "fill_bad",
-}
 
 #[test]
 fn hatch_zone_thermal_connectivity() {

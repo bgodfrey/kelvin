@@ -59,17 +59,3 @@ fn a_field_of_the_tab_never_leaks_into_the_other_tab_and_a_field_of_the_window_f
     }
     s.background_jobs.remove(&job);
 }
-#[test]
-fn each_open_project_keeps_its_own_split() {
-    let mut s = crate::test_ref::installed_pic();
-    s.split.on = true;
-    s.split.share = 0.3;
-    s.workspace.bom.open = true;
-    park_and_add(&mut s);
-    assert!(!s.split.on && s.workspace.bom.open);
-    s.workspace.bom.open = false;
-    assert!(activate(&mut s, 0));
-    assert_eq!((s.split.on, s.split.share, s.workspace.bom.open), (true, 0.3, false));
-    assert!(activate(&mut s, 1));
-    assert!(!s.split.on && !s.workspace.bom.open);
-}

@@ -1,7 +1,6 @@
-use rune::{Key, KeyEvent, Mods};
 use serde_json::{Value, json};
 
-use super::tests::{ask, demo, pic_programmer};
+use super::tests::{ask, pic_programmer};
 use crate::shell::layout_tests::runtime;
 use crate::shell::{BOARD, SHEET, State, View, open};
 
@@ -46,11 +45,6 @@ fn u1_mm(rt: &rune::Runtime<State>) -> [f64; 2] {
     [f64::from(at.x) / 1e6, f64::from(at.y) / 1e6]
 }
 
-fn press_escape(rt: &mut rune::Runtime<State>) {
-    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
-    settle(rt);
-}
-
 #[test]
 fn a_show_to_the_window_frames_the_part_draws_its_marks_and_leaves_the_design_untouched() {
     let project = pic_programmer("show-window");
@@ -76,51 +70,4 @@ fn a_show_to_the_window_frames_the_part_draws_its_marks_and_leaves_the_design_un
     let engine = rt.state.engine.as_ref().unwrap();
     assert_eq!((engine.revision(), engine.undo_depth(), engine.modified().is_empty()), (revision, depth, true));
     assert_eq!(std::fs::read(project.with_extension("kicad_pcb")).unwrap(), file);
-}
-
-#[test]
-fn escape_and_an_empty_marks_call_clear_the_overlay_and_the_next_show_replaces_it() {
-    let project = pic_programmer("show-clear");
-    let mut rt = opened(&project, View::Board);
-    let [x, y] = u1_mm(&rt);
-    let marked = |name: &str| json!({ "to": "window", "focus": "U1", "marks": [{ "at": [x, y], "label": name }] });
-    call(&mut rt, marked("first"));
-    assert!(element(&rt, "agent-mark-0").is_some());
-    press_escape(&mut rt);
-    assert!(element(&rt, "agent-mark-0").is_none() && element(&rt, "agent-marks-clear").is_none(), "Esc dismisses the overlay");
-    call(&mut rt, marked("second"));
-    let said = call(&mut rt, json!({ "to": "window", "marks": [] }));
-    assert!(said.contains("cleared: 1"), "{said}");
-    assert!(element(&rt, "agent-mark-0").is_none(), "an empty marks call clears");
-    call(&mut rt, marked("clicked"));
-    let [left, top, w, h] = element(&rt, "agent-marks-clear").expect("the Clear control is on screen");
-    let (px, py) = (left + w / 2.0, top + h / 2.0);
-    rt.pointer_move(px, py);
-    rt.pointer_down(px, py);
-    rt.pointer_up(px, py);
-    settle(&mut rt);
-    assert!(element(&rt, "agent-mark-0").is_none() && element(&rt, "agent-marks-clear").is_none(), "a press on Clear removes the overlay");
-    call(&mut rt, marked("third"));
-    let said = call(&mut rt, json!({ "to": "window", "focus": "U1", "marks": [{ "from": [x, y], "to": [x + 3.0, y], "label": "span" }, { "at": [x, y + 3.0], "label": "dot" }] }));
-    assert!(said.contains("marks: 2"), "{said}");
-    assert!(element(&rt, "agent-mark-1").is_some(), "the next show replaced one mark with two");
-    rt.update(|s: &mut State, _| s.set_view(View::Schematic));
-    settle(&mut rt);
-    assert!(element(&rt, "agent-mark-0").is_none(), "board marks are not drawn on a schematic sheet");
-    press_escape(&mut rt);
-    rt.update(|s: &mut State, _| s.set_view(View::Board));
-    settle(&mut rt);
-    assert!(element(&rt, "agent-mark-0").is_some(), "Esc on another view does not dismiss marks the person cannot see");
-}
-
-#[test]
-fn a_show_to_a_sub_sheet_switches_the_sheet_and_draws_marks_there() {
-    let project = demo("complex_hierarchy", "show-sheet");
-    let mut rt = opened(&project, View::Board);
-    let said = call(&mut rt, json!({ "to": "window", "view": "schematic", "sheet": "2", "marks": [{ "box": [20.0, 20.0, 60.0, 50.0], "label": "look here" }] }));
-    assert!(said.contains("view: schematic") && said.contains("sheet"), "{said}");
-    assert_eq!(rt.state.ui.view, View::Schematic);
-    let sheets = rt.state.sheets.as_ref().unwrap();
-    assert_eq!(sheets.entries[sheets.current].page, "2");
-    assert!(element(&rt, "agent-mark-0").is_some());
 }

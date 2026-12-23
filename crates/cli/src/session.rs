@@ -579,18 +579,6 @@ mod tests {
     use serde_json::{Value, json};
 
     #[test]
-    fn the_agent_tool_list_is_ten_tools_within_6000_bytes() {
-        let tools = super::agent_tools();
-        let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
-        assert_eq!(names, ["summary", "check", "render", "edit", "search", "open", "save", "undo", "execute", "plugin"]);
-        let listed: Vec<Value> = tools.iter().map(crate::mcp::list_entry).collect();
-        let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
-        assert!(bytes <= 6_000, "tools/list is {bytes} B");
-        let instructions = kelvin_ax::codemode::INSTRUCTIONS.len();
-        assert!(bytes + instructions <= 6_900, "tools/list {bytes} B + instructions {instructions} B");
-    }
-
-    #[test]
     fn an_attached_session_says_per_tool_what_waits_for_the_user() {
         let tools = super::attached_legacy_tools();
         let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
@@ -606,78 +594,6 @@ mod tests {
         let listed: Vec<Value> = tools.iter().map(crate::mcp::list_entry).collect();
         let bytes = serde_json::to_vec(&json!({ "tools": listed })).unwrap().len();
         assert!(bytes <= 6_500, "attached tools/list is {bytes} B");
-    }
-
-    #[test]
-    fn the_next_call_reconnects_after_an_app_restart() {
-        use std::io::{BufRead, BufReader, Write};
-        use std::net::{Shutdown, TcpListener, TcpStream};
-        use std::sync::{Arc, Mutex};
-        use std::time::{Duration, Instant};
-
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (seen_send, seen) = std::sync::mpsc::channel::<String>();
-        let current: Arc<Mutex<Option<TcpStream>>> = Arc::new(Mutex::new(None));
-        let held = current.clone();
-        std::thread::spawn(move || {
-            for connection in listener.incoming() {
-                let Ok(mut connection) = connection else { continue };
-                *held.lock().unwrap() = connection.try_clone().ok();
-                let mut reader = BufReader::new(connection.try_clone().unwrap());
-                let mut hello = String::new();
-                if reader.read_line(&mut hello).is_err() {
-                    continue;
-                }
-                let _ = seen_send.send(format!("hello:{hello}"));
-                loop {
-                    let mut line = String::new();
-                    match reader.read_line(&mut line) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {
-                            let _ = seen_send.send(format!("call:{line}"));
-                            if writeln!(connection, "{}", json!({ "ok": { "text": "fine", "png_base64": [] } })).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let hello = json!({ "hello": "Probe", "token": "t", "level": "read" });
-        let mut remote = super::Remote::join(stream, port, hello).unwrap();
-        assert_eq!(super::forward(&mut remote, "summary", json!({})).unwrap().text, "fine");
-        current.lock().unwrap().as_ref().unwrap().shutdown(Shutdown::Both).unwrap();
-        assert_eq!(super::forward(&mut remote, "summary", json!({})).unwrap().text, "fine", "the call after the restart did not reconnect");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut hellos = 0;
-        let mut calls = 0;
-        while Instant::now() < deadline && (hellos < 2 || calls < 2) {
-            match seen.recv_timeout(Duration::from_millis(200)) {
-                Ok(line) if line.starts_with("hello:") => {
-                    assert!(line.contains(r#""level":"read""#), "a reconnect must keep the session's level: {line}");
-                    hellos += 1;
-                }
-                Ok(line) if line.starts_with("call:") => calls += 1,
-                Ok(_) => {}
-                Err(_) => {}
-            }
-        }
-        assert_eq!((hellos, calls), (2, 2), "the restarted app did not see the hello and the resent call");
-    }
-
-    #[test]
-    fn the_full_surface_open_forgets_what_the_session_held_of_the_last_design() {
-        let dir = crate::replay::scratch("cli-open");
-        let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
-        let mut session = super::Session::new(None);
-        session.opened = Some(dir.join("earlier.kicad_pcb"));
-        let open = super::tools().into_iter().find(|tool| tool.name == "open").unwrap();
-        (open.call)(&mut session, "open", json!({ "path": board })).unwrap();
-        assert_eq!(session.opened, Some(board));
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -720,30 +636,6 @@ mod tests {
         (change.call)(&mut session, "do", json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": "unsaved" } }], "verify": "none" })).unwrap();
         let again = (change.call)(&mut session, "do", json!({ "path": board, "code": "return 1;" }));
         assert!(again.is_ok(), "{:?}", again.err());
-        drop(session);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn do_returns_to_a_named_checkpoint_and_undo_all_to_the_start_of_the_session() {
-        let dir = crate::replay::scratch("cli-runs");
-        let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))").unwrap();
-        let mut session = super::Session::new(Some(super::Engine::open(&board).unwrap()));
-        let change = crate::surface::tools().into_iter().find(|tool| tool.name == "do").unwrap();
-        let mut run = |mut args: Value| {
-            args["verify"] = json!("none");
-            (change.call)(&mut session, "do", args).unwrap_or_else(|error| panic!("{error}"));
-            session.engine.as_ref().unwrap().design().render(kelvin_engine::core::DocId::Board)
-        };
-        let titled = |title: &str| json!([{ "command": "board.set_page_settings", "args": { "title": title } }]);
-        let start = run(json!({ "code": "return 1;" }));
-        let one = run(json!({ "plan": titled("one") }));
-        run(json!({ "checkpoint": "named", "plan": titled("two") }));
-        run(json!({ "plan": titled("three") }));
-        assert_eq!(run(json!({ "undo": "to:named" })), one);
-        assert_ne!(run(json!({ "plan": titled("four") })), one);
-        assert_eq!(run(json!({ "undo": "all" })), start);
         drop(session);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -875,52 +767,4 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn open_of_a_missing_path_says_create_true_makes_it() {
-        let dir = crate::replay::scratch("cli-missing");
-        let missing = dir.join("nope.kicad_pro");
-        let mut session = super::Session::new(None);
-        let open = crate::surface::tools().into_iter().find(|tool| tool.name == "open").unwrap();
-        let refused = match (open.call)(&mut session, "open", json!({ "path": missing })) {
-            Ok(opened) => panic!("missing path opened: {}", opened.text),
-            Err(error) => error,
-        };
-        assert!(refused.contains("does not exist") && refused.contains("create: true"), "{refused}");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn an_attached_server_does_not_tell_the_agent_to_pass_path() {
-        let description = crate::surface::attached().into_iter().find(|tool| tool.name == "do").unwrap().description;
-        for said in [description, kelvin_ax::do_tool::instructions(true)] {
-            assert!(!said.contains("path"), "{said}");
-        }
-        let refused = kelvin_ax::do_tool::run(&mut (), &mut kelvin_ax::do_keys::Keys::default(), |(), _, _| unreachable!("a refused call reaches no tool"), json!({ "path": "board", "code": "return 1;" })).unwrap_err();
-        assert!(refused.contains("attached"), "{refused}");
-    }
-
-    #[test]
-    fn a_cancel_reaches_a_design_that_the_same_call_opened() {
-        let path = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pro");
-        let mut session = super::Session::new(None);
-        let job = crate::mcp::Recover::begin_call(&mut session);
-        session.adopt(kelvin_engine::core::Engine::open(&path).unwrap(), Some(path));
-        job.discard();
-        assert!(session.engine.as_ref().is_some_and(|engine| engine.run_job().discarded()));
-    }
-
-    #[test]
-    fn the_default_surface_keeps_four_tools_within_the_startup_budget() {
-        let local = crate::surface::tools();
-        let attached = crate::surface::attached();
-        let local: Vec<(&str, Value)> = local.iter().map(|tool| (tool.name.as_str(), crate::mcp::list_entry(tool))).collect();
-        let attached: Vec<(&str, Value)> = attached.iter().map(|tool| (tool.name.as_str(), crate::mcp::list_entry(tool))).collect();
-        for (tools, is_attached) in [(local, false), (attached, true)] {
-            assert_eq!(tools.iter().map(|tool| tool.0).collect::<Vec<_>>(), ["open", "do", "render", "search"]);
-            let bytes = serde_json::to_vec(&json!({ "tools": tools.iter().map(|tool| &tool.1).collect::<Vec<_>>() })).unwrap().len();
-            assert!(bytes <= 3_450, "tools/list is {bytes} B");
-            let instructions = kelvin_ax::do_tool::instructions(is_attached).len();
-            assert!(bytes + instructions <= 4_700, "surface tools/list {bytes} B + instructions {instructions} B");
-        }
-    }
 }

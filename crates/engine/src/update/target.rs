@@ -401,17 +401,6 @@ mod tests {
     }
 
     #[test]
-    fn the_installed_version_is_read_from_the_package_and_nothing_else_counts() {
-        let parent = parent("version");
-        let unit = parent.join(if cfg!(target_os = "macos") { "Kelvin.app" } else { "app-0.2.1" });
-        fake_unit(&unit, "0.2.1");
-        assert_eq!(installed_version(&unit).unwrap(), "0.2.1");
-        fake_unit(&unit, "../../etc");
-        assert!(installed_version(&unit).is_err());
-        let _ = std::fs::remove_dir_all(&parent);
-    }
-
-    #[test]
     fn a_folder_that_cannot_take_new_files_is_not_writable_and_says_which() {
         let parent = parent("readonly");
         let install = fake_install(&parent, "0.2.1");

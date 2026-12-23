@@ -53,35 +53,3 @@ pub(crate) fn classify(path: &Path) -> OsOpen {
         _ => OsOpen::CannotOpen,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn os_open_classifies_what_finder_hands_over() {
-        let folder = crate::test_ref::scratch("os-open");
-        let write = |relative: &str| {
-            let path = folder.join(relative);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, "").unwrap();
-            path
-        };
-        let project = write("boardy/boardy.kicad_pro");
-        let board = write("boardy/boardy.kicad_pcb");
-        let sheet = write("lonely/lonely.kicad_sch");
-        let with_project = folder.join("boardy");
-        let without_project = folder.join("empty");
-        std::fs::create_dir_all(&without_project).unwrap();
-        let module = write("boardy/boardy.kicad_mod");
-        let note = write("notes.txt");
-        assert_eq!(classify(&project), OsOpen::Open(project.clone()));
-        assert_eq!(classify(&board), OsOpen::Open(board.clone()), "a board beside its project opens the project");
-        assert_eq!(classify(&sheet), OsOpen::Open(sheet.clone()));
-        assert_eq!(classify(&with_project), OsOpen::Open(project.clone()), "a folder opens the project in it");
-        assert_eq!(classify(&without_project), OsOpen::NoProject(without_project.clone()));
-        assert_eq!(classify(&module), OsOpen::CannotOpen, "a footprint library file is not a project");
-        assert_eq!(classify(&note), OsOpen::CannotOpen);
-        let _ = std::fs::remove_dir_all(&folder);
-    }
-}

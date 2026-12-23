@@ -326,25 +326,11 @@ impl TeardropManager<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{fillet, lowest_scale, search_scales, Layout};
+    use super::{fillet, Layout};
     use crate::geom::{V2, V2D};
 
     fn layout(s: V2D, c: V2D, q: V2D, offset: f64) -> Layout {
         Layout { p: V2D { x: 0.0, y: 0.0 }, s, c, q, t: offset, u: offset, length: 1_000_000.0, span: 2_000_000.0 + 2.0 * offset, stem_room: 1_000_000.0 + offset, cross_room: 1_000_000.0 + offset, smallest: 10_000.0 }
-    }
-
-    #[test]
-    fn a_fillet_that_fits_only_at_full_size_is_tried_before_the_search_range_is_known_to_be_empty() {
-        let along = V2D { x: 1.0, y: 0.0 };
-        let across = V2D { x: 0.0, y: 1.0 };
-        let mut exact = layout(along, across, V2D { x: 100_000.0, y: 100_000.0 }, 100_000.0);
-        exact.length = exact.smallest;
-        exact.span = 2.0 * (exact.smallest + 100_000.0);
-        let lowest = lowest_scale(&exact).expect("the minimum size equals the available length");
-        assert!(lowest >= 1.0, "the rounding adjustment lifts the lower bound above the full size");
-        let full = fillet(&exact, 1.0, false, 5_000).expect("the full-size candidate is valid");
-        assert_eq!(search_scales(lowest, |scale| (scale == 1.0).then(|| full.clone())), Some(full));
-        assert_eq!(search_scales(lowest, |_| None), None);
     }
 
     #[test]

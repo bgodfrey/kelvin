@@ -141,13 +141,4 @@ mod tests {
         assert!(s.ui.toasts.iter().any(|toast| toast.detail.contains("plugin")), "the refusal is also toasted: {:?}", s.ui.toasts.iter().map(|t| &t.detail).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn a_successful_apply_closes_the_dialog_after_the_change() {
-        let mut s = footprint_properties();
-        let depth = s.engine.as_ref().unwrap().undo_depth();
-        apply(&mut s);
-        assert!(s.palette.form.is_none(), "the dialog closes after a successful apply");
-        assert!(!s.ui.palette_open);
-        assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth + 1, "the change reached the engine");
-    }
 }

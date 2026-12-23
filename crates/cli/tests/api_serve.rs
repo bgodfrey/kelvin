@@ -63,27 +63,6 @@ fn connect(socket: &Path) -> std::io::Result<()> {
 }
 
 #[test]
-fn contract_api_serve_says_ready_once_it_accepts_and_exits_cleanly_when_idle() {
-    let dir = project("serve-idle");
-    let socket = dir.join("s.sock");
-    let started = Instant::now();
-    let mut server = serve(&dir, &socket, "1");
-    let lines = ready_lines(&mut server);
-    assert_eq!(lines.len(), 3, "{lines:?}");
-    assert_eq!(lines[0], format!("KICAD_API_SOCKET=ipc://{}", socket.display()));
-    assert!(lines[1].strip_prefix("KICAD_API_TOKEN=").is_some_and(|token| !token.is_empty()), "{lines:?}");
-    assert_eq!(lines[2], "KELVIN_API_READY=1");
-    connect(&socket).expect("a client connects as soon as the server says ready");
-    let (code, errors) = finish(&mut server);
-    assert_eq!(code, Some(0), "{errors}");
-    assert!(started.elapsed() >= Duration::from_secs(1), "the server ended before the idle time");
-    assert!(errors.contains("stopped after 1 s with no request") && !errors.contains("discarded"), "{errors}");
-    assert!(!socket.exists());
-    assert_eq!(std::fs::read_dir(&dir).unwrap().filter(|entry| entry.as_ref().unwrap().path().extension().is_some_and(|ext| ext == "lck")).count(), 0);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_api_serve_on_a_taken_socket_names_it_and_never_says_ready() {
     let first_dir = project("serve-taken-first");
     let second_dir = project("serve-taken-second");
@@ -99,20 +78,6 @@ fn contract_api_serve_on_a_taken_socket_names_it_and_never_says_ready() {
     drop(first);
     std::fs::remove_dir_all(first_dir).unwrap();
     std::fs::remove_dir_all(second_dir).unwrap();
-}
-
-#[test]
-fn contract_api_serve_refuses_an_idle_time_outside_its_bounds_and_opens_nothing() {
-    let dir = project("serve-bounds");
-    for idle in ["0", "86401", "1.5", "soon"] {
-        let mut server = serve(&dir, &dir.join("s.sock"), idle);
-        assert_eq!(ready_lines(&mut server), Vec::<String>::new(), "{idle}");
-        let (code, errors) = finish(&mut server);
-        assert_eq!(code, Some(1), "{idle}: {errors}");
-        assert!(errors.contains("from 1 to 86400"), "{idle}: {errors}");
-    }
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

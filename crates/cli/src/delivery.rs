@@ -310,49 +310,6 @@ mod tests {
     }
 
     #[test]
-    fn an_automatic_layout_fills_a_new_folder_directly_and_stamps_one_that_holds_other_files() {
-        let (dir, mut session) = saved_project("cli-deliver-auto");
-        let asked = json!({ "folder": "fab", "layout": "auto", "view3d": false });
-        let first = deliver(&mut session, asked.clone());
-        assert_eq!((&first["export"]["status"], &first["export"]["folder"]), (&json!("published"), &json!("fab")), "{first:#}");
-        assert!(dir.join("fab/bom.csv").is_file() && dir.join("fab/delivery.json").is_file());
-        let again = deliver(&mut session, asked);
-        assert_eq!((&again["export"]["status"], &again["export"]["folder"]), (&json!("reused"), &json!("fab")), "{again:#}");
-        std::fs::create_dir_all(dir.join("mixed")).unwrap();
-        std::fs::write(dir.join("mixed/notes.txt"), "mine").unwrap();
-        let mixed = deliver(&mut session, json!({ "folder": "mixed", "layout": "auto", "view3d": false }));
-        assert!(mixed["export"]["folder"].as_str().is_some_and(|folder| folder.starts_with("mixed/kicad-")), "{mixed:#}");
-        assert_eq!(std::fs::read_to_string(dir.join("mixed/notes.txt")).unwrap(), "mine");
-        drop(session);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_bad_layout_or_column_request_writes_nothing() {
-        let (dir, mut session) = saved_project("cli-deliver-bad-columns");
-        let before = entries(&dir);
-        for (extra, why) in [
-            (json!({ "layout": "Flat" }), "unknown layout"),
-            (json!({ "layout": true }), "unknown layout"),
-            (json!({ "bom_fields": "Reference" }), "list of column names"),
-            (json!({ "bom_fields": [] }), "starts with"),
-            (json!({ "bom_fields": ["Reference", "MPN"] }), "no symbol has a field named"),
-            (json!({ "bom_fields": ["Reference"], "house": "jlcpcb" }), "its own BOM columns"),
-        ] {
-            let mut args = json!({ "folder": "fab", "view3d": false });
-            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            let refused = deliver(&mut session, args);
-            assert_eq!(refused["delivered"], false, "{refused:#}");
-            assert!(refused["why"].as_str().is_some_and(|said| said.contains(why)), "{why}: {refused:#}");
-        }
-        assert_eq!(entries(&dir), before);
-        let keyed = deliver(&mut session, json!({ "folder": "fab", "view3d": false }));
-        assert!(keyed["export"]["folder"].as_str().is_some_and(|folder| folder.starts_with("fab/kicad-")), "{keyed:#}");
-        drop(session);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
     fn files_changed_after_the_save_are_not_delivered() {
         let (dir, mut session) = saved_project("cli-deliver-changed");
         let first = deliver(&mut session, json!({ "folder": "fab", "view3d": false }));

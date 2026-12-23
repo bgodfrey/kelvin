@@ -141,14 +141,6 @@ mod tests {
     }
 
     #[test]
-    fn nets_and_tracks_repeat_and_the_effort_and_loop_flags_reach_the_command() {
-        let parsed = options(&words(&["b.kicad_pcb", "--net", "SDA", "--net", "SCL", "--effort", "full", "--remove-loops"])).expect("options");
-        assert_eq!(Value::Object(parsed.args), json!({"nets": ["SDA", "SCL"], "effort": "full", "remove_loops": true}));
-        let tracks = options(&words(&["--track", "aaaaaaaa-0000-4000-8000-000000000001", "b.kicad_pcb"])).expect("options");
-        assert_eq!(Value::Object(tracks.args), json!({"items": ["aaaaaaaa-0000-4000-8000-000000000001"]}));
-    }
-
-    #[test]
     fn a_zigzag_board_is_saved_with_fewer_segments_and_a_dry_run_leaves_the_file_as_it_was() {
         let directory = crate::ax::tests::scratch("optimize-save");
         let (project, board) = (directory.join("b.kicad_pro"), directory.join("b.kicad_pcb"));

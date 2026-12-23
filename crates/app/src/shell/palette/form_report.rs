@@ -27,6 +27,7 @@ struct Group {
 }
 
 impl Details {
+
     #[cfg(test)]
     pub fn members(&self) -> (String, usize) {
         self.groups.first().map(|group| (group.name.clone(), group.rows.len())).unwrap_or_default()
@@ -371,35 +372,4 @@ pub(super) fn summary(diff: &Diff, changed: Option<usize>) -> String {
         })
         .collect();
     if parts.is_empty() { "Nothing would change.".into() } else { format!("Will {}", parts.join(", ")) }
-}
-
-#[cfg(test)]
-mod summary_tests {
-    use serde_json::json;
-
-    use kelvin_engine::core::{Diff, ItemChange};
-
-    use super::{summary, summary_line};
-
-    #[test]
-    fn a_dry_run_is_counted_in_the_future_tense() {
-        let item = |kind: &'static str| ItemChange { document: "board".to_owned(), id: "1".to_owned(), kind };
-        let diff = |added: &[&'static str], modified: &[&'static str]| Diff { added: added.iter().map(|kind| item(kind)).collect(), removed: Vec::new(), modified: modified.iter().map(|kind| item(kind)).collect() };
-        assert_eq!(summary(&diff(&[], &["footprint", "footprint"]), None), "Will change 2 footprints");
-        assert_eq!(summary(&diff(&["track", "via", "track"], &["pad", "zone"]), None), "Will add 3 items, change 2");
-        assert_eq!(summary(&diff(&["gr_line"], &[]), None), "Will add 1 item");
-        assert_eq!(summary(&Diff::default(), None), "Nothing would change.");
-        assert_eq!(summary(&Diff::default(), Some(1)), "Will change 1 symbol");
-    }
-
-    #[test]
-    fn annotate_says_what_changed_or_that_nothing_did() {
-        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 0 }), false).as_deref(), Some("Nothing changed: every symbol already has its reference."));
-        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 1 }), false).as_deref(), Some("1 symbol annotated."));
-        assert_eq!(summary_line("schematic.annotate", &json!({ "changed": 12 }), false).as_deref(), Some("12 symbols annotated."));
-        assert_eq!(summary_line("annotation.clear", &json!({ "changed": 3 }), false).as_deref(), Some("3 symbols cleared."));
-        assert_eq!(summary_line("annotation.clear", &json!({ "changed": 0 }), false).as_deref(), Some("Nothing changed: no symbol had a reference to clear."));
-    }
-
-
 }

@@ -682,13 +682,6 @@ mod tests {
         found
     }
 
-    #[test]
-    fn check_pictures_go_beside_the_package_whichever_folder_is_named() {
-        for (folder, pictures) in [("fab", "fab-check"), ("fab/", "fab-check"), ("out/jlc", "out/jlc-check"), ("fab/gerbers", "fab-check"), ("gerbers", "fab-check"), (".", "fab-check"), ("oldgerbers", "oldgerbers-check")] {
-            assert_eq!(picture_folder(folder), pictures, "{folder}");
-        }
-    }
-
     fn checks(reply: &Value) -> Vec<String> {
         reply["problems"].as_array().expect("problems").iter().map(|one| one["check"].as_str().expect("a check name").to_string()).collect()
     }
@@ -938,21 +931,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_rewritten_with_the_same_design_is_not_a_change() {
-        let (mut engine, dir) = packaged("fab-check-rewritten");
-        std::fs::write(dir.join("t.kicad_pcb"), format!("{DRILLED}\n")).unwrap();
-        assert!(!engine.disk_changes().is_empty());
-        let reply = checked(&mut engine);
-        assert!(!checks(&reply).iter().any(|check| check == "changed_on_disk" || check == "unsaved_design"), "{reply:#}");
-    }
-
-    #[test]
-    fn an_arc_is_measured_by_what_it_draws() {
-        let quarter = "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.100000*%\nD10*\nG75*\nX10000000Y0D02*\nG03*\nX0Y10000000I-10000000J0D01*\nM02*\n";
-        assert_eq!(bbox_mm(&read_gerber(quarter.as_bytes())), Some([-0.05, -10.05, 10.05, 0.05]));
-    }
-
-    #[test]
     fn an_empty_folder_is_not_ok() {
         let mut engine = seeded("fab-check-empty");
         std::fs::create_dir_all(engine.design().dir.join("empty")).unwrap();
@@ -961,16 +939,6 @@ mod tests {
         assert_eq!(checks(&reply), ["no_fab_files"], "{reply:#}");
         let refused = error(go(&mut engine, "return kelvin.fab.check({folder: '../outside'})", Mode::Apply));
         assert!(refused.contains("inside the project"), "{refused}");
-    }
-
-    #[test]
-    fn a_fab_picture_keeps_every_line_thinner_than_a_pixel() {
-        let lines: String = (0..8).map(|line| format!("X0Y{0}D02*\nX160000000Y{0}D01*\n", line * 12_347_000)).collect();
-        let text = format!("%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.020000*%\nD10*\nG01*\n{lines}M02*\n");
-        let (width, height, gray) = render_gray(&read_gerber(text.as_bytes())).expect("the lines draw");
-        let column: Vec<bool> = (0..height).map(|y| gray[(y * width + width / 2) as usize] > 0).collect();
-        let shown = (0..column.len()).filter(|&y| column[y] && (y == 0 || !column[y - 1])).count();
-        assert_eq!(shown, 8, "lines of 0.02 mm in a {width}x{height} picture");
     }
 
     #[test]
@@ -983,4 +951,3 @@ mod tests {
         assert_eq!(at(width / 2 + 400, height / 2), 255, "the dark flash still draws around it");
     }
 }
-

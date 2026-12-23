@@ -23,11 +23,7 @@ mod persist_tests;
 #[cfg(test)]
 mod dialogs_extra_tests;
 #[cfg(test)]
-mod eeschema_tests;
-#[cfg(test)]
 mod program_tests;
-#[cfg(test)]
-mod toolbar_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]

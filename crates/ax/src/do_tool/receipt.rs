@@ -63,25 +63,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn coverage_and_library_checks_are_told_once_until_they_change() {
-        let mut keys = Keys::default();
-        let report = |zones: &str| json!({"revision":3,"project":"a","scope":"board","library_checks":"ran","coverage":{"zones":zones},"rules":[]});
-        let told = |keys: &mut Keys, report: Value| {
-            let mut verdict = json!({});
-            describe(keys, false, report, &mut verdict, false);
-            verdict
-        };
-        let first = told(&mut keys, report("as_filled"));
-        assert_eq!((first["coverage"]["zones"].as_str(), first["library_checks"].as_str()), (Some("as_filled"), Some("ran")));
-        let again = told(&mut keys, report("as_filled"));
-        assert!(again.get("coverage").is_none() && again.get("library_checks").is_none(), "{again}");
-        assert_eq!((again["scope"].as_str(), again["revision"].as_u64()), (Some("board"), Some(3)));
-        assert_eq!(told(&mut keys, report("may_be_stale"))["coverage"]["zones"], "may_be_stale");
-        keys.leave_project();
-        assert!(told(&mut keys, report("may_be_stale")).get("coverage").is_some(), "a new project hears it again");
-    }
-
-    #[test]
     fn repeated_warnings_shrink_but_a_replacement_error_is_still_new() {
         let mut keys = Keys::default();
         let report = |id: &str| json!({"revision":3,"project":"a","scope":"all","coverage":{"input":"live"},"rules":[

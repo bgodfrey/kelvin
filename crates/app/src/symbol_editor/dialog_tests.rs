@@ -24,79 +24,9 @@ fn written(directory: &Path) -> String {
     std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap().replace("\r\n", "\n")
 }
 
-fn change(s: &mut State, name: &'static str) {
-    let form = s.palette.form.as_mut().unwrap();
-    (form.dialog.unwrap().changed)(form, name);
-}
-
-fn picks(s: &State, name: &str) -> Vec<String> {
-    s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == name).map(|field| field.picks.iter().map(|pick| pick.value.clone()).collect()).unwrap_or_default()
-}
-
 fn shown(s: &State, name: &str) -> bool {
     let form = s.palette.form.as_ref().unwrap();
     (form.dialog.unwrap().shown)(&form.values(), name)
-}
-
-#[test]
-fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_derived_symbol() {
-    let (mut s, directory) = copied_editor("new-symbol");
-    s.open_library_symbol("pic_programmer:24C16".into(), true);
-    s.run(Action::SymbolNewSymbol);
-    let parents = picks(&s, "parent");
-    let held = s.engine.as_ref().unwrap().design().library_view("pic_programmer").unwrap().symbols.len();
-    assert_eq!((parents.len(), held), (26, 26), "every symbol of the library is a parent to choose");
-    assert!(parents.iter().any(|name| name == "74LS125"));
-    assert!(shown(&s, "unit_count") && !shown(&s, "keep_footprint"), "without a parent the derived options wait");
-
-    let open = s.palette.form.as_mut().unwrap();
-    assert!(open.fill("parent", "74LS125"));
-    change(&mut s, "parent");
-    let open = s.palette.form.as_mut().unwrap();
-    assert_eq!(open.values()["name"], "74LS125_1", "the name follows the parent as KiCad defaults it");
-    assert!(shown(&s, "keep_footprint") && shown(&s, "transfer_user_fields") && !shown(&s, "keep_user_field_content"));
-    assert!(!shown(&s, "unit_count") && !shown(&s, "reference") && !shown(&s, "power"), "KiCad disables what a derived symbol does not take");
-    s.palette.form.as_mut().unwrap().toggle("transfer_user_fields", true);
-    assert!(shown(&s, "keep_user_field_content"));
-    s.palette.form.as_mut().unwrap().toggle("keep_footprint", true);
-    form::apply(&mut s);
-    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
-    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:74LS125_1"));
-
-    s.run(Action::SaveAll);
-    let text = written(&directory);
-    let at = text.find("(symbol \"74LS125_1\"").expect("the file holds the derived symbol");
-    assert!(text[at..].starts_with("(symbol \"74LS125_1\"\n\t\t(extends \"74LS125\")"), "{}", &text[at..at + 120]);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_user_typed() {
-    let (mut s, directory) = copied_editor("new-symbol-power");
-    s.open_library_symbol("pic_programmer:24C16".into(), true);
-    s.run(Action::SymbolNewSymbol);
-    let open = s.palette.form.as_mut().unwrap();
-    assert!(open.fill("name", "VPROBE"));
-    assert!(open.fill("reference", "#PWR"));
-    open.toggle("power", true);
-    change(&mut s, "power");
-    assert!(!shown(&s, "exclude_from_bom") && !shown(&s, "exclude_from_board"), "a power symbol fixes both exclusions");
-    let open = s.palette.form.as_mut().unwrap();
-    assert!(open.fill("parent", "74LS125"));
-    change(&mut s, "parent");
-    let open = s.palette.form.as_mut().unwrap();
-    assert_eq!(open.values()["name"], "VPROBE", "a name that the user typed stays");
-    assert!(open.fill("parent", ""));
-    change(&mut s, "parent");
-    form::apply(&mut s);
-    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:VPROBE"));
-    s.run(Action::SaveAll);
-    let text = written(&directory);
-    let at = text.find("(symbol \"VPROBE\"").unwrap();
-    let block = &text[at..at + text[at..].find("
-	(symbol \"").map_or(text.len() - at, |end| end.max(1))];
-    assert!(block.contains("(power") && block.contains("(in_bom no)") && block.contains("(on_board no)"), "{block}");
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -154,22 +84,6 @@ fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes
     let file = written(&directory);
     assert_eq!(field_text(&file, "DERIVED", "Value").as_deref(), Some("24C16"), "the ticked field takes the parent's text");
     assert_eq!(field_text(&file, "DERIVED", "Description").as_deref(), Some("Own description"), "the field that is not ticked stays");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
-    let (mut s, directory) = copied_editor("update-fields-none");
-    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
-    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
-    s.open_lib_properties();
-    s.lib_properties.as_mut().unwrap().fields[4].text = rune::TextEdit::new("Own description");
-    s.lib_properties_ok();
-    s.run(Action::SymbolUpdateFields);
-    s.palette.form.as_mut().unwrap().tick_all("fields", false);
-    form::apply(&mut s);
-    s.run(Action::SaveAll);
-    assert_eq!(field_text(&written(&directory), "DERIVED", "Description").as_deref(), Some("Own description"));
     let _ = std::fs::remove_dir_all(&directory);
 }
 

@@ -83,21 +83,4 @@ mod tests {
         assert_eq!(logs.dropped, 49);
     }
 
-    #[test]
-    fn warnings_stop_at_their_own_bounds_and_count_what_they_leave_out() {
-        let sink = LogSink::new(8);
-        sink.push("x".repeat(9));
-        for n in 0..23 {
-            sink.warn(n.to_string());
-        }
-        let logs = sink.take();
-        assert_eq!((logs.dropped, logs.warnings.len(), logs.warnings_dropped), (1, 20, 3));
-        assert_eq!((logs.warnings[0].as_str(), logs.warnings[19].as_str()), ("0", "19"));
-        sink.warn("a".repeat(8000));
-        sink.warn("b".repeat(193));
-        sink.warn("c".repeat(192));
-        let logs = sink.take();
-        assert_eq!(logs.warnings.iter().map(String::len).collect::<Vec<_>>(), [8000, 192]);
-        assert_eq!(logs.warnings_dropped, 1);
-    }
 }

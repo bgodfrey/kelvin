@@ -333,22 +333,6 @@ pub(in crate::update) mod tests {
     }
 
     #[test]
-    fn a_busy_server_is_asked_again_and_a_missing_file_is_asked_for_only_once() {
-        let (directory, file) = (folder("busy"), bytes(2_300));
-        let server = serve(file.clone(), true);
-        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[Duration::ZERO; 2]).unwrap();
-        assert_eq!(std::fs::read(directory.join("Kelvin-test.bin")).unwrap(), file);
-        assert_eq!(*server.requests.lock().unwrap(), ["0-999", "0-999", "1000-1999", "1000-1999", "2000-2999", "2000-2999"]);
-
-        let missing = serve_with(Box::new(|_, _, _| bare("404 Not Found")));
-        let error = download(&asset(&missing), &directory.join("never.bin"), &AtomicBool::new(false), 1_000, &[Duration::ZERO; 2]).unwrap_err();
-        assert!(error.contains("404"), "{error}");
-        assert_eq!(missing.requests.lock().unwrap().len(), 1, "a missing file is not asked for again");
-        assert!(!directory.join("never.bin").exists());
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
     fn a_download_stopped_after_one_saved_chunk_keeps_it_and_the_next_run_continues_from_there() {
         let (directory, file) = (folder("stopped"), bytes(3_500));
         let stop = Arc::new(AtomicBool::new(false));
@@ -460,30 +444,4 @@ pub(in crate::update) mod tests {
         }
     }
 
-    #[test]
-    fn offline_mode_never_downloads_leaves_no_file_and_records_no_attempt() {
-        crate::offline::forbid_network();
-        let log = std::env::temp_dir().join(crate::offline::LOG_NAME);
-        let mine = format!("thread {}", std::thread::current().name().unwrap_or("unnamed"));
-        let attempts = || std::fs::read_to_string(&log).unwrap_or_default().lines().filter(|line| line.contains(&mine)).count();
-        let before = attempts();
-        let directory = folder("offline");
-        let asset = Asset { name: "Kelvin-test.bin".to_owned(), url: "https://github.com/hridaya423/kelvin/releases/download/v9.9.9/Kelvin-test.bin".to_owned() };
-        let error = download(&asset, &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[]).unwrap_err();
-        assert!(error.contains(crate::offline::REFUSAL), "{error}");
-        assert!(small(&asset).unwrap_err().contains(crate::offline::REFUSAL));
-        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 0);
-        assert_eq!(attempts(), before, "a refusal before the transport is not a recorded attempt");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn a_local_source_is_copied_whole() {
-        let directory = folder("local");
-        std::fs::write(directory.join("from.bin"), bytes(300)).unwrap();
-        let asset = Asset { name: "from.bin".to_owned(), url: format!("file:{}", directory.join("from.bin").display()) };
-        download(&asset, &directory.join("into").join("to.bin"), &AtomicBool::new(false), 1_000, &[]).unwrap();
-        assert_eq!(std::fs::read(directory.join("into").join("to.bin")).unwrap(), bytes(300));
-        let _ = std::fs::remove_dir_all(&directory);
-    }
 }

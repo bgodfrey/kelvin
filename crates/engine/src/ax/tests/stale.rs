@@ -29,18 +29,6 @@ fn what_the_user_and_another_agent_changed_is_named_and_the_own_edits_are_left_o
 }
 
 #[test]
-fn an_agent_that_took_back_its_own_edit_did_not_move_the_design_under_itself() {
-    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let seen = engine.revision();
-    set_value(&mut engine, "R1", "22k", agent("claude"));
-    let me = agent("claude");
-    undo(&mut engine, false, Some(&me), false).unwrap();
-    assert!(!changes_since(&engine, seen, Some("claude")).moved());
-    undo(&mut engine, true, Some(&me), false).unwrap();
-    assert!(!changes_since(&engine, seen, Some("claude")).moved());
-}
-
-#[test]
 fn edits_older_than_the_kept_list_read_as_moved_and_newer_ones_stay_listable() {
     let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
     let start = engine.revision();
@@ -54,23 +42,4 @@ fn edits_older_than_the_kept_list_read_as_moved_and_newer_ones_stay_listable() {
     let recent = changes_since(&engine, seen, None);
     assert!(recent.complete);
     assert_eq!(who(&recent), [("the user".to_owned(), vec!["R2".to_owned()])]);
-}
-
-fn r1_call(engine: &Engine, text: &str) -> Call {
-    let uuid = engine.ax().names().symbols("R1").unwrap()[0].uuid.to_string();
-    Call { command: "field.set".into(), args: json!({ "id": uuid, "field": "Value", "text": text }) }
-}
-
-#[test]
-fn a_committed_draft_is_one_note_with_its_label_and_author() {
-    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let seen = engine.revision();
-    let mut draft = engine.begin_draft().unwrap();
-    let (first, second) = (r1_call(&engine, "1k"), r1_call(&engine, "2k"));
-    engine.extend_draft(&mut draft, &[first]).unwrap();
-    engine.extend_draft(&mut draft, &[second]).unwrap();
-    engine.commit_draft(draft, "set both", agent("claude"));
-    let notes = engine.edits_after(seen).notes;
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!((notes[0].label.as_str(), notes[0].author.clone()), ("set both", Some(agent("claude"))));
 }

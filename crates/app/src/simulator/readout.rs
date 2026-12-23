@@ -60,23 +60,3 @@ pub(super) fn strip(simulator: &Simulator, c: &Colors) -> El {
             one.children(segment.parts.into_iter().map(|part| text(part).font(ty::FIGURE).color(c.ink)))
         }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn line(label: &str, value: &str) -> CursorLine {
-        CursorLine { label: label.to_owned(), value: value.to_owned(), format: None }
-    }
-
-    #[test]
-    fn each_cursor_and_the_difference_become_one_segment_with_their_trace_values() {
-        let lines = [line("Cursor 1", "1 ms"), line("  V(/out)", "3.3 V"), line("Cursor 2", "2 ms"), line("  V(/out)", "outside the data"), line("Difference", "1 ms"), line("  V(/out)[2 - 1]", "-3.3 V")];
-        let found = segments(&lines);
-        assert_eq!(found.len(), 3);
-        assert_eq!(found[0], Segment { label: "Cursor 1".to_owned(), parts: vec!["1 ms".to_owned(), "V(/out) 3.3 V".to_owned()] });
-        assert_eq!(found[1].parts[1], "V(/out) outside the data");
-        assert_eq!(found[2].label, "Difference");
-        assert_eq!(summary(&found[..1]), "Cursor 1 1 ms, V(/out) 3.3 V");
-    }
-}

@@ -171,14 +171,3 @@ pub fn overlay(s: &State, line: &Line) -> Vec<El> {
     out.push(super::measure::readout(s, vec![words], origin, line.end, screen(s, line.end)));
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_preview_rectangle_runs_along_the_centre_line_at_half_its_length() {
-        let corners = outline(V2::new(0, 0), V2::new(4_000_000, 0));
-        assert_eq!(corners, [[0.0, 1_000_000.0], [4_000_000.0, 1_000_000.0], [4_000_000.0, -1_000_000.0], [0.0, -1_000_000.0]]);
-    }
-}

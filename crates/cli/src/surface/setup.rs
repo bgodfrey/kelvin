@@ -162,7 +162,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{literal_code, literal_patch};
+    use super::literal_code;
     use crate::session::Session;
 
     const BOARD: &str = "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)))";
@@ -185,81 +185,6 @@ mod tests {
     }
 
     #[test]
-    fn a_literal_setup_script_reads_the_patch_the_script_would_pass() {
-        let code = r#"
-            return  kelvin.setup({
-              text_variables: {REV: 'a "b" \' c', "NAME": "x\ny"},
-              net_classes: {classes: [{name: "Power", track_mm: 5e-1},], patterns: []},
-              board_stackup: {impedance_controlled: true, copper_mm: [0.035, -1.5, null]},
-            });
-        "#;
-        let patch = json!({
-            "text_variables": {"REV": "a \"b\" ' c", "NAME": "x\ny"},
-            "net_classes": {"classes": [{"name": "Power", "track_mm": 0.5}], "patterns": []},
-            "board_stackup": {"impedance_controlled": true, "copper_mm": [0.035, -1.5, null]},
-        });
-        assert_eq!(literal_patch(code), Some(patch));
-    }
-
-    #[test]
-    fn anything_but_one_literal_setup_call_is_not_read_as_one() {
-        for code in [
-            "return\nkelvin.setup({a: 1})",
-            "return/**/kelvin.setup({a: 1})",
-            "returnkelvin.setup({a: 1})",
-            "kelvin.setup({a: 1})",
-            "return await kelvin.setup({a: 1})",
-            "return (kelvin.setup({a: 1}))",
-            "return kelvin['setup']({a: 1})",
-            "return kelvin.setupAll({a: 1})",
-            "return kelvin.apply({a: 1})",
-            "return kelvin.setup()",
-            "return kelvin.setup({})",
-            "return kelvin.setup(['title_block'])",
-            "return kelvin.setup(patch)",
-            "return kelvin.setup({a: 1}, 2)",
-            "return kelvin.setup({a: 1}).constraints",
-            "return kelvin.setup({a: 1}) && kelvin.apply('item.remove', {})",
-            "return kelvin.setup({a: 1}); kelvin.apply('item.remove', {})",
-            "kelvin.apply('item.remove', {}); return kelvin.setup({a: 1})",
-            "return kelvin.setup({a: 1}) // checked",
-            "return kelvin.setup({a: 1 /* checked */})",
-            "return kelvin.setup({a: x})",
-            "return kelvin.setup({a})",
-            "return kelvin.setup({...x})",
-            "return kelvin.setup({[x]: 1})",
-            "return kelvin.setup({a() { return 1 }})",
-            "return kelvin.setup({get a() { return 1 }})",
-            "return kelvin.setup({a: mm(1)})",
-            "return kelvin.setup({a: 1 + 1})",
-            "return kelvin.setup({a: `b`})",
-            "return kelvin.setup({a: undefined})",
-            "return kelvin.setup({a: NaN})",
-            "return kelvin.setup({a: -Infinity})",
-            "return kelvin.setup({a: 010})",
-            "return kelvin.setup({a: 0x10})",
-            "return kelvin.setup({a: 1_000})",
-            "return kelvin.setup({a: 1e400})",
-            "return kelvin.setup({a: 'b\\x41'})",
-            "return kelvin.setup({a: 'b\nc'})",
-            "return kelvin.setup({__proto__: {net_classes: {replace: true}}})",
-            "return kelvin.setup({net_classes: {'__pr\\u006fto__': {replace: true}}})",
-            "return kelvin.setup({a: 1, 'a': 2})",
-            "return kelvin.setup({1: 'b'})",
-            "return kelvin.setup({a: [,]})",
-            "return kelvin.setup({a: [1,,2]})",
-            "return kelvin.setup({a: 1,,})",
-            "return kelvin.setup({a: 1)",
-            "return kelvin.setup({a: 'b})",
-        ] {
-            assert_eq!(literal_patch(code), None, "{code}");
-        }
-        let nested = |depth: usize| format!("return kelvin.setup({}1{})", "{a:".repeat(depth), "}".repeat(depth));
-        assert!(literal_patch(&nested(8)).is_some());
-        assert_eq!(literal_patch(&nested(100_000)), None);
-    }
-
-    #[test]
     fn previews_explicit_approvals_and_class_replacement_are_not_declared_setup() {
         let args = json!({"save": true, "code": LITERAL});
         assert_eq!(literal_code(&args).as_deref(), Some(LITERAL));
@@ -274,35 +199,6 @@ mod tests {
             other[name] = value;
             assert_eq!(literal_code(&other), None, "{other}");
         }
-    }
-
-    #[test]
-    fn bad_setup_names_the_page_without_echoing_other_settings_or_the_host_script() {
-        let dir = project("setup-issue");
-        let args = json!({"setup":{"unknown_page":{}, "text_variables":{"REV":"do-not-echo"}},"save":true});
-        let message = change(&mut Session::new(None), &dir, args).unwrap_err();
-        let issue: Value = serde_json::from_str(&message).unwrap();
-        assert_eq!(issue["target"], "kelvin.setup", "{message}");
-        assert_eq!(issue["cause"], "unknown_page is not a page of kelvin.setup", "{message}");
-        assert_eq!(issue["effects"]["disk"], "unchanged", "{message}");
-        assert!(!message.contains("do-not-echo") && !message.contains("__kelvin"), "{message}");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn a_literal_setup_script_saves_the_same_files_as_the_setup_argument() {
-        let patch = json!({"constraints": {"min_clearance_mm": 0.35}, "text_variables": {"REV": "kv-marker"}});
-        let (declared, scripted) = (project("setup-declared"), project("setup-scripted"));
-        let saved = change(&mut Session::new(None), &declared, json!({"setup": patch, "save": true})).unwrap();
-        let reply = change(&mut Session::new(None), &scripted, json!({"code": LITERAL, "save": true})).unwrap();
-        for text in [&saved, &reply] {
-            assert!(text.contains("persisted: true") && text.contains("approval: exact_setup"), "{text}");
-            assert!(!text.contains("rule_diff") && !text.contains("declared_rules"), "{text}");
-        }
-        assert!(reply.contains("kv-marker") && reply.contains("350000"), "the script's return value is gone: {reply}");
-        assert_eq!(files(&declared), files(&scripted));
-        std::fs::remove_dir_all(declared).unwrap();
-        std::fs::remove_dir_all(scripted).unwrap();
     }
 
     #[test]

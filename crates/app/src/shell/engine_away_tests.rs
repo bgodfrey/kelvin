@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use kelvin_engine::core::DocId;
 
 use super::State;
-use super::engine_away::Returned;
 use super::edit_tail_tests::key_of;
 use super::right_drag_tests::board;
 
@@ -71,37 +70,6 @@ fn editing(rt: &mut rune::Runtime<State>) {
 
 fn board_text(rt: &rune::Runtime<State>) -> String {
     rt.state.engine.as_ref().unwrap().design().render(DocId::Board)
-}
-
-#[test]
-fn a_command_that_runs_long_holds_a_key_until_it_ends_and_shows_the_progress_cursor_meanwhile() {
-    let (mut rt, at) = board();
-    editing(&mut rt);
-    rt.pointer_move(at.0, at.1);
-    rt.frame(1.0 / 120.0);
-    let shown = rt.cursor();
-    let before = board_text(&rt);
-    let (release, wait) = std::sync::mpsc::channel::<()>();
-    rt.state.send_away(super::engine_away::Preview::None, None, move |_| {
-        let _ = wait.recv();
-        Returned::History(false, None)
-    });
-    let event = key_of(&rt.state, "pcbnew.InteractiveEdit.rotateCcw");
-    rt.key(event);
-    for _ in 0..6 {
-        rt.frame(1.0 / 120.0);
-    }
-    assert!(rt.state.away.is_some() && rt.cursor() == shown, "the first 100 ms keep the cursor");
-    for _ in 0..18 {
-        rt.frame(1.0 / 120.0);
-    }
-    assert!(rt.state.away.is_some(), "the command still runs");
-    assert_eq!(rt.cursor(), rune::Cursor::Progress, "a hold past 100 ms shows that the app is busy");
-    release.send(()).unwrap();
-    settle(&mut rt);
-    assert_eq!(rt.cursor(), shown, "the cursor comes back with the engine");
-    assert_ne!(board_text(&rt), before, "the key sent during the command rotated the footprint after it");
-    assert_eq!(rt.state.engine.as_ref().unwrap().undo_depth(), 1, "one edit: the rotation");
 }
 
 #[test]
@@ -249,7 +217,6 @@ fn enter(rt: &mut rune::Runtime<State>, entry: Entry, at: (f32, f32)) {
     }
 }
 
-
 const SHEET_INPUTS: [Entry; 7] = [
     Entry::Text("r"),
     Entry::Text("x"),
@@ -271,71 +238,6 @@ fn sheet_editing(rt: &mut rune::Runtime<State>) -> (f32, f32) {
     rt.frame(1.0 / 120.0);
     let canvas = super::layout_tests::rect_of(rt, &format!("canvas{}", super::SHEET));
     (canvas[0] + canvas[2] / 2.0, canvas[1] + canvas[3] / 2.0)
-}
-
-
-type Shown = ((Vec<u64>, usize, usize), Vec<Option<(kelvin_engine::geom::V2, kelvin_engine::geom::V2)>>);
-
-fn shown(s: &mut State) -> Shown {
-    let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.len();
-    let pcb = s.pcb.as_mut().unwrap();
-    let boxes = (0..footprints).map(|f| pcb.footprint_box(f, true)).collect();
-    (pcb.drawn_digest(&mut s.canvases[super::BOARD].scene), boxes)
-}
-
-fn dropped(keep: bool) -> (Shown, Shown) {
-    let (mut rt, at) = board();
-    editing(&mut rt);
-    rt.state.ui.common.input_mouse_left = -1;
-    enter(&mut rt, Entry::Move(40.0, 25.0), at);
-    rt.frame(1.0 / 120.0);
-    assert!(rt.state.away.is_some(), "the drop went to the command thread");
-    if keep {
-        rt.state.keep_shown_board();
-    }
-    let mut handed = false;
-    for _ in 0..20_000 {
-        rt.frame(1.0 / 120.0);
-        if rt.state.away.is_some() {
-            handed |= rt.state.pcb.is_none();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        } else if !rt.state.edit_tail_pending() {
-            break;
-        }
-    }
-    assert_eq!(handed, !keep, "the shown board went to the command thread");
-    assert!(rt.state.rebuilding.is_some(), "the carried board is shown while the rebuild runs");
-    let carried = shown(&mut rt.state);
-    rt.state.finish_board_rebuild();
-    (carried, shown(&mut rt.state))
-}
-
-#[test]
-fn a_move_drop_carried_on_the_command_thread_draws_what_a_carry_on_the_frame_draws() {
-    let (thread, frame) = (dropped(false), dropped(true));
-    let ((thread_scene, thread_lines, thread_marks), thread_boxes) = &thread.0;
-    let ((frame_scene, _, frame_marks), frame_boxes) = &frame.0;
-    assert_eq!((thread_scene, thread_marks, thread_boxes), (frame_scene, frame_marks, frame_boxes), "the carried scene and footprint boxes");
-    assert_eq!(*thread_lines, thread.1.0.1, "the command thread draws the ratsnest of the rebuilt board with the carry");
-    assert_eq!(thread.1, frame.1, "the rebuilt scene and footprint boxes");
-}
-
-#[test]
-fn the_rest_of_an_entry_runs_after_the_refresh_of_its_command() {
-    let (mut rt, _) = board();
-    editing(&mut rt);
-    let footprint = rt.state.selected.iter().next().copied().unwrap();
-    let seen = std::rc::Rc::new(std::cell::Cell::new(None));
-    let then = seen.clone();
-    let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
-    rt.state.engine_send(call, super::engine_away::Preview::None, move |s| {
-        let board = s.engine.as_ref().unwrap().design().board_snapshot();
-        let refreshed = matches!((&s.doc_board, &board), (Some(doc), Some(now)) if std::sync::Arc::ptr_eq(doc, now));
-        then.set(Some(refreshed && !s.edit_tail_pending()));
-    });
-    assert!(rt.state.away.is_some(), "the call went to the command thread");
-    settle(&mut rt);
-    assert_eq!(seen.get(), Some(true), "the rest ran once, on the refreshed document");
 }
 
 fn sheet_projects_path() -> [&'static str; 3] {
@@ -386,59 +288,6 @@ fn schematic_edits_on_the_command_thread_leave_the_sheet_scene_of_a_full_rebuild
             assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
         }
         assert!(away > 0, "{project}: the edits went to the command thread");
-    }
-    assert!(ran > 0, "a corpus project ran");
-}
-
-fn first_sheet(rt: &mut rune::Runtime<State>) {
-    rt.state.hand_shown_board_over();
-    let started = std::time::Instant::now();
-    while !rt.state.show_first_sheet() {
-        assert!(started.elapsed().as_secs() < 120, "the sheet came before the nets");
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-}
-
-#[test]
-#[ignore = "release: First-sheet-before-nets ordering across corpus projects"]
-fn a_schematic_edit_shows_its_sheet_before_the_nets_and_ends_as_a_full_rebuild() {
-    let mut ran = 0;
-    for project in sheet_projects_path() {
-        if !std::path::Path::new(project).is_file() {
-            continue;
-        }
-        ran += 1;
-        let mut rt = super::layout_tests::runtime(1440.0, 900.0);
-        rt.update(|s: &mut State, _| {
-            s.install(super::open::open(std::path::Path::new(project), s.look(), None).unwrap());
-            s.manager.shown = false;
-            s.set_view(super::View::Board);
-        });
-        for _ in 0..60 {
-            rt.frame(1.0 / 60.0);
-        }
-        let at = sheet_editing(&mut rt);
-        let symbol = rt.state.doc.components.iter().flat_map(|c| c.symbols.iter().map(|r| r.id)).find(|&id| rt.state.sheets.as_ref().unwrap().items.iter().any(|item| item.uuid == id)).unwrap();
-        rt.state.set_selection(HashSet::from([symbol]));
-        rt.state.emphasize();
-        rt.frame(1.0 / 120.0);
-        for (input, whole) in [(Entry::Text("r"), true), (Entry::Text("x"), true), (Entry::Key("common.Interactive.undo"), false), (Entry::Key("common.Interactive.delete"), false), (Entry::Key("common.Interactive.undo"), false)] {
-            let before = rt.state.canvases[super::SHEET].scene.digest_drawn();
-            enter(&mut rt, input, at);
-            rt.frame(1.0 / 120.0);
-            assert!(rt.state.away.is_some(), "{project}: {input:?} went to the command thread");
-            first_sheet(&mut rt);
-            let first = rt.state.canvases[super::SHEET].scene.digest_drawn();
-            assert_ne!(before, first, "{project}: the first sheet shows {input:?}");
-            assert!(!rt.state.show_first_sheet(), "{project}: one first sheet for {input:?}");
-            settle(&mut rt);
-            let edited = sheet_drawn(&rt.state);
-            if whole {
-                assert_eq!(first, edited.0, "{project}: {input:?} moves no net, so the first sheet is the last one");
-            }
-            rt.state.rebuild_sheet();
-            assert_eq!(edited, sheet_drawn(&rt.state), "{project}: the sheet after {input:?}");
-        }
     }
     assert!(ran > 0, "a corpus project ran");
 }

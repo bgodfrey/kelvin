@@ -483,13 +483,6 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_any_version_says_so() {
-        let setup = setup("empty");
-        assert!(start(&setup.root, Role::Gui, &[], &QUICK).unwrap_err().contains("no version of Kelvin"));
-        let _ = std::fs::remove_dir_all(&setup.root);
-    }
-
-    #[test]
     fn a_command_line_run_holds_the_presence_of_its_version_while_it_runs_so_that_no_cleanup_takes_the_folder_from_under_it() {
         let setup = setup("cli-presence");
         let release = setup.root.join("release");

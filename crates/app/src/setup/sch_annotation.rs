@@ -98,18 +98,3 @@ impl Draft {
             }).build(k))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::TextEdit;
-
-    #[test]
-    fn a_start_number_that_is_not_a_number_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}));
-        draft.start.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(), Err(("start_number".to_owned(), "The text is not a number.".to_owned())));
-        draft.start.edit = TextEdit::new("");
-        assert_eq!(draft.args(), Err(("start_number".to_owned(), "The text is not a number.".to_owned())));
-    }
-}

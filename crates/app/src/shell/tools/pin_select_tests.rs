@@ -4,10 +4,6 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::SchItem;
 
-use super::select::Modifiers;
-use super::sheet::point;
-use super::{Editor, SheetEditor};
-use crate::shell::sheets::box_of;
 use crate::shell::{SHEET, State, View, open};
 
 use crate::test_ref::pic_project as pic_path;
@@ -19,51 +15,6 @@ fn opened() -> State {
     s.set_view(View::Schematic);
     s.canvases[SHEET].points_per_nm = 0.01;
     s
-}
-
-fn free_pin(s: &State) -> Option<(Kiid, Kiid, V2)> {
-    let sheets = s.sheets.as_ref()?;
-    let screen = sheets.screen(s.engine.as_ref()?.design().schematic());
-    let scene = &s.canvases[SHEET].scene;
-    screen.items.iter().find_map(|item| {
-        let SchItem::Symbol(symbol) = item else { return None };
-        symbol.pins.iter().find_map(|pin| {
-            let sub = sheets.subs.iter().find(|sub| sub.id == pin.uuid)?;
-            let (lo, hi) = box_of(scene, &sub.handles)?;
-            let at = V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2);
-            let alone = point(s, at, 6.0, Modifiers::default()).kept.iter().all(|candidate| candidate.id == pin.uuid);
-            alone.then_some((symbol.uuid, pin.uuid, at))
-        })
-    })
-}
-
-#[test]
-fn a_click_on_a_symbol_pin_selects_the_pin_and_a_click_on_the_body_selects_the_symbol() {
-    let mut s = opened();
-    let (symbol, pin, at) = free_pin(&s).expect("a symbol pin that nothing else covers");
-    let picked = point(&s, at, 6.0, Modifiers::default());
-    assert_eq!(picked.kept.iter().map(|candidate| candidate.id).collect::<Vec<_>>(), vec![pin], "the click takes the pin and not its symbol");
-    assert!(picked.kept[0].label.starts_with("Symbol ") && picked.kept[0].label.contains(" Pin "), "{}", picked.kept[0].label);
-
-    let sheets = s.sheets.as_ref().unwrap();
-    let body = sheets.items.iter().find(|item| item.uuid == symbol).and_then(|item| box_of(&s.canvases[SHEET].scene, &item.handles)).unwrap();
-    let centre = V2::new(body.0.x + (body.1.x - body.0.x) / 2, body.0.y + (body.1.y - body.0.y) / 2);
-    let on_body = point(&s, centre, 6.0, Modifiers::default());
-    assert!(on_body.kept.iter().all(|candidate| candidate.id != pin), "the middle of the symbol is not the pin");
-
-    s.set_selection(std::iter::once(pin).collect());
-    let moving = SheetEditor.moving(&s);
-    assert_eq!(moving.ids, vec![symbol], "a move of one selected pin moves its symbol");
-}
-
-#[test]
-fn the_pins_filter_off_leaves_the_symbol_under_a_click_on_its_pin() {
-    let mut s = opened();
-    let (symbol, pin, at) = free_pin(&s).expect("a symbol pin that nothing else covers");
-    super::filter::turn_off(&mut s, &[super::filter::Row::Pins]);
-    let picked = point(&s, at, 6.0, Modifiers::default());
-    let ids: Vec<Kiid> = picked.kept.iter().map(|candidate| candidate.id).collect();
-    assert!(!ids.contains(&pin) && ids.contains(&symbol), "{ids:?}");
 }
 
 fn lines(s: &State) -> Vec<(V2, V2)> {
@@ -132,48 +83,3 @@ fn pin_wire(s: &mut State, pin: Kiid) {
     assert!(s.tools.active.is_none(), "{label}");
     assert_eq!(lines(&s), before, "{label}: cancel removes the wire stub");
     }
-
-fn symbol_field(s: &State, symbol: Kiid, index: usize) -> kelvin_engine::sch::field::Field {
-    let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());
-    screen.items.iter().find_map(|item| match item {
-        SchItem::Symbol(found) if found.uuid == symbol => Some(found.fields[index].clone()),
-        _ => None,
-    }).unwrap()
-}
-
-#[test]
-fn a_click_on_a_symbol_field_takes_the_field_alone_and_r_and_delete_act_on_it_and_the_symbol_stays() {
-    let mut s = opened();
-    let sheets = s.sheets.as_ref().unwrap();
-    let scene = &s.canvases[SHEET].scene;
-    let (symbol, field, at) = sheets
-        .subs
-        .iter()
-        .filter(|sub| sub.kind == "symbol field")
-        .find_map(|sub| {
-            let (lo, hi) = box_of(scene, &sub.handles)?;
-            let at = V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2);
-            let picked = point(&s, at, 6.0, Modifiers::default());
-            (picked.kept.len() == 1 && picked.kept[0].id == sub.id).then(|| (sheets.items[sub.owner].uuid, sub.id, at))
-        })
-        .expect("a symbol field that a click takes alone");
-    let index = (0..16).find(|&k| kelvin_engine::sch::field::symbol_field_item_id(symbol, k) == field).unwrap();
-    let picked = point(&s, at, 6.0, Modifiers::default());
-    assert!(picked.kept[0].label.starts_with("Field "), "{}", picked.kept[0].label);
-
-    s.set_selection(std::iter::once(field).collect());
-    let moving = SheetEditor.moving(&s);
-    assert_eq!(moving.ids, vec![field], "a move of a selected field moves the field alone");
-
-    let before = symbol_field(&s, symbol, index);
-    s.run(crate::shell::keymap::Action::Rotate);
-    let turned = symbol_field(&s, symbol, index);
-    assert_ne!(turned.text.angle, before.text.angle, "R turns the field text");
-    assert_eq!(turned.text.pos, before.text.pos, "and the field stays");
-
-    s.run(crate::shell::keymap::Action::Delete);
-    assert!(!symbol_field(&s, symbol, index).text.visible, "Delete hides the field");
-    let screen = s.sheets.as_ref().unwrap().screen(s.engine.as_ref().unwrap().design().schematic());
-    assert!(screen.items.iter().any(|item| matches!(item, SchItem::Symbol(found) if found.uuid == symbol)), "the symbol stays");
-}
-

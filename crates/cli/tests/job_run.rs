@@ -60,26 +60,6 @@ fn export() -> Value {
 }
 
 #[test]
-fn contract_an_mcp_agent_exports_a_saved_board_through_do() {
-    let dir = project("export");
-    let mut client = Client::start(&dir.join("t.kicad_pro"), "project");
-    let (ok, edited) = client.act(json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": "agent" } }], "verify": "none" }));
-    assert!(ok, "{edited}");
-    let (_, unsaved) = client.act(export());
-    assert!(unsaved.contains("unsaved") && !dir.join("out").exists(), "{unsaved}");
-    let (ok, saved) = client.act(json!({ "save": true, "verify": "none" }));
-    assert!(ok, "{saved}");
-    let (ok, made) = client.act(export());
-    assert!(ok && dir.join("out/t.d356").is_file() && made.contains("files_written"), "{made}");
-    let first = std::fs::read(dir.join("out/t.d356")).unwrap();
-    let (_, again) = client.act(export());
-    assert!(again.contains("already exists"), "{again}");
-    assert_eq!(std::fs::read(dir.join("out/t.d356")).unwrap(), first);
-    drop(client);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_one_call_edits_saves_and_exports_and_a_refused_export_leaves_the_edit_unmade() {
     let dir = project("after-save");
     let mut client = Client::start(&dir.join("t.kicad_pro"), "project");

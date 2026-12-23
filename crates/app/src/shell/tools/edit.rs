@@ -461,14 +461,6 @@ fn commit_individually(s: &mut State, mut m: Move) {
     next_item(s, m);
 }
 
-#[cfg(test)]
-pub fn keeps_connections(s: &State) -> Option<bool> {
-    match &s.tools.active {
-        Some(Active::Move(m)) => Some(m.keep_connections),
-        _ => None,
-    }
-}
-
 pub fn keep_connections(s: &mut State) {
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.keep_connections = true;

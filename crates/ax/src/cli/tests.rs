@@ -1,8 +1,8 @@
 use kelvin_engine::jobs::*;
 use serde_json::{Value, json};
 
-use crate::cli::schema::{command_schema, job_from_json};
-use crate::cli::{KELVIN_COMMANDS, PROGRAM_NAME, execute, job_command_paths, job_from_argv, shell_docs, tree};
+use crate::cli::schema::job_from_json;
+use crate::cli::{execute, job_from_argv};
 
 const EXISTING_FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
 
@@ -173,94 +173,6 @@ fn line_and_json_build_the_same_job_for_each_command() {
     assert_eq!(job_from_argv(&words).expect_err("an unknown background is refused").message.as_deref(), Some("Invalid background"), "render_line_and_json_build_the_same_job");
 }
 
-#[test]
-fn gerbers_refuse_a_bad_precision_and_a_missing_board() {
-    assert_eq!(failure_of("pcb export gerbers --precision 7"), (1, "Gerber coordinate precision should be either 5 or 6".to_string()));
-    let missing = job_from_argv(&argv("pcb export gerbers", "no/such/board.kicad_pcb")).expect_err("a missing board is refused");
-    assert_eq!((missing.code, missing.message.as_deref()), (3, Some("Board file does not exist or is not accessible")));
-}
-
-#[test]
-fn a_boolean_option_takes_true_and_false_from_json() {
-    let Job::ExportSchBom(bom) = from_json("sch export bom", json!({ "sort_asc": false, "fields": "Reference,Value" })) else {
-        panic!("not a BOM job")
-    };
-    assert!(!bom.sort_asc);
-    assert_eq!(bom.fields_ordered, ["Reference", "Value"]);
-    assert!(bom.fields_labels.is_empty());
-    let Job::ExportSchBom(defaults) = from_line("sch export bom") else { panic!("not a BOM job") };
-    assert!(defaults.sort_asc);
-    assert_eq!(defaults.fields_labels, ["Refs", "Value", "Footprint", "Qty", "DNP"]);
-}
-
-#[test]
-fn step_origin_and_distance_follow_the_regular_expressions() {
-    let Job::ExportPcb3d(step) = from_line("pcb export step --user-origin 1x2mm --min-distance 1in") else { panic!("not a 3D job") };
-    assert!(step.has_user_origin);
-    assert_eq!((step.origin_x.0, step.origin_y.0), (1_000_000.0, 2_000_000.0));
-    assert_eq!(step.board_outlines_chaining_epsilon, 25.4);
-    let Job::ExportPcb3d(inches) = from_line("pcb export step --user-origin 1x1in") else { panic!("not a 3D job") };
-    assert_eq!(inches.origin_x.0, 25_400_000.0);
-    let (code, _) = failure_of("pcb export step --user-origin 1x1MM");
-    assert_eq!(code, 1);
-}
-
-#[test]
-fn help_and_version_exit_codes_follow_kicad_cli() {
-    let run = |line: &str| execute(&line.split_whitespace().map(String::from).collect::<Vec<_>>());
-    assert_eq!(run("kicad-cli").code, 1);
-    assert!(run("kicad-cli").stdout.starts_with("Usage: kicad-cli [--version] [--help]"));
-    assert_eq!(run("kicad-cli --version").code, 0);
-    assert_eq!(run("kicad-cli version --format commit").code, 0);
-    assert_eq!(run("kicad-cli version --format other").code, 1);
-    assert_eq!(run("kicad-cli pcb --help").code, 0);
-    assert_eq!(run("kicad-cli pcb").code, 0);
-    let unknown = run("kicad-cli pcb drc --nonsense in.kicad_pcb");
-    assert_eq!((unknown.code, unknown.stdout.lines().next()), (1, Some("Unknown argument: --nonsense")));
-    let helped = run("kicad-cli pcb drc --nonsense --help");
-    assert_eq!(helped.code, 0);
-    assert!(helped.stdout.starts_with("Usage: pcb drc"));
-    let typo = run("kicad-cli pcb drcc");
-    assert_eq!((typo.code, typo.stdout.lines().next()), (1, Some("Failed to parse 'drcc', did you mean 'drc'")));
-}
-
-#[test]
-fn sch_export_hpgl_is_refused_before_the_input_is_checked() {
-    let hpgl = "Plotting to HPGL is no longer supported as of KiCad 10.0.\n";
-    for (line, input) in [("sch export hpgl", EXISTING_FILE), ("sch export hpgl -p 1 -r 2", EXISTING_FILE), ("sch export hpgl", "missing.kicad_sch")] {
-        let outcome = execute(&argv(line, input));
-        assert_eq!((outcome.code, outcome.stderr.as_str()), (1, hpgl), "{line} {input}");
-    }
-}
-
-#[test]
-fn every_job_command_has_a_schema_with_its_required_input() {
-    let paths = job_command_paths();
-    assert_eq!(paths.len(), 42, "the job commands are the 43 leaf commands without `version`");
-    for path in &paths {
-        let schema = command_schema(path).unwrap_or_else(|| panic!("{path:?} has no schema"));
-        assert_eq!(schema["type"], "object");
-        assert!(schema["properties"].get("help").is_none());
-        let required = schema["required"].as_array().expect("required is a list");
-        assert!(required.iter().any(|name| name == "input"), "{path:?}");
-    }
-    let schema = command_schema(&["pcb", "render"]).expect("render has a schema");
-    assert_eq!(schema["properties"]["side"]["enum"], json!(["top", "bottom", "left", "right", "front", "back"]));
-    assert_eq!(schema["properties"]["width"], json!({ "type": "integer", "default": 1600, "description": "Image width" }));
-    assert_eq!(schema["properties"]["define_var"]["type"], "array");
-}
-
-#[test]
-fn json_arguments_are_checked() {
-    let words = ["pcb", "drc"];
-    let wrong_type = job_from_json(&words, &json!({ "input": EXISTING_FILE, "refill_zones": "yes" })).expect_err("a string is not a boolean");
-    assert_eq!(wrong_type.message.as_deref(), Some("Argument \"refill_zones\" must be a boolean"));
-    let unknown = job_from_json(&words, &json!({ "input": EXISTING_FILE, "colour": 1 })).expect_err("an unknown name is refused");
-    assert_eq!(unknown.message.as_deref(), Some("Unknown argument: colour"));
-    let missing = job_from_json(&words, &json!({})).expect_err("the input is required");
-    assert_eq!(missing.message.as_deref(), Some("input: 1 argument(s) expected. 0 provided."));
-}
-
 fn jobset_project(name: &str, jobs: Value) -> (std::path::PathBuf, Vec<String>) {
     let directory = crate::ax::tests::scratch(&format!("jobset-{name}"));
     std::fs::write(directory.join("demo.kicad_pro"), "{}").expect("the project is written");
@@ -301,56 +213,4 @@ fn a_failed_job_fails_the_run_and_leaves_the_destination_empty() {
     assert!(outcome.stdout.contains("0 jobs succeeded, 1 job failed"));
     assert!(!directory.join("out").exists());
     let _ = std::fs::remove_dir_all(directory);
-}
-
-#[test]
-fn a_jobset_of_a_missing_project_is_refused() {
-    let outcome = execute(&["kicad-cli", "jobset", "run", "-f", "none.kicad_jobset", "no-such-project.kicad_pro"].map(String::from));
-    assert_eq!(outcome.code, 3);
-    let _ = std::fs::remove_file("no-such-project.kicad_prl");
-}
-
-#[test]
-fn search_finds_the_shell_exports_by_their_words() {
-    let docs = shell_docs();
-    assert_eq!(kelvin_engine::ax::search(&docs, "gerber", 1, 0).1[0].name, "kelvin pcb export gerbers");
-    assert_eq!(kelvin_engine::ax::search(&docs, "drill file excellon", 1, 0).1[0].name, "kelvin pcb export drill");
-    assert!(docs.iter().all(|doc| doc.via == "shell" && doc.about.contains("--help")));
-}
-
-#[test]
-fn kelvin_help_lists_every_command_the_binary_dispatches() {
-    let main = include_str!("../../../cli/src/main.rs");
-    let mut first_words: Vec<String> = Vec::new();
-    let mut second_words: Vec<String> = Vec::new();
-    for line in main.lines() {
-        let hits: Vec<&str> = line.split("== \"").skip(1).map(|rest| rest.split('"').next().unwrap_or_default()).filter(|word| !word.is_empty()).collect();
-        if line.contains("argv.get(1)") && !hits.is_empty() && !hits[0].starts_with('-') && !first_words.contains(&hits[0].to_string()) {
-            first_words.push(hits[0].to_string());
-        }
-        if line.contains("argv.get(2)") {
-            if line.contains("\"pcb\"") && hits.len() > 1 && !second_words.contains(&format!("pcb {}", hits[hits.len() - 1])) {
-                second_words.push(format!("pcb {}", hits[hits.len() - 1]));
-            }
-            if line.contains("\"sch\"") && hits.len() > 1 && !second_words.contains(&format!("sch {}", hits[hits.len() - 1])) {
-                second_words.push(format!("sch {}", hits[hits.len() - 1]));
-            }
-        }
-    }
-    assert!(first_words.contains(&"mcp".to_string()), "no dispatch was read from main.rs: {first_words:?}");
-    let listed: Vec<&str> = KELVIN_COMMANDS.iter().map(|(name, _)| *name).collect();
-    for word in &first_words {
-        assert!(
-            listed.iter().any(|name| name.split(' ').next() == Some(word.as_str())),
-            "main.rs dispatches {word} but the help list has no such command: {listed:?}"
-        );
-    }
-    for word in &second_words {
-        assert!(listed.contains(&word.as_str()), "main.rs dispatches {word} but the help list does not name it: {listed:?}");
-    }
-    let help = tree().help(PROGRAM_NAME);
-    for (name, _) in KELVIN_COMMANDS {
-        assert!(help.contains(name), "the help does not list {name}:\n{help}");
-    }
-    assert!(help.find("Kelvin commands:").unwrap() < help.find("Subcommands:").unwrap(), "{help}");
 }

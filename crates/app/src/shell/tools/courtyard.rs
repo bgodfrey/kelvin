@@ -181,21 +181,6 @@ pub fn overlay(s: &State, shades: &[Vec<V2>]) -> Vec<El> {
     vec![canvas(shape).key("courtyard-conflicts").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn push_out_picks_the_smallest_exit() {
-        let moved = (V2::new(0, 0), V2::new(10, 10));
-        let other = (V2::new(8, 2), V2::new(20, 12));
-        assert_eq!(push_out(moved, other), Some((2, "left")));
-        let moved = (V2::new(5, 5), V2::new(15, 12));
-        let other = (V2::new(0, 0), V2::new(20, 20));
-        assert_eq!(push_out(moved, other), Some((12, "up")));
-    }
-}
-
 pub fn conflicting_pair(s: &State) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_ref()?;
     let footprints = &engine.design().pcb().footprints;

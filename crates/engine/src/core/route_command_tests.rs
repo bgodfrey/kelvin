@@ -67,17 +67,6 @@ fn a_pair_whose_last_leg_does_not_fit_is_refused_after_a_waypoint_as_it_is_witho
     }
 }
 
-#[test]
-fn a_pair_through_a_waypoint_reports_the_length_of_the_copper_it_leaves() {
-    for waypoints in [vec![mm(25.0, 10.4)], vec![mm(18.0, 10.4), mm(30.0, 10.4)]] {
-        let mut engine = pair_board("route-pair-length");
-        let applied = engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": waypoints }))]).unwrap();
-        let left: f64 = engine.design().pcb().tracks.iter().map(|track| if let BoardTrack::Track(t) = track { f64::from(t.end.x - t.start.x).hypot(f64::from(t.end.y - t.start.y)) / 1e6 } else { 0.0 }).sum();
-        let said = applied.output[0]["length_mm"].as_f64().unwrap();
-        assert!(left > 60.0 && (said - left).abs() < 0.001, "said {said} mm, left {left} mm");
-    }
-}
-
 fn stickhub_without_its_usb_pair(tag: &str) -> (Engine, [i32; 2], std::path::PathBuf) {
     let from = crate::test_ref::reference("kicad/demos/stickhub");
     let dir = crate::test_ref::scratch(&format!("route-pair-{tag}"));

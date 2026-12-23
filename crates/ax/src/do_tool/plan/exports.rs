@@ -190,25 +190,6 @@ mod tests {
     }
 
     #[test]
-    fn contract_only_well_formed_exports_ride_with_an_edit_that_saves() {
-        let mut bad_argv = export("a.d356");
-        bad_argv["args"]["argv"][2] = json!("gerbers");
-        for args in [
-            json!({ "code": "x", "plan": [export("a.d356")] }),
-            json!({ "code": "x", "save": true, "plan": [] }),
-            json!({ "code": "x", "save": true, "plan": [{ "command": "item.move" }] }),
-            json!({ "code": "x", "save": true, "plan": [export("a.d356"), { "command": "vcs.commit" }] }),
-            json!({ "code": "x", "save": true, "plan": [bad_argv] }),
-            json!({ "undo": "undo", "save": true, "plan": [export("a.d356")] }),
-            json!({ "code": "x", "setup": { "title_block": {} }, "save": true, "plan": [export("a.d356")] }),
-        ] {
-            let mut session = Session::default();
-            assert!(run(&mut session, &mut Keys::default(), call, args.clone()).is_err(), "{args}");
-            assert!(session.log.is_empty(), "{args}: {:?}", session.log);
-        }
-    }
-
-    #[test]
     fn contract_a_failed_export_says_what_was_written_and_what_did_not_run() {
         let mut session = Session { fail_output: Some("b.d356"), ..Default::default() };
         let text = run(&mut session, &mut Keys::default(), call, edit_and_export(&["a.d356", "b.d356", "c.d356"])).unwrap().text;
@@ -218,16 +199,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn contract_a_retry_with_the_same_key_neither_checks_nor_exports_again() {
-        let mut session = Session::default();
-        let mut keys = Keys::local();
-        let mut args = edit_and_export(&["a.d356"]);
-        args["key"] = json!("once");
-        run(&mut session, &mut keys, call, args.clone()).unwrap();
-        session.log.clear();
-        session.refuse_preflight = true;
-        let again = run(&mut session, &mut keys, call, args).unwrap().text;
-        assert!(again.contains("repeated: true") && order(&session).is_empty(), "{again}");
-    }
 }

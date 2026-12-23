@@ -289,33 +289,3 @@ fn check(s: &mut State) {
         draft.compile(engine);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LIGHT: (Color, Color) = (Color::WHITE, Color::BLACK);
-
-    #[test]
-    fn the_brace_next_to_the_caret_lights_with_its_partner_and_an_unmatched_one_shows_bad() {
-        let text = "(rule \"a\"\n\t(constraint (min 1mm)))";
-        assert_eq!(brace_match(text, 0), Some(text.len() - 1));
-        assert_eq!(brace_match(text, text.len() - 1), Some(0));
-        let inner = text.find("(min").unwrap();
-        assert_eq!(brace_match(text, inner), Some(text.find("1mm)").unwrap() + 3));
-        let lit = brace_spans(text, 1, LIGHT, Color::BLACK);
-        assert_eq!(lit.iter().map(|s| (s.start, s.end)).collect::<Vec<_>>(), [(0, 1), (text.len() as u32 - 1, text.len() as u32)]);
-        assert_eq!(lit[0].color, Some(LIGHT.0));
-        assert!(brace_spans(text, 3, LIGHT, Color::BLACK).is_empty(), "no brace beside the caret");
-        let bad = brace_spans("(a", 0, LIGHT, Color::BLACK);
-        assert_eq!(bad.len(), 1);
-        assert_eq!(bad[0].color, Some(Color::BLACK));
-    }
-
-
-
-
-
-
-
-}

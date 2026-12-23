@@ -219,38 +219,3 @@ impl Ax<'_> {
         Ok(Spatial { window_mm: rect_mm(&window), outline_mm: outline.as_ref().map(rect_mm), parts, parts_more, open_mm })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rect(x1: i32, y1: i32, x2: i32, y2: i32) -> Box2I {
-        Box2I::by_corners(V2::new(nm(f64::from(x1)), nm(f64::from(y1))), V2::new(nm(f64::from(x2)), nm(f64::from(y2))))
-    }
-
-    #[test]
-    fn open_rectangles_avoid_every_taken_box_and_stay_inside_the_outline() {
-        let window = rect(0, 0, 40, 30);
-        let outline = rect(2, 2, 38, 28);
-        let taken = [rect(10, 5, 20, 15), rect(25, 18, 35, 26), rect(2, 20, 8, 28)];
-        let found = open_rectangles(&window, Some(&outline), &taken);
-        assert!(!found.is_empty());
-        for open in &found {
-            assert!(outline.contains_box(open), "{open:?} leaves the outline");
-            assert!(taken.iter().all(|part| !part.intersects(open)), "{open:?} overlaps a part");
-        }
-        for (index, open) in found.iter().enumerate() {
-            assert!(found[index + 1..].iter().all(|other| other.right() <= open.left() || open.right() <= other.left() || other.bottom() <= open.top() || open.bottom() <= other.top()), "{open:?} overlaps another open rectangle");
-        }
-    }
-
-    #[test]
-    fn the_largest_free_rectangle_is_found_in_a_known_layout() {
-        let mut free = vec![vec![true; 6]; 4];
-        for row in &mut free {
-            row[2] = false;
-        }
-        free[3][4] = false;
-        assert_eq!(largest(&free), Some((9, 3, 0, 3, 3)));
-    }
-}

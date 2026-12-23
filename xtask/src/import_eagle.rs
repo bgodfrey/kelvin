@@ -227,8 +227,9 @@ mod tests {
         let (copy, log) = (folder.join("page.kicad_sch"), folder.join("page.log"));
         fs::write(&copy, "(kicad_sch)\n").unwrap();
         let written = fs::metadata(&copy).and_then(|meta| meta.modified()).ok();
-        let problem = |command| resave(command, &copy, &log, written, "page", "(kicad_sch)\n", Duration::from_millis(600)).unwrap();
-        assert!(problem(hangs()).contains("time limit"));
+        let within = |command, limit| resave(command, &copy, &log, written, "page", "(kicad_sch)\n", limit).unwrap();
+        let problem = |command| within(command, Duration::from_secs(60));
+        assert!(within(hangs(), Duration::from_millis(600)).contains("time limit"));
         assert!(problem(exits_with(2)).contains("exit code 2"));
         assert!(problem(exits_with(0)).contains("did not re-save"));
         fs::write(&copy, "").unwrap();

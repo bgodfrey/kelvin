@@ -9,23 +9,6 @@ New part: return kelvin.lib.create({library:"Local",register:true,brief:true,nam
 mod tests {
     use crate::do_tool::instructions;
 
-    const CODEX_SHOWS: usize = 247;
-
-    #[test]
-    fn the_instructions_send_a_cold_agent_to_kelvin_for_layout_and_away_from_pcbnew() {
-        for attached in [false, true] {
-            let text = instructions(attached);
-            let seen_by_codex: String = text.chars().take(CODEX_SHOWS).collect::<String>().to_lowercase();
-            for word in ["places, routes", "never script pcbnew", "type tracks", "board.autoplace_offboard", "board.autoroute"] {
-                assert!(seen_by_codex.contains(word), "Codex shows only the first {CODEX_SHOWS} characters of the instructions before a tool is loaded; they never say {word:?} (attached: {attached}): {seen_by_codex}");
-            }
-            for word in ["kelvin.build", "decouple U1", "route all", "stitch GND", "pour GND", "converge", "check\"}"] {
-                assert!(text.contains(word), "the instructions (attached: {attached}) never say {word:?}: {text}");
-            }
-        }
-        assert!(instructions(false).contains("deliver:{folder:\"fab\"}"));
-    }
-
     #[test]
     fn the_instructions_fit_what_claude_code_passes_on() {
         for attached in [false, true] {

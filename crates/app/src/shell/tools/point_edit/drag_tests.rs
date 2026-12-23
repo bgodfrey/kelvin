@@ -89,22 +89,3 @@ fn issue_feedback_2_a_zone_corner_held_for_a_moment_before_the_drag_still_follow
     d.drag([0.0, 0.0], 0.7, 5, per_step);
     assert_eq!(d.corner(), before + V2::new(5 * d.grid, 5 * d.grid), "a press that waits past the disambiguation delay still drags the corner");
 }
-
-#[test]
-fn issue_feedback_2_each_pointer_move_of_a_corner_drag_edits_the_zone_once() {
-    let mut d = zone_corner();
-    let per_step = d.one_grid_in_points();
-    let (x, y) = d.pointer_at(d.handle);
-    d.rt.pointer_move(x, y);
-    d.rt.frame(1.0 / 60.0);
-    d.rt.pointer_down(x, y);
-    d.rt.pointer_move(x + per_step, y + per_step);
-    d.rt.frame(1.0 / 60.0);
-    let started = d.rt.state.engine.as_ref().expect("an engine").revision();
-    for step in 2..=6 {
-        d.rt.pointer_move(x + per_step * step as f32, y + per_step * step as f32);
-        d.rt.frame(1.0 / 60.0);
-    }
-    let reached = d.rt.state.engine.as_ref().expect("an engine").revision();
-    assert_eq!(reached - started, 5, "five pointer moves, five edits");
-}

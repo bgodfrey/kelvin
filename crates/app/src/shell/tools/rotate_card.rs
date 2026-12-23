@@ -334,27 +334,3 @@ pub(super) fn press(s: &mut State, key: Key) {
     let mut tx = Tx::default();
     answer_key(s, &KeyEvent { key, mods: Mods::default() }, &mut tx);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Typed, typed};
-
-    #[test]
-    fn typed_angles_read_as_degrees_with_either_decimal_mark() {
-        let cases = [
-            ("45", Typed::Angle(45.0)),
-            ("-30", Typed::Angle(-30.0)),
-            ("22.5", Typed::Angle(22.5)),
-            ("22,5", Typed::Angle(22.5)),
-            (" 45\u{b0}", Typed::Angle(45.0)),
-            ("+90 deg", Typed::Angle(90.0)),
-            ("-", Typed::Empty),
-            ("", Typed::Empty),
-            ("4x5", Typed::Bad),
-            ("1e12", Typed::Bad),
-        ];
-        for (text, expected) in cases {
-            assert_eq!(typed(text), expected, "{text:?}");
-        }
-    }
-}

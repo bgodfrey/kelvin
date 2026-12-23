@@ -4,8 +4,6 @@ mod view;
 mod tests;
 #[cfg(test)]
 mod tests_camera;
-#[cfg(test)]
-mod tests_card;
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

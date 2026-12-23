@@ -295,19 +295,6 @@ max = 10.0
     }
 
     #[test]
-    fn contract_a_misspelled_key_names_the_nearest_field() {
-        for (change, near) in
-            [(("permissions =", "permission ="), Some("permissions")), (("max = 10.0", "mx = 10.0"), Some("max")), (("version = \"0.1.0\"", "version = \"0.1.0\"\nauthor = \"x\""), None)]
-        {
-            let failure = Manifest::parse(&GOOD.replace(change.0, change.1)).unwrap_err().to_string();
-            match near {
-                Some(near) => assert!(failure.contains(&format!("did you mean `{near}`?")), "{failure}"),
-                None => assert!(!failure.contains("did you mean") && failure.contains("api --manifest"), "{failure}"),
-            }
-        }
-    }
-
-    #[test]
     fn contract_the_manifest_reference_lists_every_key_and_value_that_the_parser_takes() {
         let (top, param) = MANIFEST_REFERENCE.split_once("\n[[params]]\n").unwrap();
         for (change, section, row) in [

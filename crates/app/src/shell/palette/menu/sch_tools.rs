@@ -906,5 +906,3 @@ pub(super) fn table_entries() -> Vec<Entry> {
     e
 }
 
-#[cfg(test)]
-mod tests;

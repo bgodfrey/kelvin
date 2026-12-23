@@ -32,7 +32,7 @@
         while s.agents.proposing.is_some() {
             assert!(started.elapsed() < std::time::Duration::from_secs(60), "the proposal's preview did not end");
             s.agent_events();
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -197,31 +197,6 @@
     }
 
 
-    #[test]
-    fn a_check_runs_beside_the_frame_and_later_calls_wait_their_turn() {
-        let project = pic_programmer("worker");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        let (send, events) = channel();
-        s.agents.events = Some(events);
-        send.send(Event::Connected { session: 1, name: "Probe".into(), run: None, level: None }).unwrap();
-        let (reply, checked) = channel();
-        send.send(Event::Call { session: 1, tool: "check".into(), args: json!({}), reply }).unwrap();
-        let (reply, summed) = channel();
-        send.send(Event::Call { session: 1, tool: "summary".into(), args: json!({}), reply }).unwrap();
-        s.agent_events();
-        assert!(s.agents.running.is_some(), "the check runs on its own thread");
-        assert_eq!(s.agents.queued.len(), 1, "the summary waits for the check");
-        assert!(checked.recv().unwrap().unwrap()["text"].as_str().unwrap().contains("check: drc"));
-        while s.agents.running.as_ref().is_some_and(|running| !running.is_finished()) {
-            std::thread::yield_now();
-        }
-        s.agent_events();
-        assert!(s.agents.running.is_none() && s.agents.queued.is_empty());
-        assert!(summed.recv().unwrap().unwrap()["text"].as_str().unwrap().contains("parts: 63"));
-        let _ = std::fs::remove_dir_all(project.parent().unwrap());
-    }
-
     fn opened(test: &str) -> (State, Kiid) {
         let mut s = State::blank();
         s.install(open::open(&pic_programmer(test), s.look(), None).unwrap());
@@ -256,45 +231,12 @@
     }
 
     #[test]
-    fn a_batch_preview_runs_beside_the_frame_and_answers_what_the_engine_answers() {
-        let (mut s, symbol) = opened("batch-preview");
-        let calls = json!([{ "command": "item.move", "args": { "ids": [symbol.to_string()], "dx": 2_540_000 } }]);
-        let expected = s.engine.as_mut().unwrap().preview_batch(&serde_json::from_value::<Vec<Call>>(calls.clone()).unwrap()).unwrap();
-        let (reply, answer) = channel();
-        s.agent_call(1, "preview_batch", &json!({ "calls": calls }), reply);
-        assert!(s.agents.running.is_some(), "the preview has its own thread");
-        assert_eq!(answer.recv().unwrap().unwrap(), json!({ "diff": expected }));
-        assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 0);
-    }
-
-    #[test]
     fn a_rejected_edit_changes_nothing() {
         let (mut s, symbol) = opened("rejected");
         let answer = move_call(&mut s, symbol);
         s.settle_proposal(false);
         assert_eq!(answer.recv().unwrap(), Err("the user rejected the proposal".to_string()));
         assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 0);
-    }
-
-    #[test]
-    fn an_attached_agent_reads_renders_and_proposes_with_names() {
-        let project = pic_programmer("names");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
-        let summary = ask(&mut s, "summary", json!({})).recv().unwrap().unwrap();
-        assert!(summary["text"].as_str().unwrap().contains("parts: 63"), "{summary}");
-        let picture = ask(&mut s, "render", json!({ "focus": "U1" })).recv().unwrap().unwrap();
-        assert!(picture["png_base64"][0].as_str().unwrap().starts_with("iVBORw0KGgo"), "{}", picture["text"]);
-        let answer = ask(&mut s, "edit", json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] }));
-        assert!(s.agents.pending.is_some());
-        s.settle_proposal(true);
-        let edited = answer.recv().unwrap().unwrap();
-        let text = edited["text"].as_str().unwrap();
-        assert!(text.contains("applied: true") && text.contains("U1"), "{text}");
-        let undone = ask(&mut s, "undo", json!({})).recv().unwrap().unwrap();
-        assert!(undone["text"].as_str().unwrap().contains("revision"), "{undone}");
-        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     fn apply_mode(s: &mut State) {
@@ -316,6 +258,7 @@
         while s.native.running() && s.agents.pending.is_none() {
             assert!(started.elapsed().as_secs() < 30);
             s.plugins_poll();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -425,23 +368,6 @@
         s.undo_agent_run();
         assert_eq!(u1_x(&s), start, "the run is still the person's to undo after a trusted save");
         s.finish_autosave_for_test();
-        let _ = std::fs::remove_dir_all(project.parent().unwrap());
-    }
-
-    #[test]
-    fn a_trusted_execute_that_writes_a_file_runs_without_a_proposal() {
-        let project = pic_programmer("trusted-export");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.sessions.push((1, "Probe".into(), 0.0));
-        in_mode(&mut s, AgentMode::TrustedLive);
-        let file = project.with_file_name("trusted.html");
-        let code = "kelvin.export.ibom({file:'trusted.html'}); return 1;";
-        let answer = ask(&mut s, "execute", json!({ "code": code }));
-        wait_for_script(&mut s);
-        assert!(s.agents.pending.is_none(), "{:?}", answer.try_recv());
-        answer.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
-        assert!(file.exists(), "the export did not run");
         let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 

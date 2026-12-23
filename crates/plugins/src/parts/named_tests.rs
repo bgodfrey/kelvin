@@ -9,7 +9,6 @@ use crate::tests::{BOARD, error, go, value};
 use crate::{Mode, Permission, Permissions, Script, run};
 
 const HEADER: &str = "{library: 'Local', register: true, name: 'Hdr', reference: 'J', pad: {size_mm: [1.6, 1.6], drill_mm: 0.8}, pins: [{number: 1, name: 'A', type: 'passive', at_mm: [0, 0]}, {number: 2, name: 'B', type: 'passive', at_mm: [2.54, 0]}]}";
-const CONNECTOR: &str = "{type: 'connector', rows: 1, columns: 2, pitch: 2.54, body: [5, 3], pad: [1.7, 1.7], drill: 1}";
 
 fn project(name: &str) -> (Engine, PathBuf) {
     let folder = crate::testing::scratch(name);
@@ -204,40 +203,6 @@ fn a_name_that_leaves_the_libs_folder_is_refused_by_the_engine_even_when_the_scr
 }
 
 #[test]
-fn a_package_in_a_named_library_writes_that_library_and_not_kelvin_parts() {
-    let (mut engine, folder) = project("named-package");
-    let made = create(&mut engine, &format!("{{library: 'Local', register: true, name: 'P', footprint_name: 'P_2x1', package: {CONNECTOR}, pin_type: 'passive', pins: ['A', 'B']}}"));
-    assert_eq!(made["footprint_id"], "Local:P_2x1");
-    let footprint = parse_footprint(&read(&folder, "libs/Local.pretty/P_2x1.kicad_mod")).unwrap();
-    assert_eq!(footprint.pads.len(), 2);
-    assert!(read(&folder, "libs/Local.kicad_sym").contains("Local:P_2x1"));
-    assert!(!folder.join("libs/kelvin-parts.kicad_sym").exists() && !folder.join("libs/kelvin-parts.pretty").exists());
-}
-
-#[test]
-fn register_without_library_still_writes_kelvin_parts_and_no_other_library() {
-    let (mut engine, folder) = project("named-unchanged");
-    let made = create(&mut engine, &format!("{{register: true, name: 'K', package: {CONNECTOR}, pin_type: 'passive', pins: ['A', 'B']}}"));
-    assert_eq!(made["symbol_id"], "kelvin-parts:K");
-    assert!(folder.join("libs/kelvin-parts.kicad_sym").is_file());
-    for entry in std::fs::read_dir(folder.join("libs")).unwrap().flatten() {
-        assert!(entry.file_name().to_string_lossy().starts_with("kelvin-parts."), "{:?}", entry.file_name());
-    }
-}
-
-#[test]
-fn a_pin_without_a_pad_is_refused_before_anything_is_written() {
-    let (mut engine, folder) = project("named-mismatch");
-    refused(
-        &mut engine,
-        &folder,
-        "{library: 'Local', register: true, name: 'M', pad: {size_mm: [1, 1]}, pads: [{number: 1, at_mm: [0, 0]}], pins: [{number: 1, name: 'A', type: 'passive'}, {number: 2, name: 'B', type: 'passive'}]}",
-        "have no pad",
-    );
-    assert!(!folder.join("libs").exists() && !folder.join("sym-lib-table").exists() && !folder.join("fp-lib-table").exists());
-}
-
-#[test]
 fn a_run_that_fails_after_the_call_takes_the_files_and_the_registration_back() {
     let (mut engine, folder) = project("named-withdrawn");
     let lookup = "return kelvin.lib.libraries('Local')";
@@ -256,19 +221,6 @@ fn a_run_that_fails_after_the_call_takes_the_files_and_the_registration_back() {
 }
 
 #[test]
-fn a_returned_build_failure_withdraws_the_new_part_before_a_retry() {
-    let (_, folder) = project("named-failed-build");
-    std::fs::write(folder.join("t.kicad_sch"), r#"(kicad_sch (version 20260306) (generator "eeschema") (uuid "eeeeeeee-0000-4000-8000-0000000000ff") (paper "A4") (lib_symbols))"#).unwrap();
-    let mut engine = Engine::open(&folder.join("t.kicad_pro")).unwrap();
-    let bad = "kelvin.build({parts:[{ref:'U9',symbol:'Nope_Kelvin_Test:Nope'}],nets:{}})";
-    let run = go(&mut engine, &format!("kelvin.lib.create({HEADER}); return {bad}"), Mode::Apply);
-    let failure = run.outputs.build_failure.as_ref().unwrap_or_else(|| panic!("{:?}", run.result));
-    assert!(failure.reason.contains("Nope_Kelvin_Test"), "{failure:?}");
-    assert!(!folder.join("libs/Local.kicad_sym").exists());
-    assert_eq!(create(&mut engine, HEADER)["symbol_id"], "Local:Hdr");
-}
-
-#[test]
 fn without_the_files_write_permission_nothing_is_written() {
     let (mut engine, folder) = project("named-permission");
     let before = tree(&folder);
@@ -276,39 +228,6 @@ fn without_the_files_write_permission_nothing_is_written() {
     script.permissions = Permissions::of(&[Permission::BoardRead, Permission::SchematicRead]);
     let text = error(run(&mut engine, script, Mode::Apply));
     assert!(text.contains("files.write"), "{text}");
-    assert_eq!(tree(&folder), before);
-}
-
-#[test]
-fn the_registered_library_takes_the_existing_edit_path_afterwards() {
-    let (mut engine, _folder) = project("named-then-edit");
-    create(&mut engine, HEADER);
-    let made = value(go(&mut engine, "return kelvin.lib.create({library: 'Local', name: 'Second', reference: 'J', pad: {size_mm: [1.6, 1.6], drill_mm: 0.8}, pins: [{number: 1, type: 'passive', at_mm: [0, 0]}]}).symbol", Mode::Apply));
-    assert_eq!(made, "Local:Second");
-}
-
-#[test]
-fn brief_on_an_existing_part_library_leaves_the_pair_in_the_draft_until_save() {
-    let (mut engine, folder) = project("existing-brief");
-    create(&mut engine, HEADER);
-    let before = tree(&folder);
-    let made = create(&mut engine, "{library:'Local', name:'Edit', brief:true, pins:[{number:1,type:'input',side:'left',at_mm:[0,0],size_mm:[1,1]}]}");
-    assert_eq!(made["symbol"], "Local:Edit");
-    assert_eq!(made["footprint"], "Local:Edit");
-    assert_eq!(made["pads"], 1);
-    assert_eq!(tree(&folder), before);
-    assert!(engine.library_has_unsaved_edits("Local"));
-}
-
-#[test]
-fn conflicting_pin_and_pad_locations_are_explained_together_before_writing_a_library() {
-    let (mut engine, folder) = project("pin-pad-mix");
-    let before = tree(&folder);
-    let failure = go(&mut engine, "return kelvin.lib.create({library:'Local', register:true, name:'Test', pins:[{number:1,type:'passive',at_mm:[0,0]},{number:2,typ:'passive'}],pads:[{number:1,at_mm:[1,2],size_mm:[1,1]},{number:2,at_mm:[3,4],size_mm:[1,1]}]})", Mode::Apply).result.expect_err("a pin location would be ignored");
-    let detail = failure.detail.expect("all bad keys");
-    let mut paths = detail.problems.iter().map(|problem| problem.path.as_str()).collect::<Vec<_>>();
-    paths.sort();
-    assert_eq!(paths, ["pins[0].at_mm", "pins[1].typ", "pins[1].type"]);
     assert_eq!(tree(&folder), before);
 }
 

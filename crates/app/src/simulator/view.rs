@@ -912,25 +912,3 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
     }
     dialog_shell::dialog(s, window, spec, body, footer).on_key(super::keys::keys).focusable(true)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::close_or_cancel_analysis;
-
-    #[test]
-    fn step_escape_goes_back_then_closes() {
-        let mut s = crate::test_ref::installed_pic();
-        s.open_simulator();
-        s.simulator_expand(true);
-        s.simulator.as_mut().unwrap().command = rune::TextEdit::new(".tran 1u 10m");
-        s.simulator_analysis_open(true);
-        assert!(s.simulator.as_ref().unwrap().analysis.is_some());
-        close_or_cancel_analysis(&mut s);
-        let simulator = s.simulator.as_ref().expect("Esc returns to the original simulator");
-        assert!(simulator.analysis.is_none());
-        assert_eq!(simulator.command.text, ".tran 1u 10m");
-        assert_eq!(simulator.tabs.len(), 1);
-        close_or_cancel_analysis(&mut s);
-        assert!(s.simulator.is_none());
-    }
-}

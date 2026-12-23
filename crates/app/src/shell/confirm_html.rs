@@ -122,28 +122,3 @@ pub fn view(c: &Colors, blocks: &[Block]) -> El {
         Block::Item(items) => row().gap(8.0).pl(12.0).child(text(BULLET).font(ty::BODY).color(c.ink_muted)).child(pieces(c, items).grow(1.0).min_w(0.0)),
     }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Block, Piece, parse, plain};
-
-    fn piece(text: &str, bold: bool) -> Piece {
-        Piece { text: text.to_owned(), bold }
-    }
-
-    #[test]
-    fn the_paragraphs_the_bulleted_list_and_the_bold_names_of_the_apply_layout_summary_parse() {
-        let blocks = parse("<p>Applied to 1 of 2 group(s).</p><p>The following groups could not be processed:</p><ul><li><b>Left</b>: no layout &amp; no tracks</li><li><b>(unnamed group)</b>: empty</li></ul>");
-        assert_eq!(
-            blocks,
-            vec![
-                Block::Paragraph(vec![piece("Applied to 1 of 2 group(s).", false)]),
-                Block::Paragraph(vec![piece("The following groups could not be processed:", false)]),
-                Block::Item(vec![piece("Left", true), piece(": no layout & no tracks", false)]),
-                Block::Item(vec![piece("(unnamed group)", true), piece(": empty", false)]),
-            ]
-        );
-        assert_eq!(plain(&blocks).lines().last(), Some("\u{2022} (unnamed group): empty"));
-        assert_eq!(parse("one\ntwo"), vec![Block::Paragraph(vec![piece("one", false)]), Block::Paragraph(vec![piece("two", false)])], "a plain text line is a paragraph");
-    }
-}

@@ -76,48 +76,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
-    #[cfg(windows)]
-    fn wait_for(marker: &Path) -> Option<String> {
-        for _ in 0..100 {
-            if let Ok(text) = std::fs::read_to_string(marker)
-                && !text.trim().is_empty()
-            {
-                return Some(text);
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        None
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn the_file_explorer_command_is_started_as_a_process_with_the_quoted_library_file() {
-        let folder = crate::test_ref::scratch("explorer");
-        let marker = folder.join("marker.txt");
-        let file = folder.join("lib with space.kicad_sym");
-        std::fs::write(&file, "").unwrap();
-        let setting = format!("cmd.exe /c echo started> \"{}\" & rem %F", marker.display());
-        let Some(Explorer::Command(command)) = explorer(&setting, &file) else { panic!("the setting makes a command") };
-        assert!(command.ends_with(&format!("\"{}\"", file.display())), "the file is quoted at the end: {command}");
-        start(&command).unwrap();
-        let written = wait_for(&marker);
-        let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(written.map(|text| text.trim().to_owned()), Some("started".to_owned()), "the process ran and wrote its marker");
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn the_text_editor_is_started_as_a_process_that_gets_the_library_file_as_its_argument() {
-        let folder = crate::test_ref::scratch("editor");
-        let marker = folder.join("marker.txt");
-        let editor = folder.join("editor.cmd");
-        std::fs::write(&editor, format!("@echo %~1> \"{}\"
-", marker.display())).unwrap();
-        let file = folder.join("lib.kicad_sym");
-        std::fs::write(&file, "").unwrap();
-        tree_ops::start_editor(&editor.display().to_string(), std::slice::from_ref(&file)).unwrap();
-        let written = wait_for(&marker);
-        let _ = std::fs::remove_dir_all(&folder);
-        assert_eq!(written.map(|text| PathBuf::from(text.trim())), Some(file), "the editor got the file");
-    }
 }

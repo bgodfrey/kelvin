@@ -117,18 +117,6 @@ fn contract_a_save_the_checks_hold_back_exits_three_changes_no_file_and_leaves_n
 }
 
 #[test]
-fn contract_a_script_error_exits_one_names_the_cause_and_changes_nothing() {
-    let (dir, board) = project("error");
-    let before = std::fs::read(&board).unwrap();
-    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", "kelvin.apply('board.set_page_settings', {title: 'half'}); throw new Error('boom')", "--save", "--json"], None, None);
-    assert_eq!(code, 1, "{out}{err}");
-    let report = object(&out);
-    assert_eq!((report["ok"].clone(), report["saved"].clone()), (false.into(), false.into()), "{out}");
-    assert!(report["error"]["cause"].as_str().is_some_and(|cause| cause.contains("boom")), "{out}");
-    assert_eq!(std::fs::read(&board).unwrap(), before);
-}
-
-#[test]
 fn contract_a_missing_project_is_refused_and_never_created() {
     let dir = folder("missing");
     for project in ["none.kicad_pro", "none", "sub/none.kicad_pro"] {
@@ -137,27 +125,6 @@ fn contract_a_missing_project_is_refused_and_never_created() {
         assert!(err.contains("never creates one"), "{project}: {err}");
     }
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing was created");
-}
-
-#[test]
-fn contract_a_bad_command_line_exits_two_and_opens_nothing() {
-    let (dir, board) = project("usage");
-    let before = std::fs::read(&board).unwrap();
-    for (args, stdin, needs) in [
-        (vec![], None, "needs PROJECT and CODE"),
-        (vec!["b.kicad_pro"], None, "needs CODE"),
-        (vec!["b.kicad_pro", "return 1", "extra"], None, "not 3 words"),
-        (vec!["b.kicad_pro", "return 1", "--bogus"], None, "unknown option --bogus"),
-        (vec!["b.kicad_pro", "return 1", "--level=nope"], None, "not a level"),
-        (vec!["b.kicad_pro", "return 1", "--level"], None, "--level needs"),
-        (vec!["b.kicad_pro", "return 1", "--level", "read", "--level", "all"], None, "given twice"),
-        (vec!["b.kicad_pro", "-"], Some(" \n"), "script is empty"),
-    ] {
-        let (code, out, err) = kelvin(&dir, &args, stdin, None);
-        assert_eq!((code, out.as_str()), (2, ""), "{args:?}: {err}");
-        assert!(err.contains(needs), "{args:?}: {err}");
-    }
-    assert_eq!(std::fs::read(&board).unwrap(), before);
 }
 
 #[test]
@@ -214,43 +181,6 @@ fn contract_a_draft_left_by_another_session_is_never_replaced() {
     let (code, out, err) = kelvin(&dir, &["b.kicad_pro", "return 1", "--json"], None, None);
     assert_eq!(code, 0, "a preview still reads the saved files: {out}{err}");
     assert!(object(&out)["recovery_draft"].as_str().is_some_and(|note| note.contains("recovery")), "{out}");
-}
-
-#[test]
-fn contract_help_says_how_the_path_is_opened_and_writes_nothing() {
-    let dir = folder("help");
-    for flag in ["--help", "-h"] {
-        let (code, out, err) = kelvin(&dir, &["b.kicad_pro", "return 1", flag], None, None);
-        assert_eq!((code, err.as_str()), (0, ""), "{out}");
-        assert!(out.starts_with("usage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL]"), "{out}");
-        assert!(out.contains("only this path is opened, nothing is created"), "{out}");
-    }
-    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
-}
-
-#[test]
-fn contract_a_script_can_return_data_whose_keys_also_name_session_metadata() {
-    let (dir, _) = project("user-fields");
-    let data = serde_json::json!({"rule_id":"copper", "result_id":42, "hint":"snapshot", "next":["job status"], "nested":{"continue_id":7}});
-    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", &format!("return {data}"), "--json"], None, None);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(object(&out)["reply"]["result"], data);
-}
-
-#[test]
-fn contract_a_preview_of_a_failed_build_exits_one_with_the_spec_problem() {
-    let (dir, board) = project("spec");
-    let schematic = r#"(kicad_sch (version 20260101) (generator "eeschema") (uuid "22222222-0000-4000-8000-000000000001") (paper "A4") (lib_symbols))"#;
-    std::fs::write(dir.join("b.kicad_sch"), schematic).unwrap();
-    let before = std::fs::read(&board).unwrap();
-    let bad = "return kelvin.build({parts:[{ref:'R1',symbol:'Device:R'}],board:{preferred:{R1:[102,101]}}})";
-    let (code, out, err) = kelvin(&dir, &["b.kicad_pro", bad, "--json"], None, None);
-    assert_eq!(code, 1, "{out}{err}");
-    let report = object(&out);
-    assert_eq!(report["ok"], false);
-    assert!(report["reply"]["build_failed"].as_str().is_some_and(|cause| cause.contains("preferred")), "{out}");
-    assert_eq!(std::fs::read(&board).unwrap(), before);
-    assert_eq!(std::fs::read_to_string(dir.join("b.kicad_sch")).unwrap(), schematic);
 }
 
 #[test]

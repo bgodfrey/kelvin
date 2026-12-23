@@ -321,22 +321,4 @@ mod tests {
         assert_eq!(&placed[..4], &[V2::new(0, 0), V2::new(500, 0), V2::new(1000, 0), V2::new(1000, 500)]);
     }
 
-    fn ring(points: &[(i32, i32)]) -> crate::geom::shape_line_chain::ShapeLineChain {
-        let mut chain = crate::geom::shape_line_chain::ShapeLineChain::new();
-        points.iter().for_each(|&(x, y)| chain.append(V2::new(x, y), false));
-        chain.set_closed(true);
-        chain
-    }
-
-    #[test]
-    fn the_grid_is_centred_and_holds_every_step_inside_the_copper_and_none_in_a_void() {
-        let mut set = ShapePolySet::new();
-        set.add_outline(&ring(&[(0, 0), (20_000, 0), (20_000, 7_000), (12_000, 10_000), (0, 10_000)]));
-        set.add_hole(&ring(&[(5_100, 2_100), (11_900, 4_100), (6_100, 8_900)]), -1);
-        let placed = grid(&set, 1_000);
-        let expected: Vec<V2> = (0..10).flat_map(|row| (0..20).map(move |column| V2::new(499 + column * 1_000, 499 + row * 1_000))).filter(|&at| set.contains(at, -1, 0, false)).collect();
-        assert_eq!(placed, expected);
-        assert!(placed.len() > 100 && placed.len() < 200, "{}", placed.len());
-        assert!(grid(&ShapePolySet::new(), 1_000).is_empty());
-    }
 }

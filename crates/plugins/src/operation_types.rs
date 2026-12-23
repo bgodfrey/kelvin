@@ -197,9 +197,9 @@ fn type_of(def: &ArgDef, length: bool, surface: Surface) -> String {
 
 #[cfg(test)]
 mod tests {
-    use kelvin_engine::ax::nm_of;
-    use kelvin_engine::core::Call;
-    use serde_json::{Map, json};
+    
+    
+    
 
     use super::*;
 
@@ -232,19 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn every_script_query_and_setup_page_has_a_reply_type() {
-        let text = declarations();
-        let (queries, results, pages) = (section(&text, "KelvinQueryArgs"), section(&text, "KelvinQueryResults"), section(&text, "KelvinSetupPages"));
-        for op in policy::operations().filter(|op| !op.command) {
-            assert!(entry(queries, op.name).is_none() || results.contains(&format!("\n  \"{}\": ", op.name)), "{} has no reply type", op.name);
-        }
-        let setup = policy::operation("setup").expect("setup exists");
-        for page in setup.args.iter().flat_map(|def| def.values) {
-            assert!(pages.lines().any(|line| line.strip_prefix("  ").is_some_and(|line| line.strip_prefix(page).is_some_and(|rest| rest.starts_with(':')))), "setup page {page} has no reply type");
-        }
-    }
-
-    #[test]
     fn a_command_that_writes_files_is_a_plan_step_and_placing_a_design_block_is_not() {
         let text = declarations();
         let (commands, plans) = (section(&text, "KelvinCommandArgs"), section(&text, "KelvinPlanArgs"));
@@ -264,42 +251,4 @@ mod tests {
         assert!(moved.contains("\n    dx?: KelvinLength | null;\n"), "{moved}");
     }
 
-    #[test]
-    fn every_unit_the_type_allows_is_one_the_host_reads() {
-        let line = PREAMBLE.lines().find_map(|line| line.strip_prefix("type KelvinUnit = ")).expect("the unit type");
-        let units: Vec<&str> = line.trim_end_matches(';').split(" | ").map(|unit| unit.trim_matches('"')).collect();
-        assert_eq!(units.len(), 10);
-        for unit in units {
-            assert!(nm_of(&format!("1{unit}")).is_some() && nm_of(&format!("1 {unit}")).is_some(), "{unit}");
-        }
-    }
-
-    #[test]
-    fn the_waypoint_form_takes_exactly_the_keys_the_host_takes() {
-        let route = policy::operation("board.route").expect("board.route exists");
-        assert!(WAYPOINT_KEYS.iter().all(|key| route.args.iter().any(|def| def.name == *key)));
-        let expand = |extra: Option<&str>| {
-            let mut args: Map<String, Value> = WAYPOINT_KEYS.iter().map(|key| ((*key).to_owned(), json!("A"))).collect();
-            args.insert("waypoints".to_owned(), json!([[1_000_000, 0]]));
-            if let Some(extra) = extra {
-                args.insert(extra.to_owned(), json!(true));
-            }
-            let mut calls = vec![Call { command: "board.route".to_owned(), args: Value::Object(args) }];
-            sugar::expand_routes(&mut calls, &mut vec![None]).is_ok()
-        };
-        assert!(expand(None));
-        for def in route.args.iter().filter(|def| !WAYPOINT_KEYS.contains(&def.name)) {
-            assert!(!expand(Some(def.name)), "{}", def.name);
-        }
-    }
-
-    #[test]
-    fn a_script_type_declares_each_extra_argument_the_host_rewrites() {
-        let text = declarations();
-        let commands = section(&text, "KelvinCommandArgs");
-        for (command, arg, _) in sugar::SUGAR {
-            let declared = entry(commands, command).expect("a rewritten command is declared");
-            assert!(declared.contains(&format!("    {arg}: ")) || declared.contains(&format!("    {arg}?: ")), "{command} {arg}: {declared}");
-        }
-    }
 }

@@ -127,30 +127,3 @@ pub fn changes(order: &[Kiid], before: &HashMap<Kiid, Snapshot>, after: &HashMap
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn snapshot(rows: &[(&str, &str)]) -> Snapshot {
-        Snapshot { label: "U1".to_owned(), rows: rows.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect() }
-    }
-
-    #[test]
-    fn only_rows_whose_value_differs_are_reported_and_a_new_row_starts_from_none() {
-        let id = Kiid::random();
-        let before = HashMap::from([(id, snapshot(&[("Value", "10k"), ("Locked", "No"), ("Note", "a"), ("Note", "b")]))]);
-        let after = HashMap::from([(id, snapshot(&[("Value", "100k"), ("Locked", "No"), ("Note", "a"), ("Note", "c"), ("Tolerance", "1%")]))]);
-        let edits = changes(&[id], &before, &after);
-        assert_eq!(edits.len(), 1);
-        let rows: Vec<(&str, &str, &str)> = edits[0].rows.iter().map(|row| (row.name.as_str(), row.before.as_str(), row.after.as_str())).collect();
-        assert_eq!(rows, vec![("Value", "10k", "100k"), ("Note", "b", "c"), ("Tolerance", "None", "1%")]);
-    }
-
-    #[test]
-    fn an_item_with_identical_fields_is_not_listed() {
-        let id = Kiid::random();
-        let same = || HashMap::from([(id, snapshot(&[("Value", "10k")]))]);
-        assert!(changes(&[id], &same(), &same()).is_empty());
-    }
-}

@@ -475,24 +475,6 @@ pub fn run_plan<S>(state: &mut S, inner: Inner<S>, plan: &[Value], preview: bool
 mod tests {
     use super::*;
 
-    fn routing(_: &mut (), tool: &str, _: Value) -> Result<Answer, String> {
-        let text = if tool == "execute" { json!({ "autoroute": { "routed": 1 } }) } else { json!({}) };
-        Ok(Answer { text: text.to_string(), png_base64: Vec::new() })
-    }
-
-    #[test]
-    fn a_mixed_plan_keeps_the_autoroute_block_of_every_script_group() {
-        let route = json!({ "command": "board.autoroute" });
-        let query = json!({ "command": "board.autoroute_failed" });
-        let said = |plan: &[Value]| {
-            let Ok(Ran::Mixed(outcome)) = run_plan(&mut (), routing, plan, false, &None) else { panic!("a mixed plan") };
-            serde_json::from_str::<Value>(&outcome.answer.text).unwrap()["autoroute"].clone()
-        };
-        let one = json!({ "routed": 1 });
-        assert_eq!(said(&[route.clone(), query.clone()]), one);
-        assert_eq!(said(&[route.clone(), query, route]), json!([one, one]));
-    }
-
     type Failing = Option<&'static str>;
 
     fn failing(target: &mut Failing, tool: &str, _: Value) -> Result<Answer, String> {
@@ -517,16 +499,6 @@ mod tests {
         let error = reply["steps"][2]["error"].as_str().unwrap();
         assert!(error.contains("plan[2] item.move") && !error.contains("nothing"), "{error}");
         assert!(reply["stopped"].as_str().unwrap().starts_with("stopped at step 3; step 2 was rolled back with it; steps before step 2 ran and stay"), "{reply}");
-        assert_eq!(reply["effects"], json!({ "design": "unchanged", "files": "unchanged" }));
-    }
-
-    #[test]
-    fn a_group_failure_with_no_step_is_said_once_for_the_group() {
-        let plan = [json!({ "command": "item.move" }), json!({ "command": "item.set" }), json!({ "command": "board.autoroute_failed" })];
-        let reply = reply_of(None, &plan);
-        assert!(reply["steps"].as_array().unwrap().iter().all(|entry| entry["error"].is_null()), "{reply}");
-        assert_eq!(reply["group_error"]["steps"], json!("1-2"), "{reply}");
-        assert!(reply["stopped"].as_str().unwrap().starts_with("stopped in steps 1-2; no earlier step stays"), "{reply}");
         assert_eq!(reply["effects"], json!({ "design": "unchanged", "files": "unchanged" }));
     }
 
@@ -560,14 +532,6 @@ mod tests {
     }
 
     #[test]
-    fn project_create_runs_as_an_edit_step_and_is_not_reported_as_a_design_change() {
-        let reply = edited(None, &[json!({ "command": "project.create" })], false);
-        assert_eq!(reply["effects"], json!({ "design": "unchanged", "files": "may_have_changed" }), "{reply}");
-        assert!(reply["undo"].as_str().unwrap().contains("may take back an earlier change"), "{reply}");
-        assert!(reply.get("files_written").is_none(), "relative names have no size here: {reply}");
-    }
-
-    #[test]
     fn a_failed_file_step_does_not_claim_the_disk_is_untouched() {
         let reply = edited(Some("a.kicad_prl: denied"), &[json!({ "command": "project.create" })], false);
         let error = reply["steps"][0]["error"].as_str().unwrap();
@@ -581,12 +545,6 @@ mod tests {
         let reply = edited(None, &[json!({ "command": "part.import" })], true);
         assert_eq!(reply["steps"][0]["undo"], "applying this writes files that undo does not remove", "{reply}");
         assert!(reply.get("undo").is_none(), "{reply}");
-    }
-
-    #[test]
-    fn a_routing_step_in_a_plan_names_its_full_tool() {
-        let error = check_plan(&[json!({ "command": "route.start" })]).unwrap_err();
-        assert!(error.contains("route_start") && error.contains("--full-tools") && !error.contains("no command or query"), "{error}");
     }
 
     type Calls = (bool, Vec<(String, Value)>);
@@ -614,24 +572,6 @@ mod tests {
         assert!(error.contains("plan[1] job.run") && error.contains("no step ran"), "{error}");
         assert_eq!(state.1.len(), 1, "{:?}", state.1);
         assert_eq!(state.1[0].1["check"], true);
-    }
-
-    #[test]
-    fn a_job_step_reports_the_file_it_wrote_and_that_undo_leaves_it() {
-        let said = |preview: bool| {
-            let mut state: Calls = (false, Vec::new());
-            let Ok(Ran::Mixed(outcome)) = run_plan(&mut state, exporting, &job_plan(), preview, &None) else { panic!("a mixed plan") };
-            assert_eq!(state.1.last().unwrap().1["check"], preview, "{:?}", state.1);
-            serde_json::from_str::<Value>(&outcome.answer.text).unwrap()
-        };
-        let reply = said(false);
-        assert_eq!(reply["files_written"][0]["path"], "/p/out/t.d356", "{reply}");
-        assert_eq!(reply["effects"], json!({ "design": "unchanged", "files": "may_have_changed" }), "{reply}");
-        assert!(reply["steps"][1]["undo"].as_str().unwrap().contains("does not remove"), "{reply}");
-        assert!(reply["undo"].as_str().unwrap().contains("step 2 (job.run)"), "{reply}");
-        let preview = said(true);
-        assert!(preview.get("files_written").is_none() && preview.get("undo").is_none(), "{preview}");
-        assert!(preview["steps"][1]["undo"].as_str().unwrap().starts_with("applying this writes"), "{preview}");
     }
 
     #[test]

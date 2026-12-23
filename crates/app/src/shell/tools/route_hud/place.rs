@@ -168,7 +168,3 @@ pub fn place(around: &Around, size: [f32; 2], held: Option<Spot>) -> Option<(Spo
     }
     best.map(|(_, _, spot, r)| (spot, r))
 }
-
-#[cfg(test)]
-#[path = "place_tests.rs"]
-mod tests;

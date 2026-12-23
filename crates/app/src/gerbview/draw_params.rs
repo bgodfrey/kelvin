@@ -168,27 +168,3 @@ pub fn panel(s: &State) -> Option<El> {
         ),
     )
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::{Gerbview, load::Loaded};
-    use super::*;
-    use kelvin_engine::gerber::GerberImage;
-
-    fn three_layers() -> Gerbview {
-        let mut gerbview = Gerbview::default();
-        for (index, visible) in [true, false, true].into_iter().enumerate() {
-            gerbview.files.push(Loaded { name: format!("l{index}.gbr"), image: Default::default(), excellon: false, visible });
-            gerbview.slots[index] = Some(index);
-        }
-        gerbview.active = 1;
-        gerbview
-    }
-
-    fn turned(gerbview: &Gerbview) -> Vec<bool> {
-        gerbview.files.iter().map(|file| file.image.display_rotation != 0.0).collect()
-    }
-
-
-
-}

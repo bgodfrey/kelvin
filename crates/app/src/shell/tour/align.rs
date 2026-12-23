@@ -1,8 +1,6 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 
-#[cfg(test)]
-use kelvin_app::canvas::Canvas;
 use crate::shell::{BOARD, SHEET, State};
 
 const SHEET_IU_NM: f64 = 100.0;
@@ -79,24 +77,6 @@ pub fn fit(anchors: &Anchors, extent: [f64; 4], slot: [f64; 2], docked: [f64; 2]
     let middle = [(extent[0] + extent[2]) / 2.0, (extent[1] + extent[3]) / 2.0];
     let at = |board: [f64; 2]| [centre[0] + (board[0] - middle[0]) * k, centre[1] + (board[1] - middle[1]) * k];
     Layout { board_per_nm: k, window: [at(anchors.board[0]), at(anchors.board[1])] }
-}
-
-#[cfg(test)]
-pub fn screen_of(canvas: &Canvas, world: [f64; 2]) -> [f64; 2] {
-    let flip = if canvas.scene.mirror { -1.0 } else { 1.0 };
-    let [width, height] = canvas.viewport();
-    [width / 2.0 + flip * (world[0] - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (world[1] - canvas.center[1]) * canvas.points_per_nm]
-}
-
-#[cfg(test)]
-pub fn drift(anchors: &Anchors, board: &Canvas, sheet: &Canvas, pixels_per_point: f64) -> [f64; 2] {
-    let mut worst = [0.0f64; 2];
-    for (k, worst) in worst.iter_mut().enumerate() {
-        let on_board = screen_of(board, anchors.board[k]);
-        let on_sheet = screen_of(sheet, anchors.sheet[k]);
-        *worst = (on_board[0] - on_sheet[0]).abs().max((on_board[1] - on_sheet[1]).abs()) * pixels_per_point;
-    }
-    worst
 }
 
 impl State {

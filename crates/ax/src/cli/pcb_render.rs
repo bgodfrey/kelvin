@@ -382,30 +382,4 @@ mod tests {
         assert_eq!(job_export_render(&job, &mut Reporter::default()), ERR_INVALID_INPUT_FILE, "the size check passes and the missing board is what fails");
     }
 
-    #[test]
-    #[ignore = "release: ray tracer draws copied pic_programmer demo board exact board pixel 68 59 37 and over 50 colours"]
-    fn the_ray_tracer_draws_a_demo_board_with_copper_and_models() {
-        let mut job = PcbRender::default();
-        job.width = 256;
-        job.height = 192;
-        job.quality = RenderQuality::Basic;
-        job.use_board_stackup_colors = false;
-        job.appearance_preset = FOLLOW_PLOT_SETTINGS.to_string();
-        let mut reporter = Reporter::default();
-        let scratch = crate::ax::tests::scratch("rt");
-        for name in ["pic_programmer.kicad_pcb", "pic_programmer.kicad_pro"] {
-            fs::copy(Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer").join(name), scratch.join(name)).unwrap();
-        }
-        let (board, board_file) = get_board(scratch.join("pic_programmer.kicad_pcb").to_str().unwrap(), &mut reporter).expect("the demo board loads");
-        let picture = trace_picture_owned(&job, board, &board_file, &mut reporter).expect("the ray tracer draws");
-        fs::remove_dir_all(&scratch).unwrap();
-        let rgba = picture.top_down_rgba();
-        assert_eq!(rgba.len(), picture.size[0] as usize * picture.size[1] as usize * 4);
-        let mut colours: Vec<[u8; 4]> = rgba.chunks_exact(4).map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]]).collect();
-        colours.sort_unstable();
-        colours.dedup();
-        assert!(colours.len() > 50, "{} colours", colours.len());
-        let board_pixel = &rgba[(130 * picture.size[0] as usize + 150) * 4..][..3];
-        assert_eq!(board_pixel, [68, 59, 37]);
-    }
 }

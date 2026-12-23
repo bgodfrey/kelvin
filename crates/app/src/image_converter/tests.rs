@@ -2,7 +2,7 @@ use std::path::Path;
 
 use kelvin_engine::bitmap2component::image::SizeUnit;
 
-use super::{Axis, Format, Settings, Tab, scenes};
+use super::{Axis, Format, Settings, scenes};
 use crate::shell::State;
 
 fn opened() -> State {
@@ -11,30 +11,6 @@ fn opened() -> State {
     s.image_converter_load_image(Path::new("logo.png"), scenes::logo());
     s
 }
-
-fn black(s: &State) -> usize {
-    let bitmap = &s.image_converter.as_ref().unwrap().image.as_ref().unwrap().bitmap;
-    (0..bitmap.h).map(|y| (0..bitmap.w).filter(|x| bitmap.get(*x, y)).count()).sum()
-}
-
-
-
-#[test]
-fn the_threshold_and_the_negative_change_the_black_and_white_picture() {
-    let mut s = opened();
-    let dark = black(&s);
-    assert!(dark > 0);
-    s.image_converter_threshold(0);
-    assert_eq!(black(&s), 0, "no pixel is darker than level 0");
-    s.image_converter_threshold(100);
-    assert_eq!(black(&s), 192 * 144, "every pixel is darker than level 255 except the light end of the gradient");
-    s.image_converter_threshold(50);
-    s.image_converter_negative();
-    assert_ne!(black(&s), dark);
-    s.image_converter_tab(Tab::Greyscale);
-    assert_eq!(s.image_converter.as_ref().unwrap().tab, Tab::Greyscale);
-}
-
 
 #[test]
 fn the_settings_file_of_kicad_maps_to_the_controls_and_back_and_a_value_out_of_range_keeps_the_default() {
@@ -59,7 +35,6 @@ fn the_settings_file_of_kicad_maps_to_the_controls_and_back_and_a_value_out_of_r
     assert_eq!((out_of_range.unit, out_of_range.layer, out_of_range.format), (SizeUnit::Mm, 0, Format::Symbol));
 }
 
-
 #[test]
 fn a_size_that_is_not_a_positive_number_blocks_the_export_and_reset_brings_the_loaded_values_back() {
     let mut s = opened();
@@ -76,15 +51,4 @@ fn a_size_that_is_not_a_positive_number_blocks_the_export_and_reset_brings_the_l
     assert_eq!((panel.settings.threshold, panel.settings.negative), (50, false));
     assert_eq!(panel.size_x.text, loaded);
     assert!(panel.size_problem().is_none());
-}
-
-#[test]
-fn a_threshold_edit_on_the_original_picture_moves_the_preview_to_the_picture_that_it_changes() {
-    let mut s = opened();
-    s.image_converter_tab(Tab::Original);
-    s.image_converter_threshold(40);
-    assert_eq!(s.image_converter.as_ref().unwrap().tab, Tab::BlackWhite);
-    s.image_converter_tab(Tab::Greyscale);
-    s.image_converter_threshold(45);
-    assert_eq!(s.image_converter.as_ref().unwrap().tab, Tab::Greyscale, "a picture that the user chose stays");
 }

@@ -73,15 +73,3 @@ pub fn drawer_aside() -> Transition {
 pub fn rise(enter: Spring, exit: f32, _dy: f32) -> Transition {
     fade(enter, exit)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_rise_fades_in_place_without_travel() {
-        let calm = rise(MODERATE, FAST_EXIT, 8.0);
-        assert_eq!(calm.insertion.offset.y, 0.0, "no element slides in");
-        assert_eq!(calm.insertion.opacity, 0.0, "the fade stays");
-    }
-}

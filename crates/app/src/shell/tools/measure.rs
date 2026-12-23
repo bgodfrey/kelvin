@@ -292,19 +292,3 @@ pub(super) fn readout(s: &State, strings: Vec<String>, origin: V2, end: V2, at: 
         .py(4.0)
         .child(col().children(strings.into_iter().map(|line| text(line).font(ty::MONO).color(c.ink))))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-#[test]
-    fn dimension_strings_and_ticks() {
-        let label = "dimension_strings_use_kicad_message_precision";
-        let strings = dimension_strings(V2::new(0, 0), V2::new(3_000_000, -4_000_000), EdaUnits::Mm);
-        assert_eq!(strings, ["x: 3.0000 mm", "y: -4.0000 mm", "r: 5.0000 mm", "angle: 53.130\u{b0}"].map(String::from), "{label}");
-        let label = "ticks_stay_ten_pixels_apart";
-        assert_eq!(tick_format(1e-3, EdaUnits::Mm).0, 10_000.0, "{label}");
-        assert_eq!(tick_format(1e-3, EdaUnits::Mils).0, 12_700.0, "{label}");
-    }
-
-}

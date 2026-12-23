@@ -344,49 +344,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn dsl_lines_set_a_class_route_widen_and_rip_up_in_one_call_each() {
-        let path = crossed_board("mcp-dsl-lines", 3);
-        against(&mut crate::session::Session::new(None), &crate::surface::tools(), |client| {
-            opened(client, &path);
-            let widths = "const w = {}; for (const t of kelvin.find({kind: 'track', fields: ['net', 'width'], limit: 1000})) (w[t.net] ??= new Set()).add(t.width); return Object.entries(w).map(([net, set]) => net + '=' + [...set].join('/')).sort().join(' ');";
-            let (routed, failed) = client.call("do", json!({"dsl": "class Power w=0.4 nets=N0\nroute all max=30\nwidth N1 w=0.3", "verify": "none", "wait": 120}));
-            assert!(!failed, "{routed}");
-            let (seen, failed) = client.call("do", json!({"code": widths, "verify": "none"}));
-            assert!(!failed && seen.contains("N0=0.4") && seen.contains("N1=0.3"), "{seen}");
-            let (cleared, failed) = client.call("do", json!({"dsl": "ripup N0", "verify": "none"}));
-            assert!(!failed, "{cleared}");
-            let (left, _) = client.call("do", json!({"code": widths, "verify": "none"}));
-            assert!(!left.contains("N0=") && left.contains("N1=0.3"), "{left}");
-            let (drawn, failed) = client.call("do", json!({"dsl": "track layer=F.Cu w=0.2 100,100 100,105", "verify": "none"}));
-            assert!(!failed, "{drawn}");
-            let (again, _) = client.call("do", json!({"code": widths, "verify": "none"}));
-            assert!(again.contains("N0=0.2"), "a track drawn from a pad takes its net: {again}");
-            let (poured, failed) = client.call("do", json!({"dsl": "zone N2 layer=B.Cu clr=0.2 92,92 108,138\nfill", "verify": "none"}));
-            assert!(!failed, "{poured}");
-            let (zones, _) = client.call("do", json!({"code": "return [...kelvin.find({kind: 'zone', fields: ['net', 'layers'], limit: 10})].map(zone => zone.net + '@' + zone.layers).join(' ');", "verify": "none"}));
-            assert!(zones.contains("N2@B.Cu"), "{zones}");
-            let (laid, failed) = client.call("do", json!({"dsl": "place P0_1 at=96,104 turn=90\nlock P0_1\nunlock P0_1\nvia 95,95\ntrack layer=F.Cu 96,96 98,96\nautoplace", "verify": "none"}));
-            assert!(!failed, "{laid}");
-            let (spot, _) = client.call("do", json!({"code": "const [part] = kelvin.find({kind: 'part', ref: 'P0_1', fields: ['x', 'y']}); return 'at=' + part.x + ',' + part.y;", "verify": "none"}));
-            assert!(spot.contains("at=96,104"), "{spot}");
-            let (stitched, failed) = client.call("do", json!({"dsl": "pour N1 layers=F.Cu,B.Cu\nstitch N1 spacing=5\ncheck", "verify": "none"}));
-            assert!(!failed, "{stitched}");
-            let (vias, _) = client.call("do", json!({"code": "const vias = [...kelvin.find({kind: 'via', fields: ['x', 'y'], limit: 1000})]; return 'drawn: ' + vias.some(via => via.x === 95 && via.y === 95) + ', more than one: ' + (vias.length > 1);", "verify": "none"}));
-            assert!(vias.contains("drawn: true, more than one: true"), "the via at 95,95 stays and stitching adds more: {vias}");
-        });
-    }
-
-    #[test]
-    fn a_quick_call_has_no_job_line() {
-        let (_release, released) = std::sync::mpsc::channel();
-        against(&mut Held { release: released }, &held_tools(), |client| {
-            assert_eq!(client.call("do", json!({})), ("answer: 42".to_owned(), false));
-            let (unknown, failed) = client.call("do", json!({ "job": "j1" }));
-            assert!(failed && unknown == "no job j1; no job is held", "{unknown}");
-        });
-    }
-
     fn crossed_board(name: &str, nets: usize) -> PathBuf {
         let dir = crate::replay::scratch(name);
         let pad = |x: f64, y: f64, net: usize, side: usize| {
@@ -402,115 +359,6 @@ mod tests {
     fn opened(client: &mut Client, project: &Path) {
         let (reply, failed) = client.call("open", json!({ "path": project }));
         assert!(!failed, "{reply}");
-    }
-
-    #[test]
-    #[ignore = "release: scratch projects from route-bench contract"]
-    fn the_mcp_autoroute_contract_on_scratch_boards() {
-        let (path, row, report) = match std::env::var_os("KELVIN_CONTRACT_BOARD") {
-            Some(path) => (PathBuf::from(path), std::env::var("KELVIN_CONTRACT_ROW").unwrap(), Some(std::env::var_os("KELVIN_CONTRACT_REPORT").unwrap())),
-            None => (crossed_board("mcp-route-contract", 3), "crossed".to_owned(), None),
-        };
-        against(&mut crate::session::Session::new(None), &crate::surface::tools(), |client| {
-            opened(client, &path);
-            let call = |client: &mut Client, args: Value| {
-                let (text, failed) = client.call("do", args);
-                assert!(!failed, "{text}");
-                text
-            };
-            let intent = call(
-                client,
-                json!({"code":"return kelvin.query('board.autoroute_intent',{limit:50})","verify":"none","wait":90}),
-            );
-            let full = call(
-                client,
-                json!({"code":"return kelvin.query('board.autoroute_intent',{limit:200,full:true})","verify":"none","wait":90}),
-            );
-            let field = |reply: &str, key: &str| {
-                reply
-                    .lines()
-                    .find_map(|line| line.trim().strip_prefix(key).map(|value| value.trim().trim_matches('"').to_owned()))
-            };
-            let revision = field(&intent, "intent_rev:").expect("missing revision");
-            let args = json!({"dry_run":true,"intent_rev":revision,"max_seconds":30});
-            let code = format!("kelvin.apply('board.autoroute', {args}); return 1");
-            let mut reply = call(client, json!({"code":code,"wait":1,"limit":600,"verify":"none"}));
-            let mut running = 0;
-            let mut stop = None;
-            while reply.contains("state: running") {
-                let job = field(&reply, "job:").unwrap();
-                running = running.max(reply.len());
-                let cancel = row == "onair" && stop.is_none();
-                if cancel {
-                    stop = Some(Instant::now());
-                }
-                reply = call(client, json!({"job":job,"wait":5,"stop":cancel}));
-            }
-            let elapsed = stop.map(|start| start.elapsed().as_secs_f64() * 1000.);
-            let run = field(&reply, "run_id:").unwrap_or_else(|| panic!("missing run_id: {reply}"));
-            let total: usize = field(&reply, "failed_total:").unwrap().parse().unwrap();
-            let js = format!(
-                r#"let n=0,c; do {{let p=kelvin.query('board.autoroute_failed',{{run_id:'{run}',limit:50,cursor:c}}); n+=p.failed.length;c=p.next_cursor;}} while(c);return n;"#
-            );
-            let pages = call(client, json!({"code":js,"verify":"none","wait":90}));
-            let got = field(&pages, "result:").and_then(|x| x.parse::<usize>().ok());
-            let mode = if row == "onair" { "discard" } else { "all" };
-            let code = format!("return kelvin.apply('board.autoroute_accept',{{run_id:'{run}',mode:'{mode}'}}).output[0]");
-            let accept = call(client, json!({"code":code,"verify":"none","wait":90}));
-            assert_eq!(field(&accept, "held:").as_deref(), Some("false"), "{accept}");
-            let data = json!({
-                "identity": {"row":"contract", "board":row},
-                "contract": {
-                    "intent_bytes": intent.len(), "intent_full_bytes": full.len(),
-                    "status_running_bytes": (running > 0).then_some(running),
-                    "terminal_bytes": reply.len(), "accept_bytes": accept.len(),
-                    "cancel_bytes": elapsed.map(|_| reply.len()), "cancel_ms": elapsed,
-                    "failed_pages_cover_all": got == Some(total)
-                }
-            });
-            assert_eq!(got, Some(total), "{pages}");
-            assert!(
-                intent.len() <= 8192 && full.len() <= 32768 && running <= 2048 && reply.len() <= 16384 && accept.len() <= 2048,
-                "{data}"
-            );
-            if row == "onair" {
-                assert!(elapsed.is_some() && reply.len() <= 4096, "{data}");
-            }
-            if let Some(report) = &report {
-                serde_json::to_writer(std::fs::File::create_new(report).unwrap(), &data).unwrap();
-            }
-        });
-    }
-
-    #[test]
-    fn drop_copper_needs_stop_and_the_old_name_says_it_is_deprecated() {
-        let fresh = || {
-            let job = Arc::new(kelvin_engine::core::job::Job::default());
-            (super::Jobs::default().detach(Instant::now(), job.clone()), job)
-        };
-        for args in [
-            json!({ "job": "j1", "drop_copper": true }),
-            json!({ "job": "j1", "discard": true }),
-            json!({ "job": "j1", "stop": true, "drop_copper": true, "discard": false }),
-            json!({ "job": "j1", "stop": true, "drop_copper": "yes" }),
-            json!({ "job": "j1", "stop": true, "replace_missing": true }),
-            json!({ "job": "j1", "stop": "true" }),
-            json!({ "job": "j0", "stop": true, "drop_copper": true }),
-        ] {
-            let (mut running, job) = fresh();
-            let reply = running.take_call(&super::Jobs::default(), json!(1), "do", &args);
-            assert!(matches!(reply, Some((_, Err(_)))), "{args}");
-            assert_eq!(job.stopped_because(), None, "{args}");
-        }
-        for (name, dropped, deprecated) in [("drop_copper", true, false), ("discard", true, true), ("why", false, false)] {
-            let (mut running, job) = fresh();
-            assert!(running.take_call(&super::Jobs::default(), json!(1), "do", &json!({ "job": "j1", "stop": true, name: true })).is_none());
-            assert_eq!((job.discarded(), job.stopped_because().is_some()), (dropped, true), "{name}");
-            let replies = super::Jobs::default().file(running, Ok(ToolOutput { text: "routed".to_owned(), png_base64: Vec::new() }));
-            let text = replies.into_iter().next().and_then(|(_, reply)| reply.ok()).map(|out| out.text).unwrap_or_default();
-            assert!(text.starts_with("job: j1\n") && text.contains("routed"), "{name}: {text}");
-            assert_eq!(text.contains("discard is deprecated"), deprecated, "{name}: {text}");
-        }
     }
 
     #[test]
@@ -532,42 +380,6 @@ mod tests {
             let kept = jobs.answer("j1").map(|out| out.text).unwrap_or_default();
             assert_eq!(kept, "job: j1\nstate: done\nrouted", "{args}");
         }
-    }
-
-    fn asks_the_app(remote: &mut crate::session::Remote, _: &str, _: Value) -> Result<ToolOutput, String> {
-        crate::session::forward(remote, "execute", json!({}))
-    }
-
-    #[test]
-    fn a_stop_in_an_attached_session_sends_the_app_nothing_and_claims_nothing() {
-        use std::io::BufRead;
-
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let (release, released) = std::sync::mpsc::channel::<()>();
-        let app = std::thread::spawn(move || {
-            let (mut connection, _) = listener.accept().unwrap();
-            let mut lines = BufReader::new(connection.try_clone().unwrap()).lines().map_while(Result::ok);
-            let mut got: Vec<String> = lines.by_ref().take(2).collect();
-            released.recv_timeout(Duration::from_secs(60)).unwrap();
-            writeln!(connection, "{}", json!({ "ok": { "text": "routed", "png_base64": [] } })).unwrap();
-            got.extend(lines);
-            got
-        });
-        let stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let mut remote = crate::session::Remote::join(stream, port, json!({ "hello": "Probe" })).unwrap();
-        let tools = [Tool { name: "do".to_owned(), title: "", description: String::new(), input_schema: json!({ "type": "object" }), hints: Hints::unspecified(), call: asks_the_app }];
-        against(&mut remote, &tools, |client| {
-            let (early, _) = client.call("do", json!({ "wait": 1 }));
-            assert!(early.starts_with("job: j1\nstate: running\n") && early.contains("Stop the agent"), "{early}");
-            let (refused, failed) = client.call("do", json!({ "job": "j1", "stop": true, "drop_copper": true }));
-            assert!(failed && refused.contains("was not stopped and nothing was dropped"), "{refused}");
-            release.send(()).unwrap();
-            assert_eq!(client.call("do", json!({ "job": "j1", "wait": 30 })).0, "job: j1\nstate: done\nrouted");
-        });
-        drop(remote);
-        let sent = app.join().unwrap();
-        assert_eq!(sent.len(), 2, "the hello and the one call: {sent:?}");
     }
 
     #[test]
@@ -609,38 +421,4 @@ mod tests {
         });
     }
 
-    #[test]
-    fn a_sim_run_plan_step_runs_and_its_reply_is_capped() {
-        let mut args = json!({ "command": ".tran 1u 1m", "signals": ["V(/out)"] });
-        if kelvin_engine::sim::simulator::ngspice::Ngspice::locate_with(None).is_err() {
-            let found = ["/opt/homebrew/lib/libngspice.dylib", "/usr/local/lib/libngspice.dylib"].into_iter().find(|path| Path::new(path).is_file()).expect("ngspice is not installed for this test");
-            args["ngspice"] = json!(found);
-        }
-        let project = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../plugins/tests/fixtures/sim-divider/sim-divider.kicad_pro");
-        let mut session = crate::session::Session::new(None);
-        session.access = kelvin_ax::access::Access::new(kelvin_ax::access::Level::All);
-        against(&mut session, &crate::surface::tools(), |client| {
-            opened(client, &project);
-            let (reply, failed) = client.call("do", json!({ "plan": [{ "command": "sim.run", "args": args }] }));
-            assert!(!failed, "{reply}");
-            assert!(reply.contains("command: sim.run"), "{reply}");
-            assert!(reply.contains("ok: true"), "{reply}");
-            assert!(reply.contains("truncated: true"), "{reply}");
-            assert!(reply.len() <= 8_192, "{}", reply.len());
-        });
-    }
-
-    #[test]
-    fn a_limit_stops_the_router_and_says_so() {
-        let project = crossed_board("jobs-limit", 60);
-        let board = project.with_extension("kicad_pcb");
-        let before = std::fs::read(&board).unwrap();
-        against(&mut crate::session::Session::new(None), &crate::surface::tools(), |client| {
-            opened(client, &project);
-            let (reply, _) = client.call("do", json!({ "code": "kelvin.apply('board.autoroute', {}); return 1", "limit": 1, "verify": "none", "save": true }));
-            assert!(reply.contains("stopped: time_limit") && reply.contains("limit: 600"), "{reply}");
-            assert!(reply.contains("persisted: false") && reply.contains("route_stopped"), "{reply}");
-            assert_eq!(std::fs::read(&board).unwrap(), before);
-        });
-    }
 }

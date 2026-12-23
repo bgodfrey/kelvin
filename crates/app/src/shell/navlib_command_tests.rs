@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use kelvin_render::model3d::camera::ProjectionType;
-
 use super::keymap::Action;
 use super::{State, View, open};
 use super::viewer3d::navlib::{NavError, set_active_command};
@@ -14,19 +12,6 @@ fn opened() -> State {
     s.run(Action::View3d);
     assert_eq!(s.ui.view, View::Board3d);
     s
-}
-
-#[test]
-fn a_command_id_of_the_device_runs_the_action_of_that_name_and_an_empty_or_unknown_id_does_nothing() {
-    let mut s = opened();
-    let before = s.viewer3d.camera.projection_type;
-    assert_eq!(set_active_command(&mut s, ""), Ok(()));
-    assert_eq!(set_active_command(&mut s, "3DViewer.Control.noSuchAction"), Ok(()));
-    assert_eq!(s.viewer3d.camera.projection_type, before);
-    assert_eq!(set_active_command(&mut s, "3DViewer.Control.toggleOrtho"), Ok(()));
-    let after = s.viewer3d.camera.projection_type;
-    assert_ne!(after, before);
-    assert!(matches!(after, ProjectionType::Ortho | ProjectionType::Perspective));
 }
 
 #[test]

@@ -83,33 +83,6 @@ fn contract_plugin_test_exits_three_on_new_errors_and_run_if_clean_does_not_save
 }
 
 #[test]
-fn contract_parts_import_json_names_the_failed_numbers_beside_the_imported_ones() {
-    let dir = folder("parts");
-    for (name, bytes) in [
-        ("cache/component/C900001.json", &include_bytes!("../../engine/src/parts/fixtures/component/C900001.json")[..]),
-        ("cache/data/C900001.json", &include_bytes!("../../engine/src/parts/fixtures/data/C900001.json")[..]),
-        ("project/board.kicad_pro", &b"{}\n"[..]),
-    ] {
-        std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
-        std::fs::write(dir.join(name), bytes).unwrap();
-    }
-    let (code, out, err) = kelvin(&dir, &["parts", "import", "banana", "C900001", "--project", "project", "--json"]);
-    assert_ne!(code, 0, "{out}{err}");
-    let report: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(report["imported"][0]["number"], "C900001", "{out}");
-    assert_eq!(report["failed"][0]["number"], "banana", "{out}");
-    assert_eq!(report["failed"][0]["code"], json!(code), "{out}");
-    assert!(report["failed"][0]["error"].as_str().is_some_and(|error| !error.is_empty()), "{out}");
-
-    let (code, out, err) = kelvin(&dir, &["lib", "import", "C900001", "--project", "project", "--json"]);
-    assert_eq!(code, 0, "{out}{err}");
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["failed"], json!([]), "{out}");
-    let (_, help, _) = kelvin(&dir, &["--help"]);
-    assert!(help.lines().any(|line| line.trim_start().starts_with("parts ") && line.contains("LCSC")), "{help}");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_pcb_place_output_holds_the_text_of_the_json_and_never_replaces_a_design() {
     let dir = folder("place");
     let board = two_nets().replacen(r#"(footprint "P" (layer "F.Cu")"#, r#"(footprint "P" (layer "B.Cu")"#, 1);

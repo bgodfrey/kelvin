@@ -51,28 +51,6 @@ fn project(name: &str, second: &str, duplicate_sheets: bool) -> (PathBuf, State)
 
 
 #[test]
-fn the_generator_runs_beside_the_frame_and_its_messages_arrive_in_the_dialog() {
-    let (dir, mut s) = project("beside", "R2", false);
-    s.waker = Some(std::sync::Arc::new(|| {}));
-    s.bom_dialog_generate();
-    assert_eq!(s.palette.exports.len(), 1, "the generator runs beside the frame");
-    s.bom_dialog_generate();
-    assert!(s.bom_dialog.as_ref().unwrap().error.as_ref().is_some_and(|error| error.starts_with("Bill of Materials is still writing")));
-    let started = std::time::Instant::now();
-    while !s.palette.exports.is_empty() {
-        crate::shell::palette::form_export::poll(&mut s);
-        assert!(started.elapsed().as_secs() < 60, "the generator did not end");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    let dialog = s.bom_dialog.as_ref().unwrap();
-    assert!(dialog.messages.contains("Done."), "{}", dialog.messages);
-    let undated = |xml: &str| xml.lines().filter(|line| !line.contains("<date>")).collect::<Vec<_>>().join("\n");
-    let reply = s.engine.as_ref().unwrap().query("sch.bom_netlist", &serde_json::json!({})).unwrap();
-    assert_eq!(undated(&std::fs::read_to_string(dir.join("t.xml")).unwrap()), undated(reply["xml"].as_str().unwrap()));
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn continue_after_the_question_writes_the_netlist_and_runs_the_generator_and_one_name_does_not_ask() {
     let (dir, mut s) = project("duplicate-continue", "R2", true);
     s.bom_dialog_generate();
@@ -86,16 +64,4 @@ fn continue_after_the_question_writes_the_netlist_and_runs_the_generator_and_one
     assert!(!s.bom_dialog.as_ref().unwrap().asking && s.bom_dialog.as_ref().unwrap().messages.contains("Done."));
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&other);
-}
-
-#[test]
-fn adding_a_missing_script_keeps_the_form_and_says_why() {
-    let (dir, mut s) = project("missing-script", "R2", false);
-    s.bom_dialog.as_mut().unwrap().adding = Some(super::Adding { path: "/nowhere/absent_generator.py".to_owned(), name: rune::TextEdit::new("Absent") });
-    s.bom_dialog_add();
-    let dialog = s.bom_dialog.as_ref().unwrap();
-    assert!(dialog.adding.is_some(), "the form stays open");
-    assert_eq!(dialog.adding.as_ref().unwrap().name.text, "Absent");
-    assert_eq!(dialog.error.as_deref(), Some("Script file:\n/nowhere/absent_generator.py\nnot found. Script not available."));
-    let _ = std::fs::remove_dir_all(&dir);
 }

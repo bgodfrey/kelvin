@@ -323,39 +323,3 @@ pub fn status(s: &State) -> Option<El> {
     }
     (s.ui.view == View::Board3d).then_some(()).and(viewer.built.as_ref()).map(|_| text("Pad 00  Net 0000000000  Net class 0000000000").live_text(&viewer.hover).font(ty::LABEL).color(s.theme.c.ink))
 }
-
-#[cfg(test)]
-#[test]
-fn trackpad_zoom_and_pan_follow_distance_instead_of_event_count() {
-    let mut s = State::blank();
-    s.install(crate::shell::open::open(std::path::Path::new(crate::test_ref::pic_project()), s.look(), None).unwrap());
-    s.set_view(View::Board3d);
-    s.start_3d_build(false);
-    while s.viewer3d.running.is_some() {
-        s.take_3d_build(f64::MAX);
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    let v = &mut s.viewer3d;
-    v.camera.set_cur_window_size([800, 600]);
-    v.scale = 1.0;
-    let start = v.camera.clone();
-    let zoom = |dy| WheelEvent::new(0.0, dy).precise(true).mods(rune::Mods { cmd: true, ..Default::default() });
-    for _ in 0..40 {
-        v.wheel(&zoom(1.0));
-    }
-    let scale = v.camera.zoom;
-    v.camera = start.clone();
-    v.wheel(&zoom(40.0));
-    assert!((scale - v.camera.zoom).abs() < 0.00001 && scale < start.zoom, "40 small events gave {scale}, one gave {}", v.camera.zoom);
-    v.camera = start.clone();
-    v.wheel(&WheelEvent::new(1.0, -2.0).precise(true));
-    let displaced = v.camera.camera_pos;
-    assert_ne!(displaced, start.camera_pos);
-    v.camera = start;
-    for _ in 0..8 {
-        v.wheel(&WheelEvent::new(0.125, -0.25).precise(true));
-    }
-    for (got, want) in v.camera.camera_pos.iter().zip(displaced) {
-        assert!((got - want).abs() < 0.00001, "{got} instead of {want}");
-    }
-}

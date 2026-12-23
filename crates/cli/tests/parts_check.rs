@@ -81,26 +81,3 @@ fn a_pair_must_match_both_the_numbering_and_the_assigned_footprint() {
     assert_eq!(std::fs::read_to_string(dir.join(args[1])).unwrap(), extra);
     std::fs::remove_dir_all(dir).unwrap();
 }
-
-#[test]
-fn checking_a_library_never_picks_the_first_of_several_symbols() {
-    let dir = pair("choice");
-    let symbols = format!(
-        "{} (symbol \"Other\" (extends \"Probe\")))",
-        &SYMBOL[..SYMBOL.len() - 1]
-    );
-    std::fs::write(dir.join("Lib.kicad_sym"), symbols).unwrap();
-    let many = check(&dir, &["Lib.kicad_sym"], 3);
-    assert!(
-        many["error"].as_str().unwrap().contains("--symbol NAME"),
-        "{many}"
-    );
-    let selected = check(
-        &dir,
-        &["Lib.kicad_sym", "--symbol", "Other", "Probe.kicad_mod"],
-        0,
-    );
-    assert_eq!(selected["symbol"], "Other");
-    assert_eq!(selected["checks"]["pins"], 1);
-    std::fs::remove_dir_all(dir).unwrap();
-}

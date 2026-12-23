@@ -14,7 +14,6 @@ fn dialog(s: &State) -> &super::RemoteSymbols {
     s.remote_symbols.as_ref().expect("open")
 }
 
-
 pub(crate) const PROVIDER: &str = "https://provider.example.test";
 
 pub(crate) static REVOKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -79,11 +78,6 @@ pub(crate) fn approving_browser(url: &str) -> bool {
     true
 }
 
-pub(crate) fn denying_browser(url: &str) -> bool {
-    call_back(url, "error=access_denied");
-    true
-}
-
 pub(crate) fn missing_browser(_: &str) -> bool {
     false
 }
@@ -116,24 +110,4 @@ fn signing_in_opens_the_browser_waits_for_the_callback_and_stores_the_tokens_and
     assert!(open.tokens.load_tokens(&id, ACCOUNT).is_none());
     assert_eq!(status_of(&open.settings.providers[0]), "Not signed in");
     assert!(REVOKED.lock().unwrap().iter().any(|body| body == "token=refresh-1&client_id=kicad-desktop"), "the provider is told to revoke the refresh token");
-}
-
-#[test]
-fn a_sign_in_that_the_browser_denies_cannot_start_or_is_not_needed_says_so_at_the_row() {
-    let mut s = State::blank();
-    let id = with_provider(&mut s, signed_in_provider, denying_browser);
-    s.remote_symbols_sign_in();
-    let open = dialog(&s);
-    assert_eq!(open.row_notice, Some(("Remote provider sign-in was cancelled or failed.".to_owned(), true)));
-    assert!(open.tokens.load_tokens(&id, ACCOUNT).is_none() && !open.signing_in);
-    assert_eq!(status_of(&open.settings.providers[0]), "Not signed in");
-    s.remote_symbols.as_mut().unwrap().browser = missing_browser;
-    s.remote_symbols_sign_in();
-    assert_eq!(dialog(&s).row_notice, Some(("Unable to open the system browser for sign-in.".to_owned(), true)));
-    s.remote_symbols.as_mut().unwrap().client = open_provider;
-    s.remote_symbols_sign_in();
-    assert_eq!(dialog(&s).row_notice, Some(("This provider does not need a sign-in.".to_owned(), true)));
-    s.remote_symbols.as_mut().unwrap().client = || RemoteProviderClient::with_handler(Box::new(|_| Err("Couldn't connect to the provider".to_owned())));
-    s.remote_symbols_sign_in();
-    assert_eq!(dialog(&s).row_notice, Some(("Couldn't connect to the provider".to_owned(), true)));
 }

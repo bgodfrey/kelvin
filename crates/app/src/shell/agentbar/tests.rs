@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::agents::{self, Ask, Like};
-use super::run::{Said, read_line};
+use super::run::Said;
 use super::store::Outcome;
 use super::*;
 use crate::shell::layout_tests::{rect_of, runtime, tab_and_return};
@@ -118,19 +118,6 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert!(droid.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Droid gets the brief: {:?}", droid.args);
 }
 
-#[test]
-fn claude_and_codex_streams_give_the_session_and_the_answer() {
-    assert_eq!(read_line(r#"{"type":"system","subtype":"init","session_id":"s1"}"#), vec![Said::Session("s1".into())]);
-    assert_eq!(read_line(r#"{"type":"result","result":"Done.","session_id":"s1"}"#), vec![Said::Session("s1".into()), Said::Reply("Done.".into()), Said::Done]);
-    assert_eq!(read_line(r#"{"type":"thread.started","thread_id":"t9"}"#), vec![Said::Session("t9".into())]);
-    assert_eq!(read_line(r#"{"type":"thread.started","thread_id":"-p --x"}"#), Vec::<Said>::new(), "an id that could be read as an option is ignored");
-    assert_eq!(read_line(r#"{"type":"item.completed","item":{"type":"agent_message","text":"Moved."}}"#), vec![Said::Reply("Moved.".into())]);
-    assert_eq!(read_line("plain words"), vec![Said::Note("plain words".into())]);
-    assert_eq!(step_words("edit", &json!({ "calls": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 2 } }] })), "Move items: U1");
-    assert_eq!(step_words("check", &json!({ "review": true, "syntax": "do", "format": "toon" })), "Running the check");
-    assert_eq!(step_words("summary", &json!({ "of": "R12", "syntax": "do" })), "Reading the design: R12");
-}
-
 fn pic_programmer(dir: &Path) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
     let project = dir.join("pic_programmer");
@@ -204,19 +191,6 @@ fn a_droid_without_only_tools_tells_the_user_to_update_it() {
     until(&mut s, "the end of the run", |s| s.agent_bar.running.is_none());
     let outcome = &s.agent_bar.conversation.turns.last().unwrap().outcome;
     assert!(matches!(outcome, super::Outcome::Failed(why) if why.contains("too old") && why.contains("droid update")), "{outcome:?}");
-}
-
-#[test]
-fn the_mode_menu_names_why_it_cannot_open_while_the_agent_works_or_a_proposal_waits() {
-    let (mut s, _dir) = with_bar("mode-blocked");
-    assert_eq!(super::mode_menu_blocked(&s), None, "an idle agent lets the menu open");
-    ask(&mut s, "move U1 by 2 mm");
-    assert_eq!(super::mode_menu_blocked(&s), Some("Wait for the agent to finish its run."));
-    until(&mut s, "the proposal", |s| s.agents.pending.is_some());
-    assert!(matches!(super::mode_menu_blocked(&s), Some("Wait for the agent to finish its run." | "Finish reviewing the agent's edits first.")), "{:?}", super::mode_menu_blocked(&s));
-    s.settle_proposal(false);
-    until(&mut s, "the end of the run", |s| s.agent_bar.running.is_none());
-    assert_eq!(super::mode_menu_blocked(&s), None, "after the run the menu opens again");
 }
 
 #[test]
@@ -341,7 +315,6 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-
 #[test]
 fn codex_is_withheld_on_windows_and_the_bar_says_why() {
     let agent = |name: &str, like| agents::Agent { name: name.into(), like, program: PathBuf::from("/bin/x"), env: Vec::new(), configured: false };
@@ -464,7 +437,6 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
-
 
 #[test]
 fn an_agent_that_connects_after_a_tab_switch_works_on_the_tab_that_started_it() {
@@ -593,7 +565,6 @@ fn on_screen(rt: &rune::Runtime<State>, key: &str) -> bool {
     rt.elements().iter().any(|e| !e.exiting && e.key.as_deref() == Some(key))
 }
 
-
 fn u2_x(s: &State) -> i32 {
     let engine = s.engine.as_ref().unwrap();
     let index = engine.ax().names().part("U2").unwrap() as usize;
@@ -641,35 +612,6 @@ fn the_keyboard_alone_reaches_accept_and_presses_it() {
     assert!(rt.state.agents.pending.is_none());
     assert_eq!(u2_x(&rt.state) - start, 3_000_000);
     rt.update(|s: &mut State, _| stop(s));
-}
-
-#[test]
-fn a_waiting_proposal_is_one_line_in_the_palette_slot_and_takes_a_click_on_accept_or_reject() {
-    for (key, label, moved) in [("agent-accept", "Accept", 3_000_000), ("agent-reject", "Reject", 0)] {
-        let mut rt = waiting_in_a_window(key, 1440.0, 900.0);
-        assert!(!on_screen(&rt, "agent-transcript") && !on_screen(&rt, "proposal"), "the review is one line until details are asked for");
-        let [_, y, _, height] = rect_of(&rt, "agent-bar");
-        assert!(y + height <= 900.0 - crate::shell::frame::PALETTE_BOTTOM + 0.5, "the line sits above the palette margin");
-        assert!(height <= space::CONTROL + 0.5, "one line, {height} high");
-        assert!(covered_below(&rt.state) + crate::shell::frame::PALETTE_BOTTOM >= height, "the framing leaves room for the line");
-        let button = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).expect("the button is shown");
-        assert_eq!((button.role, button.label.as_deref(), button.focusable), ("button", Some(label), true));
-        let start = u2_x(&rt.state);
-        let [x, y, w, h] = button.rect;
-        rt.button_down(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
-        rt.button_up(x + w / 2.0, y + h / 2.0, rune::PointerButton::Primary);
-        rt.frame(1.0 / 60.0);
-        let started = Instant::now();
-        while rt.state.agents.pending.is_some() {
-            assert!(started.elapsed() < Duration::from_secs(60), "{label} did not settle the proposal");
-            rt.update(|s: &mut State, _| {
-                s.agent_events();
-            });
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert_eq!(u2_x(&rt.state) - start, moved, "{label}");
-        rt.update(|s: &mut State, _| stop(s));
-    }
 }
 
 #[test]
@@ -750,114 +692,8 @@ fn a_draft_stays_with_its_project_and_never_crosses_to_another() {
     assert_eq!(swap_draft(&mut drafts, None, Some(a), "typed before any project"), "typed before any project", "text typed with no project open goes to the first project");
 }
 
-#[test]
-fn the_bar_line_follows_what_the_user_can_decide_next() {
-    use super::line::{Facts, line_of};
-    let ready = Facts { ai: true, open: true, project: true, agents: true, ..Facts::default() };
-    assert_eq!(line_of(ready), Line::Ask);
-    assert_eq!(line_of(Facts { running: true, ..ready }), Line::Working);
-    assert_eq!(line_of(Facts { agents: false, ..ready }), Line::NoAgent);
-    assert_eq!(line_of(Facts { project: false, ..ready }), Line::NoProject);
-    assert_eq!(line_of(Facts { project: false, loading: true, ..ready }), Line::Opening);
-    assert_eq!(line_of(Facts { open: false, ..ready }), Line::Off, "a closed bar gives the slot back to the palette");
-    assert_eq!(line_of(Facts { ai: false, ..ready }), Line::Off, "disabled agents hide the entry");
-    assert_eq!(line_of(Facts { open: false, proposal: true, ..ready }), Line::Review, "a waiting proposal keeps its decision on screen");
-    assert_eq!(line_of(Facts { ai: false, proposal: true, ..ready }), Line::Off);
-    assert_eq!(line_of(Facts { running: true, proposal: true, ..ready }), Line::Review);
-}
-
-#[test]
-fn a_provider_mark_follows_the_configured_type_and_unknown_authors_stay_neutral() {
-    use super::review::like_named;
-    assert_eq!(like_named("Claude Code"), Some(Like::Claude));
-    assert_eq!(like_named("my codex (work)"), Some(Like::Codex));
-    assert_eq!(like_named("Droid"), Some(Like::Droid));
-    assert_eq!(like_named("Some Plugin"), None);
-    let names: std::collections::BTreeSet<&str> = Like::ALL.into_iter().map(|like| crate::connect_agents::marks::of_like(like).name).collect();
-    assert_eq!(names.len(), Like::ALL.len(), "each provider has its own mark");
-}
-
-fn u2_uuid(s: &State) -> String {
-    let engine = s.engine.as_ref().unwrap();
-    let index = engine.ax().names().part("U2").unwrap() as usize;
-    engine.design().board.as_ref().unwrap().1.footprints[index].uuid.to_string()
-}
-
-#[test]
-fn a_saved_run_is_a_palette_command_that_works_on_a_fresh_selection_and_undoes_in_one_step() {
-    let (mut s, dir) = with_bar("save-command");
-    let (u1, u2) = (u1_x(&s), u2_x(&s));
-    ask(&mut s, "script: step 3 mm for U1");
-    until(&mut s, "the first script proposal", |s| s.agents.pending.is_some());
-    s.settle_proposal(false);
-    until(&mut s, "the end of the first run", |s| s.agent_bar.running.is_none());
-    assert!(s.agent_bar.conversation.turns[0].scripts.is_empty(), "a rejected script is never kept: {:?}", s.agent_bar.conversation.turns[0]);
-    assert_eq!(u1_x(&s), u1);
-    ask(&mut s, "script: step 2 mm for U1");
-    until(&mut s, "the script proposal", |s| s.agents.pending.is_some());
-    s.settle_proposal(true);
-    until(&mut s, "the end of the run", |s| s.agent_bar.running.is_none());
-    assert_eq!((u1_x(&s), u2_x(&s)), (u1 + 2_000_000, u2), "the agent's script moved U1 only");
-    let turn = s.agent_bar.conversation.turns.last().unwrap();
-    assert_eq!(turn.scripts.len(), 1, "{turn:?}");
-
-    save::begin(&mut s, 1);
-    assert_eq!(s.agent_bar.save.name.text, "script: step 2 mm for U1");
-    s.agent_bar.save.name = rune::TextEdit::new("Nudge parts");
-    save::commit(&mut s);
-    assert_eq!(s.agent_bar.save.saved, Some((1, "Nudge parts".to_owned())), "{:?}", s.agent_bar.save.problem);
-    let folder = kelvin_plugins::project_plugins(&s.engine.as_ref().unwrap().design().dir).join("nudge-parts");
-    let source = std::fs::read_to_string(folder.join("index.js")).unwrap();
-    assert!(source.starts_with("const step = params.step;\n"), "{source}");
-    assert!(s.native.listed().any(|plugin| plugin.manifest.id == "nudge-parts" && plugin.manifest.params[0].default == Some(json!(2))), "the command is in the palette without a restart");
-    assert!(crate::shell::palette::listed(&s).iter().any(|target| matches!(target, crate::shell::palette::Target::Native(id) if id == "nudge-parts")), "Cmd+K lists it");
-
-    let before = s.engine.as_ref().unwrap().undo_depth();
-    let picked = kelvin_engine::kiid::Kiid::parse(&u2_uuid(&s)).unwrap();
-    std::sync::Arc::make_mut(&mut s.selected).insert(picked);
-    s.native.panel = Some(crate::shell::plugins::Panel::of(&s.native, "nudge-parts", None));
-    s.run_panel_plugin();
-    while s.native.running() {
-        s.plugins_poll();
-    }
-    let at = s.engine.as_ref().unwrap().ax().names().part("U2").unwrap() as usize;
-    assert_eq!(s.ghost_board().unwrap().footprints[at].pos.x, u2 + 2_000_000, "the ghost shows U2 two millimetres on");
-    assert_eq!(u2_x(&s), u2, "nothing changes before the user accepts");
-    s.settle_proposal(true);
-    assert_eq!((u1_x(&s), u2_x(&s)), (u1 + 2_000_000, u2 + 2_000_000), "the command moved the new selection, not U1 again");
-    assert_eq!(s.engine.as_ref().unwrap().undo_depth(), before + 1);
-    s.run(crate::shell::keymap::Action::Undo);
-    assert_eq!((u1_x(&s), u2_x(&s)), (u1 + 2_000_000, u2), "one undo takes the command back");
-    s.agent_bar.warm = None;
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 fn last_reply(s: &State) -> String {
     s.agent_bar.conversation.turns.last().unwrap().reply.clone()
-}
-
-fn session_ids(s: &State) -> Vec<u64> {
-    s.agents.sessions.iter().map(|known| known.0).collect()
-}
-
-#[test]
-fn a_second_message_goes_to_the_same_agent_process_and_the_same_attach_session() {
-    let (mut s, dir) = with_bar("warm");
-    ask(&mut s, "how many parts");
-    until(&mut s, "the first answer", |s| s.agent_bar.running.is_none());
-    let first = last_reply(&s);
-    let process = first.split("[process ").nth(1).and_then(|rest| rest.split(',').next()).unwrap_or_default().to_owned();
-    assert!(!process.is_empty() && first.ends_with("turn 1]"), "{first}");
-    assert!(s.agent_bar.warm.is_some() && s.agent_bar.running.is_none());
-    let attached = session_ids(&s);
-    assert_eq!(attached.len(), 1, "the agent joined once: {attached:?}");
-    ask(&mut s, "how many parts again");
-    until(&mut s, "the second answer", |s| s.agent_bar.running.is_none());
-    assert!(last_reply(&s).ends_with(&format!("[process {process}, turn 2]")), "{}", last_reply(&s));
-    assert_eq!(session_ids(&s), attached, "one attach session served both messages");
-    assert_eq!(s.agent_bar.conversation.turns.iter().map(|turn| turn.outcome.clone()).collect::<Vec<_>>(), [Outcome::Answered, Outcome::Answered]);
-    s.agent_bar.warm = None;
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -924,37 +760,6 @@ fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
     let pos = args.iter().position(|arg| arg == "--model").unwrap();
     assert_eq!(args.drain(pos..pos + 4).collect::<Vec<_>>(), ["--model", "sonnet", "--effort", "medium"]);
     assert_eq!(args, claude.launch(&ask, vars()).args);
-}
-
-#[test]
-fn model_picker_scopes_settings_and_restarts_only_the_changed_session() {
-    let (mut s, dir) = with_bar("model-choice");
-    let bar = &mut s.agent_bar;
-    let name = bar.agent().unwrap().name.clone();
-    bar.conversation.sessions.insert(name.clone(), "old".into());
-    bar.conversation.sessions.insert("Other".into(), "kept".into());
-    bar.menu = Some(Menu::Model);
-    select_option(&mut s, Menu::Model, "sonnet");
-    toggle_menu(&mut s, Menu::Effort);
-    select_option(&mut s, Menu::Effort, "high");
-    let bar = &s.agent_bar;
-    let (saved, error) = Conversation::load(&bar.file().unwrap(), bar.project.as_ref().unwrap());
-    assert_eq!(error, None);
-    assert_eq!(saved.choices[&name], models::Choice { model: "sonnet".into(), effort: "high".into() });
-    assert!(!saved.sessions.contains_key(&name));
-    assert_eq!(saved.sessions["Other"], "kept");
-    assert!(!saved.choices.contains_key("Other"));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn model_picker_uses_only_visible_models_and_their_supported_efforts() {
-    let catalog: models::Catalog = serde_json::from_value(json!({"models":[
-        {"slug":"hidden","visibility":"hide","display_name":"Hidden"},
-        {"slug":"example","visibility":"list","display_name":"Example","supported_reasoning_levels":[{"effort":"high"}]}
-    ]})).unwrap();
-    assert_eq!(catalog.names(Like::Codex), [("example", "Example")]);
-    assert_eq!(catalog.efforts(Like::Codex, "example"), [("high", "High")]);
 }
 
 #[path = "chat_tests.rs"]

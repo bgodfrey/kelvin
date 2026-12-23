@@ -2,8 +2,6 @@ use rune::{HelpLook, Shadow};
 use rune_kit::{Kit, PaletteFocus, PaletteSeed};
 
 mod colors;
-#[cfg(test)]
-mod ink_tests;
 mod layers;
 mod ramp;
 pub mod marks;

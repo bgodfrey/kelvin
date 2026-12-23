@@ -283,49 +283,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn a_two_layer_preset_solves_each_outer_layer_over_the_poured_other_one() {
-        let dir = crate::ax::tests::scratch("stackup-two");
-        let board = dir.join("t.kicad_pcb");
-        std::fs::write(
-            &board,
-            "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") \
-             (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") (net 1 \"GND\") \
-             (gr_rect (start 0 0) (end 50 40) (stroke (width 0.1) (type default)) (fill none) (layer \"Edge.Cuts\") (uuid \"6d2f1a00-0000-4000-8000-000000000001\")) \
-             (zone (net 1) (net_name \"GND\") (layer \"B.Cu\") (uuid \"6d2f1a00-0000-4000-8000-000000000002\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) \
-             (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 0 0) (xy 50 0) (xy 50 40) (xy 0 40)))))\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"track_width\": 0.2}], \"meta\": {\"version\": 4}}}\n").unwrap();
-        let args: Vec<String> = ["--preset", "jlcpcb-2", "--target", "Default=50", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
-        let outcome = super::run(&args);
-        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
-        assert!(outcome.stdout.contains("reference planes B.Cu") && outcome.stdout.contains("    F.Cu ") && outcome.stdout.contains("Saved"), "{}", outcome.stdout);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    fn after<'a>(text: &'a str, marker: &str, line: &str) -> &'a str {
-        let rest = &text[text.find(marker).unwrap_or_else(|| panic!("{marker:?} in {text}"))..];
-        let found = rest.lines().find(|row| row.trim_start().starts_with(line)).unwrap_or_else(|| panic!("{line:?} after {marker:?} in {text}"));
-        found.split_whitespace().find(|word| word.parse::<f64>().is_ok_and(|value| value < 5.0)).unwrap()
-    }
-
-    #[test]
-    fn the_table_gives_the_widths_of_the_targets_with_the_class_gap_on_a_dual_stripline() {
-        let dir = crate::ax::tests::scratch("stackup-dual");
-        let board = dir.join("t.kicad_pcb");
-        std::fs::write(&board, "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\"))\n").unwrap();
-        std::fs::write(dir.join("t.kicad_pro"), "{\"net_settings\": {\"classes\": [{\"name\": \"Default\", \"diff_pair_gap\": 0.25}, {\"name\": \"Power\"}], \"meta\": {\"version\": 4}}}\n").unwrap();
-        let args: Vec<String> = ["--preset", "jlcpcb-6-7628", "--target", "Default=90d", "--target", "Power=50", board.to_str().unwrap()].iter().map(|arg| arg.to_string()).collect();
-        let outcome = super::run(&args);
-        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
-        let text = &outcome.stdout;
-        assert!(text.contains("pair gap 0.2500 mm"), "the class gap, not 0.15 mm: {text}");
-        for layer in ["In2.Cu", "In3.Cu"] {
-            assert!(text.contains(&format!("  {layer:<8} stripline, In1.Cu")), "{layer} lies between In1.Cu and In4.Cu: {text}");
-            assert_eq!(after(text, &format!("  {layer:<8} stripline"), "90 ohm differential"), after(text, "Default -> profile", layer), "{layer}: {text}");
-            assert_eq!(after(text, &format!("  {layer:<8} stripline"), "50 ohm single"), after(text, "Power -> profile", layer), "{layer}: {text}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

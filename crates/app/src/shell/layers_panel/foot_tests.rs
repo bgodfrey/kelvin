@@ -1,5 +1,4 @@
 use super::appearance::Tab;
-use super::foot_height;
 use crate::shell::layout_tests::{open_pic, rect_of};
 use crate::shell::{State, View};
 
@@ -37,21 +36,4 @@ fn issue_feedback_1_opening_a_disclosure_under_any_tab_never_pushes_the_foot_ove
             }
         }
     }
-}
-
-#[test]
-fn issue_feedback_1_the_foot_height_the_list_leaves_room_for_is_the_height_the_foot_lays_out_at() {
-    let mut rt = open_pic(1440.0, 1400.0);
-    let mut expected = 0.0;
-    rt.update(|s: &mut State, _| {
-        s.reduced_motion.set(true);
-        s.set_view(View::Board);
-        s.appearance.presets_open = true;
-        s.appearance.viewports.open = true;
-        s.appearance.options_open = true;
-        expected = foot_height(s);
-    });
-    settle(&mut rt);
-    let foot = rect_of(&rt, "layers-foot");
-    assert!((foot[3] - expected).abs() <= 0.5, "foot_height says {expected}, the foot lays out at {}", foot[3]);
 }

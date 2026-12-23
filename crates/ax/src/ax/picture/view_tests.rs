@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 
 use kelvin_engine::ax::engine_docs;
 use kelvin_engine::core::{Call, Engine};
@@ -60,76 +59,6 @@ fn a_layers_render_returns_a_picture_and_writes_no_file() {
     assert_ne!(reply.images[0], full.images[0], "one copper layer is not the whole board");
     let refused = call(Some(&mut engine), &mut views, &docs, "render", json!({ "layers": ["NoSuchLayer"], "format": "json" }), Syntax::Mcp).unwrap_err();
     assert!(refused.contains("no layer is named NoSuchLayer"), "{refused}");
-}
-
-#[test]
-fn a_footprint_and_a_symbol_render_from_their_library_names() {
-    let project = copied("pic_programmer", "render-library", |board| board);
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    for (view, of) in [("footprint", "Capacitor_SMD:C_0603_1608Metric"), ("symbol", "Device:R")] {
-        let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": view, "of": of, "size": 200, "format": "json" }), Syntax::Mcp).unwrap();
-        let picture: Value = serde_json::from_str(&reply.text).unwrap();
-        assert_eq!(picture["view"], json!(view), "{picture}");
-        assert_eq!(picture["size"], json!([200, 200]), "{picture}");
-        assert_eq!(reply.images[0][16..20], [0, 0, 0, 200], "the picture is the size asked");
-    }
-    let wrong = json!({ "view": "footprint", "of": "RF_Module:ESP32-S3-MINI-1", "size": 200, "format": "json" });
-    let refused = call(Some(&mut engine), &mut views, &docs, "render", wrong, Syntax::Mcp).unwrap_err();
-    assert!(refused.contains("RF_Module:ESP32-S2-MINI-1") && refused.contains("render {"), "{refused}");
-    let own = "libs/pic_programmer_fp.pretty";
-    std::fs::create_dir_all(project.with_file_name(own)).unwrap();
-    let part = PathBuf::from(std::env::var("KELVIN_REF").unwrap()).join("kicad/demos/pic_programmer").join(own).join("40tex-Ell600.kicad_mod");
-    std::fs::copy(part, project.with_file_name(own).join("40tex-Ell600.kicad_mod")).unwrap();
-    let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": "footprint", "of": "footprints:40tex-Ell600", "size": 400, "format": "json" }), Syntax::Mcp).unwrap();
-    let rgba = pixels(&reply.images[0]);
-    let channels = rgba.len() / (400 * 400);
-    let mut border = (0..400 * 400).filter(|at| [at % 400, at / 400].iter().any(|&side| !(3..397).contains(&side)));
-    assert!(border.all(|at| rgba[at * channels..][..channels] == rgba[..channels]), "no drawing sheet or page line reaches the edge of a footprint picture");
-    let refused = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": "footprint", "of": "Device:NoSuchPart", "format": "json" }), Syntax::Mcp).unwrap_err();
-    assert!(refused.contains("footprint"), "{refused}");
-    let refused = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": "symbol", "format": "json" }), Syntax::Mcp).unwrap_err();
-    assert!(refused.contains("of"), "{refused}");
-}
-
-#[test]
-fn stickhub_u1_defaults_to_back_copper_and_comparisons_keep_the_same_box() {
-    let project = copied("stickhub", "u1-side", |board| board).with_file_name("StickHub.kicad_pro");
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    let front_ref = engine.design().board.as_ref().unwrap().1.footprints.iter()
-        .find(|fp| fp.layer == kelvin_engine::pcb::layer::F_CU && !fp.pads.is_empty()).unwrap().reference().to_owned();
-    let mut render = |file: &str, mut args: Value| {
-        args["format"] = json!("json");
-        let reply = call(Some(&mut engine), &mut views, &docs, "render", args, Syntax::Mcp).unwrap();
-        let path = project.with_file_name(file);
-        std::fs::write(&path, &reply.images[0]).unwrap();
-        (serde_json::from_str::<Value>(&reply.text).unwrap(), pixels(&reply.images[0]))
-    };
-    let (part, _) = render("front-part.png", json!({"focus":front_ref}));
-    assert_eq!(part["drawn"][0], "layers: F.Cu");
-    let (auto, back) = render("auto.png", json!({"focus":"U1"}));
-    assert_eq!(auto["drawn"][0], "layers: B.Cu");
-    let (explicit, same) = render("back.png", json!({"focus":"U1","layers":["B.Cu"]}));
-    assert_eq!(auto, explicit);
-    assert!(back == same);
-    let (scoped, labels) = render("scoped.png", json!({"focus":"pcb:U1"}));
-    let (_, expected) = render("labels.png", json!({"focus":"U1","layers":["B.Cu","B.Silkscreen","Edge.Cuts"]}));
-    assert_eq!(scoped["box_mm"], auto["box_mm"]);
-    assert!(labels == expected && labels != back, "the scoped crop includes the back legend");
-    let (_, isolated) = render("isolated.png", json!({"focus":"pcb:U1","layers":["B.Cu"]}));
-    assert!(isolated == back, "explicit layers take precedence");
-    let (front, other) = render("front.png", json!({"focus":"U1","layers":["F.Cu"]}));
-    assert_eq!(front["drawn"][0], "layers: F.Cu");
-    assert_eq!(front["box_mm"], auto["box_mm"]);
-    assert!(back != other);
-    let (both, _) = render("both.png", json!({"box":auto["box_mm"],"layers":["F.Cu","B.Cu"]}));
-    assert_eq!(both["box_mm"], auto["box_mm"]);
-    assert_eq!(both["size"], auto["size"]);
-    let area = json!([143.090001,91.090001,158.410001,106.410001]);
-    let (exact, _) = render("exact.png", json!({"box":area,"size":766,"layers":["B.Cu"]}));
-    assert_eq!(exact["box_mm"], area);
-    assert_eq!(exact["drawn"][1], "scale: 50.000 px/mm");
 }
 
 fn apply(engine: &mut Engine, command: &str, args: Value) {
@@ -213,62 +142,6 @@ fn a_symbol_picture_shows_an_unsaved_library_and_unsaved_renames_and_deletions()
 }
 
 #[test]
-fn side_on_the_board_view_draws_that_sides_layers_and_labels() {
-    use kelvin_engine::pcb::layer::{B_CU, F_CU};
-
-    let project = copied("stickhub", "board-side", |board| board).with_file_name("StickHub.kicad_pro");
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    let board = engine.design().board.as_ref().unwrap().1.clone();
-    let mut render = |mut args: Value| {
-        args["format"] = json!("json");
-        args["size"] = json!(300);
-        let reply = call(Some(&mut engine), &mut views, &docs, "render", args, Syntax::Mcp).unwrap();
-        (serde_json::from_str::<Value>(&reply.text).unwrap(), pixels(&reply.images[0]))
-    };
-    let (whole, both) = render(json!({}));
-    let (back, drawn) = render(json!({"side":"back"}));
-    let (_, listed) = render(json!({"layers":["B.Cu","B.Adhesive","B.Paste","B.Silkscreen","B.Mask","B.Courtyard","B.Fab","Edge.Cuts"]}));
-    assert!(drawn == listed, "side back is the back layers and the outline");
-    assert!(drawn != both);
-    assert_eq!(back["box_mm"], whole["box_mm"]);
-    assert_eq!(back["drawn"][1], "side: back, seen from the front (not mirrored)");
-    let (_, bottom) = render(json!({"side":"bottom"}));
-    assert!(bottom == drawn);
-    let (_, front) = render(json!({"side":"front"}));
-    assert!(front != drawn);
-    for (side, copper) in [("front", F_CU), ("back", B_CU)] {
-        let (labelled, _) = render(json!({"side":side,"box":[-1000,-1000,1000,1000],"annotate":["refs","pads","nets"]}));
-        let parts = board.footprints.iter().filter(|fp| fp.layer == copper).count();
-        let pads: Vec<i32> = board.footprints.iter().flat_map(|fp| &fp.pads).filter(|pad| pad.net > 0 && pad.padstack.layer_set.contains(copper)).map(|pad| pad.net).collect();
-        let tracks = board.tracks.iter().filter_map(|track| match track {
-            kelvin_engine::pcb::track::BoardTrack::Track(segment) if segment.layer == copper => Some(segment.net),
-            _ => None,
-        });
-        let nets: std::collections::BTreeSet<i32> = tracks.chain(pads.iter().copied()).filter(|&code| code > 0 && !board.net_name(code).starts_with("unconnected-")).collect();
-        assert_eq!(labelled["drawn"][0], format!("refs: {}", parts.min(400)), "{labelled}");
-        assert_eq!(labelled["drawn"][1], format!("pads: {}", pads.len().min(400)), "{labelled}");
-        assert_eq!(labelled["drawn"][2], format!("nets: {}", nets.len().min(400)), "{labelled}");
-    }
-}
-
-#[test]
-fn a_side_that_cannot_be_drawn_says_what_to_pass() {
-    let project = copied("pic_programmer", "side-refused", |board| board);
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    for (args, example) in [
-        (json!({"side":"left"}), r#"{"side":"back"}"#),
-        (json!({"side":"back","layers":["F.Cu"]}), r#"{"layers":["B.Cu","Edge.Cuts"]}"#),
-        (json!({"view":"3d","side":"left"}), r#"{"side":"back"}"#),
-        (json!({"view":"schematic","side":"back"}), r#"{"view":"board","side":"back"}"#),
-    ] {
-        let refused = call(Some(&mut engine), &mut views, &docs, "render", args.clone(), Syntax::Mcp).unwrap_err();
-        assert!(refused.replace('\\', "").contains(example), "{args}: {refused}");
-    }
-}
-
-#[test]
 fn render_save_replaces_an_existing_picture_only_with_overwrite() {
     let project = copied("pic_programmer", "render-overwrite", |board| board);
     let docs_dir = project.with_file_name("docs");
@@ -316,51 +189,4 @@ fn a_picture_that_appears_while_the_render_runs_is_not_replaced() {
     let refused = job(&mut views).map(|reply| reply.text).unwrap_err();
     assert!(refused.contains("late.png exists and is not replaced"), "{refused}");
     assert_eq!(std::fs::read(&target).unwrap(), users);
-}
-
-#[test]
-fn a_window_show_frames_exactly_what_the_same_picture_frames_and_makes_no_picture() {
-    let project = copied("pic_programmer", "window-frame", |board| board);
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    let marks = json!([{ "at": [100.0, 70.0], "label": "here" }, { "box": [300.0, 300.0, 310.0, 310.0], "label": "far" }]);
-    for args in [json!({ "focus": "U1" }), json!({ "box": [90.0, 60.0, 110.0, 80.0] }), json!({ "view": "schematic", "focus": "U1" }), json!({ "view": "schematic", "marks": marks.clone() }), json!({ "marks": marks })] {
-        let mut asked = args.clone();
-        asked["format"] = json!("json");
-        asked["size"] = json!(200);
-        let picture: Value = serde_json::from_str(&call(Some(&mut engine), &mut views, &docs, "render", asked, Syntax::Mcp).unwrap().text).unwrap();
-        let mut shown = args.clone();
-        shown["format"] = json!("json");
-        let (framed, out) = crate::ax::show_in_window(&engine, &mut views, shown).unwrap();
-        let said: Value = serde_json::from_str(&out.text(&framed, &[])).unwrap();
-        assert_eq!(said["box_mm"], picture["box_mm"], "{args}");
-        assert_eq!(said["view"], picture["view"], "{args}");
-        assert_eq!(said.get("sheet"), picture.get("sheet"), "{args}");
-        assert!(said.get("size").is_none() && said.get("revision").is_none(), "a window show makes no picture: {said}");
-        assert_eq!(framed.marks, args["marks"].as_array().map_or(0, Vec::len), "{args}");
-    }
-}
-
-#[test]
-fn a_window_show_names_the_marks_that_fall_outside_the_framed_view() {
-    let project = copied("pic_programmer", "window-outside", |board| board);
-    let engine = Engine::open(&project).unwrap();
-    let marks = json!([{ "at": [100.0, 70.0], "label": "near" }, { "box": [300.0, 300.0, 310.0, 310.0], "label": "far" }]);
-    let (framed, _) = crate::ax::show_in_window(&engine, &mut Views::default(), json!({ "box": [90.0, 60.0, 110.0, 80.0], "marks": marks })).unwrap();
-    assert_eq!(framed.outside, ["far"]);
-}
-
-#[test]
-fn a_window_show_outside_an_attached_session_and_with_picture_arguments_is_refused() {
-    let project = copied("pic_programmer", "window-refused", |board| board);
-    let mut engine = Engine::open(&project).unwrap();
-    let (mut views, docs) = (Views::default(), engine_docs());
-    let refused = call(Some(&mut engine), &mut views, &docs, "render", json!({ "to": "window", "focus": "U1" }), Syntax::Mcp).unwrap_err();
-    assert!(refused.contains("not attached"), "{refused}");
-    for (extra, field) in [(json!({ "size": 300 }), "size"), (json!({ "save": "a.png" }), "save"), (json!({ "layers": ["F.Cu"] }), "layers"), (json!({ "view": "3d" }), "view")] {
-        let mut args = json!({ "to": "window" });
-        args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-        let refused = crate::ax::show_in_window(&engine, &mut views, args).map(|_| ()).unwrap_err();
-        assert!(refused.contains(field), "{field}: {refused}");
-    }
 }

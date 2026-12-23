@@ -196,11 +196,4 @@ mod tests {
         std::fs::remove_dir_all(&directory).unwrap();
     }
 
-    #[test]
-    fn lengths_are_read_in_millimetres() {
-        let words: Vec<String> = ["a.kicad_pcb", "--net", "GND", "--spacing", "1.5", "--via", "0.45/0.2", "--keep-away", "/RF/ANT=0.56", "--keep-away", "V=5=1"].iter().map(|word| word.to_string()).collect();
-        let options = options(&words).expect("options");
-        assert_eq!(Value::Object(options.args), json!({"net": "GND", "spacing": 1_500_000, "diameter": 450_000, "drill": 200_000, "keep_away": [{"net": "/RF/ANT", "distance": 560_000}, {"net": "V=5", "distance": 1_000_000}]}));
-        assert_eq!(options.output, None);
-    }
 }

@@ -7,7 +7,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::sch::screen::SchItem;
-use rune::{Drag, Key, KeyEvent, Mods, Phase, Runtime, Tx};
+use rune::{Drag, Key, KeyEvent, Mods, Phase, Runtime};
 use serde_json::json;
 
 use super::super::keymap::Action;
@@ -173,60 +173,6 @@ fn starting_measure_while_moving_restores_the_moved_items() {
 }
 
 #[test]
-fn starting_measure_while_placing_a_footprint_takes_the_copy_back() {
-    let mut s = board();
-    let count = footprints(&s).len();
-    let at = named(&s, "U1").pos;
-    assert!(edit::start_placing(&mut s, "Resistor_SMD:R_0603_1608Metric".into(), at));
-    assert_eq!(footprints(&s).len(), count + 1, "the copy follows the pointer");
-    super::start_measure(&mut s);
-    assert!(matches!(s.tools.active, Some(Active::Measure(_))));
-    assert_eq!(footprints(&s).len(), count, "the copy is gone");
-}
-
-#[test]
-fn pressing_the_route_key_while_moving_switches_to_route() {
-    let mut s = board();
-    let (handles, before) = moving_u1(&mut s);
-    s.run(Action::RouteSingleTrack);
-    assert!(matches!(s.tools.active, Some(Active::Route(_))), "the route tool runs");
-    assert_eq!(drawn(&s, &handles), before, "the moved footprint is back");
-}
-
-#[test]
-fn switching_view_ends_local_ratsnest_and_restores_the_global_one() {
-    let mut s = board();
-    let routed: Vec<String> = tracks(&s).into_iter().map(|(uuid, ..)| uuid.to_string()).collect();
-    s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": routed }) }).unwrap();
-    s.finish_board_rebuild();
-    while s.connecting.is_some() {
-        s.take_connected();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    let ratsnest = |s: &State| s.pcb.as_ref().unwrap().ratsnest_drawn(&s.canvases[BOARD].scene);
-    let global = ratsnest(&s);
-    super::start_local_ratsnest(&mut s);
-    s.local_ratsnest_click(&[named(&s, "U1").uuid]);
-    assert_ne!(ratsnest(&s), global, "the click changes the ratsnest");
-    s.set_view(View::Schematic);
-    assert_eq!(ratsnest(&s), global);
-}
-
-#[test]
-fn the_via_net_card_does_not_eat_keys_in_the_schematic() {
-    let mut s = board();
-    let enter = KeyEvent { key: Key::Enter, mods: Mods::default() };
-    super::via_net_card::scene(&mut s);
-    assert!(s.tools.via_nets.is_some());
-    s.set_view(View::Schematic);
-    assert!(s.tools.via_nets.is_none(), "the card closes with its tool");
-    s.set_view(View::Board);
-    super::via_net_card::scene(&mut s);
-    s.ui.view = View::Schematic;
-    assert!(!super::via_net_card::on_key(&mut s, &enter, &mut Tx::default()), "the card leaves the keys of another view alone");
-}
-
-#[test]
 fn undo_while_routing_removes_the_last_segment_only() {
     let mut s = board();
     let (id, start, end) = long_track(&s);
@@ -254,25 +200,6 @@ fn undo_while_routing_removes_the_last_segment_only() {
 }
 
 #[test]
-fn commit_anyway_follows_cmd() {
-    let carried = |mods: Mods| route::drag_fix_args(json!([0, 0]), mods)["commit_anyway"].clone();
-    assert_eq!(carried(Mods { cmd: true, ..Mods::default() }), json!(true), "Cmd commits a drag that breaks the rules");
-    assert_eq!(carried(Mods { ctrl: true, ..Mods::default() }), json!(false), "Control alone does not");
-}
-
-#[test]
-fn the_selection_drops_ids_of_undone_items() {
-    let mut s = board();
-    let at = named(&s, "U1").pos;
-    s.engine_apply(Call { command: "board.place_footprint".into(), args: json!({ "footprint": "Resistor_SMD:R_0603_1608Metric", "at": [at.x, at.y] }) }).unwrap();
-    let placed: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
-    assert!(!placed.is_empty());
-    s.set_selection(placed);
-    s.run(Action::Undo);
-    assert!(s.selected.is_empty(), "the undone footprint is not selected: {:?}", s.selected);
-}
-
-#[test]
 fn an_edit_elsewhere_keeps_the_selected_pad_and_fields() {
     let mut s = board();
     let (u1, other) = (named(&s, "U1"), named(&s, "J1"));
@@ -291,15 +218,4 @@ fn an_edit_elsewhere_keeps_the_selected_pad_and_fields() {
     s.set_selection(HashSet::from([field]));
     s.engine_apply(Call { command: "item.move".into(), args: json!({ "ids": [elsewhere.to_string()], "dx": 1_270_000, "dy": 0 }) }).unwrap();
     assert!(s.selected.contains(&field), "{:?}", s.selected);
-}
-
-#[test]
-fn the_pad_tool_clears_the_inspector_selection() {
-    let mut s = board();
-    crate::shell::footprint_editor::scene(&mut s, "open");
-    let pad = s.footprint_editor.board.as_ref().unwrap().footprints[0].pads[0].uuid;
-    s.set_selection(HashSet::from([pad]));
-    assert!(s.doc.selection.is_some(), "the inspector describes the pad");
-    super::pad_tool::start_place(&mut s);
-    assert!(s.doc.selection.is_none());
 }

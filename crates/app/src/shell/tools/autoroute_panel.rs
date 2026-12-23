@@ -862,15 +862,3 @@ fn setup_body(s: &State) -> El {
         .child(left_cell(s))
         .child(right_cell(s))
 }
-
-#[cfg(test)]
-pub fn start_now(s: &mut State) {
-    open(s);
-    s.tools.autoroute.options.preview = false;
-    start_run(s);
-}
-
-#[cfg(test)]
-pub fn shove(s: &State) -> Option<bool> {
-    s.tools.autoroute.open.then_some(s.tools.autoroute.options.shove)
-}

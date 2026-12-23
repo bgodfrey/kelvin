@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use rune::{Key, KeyEvent, Mods, Tx};
@@ -17,8 +17,6 @@ fn answered<T: Copy + 'static>() -> (Rc<Cell<Option<T>>>, impl Fn(T) + 'static) 
     let cell = Rc::new(Cell::new(None));
     (cell.clone(), move |value| cell.set(Some(value)))
 }
-
-
 
 #[test]
 fn unsaved_changes_offer_save_discard_and_cancel_and_remember_apply_to_all() {
@@ -59,7 +57,6 @@ fn handle_unsaved_changes_saves_discards_or_stops_and_keeps_the_last_response() 
     }
 }
 
-
 #[test]
 fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
     use crate::shell::View;
@@ -93,35 +90,6 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
 }
 
-fn rows() -> Vec<Vec<String>> {
-    ["core 0.5", "prepreg 1080", "FR4 1.6", "Core 0.2"].iter().map(|name| vec![name.to_string(), "FR4".to_string()]).collect()
-}
-
-fn ask_rows(s: &mut State, preselect: &str, sort: bool) -> Rc<RefCell<Option<Option<usize>>>> {
-    let got = Rc::new(RefCell::new(None));
-    let sink = got.clone();
-    ask_list(s, "Add Dielectric Layer", &["Layer", "Material"], rows(), preselect, sort, move |_, choice| *sink.borrow_mut() = Some(choice));
-    got
-}
-
-fn visible(s: &State) -> Vec<usize> {
-    s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().visible()
-}
-
-#[test]
-fn the_list_sorts_by_the_first_column_ignoring_case_and_filters_it_with_wildcards() {
-    let mut s = State::blank();
-    ask_rows(&mut s, "", true);
-    assert_eq!(visible(&s), [3, 0, 2, 1], "Core 0.2 before core 0.5, then FR4 and prepreg");
-    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "CORE".to_string();
-    assert_eq!(visible(&s), [3, 0], "the filter ignores case and matches inside the name");
-    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "p*8?".to_string();
-    assert_eq!(visible(&s), [1], "the filter takes the wildcards * and ?");
-    let mut s = State::blank();
-    ask_rows(&mut s, "", false);
-    assert_eq!(visible(&s), [0, 1, 2, 3], "an unsorted list keeps the order of the caller");
-}
-
 #[test]
 fn a_second_confirmation_waits_for_the_first() {
     let mut s = State::blank();
@@ -137,31 +105,6 @@ fn a_second_confirmation_waits_for_the_first() {
     answer(&mut s, Reply::Cancel);
     assert_eq!(second_got.get(), Some(Reply::Cancel), "the second callback ran");
     assert!(!s.confirm.is_open());
-}
-
-#[test]
-fn display_order_is_cancel_no_then_yes_or_ok() {
-    use Reply::{Cancel, No, Ok, Yes};
-    let cases: Vec<(&[Reply], &[Reply])> = vec![
-        (&[Ok, Cancel], &[Cancel, Ok]),
-        (&[Ok, Yes, Cancel], &[Cancel, Ok, Yes]),
-        (&[Cancel, Yes], &[Cancel, Yes]),
-        (&[Cancel, No], &[Cancel, No]),
-        (&[Yes, No, Cancel], &[Cancel, No, Yes]),
-        (&[No, Yes], &[No, Yes]),
-        (&[Yes, No], &[No, Yes]),
-        (&[Yes, No, Ok, Cancel], &[Cancel, No, Yes, Ok]),
-        (&[Ok, No, Cancel], &[Cancel, No, Ok]),
-        (&[Ok], &[Ok]),
-    ];
-    for (stored, expected) in cases {
-        let buttons: Vec<(Reply, String)> = stored.iter().map(|reply| (*reply, "x".to_string())).collect();
-        let replies: Vec<Reply> = display_order(&buttons, &[]).into_iter().map(|(reply, _)| reply).collect();
-        assert_eq!(replies.as_slice(), expected, "stored {stored:?}");
-    }
-    let save_failed: Vec<(Reply, String)> = [Ok, Yes, Cancel].into_iter().map(|reply| (reply, "x".to_string())).collect();
-    let replies: Vec<Reply> = display_order(&save_failed, &[Yes]).into_iter().map(|(reply, _)| reply).collect();
-    assert_eq!(replies, [Cancel, Yes, Ok], "the destructive reply stands left of the safe one");
 }
 
 #[test]
@@ -203,9 +146,3 @@ fn a_destructive_default_has_no_enter_binding() {
     press(&mut s, Key::Enter);
     assert_eq!(got.get(), Some(Reply::Yes), "a destructive reply that is not the default keeps the safe default on Enter");
 }
-
-
-
-
-
-

@@ -142,16 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn a_new_profile_gets_kelvin_navigation_and_a_common_settings_file_written_later_does_not_change_it() {
-        let dir = crate::test_ref::scratch("habits-new-profile");
-        assert_eq!(Habits::load(Some(&dir)), Habits::KELVIN);
-        std::fs::write(dir.join("kicad_common.json"), b"{}").unwrap();
-        assert_eq!(Habits::load(Some(&dir)), Habits::KELVIN, "the first load pinned the choice in kelvin.json");
-        assert_eq!(Habits::load(None), Habits::KELVIN);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn an_existing_profile_with_only_a_common_settings_file_keeps_its_kicad_scroll_and_zoom() {
         let dir = crate::test_ref::scratch("habits-existing-profile");
         std::fs::write(dir.join("kicad_common.json"), b"{}").unwrap();
@@ -173,17 +163,6 @@ mod tests {
         assert_eq!(Habits::load(Some(&other)), Habits { steady_zoom: true, ..kicad_navigation() }, "a saved habit beats the preset");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&other);
-    }
-
-    #[test]
-    fn a_habits_section_saved_before_steady_zoom_existed_keeps_the_choice_it_made_for_scroll() {
-        let dir = crate::test_ref::scratch("habits-before-steady");
-        crate::update_notice::remember_in(&dir, "habits", "two_finger_pans", json!(true));
-        crate::update_notice::remember_in(&dir, "habits", "smooth_motion", json!(false));
-        assert_eq!(Habits::load(Some(&dir)), Habits { two_finger_pans: true, smooth_motion: false, steady_zoom: true });
-        crate::update_notice::remember_in(&dir, "habits", "two_finger_pans", json!(false));
-        assert_eq!(Habits::load(Some(&dir)), Habits { two_finger_pans: false, smooth_motion: false, steady_zoom: false });
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

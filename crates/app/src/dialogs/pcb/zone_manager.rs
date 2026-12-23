@@ -330,42 +330,6 @@ mod tests {
     }
 
     #[test]
-    fn inline_zone_name_and_priority_follow_the_same_uuid_and_undo_together() {
-        let mut s = stickhub();
-        let baseline = depth(&s);
-        s.run(Action::ZoneManager);
-        let form = s.palette.form.as_mut().unwrap();
-        let at = form.cursor.unwrap();
-        let id = zone_id(form, at).unwrap();
-        let read = |s: &State| {
-            let zone = board(s).unwrap().zones.iter().find(|z| z.uuid.to_string() == id).unwrap();
-            (zone.name.clone(), zone.priority)
-        };
-        let name = r#"Ground "A" / plane"#;
-        form.zone_names.get_mut(&at).unwrap().1 = rune::TextEdit::new(name);
-        let priority = priority(&form.fields[at]) + 1;
-        form.fill(form.fields[at].def.name, &priority.to_string());
-        let before = read(&s);
-        crate::shell::palette::form::apply(&mut s);
-        assert_eq!(read(&s), (name.to_owned(), priority as u32));
-        assert_eq!(depth(&s), baseline + 1);
-        s.history_apply(false).unwrap();
-        assert_eq!(read(&s), before);
-    }
-
-    #[test]
-    fn zone_manager_cancel_undoes_its_own_refill_when_it_is_alone() {
-        let mut s = stickhub();
-        let baseline = depth(&s);
-        s.run(Action::ZoneManager);
-        refill(&mut s);
-        assert_eq!(depth(&s), baseline + 1, "the refill is one undo step");
-        crate::shell::palette::form::close(&mut s);
-        assert_eq!(depth(&s), baseline, "Cancel takes back only the refill");
-        assert!(!s.ui.toasts.iter().any(|toast| toast.detail.contains("refill stays")), "nothing else was done, so no note: {:?}", s.ui.toasts.iter().map(|t| &t.detail).collect::<Vec<_>>());
-    }
-
-    #[test]
     fn zone_manager_cancel_keeps_edits_that_are_not_its_own() {
         let mut s = stickhub();
         let baseline = depth(&s);

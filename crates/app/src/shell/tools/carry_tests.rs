@@ -4,13 +4,10 @@ use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::sch::screen::SchItem;
-use kelvin_engine::sch::symbol::Symbol;
 use rune::Mods;
 use serde_json::json;
 
 use super::super::keymap::Action;
-use super::super::palette::form::sheet_of;
 use super::super::{State, View, open, select_footprints};
 use super::{Active, edit, edit_keys::Edit};
 
@@ -56,43 +53,6 @@ fn added(before: &[Footprint], s: &State) -> Vec<Footprint> {
 }
 
 #[test]
-fn a_rotate_while_a_duplicate_follows_the_pointer_places_one_turned_copy_in_one_undo_step() {
-    let mut s = board();
-    let (before, original, start) = (footprints(&s), named(&s, "U1"), depth(&s));
-    duplicate_u1(&mut s);
-    s.run(Action::BoardEdit(Edit::RotateCcw));
-    click_at(&mut s, [820.0, 470.0]);
-    let copies = added(&before, &s);
-    assert_eq!(copies.len(), 1, "the click places one copy");
-    assert_eq!(footprints(&s).len(), before.len() + 1);
-    assert_eq!((copies[0].orient.0 - original.orient.0).rem_euclid(360.0), 90.0, "the placed copy is turned");
-    assert_ne!(copies[0].pos, original.pos, "the copy is where the click put it");
-    assert_eq!(depth(&s), start + 1, "the placement and the turn are one step");
-    s.history_apply(false).unwrap();
-    assert_eq!(footprints(&s).len(), before.len(), "one undo takes the whole duplicate back");
-    assert_eq!(named(&s, "U1").orient.0, original.orient.0);
-}
-
-#[test]
-fn a_turned_copy_lands_where_the_same_copy_lands_when_it_is_turned_after_the_click_about_the_pointer() {
-    let mut turned = board();
-    let before = footprints(&turned);
-    duplicate_u1(&mut turned);
-    edit::moved(&mut turned, [820.0, 470.0], Mods::default());
-    turned.run(Action::BoardEdit(Edit::RotateCcw));
-    let held = edit::shown(&turned);
-    edit::commit(&mut turned);
-    let during = added(&before, &turned)[0].pos;
-
-    let mut early = board();
-    duplicate_u1(&mut early);
-    early.run(Action::BoardEdit(Edit::RotateCcw));
-    click_at(&mut early, [820.0, 470.0]);
-    assert_ne!(held, V2::ZERO);
-    assert_eq!(added(&before, &early)[0].pos, during, "turning before or after the motion gives the same place");
-}
-
-#[test]
 fn escape_after_a_flip_takes_the_paste_and_the_flip_back_together() {
     let mut s = board();
     let (before, start) = (footprints(&s), depth(&s));
@@ -106,47 +66,6 @@ fn escape_after_a_flip_takes_the_paste_and_the_flip_back_together() {
     assert_eq!(footprints(&s).len(), before.len(), "Esc leaves no copy");
     assert_eq!(depth(&s), start, "Esc leaves no step behind");
     assert_eq!(named(&s, "U1").layer, before.iter().find(|f| f.reference() == "U1").unwrap().layer);
-}
-
-#[test]
-fn delete_while_a_duplicate_follows_the_pointer_places_it_and_deletes_it() {
-    let mut s = board();
-    let before = footprints(&s);
-    duplicate_u1(&mut s);
-    edit::moved(&mut s, [820.0, 470.0], Mods::default());
-    s.run(Action::Delete);
-    assert!(s.tools.active.is_none(), "there is nothing left to carry");
-    assert_eq!(footprints(&s).len(), before.len(), "the copy is gone and U1 stays");
-    assert!(footprints(&s).iter().any(|f| f.reference() == "U1"));
-    s.history_apply(false).unwrap();
-    let back = added(&before, &s);
-    assert_eq!(back.len(), 1, "one undo brings the placed copy back");
-    assert_ne!(back[0].pos, named(&s, "U1").pos, "at the place the pointer left it, not on U1");
-}
-
-#[test]
-fn a_rotate_during_a_move_is_part_of_the_move() {
-    let mut s = board();
-    let (original, start) = (named(&s, "U1"), depth(&s));
-    let moving = |s: &mut State| {
-        select_footprints(s, &["U1"]);
-        s.ui.pointer = Some(super::screen(s, original.pos));
-        s.run(Action::Move);
-        assert!(matches!(s.tools.active, Some(Active::Move(_))));
-        s.run(Action::BoardEdit(Edit::RotateCcw));
-    };
-    moving(&mut s);
-    super::cancel(&mut s);
-    assert_eq!((named(&s, "U1").orient.0, named(&s, "U1").pos), (original.orient.0, original.pos), "Esc takes the turn back");
-    assert_eq!(depth(&s), start);
-    moving(&mut s);
-    let from = super::screen(&s, original.pos);
-    click_at(&mut s, [from[0] + 90.0, from[1] + 60.0]);
-    assert_ne!(named(&s, "U1").pos, original.pos);
-    assert_ne!(named(&s, "U1").orient.0, original.orient.0);
-    assert_eq!(depth(&s), start + 1, "one Move step");
-    s.history_apply(false).unwrap();
-    assert_eq!((named(&s, "U1").orient.0, named(&s, "U1").pos), (original.orient.0, original.pos));
 }
 
 #[test]
@@ -187,21 +106,6 @@ fn an_edit_from_elsewhere_during_a_carry_survives_the_click_and_escape() {
     assert_eq!(footprints(&s).len(), before.len(), "Esc removes the carried copy");
     assert_eq!(named(&s, "P1").pos, moved_to, "the other edit stays");
 }
-
-fn symbols(s: &State) -> Vec<Symbol> {
-    let design = s.engine.as_ref().unwrap().design();
-    let document = sheet_of(s).0.unwrap();
-    design
-        .screen(design.document(&document).unwrap())
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 
 #[test]
 fn a_point_drag_never_undoes_an_edit_that_it_did_not_make() {

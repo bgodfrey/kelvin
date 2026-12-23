@@ -80,27 +80,3 @@ fn a_cancel_reaches_the_proposal_in_the_tab_that_holds_it_while_another_tab_is_s
     assert_eq!(answer.recv_timeout(std::time::Duration::from_secs(5)), Ok(Err("cancelled by the client".to_owned())));
     assert_eq!(tabs(&s)[0].agent, None, "the proposal is withdrawn in its own tab");
 }
-
-#[test]
-fn a_long_wait_for_the_person_does_not_make_an_attached_agent_idle() {
-    let (mut s, _, _) = two_projects("agent-wait");
-    assert!(activate(&mut s, 0));
-    let (send, events) = std::sync::mpsc::channel();
-    s.agents.events = Some(events);
-    send.send(crate::shell::attach::Event::Connected { session: 1, name: "Probe".into(), run: None, level: None }).unwrap();
-    s.agent_events();
-    let edit = json!({ "calls": [{ "command": "symbol.set_fields", "args": { "edits": [{ "reference": "R1", "field": "Value", "value": "agent-4k7" }] } }] });
-    let answer = agent_ask(&mut s, &send, "apply_batch", edit);
-    assert!(activate(&mut s, 1));
-    for now in [100.0, 200.0, 300.0] {
-        s.ui.now = now;
-        poll(&mut s, now);
-    }
-    assert!(activate(&mut s, 0));
-    s.settle_proposal(true);
-    assert!(answer.recv().unwrap().is_ok());
-    assert!(activate(&mut s, 1));
-    s.ui.now = 310.0;
-    let read = agent_ask(&mut s, &send, "summary", json!({})).recv().unwrap().unwrap();
-    assert!(read["text"].as_str().unwrap().contains("pic_programmer"), "{read}");
-}

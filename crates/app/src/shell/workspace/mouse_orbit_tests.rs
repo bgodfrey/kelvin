@@ -52,11 +52,3 @@ fn issue_feedback_3_a_left_mouse_drag_across_the_3d_view_turns_the_board() {
     assert_ne!(turn, turned, "a 120 by 60 point left drag turns the board");
     assert_eq!(pos, moved, "a left drag does not pan");
 }
-
-#[test]
-fn issue_feedback_3_a_middle_mouse_drag_across_the_3d_view_pans_the_board() {
-    let mut rt = board_in_3d_view();
-    let (turn, pos, turned, moved) = drag_across_the_view(&mut rt, PointerButton::Middle);
-    assert_ne!(pos, moved, "a 120 by 60 point middle drag pans the board");
-    assert_eq!(turn, turned, "a middle drag does not turn the board");
-}

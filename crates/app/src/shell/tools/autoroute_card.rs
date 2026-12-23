@@ -314,9 +314,3 @@ pub fn body(s: &State) -> Option<El> {
         .child(another);
     Some(panel)
 }
-
-#[cfg(test)]
-pub fn summary(s: &State) -> Option<(String, Vec<String>)> {
-    let card = s.tools.autoroute_card.as_ref()?;
-    Some((format!("Autoroute: {} routed, {} failed", card.routed, card.failed.len()), card.failed.iter().map(label).collect()))
-}

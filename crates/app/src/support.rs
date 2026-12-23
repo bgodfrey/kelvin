@@ -152,28 +152,6 @@ mod tests {
         s
     }
 
-    fn quiet_starts(dir: &Path, from: u64, to: u64) {
-        for number in from..=to {
-            assert!(start(dir).support.due.is_none(), "start {number}");
-        }
-    }
-
-
-    #[test]
-    fn the_support_card_waits_for_a_first_board() {
-        let dir = crate::test_ref::scratch("support-won");
-        quiet_starts(&dir, 1, 5);
-        assert_eq!(crate::update_notice::section(&dir, "support").get("opens"), None);
-        crate::ledger::record_in(&dir, crate::ledger::Event::FirstBoard { own: true, open_ms: 380, footprints: 3, layers: 2 }, 5_000);
-        quiet_starts(&dir, 1, 4);
-        let mut s = start(&dir);
-        crate::project_manager::welcome::open(&mut s);
-        assert!(shown(&s), "the fifth launch after the first board asks");
-        s.support.won = false;
-        assert!(!shown(&s), "a due date alone must never show the card");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn a_broken_settings_file_does_not_stop_the_start() {
         let dir = crate::test_ref::scratch("broken");

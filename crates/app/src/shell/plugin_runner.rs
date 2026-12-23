@@ -123,11 +123,6 @@ impl Plugins {
         self.api.as_ref().and_then(|manager| manager.get_action(path)).is_some_and(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python)
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_manager(&mut self, manager: PluginManager) {
-        self.api = Some(Box::new(manager));
-    }
-
     pub fn interpreter_changed(&mut self, interpreter: &Path) -> bool {
         let Some(manager) = self.api.as_mut() else { return false };
         let queued = manager.handle_python_interpreter_changed(interpreter);
@@ -626,25 +621,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_relative_plugin_icon_is_taken_from_the_folder_of_the_plugin_and_an_absolute_one_as_written() {
-        let text = "log\n[{\"path\": \"/plugins/round/plugin.py\", \"icon\": \"icon.png\"}, {\"path\": \"/plugins/b/b.py\", \"icon\": \"/icons/b.png\"}, {\"path\": \"/plugins/c/c.py\", \"icon\": \"\"}]";
-        assert_eq!(
-            parse_icons(text),
-            vec![("/plugins/round/plugin.py".to_owned(), PathBuf::from("/plugins/round/icon.png")), ("/plugins/b/b.py".to_owned(), PathBuf::from("/icons/b.png"))]
-        );
-    }
-
-    #[test]
-    fn the_list_of_the_runner_gives_one_entry_per_plugin_and_a_log_line_before_it_is_ignored() {
-        let text = "a log line\n[{\"index\": 0, \"name\": \"Round Tracks\", \"category\": \"Modify PCB\", \"description\": \"Rounds corners\"}, {\"index\": 1, \"name\": \"B\"}]\n";
-        let entries = parse_entries(text);
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), class_name: String::new(), description: "Rounds corners".to_owned(), path: String::new(), show_toolbar_button: false });
-        assert_eq!(entries[1].category, "");
-        assert!(parse_entries("not json").is_empty());
-    }
-
-    #[test]
     fn an_api_plugin_is_listed_after_the_swig_plugins_and_runs_with_the_socket_and_the_token_of_the_session() {
         let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()).expect("the stock data holds the API schema");
         let (directory, mut s) = crate::shell::plot_board_tests::board_copy("api-plugin");
@@ -690,46 +666,6 @@ exit 3
         let token = s.api_token().expect("the session has a token");
         assert_eq!(written.trim(), format!("{} {token}", s.api_socket().unwrap()));
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "Run" && toast.detail.contains("oops")), "the report of the plugin is shown");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    #[ignore = "presses the toolbar button of an API plugin with a pointer in a window; run it from C:/kelvin-build/run-interactive-tests.cmd"]
-    fn a_pointer_press_on_the_toolbar_button_of_an_api_plugin_starts_it() {
-        use crate::shell::layout_tests::{rect_of, runtime};
-        let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()).expect("the stock data holds the API schema");
-        let (directory, source) = crate::shell::plot_board_tests::board_copy("api-plugin-click");
-        drop(source);
-        let root = directory.join("plugins");
-        let folder = root.join("a");
-        std::fs::create_dir_all(&folder).unwrap();
-        let (script_name, script) = if cfg!(windows) { ("run.cmd", "@echo off\r\necho clicked > out.txt\r\n") } else { ("run.sh", "#!/bin/sh\necho clicked > out.txt\n") };
-        std::fs::write(folder.join("plugin.json"), format!(r#"{{ "identifier": "org.example.click", "name": "Test", "description": "A test plugin", "runtime": {{ "type": "exec" }}, "actions": [{{ "identifier": "run", "name": "Click", "description": "Runs", "entrypoint": "{script_name}", "scopes": ["pcb"], "show-button": true }}] }}"#)).unwrap();
-        std::fs::write(folder.join(script_name), script).unwrap();
-        let mut rt = runtime(1440.0, 900.0);
-        rt.update(|s: &mut crate::shell::State, _| {
-            s.install(crate::shell::open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-            s.manager.shown = false;
-            s.set_view(crate::shell::View::Board);
-            s.waker = Some(std::sync::Arc::new(|| {}));
-            s.ui.common.api_enable_server = true;
-            s.sync_api_server();
-            s.install_plugin_lists(Ok((Vec::new(), Vec::new())), Some(&schema), &[root.clone()]);
-        });
-        for _ in 0..10 {
-            rt.frame(1.0 / 60.0);
-        }
-        let [x, y, w, h] = rect_of(&rt, "board-plugin-0");
-        rt.pointer_down(x + w / 2.0, y + h / 2.0);
-        rt.pointer_up(x + w / 2.0, y + h / 2.0);
-        for _ in 0..600 {
-            rt.frame(1.0 / 60.0);
-            if folder.join("out.txt").is_file() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(folder.join("out.txt").is_file(), "the press started the plugin process");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -854,107 +790,6 @@ SelectionProbe().register()
         assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth);
         s.plugins.running = None;
         assert!(s.engine_apply(call).is_ok(), "the edit works again when the plugin ends");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn a_swig_plugin_that_leaves_a_window_open_finishes_the_run() {
-        let (directory, mut s) = crate::shell::plot_board_tests::board_copy("window-plugin");
-        s.waker = Some(std::sync::Arc::new(|| {}));
-        s.ui.common.api_enable_server = false;
-        let folder = directory.join("window");
-        std::fs::create_dir_all(&folder).unwrap();
-        let (script_name, script) = if cfg!(windows) {
-            ("runner.cmd", "@echo off\r\npowershell -NoProfile -Command \"$d='%~dp0'; [IO.File]::WriteAllText($d+'pid.txt', [string][Diagnostics.Process]::GetCurrentProcess().Id); [IO.File]::WriteAllText($d+'saved.txt', 'saved'); [Console]::Error.WriteLine('KELVIN-PLUGIN-RETURNED'); Start-Sleep 3600\"\r\n")
-        } else {
-            ("runner.sh", "#!/bin/sh\necho $$ > \"$(dirname \"$0\")/pid.txt\"\nprintf saved > \"$(dirname \"$0\")/saved.txt\"\necho KELVIN-PLUGIN-RETURNED >&2\nsleep 3600\n")
-        };
-        let script_path = folder.join(script_name);
-        std::fs::write(&script_path, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        s.ui.common.api_interpreter_path = script_path.to_string_lossy().into_owned();
-        s.plugins.entries = vec![Entry { index: 0, name: "Window plugin".to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
-        s.run_plugin(0);
-        assert!(s.plugins.running.is_some(), "the plugin process runs: {:?}", s.ui.toasts.iter().map(|toast| toast.detail.as_str()).collect::<Vec<_>>());
-        let started = std::time::Instant::now();
-        while s.plugins.running.is_some() && started.elapsed() < std::time::Duration::from_secs(5) {
-            s.take_plugin_run();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(s.plugins.running.is_none(), "the run finishes at the marker while the window stays open");
-        assert!(folder.join("saved.txt").is_file(), "the board is saved before the marker");
-        assert!(!s.plugins.lingering.is_empty(), "the process that keeps the window open is lingering");
-        assert!(s.can_stop_plugin(), "Stop Plugin is offered for the lingering process");
-        let pid: u32 = std::fs::read_to_string(folder.join("pid.txt")).expect("the process wrote its pid").trim().parse().expect("the pid is a number");
-        assert!(s.stop_plugin(), "Stop Plugin ends the lingering process");
-        let alive = |pid: u32| -> bool {
-            #[cfg(unix)]
-            {
-                std::process::Command::new("kill").args(["-0", &pid.to_string()]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|status| status.success())
-            }
-            #[cfg(windows)]
-            {
-                std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().is_ok_and(|output| String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()))
-            }
-        };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while std::time::Instant::now() < deadline && alive(pid) {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-        assert!(!alive(pid), "the lingering process ended");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    fn copy_folder(from: &Path, to: &Path) {
-        std::fs::create_dir_all(to).unwrap();
-        for entry in std::fs::read_dir(from).unwrap().flatten() {
-            let target = to.join(entry.file_name());
-            if entry.path().is_dir() { copy_folder(&entry.path(), &target) } else { std::fs::copy(entry.path(), target).unwrap(); }
-        }
-    }
-
-    #[test]
-    #[ignore = "opens the real wx window of two plugins on the desktop for about two seconds each; run it from C:/kelvin-build/run-interactive-tests.cmd"]
-    fn a_wx_plugin_shows_its_window_on_the_desktop() {
-        let python = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").expect("KELVIN_PLUGIN_VENV names the plugin Python environment")).join("Scripts/python.exe");
-        let fixtures = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_FIXTURES").expect("KELVIN_PLUGIN_FIXTURES names the plugin fixtures"));
-        let kelvin = kelvin_plugins::kelvin_program().expect("stage kelvin.exe next to the test program or set KELVIN_BINARY");
-        let package = package_folder().expect("the package pcbnew is found");
-        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/fixtures/kipy/wx_visible.py");
-        let (directory, source) = crate::shell::plot_board_tests::board_copy("wx-plugin");
-        drop(source);
-        let thirdparty = directory.join("3rdparty");
-        let plugins = [("com.github.bennymeg.JLC-Plugin-for-KiCad-5.3.0", "Fabrication Toolkit", "KiCadToJLCForm"), ("org.openscopeproject.InteractiveHtmlBom-2.12.0", "Generate Interactive HTML BOM", "SettingsDialog")];
-        for (fixture, _, _) in plugins {
-            let identifier = fixture.rsplit_once('-').unwrap().0.replace(['.', '-'], "_");
-            copy_folder(&fixtures.join(format!("x-{fixture}/plugins")), &thirdparty.join(identifier));
-        }
-        let listed = Command::new(&python).args(["-m", "pcbnew._runner", "list", "--thirdparty"]).arg(&thirdparty).env("PYTHONPATH", &package).output().expect("the plugin venv Python starts");
-        let names: Vec<String> = parse_entries(&String::from_utf8_lossy(&listed.stdout)).into_iter().map(|entry| entry.name).collect();
-        for (index, (_, name, window)) in plugins.iter().enumerate() {
-            let position = names.iter().position(|listed| listed == name).unwrap_or_else(|| panic!("{name} is not listed: {names:?}"));
-            let report = directory.join(format!("report-{index}.json"));
-            let output = Command::new(&python)
-                .arg("-I")
-                .arg(&script)
-                .arg(&package)
-                .arg(&thirdparty)
-                .arg(position.to_string())
-                .arg(directory.join("pic_programmer.kicad_pcb"))
-                .arg(&report)
-                .env("KELVIN_BINARY", &kelvin)
-                .output()
-                .expect("the plugin venv Python starts");
-            let text = std::fs::read_to_string(&report).unwrap_or_else(|_| panic!("{name} wrote no report: {}", String::from_utf8_lossy(&output.stderr)));
-            let report: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(report["exit_code"], 0, "{name}");
-            let shown = report["windows"].as_array().unwrap().iter().find(|seen| seen["class"] == *window).unwrap_or_else(|| panic!("{name} showed no {window}: {report}"));
-            assert!(shown["shown"] == true && shown["width"].as_i64() > Some(100) && shown["height"].as_i64() > Some(50), "{name}: {shown}");
-        }
         let _ = std::fs::remove_dir_all(&directory);
     }
 

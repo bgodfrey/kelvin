@@ -157,11 +157,6 @@ impl State {
     }
 }
 
-#[cfg(test)]
-pub fn draft_files(s: &State, kind: Kind) -> Vec<(String, &'static str)> {
-    draft_ref(s).files(s, kind)
-}
-
 pub fn select(s: &mut State, name: &str) {
     draft(s).selected = Some(name.to_owned());
 }

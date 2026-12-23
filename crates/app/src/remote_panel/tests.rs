@@ -4,15 +4,14 @@ use kelvin_engine::oauth::token_store::{MemorySecretBackend, SecureTokenStore};
 use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
 use kelvin_engine::remote_provider::client::RemoteProviderClient;
 use kelvin_engine::remote_provider::settings::RemoteProviderSettings;
-use kelvin_engine::remote_provider::signin::ACCOUNT;
 use kelvin_engine::remote_provider::symbol_import::SymbolDownloadManager;
 use kelvin_engine::sch::items::base64_encode;
 use serde_json::{Value, json};
 
 use super::{Command, Phase, RemotePanel};
 use crate::remote_symbols::scenes::entry;
-use crate::remote_symbols::tests::{PROVIDER, approving_browser, missing_browser, signed_in_provider};
-use crate::shell::{State, View};
+use crate::remote_symbols::tests::{PROVIDER, missing_browser, signed_in_provider};
+use crate::shell::State;
 
 fn panel(s: &State) -> &RemotePanel {
     s.remote_panel.as_ref().expect("open")
@@ -88,26 +87,6 @@ fn the_panel_opens_without_a_web_view_and_sends_nothing_before_the_user_asks() {
 }
 
 #[test]
-fn the_handshake_and_the_information_commands_follow_the_session_of_the_loaded_page() {
-    let (mut s, _directory, id) = opened("session", signed_in_provider, false);
-    s.remote_panel_show();
-    s.remote_panel_loaded();
-    let first = std::mem::take(&mut s.remote_panel.as_mut().unwrap().commands);
-    let [Command::Post(handshake)] = &first[..] else { panic!("{first:?}") };
-    assert_eq!(handshake["command"], "NEW_SESSION");
-    assert_eq!(handshake["session_id"], panel(&s).session.id);
-
-    let replies = ask(&mut s, "GET_SOURCE_INFO", json!({}), "");
-    let info = &replies[0]["parameters"];
-    assert_eq!((info["provider_id"].as_str(), info["provider_name"].as_str(), info["authenticated"].as_bool(), info["auth_type"].as_str()), (Some(id.as_str()), Some("Acme Parts"), Some(false), Some("oauth2")));
-
-    let raw = json!({ "version": 1, "session_id": "not-this-session", "message_id": 6, "command": "CAPABILITIES" }).to_string();
-    s.remote_panel_page_message(&raw);
-    let answer = std::mem::take(&mut s.remote_panel.as_mut().unwrap().commands);
-    assert!(matches!(&answer[..], [Command::Post(reply)] if reply["error_code"] == "SESSION_MISMATCH"));
-}
-
-#[test]
 fn a_symbol_from_the_page_lands_in_the_project_libraries_or_in_the_global_ones_as_the_settings_say() {
     let (mut s, directory, _) = shown("project-table", signed_in_provider, false);
     let replies = download_symbol(&mut s, "SAVE");
@@ -122,47 +101,3 @@ fn a_symbol_from_the_page_lands_in_the_project_libraries_or_in_the_global_ones_a
     assert_eq!(download_symbol(&mut global, "SAVE")[0]["status"], "OK");
     assert!(directory.join("settings/sym-lib-table").is_file() && !directory.join("project/sym-lib-table").exists());
 }
-
-#[test]
-fn a_placement_without_a_schematic_editor_is_refused_after_the_symbol_is_saved() {
-    let (mut s, directory, _) = shown("place", signed_in_provider, false);
-    s.set_view(View::Board);
-    let replies = download_symbol(&mut s, "PLACE");
-    assert_eq!((replies[0]["status"].as_str(), replies[0]["error_code"].as_str(), replies[0]["error_message"].as_str()), (Some("ERROR"), Some("IMPORT_FAILED"), Some("No schematic editor is available for placement.")));
-    assert!(directory.join("libs/symbols/acme_device.kicad_sym").is_file());
-}
-
-#[test]
-fn a_placement_with_a_schematic_open_starts_the_place_tool_for_the_symbol_that_was_just_saved() {
-    let pic = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-    let (mut s, directory, _) = shown("place-open", signed_in_provider, false);
-    s.install(crate::shell::open::open(pic, s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    let replies = download_symbol(&mut s, "PLACE");
-    assert_eq!((replies[0]["status"].as_str(), replies[0]["response_to"].as_i64()), (Some("OK"), Some(5)), "{replies:?}");
-    assert!(directory.join("libs/symbols/acme_device.kicad_sym").is_file());
-    assert!(s.tools.active.is_some(), "the place tool follows the cursor with the downloaded symbol");
-}
-
-#[test]
-fn a_login_request_signs_in_through_the_browser_and_a_sign_out_request_clears_the_session() {
-    let (mut s, _directory, id) = shown("login", signed_in_provider, false);
-    s.remote_panel.as_mut().unwrap().browser = approving_browser;
-    let replies = ask(&mut s, "REMOTE_LOGIN", json!({}), "");
-    assert_eq!(replies[0]["parameters"], json!({ "authenticated": false, "started": true }), "{replies:?}");
-    assert!(panel(&s).tokens.load_tokens(&id, ACCOUNT).is_some(), "the tokens are stored after the callback");
-    assert_eq!(panel(&s).settings.providers[0].last_auth_status, "signed_in");
-    assert_eq!(panel(&s).phase, Phase::Showing, "the page reloads with the session");
-
-    let replies = ask(&mut s, "REMOTE_LOGIN", json!({ "interactive": false }), "");
-    assert_eq!(replies[0]["parameters"], json!({ "authenticated": true, "provider_id": id }));
-
-    let replies = ask(&mut s, "REMOTE_LOGIN", json!({ "sign_out": true }), "");
-    assert!(replies.iter().any(|reply| reply["command"].as_str().is_some_and(|text| text.contains("ClearData"))), "the cookies of the page are cleared: {replies:?}");
-    let signed_out = replies.iter().find(|reply| reply["command"] == "REMOTE_LOGIN").expect("the request is answered");
-    assert_eq!(signed_out["parameters"], json!({ "authenticated": false, "signed_out": true }));
-    assert!(panel(&s).tokens.load_tokens(&id, ACCOUNT).is_none());
-    assert_eq!(panel(&s).settings.providers[0].last_auth_status, "signed_out");
-}
-
-

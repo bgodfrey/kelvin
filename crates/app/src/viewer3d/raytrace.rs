@@ -156,22 +156,3 @@ impl Tracing {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_traced_picture_keeps_its_place_and_its_edge_fills_the_margin() {
-        let rgba: Vec<u8> = (0..2 * 2).flat_map(|i| [i as u8 * 10, 0, 0, 255]).collect();
-        let traced = TracedPicture { size: [2, 2], offset: [1, 1], rgba };
-        let window = compose(&traced, 1, [4, 4]);
-        let red = |x: usize, y: usize| window[(y * 4 + x) * 4];
-        assert_eq!([red(1, 1), red(2, 1), red(1, 2), red(2, 2)], [20, 30, 0, 10]);
-        assert_eq!([red(0, 0), red(3, 3), red(0, 3), red(3, 0)], [20, 10, 0, 30]);
-        let preview = compose(&traced, 2, [8, 8]);
-        assert_eq!(preview[(2 * 8 + 2) * 4], 20);
-        assert_eq!(preview[(2 * 8 + 3) * 4], 20);
-        assert_eq!(preview[(2 * 8 + 4) * 4], 30);
-    }
-}

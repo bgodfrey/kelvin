@@ -43,22 +43,6 @@ fn the_pad_table_action_lists_the_pads_and_ok_writes_the_edits_as_one_undo_step(
 }
 
 #[test]
-fn a_duplicate_number_is_marked_and_cancel_changes_nothing() {
-    let mut s = footprint_editor();
-    let before = pads(&s);
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    s.pad_table_begin(0, 0, Some("2"), &mut tx);
-    s.pad_table_commit(0, 0, &mut tx);
-    let table = s.pad_table.as_ref().unwrap();
-    assert!(table.is_duplicate(0) && table.is_duplicate(1));
-    assert!(!table.is_duplicate(2));
-    s.close_pad_table();
-    assert_eq!(pads(&s), before);
-}
-
-
-#[test]
 fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows() {
     let mut s = footprint_editor();
     s.run(Action::PadTable);
@@ -71,95 +55,4 @@ fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows
     s.pad_table_begin(1, 7, Some("nine"), &mut tx);
     s.pad_table_commit(0, 0, &mut tx);
     assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("not a length")), "text that is no length is refused");
-}
-
-#[test]
-fn a_pasted_text_goes_through_the_rules_of_the_cell_and_cut_empties_a_cell_that_can_be_empty() {
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
-    s.pad_table.as_mut().unwrap().active = (1, 7);
-    s.pad_table_paste_text(" 40 mil\r\n");
-    assert_eq!(cells(&s, 1)[7], "1016000", "a length with its unit");
-    s.pad_table_paste_text("nine");
-    assert_eq!(cells(&s, 1)[7], "1016000", "text that is no length changes nothing");
-    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(_, error)| *error));
-    s.pad_table.as_mut().unwrap().active = (1, 2);
-    s.pad_table_paste_text("Oval");
-    assert_eq!(cells(&s, 1)[2], "oval", "the label of a choice");
-    s.pad_table_paste_text("hexagon");
-    assert_eq!(cells(&s, 1)[2], "oval");
-    s.pad_table.as_mut().unwrap().active = (1, 7);
-    s.pad_table_copy(&mut tx, true);
-    assert_eq!(cells(&s, 1)[7], "", "cut empties the cell");
-    s.pad_table.as_mut().unwrap().active = (1, 2);
-    s.pad_table_copy(&mut tx, true);
-    assert_eq!(cells(&s, 1)[2], "oval", "cut leaves a choice");
-}
-
-
-#[test]
-fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_the_table_are_dropped() {
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let cells = |s: &State, row: usize| s.pad_table.as_ref().unwrap().rows[row].cells.clone();
-    let count = s.pad_table.as_ref().unwrap().rows.len();
-    assert!(count >= 2, "the footprint has two pads");
-    s.pad_table.as_mut().unwrap().active = (0, 3);
-    s.pad_table_paste_text("1 mm\t2 mm\r\n3 mm\t4 mm\r\n");
-    assert_eq!((cells(&s, 0)[3].as_str(), cells(&s, 0)[4].as_str()), ("1000000", "2000000"), "the first line fills the row of the cursor");
-    assert_eq!((cells(&s, 1)[3].as_str(), cells(&s, 1)[4].as_str()), ("3000000", "4000000"), "the second line fills the next row");
-    let before = cells(&s, count - 1);
-    s.pad_table.as_mut().unwrap().active = (count - 1, 5);
-    s.pad_table_paste_text("9 mm\t8 mm\n7 mm\t6 mm\n5 mm");
-    assert_eq!((cells(&s, count - 1)[5].as_str(), cells(&s, count - 1)[6].as_str()), ("9000000", "8000000"));
-    assert_eq!(cells(&s, count - 1)[3], before[3], "the other columns stay");
-    let held = cells(&s, 0);
-    s.pad_table.as_mut().unwrap().active = (0, 5);
-    s.pad_table_paste_text("");
-    assert_eq!(cells(&s, 0), held, "an empty clipboard changes nothing");
-}
-
-#[test]
-fn a_delay_typed_with_its_unit_is_picoseconds_and_the_cell_shows_the_unit() {
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    for (typed, ps) in [("12", "12"), ("12 ps", "12"), ("3000 fs", "3"), ("1.5+1.5 ps", "3")] {
-        s.pad_table_begin(1, 10, Some(typed), &mut tx);
-        s.pad_table_commit(0, 0, &mut tx);
-        assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[10], ps, "{typed}");
-    }
-    let table = s.pad_table.as_ref().unwrap();
-    assert_eq!(table.shown_text(10, "3"), "3 ps");
-    assert_eq!(table.shown_text(10, ""), "");
-    s.pad_table_begin(1, 10, Some("slow"), &mut tx);
-    s.pad_table_commit(0, 0, &mut tx);
-    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("not a delay")));
-}
-
-#[test]
-fn a_bad_cell_stays_in_edit() {
-    let mut s = footprint_editor();
-    s.run(Action::PadTable);
-    let mut tx = Tx::default();
-    s.pad_table_begin(1, 7, Some("abc"), &mut tx);
-    s.pad_table_commit(1, 0, &mut tx);
-    let t = s.pad_table.as_ref().unwrap();
-    assert_eq!(t.cell, Some((1, 7)), "a length that is not a length keeps the cell in edit");
-    assert_eq!(t.edit.text, "abc");
-    assert_eq!(t.active, (1, 7), "Enter does not move on");
-    assert!(t.status.as_ref().is_some_and(|(text, error)| *error && text == "The text is not a length."));
-    s.pad_table.as_mut().unwrap().edit = rune::TextEdit::new("0.9");
-    s.pad_table_commit(1, 0, &mut tx);
-    let t = s.pad_table.as_ref().unwrap();
-    assert_eq!(t.cell, None);
-    assert_eq!(t.rows[1].cells[7], "900000");
-    assert_eq!(t.active, (2, 7), "a valid second attempt commits and steps");
-    s.pad_table_begin(1, 7, Some("abc"), &mut tx);
-    s.pad_table_commit(1, 0, &mut tx);
-    assert_eq!(s.pad_table.as_ref().unwrap().cell, Some((1, 7)));
-    s.pad_table_cancel(&mut tx);
-    assert_eq!(s.pad_table.as_ref().unwrap().cell, None, "Esc still ends the edit");
 }

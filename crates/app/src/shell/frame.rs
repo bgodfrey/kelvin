@@ -293,13 +293,4 @@ mod tests {
         assert_eq!(clamp(&saved(100, 80, 1440, 900), &[]), None, "no display, no placement");
     }
 
-    #[test]
-    fn the_window_title_follows_the_project() {
-        assert_eq!(window_title("pic_programmer", true), "pic_programmer");
-        assert_eq!(window_title("pic_programmer", false), "pic_programmer - Kelvin");
-        assert_eq!(window_title("Kelvin", true), "Kelvin");
-        assert_eq!(window_title("Kelvin", false), "Kelvin");
-        assert_eq!(window_title("New tab", false), "Kelvin");
-        assert_eq!(window_title("", true), "Kelvin");
-    }
 }

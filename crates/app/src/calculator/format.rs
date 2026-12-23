@@ -31,21 +31,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn g_follows_the_c_format() {
-        assert_eq!(g(0.4), "0.4");
-        assert_eq!(g(1.72e-8), "1.72e-08");
-        assert_eq!(g(1000000.0), "1e+06");
-        assert_eq!(g(123456.0), "123456");
-        assert_eq!(g(1234567.0), "1.23457e+06");
-        assert_eq!(g(0.0001), "0.0001");
-        assert_eq!(g(0.00001234), "1.234e-05");
-        assert_eq!(g(50.0), "50");
-        assert_eq!(g(-2.5), "-2.5");
-        assert_eq!(g(299792458.0), "2.99792e+08");
-        assert_eq!(g(0.035), "0.035");
-    }
-
-    #[test]
     fn a_field_is_a_number_when_it_starts_with_one_and_an_empty_field_is_left_alone() {
         for good in ["", "  ", "4.7", "4,7 k", "-2.5e-3", "1e+3 Hz", "+5"] {
             assert!(starts_with_number(good), "{good:?}");

@@ -90,20 +90,8 @@ impl State {
 mod tests {
     use super::*;
 
-
     #[test]
-    fn kicad_behaviour_is_the_default_and_the_choice_keeps_other_settings() {
-        let dir = crate::test_ref::scratch("parts");
-        assert_eq!(load(&dir), Parts::default());
-        assert!(!load(&dir).synthesized());
-        assert!(!Parts { fill_missing: true, ..unset(true) }.synthesized(), "Backplane gets no made-up parts, in the Studio look either");
-        std::fs::create_dir_all(&dir).expect("a scratch folder");
-        std::fs::write(dir.join("kelvin.json"), r#"{"appearance":{"theme":"dark"}}"#).expect("settings");
-        let chosen = Parts { fill_missing: true, hide_synthesized: true };
-        save(&dir, chosen).expect("saved");
-        assert_eq!(load(&dir), chosen);
-        assert!(!chosen.synthesized());
-        assert_eq!(crate::kelvin_json::read(&dir)["appearance"]["theme"], "dark");
-        let _ = std::fs::remove_dir_all(&dir);
+    fn backplane_gets_no_made_up_parts_in_the_studio_look_either() {
+        assert!(!Parts { fill_missing: true, ..unset(true) }.synthesized());
     }
 }

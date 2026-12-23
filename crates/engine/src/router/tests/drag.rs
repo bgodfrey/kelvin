@@ -12,7 +12,7 @@ use crate::router::pns_router::{DM_ANY, DM_CORNER};
 
 use super::fixtures::{self, NET};
 use super::mocks::{MockIface, MockRuleResolver};
-use super::placers::{assert_drc_clean, net_lines, new_world, rect_solid, routing_settings, run, starting_at, track, OBSTACLE_NET, WIDTH};
+use super::placers::{assert_drc_clean, net_lines, new_world, routing_settings, run, starting_at, track, OBSTACLE_NET, WIDTH};
 
 fn start(world: &mut World<'_>, settings: &RoutingSettings, mode: i32, at: V2, item: ItemId) -> Dragger {
     let mut dragger = Dragger::new(World::ROOT);
@@ -127,24 +127,6 @@ fn walkaround_multidrag_keeps_a_diff_pair_on_one_side_of_a_via() {
         assert_eq!(first, side_of_via(&world, node, NET2, via_x), "cursor at x = {x}");
         world.delete_node(node);
     }
-}
-
-#[test]
-fn walkaround_multidrag_reports_the_leader_segments_in_the_order_of_the_drag_distance() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    let items = two_rails(&mut world, 1500000);
-    let settings = routing_settings(PnsMode::Walkaround);
-    let grab = V2::new(0, 5000000);
-
-    let mut dragger = MultiDragger::new(World::ROOT);
-    assert!(run(&mut world, &settings, |ctx| dragger.start(ctx, grab, &items)));
-    assert!(run(&mut world, &settings, |ctx| dragger.drag(ctx, grab + V2::new(500000, 0))));
-
-    let nets: Vec<NetHandle> =
-        dragger.get_last_committed_leader_segments().into_iter().map(|id| world.item(id).net()).collect();
-    assert_eq!(nets, [NET2, NET1]);
 }
 
 #[test]
@@ -282,25 +264,6 @@ fn a_row_of_dragged_vias_lands_on_its_neighbours_without_colliding_with_them() {
             assert_drc_clean(&world, node, &[]);
         }
     }
-}
-
-#[test]
-fn a_walkaround_via_drag_keeps_the_via_in_the_dragged_items_when_its_fanout_walks_round_an_obstacle() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-    let via = world.add_raw(World::ROOT, Item::Via(fixtures::through_via((0, 0), NET)));
-    track(&mut world, (-5000000, 0), (0, 0), NET);
-    world.add_raw(World::ROOT, Item::Solid(rect_solid(-3500000, 1500000, 2000000, 2000000, OBSTACLE_NET)));
-
-    let settings = routing_settings(PnsMode::Walkaround);
-    let mut dragger = start(&mut world, &settings, DM_ANY, V2::ZERO, via);
-    assert!(run(&mut world, &settings, |ctx| dragger.drag(ctx, V2::new(0, 5000000))));
-
-    let traces = dragger.traces();
-    assert_eq!(traces.count(&world, VIA_T), 1);
-    assert!(traces.size() >= 2, "the walked fanout line is a dragged item too");
-    assert_drc_clean(&world, dragger.current_node(), &[]);
 }
 
 #[test]

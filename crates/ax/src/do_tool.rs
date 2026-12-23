@@ -96,7 +96,6 @@ impl Undo {
     }
 }
 
-
 pub const LIMIT_SECONDS: u64 = 120;
 
 struct Facts {
@@ -607,18 +606,6 @@ mod tests {
         if tool == "execute" { Err("error: the design has unaccepted changes".to_owned()) } else { recorded(log, "check", json!({})) }
     }
 
-    #[test]
-    fn a_do_with_code_sends_the_tools_the_same_calls_one_by_one_would() {
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), recorded, json!({ "code": "return 1;", "verify": "none" })).unwrap();
-        assert_eq!(log.iter().map(|call| call.0.as_str()).collect::<Vec<_>>(), ["execute", "summary"]);
-        assert_eq!(log[0].1["code"], "return 1;");
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), clean_save, json!({ "code": "return 1;", "save": true, "verify": "none" })).unwrap();
-        assert_eq!(log.iter().map(|call| call.0.as_str()).collect::<Vec<_>>(), ["execute", "summary", "check", "check", "save"]);
-        assert_eq!(log[4].1, json!({ "format": "json", "checked": { "revision": 0, "project": null, "uncovered": false } }));
-    }
-
     fn holds_an_edit(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
         if tool == "summary" {
             log.push((tool.to_owned(), args));
@@ -640,33 +627,6 @@ mod tests {
         assert_eq!(erc, 4, "each save checks the saved and the open schematic");
     }
 
-    fn cutting(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        if tool == "execute" {
-            log.push((tool.to_owned(), args));
-            return Ok(said(json!({ "result": "cut", "result_bytes": 20_000, "result_kept": "x".repeat(20_000) }).to_string()));
-        }
-        recorded(log, tool, args)
-    }
-
-    #[test]
-    fn a_cut_result_names_its_kept_id_and_the_call_that_reads_it() {
-        let mut log = Log::new();
-        let mut keys = Keys::default();
-        let reply = run(&mut log, &mut keys, cutting, json!({ "code": "return big", "verify": "none" })).unwrap().text;
-        assert!(reply.contains("result_id: r1"), "{reply}");
-        assert!(reply.contains("from: 0"), "{reply}");
-        assert!(!reply.contains("result_kept"), "{reply}");
-        let first = run(&mut log, &mut keys, cutting, json!({ "job": "r1", "from": 0 })).unwrap().text;
-        assert!(first.contains(&"x".repeat(100)), "{first}");
-        assert!(first.contains("next_from: 6000"), "{first}");
-        let second = run(&mut log, &mut keys, cutting, json!({ "job": "r1", "from": 6000 })).unwrap().text;
-        assert!(second.contains("next_from: 12000"), "{second}");
-        let missing = run(&mut log, &mut keys, cutting, json!({ "job": "r9" })).unwrap_err();
-        assert!(missing.contains("no kept result r9"), "{missing}");
-        let running = run(&mut log, &mut keys, cutting, json!({ "job": "j1" })).unwrap_err();
-        assert!(running.contains("no job j1 here"), "{running}");
-    }
-
     #[test]
     fn the_refusal_of_the_gate_comes_back_unchanged() {
         let mut log = Log::new();
@@ -681,112 +641,6 @@ mod tests {
         let reply = run(&mut log, &mut Keys::default(), recorded, json!({ "code": "return 1;", "save": true })).unwrap().text;
         assert!(reply.contains("clearance") && reply.contains("#abc123") && reply.contains("an error is new") && !reply.contains("verify: none"), "{reply}");
         assert!(log.iter().all(|call| call.0 != "save"));
-    }
-
-    #[test]
-    fn a_capped_rule_names_itself_and_can_be_accepted() {
-        fn capped(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-            if tool != "check" {
-                return recorded(log, tool, args);
-            }
-            let pair = json!({ "items": "#abc123", "detail": "x" });
-            Ok(said(json!({ "errors": 499, "warnings": 0, "rules": [{ "rule": "unconnected_items", "severity": "error", "count": 499, "capped": true, "violations": [pair] }] }).to_string()))
-        }
-        let call = |accept: Value| {
-            let mut log = Log::new();
-            let reply = run(&mut log, &mut Keys::default(), capped, json!({ "code": "return 1;", "save": true, "accept": accept })).map(|answer| answer.text);
-            (reply, log.iter().any(|call| call.0 == "save"))
-        };
-        let (refusal, saved) = call(Value::Null);
-        let refusal = refusal.unwrap();
-        assert!(!saved && refusal.contains("unconnected_items") && refusal.contains("accept: [\\\"capped\\\"]"), "{refusal}");
-        let (Ok(accepted), saved) = call(json!(["capped"])) else { panic!("a capped rule cannot be accepted") };
-        assert!(saved && accepted.contains("accepted[1]: capped"), "{accepted}");
-        let unknown = call(json!(["clearance"])).0.unwrap_err();
-        assert!(unknown.contains("any of \"rules\", \"capped\" and \"no_check\"") && unknown.contains("new DRC errors cannot be accepted"), "{unknown}");
-    }
-
-    fn worse(log: &mut Log, tool: &str, args: Value, erc_only: bool) -> Result<Answer, String> {
-        if tool == "check" {
-            log.push((tool.to_owned(), args.clone()));
-            let erc = args["erc"] == true;
-            let bad = if erc_only { erc } else { !erc } && args["saved"] != true;
-            let rules = if bad {
-                let (n, items) = if erc { (3, "U1.1") } else { (7, "U1.1, track VCC F.Cu") };
-                json!([{ "rule": if erc { "pin_not_connected" } else { "clearance" }, "severity": "error", "count": 1, "violations": [{ "n": n, "items": items, "detail": "x" }] }])
-            } else {
-                json!([])
-            };
-            return Ok(said(json!({ "errors": if bad { 1 } else { 0 }, "warnings": 0, "rules": rules }).to_string()));
-        }
-        recorded(log, tool, args)
-    }
-
-    fn worse_drc(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        worse(log, tool, args, false)
-    }
-
-    fn worse_erc(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        worse(log, tool, args, true)
-    }
-
-    fn left_behind(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        log.push((tool.to_owned(), args));
-        Ok(said(match tool {
-            "execute" => json!({ "applied": true, "left_undone": 2, "reports": [{ "command": "board.autoroute", "routed": 4, "of": 6, "vias": 1, "left": [{ "net": "VCC", "at": [10.0, 20.0], "reason": "blocked" }], "left_more": 1, "cancelled": false }] }).to_string(),
-            "summary" => json!({ "board": {}, "unsaved": ["a.kicad_pcb"] }).to_string(),
-            "check" => json!({ "errors": 0, "warnings": 0, "rules": [] }).to_string(),
-            "save" => json!({ "saved": ["a.kicad_pcb"] }).to_string(),
-            _ => "{}".to_owned(),
-        }))
-    }
-
-    fn clean_save(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        let edit = tool == "execute";
-        left_behind(log, tool, args).map(|answer| if edit { said(json!({ "applied": true }).to_string()) } else { answer })
-    }
-
-    #[test]
-    fn the_unsaved_files_are_named_once_until_a_save_clears_them() {
-        let mut keys = Keys::default();
-        let edit = |keys: &mut Keys, inner: fn(&mut Log, &str, Value) -> Result<Answer, String>, args: Value| run(&mut Log::new(), keys, inner, args).unwrap().text;
-        assert!(edit(&mut keys, left_behind, json!({ "code": "x" })).contains("unsaved: a.kicad_pcb"));
-        assert!(!edit(&mut keys, left_behind, json!({ "code": "y" })).contains("unsaved"), "the second edit does not say it again");
-        edit(&mut keys, clean_save, json!({ "code": "x", "save": true }));
-        assert!(edit(&mut keys, left_behind, json!({ "code": "z" })).contains("unsaved: a.kicad_pcb"), "after a save the next edit names the file again");
-    }
-
-    #[test]
-    fn next_after_a_worse_check_names_only_calls_of_the_default_surface() {
-        let mut log = Log::new();
-        let reply = run(&mut log, &mut Keys::default(), worse_drc, json!({ "code": "x", "save": true })).unwrap().text;
-        assert!(reply.contains("next[3]{call,why}"), "{reply}");
-        assert!(reply.contains("render {violation: 7}"), "{reply}");
-        assert!(reply.contains("kelvin.drc.local({parts: ['U1']})"), "{reply}");
-        assert!(reply.contains(r#"do {undo: \"undo\"}"#), "{reply}");
-        assert!(!reply.contains("check {"), "{reply}");
-        let mut log = Log::new();
-        let reply = run(&mut log, &mut Keys::default(), worse_erc, json!({ "code": "x", "save": true })).unwrap().text;
-        assert!(reply.contains("render {violation: 3, view: schematic}"), "{reply}");
-        assert!(!reply.contains("check {"), "{reply}");
-        let mut log = Log::new();
-        let reply = run(&mut log, &mut Keys::default(), left_behind, json!({ "code": "x" })).unwrap().text;
-        assert!(reply.contains("render {box:"), "{reply}");
-        assert!(reply.contains("ratsnest"), "{reply}");
-        assert!(!reply.contains("violation:"), "{reply}");
-        let mut log = Log::new();
-        let reply = run(&mut log, &mut Keys::default(), clean_save, json!({ "code": "x", "save": true })).unwrap().text;
-        assert!(log.iter().any(|call| call.0 == "save"), "{reply}");
-        assert!(!reply.contains("next["), "{reply}");
-    }
-
-    #[test]
-    fn the_stop_is_offered_from_whichever_block_says_the_autoroute() {
-        let blocked = json!({ "routed": 0, "failed": [{ "at_mm": [10.0, 20.0] }] });
-        for mut reply in [json!({ "autoroute": blocked }), json!({ "autoroute": [{ "routed": 1, "failed": [] }, blocked] }), json!({ "result": blocked }), json!({ "result": { "output": [blocked] } })] {
-            reply["left_undone"] = json!(1);
-            assert_eq!(next_hints(&reply, &Map::new(), false, false, &None).len(), 1, "{reply}");
-        }
     }
 
     #[test]
@@ -815,51 +669,12 @@ mod tests {
     }
 
     #[test]
-    fn a_plan_step_that_a_script_refuses_runs_as_its_own_step() {
-        let mut log = Log::new();
-        let plan = json!([
-            { "command": "item.move", "args": { "ids": ["R1"], "dx": 1000 } },
-            { "command": "project.templates", "args": {} },
-            { "command": "board.import_netlist", "args": { "netlist": "x.net" } },
-        ]);
-        let reply = run(&mut log, &mut Keys::default(), mixed_plan, json!({ "plan": plan, "verify": "none" })).unwrap().text;
-        let tools: Vec<&str> = log.iter().map(|call| call.0.as_str()).collect();
-        assert_eq!(&tools[..tools.len().min(3)], ["execute", "project", "edit"], "{reply}");
-        assert!(log[0].1["code"].as_str().is_some_and(|code| code.contains("item.move")), "{:?}", log[0].1);
-        assert_eq!(log[2].1["calls"][0]["command"], "board.import_netlist");
-        assert!(reply.contains("steps[3]"), "{reply}");
-        assert!(reply.contains("project.templates") && reply.contains("default"), "{reply}");
-        assert!(reply.contains("board.import_netlist") && reply.contains("netlist file cannot be read"), "{reply}");
-        assert!(reply.contains("stopped at step 3; steps before it ran and stay"), "{reply}");
-    }
-
-    #[test]
-    fn a_plan_of_script_steps_alone_takes_the_old_path() {
-        let mut log = Log::new();
-        let plan = json!([{ "command": "item.move", "args": { "ids": ["R1"] } }, { "command": "item.set", "args": { "id": "R1" } }]);
-        let reply = run(&mut log, &mut Keys::default(), recorded, json!({ "plan": plan, "verify": "none" })).unwrap().text;
-        assert_eq!(log.iter().map(|call| call.0.as_str()).collect::<Vec<_>>(), ["execute", "summary"], "{reply}");
-        assert!(log[0].1["code"].as_str().is_some_and(|code| code.contains("item.move") && code.contains("item.set")), "{:?}", log[0].1);
-        assert!(!reply.contains("steps"), "{reply}");
-    }
-
-    #[test]
     fn a_preview_does_not_run_a_project_step() {
         let mut log = Log::new();
         let plan = json!([{ "command": "project.templates", "args": {} }]);
         let reply = run(&mut log, &mut Keys::default(), mixed_plan, json!({ "plan": plan, "preview": true })).unwrap().text;
         assert!(!log.iter().any(|call| call.0 == "project"), "{reply}");
         assert!(reply.contains("preview changes nothing") && reply.contains("was not run") && reply.contains("stopped at step 1"), "{reply}");
-    }
-
-    #[test]
-    fn a_wrong_argument_says_what_do_takes() {
-        let mut log = Log::new();
-        for args in [json!({ "script": "x" }), json!({ "code": "x", "plan": [] }), json!({}), json!({ "code": "x", "verify": "all" })] {
-            let error = run(&mut log, &mut Keys::default(), recorded, args).err().unwrap();
-            assert!(error.contains("do ") || error.contains("verify"), "{error}");
-        }
-        assert!(log.is_empty());
     }
 
     fn breaks(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {

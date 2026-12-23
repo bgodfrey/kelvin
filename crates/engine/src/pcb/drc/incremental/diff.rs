@@ -19,6 +19,7 @@ use super::super::super::zone::Zone;
 pub(super) struct Changes {
     pub(super) items: HashSet<Kiid>,
     pub(super) boxes: Vec<Box2I>,
+    pub(super) solid_boxes: Vec<Box2I>,
     pub(super) nets: HashSet<i32>,
     pub(super) zones: HashSet<Kiid>,
     pub(super) copper: Vec<(Box2I, Lset)>,
@@ -120,6 +121,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                 changes.copper.push((bbox, Lset::all_cu_mask(board.copper_layer_count)));
                 changes.copper_nets.extend(footprint.pads.iter().map(|pad| pad.net).chain(footprint.drawings.iter().filter_map(shape_net)));
             }
+            changes.solid_boxes.push(bbox);
             changes.take(ids(BoardRef::Footprint(footprint)), bbox, footprint.pads.iter().map(|pad| pad.net));
         }
     }
@@ -131,6 +133,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                 let layers = track_copper_layers(board, track);
                 changes.copper.push((bbox, layers));
                 changes.copper_nets.insert(track_net(track));
+                changes.solid_boxes.push(bbox);
                 changes.take(vec![track.uuid()], bbox, [track_net(track)]);
             }
         }
@@ -161,6 +164,7 @@ pub(super) fn changes(old: &Board, new: &Board, same_zones: &HashSet<Kiid>, dupl
                     changes.copper.push((bbox, Lset::of(&[drawing.layer()])));
                     changes.copper_nets.extend(shape_net(drawing));
                 }
+                changes.solid_boxes.push(bbox);
                 changes.take(ids(BoardRef::Drawing(drawing)), bbox, shape_net(drawing));
             }
         }

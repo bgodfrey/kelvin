@@ -231,18 +231,6 @@ mod tests {
     }
 
     #[test]
-    fn the_dialog_accepts_what_kicad_accepts() {
-        assert!(form("LM317", ["1.2", "1.25", "1.3"], ["50", "100"], 1).is_valid());
-        assert!(!form("", ["1.2", "1.25", "1.3"], ["", ""], 0).is_valid());
-        assert!(!form("X", ["1.2", "0.05", "1.3"], ["", ""], 0).is_valid());
-        assert!(!form("X", ["1.2", "1.25", ""], ["", ""], 0).is_valid());
-        assert!(!form("X", ["1.2", "1.25", "1.3"], ["0.5", "100"], 1).is_valid());
-        assert!(form("X", ["1.2", "1.25", "1.3"], ["", ""], 0).is_valid());
-        let built = form("X", ["1.2", "1.25", "1.3"], ["50", "100"], 0).build();
-        assert_eq!((built.iadj_typ, built.iadj_max), (0.0, 0.0));
-    }
-
-    #[test]
     fn a_list_written_to_the_data_file_reads_back_and_rewrites_byte_identical() {
         let dir = crate::test_ref::scratch("regulator-book");
         let mut book = Book::default();

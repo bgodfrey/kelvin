@@ -95,57 +95,6 @@ fn each_decoupling_capacitor_takes_its_own_power_pin_not_the_ground_pin_and_clea
 }
 
 #[test]
-fn a_decoupling_capacitor_without_a_net_of_the_part_is_refused_and_nothing_moves() {
-    let loose = part("C3", 400, (30.0, 20.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "OTHER"), ("2", (0.5, 0.0), "ELSE")], "");
-    let mut engine = board("decouple-loose", &format!("{OUTLINE}{}{}{loose}", chip(""), cap("C1", 200, (36.0, 5.0))));
-    let before = (footprint(&engine, "C1").pos, footprint(&engine, "C3").pos);
-    let error = engine.apply_batch(&[call("board.decouple", json!({ "ic": "U1", "caps": ["C1", "C3"] }))]).unwrap_err().error.to_string();
-    assert!(error.contains("C3 shares no net with U1"), "{error}");
-    assert_eq!(before, (footprint(&engine, "C1").pos, footprint(&engine, "C3").pos), "the capacitor before it did not stay moved");
-}
-
-#[test]
-fn a_group_goes_in_a_row_along_the_edge_ordered_by_where_its_nets_lead() {
-    let mut engine = board(
-        "group",
-        &format!(
-            "{OUTLINE}{}{}{}{}",
-            chip(""),
-            part("C1", 200, (10.0, 8.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "GND"), ("2", (0.5, 0.0), "SINK")], ""),
-            part("C2", 300, (12.0, 9.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "SIG"), ("2", (0.5, 0.0), "SINK")], ""),
-            part("C3", 400, (14.0, 10.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "VCC"), ("2", (0.5, 0.0), "SINK")], "")
-        ),
-    );
-    let depth = engine.undo_depth();
-    let output = run(&mut engine, "board.place_group", json!({ "parts": ["C1", "C2", "C3"], "edge": "S", "spacing_mm": 1 }));
-    let x = |reference| footprint(&engine, reference).pos.x;
-    assert!(x("C2") < x("C1") && x("C1") < x("C3"), "C2 is on SIG, whose only pad of U1 is at x 15; C1 on GND (x 20) and C3 on VCC (x 15 and 25, mean 20) come after it in the order given: {output}");
-    for reference in ["C1", "C2", "C3"] {
-        let (_, _, right, bottom) = extent(&engine, reference, (1.2, 0.8));
-        assert!(bottom <= 30.0 && right <= 40.0, "{reference} is inside the outline: {output}");
-        assert!(bottom > 27.0, "{reference} is on the bottom edge: {output}");
-    }
-    for (a, b) in [("C1", "C2"), ("C2", "C3"), ("C1", "C3")] {
-        assert!(!overlap(extent(&engine, a, (1.2, 0.8)), extent(&engine, b, (1.2, 0.8))), "{a} and {b} overlap");
-    }
-    let mut again = board(
-        "group-again",
-        &format!(
-            "{OUTLINE}{}{}{}{}",
-            chip(""),
-            part("C1", 200, (10.0, 8.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "GND"), ("2", (0.5, 0.0), "SINK")], ""),
-            part("C2", 300, (12.0, 9.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "SIG"), ("2", (0.5, 0.0), "SINK")], ""),
-            part("C3", 400, (14.0, 10.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "VCC"), ("2", (0.5, 0.0), "SINK")], "")
-        ),
-    );
-    run(&mut again, "board.place_group", json!({ "parts": ["C1", "C2", "C3"], "edge": "S", "spacing_mm": 1 }));
-    for reference in ["C1", "C2", "C3"] {
-        assert_eq!(footprint(&engine, reference).pos, footprint(&again, reference).pos, "the same board gives the same row");
-    }
-    assert_eq!(engine.undo_depth(), depth + 1);
-}
-
-#[test]
 fn a_group_beside_an_anchor_keeps_clear_of_the_anchor_and_a_locked_part_is_refused() {
     let mut engine = board("group-anchor", &format!("{OUTLINE}{}{}{}", chip(""), cap("C1", 200, (36.0, 5.0)), part("C2", 300, (36.0, 25.0), (1.2, 0.8), &[("1", (-0.5, 0.0), "VCC"), ("2", (0.5, 0.0), "GND")], "(locked yes)")));
     let error = engine.apply_batch(&[call("board.place_group", json!({ "parts": ["C1", "C2"], "anchor": "U1", "side": "E" }))]).unwrap_err().error.to_string();

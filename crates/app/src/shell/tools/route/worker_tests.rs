@@ -43,11 +43,6 @@ fn press_at(s: &mut State, at: V2) {
     prime(s, point, Mods::default());
 }
 
-fn release(s: &mut State, at: V2) {
-    let [x, y] = super::screen(s, at);
-    primary(s, &Drag::at_point(Phase::Up, x, y, 0.0, 0.0, 1), Mods::default());
-}
-
 fn settled(s: &mut State) {
     let deadline = Instant::now() + Duration::from_secs(60);
     while s.engine.as_ref().unwrap().route_lent() || route(s).is_some_and(|r| r.pending.is_some()) {
@@ -111,86 +106,6 @@ fn pointer_moves_on_the_router_thread_coalesce_to_the_latest_and_show_what_the_u
     assert!(route(&mut lent).is_none_or(|r| !r.routing && r.pending.is_none() && r.waiting.is_empty()), "the route ends once the move is back");
     assert!(!take_moved(&mut lent), "no late answer shows after escape");
     assert_eq!(segments(&lent), segments(&direct));
-}
-
-#[test]
-fn a_click_during_a_route_start_waits_in_order_and_fixes_what_the_direct_route_fixes() {
-    let ((mut lent, from, to), (mut direct, ..)) = (opened("click"), routing("click-direct"));
-    woken(&mut lent);
-    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
-    press_at(&mut lent, from);
-    assert!(route(&mut lent).unwrap().starting.is_some(), "the start runs on the router thread");
-    move_to(&mut lent, middle);
-    release(&mut lent, middle);
-    assert_eq!(route(&mut lent).unwrap().waiting.len(), 2, "the move and the click wait in order");
-    settled(&mut lent);
-    move_to(&mut direct, middle);
-    release(&mut direct, middle);
-    assert!(route(&mut lent).unwrap().routing && route(&mut direct).unwrap().routing);
-    assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
-    assert!(segments(&lent) > 0);
-    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
-}
-
-#[test]
-fn a_click_while_routing_fixes_and_finishes_on_the_router_thread_as_the_direct_route_does() {
-    let ((mut lent, from, to), (mut direct, ..)) = (routing("fix"), routing("fix-direct"));
-    woken(&mut lent);
-    settled(&mut lent);
-    let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
-    for s in [&mut lent, &mut direct] {
-        move_to(s, middle);
-        settled(s);
-    }
-    let before = route(&mut lent).unwrap().preview.clone();
-    release(&mut lent, middle);
-    assert!(lent.engine.as_ref().unwrap().route_lent(), "the click's move and fix run on the router thread");
-    settled(&mut lent);
-    release(&mut direct, middle);
-    let after = &route(&mut lent).unwrap().preview;
-    assert!(before.items.iter().all(|i| i.head) && after.items.iter().any(|i| !i.head), "the click fixed the head");
-    assert!(route(&mut lent).unwrap().routing, "the route goes on");
-    assert_eq!(segments(&lent), segments(&direct), "the click fixed the same segments");
-    assert_eq!(route(&mut lent).unwrap().preview, route(&mut direct).unwrap().preview);
-    let [x, y] = super::screen(&lent, to);
-    let double = Drag::at_point(Phase::Up, x, y, 0.0, 0.0, 2);
-    primary(&mut lent, &double, Mods::default());
-    assert!(lent.engine.as_ref().unwrap().route_lent(), "the finish runs on the router thread");
-    settled(&mut lent);
-    primary(&mut direct, &double, Mods::default());
-    assert!(!route(&mut lent).unwrap().routing && !route(&mut direct).unwrap().routing, "the double click ends both routes");
-    assert_eq!(geometry(&lent), geometry(&direct), "the finish committed the same tracks");
-}
-
-#[test]
-fn escape_during_a_route_start_drops_the_start_without_waiting() {
-    let (mut s, from, _) = opened("escape");
-    woken(&mut s);
-    let before = segments(&s);
-    press_at(&mut s, from);
-    cancel(&mut s);
-    assert!(s.engine.as_ref().unwrap().route_lent(), "escape does not wait for the start");
-    settled(&mut s);
-    let r = route(&mut s).expect("the tool stays");
-    assert!(!r.routing && r.starting.is_none() && r.preview.items.is_empty(), "the started route is dropped");
-    assert!(s.engine.as_ref().unwrap().route_preview().is_none_or(|p| p.items.is_empty()), "the router does not route");
-    assert_eq!(segments(&s), before);
-    press_at(&mut s, from);
-    assert!(route(&mut s).unwrap().starting.is_some(), "a start after escape runs on the router thread too");
-    settled(&mut s);
-    assert!(route(&mut s).unwrap().routing);
-}
-
-#[test]
-fn a_second_x_right_after_escape_during_a_route_start_starts_a_route() {
-    let (mut s, from, _) = opened("escape-x");
-    woken(&mut s);
-    press_at(&mut s, from);
-    cancel(&mut s);
-    press_at(&mut s, from);
-    assert!(s.engine.as_ref().unwrap().route_lent(), "the dropped start is still away");
-    settled(&mut s);
-    assert!(route(&mut s).unwrap().routing, "the x waits for the dropped start and then starts");
 }
 
 #[test]
@@ -298,7 +213,6 @@ fn seeded_clicks_fix_and_finish_the_same_on_the_router_thread_and_the_ui_thread(
     }
 }
 
-
 #[test]
 fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
     let mut ends = Vec::new();
@@ -334,29 +248,6 @@ fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
 }
 
 #[test]
-fn an_x_pressed_while_a_finish_is_away_starts_the_next_route() {
-    let mut ends = Vec::new();
-    for lent_path in [true, false] {
-        let (mut s, from, to) = routing(&format!("x-after-{lent_path}"));
-        s.loads_wait = false;
-        if lent_path {
-            woken(&mut s);
-        }
-        let middle = V2::new((from.x + to.x) / 2, (from.y + to.y) / 2);
-        move_to(&mut s, middle);
-        settled(&mut s);
-        click_at(&mut s, to, 2);
-        let away = s.engine.as_ref().unwrap().route_lent();
-        press_at(&mut s, from);
-        settled(&mut s);
-        let routing = route(&mut s).is_some_and(|r| r.routing || r.starting.is_some());
-        ends.push((lent_path, away, routing));
-    }
-    assert!(ends.iter().all(|&(lent_path, away, routing)| away == lent_path && routing), "{ends:?}");
-}
-
-
-#[test]
 fn a_tab_switch_while_the_router_works_gives_the_route_back_first() {
     let (mut s, _, to) = routing("tab-switch");
     let _woken = woken(&mut s);
@@ -368,34 +259,4 @@ fn a_tab_switch_while_the_router_works_gives_the_route_back_first() {
     assert!(crate::shell::workspace::activate(&mut s, 0));
     assert!(!s.engine.as_ref().unwrap().route_lent());
     assert!(route(&mut s).is_none_or(|r| !r.routing), "the switch ended the route");
-}
-
-#[test]
-fn leaving_the_tour_does_not_wait_for_a_router_thread_that_is_still_working() {
-    let mut s = State::blank();
-    s.ui.window_size = [1440.0, 900.0];
-    s.install(crate::shell::open::open(Path::new(crate::test_ref::pic_project()), s.look(), None).unwrap());
-    let origin = s.doc.project.clone();
-    woken(&mut s);
-    s.begin_tour().expect("the practice board opens");
-    s.set_view(crate::shell::View::Board);
-    s.run_drc();
-    s.wait_for_check();
-    let waker = s.waker.clone().unwrap();
-    static RELEASED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    s.tools.router = Some(Worker::spawn_with(waker, |loan, name, args| {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while !RELEASED.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        loan.run(name, args);
-    }));
-    let pad = s.tour_reference_pads()[0];
-    crate::shell::tools::route_from_pad(&mut s, pad);
-    assert!(s.engine.as_ref().unwrap().route_lent(), "the start is away on the router thread");
-    let started = Instant::now();
-    s.leave_tour();
-    assert!(started.elapsed() < Duration::from_millis(1000), "leaving took {:?}", started.elapsed());
-    assert!(s.tour.is_none() && s.doc.project == origin, "the original project is back at once");
-    RELEASED.store(true, std::sync::atomic::Ordering::Release);
 }

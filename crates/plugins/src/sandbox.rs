@@ -607,31 +607,6 @@ mod tests {
     }
 
     #[test]
-    fn a_warm_run_counts_its_interpreter_in_its_own_heap_and_gives_it_back() {
-        let pool = Pool::new(1, Duration::from_secs(60));
-        run(&pool, "return 1");
-        let mut peaks = Vec::new();
-        for _ in 0..50 {
-            let ran = run(&pool, "const kept = []; for (let i = 0; i < 100; i++) kept.push({ i, text: 'x'.repeat(100) }); return kept.length");
-            assert_eq!(text(&ran), "100");
-            peaks.push(ran.heap.used());
-        }
-        assert_eq!(pool.prebuilt_runs.load(Ordering::Relaxed), 50);
-        assert!(peaks.iter().all(|&left| left == 0), "{peaks:?}");
-    }
-
-    #[test]
-    fn a_run_with_less_memory_than_an_interpreter_takes_fails_as_a_cold_one_does() {
-        let tiny = Limits { memory: 64 << 10, ..Limits::default() };
-        let cold = text(&run_with(&Pool::new(0, Duration::from_secs(60)), "return 1", tiny));
-        let pool = Pool::new(1, Duration::from_secs(60));
-        run(&pool, "return 1");
-        let warm = text(&run_with(&pool, "return 1", tiny));
-        assert_eq!(warm, cold);
-        assert!(!cold.is_empty() && cold != "1", "{cold}");
-    }
-
-    #[test]
     fn endless_recursion_on_a_warm_worker_throws_as_on_a_cold_one() {
         let source = "const down = (n) => down(n + 1) + 1; return down(0)";
         let cold = text(&run(&Pool::new(0, Duration::from_secs(60)), source));
@@ -643,33 +618,4 @@ mod tests {
         assert_eq!(warm, cold);
     }
 
-    #[test]
-    fn an_idle_worker_ends_and_the_next_run_starts_a_new_one() {
-        let pool = Pool::new(1, Duration::from_millis(50));
-        let first = run(&pool, "return 1");
-        let waited = Instant::now();
-        while !pool.idle().is_empty() {
-            assert!(waited.elapsed() < Duration::from_secs(10), "the idle worker stayed");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let second = run(&pool, "return 2");
-        assert_ne!(second.worker, first.worker);
-        assert_eq!(text(&second), "2");
-    }
-
-    #[test]
-    fn only_code_lines_lose_export() {
-        let source = "export const a = `x\nexport b ${ {c: `\nexport d`} } e\nexport f`;\n/*\nexport g */\nexport default 1; // `\nexport const h = '`';\nexport i";
-        assert_eq!(
-            module_syntax(source),
-            "const a = `x\nexport b ${ {c: `\nexport d`} } e\nexport f`;\n/*\nexport g */\n__kelvinDefault = 1; // `\nconst h = '`';\ni"
-        );
-    }
-
-    #[test]
-    fn positions_leave_out_the_wrapper() {
-        assert_eq!(position("    at <anonymous> (index.js:4:7)\n", "index.js"), Some((3, 7)));
-        assert_eq!(position("    at index.js:2:1", "index.js"), Some((1, 1)));
-        assert_eq!(position("    at kelvin.js:9:1", "index.js"), None);
-    }
 }

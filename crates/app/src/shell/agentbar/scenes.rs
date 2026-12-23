@@ -302,7 +302,7 @@ fn tick_until(s: &mut State, done: impl Fn(&mut State) -> bool) {
     let started = std::time::Instant::now();
     while !done(s) && started.elapsed().as_secs() < 30 {
         s.agent_events();
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 

@@ -160,6 +160,11 @@ impl RnNet {
         self.dirty = true;
     }
 
+    pub(crate) fn built_like(&self, other: &RnNet) -> bool {
+        let ends = |edge: &CnEdge| (edge.source, edge.target);
+        self.nodes == other.nodes && self.board_edges.iter().map(ends).eq(other.board_edges.iter().map(ends))
+    }
+
     pub fn add_cluster(&mut self, cluster: &CnCluster, list: &mut CnList) {
         let mut first_anchor: Option<AnchorId> = None;
         for &id in cluster.items() {

@@ -324,7 +324,9 @@ fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
 
 fn request_device_flagged(flags: wgpu::InstanceFlags) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    // Forced by the Vulkan loader of Linux: naming an object reads its instance list without a lock and crashes while another thread makes or drops an instance.
+    let used = if cfg!(target_os = "linux") { flags - wgpu::InstanceFlags::DEBUG } else { flags };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags: used, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let candidates = adapters(&instance, backends);
     if candidates.is_empty() {
         let noncompliant = flags | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;

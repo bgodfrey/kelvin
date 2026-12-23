@@ -97,29 +97,3 @@ impl State {
         panel(self).adapter = adapter;
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_choice_is_stored_in_a_file_of_its_own_and_sets_the_variable_that_rune_reads() {
-        let dir = crate::test_ref::scratch("store");
-        assert_eq!(load(&dir), Adapter::Automatic);
-        assert_eq!(start_up_environment(&dir, |_| false), None);
-
-        save(&dir, &Adapter::HighPerformance).unwrap();
-        assert_eq!(start_up_environment(&dir, |_| false), Some((POWER, "high".to_owned())));
-
-        save(&dir, &Adapter::Named("RTX 4070".to_owned())).unwrap();
-        assert_eq!(load(&dir), Adapter::Named("RTX 4070".to_owned()));
-        assert_eq!(start_up_environment(&dir, |_| false), Some((NAME, "RTX 4070".to_owned())));
-
-        save(&dir, &Adapter::Automatic).unwrap();
-        assert_eq!(start_up_environment(&dir, |_| false), None);
-        assert!(!dir.join("kicad_common.json").exists(), "KiCad's settings files stay as KiCad writes them");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-
-}

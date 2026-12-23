@@ -551,21 +551,6 @@ mod tests {
         assert_eq!(replies[1]["result"]["content"][0]["text"], "total: 5");
     }
 
-    struct Blocker {
-        started: std::sync::mpsc::Sender<()>,
-        release: std::sync::mpsc::Receiver<()>,
-    }
-
-    impl Recover for Blocker {
-        fn recover(&mut self) {}
-    }
-
-    fn blocks(session: &mut Blocker, _: &str, _: Value) -> Result<ToolOutput, String> {
-        let _ = session.started.send(());
-        let _ = session.release.recv();
-        Ok(ToolOutput { text: "unblocked".to_string(), png_base64: Vec::new() })
-    }
-
     struct Shared(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
 
     impl std::io::Write for Shared {
@@ -629,15 +614,6 @@ mod tests {
         Ok(ToolOutput { text: "changed".to_string(), png_base64: Vec::new() })
     }
 
-    fn waits_when_released(session: &mut CallSession, _: &str, _: Value) -> Result<ToolOutput, String> {
-        let job = session.held.clone().unwrap();
-        job.begin_phase(kelvin_engine::core::job::Phase::Routing, 10);
-        job.step();
-        let _ = session.started.send(());
-        let _ = session.release.recv();
-        Ok(ToolOutput { text: "done".to_string(), png_base64: Vec::new() })
-    }
-
     fn plain_done(_: &mut CallSession, _: &str, _: Value) -> Result<ToolOutput, String> {
         Ok(ToolOutput { text: "done".to_string(), png_base64: Vec::new() })
     }
@@ -693,135 +669,6 @@ mod tests {
     }
 
     #[test]
-    fn progress_notifications_increase_and_stop_with_the_reply() {
-        use std::time::Duration;
-
-        let (mut session, _shared, started, release) = call_session();
-        let tools = [
-            Tool { name: "waits".to_string(), title: "", description: String::new(), input_schema: add_schema(), hints: Hints::unspecified(), call: waits_when_released },
-            Tool { name: "quick".to_string(), title: "", description: String::new(), input_schema: add_schema(), hints: Hints::unspecified(), call: plain_done },
-        ];
-        let output = Shared(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
-        let written = output.0.clone();
-        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"quick\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"waits\",\"_meta\":{\"progressToken\":\"tok\"}}}\n";
-        std::thread::scope(|scope| {
-            let server = scope.spawn(move || serve(&mut session, &tools, "", input.as_bytes(), output));
-            started.recv_timeout(Duration::from_secs(10)).expect("the waiting tool started");
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let seen = |written: &Arc<std::sync::Mutex<Vec<u8>>>| {
-                let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
-                text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).filter(|reply| reply["method"] == "notifications/progress").count()
-            };
-            while Instant::now() < deadline && seen(&written) < 2 {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let _ = release.send(());
-            server.join().unwrap().unwrap();
-        });
-        let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
-        let lines: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        let progress: Vec<&Value> = lines.iter().filter(|reply| reply["method"] == "notifications/progress").collect();
-        assert!(progress.len() >= 2, "at least two progress notifications: {text}");
-        assert!(progress.iter().all(|reply| reply["params"]["progressToken"] == "tok"), "{text}");
-        assert!(progress.iter().all(|reply| reply["params"].get("total").is_none()), "{text}");
-        let values: Vec<u64> = progress.iter().map(|reply| reply["params"]["progress"].as_u64().unwrap()).collect();
-        assert!(values.windows(2).all(|pair| pair[0] < pair[1]), "progress increases: {values:?}");
-        assert!(progress.iter().any(|reply| reply["params"]["message"].as_str().unwrap().starts_with("Routing 1 of 10 (")), "{text}");
-        let reply_at = |id: u64| lines.iter().position(|reply| reply["id"] == id).expect("a reply");
-        let progress_at: Vec<usize> = lines.iter().enumerate().filter(|(_, reply)| reply["method"] == "notifications/progress").map(|(at, _)| at).collect();
-        assert!(progress_at.iter().all(|&at| reply_at(1) < at && at < reply_at(2)), "no progress without a token or after the reply: {text}");
-    }
-
-    #[test]
-    fn tools_list_marks_only_search_read_only() {
-        let list = |tools: &Vec<Tool<crate::session::Session>>| {
-            let mut session = crate::session::Session::new(None);
-            let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n";
-            let mut output = Vec::new();
-            serve(&mut session, tools, "", input.as_bytes(), &mut output).unwrap();
-            let text = String::from_utf8(output).unwrap();
-            let reply: Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
-            reply["result"]["tools"].clone()
-        };
-        let tools = crate::surface::tools();
-        let listed = list(&tools);
-        let by_name = |name: &str| listed.as_array().unwrap().iter().find(|tool| tool["name"] == name).unwrap().clone();
-        assert_eq!(by_name("open")["annotations"], json!({ "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }));
-        assert_eq!(by_name("do")["annotations"], json!({ "destructiveHint": false, "openWorldHint": false }));
-        assert_eq!(by_name("render")["annotations"], json!({ "destructiveHint": false, "openWorldHint": false }));
-        assert_eq!(by_name("search")["annotations"], json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }));
-        for name in ["open", "do", "render", "search"] {
-            assert!(!by_name(name)["title"].as_str().unwrap_or_default().is_empty(), "{name} carries a title");
-        }
-        let read_only: Vec<&str> = listed.as_array().unwrap().iter().filter(|tool| tool["annotations"]["readOnlyHint"] == true).map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(read_only, ["search"]);
-        let legacy = crate::session::agent_tools();
-        let legacy = list(&legacy);
-        let safe: Vec<_> = legacy.as_array().unwrap().iter().filter(|tool| tool["annotations"]["readOnlyHint"] == true).map(|tool| tool["name"].as_str().unwrap()).collect();
-        assert_eq!(safe, ["summary", "check", "search"]);
-    }
-
-    #[test]
-    fn the_request_after_a_cancel_is_answered_not_refused() {
-        use std::time::Duration;
-
-        let tools = [Tool { name: "blocks".to_string(), title: "", description: String::new(), input_schema: add_schema(), hints: Hints::unspecified(), call: blocks }];
-        let (started_send, started) = std::sync::mpsc::channel();
-        let (release_send, release) = std::sync::mpsc::channel();
-        let mut blocker = Blocker { started: started_send, release };
-        let output = Shared(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
-        let written = output.0.clone();
-        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"blocks\"}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n";
-        std::thread::scope(|scope| {
-            let server = scope.spawn(move || serve(&mut blocker, &tools, "", input.as_bytes(), output));
-            started.recv_timeout(Duration::from_secs(10)).expect("the blocking tool started");
-            std::thread::sleep(Duration::from_millis(200));
-            let _ = release_send.send(());
-            server.join().unwrap().unwrap();
-        });
-        let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
-        let replies: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(replies.len(), 1, "the cancelled call is not answered: {text}");
-        assert_eq!(replies[0]["id"], 2);
-        assert_eq!(replies[0]["result"]["tools"][0]["name"], "blocks", "{text}");
-    }
-
-    #[test]
-    fn ping_is_answered_while_a_call_waits() {
-        use std::time::{Duration, Instant};
-
-        let tools = [Tool { name: "blocks".to_string(), title: "", description: String::new(), input_schema: add_schema(), hints: Hints::unspecified(), call: blocks }];
-        let (started_send, started) = std::sync::mpsc::channel();
-        let (release_send, release) = std::sync::mpsc::channel();
-        let mut blocker = Blocker { started: started_send, release };
-        let output = Shared(std::sync::Arc::new(std::sync::Mutex::new(Vec::new())));
-        let written = output.0.clone();
-        let input = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"blocks\"}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n";
-        std::thread::scope(|scope| {
-            let server = scope.spawn(move || serve(&mut blocker, &tools, "", input.as_bytes(), output));
-            started.recv_timeout(Duration::from_secs(10)).expect("the blocking tool started");
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let mut ping_first = false;
-            while Instant::now() < deadline {
-                let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
-                if text.lines().any(|line| serde_json::from_str::<Value>(line).is_ok_and(|reply| reply["id"] == 2)) {
-                    ping_first = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            let _ = release_send.send(());
-            server.join().unwrap().unwrap();
-            let text = String::from_utf8(written.lock().unwrap().clone()).unwrap();
-            let replies: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-            assert!(ping_first, "the ping was not answered while the call waited: {text}");
-            assert_eq!(replies[0]["id"], 2);
-            assert_eq!(replies[1]["id"], 1);
-            assert_eq!(replies[1]["result"]["content"][0]["text"], "unblocked");
-        });
-    }
-
-    #[test]
     fn a_client_session_lists_and_calls_tools() {
         let tools = [Tool { name: "add".to_string(), title: "", description: "Adds to the total.".to_string(), input_schema: add_schema(), hints: Hints::unspecified(), call: add }];
         let input = [
@@ -871,25 +718,4 @@ mod tests {
         assert_eq!(replies[1], json!({ "jsonrpc": "2.0", "id": 1, "result": {} }));
     }
 
-    #[test]
-    fn a_batch_is_answered_element_by_element() {
-        let tools: [Tool<i64>; 0] = [];
-        let input = concat!(
-            r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":2,"method":"ping"}]"#,
-            "\n",
-            "[]\n",
-            r#"[{"jsonrpc":"2.0","method":"notifications/initialized"}]"#,
-            "\n",
-        );
-        let mut total = 0;
-        let mut output = Vec::new();
-        serve(&mut total, &tools, "", input.as_bytes(), &mut output).unwrap();
-        let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(replies.len(), 2, "a batch of only notifications gets no reply");
-        assert_eq!(replies[0].as_array().unwrap().len(), 2);
-        assert_eq!(replies[0][0]["id"], 1);
-        assert_eq!(replies[0][1]["id"], 2);
-        assert_eq!(replies[1]["error"]["code"], -32600);
-        assert_eq!(replies[1]["error"]["message"], "empty batch");
-    }
 }

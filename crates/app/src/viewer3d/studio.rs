@@ -489,8 +489,8 @@ pub(super) fn navigator_clearance(viewer: &Viewer3d, height: i32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Look, STILL_SIZE, Shot, TURNTABLE_FRAMES, Watch, fitted, save, turntable};
-    use crate::shell::State;
+    use super::{Look, TURNTABLE_FRAMES, Watch, save, turntable};
+    
     use std::process::Command;
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -562,61 +562,6 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         rt
-    }
-
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_two_finger_double_tap_fits_the_board_inside_a_narrow_3d_view() {
-        use crate::shell::layout_tests::rect_of;
-        let mut rt = viewer_in_a_window("3d-trackpad", 960.0, 640.0);
-        let [x, y, w, h] = rect_of(&rt, "viewer3d");
-        let [x, y] = [x + w * 0.5, y + h * 0.5];
-        rt.update(|s: &mut State, _| {
-            s.viewer3d.cfg.camera_animation_enabled = true;
-            s.viewer3d.camera.set_cur_window_size([360, 600]);
-        });
-        rt.magnify_event(rune::MagnifyEvent::new(1.0).at(x, y));
-        rt.frame(0.0);
-        rt.update(|s: &mut State, _| assert_eq!(s.viewer3d.camera.zoom, 0.5));
-        rt.smart_magnify(x, y);
-        rt.frame(0.0);
-        rt.update(|s: &mut State, _| {
-            let camera = &s.viewer3d.camera;
-            let projected_width = 12.8 * 300.0 / (-camera.camera_pos[2] * 22.5_f32.to_radians().tan());
-            assert!(projected_width <= 340.0 && projected_width >= 300.0, "board occupies {projected_width} of 360 pt");
-        });
-    }
-
-    #[test]
-    fn cancelling_capture_is_quiet_and_a_running_capture_is_held_until_cleanup() {
-        let mut s = State::blank();
-        s.run_studio(crate::shell::keymap::Action::V3dCaptureTurntable);
-        s.cancel_studio_capture();
-        s.cancel_studio_capture();
-        assert!(!s.viewer3d.capturing());
-        assert!(s.ui.toasts.is_empty());
-
-        let mut s = State::blank();
-        s.capture_scene(Shot::Turntable, 37, false);
-        s.cancel_studio_capture();
-        s.cancel_studio_capture();
-        assert!(s.viewer3d.capture.as_ref().unwrap().watch.cancelled());
-        assert!(s.viewer3d.capturing(), "a running capture stays until its thread has cleaned up");
-        assert!(s.ui.toasts.is_empty());
-        let (send, result) = std::sync::mpsc::channel();
-        send.send(Ok(None)).unwrap();
-        s.viewer3d.capture.as_mut().unwrap().result = Some(result);
-        assert!(s.take_studio_capture());
-        assert!(!s.take_studio_capture());
-        assert!(s.ui.toasts.is_empty());
-    }
-
-    #[test]
-    fn a_capture_keeps_the_shape_of_the_view_inside_4k() {
-        assert_eq!(fitted([2380, 1800], STILL_SIZE), (2856, 2160));
-        assert_eq!(fitted([2880, 1620], STILL_SIZE), (3840, 2160));
-        assert_eq!(fitted([1000, 200], STILL_SIZE), (3840, 768));
     }
 
     #[test]

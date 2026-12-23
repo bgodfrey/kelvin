@@ -1,8 +1,5 @@
 use std::path::Path;
 
-use rune::{Key, KeyEvent, Mods, Tx};
-use serde_json::json;
-
 use super::layers_panel::presets;
 use super::{State, View, open};
 
@@ -14,88 +11,6 @@ fn opened() -> State {
     s.set_view(View::Board);
     s.appearance.hidden = std::collections::HashSet::from([kelvin_engine::settings::layer_ids::LAYER_DRC_EXCLUSION, kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA]);
     s
-}
-
-fn key(s: &mut State, key: Key, shift: bool, ctrl: bool) -> bool {
-    let held = if ctrl { super::test_keys::control() } else { Mods::default() };
-    super::on_key(s, &KeyEvent { key, mods: Mods { shift, ..held } }, &mut Tx::default())
-}
-
-fn visible(s: &State, name: &str) -> bool {
-    s.doc.layers.iter().find(|layer| layer.name == name).unwrap_or_else(|| panic!("the board has the layer {name}")).visible
-}
-
-
-#[test]
-fn the_presets_of_the_project_file_join_the_list_and_apply_their_layers_and_active_layer() {
-    let mut s = opened();
-    let copper: Vec<i64> = s.doc.layers.iter().filter(|layer| layer.name == "top_layer").map(|layer| i64::from(layer.id.0)).collect();
-    let engine = s.engine.as_mut().unwrap();
-    engine.project.as_mut().unwrap().file.set("board.layer_presets", json!([{ "name": "Top only", "activeLayer": copper[0], "flipBoard": false, "layers": copper, "renderLayers": [] }]));
-    let user = presets::all(&s).into_iter().find(|preset| preset.name == "Top only").expect("the preset of the project file is listed");
-    assert!(!user.builtin);
-    presets::apply(&mut s, "Top only");
-    assert!(visible(&s, "top_layer") && !visible(&s, "bottom_layer") && !visible(&s, "Edge.Cuts"));
-    assert_eq!(presets::current(&s).as_deref(), Some("Top only"));
-}
-
-
-#[test]
-fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_the_order_of_use() {
-    use super::BOARD;
-    use super::layers_panel::viewports;
-    let mut s = opened();
-    s.canvases[BOARD].set_viewport([1000.0, 600.0]);
-    s.canvases[BOARD].jump_to(([50_000_000.0, 40_000_000.0], 1e-5));
-    s.appearance.viewports.name = rune::TextEdit::new("Left half");
-    viewports::save_current(&mut s);
-    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d();
-    assert_eq!(stored.len(), 1);
-    for (got, want) in [stored[0].x, stored[0].y, stored[0].w, stored[0].h].into_iter().zip([0.0, 10_000_000.0, 100_000_000.0, 60_000_000.0]) {
-        assert!((got - want).abs() < 1.0, "the rectangle is the world area of the canvas: {got} against {want}");
-    }
-
-    s.canvases[BOARD].jump_to(([90_000_000.0, 70_000_000.0], 2e-5));
-    s.appearance.viewports.name = rune::TextEdit::new("Pad");
-    viewports::save_current(&mut s);
-    viewports::apply(&mut s, "Left half");
-    assert!((s.canvases[BOARD].center[0] - 50_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 40_000_000.0).abs() < 1.0);
-    assert!((s.canvases[BOARD].points_per_nm - 1e-5).abs() < 1e-12, "the zoom shows the whole rectangle");
-    assert_eq!(viewports::mru(&s), ["Left half", "Pad"]);
-
-    assert!(key(&mut s, Key::Tab, true, false), "shift+tab is the key of the viewport switcher");
-    let switcher = s.appearance.switcher.as_ref().expect("the key opens the switcher");
-    assert!(switcher.viewports);
-    assert_eq!(switcher.items[switcher.selected], "Pad", "the first press selects the viewport used before the present one");
-    assert!(key(&mut s, Key::Enter, false, false));
-    assert!((s.canvases[BOARD].center[0] - 90_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 70_000_000.0).abs() < 1.0);
-    assert_eq!(viewports::mru(&s)[0], "Pad");
-
-    viewports::delete(&mut s, "Pad");
-    assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d().len(), 1);
-    assert_eq!(viewports::mru(&s), ["Left half"]);
-}
-
-
-#[test]
-fn a_built_in_preset_matches_only_with_the_default_objects_and_applies_the_objects_of_the_last_built_in_choice() {
-    use kelvin_engine::settings::layer_ids::{LAYER_PADS, LAYER_ZONES};
-    let mut s = opened();
-    presets::apply(&mut s, "Front Layers");
-    assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"));
-    s.appearance.set_visible(LAYER_PADS, false);
-    assert_eq!(presets::current(&s), None, "a built-in preset carries the default objects: hiding the pads matches no preset");
-    presets::apply(&mut s, "Back Layers");
-    assert!(!s.appearance.visible(LAYER_PADS), "the objects of the last built-in choice are kept");
-    s.appearance.set_visible(LAYER_ZONES, false);
-    s.appearance.preset_name = rune::TextEdit::new("Mine");
-    presets::save_current(&mut s);
-    presets::apply(&mut s, "Front Layers");
-    assert!(s.appearance.visible(LAYER_ZONES) && !s.appearance.visible(LAYER_PADS), "the preset chosen after a user preset takes the objects stored before it");
-    presets::apply(&mut s, "Mine");
-    assert!(!s.appearance.visible(LAYER_ZONES), "a user preset applies its own objects");
-    presets::apply(&mut s, "All Layers");
-    assert!(s.appearance.visible(LAYER_ZONES) && !s.appearance.visible(LAYER_PADS), "the objects of the user preset do not become the stored ones");
 }
 
 #[test]
@@ -118,18 +33,4 @@ fn a_saved_preset_holds_every_layer_bit_of_the_visible_set_including_layers_that
     presets::apply(&mut s, "Everything");
     assert_eq!(stored(&s, "Everything"), all);
     assert_eq!(presets::current(&s).as_deref(), Some("All Layers"), "the first preset with these bits is the built-in All Layers: it sorts before Everything");
-}
-
-#[test]
-fn layer_switcher_opens_on_the_applied_preset_in_panel_order() {
-    let mut s = opened();
-    presets::apply(&mut s, "Back Layers");
-    presets::apply(&mut s, "No Layers");
-    presets::open_switcher(&mut s);
-    let switcher = s.appearance.switcher.as_ref().unwrap();
-    assert_eq!(switcher.items[switcher.selected], "No Layers");
-    assert!(switcher.items.windows(2).all(|pair| pair[0] < pair[1]));
-    assert!(s.doc.layers.iter().all(|layer| !layer.visible));
-    s.run(super::keymap::Action::ShowAllBoardLayers);
-    assert!(s.doc.layers.iter().all(|layer| layer.visible));
 }

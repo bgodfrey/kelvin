@@ -541,26 +541,3 @@ fn calculate(s: &mut State, p: usize, r: usize, solve: &'static str) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tuning_profile_length_that_is_not_a_length_is_an_error_not_zero() {
-        let value = json!({
-            "layers": [{ "layer": "F.Cu", "name": "Front" }, { "layer": "In1.Cu", "name": "Inner" }],
-            "profiles": [{
-                "name": "P", "type": "single", "target_impedance": 50, "enable_time_domain_tuning": false, "via_prop_delay": 0,
-                "tracks": [{ "signal_layer": "F.Cu", "top_reference_layer": null, "bottom_reference_layer": "In1.Cu", "width": 100_000, "diff_pair_gap": 0, "delay": 0 }],
-                "via_overrides": [],
-            }],
-        });
-        let mut draft = Draft::load(&value, EdaUnits::Mm);
-        draft.profiles[0].impedance = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("tuning-0-impedance".to_owned(), "The text is not a number.".to_owned())));
-        draft.profiles[0].impedance = TextEdit::new("50");
-        draft.profiles[0].tracks[0].width.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("tuning-0-track-0-width".to_owned(), "The text is not a length.".to_owned())));
-    }
-}

@@ -37,6 +37,7 @@ use super::job::{DrcBoard, board_drawing_sheet};
 use super::provider::RunOptions;
 use super::report::{ReportContext, Violation, effective_exclusions, resolve_exclusions};
 use super::run::run_tests;
+use super::solder_mask::memo::MaskMemo;
 
 pub use diff::same_frame;
 use diff::{Changes, changes, duplicated_uuids, duplicates_any, same_copper_but_tracks};
@@ -100,6 +101,7 @@ pub struct Checked {
     caches: Arc<RunCaches>,
     live_triangulations: ZoneTriangulations,
     duplicated: HashSet<Kiid>,
+    mask: Option<Arc<MaskMemo>>,
     outside: blake3::Hash,
     connectivity: std::sync::Mutex<Option<ConnectivityData>>,
 }
@@ -121,7 +123,8 @@ impl Checked {
             held.entries().into_iter().filter(|(key, poly)| live.get(key).is_none_or(|shared| !Arc::ptr_eq(shared, poly))).map(|(key, poly)| (if counted.insert(Arc::as_ptr(&poly)) { poly.heap_bytes() } else { 0 }) + layers.get(&key).copied().unwrap_or(0)).sum::<usize>()
         };
         let connectivity = self.connectivity.lock().expect("no thread panics while it holds the carried connectivity").as_ref().map_or(0, ConnectivityData::heap_bytes);
-        fills + violations + self.renetted.len() * std::mem::size_of::<Renet>() + self.caches.held_bytes() + triangulated(&self.checked.zone_triangulations) + triangulated(&self.live_triangulations) + connectivity
+        let mask = self.mask.as_ref().map_or(0, |mask| mask.heap_bytes());
+        fills + violations + mask + self.renetted.len() * std::mem::size_of::<Renet>() + self.caches.held_bytes() + triangulated(&self.checked.zone_triangulations) + triangulated(&self.live_triangulations) + connectivity
     }
 }
 
@@ -168,6 +171,7 @@ struct Ran<T> {
     examined: usize,
     triangulations: ZoneTriangulations,
     connectivity: Option<ConnectivityData>,
+    mask: Option<Arc<MaskMemo>>,
 }
 
 type UseRun<'a, T> = Box<dyn FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T + 'a>;
@@ -219,7 +223,7 @@ fn full<T>(source: &Source, live: Arc<Board>, wanted: Wanted, (key, outside): (K
     checked.zone_triangulations = ran.triangulations;
     let cancelled = progress.is_some_and(ProgressReporter::is_cancelled);
     let duplicated = duplicated_uuids(&live);
-    let checked = (!cancelled).then(|| Checked { key, live, checked: Arc::new(checked), noted: ran.noted, capped: ran.capped, renetted: ran.renetted, reach: ran.reach, board_uuid, caches, live_triangulations, duplicated, outside, connectivity: std::sync::Mutex::new(ran.connectivity) });
+    let checked = (!cancelled).then(|| Checked { key, live, checked: Arc::new(checked), noted: ran.noted, capped: ran.capped, renetted: ran.renetted, reach: ran.reach, board_uuid, caches, live_triangulations, duplicated, outside, mask: ran.mask, connectivity: std::sync::Mutex::new(ran.connectivity) });
     Ok(Outcome { result, checked, taken: Taken::Full(fallback), filled })
 }
 
@@ -325,7 +329,7 @@ fn update<'a, T>(source: &Source, live: &Arc<Board>, wanted: Wanted, base: &Chec
         return Ok(Err(Fallback::ReachGrows));
     }
     checked.zone_triangulations = ran.triangulations;
-    let checked = Checked { key: base.key.clone(), live: live.clone(), checked: Arc::new(checked), noted: ran.noted, capped: ran.capped, renetted: ran.renetted, reach: ran.reach, board_uuid: base.board_uuid, caches: base.caches.clone(), live_triangulations, duplicated: base.duplicated.clone(), outside: base.outside, connectivity: std::sync::Mutex::new(ran.connectivity) };
+    let checked = Checked { key: base.key.clone(), live: live.clone(), checked: Arc::new(checked), noted: ran.noted, capped: ran.capped, renetted: ran.renetted, reach: ran.reach, board_uuid: base.board_uuid, caches: base.caches.clone(), live_triangulations, duplicated: base.duplicated.clone(), mask: ran.mask, outside: base.outside, connectivity: std::sync::Mutex::new(ran.connectivity) };
     Ok(Ok(Outcome { result, checked: Some(checked), taken: Taken::Updated { refilled, examined: ran.examined }, filled: None }))
 }
 
@@ -409,12 +413,14 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
     let options = RunOptions { units: wanted.units, report_all_track_errors: wanted.report_all_track_errors, test_footprints: false };
     let net_reach = 2 * checker.query_distinct_constraints(DrcConstraintType::ConnectionWidth).last().copied().unwrap_or(0);
     let plan = narrowing.map(|(edit, base)| Plan::of(edit, base, &renetted, (reach, net_reach), &expr));
-    if let Some(plan) = &plan {
-        plan.apply(&mut checker);
+    match &plan {
+        Some(plan) => plan.apply(&mut checker, narrowing.and_then(|(_, base)| base.mask.clone())),
+        None => checker.keep_mask_memo(None),
     }
     let testing = phase("incremental: tests");
     let fresh = run_tests(&checker, &expr, &drc.state, options, progress);
     drop(testing);
+    let mask = checker.take_mask_memo().map(Arc::new);
     if narrowing.is_some() && progress.is_some_and(ProgressReporter::is_cancelled) {
         return Err(Refused::Cancelled);
     }
@@ -428,7 +434,7 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
             match plan.merge(&base.noted, fresh, &expr) {
                 Some(merged) if merge::within_limits(&merged, &capped, &drc.design, base) => merged,
                 _ => {
-                    return Ok(Ran { result: None, noted: Vec::new(), capped, renetted, reach, examined, triangulations, connectivity: None });
+                    return Ok(Ran { result: None, noted: Vec::new(), capped, renetted, reach, examined, triangulations, connectivity: None, mask: None });
                 }
             }
         }
@@ -448,5 +454,5 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
     connectivity.shrink_to_fit();
     drop(shrinking);
     let connectivity = Some(connectivity);
-    Ok(Ran { result: Some(result), noted, capped, renetted, reach, examined, triangulations, connectivity })
+    Ok(Ran { result: Some(result), noted, capped, renetted, reach, examined, triangulations, connectivity, mask })
 }

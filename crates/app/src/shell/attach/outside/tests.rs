@@ -35,7 +35,7 @@ fn ask(s: &mut State, tool: &str, args: Value) -> String {
             Err(TryRecvError::Empty) => assert!(started.elapsed() < std::time::Duration::from_secs(60), "{tool} waits for the user"),
         }
         s.agent_events();
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
 
@@ -215,7 +215,7 @@ fn an_attached_edit_writes_a_staged_file_only_inside_the_project_and_shows_its_p
     while s.doc.agent.proposal.is_none() {
         assert!(started.elapsed() < std::time::Duration::from_secs(60), "{:?}", answer.try_recv());
         s.agent_events();
-        std::thread::yield_now();
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let proposal = s.doc.agent.proposal.clone().unwrap();
     assert_eq!(proposal.files, 1, "{:?}", proposal.commands);

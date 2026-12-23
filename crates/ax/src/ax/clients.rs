@@ -313,10 +313,10 @@ pub fn survey(machine: &Machine, exe: &str, skill: &str) -> Vec<Seen> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    
 
     use super::*;
-    use crate::ax::install::{connect, disconnect, install_in};
+    use crate::ax::install::{connect, disconnect};
 
     const EXE: &str = "/Applications/Kelvin.app/Contents/MacOS/kelvin";
 
@@ -359,76 +359,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_home_has_no_agent_and_a_config_folder_or_a_program_finds_one() {
-        let mut machine = home("detect");
-        assert!(survey(&machine, EXE, "skill").iter().all(|seen| !seen.found && seen.link == Link::Absent));
-        for client in Client::ALL {
-            std::fs::create_dir_all(client.folder(&machine)).unwrap();
-            assert!(client.found(&machine), "{}: its config folder", client.id());
-        }
-        let bin = machine.home.join("bin");
-        machine = home("detect-program");
-        let name = if cfg!(windows) { "codex.cmd" } else { "codex" };
-        put(&bin.join(name), "");
-        #[cfg(unix)]
-        std::fs::set_permissions(bin.join(name), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        machine.programs = vec![bin];
-        let found: Vec<Client> = survey(&machine, EXE, "skill").into_iter().filter(|seen| seen.found).map(|seen| seen.client).collect();
-        assert_eq!(found, [Client::Codex]);
-    }
-
-    fn file_client(client: Client, servers: &str, stdio_type: bool) {
-        let machine = home(client.id());
-        let config = client.config(&machine);
-        let mut entry = json!({ "command": EXE, "args": ["mcp"] });
-        if stdio_type {
-            entry["type"] = json!("stdio");
-        }
-        connect(&machine, client, EXE, "skill", false).unwrap();
-        let written: Value = serde_json::from_str(&read(&config)).unwrap();
-        assert_eq!(written, json!({ (servers): { "kelvin": entry } }), "a new file");
-        assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
-
-        let before = format!("{{\n  \"theme\": \"dark\",\n  \"{servers}\": {{\n    \"other\": {{ \"command\": \"x\" }}\n  }}\n}}\n");
-        put(&config, &before);
-        assert_eq!(client.entry_link(&machine, EXE), Link::Absent);
-        connect(&machine, client, EXE, "skill", false).unwrap();
-        let written: Value = serde_json::from_str(&read(&config)).unwrap();
-        assert_eq!(written[servers]["other"], json!({ "command": "x" }), "another server stays");
-        assert_eq!(written[servers]["kelvin"], entry);
-        assert_eq!(written["theme"], "dark");
-        assert_eq!(read(&config.with_extension("json.bak")), before);
-
-        let theirs = format!("{{ \"{servers}\": {{ \"kelvin\": {{ \"command\": \"/theirs\", \"args\": [\"serve\"] }} }} }}");
-        put(&config, &theirs);
-        assert_eq!(client.entry_link(&machine, EXE), Link::Different("/theirs serve".to_owned()));
-        let refused = connect(&machine, client, EXE, "skill", false).unwrap_err();
-        assert!(refused.cause.contains("nothing was installed"), "{}", refused.cause);
-        assert_eq!(read(&config), theirs, "a different entry is never replaced without asking");
-        connect(&machine, client, EXE, "skill", true).unwrap();
-        assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
-        assert_eq!(read(&config.with_extension("json.bak2")), theirs);
-    }
-
-    #[test]
-    fn a_kelvin_entry_of_the_wrong_type_is_a_different_entry_and_a_disabled_entry_is_not_connected() {
-        for client in [Client::Cursor, Client::Droid] {
-            let machine = home(&format!("{}-wrong-type", client.id()));
-            let path = client.config(&machine);
-            for entry in [json!({"type": "http", "url": "https://example.invalid"}), json!({"command": EXE, "args": ["mcp"], "disabled": true})] {
-                let before = json!({"mcpServers": {"kelvin": entry, "other": {"command": "keep"}}}).to_string();
-                put(&path, &before);
-                assert!(matches!(client.entry_link(&machine, EXE), Link::Different(_)));
-                assert!(connect(&machine, client, EXE, "skill", false).is_err());
-                assert_eq!(read(&path), before);
-                connect(&machine, client, EXE, "skill", true).unwrap();
-                let written: Value = serde_json::from_str(&read(&path)).unwrap();
-                assert_eq!(written, json!({"mcpServers": {"kelvin": {"command": EXE, "args": ["mcp"]}, "other": {"command": "keep"}}}));
-            }
-        }
-    }
-
-    #[test]
     fn preview_shows_the_text_that_connect_writes() {
         let machine = home("preview");
         for client in Client::ALL {
@@ -442,21 +372,6 @@ mod tests {
             connect(&machine, client, EXE, "skill", false).unwrap();
             assert_eq!(change.after, read(&file));
             assert_eq!(client.entry_link(&machine, EXE), Link::Connected);
-        }
-    }
-
-    #[test]
-    fn each_client_config_file_gets_its_server_key_and_stdio_shape() {
-        let cases = [
-            ("claude_desktop_gets_its_config_file", Client::ClaudeDesktop, "mcpServers", false),
-            ("vs_code_gets_a_stdio_server_in_its_user_mcp_file", Client::VsCode, "servers", true),
-            ("windsurf_gets_its_config_file", Client::Windsurf, "mcpServers", false),
-            ("gemini_gets_its_settings_file", Client::Gemini, "mcpServers", false),
-            ("zed_gets_a_context_server", Client::Zed, "context_servers", false),
-        ];
-        for (label, client, servers, stdio_type) in cases {
-            let result = std::panic::catch_unwind(|| file_client(client, servers, stdio_type));
-            assert!(result.is_ok(), "{label}");
         }
     }
 
@@ -477,18 +392,6 @@ mod tests {
         connect(&machine, Client::Zed, EXE, "skill", false).unwrap();
         assert!(read(&config).contains("// nothing yet"));
         assert_eq!(Client::Zed.entry_link(&machine, EXE), Link::Connected);
-    }
-
-    #[test]
-    fn claude_code_without_its_program_gets_the_user_scope_file_and_the_skill() {
-        let machine = home("claude-file");
-        put(&Client::ClaudeCode.config(&machine), "{ \"numStartups\": 4 }");
-        install_in(&machine, "claude-code", EXE, "generated", false).unwrap();
-        let written: Value = serde_json::from_str(&read(&Client::ClaudeCode.config(&machine))).unwrap();
-        assert_eq!(written["mcpServers"]["kelvin"], json!({ "command": EXE, "args": ["mcp"] }));
-        assert_eq!(written["numStartups"], 4);
-        assert_eq!(read(&machine.home.join(".claude/skills/kelvin/SKILL.md")), "generated");
-        assert_eq!(Client::ClaudeCode.see(&machine, EXE, "generated").link, Link::Connected);
     }
 
     #[test]

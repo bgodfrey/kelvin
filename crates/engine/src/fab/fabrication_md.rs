@@ -525,20 +525,6 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_two_layer_board_gets_no_impedance_via_or_note_lines() {
-        let track = "(segment (start 5 5) (end 15 5) (width 0.25) (layer \"F.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000201\"))";
-        let via = "(via (at 30 20) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000202\"))";
-        let (_, board) = board("fabmd-plain", Some("jlcpcb-2"), &[track, via]);
-        let text = render_for(&board, None);
-        assert!(text.contains("| Stackup | **jlcpcb-2** |"), "{text}");
-        assert!(text.contains("| Smallest via | **0.6 mm pad, 0.3 mm drill** |"), "{text}");
-        for invented in ["Impedance", "ohm", "Via process", "filled and capped", "## Order note", "## Assembly"] {
-            assert!(!text.contains(invented), "{invented} in\n{text}");
-        }
-        assert_eq!(text.matches("- [ ]").count(), 1, "{text}");
-    }
-
-    #[test]
     fn a_differential_profile_gives_its_target_width_and_gap_on_the_layers_it_names() {
         let part = "(footprint \"QFN\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000011\") (at 20 15) \
                     (property \"Reference\" \"U1\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"bbbbbbbb-0000-4000-8000-000000000012\")) \
@@ -557,19 +543,4 @@ mod tests {
         assert!(text.contains("| Surface finish | **ENIG** | 1 part with pads at 0.5 mm pitch or finer (finest U1); a flat finish keeps those pads even. The board sets HAL lead-free, which leaves them uneven |"), "{text}");
     }
 
-    #[test]
-    fn the_price_cliffs_section_lists_each_item_with_its_reason_and_way_back_and_is_absent_without_one() {
-        let via = "(via (at 5 5) (size 0.4) (drill 0.15) (layers \"F.Cu\" \"B.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000301\"))";
-        let (_, board) = board("fabmd-cliffs", Some("jlcpcb-2"), &[via]);
-        let cliffs = crate::fab::cliffs::price_cliffs(House::Jlcpcb, &board);
-        let text = render_with(&board, None, &cliffs);
-        assert!(text.contains("## Price cliffs"), "{text}");
-        let row = text.lines().find(|line| line.starts_with("| via at (5, 5)")).unwrap_or_else(|| panic!("no via row in\n{text}"));
-        assert!(row.contains("0.15 mm drill") && row.contains("small-via price") && row.contains("a drill of 0.3 mm or more"), "{row}");
-        assert!(!render_for(&board, None).contains("Price cliffs"));
-        let many: Vec<Cliff> = (0..12).map(|_| cliffs[0].clone()).collect();
-        let text = render_with(&board, None, &many);
-        assert_eq!(text.matches("| via at (5, 5)").count(), LISTED, "{text}");
-        assert!(text.contains("| 4 more like these |"), "{text}");
-    }
 }

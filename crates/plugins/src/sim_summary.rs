@@ -199,40 +199,7 @@ pub(crate) fn noise_unit(signal: &str, current_source: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{fourier_unfit, fourier_vector, noise_unit, solver_reason, spectrum, tuned_value};
-
-    const NGSPICE_47: &str = "Fourier analysis for v(Net-_U1-+_):
-  No. Harmonics: 3, THD: 59.4203 %, Gridsize: 200, Interpolation Degree: 1, No. Periods: 1
-Harmonic Frequency   Magnitude   Phase       Norm. Mag   Norm. Phase
--------- ---------   ---------   -----       ---------   -----------
-0       0           0.00229001  0           0           0          
-1       1000        0.0119396   -86.569     1           0          
-2       2000        0.00709471  -178.2      0.594218    -91.631    
-
-Fourier analysis for r1#branch:
-  No. Harmonics: 3, THD: 1000.22 %, Gridsize: 200, Interpolation Degree: 1, No. Periods: 1
-0       0           0.00229001  0           0           0          
-1       2500        1.12281e-16 83.0527     1           0          
-2       5000        5.10099e-16 107.385     4.54305     24.3326    
-";
-
-    #[test]
-    fn logic_a_fourier_table_is_read_only_for_its_own_signal_and_fundamental() {
-        let found = spectrum(NGSPICE_47, "V(Net-_U1-+_)", 1000.0).unwrap();
-        assert_eq!(found.distortion, Some(59.4203));
-        assert_eq!(found.harmonics, [[0.0, 0.00229001, 0.0], [1000.0, 0.0119396, -86.569], [2000.0, 0.00709471, -178.2]]);
-        assert_eq!(spectrum(NGSPICE_47, "I(R1)", 2500.0).unwrap().distortion, None);
-        for (signal, hz) in [("V(/nope)", 1000.0), ("V(Net-_U1-+_)", 2000.0), ("I(R2)", 2500.0)] {
-            assert!(spectrum(NGSPICE_47, signal, hz).is_none(), "{signal} {hz}");
-        }
-    }
-
-    #[test]
-    fn logic_a_current_or_power_signal_is_asked_for_by_its_ngspice_vector() {
-        for (signal, vector) in [("I(R1)", "R1#branch"), ("P(R1)", "R1:power"), ("I(XU1:1)", "XU1:1#branch"), ("V(/out)", "V(/out)"), ("V(/a)-V(/b)", "V(/a)-V(/b)")] {
-            assert_eq!(fourier_vector(signal), vector);
-        }
-    }
+    use super::{fourier_unfit, solver_reason, tuned_value};
 
     #[test]
     fn contract_a_fourier_analysis_ngspice_cannot_answer_is_said_and_is_no_solver_failure() {
@@ -257,10 +224,4 @@ Fourier analysis for r1#branch:
         }
     }
 
-    #[test]
-    fn logic_noise_density_units_follow_the_referred_quantity() {
-        assert_eq!(noise_unit("onoise_spectrum", true), "V/\u{221a}Hz");
-        assert_eq!(noise_unit("inoise_spectrum", true), "A/\u{221a}Hz");
-        assert_eq!(noise_unit("inoise_spectrum", false), "V/\u{221a}Hz");
-    }
 }

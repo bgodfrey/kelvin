@@ -455,13 +455,6 @@ impl State {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn keep_shown_board(&mut self) {
-        if let Some(away) = self.away.as_mut() {
-            away.shown = None;
-        }
-    }
-
     pub(crate) fn hand_shown_board_over(&mut self) {
         let carries = self.waker.is_some() && self.first_frame && self.ui.view == View::Board && !tools::any_active(self) && self.rebuilding.is_none() && self.board_waiting.is_none() && self.pcb.is_some();
         let Some(away) = self.away.as_mut() else { return };

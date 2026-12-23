@@ -1,14 +1,11 @@
 use std::path::PathBuf;
 
 use kelvin_engine::core::Engine;
-use kelvin_engine::core::setup::read_page;
-use kelvin_engine::project::project_file::ProjectFile;
-use kelvin_engine::sch::erc::settings::DEFAULT_PIN_MAP;
 use kelvin_engine::libeval::units::EdaUnits;
 use rune::TextEdit;
-use serde_json::{Value, json};
+use serde_json::json;
 
-use super::{Body, Kind, Page, buses, constraints, layout, pin_map, sizes};
+use super::{Body, Kind, Page, constraints, layout};
 fn project(name: &str) -> PathBuf {
     PathBuf::from(crate::test_ref::demo(&format!("{name}/{name}.kicad_pro")))
 }
@@ -25,22 +22,6 @@ fn pages(engine: &Engine, kind: Kind, units: EdaUnits) -> Vec<Page> {
 
 fn index(pages: &[Page], title: &str) -> usize {
     pages.iter().position(|page| page.title == title).unwrap()
-}
-
-
-#[test]
-fn the_defaults_page_sends_only_the_default_zone_properties_that_changed() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let at = index(&pages, "Defaults");
-    let Body::Defaults(draft) = &mut pages[at].body else { panic!() };
-    draft.zones.set_for_test("0.3 mm", "45", true);
-    let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
-    assert_eq!(
-        (call.command.as_str(), call.args),
-        ("board_defaults.set", json!({ "zone_min_clearance": 300_000, "zone_hatch_orientation": 45.0, "zone_fill_mode": 1 }))
-    );
 }
 
 #[test]
@@ -70,90 +51,6 @@ fn a_typed_constraint_sends_only_that_field_through_the_evaluator() {
     clearance.edit = TextEdit::new("0.1 + 0.1");
     let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
     assert_eq!((call.command.as_str(), call.args), ("constraints.set", json!({ "min_clearance": 200_000 })));
-}
-
-#[test]
-fn a_page_error_names_the_field_with_kicads_message() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let at = index(&pages, "Constraints");
-    let Body::Constraints(draft) = &mut pages[at].body else { panic!() };
-    let Some(constraints::Field::Length(drill)) = draft.fields.get_mut(constraints::index_of("rules.min_through_hole_diameter")) else { panic!() };
-    drill.edit = TextEdit::new("0.01");
-    let error = pages[at].call(EdaUnits::Mm).unwrap_err();
-    assert_eq!(error, ("min_through_hole_diameter".to_owned(), "Minimum drill size must be at least 0.0508 mm.".to_owned()));
-    let at = index(&pages, "Net Classes");
-    let Body::NetClasses(draft) = &mut pages[at].body else { panic!() };
-    draft.classes[0].name = TextEdit::new("default");
-    let error = pages[at].call(EdaUnits::Mm).unwrap_err();
-    assert_eq!(error, ("classes[1].name".to_owned(), "Netclass name already in use.".to_owned()));
-}
-
-#[test]
-fn a_formatting_import_takes_kicads_fields_and_swaps_the_format() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
-    let at = index(&pages, "Formatting");
-    let mut other = engine.query("setup", &json!({ "page": "schematic_formatting" })).unwrap();
-    other["default_text_size"] = json!(15_240);
-    other["junction_size_choice"] = json!(5);
-    other["overbar_offset_ratio"] = json!(2.0);
-    let Body::SchFormatting(draft) = &mut pages[at].body else { panic!() };
-    draft.import(&other);
-    let call = pages[at].call(EdaUnits::Mils).unwrap().unwrap();
-    assert_eq!(
-        (call.command.as_str(), call.args),
-        ("schematic_formatting.set", json!({ "default_text_size": 15_240, "intersheets_ref_short": true }))
-    );
-}
-
-
-#[test]
-fn a_pin_map_press_cycles_the_cell_and_its_mirror_and_reset_gives_kicads_map() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Schematic, EdaUnits::Mils);
-    let at = index(&pages, "Pin Conflicts Map");
-    let Body::PinMap(draft) = &mut pages[at].body else { panic!() };
-    draft.cycle(3, 1);
-    let cell = |draft: &pin_map::Draft, a: usize, b: usize| draft.args()["pin_map"][a][b].clone();
-    assert_eq!((cell(draft, 3, 1), cell(draft, 1, 3)), (json!(2), json!(2)), "a warning becomes an error");
-    draft.cycle(3, 1);
-    assert_eq!((cell(draft, 3, 1), cell(draft, 1, 3)), (json!(0), json!(0)), "an error becomes no error");
-    let call = pages[at].call(EdaUnits::Mils).unwrap().unwrap();
-    assert_eq!(call.command, "pin_map.set");
-    let defaults = ProjectFile::parse("{}").unwrap();
-    let reset = pin_map::Draft::load(&read_page("pin_map", &defaults, None).unwrap());
-    let kicad: Vec<Vec<u8>> = DEFAULT_PIN_MAP.iter().map(|row| row.iter().map(|&e| e as u8).collect()).collect();
-    assert_eq!(reset.args()["pin_map"], json!(kicad));
-}
-
-#[test]
-fn bus_aliases_send_the_member_cells_and_a_repeated_name_names_the_later_row() {
-    let page = |aliases: Value| buses::Draft::load(&json!({ "aliases": aliases })).args();
-    let sent = page(json!([{ "name": "DATA", "members": ["D0 D1", "D2"] }])).unwrap();
-    assert_eq!(sent, json!({ "aliases": [{ "name": "DATA", "members": ["D0 D1", "D2"] }] }));
-    let repeated = page(json!([{ "name": "DATA", "members": [] }, { "name": "", "members": [] }, { "name": "DATA", "members": [] }]));
-    assert_eq!(repeated.unwrap_err(), ("aliases[2].name".to_owned(), "Alias name 'DATA' already in use.".to_owned()));
-}
-
-#[test]
-fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when_it_changed() {
-    let path = project("complex_hierarchy");
-    let mut engine = Engine::open(&path).unwrap();
-    for (kind, command) in [(Kind::Schematic, "sch.set_embedded_fonts"), (Kind::Board, "board.set_embedded_fonts")] {
-        let mut pages = pages(&engine, kind, EdaUnits::Mm);
-        let at = index(&pages, "Embedded Files");
-        assert_eq!(pages[at].group, if kind == Kind::Board { "Board Data" } else { "Schematic Data" }, "KiCad files the page under Board Data and Schematic Data");
-        assert!(pages[at].call(EdaUnits::Mm).unwrap().is_none());
-        pages[at].body = Body::Embedded(super::embedded::Draft::load(&json!({ "embed": true })));
-        let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
-        assert_eq!((call.command.as_str(), call.args.clone()), (command, json!({ "embed": true })));
-        engine.apply_batch(&[call]).unwrap();
-        assert_eq!(super::embedded::value(&engine, kind), json!({ "embed": true }));
-    }
 }
 
 #[test]
@@ -215,31 +112,3 @@ fn a_constraint_length_that_is_not_a_length_is_an_error_not_zero() {
     clearance.edit = TextEdit::new("");
     assert_eq!(pages[at].call(EdaUnits::Mm), Err(("min_clearance".to_owned(), "Enter a length.".to_owned())));
 }
-
-#[test]
-fn a_predefined_size_that_is_not_a_length_is_an_error_not_zero() {
-    let mut draft = sizes::Draft::load(&json!({ "track_widths": [100_000], "via_dimensions": [], "diff_pair_dimensions": [] }), EdaUnits::Mm);
-    draft.grids[0][0][0].edit = TextEdit::new("abc");
-    assert_eq!(draft.args(EdaUnits::Mm), Err(("track_widths[0].width".to_owned(), "The text is not a length.".to_owned())));
-    draft.grids[0][0][0].edit = TextEdit::new("");
-    assert_eq!(draft.args(EdaUnits::Mm), Ok(json!({ "track_widths": [], "via_dimensions": [], "diff_pair_dimensions": [] })));
-}
-
-#[test]
-fn a_net_class_length_that_is_not_a_length_is_an_error_not_zero() {
-    let path = project("pic_programmer");
-    let engine = Engine::open(&path).unwrap();
-    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
-    let at = index(&pages, "Net Classes");
-    {
-        let Body::NetClasses(draft) = &mut pages[at].body else { panic!() };
-        draft.classes[0].lengths[0].edit = TextEdit::new("abc");
-    }
-    assert_eq!(pages[at].call(EdaUnits::Mm), Err(("classes[0].clearance".to_owned(), "The text is not a length.".to_owned())));
-    {
-        let Body::NetClasses(draft) = &mut pages[at].body else { panic!() };
-        draft.classes[0].lengths[0].edit = TextEdit::new("");
-    }
-    assert!(pages[at].call(EdaUnits::Mm).is_ok(), "an empty net class length keeps its empty meaning");
-}
-

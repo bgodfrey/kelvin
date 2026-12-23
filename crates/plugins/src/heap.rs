@@ -16,11 +16,6 @@ impl Heap {
         Arc::new(Heap { used: AtomicUsize::new(0), limit, exhausted: AtomicBool::new(false) })
     }
 
-    #[cfg(test)]
-    pub(crate) fn used(&self) -> usize {
-        self.used.load(Ordering::Relaxed)
-    }
-
     pub(crate) fn limit(&self) -> usize {
         self.limit
     }

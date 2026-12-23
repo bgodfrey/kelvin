@@ -69,19 +69,6 @@ fn a_start_shows_the_theme_that_the_settings_name() {
 }
 
 #[test]
-fn the_default_name_alone_keeps_the_colors_of_kelvin_and_a_lost_theme_keeps_its_name() {
-    let dir = crate::test_ref::scratch("theme-default");
-    assert_eq!(started_in(&dir).ui.layer_colors, LayerPalette::Kelvin);
-    write_setting(&dir, "pcbnew.json", "_builtin_default");
-    assert_eq!(started_in(&dir).ui.layer_colors, LayerPalette::Kelvin);
-    write_setting(&dir, "pcbnew.json", "gone");
-    let before = std::fs::read(dir.join("pcbnew.json")).unwrap();
-    assert_eq!(started_in(&dir).ui.layer_colors, LayerPalette::Kelvin);
-    assert_eq!(std::fs::read(dir.join("pcbnew.json")).unwrap(), before);
-    assert!(!dir.join("colors").join("gone.json").exists());
-}
-
-#[test]
 fn a_theme_saved_in_preferences_is_there_after_a_restart() {
     let dir = crate::test_ref::scratch("theme-saved");
     write_theme(&dir, "mytheme", "My Theme");

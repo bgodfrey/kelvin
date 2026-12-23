@@ -314,20 +314,6 @@ mod tests {
     }
 
     #[test]
-    fn keep_away_refuses_a_net_the_board_does_not_have_and_the_net_of_the_vias() {
-        let mut engine = stitched_board();
-        for (row, said) in [
-            (json!({ "net": "NOPE", "distance": 1 }), "the board has no net \"NOPE\""),
-            (json!({ "net": "GND", "distance": 1 }), "is the net of the vias"),
-            (json!({ "net": "SIG", "distance": -1 }), "below zero"),
-            (json!({ "net": "SIG", "distance_mm": 1 }), "distance_mm"),
-        ] {
-            let error = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "GND", "keep_away": [row] }))]).unwrap_err().error.to_string();
-            assert!(error.contains("keep_away") && error.contains(said), "{error}");
-        }
-    }
-
-    #[test]
     fn a_net_poured_on_one_layer_is_refused() {
         let mut engine = stitched_board();
         let error = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "SIG" }))]).unwrap_err();

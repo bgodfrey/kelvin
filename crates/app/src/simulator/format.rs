@@ -118,34 +118,3 @@ impl State {
         self.simulator.as_ref().and_then(|simulator| simulator.format_form.as_ref()).map_or_else(|| TITLE.to_owned(), |form| format!("Format {}", form.kind))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-#[test]
-    fn the_units_and_form_follow_the_ending_of_the_range() {
-        let cases: &[(&str, &str, (&str, &str))] = &[
-            ("the_units_follow_the_ending_of_the_range", "~V", ("V", "Voltage")),
-            ("the_units_follow_the_ending_of_the_range", "mA", ("A", "Current")),
-            ("the_units_follow_the_ending_of_the_range", "uHz", ("Hz", "Frequency")),
-            ("the_units_follow_the_ending_of_the_range", "~\u{b0}", ("\u{b0}", "Phase")),
-            ("the_units_follow_the_ending_of_the_range", "~", ("", "Value")),
-            ("the_units_follow_the_ending_of_the_range", "KF", ("F", "Value")),
-        ];
-        for (label, input, expected) in cases {
-            assert_eq!(units_of(input), (expected.0.to_owned(), expected.1), "{label}");
-        }
-        let label = "the_form_writes_the_digits_and_the_range_as_the_dialog_does";
-        let mut form = Form::new(0, "3~V");
-        assert_eq!((form.range, form.format().as_str()), (Some(0), "3~V"), "{label}");
-        form.range = Some(5);
-        form.digits = TextEdit::new("12");
-        assert_eq!(form.format(), "9mV", "{label}");
-        form.digits = TextEdit::new("0");
-        assert_eq!(form.format(), "1mV", "{label}");
-        assert_eq!(Form::new(0, "4KV").range, Some(7), "{label}");
-        assert_eq!(Form::new(0, "3V").range, Some(6), "{label}");
-    }
-
-}

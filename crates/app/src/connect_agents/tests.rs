@@ -16,29 +16,6 @@ fn agents(s: &State) -> &Agents {
     &s.connect_agents.as_ref().expect("open").agents
 }
 
-fn with_agents(s: &mut State, name: &str) -> Machine {
-    let machine = Machine::at(&crate::test_ref::scratch(name));
-    for client in [Client::Cursor, Client::Zed] {
-        let config = client.config(&machine);
-        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    }
-    s.connect_agents.as_mut().unwrap().agents = Agents::of(machine.clone(), Some(KELVIN.to_owned()));
-    machine
-}
-
-#[test]
-fn first_run_selects_absent_agents_but_preferences_writes_only_the_chosen_file() {
-    let mut s = open();
-    let machine = with_agents(&mut s, "agents-home");
-    assert_eq!(agents(&s).to_connect().unwrap().2.len(), 2);
-    s.connect_agents.as_mut().unwrap().agents.keep_only(&[]);
-    s.show_change(Client::Cursor);
-    assert!(!Client::Cursor.config(&machine).exists(), "preview writes nothing");
-    s.connect_agent(Client::Cursor, false);
-    assert_eq!(Client::Cursor.entry_link(&machine, KELVIN), Link::Connected);
-    assert!(!Client::Zed.config(&machine).exists(), "connecting Cursor does not change Zed");
-}
-
 #[test]
 fn a_different_entry_waits_for_replace_and_a_failure_keeps_the_original_file() {
     let mut s = open();

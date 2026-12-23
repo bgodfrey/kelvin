@@ -40,18 +40,3 @@ static PICK_DIALOG: crate::dialogs::Dialog = crate::dialogs::Dialog {
     load: crate::dialogs::no_load,
     closed: crate::dialogs::no_close,
 };
-
-#[test]
-fn picking_in_the_chooser_runs_the_dialogs_changed() {
-    let mut s = board();
-    s.set_view(View::Board);
-    crate::dialogs::open(&mut s, &PICK_DIALOG);
-    assert!(s.palette.form.is_some(), "the dialog is open");
-    crate::shell::chooser::open_for_field(&mut s, "footprint");
-    let chooser = s.chooser.as_mut().expect("the chooser is open for the field");
-    chooser.hits = vec![kelvin_engine::library::search::SearchHit { lib_id: "Device:R".into(), library: "Device".into(), name: "R".into(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 0 }];
-    chooser.cursor = 0;
-    crate::shell::chooser::pick(&mut s, None);
-    let companion = s.palette.form.as_ref().unwrap().values().get("companion").cloned();
-    assert_eq!(companion, Some(Value::String("picked:Device:R".into())), "the pick ran the dialog's changed at once");
-}

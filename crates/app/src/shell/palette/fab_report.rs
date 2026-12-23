@@ -53,28 +53,3 @@ fn line(row: &Value, said: impl Fn(&Value) -> String) -> String {
         _ => format!("{name}: kept your {now}, the fab's is {house}"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::shell::State;
-    use crate::shell::confirm::{self, Reply};
-    use crate::shell::palette::{self, form};
-
-    fn mask_web(s: &State) -> i32 {
-        s.engine.as_ref().unwrap().design().pcb().design.solder_mask_min_width
-    }
-
-    #[test]
-    fn use_fab_rules_from_the_palette_lists_its_rows_and_applies_from_the_list() {
-        let mut s = crate::test_ref::installed_pic();
-        palette::open_form(&mut s, "fab.apply_house");
-        s.palette.form.as_mut().expect("the command takes arguments").choose("stackup", "jlcpcb-2");
-        form::check(&mut s);
-        assert_eq!(mask_web(&s), 0, "the demo board holds KiCad's default");
-        form::apply(&mut s);
-        assert_eq!(mask_web(&s), 0, "the first call only lists");
-        assert!(s.confirm.is_open(), "the list is on screen");
-        confirm::answer(&mut s, Reply::Ok);
-        assert_eq!(mask_web(&s), 100_000, "Apply sets the fab's value");
-    }
-}

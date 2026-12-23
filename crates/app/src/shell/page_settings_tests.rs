@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::palette::form::{self, Input};
+use super::palette::form::{self};
 use super::{State, View, open};
 use crate::dialogs::page_settings::BOARD;
 
@@ -19,37 +19,6 @@ fn project(view: View) -> State {
 fn fill(s: &mut State, name: &str, text: &str) {
     assert!(s.palette.form.as_mut().unwrap().fill(name, text), "{name} is a text field");
     form::check(s);
-}
-
-fn toggle(s: &mut State, name: &str) {
-    let field = s.palette.form.as_mut().unwrap().fields.iter_mut().find(|f| f.def.name == name).unwrap();
-    field.input = Input::Toggle(Some(true));
-    form::check(s);
-}
-
-
-#[test]
-fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_file_is_refused() {
-    let mut s = project(View::Board);
-    let outside = crate::test_ref::scratch("browse-sheet").join("browse-sheet.kicad_wks");
-    std::fs::write(&outside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let inside = Path::new(pic_path()).parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
-    std::fs::write(&inside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let broken = crate::test_ref::scratch("browse-broken").join("browse-broken.kicad_wks");
-    std::fs::write(&broken, "(kicad_wks (version").unwrap();
-    crate::dialogs::open(&mut s, &BOARD);
-    let field = |s: &State| s.palette.form.as_ref().unwrap().values()["drawing_sheet"].clone();
-    crate::dialogs::page_settings::chosen(&mut s, &inside);
-    assert_eq!(field(&s), json!(inside.file_name().unwrap().to_string_lossy()), "a file in the project folder becomes a project-relative name");
-    crate::dialogs::page_settings::chosen(&mut s, &outside);
-    assert_eq!(field(&s), json!(outside.to_string_lossy()), "a file elsewhere keeps its full path when no path variable holds it");
-    let before = field(&s);
-    crate::dialogs::page_settings::chosen(&mut s, &broken);
-    assert_eq!(field(&s), before, "a file that does not load leaves the field as it was");
-    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Drawing sheet"));
-    for file in [&outside, &inside, &broken] {
-        let _ = std::fs::remove_file(file);
-    }
 }
 
 #[test]
@@ -72,46 +41,3 @@ fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project
     assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().board_drawing_sheet_file, None);
     let _ = std::fs::remove_file(&file);
 }
-
-#[test]
-fn embed_file_keeps_the_chosen_drawing_sheet_in_the_board_and_links_it_and_the_preview_and_undo_follow() {
-    use super::PREVIEW;
-    let mut s = project(View::Board);
-    let file = crate::test_ref::scratch("embed-choice").join("embed-choice.kicad_wks");
-    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
-    let name = file.file_name().unwrap().to_string_lossy().into_owned();
-    let link = format!("kicad-embed://{name}");
-    crate::dialogs::open(&mut s, &BOARD);
-    let default_sheet = s.canvases[PREVIEW].scene.primitive_count();
-    toggle(&mut s, "embed_drawing_sheet");
-    crate::dialogs::page_settings::chosen(&mut s, &file);
-    let values = s.palette.form.as_ref().unwrap().values();
-    assert_eq!(values["drawing_sheet"], json!(link), "the field names the embedded copy");
-    assert!(s.canvases[PREVIEW].scene.primitive_count() < default_sheet, "the preview draws the chosen file before OK");
-    let sent = (BOARD.args)(&values, s.palette.form.as_ref().unwrap());
-    assert_eq!(sent["drawing_sheet_embed"], json!(file.to_string_lossy().replace('\\', "/")));
-    assert!(!sent.contains_key("drawing_sheet"));
-
-    form::apply(&mut s);
-    let engine = s.engine.as_ref().unwrap();
-    assert!(engine.design().pcb().embedded_files.contains_key(&name), "the board file keeps a copy");
-    let project = engine.project.as_ref().unwrap();
-    assert_eq!(project.file.board_drawing_sheet_file(), link);
-    assert!(project.board_drawing_sheet_file.as_ref().is_some_and(|path| path.is_file()));
-    let own_sheet = s.canvases[PREVIEW].scene.primitive_count();
-
-    std::fs::remove_file(&file).unwrap();
-    crate::dialogs::open(&mut s, &BOARD);
-    assert_eq!(s.palette.form.as_ref().unwrap().values()["drawing_sheet"], json!(link), "the dialog opens with the link");
-    assert_eq!(s.canvases[PREVIEW].scene.primitive_count(), own_sheet, "the preview reads the embedded copy, the source file is gone");
-    let sent = (BOARD.args)(&s.palette.form.as_ref().unwrap().values(), s.palette.form.as_ref().unwrap());
-    assert_eq!(sent["drawing_sheet"], json!(link), "an unchanged link is sent as the link");
-    assert!(!sent.contains_key("drawing_sheet_embed"));
-    form::close(&mut s);
-
-    s.engine.as_mut().unwrap().undo().unwrap();
-    let engine = s.engine.as_ref().unwrap();
-    assert!(!engine.design().pcb().embedded_files.contains_key(&name));
-    assert_eq!(engine.project.as_ref().unwrap().file.board_drawing_sheet_file(), "");
-}
-

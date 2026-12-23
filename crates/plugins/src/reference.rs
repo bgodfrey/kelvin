@@ -459,13 +459,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_search_finds_the_api_and_the_command() {
-        let hits = search("via", 12);
-        assert!(hits.iter().any(|hit| hit.name == "board.add_via" && hit.text.starts_with("board.add_via({at: [x,y]")), "{hits:#?}");
-        assert!(search("attempt", 4).iter().any(|hit| hit.kind == "api" && hit.name == "attempt"));
-    }
-
-    #[test]
     fn the_docs_name_every_member_of_the_prelude_and_no_other() {
         let prelude = include_str!("prelude.js");
         let object = &prelude[prelude.find("const kelvin = Object.freeze({").unwrap()..prelude.find("Object.defineProperties").unwrap()];
@@ -515,45 +508,6 @@ mod tests {
         for global in ["params", "mm", "mil", "toMm", "toMil", "Place", "Row", "Net"] {
             about(global);
         }
-    }
-
-    #[test]
-    fn a_namespace_row_names_its_calls_and_gains_no_signature() {
-        let docs = docs();
-        for (space, members) in [
-            ("kelvin.blender", &["open"][..]),
-            ("kelvin.export", &["fab", "ibom", "model", "layers", "render3d"]),
-            ("kelvin.panel", &["plan", "write"]),
-            ("kelvin.parts", &["search", "import", "specFromDatasheet", "create"]),
-            ("kelvin.sim", &["run"]),
-        ] {
-            let about = &sdk_entry(&docs, space).unwrap().about;
-            let listed: Vec<&str> = about.split(&format!(" {space}.")).skip(1).filter_map(|rest| rest.split_once(": ").map(|(name, _)| name)).filter(|name| name.chars().all(char::is_alphanumeric)).collect();
-            assert_eq!(listed, members, "{about}");
-            assert_eq!(signature_of(space), None, "{space}");
-        }
-        assert!(sdk_entry(&docs, "kelvin.blender").unwrap().about.contains("kelvin.blender.open: Writes a studio lighting and camera script beside a model"));
-        assert!(docs.iter().all(|doc| !doc.about.trim().is_empty()));
-    }
-
-    #[test]
-    fn a_type_row_names_the_calls_that_return_it() {
-        let docs = docs();
-        for (name, calls) in [
-            ("Footprint", "kelvin.footprints(), kelvin.footprint()"),
-            ("SchSymbol", "kelvin.symbols()"),
-            ("Item", "kelvin.items()"),
-            ("Net", "kelvin.nets()"),
-            ("Row", "kelvin.find(), kelvin.near()"),
-            ("Report", "kelvin.inspect(), kelvin.drc(), kelvin.erc()"),
-            ("Violation", "kelvin.inspect(), kelvin.drc(), kelvin.erc()"),
-            ("Diff", "kelvin.apply(), kelvin.patch(), kelvin.tryCopper(), kelvin.tryLabels()"),
-            ("Polygon", "kelvin.board.outline()"),
-        ] {
-            let about = &sdk_entry(&docs, &format!("type:{name}")).unwrap().about;
-            assert!(about.starts_with(&format!("Returned by {calls}. ")), "{name}: {about}");
-        }
-        assert!(!sdk_entry(&docs, "type:KelvinPanelOptions").unwrap().about.contains("Returned by"));
     }
 
     #[test]

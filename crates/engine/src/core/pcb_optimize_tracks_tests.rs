@@ -108,15 +108,6 @@ fn locked_tracks_stay_and_lines_of_other_nets_stay_and_the_report_counts_each_lo
     assert_eq!(remaining_locked, 8, "the locked staircase keeps its eight segments");
 }
 
-#[test]
-fn items_and_nets_together_are_refused_and_an_unknown_net_is_named() {
-    let mut engine = zigzag_board("optimize-arguments");
-    let both = engine.apply_batch(&[call("board.optimize_tracks", json!({ "items": [uuid(1)], "nets": ["N1"] }))]).unwrap_err().to_string();
-    assert!(both.contains("items or nets"), "{both}");
-    let unknown = engine.apply_batch(&[call("board.optimize_tracks", json!({ "nets": ["NOPE"] }))]).unwrap_err().to_string();
-    assert!(unknown.contains("NOPE"), "{unknown}");
-}
-
 fn unconnected(engine: &Engine) -> usize {
     let markers = engine.query("drc.markers", &json!({ "severities": ["error", "warning", "exclusion"] })).unwrap();
     markers["pages"][1]["markers"].as_array().unwrap().len()

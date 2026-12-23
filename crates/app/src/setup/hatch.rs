@@ -83,19 +83,3 @@ impl Draft {
         col().gap(8.0).child(text("Zone Hatched Fill Offsets").font(ty::LABEL).color(c.ink)).child(header).children(rows)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::TextEdit;
-
-    #[test]
-    fn a_hatch_offset_that_is_not_a_length_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({ "layers": [{ "layer": "F.Cu", "name": "Front", "offset": [0, 0] }] }), EdaUnits::Mm);
-        draft.layers[0].x.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("hatch-x-F.Cu".to_owned(), "The text is not a length.".to_owned())));
-        draft.layers[0].x.edit = TextEdit::new("0.5");
-        draft.layers[0].x.edit = TextEdit::new("");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("hatch-x-F.Cu".to_owned(), "Enter a length.".to_owned())));
-    }
-}

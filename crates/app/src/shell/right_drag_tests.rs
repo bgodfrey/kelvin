@@ -17,10 +17,3 @@ pub(super) fn board() -> (rune::Runtime<State>, (f32, f32)) {
     let canvas = super::layout_tests::rect_of(&rt, &format!("canvas{}", super::BOARD));
     (rt, (canvas[0] + canvas[2] / 2.0, canvas[1] + canvas[3] / 2.0))
 }
-
-pub(super) fn centre(rt: &mut rune::Runtime<State>) -> [f64; 2] {
-    let mut centre = [0.0; 2];
-    rt.update(|s: &mut State, _| centre = s.canvases[super::BOARD].center);
-    centre
-}
-

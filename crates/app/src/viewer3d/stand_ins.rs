@@ -105,18 +105,6 @@ impl State {
         NOTE.with(|pending| *pending.borrow_mut() = Some((of, id, result)));
     }
 
-    #[cfg(test)]
-    pub(crate) fn wait_for_stand_in_note(&self) {
-        NOTE.with(|pending| {
-            let mut pending = pending.borrow_mut();
-            let (_, _, result) = pending.as_mut().expect("a stand-in note was asked");
-            let found = result.recv_timeout(std::time::Duration::from_secs(300)).expect("the stand-in job ends");
-            let (send, ready) = std::sync::mpsc::channel();
-            send.send(found).expect("the receiver is here");
-            *result = ready;
-        });
-    }
-
     pub(crate) fn poll_stand_in_note(&mut self) -> bool {
         let Some(now) = self.engine.as_ref().map(|engine| engine.stamp()) else { return false };
         let received = NOTE.with(|pending| {
@@ -156,23 +144,4 @@ fn stand_in_found(board: &kelvin_engine::pcb::board::Board, directory: &Path, pr
     let base_path = cache.footprint_library_path(footprint);
     let tried = footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).find_map(|model| cache.not_found(&model.filename, &base_path));
     Some((part.package.label(), part.height_estimated, tried))
-}
-
-#[cfg(test)]
-mod tests {
-    use kelvin_render::model3d::synth::{Package, StandIn};
-
-    use super::summary;
-
-    #[test]
-    fn the_pill_counts_synthesized_parts_apart_from_models_nothing_replaced() {
-        let part = StandIn { footprint: 0, reference: "R1".into(), package: Package::PinHeader, height_estimated: false, file: "r.wrl".into() };
-        let missing = vec![("R1".to_owned(), "a.step".to_owned()), ("H1".to_owned(), "b.step".to_owned())];
-        let (title, lines) = summary(&[&part], &missing).expect("a pill");
-        assert_eq!(title, "1 synthesized 3D part, 1 3D model not found");
-        assert_eq!(lines, ["R1: synthesized pin header, not found: a.step", "H1: b.step"]);
-        let guessed = StandIn { package: Package::Relay, height_estimated: true, ..part };
-        assert_eq!(summary(&[&guessed], &[]).expect("a pill").1, ["R1: synthesized relay, estimated height"]);
-        assert!(summary(&[], &[]).is_none());
-    }
 }

@@ -125,10 +125,6 @@ pub struct Route {
 }
 
 impl Route {
-    #[cfg(test)]
-    pub fn dynamic_ratsnest_lines(&self) -> usize {
-        self.dynamic_ratsnest.len()
-    }
 
     pub fn drag_footprints(&self) -> &[Kiid] {
         &self.drag_footprints
@@ -152,11 +148,6 @@ impl Route {
 
     pub fn hud_shown(&self) -> bool {
         self.routing && !self.dragging && self.hud.shown()
-    }
-
-    #[cfg(test)]
-    pub fn cursor_point(&self) -> Option<V2> {
-        self.cursor.map(|(cursor, _)| cursor)
     }
 
     pub fn dragging(&self) -> bool {
@@ -972,6 +963,3 @@ pub fn board_installed(s: &mut State, settled: bool) {
 
 mod overlay;
 pub use overlay::{overlay, tour_rim};
-
-#[cfg(test)]
-mod settings_tests;

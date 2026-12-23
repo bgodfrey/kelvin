@@ -51,7 +51,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - Errors: return `Result` with a typed error at file and command boundaries. Panic only on a broken internal invariant.
 - New dependency: add it only if the standard library and the present dependencies cannot do the job in a few lines. It must be GPL-3-compatible.
 - Keep a Rust file under 1,000 lines where the source allows a clean split.
-- Five merge-gate checks keep each class of slop at zero: `cargo xtask test-bar` (tests at the bar), `dead-pub` (unused pub items), `file-size` (files over 1,000 lines), `dup-fn` (copied function bodies) and `swallow` (dropped errors); the allow lists in `xtask/checks/` may only shrink. Beside them run two PC gates: `cargo xtask theme-check` (the app theme source scans, formerly tests of kelvin-app) and `cargo xtask font-oracle` (the font oracle, formerly an engine test run by `cargo ti`).
+- Five merge-gate checks keep each class of slop at zero: `cargo xtask test-bar` (tests at the bar, and no more of them than `test-count.txt` allows), `dead-pub` (unused pub items), `file-size` (files over 1,000 lines), `dup-fn` (copied function bodies) and `swallow` (dropped errors); the allow lists in `xtask/checks/` may only shrink. Beside them run two PC gates: `cargo xtask theme-check` (the app theme source scans, formerly tests of kelvin-app) and `cargo xtask font-oracle` (the font oracle, formerly an engine test run by `cargo ti`).
 
 ## Prototype mode (since 2026-11-22, until the polish phase)
 
@@ -81,6 +81,16 @@ A test stays only when it does one of these, and its name says which:
 - pins a bug that happened: its commit or the commit it guards names the failure;
 - checks logic that no gate reaches against an expectation that does not come from the code under test: a hand-computed value, a value from KiCad's source or output, or a property over many inputs;
 - guards a contract that no gate checks: the user's files (no loss, no false "saved"), a file format case outside the corpus, the MCP, CLI or plugin API, a sandbox limit.
+
+**Decide before you write.** The default for a change is no new test (the user's order of 2026-12-23: a test's "value is first deeply considered and only then added"). Before writing one, do these in order and stop at the first that settles it:
+
+1. Name the fault in one sentence: "without this test, <this fault> reaches a user and nothing else catches it". No such sentence, no test.
+2. Search for the test or gate that already fails for that fault. If one does, add nothing. If one nearly does, add a case to it.
+3. Weigh its cost: the smallest fixture that shows the fault, no wait on a timer, no large corpus board, no second proof of the same behaviour.
+
+Put the sentence from step 1 in the commit message, one for each new test. A test that has lost its value is deleted by whoever finds it, without asking; only the last test of a contract in the list above needs a one-line break first, to show that another test catches it.
+
+The number of tests in each crate may not grow: `cargo xtask test-bar` fails when a count differs from its line in `xtask/checks/test-count.txt`. A new test takes the place of a weaker one, and a deletion lowers the line. Only the orchestrator raises a line, at the merge, for a test whose sentence holds.
 
 Before a test is committed, its author breaks the behaviour it names (one changed line in the code under test) and sees it fail, then restores the code. A test that still passes is deleted or rewritten.
 

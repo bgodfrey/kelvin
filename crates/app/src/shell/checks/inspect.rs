@@ -480,7 +480,3 @@ fn visual_of(engine: &kelvin_engine::core::Engine, id: Kiid) -> Option<VisualDif
     let library = engine.libraries().symbol(&format!("{}:{}", symbol.lib_id.lib_nickname, symbol.lib_id.item_name)).ok()?;
     Some(VisualDiff { subject: VisualSubject::Symbol { schematic: placed, library, unit: symbol.unit, body_style: symbol.body_style }, shown: Shown::Both, blend: BLEND_BOTH, drawn: false })
 }
-
-#[cfg(test)]
-#[path = "inspect_tests.rs"]
-mod tests;

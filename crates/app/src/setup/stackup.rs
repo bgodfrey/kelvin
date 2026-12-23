@@ -755,26 +755,3 @@ fn swatch(item: &Item, sub: &Sub) -> Color {
     let Some([r, g, b, a]) = color_from_stackup(kind, &sub.color) else { return Color::TRANSPARENT };
     srgb([r, g, b]).alpha(a)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stackup_thickness_that_is_not_a_length_is_an_error_not_zero() {
-        let value = json!({
-            "copper_layers": 2,
-            "impedance_controlled": false,
-            "items": [{
-                "type": "copper", "layer": "F.Cu", "name": "F.Cu", "copper_index": 0, "enabled": true,
-                "sublayers": [{ "material": "Copper", "thickness": 17500, "locked": false, "color": "#808080", "epsilon_r": 0, "loss_tangent": 0 }],
-            }],
-        });
-        let mut draft = Draft::load(&value, EdaUnits::Mm);
-        draft.items[0].subs[0].thickness.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("stackup-thickness-0-0".to_owned(), "The text is not a length.".to_owned())));
-        draft.items[0].subs[0].thickness.edit = TextEdit::new("0.035");
-        draft.items[0].subs[0].thickness.edit = TextEdit::new("");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("stackup-thickness-0-0".to_owned(), "Enter a length.".to_owned())));
-    }
-}

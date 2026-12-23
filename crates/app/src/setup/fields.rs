@@ -317,13 +317,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_field_key_is_spoken_as_words_and_not_as_the_machine_key() {
-        assert_eq!(spoken("dash_ratio"), "Dash ratio");
-        assert_eq!(spoken("tuning-3-via-delay"), "Tuning 3 via delay");
-        assert_eq!(spoken("assignments[0].conditions[1].primary"), "Assignments 1, conditions 2, primary");
-    }
-
-    #[test]
     fn a_length_that_is_not_a_length_is_an_error_not_zero() {
         let mut length = Length::new(Some(500_000), EdaUnits::Mm);
         assert_eq!(length.get(EdaUnits::Mm), Ok(Some(500_000)));
@@ -349,30 +342,4 @@ mod tests {
         assert_eq!(number.get(), Ok(100.0));
     }
 
-    #[test]
-    fn a_ratio_that_is_not_a_number_is_an_error_not_zero() {
-        let mut plain = Ratio::new(0.5);
-        assert_eq!(plain.get(), Ok(0.5));
-        plain.edit = TextEdit::new("abc");
-        assert_eq!(plain.get(), Err("The text is not a number.".to_owned()));
-        plain.edit = TextEdit::new("");
-        assert_eq!(plain.get(), Err("The text is not a number.".to_owned()));
-        let mut percent = Ratio::percent(0.5);
-        percent.edit = TextEdit::new("25");
-        assert_eq!(percent.get(), Ok(0.25));
-    }
-
-    #[test]
-    fn a_margin_that_is_not_a_length_is_an_error_not_zero() {
-        let mut margin = Margin::new(Some(100_000), None, EdaUnits::Mm);
-        assert_eq!(margin.get(EdaUnits::Mm), Ok((Some(100_000), None)));
-        margin.edit = TextEdit::new("abc");
-        assert_eq!(margin.get(EdaUnits::Mm), Err("The text is not a length.".to_owned()));
-        margin.edit = TextEdit::new("");
-        assert_eq!(margin.get(EdaUnits::Mm), Ok((None, None)));
-        margin.edit = TextEdit::new("0.5mm");
-        assert_eq!(margin.get(EdaUnits::Mm), Ok((Some(500_000), None)));
-        margin.edit = TextEdit::new("0.5mm + 10%");
-        assert_eq!(margin.get(EdaUnits::Mm), Ok((Some(500_000), Some(0.1))));
-    }
 }

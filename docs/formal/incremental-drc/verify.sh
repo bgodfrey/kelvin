@@ -39,9 +39,9 @@ case "$1" in
     judge "$out/summary.txt" "$here/expected-model.txt"
     ;;
   scenarios)
-    $build_run "cargo te incremental_formal_tests -- --ignored --test-threads=1; cargo te incremental_tests -- --test-threads=4; cargo te merge::tests -- --test-threads=4" > "$out/scenarios.log" 2>&1
+    $build_run "cargo te incremental_formal_tests -- --include-ignored --test-threads=1; cargo te incremental_tests -- --test-threads=4; cargo te merge::tests -- --test-threads=4" > "$out/scenarios.log" 2>&1
     grep -E "^test result|^failures:" -A3 "$out/scenarios.log" | head -20
-    grep -q "test result: ok. 40 passed" "$out/scenarios.log" || status=1
+    grep -q "test result: ok. 44 passed" "$out/scenarios.log" || status=1
     [ "$(grep -c '^test result: ok' "$out/scenarios.log")" = 3 ] || status=1
     ;;
   narrowing)

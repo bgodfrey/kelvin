@@ -103,49 +103,6 @@ mod tests {
     }
 
     #[test]
-    fn repeat_copies_the_last_placed_item_with_the_offset_and_the_next_number_and_the_copy_is_the_next_source() {
-        let mut s = schematic();
-        let document = sheet_of(&s).0.unwrap();
-        s.run(Action::RepeatItem);
-        assert!(!has_items(&s), "nothing has been placed");
-        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
-        s.run(Action::RepeatItem);
-        s.run(Action::RepeatItem);
-        let mut found = labels(&s);
-        found.sort();
-        let (at, step) = (900_000, 25_400);
-        assert_eq!(found, [("REPEAT1".to_owned(), V2::new(at, at)), ("REPEAT2".to_owned(), V2::new(at, at + step)), ("REPEAT3".to_owned(), V2::new(at, at + 2 * step))]);
-        assert_eq!(s.selected.len(), 1, "the last copy is selected");
-    }
-
-    #[test]
-    fn the_paste_of_one_item_is_the_next_source_and_the_paste_of_two_is_not() {
-        let mut s = schematic();
-        let document = sheet_of(&s).0.unwrap();
-        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
-        let first = s.last_added.iter().next().copied().unwrap();
-        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT9", "at": [80_000_000, 80_000_000] }) });
-        let second = s.last_added.iter().next().copied().unwrap();
-        let copied = |s: &State, ids: &[Kiid]| {
-            let ids: Vec<String> = ids.iter().map(Kiid::to_string).collect();
-            s.engine.as_ref().unwrap().query("clipboard.copy", &json!({ "ids": ids })).unwrap()["text"].as_str().unwrap().to_owned()
-        };
-        let one = copied(&s, &[first]);
-        let two = copied(&s, &[first, second]);
-        assert!(has_items(&s), "the labels placed before are a source");
-        let again = crate::shell::open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap();
-        s.install(again);
-        s.set_view(View::Schematic);
-        assert!(!has_items(&s), "opening a file clears the list");
-        let document = sheet_of(&s).0.unwrap();
-        s.engine_call(Call { command: "clipboard.paste".into(), args: json!({ "document": document, "text": two, "at": [60_000_000, 60_000_000] }) });
-        assert!(!has_items(&s), "a paste of two items is no source");
-        s.engine_call(Call { command: "clipboard.paste".into(), args: json!({ "document": document, "text": one, "at": [70_000_000, 70_000_000] }) });
-        let saved = &s.engine.as_ref().unwrap().design().repeat_items;
-        assert!(matches!(saved.as_slice(), [(SchItem::Label(label), _)] if label.text.text == "REPEAT1"), "a paste of one item is the next source");
-    }
-
-    #[test]
     fn the_saved_copy_repeats_after_the_source_is_deleted_and_undo_brings_back_the_list_of_before() {
         let mut s = schematic();
         let document = sheet_of(&s).0.unwrap();

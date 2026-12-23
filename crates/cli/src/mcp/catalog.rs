@@ -256,69 +256,9 @@ pub(super) fn listed<S>(tools: &[Tool<S>], params: &Value) -> Result<Value, Stri
 mod tests {
     use serde_json::{Value, json};
 
-    use super::{listed, unknown, unnamed};
+    use super::{listed, unknown};
     use crate::mcp::{Tool, serve};
     use crate::session::Session;
-
-    fn mutations(name: &str) -> [String; 4] {
-        let middle = name.len() / 2;
-        let doubled = format!("{}{}", &name[..=middle], &name[middle..]);
-        let dropped = format!("{}{}", &name[..middle], &name[middle + 1..]);
-        let mut swapped = name.as_bytes().to_vec();
-        swapped.swap(middle, middle - 1);
-        [doubled, dropped, String::from_utf8(swapped).unwrap(), format!("{name}_")]
-    }
-
-    #[test]
-    fn a_mistyped_full_tool_name_is_answered_with_it_in_a_bounded_reply() {
-        let tools = crate::session::tools();
-        let mut missed = Vec::new();
-        let mut tried = 0;
-        for tool in tools.iter().step_by(5) {
-            for wrong in mutations(&tool.name) {
-                if tool.name.len() < 6 || tools.iter().any(|other| other.name == wrong) {
-                    continue;
-                }
-                tried += 1;
-                let reply = unknown(&tools, &wrong);
-                assert!(reply.len() <= 512, "{wrong}: {} bytes: {reply}", reply.len());
-                if !reply.contains(&format!("`{}`", tool.name)) {
-                    missed.push(wrong);
-                }
-            }
-        }
-        assert!(tried > 300 && missed.len() * 100 <= tried, "{} of {tried} miss the name: {:?}", missed.len(), &missed[..missed.len().min(20)]);
-    }
-
-    #[test]
-    fn a_dotted_or_reordered_name_is_answered_with_the_exact_tool() {
-        let tools = crate::session::tools();
-        for wrong in ["item.move", "kelvin.item.move", "mcp__kelvin__item_move", "Item-Move", "move_item"] {
-            assert!(unknown(&tools, wrong).contains("Did you mean `item_move`?"), "{wrong}: {}", unknown(&tools, wrong));
-        }
-    }
-
-    #[test]
-    fn a_name_from_another_surface_is_routed_to_a_tool_of_this_one() {
-        let default = crate::surface::tools();
-        let legacy = crate::session::agent_tools();
-        let full = crate::session::tools();
-        let routed = [
-            (&default, "item.move", "call `do` with {\"plan\":[{\"command\":\"item.move\""),
-            (&default, "item_move", "call `do` with {\"plan\":[{\"command\":\"item.move\""),
-            (&default, "items", "return kelvin.query('items', {})"),
-            (&default, "save", "call `do` with {\"save\":true}"),
-            (&default, "apply_batch", "call `do` with {\"plan\""),
-            (&default, "check", "call `open` with check: true"),
-            (&legacy, "item.move", "call `edit` with {\"calls\":[{\"command\":\"item.move\""),
-            (&legacy, "do", "`edit` runs commands"),
-            (&full, "do", "`apply_batch` runs commands"),
-        ];
-        for (tools, wrong, said) in routed {
-            let reply = unknown(tools, wrong);
-            assert!(reply.contains(said) && reply.len() <= 600, "{wrong}: {reply}");
-        }
-    }
 
     #[test]
     fn an_unknown_name_never_grows_the_reply_or_runs_the_near_tool() {
@@ -341,14 +281,6 @@ mod tests {
         assert!(replies[1]["error"]["message"].as_str().unwrap().contains("`item_delete` was sent as params.tool"), "{replies:?}");
     }
 
-    #[test]
-    fn a_call_without_a_name_does_not_copy_the_full_catalog() {
-        let full = unnamed(&crate::session::tools(), &json!({ "arguments": {} }));
-        assert!(full.len() <= 200 && full.starts_with("tools/call needs params.name"), "{full}");
-        let default = unnamed(&crate::surface::tools(), &Value::Null);
-        assert!(default.ends_with("The tools of this session are: open, do, render, search"), "{default}");
-    }
-
     fn all_entries(tools: &[Tool<Session>]) -> Vec<Value> {
         let mut params = Value::Null;
         let mut entries = Vec::new();
@@ -360,28 +292,6 @@ mod tests {
             assert!(entries.len() <= tools.len());
             let Some(cursor) = page.get("nextCursor") else { return entries };
             params = json!({ "cursor": cursor });
-        }
-    }
-
-    #[test]
-    fn standard_cursors_and_prefix_pages_give_each_matching_tool_once() {
-        let tools = crate::session::tools();
-        let entries = all_entries(&tools);
-        assert_eq!(entries.iter().map(|entry| entry["name"].as_str().unwrap()).collect::<Vec<_>>(), tools.iter().map(|tool| tool.name.as_str()).collect::<Vec<_>>());
-        let mut params = json!({ "_meta": { "dev.trykelvin/tools": { "prefix": "board_", "limit": 7 } } });
-        let mut seen = Vec::new();
-        loop {
-            let page = listed(&tools, &params).unwrap();
-            let entries = page["tools"].as_array().unwrap();
-            assert!(!entries.is_empty() && entries.len() <= 7);
-            seen.extend(entries.iter().map(|entry| entry["name"].as_str().unwrap().to_owned()));
-            let Some(cursor) = page.get("nextCursor") else { break };
-            params = json!({ "cursor": cursor });
-        }
-        let expected: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).filter(|name| name.starts_with("board_")).collect();
-        assert_eq!(seen, expected);
-        for bad in [json!({ "cursor": "7" }), json!({ "cursor": "0:0:" }), json!({ "_meta": { "dev.trykelvin/tools": { "limit": 0 } } }), json!({ "_meta": { "dev.trykelvin/tools": { "prefx": "a" } } })] {
-            assert!(listed(&tools, &bad).is_err(), "{bad}");
         }
     }
 

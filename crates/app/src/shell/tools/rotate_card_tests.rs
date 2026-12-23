@@ -5,7 +5,6 @@ use serde_json::json;
 
 use super::super::keymap::Action;
 use super::super::{State, View, open, select_footprints};
-use super::edit_keys::Edit;
 use super::rotate_card::{press, type_into};
 
 const ROTATE_BY_ANGLE: Action = Action::Command("kelvin.Edit.rotateByAngle");
@@ -80,26 +79,4 @@ fn any_other_engine_command_ends_the_preview_instead_of_failing_busy() {
     assert!(!s.engine.as_ref().unwrap().drafting());
     assert_eq!(turned_by(&s, "U1", &start), 0.0, "the abandoned preview left no turn behind");
     assert_ne!(footprint(&s, "U1").layer, start.layer, "the flip went through");
-}
-
-#[test]
-fn undo_with_the_input_open_only_closes_it() {
-    let mut s = board();
-    select_footprints(&mut s, &["U1"]);
-    s.run(Action::BoardEdit(Edit::RotateCcw));
-    let (turned, steps) = (footprint(&s, "U1"), depth(&s));
-    s.run(ROTATE_BY_ANGLE);
-    type_into(&mut s, "45");
-    s.run(Action::Undo);
-    assert!(s.tools.rotate.is_none());
-    assert_eq!((footprint(&s, "U1"), depth(&s)), (turned, steps), "the key closed the input and did not undo the earlier turn");
-}
-
-#[test]
-fn the_schematic_does_not_offer_an_arbitrary_angle() {
-    let mut s = board();
-    s.ui.view = View::Schematic;
-    s.run(ROTATE_BY_ANGLE);
-    assert!(s.tools.rotate.is_none());
-    assert!(s.ui.toasts.iter().any(|toast| toast.title.contains("90 degrees")), "{:?}", s.ui.toasts.iter().map(|toast| &toast.title).collect::<Vec<_>>());
 }

@@ -108,14 +108,6 @@ fn erc_footprint_filters_uses_correct_error_code() {
     });
 }
 
-const GROUND_PIN_CASES: [(&str, usize); 5] = [
-    ("ground_pin_test_error", 1),
-    ("ground_pin_test_ok", 0),
-    ("ground_pin_test_mixed", 1),
-    ("ground_pin_test_no_ground_net", 0),
-    ("ground_pin_test_earth", 0),
-];
-
 #[test]
 fn erc_power_pin_not_driven_marker_on_power_input_pin() {
     let configure = |s: &mut ErcSettings| {

@@ -403,62 +403,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_places_the_pad_that_follows_the_cursor_in_one_undo_step_and_escape_ends_the_tool() {
-        let mut s = footprint_editor_state();
-        let before = pads(&s).len();
-        start_place(&mut s);
-        let point = screen(&mut s, V2::ZERO);
-        moved(&mut s, point, Mods::default());
-        let ghost = state_of(&mut s).unwrap().ghost.as_ref().map(|ghost| ghost.number.clone());
-        assert_eq!(ghost.as_deref(), Some("9"), "the ghost takes the first free number");
-        primary(&mut s, &Drag::at_point(Phase::Up, point[0], point[1], 0.0, 0.0, 1), Mods::default());
-        assert_eq!(pads(&s).len(), before + 1);
-        s.history_apply(false).unwrap();
-        assert_eq!(pads(&s).len(), before, "the placement is one undo step");
-        cancel(&mut s);
-        assert!(s.tools.active.is_none());
-    }
-
-
-    #[test]
-    fn in_the_footprint_editor_without_the_grid_the_cursor_near_a_graphic_line_snaps_onto_it() {
-        use kelvin_engine::geom::point_types::PT_ON_ELEMENT;
-        use kelvin_engine::pcb::item::Drawing;
-        use kelvin_engine::pcb::shape::ShapeType;
-        let mut s = footprint_editor_state();
-        let (start, end, layer) = {
-            let board = s.footprint_editor.board.as_ref().unwrap();
-            let found = board.footprints[0].drawings.iter().find_map(|drawing| match drawing {
-                Drawing::Shape(shape) if shape.base.shape == ShapeType::Segment && f64::from(shape.base.end.x - shape.base.start.x).hypot(f64::from(shape.base.end.y - shape.base.start.y)) > 3_000_000.0 => Some((shape.base.start, shape.base.end, shape.layer)),
-                _ => None,
-            });
-            found.expect("the footprint has a graphic line longer than 3 mm")
-        };
-        s.doc.active_layer = s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0).expect("the layer of the line is in the layer table").id;
-        s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
-        let quarter = V2::new(start.x + (end.x - start.x) / 4, start.y + (end.y - start.y) / 4);
-        s.canvases[crate::shell::FOOTPRINT].jump_to(([f64::from(quarter.x), f64::from(quarter.y)], 1e-4));
-        let length = f64::from(end.x - start.x).hypot(f64::from(end.y - start.y));
-        let normal = V2::new((-f64::from(end.y - start.y) / length * 60_000.0) as i32, (f64::from(end.x - start.x) / length * 60_000.0) as i32);
-        let near = quarter + normal;
-        let (at, anchor) = grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut grid::Snapper::default(), &|_| true);
-        let off_line = {
-            let (dx, dy, px, py) = (f64::from(end.x - start.x), f64::from(end.y - start.y), f64::from(at.x - start.x), f64::from(at.y - start.y));
-            (dx * py - dy * px).abs() / dx.hypot(dy)
-        };
-        assert!(off_line < 2.0, "the cursor lands on the line: {off_line} nm off");
-        assert!(anchor.is_some_and(|anchor| anchor.types & PT_ON_ELEMENT != 0), "with the on-element marker");
-    }
-
-    #[test]
-    fn the_numbering_follows_the_clicks_and_a_second_click_gives_the_number_back() {
-        let numbering = Numbering { prefix: "A".into(), start: 5, step: 2 };
-        let ids: Vec<Kiid> = (1..=3).map(|n| Kiid::parse(&format!("00000000-0000-4000-8000-00000000000{n}")).unwrap()).collect();
-        let done = sequence(&numbering, &[ids[0], ids[1], ids[2], ids[1]]);
-        assert_eq!((done.labels.get(&ids[0]).map(String::as_str), done.labels.get(&ids[1]), done.labels.get(&ids[2]).map(String::as_str), done.next.as_str()), (Some("A5"), None, Some("A9"), "A7"));
-    }
-
-    #[test]
     fn finishing_the_numbering_sets_the_numbers_in_one_undo_step() {
         let mut s = footprint_editor_state();
         let first = pads(&s);

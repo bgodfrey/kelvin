@@ -123,6 +123,8 @@ pub struct DrcEngine {
     keepout_zones: HashMap<usize, ItemId>,
     silk_carry: Option<super::silk_clearance::SilkCarry>,
     silk_hits: Option<Mutex<Option<Arc<super::silk_clearance::SilkHits>>>>,
+    mask_carry: Option<super::solder_mask::memo::MaskCarry>,
+    mask_memo: Option<Mutex<Option<super::solder_mask::memo::MaskMemo>>>,
     board_max_clearances: Option<super::cache::MaxClearances>,
     examined_tracks: Option<Arc<HashSet<Kiid>>>,
     examined_nets: Option<Arc<HashSet<i32>>>,
@@ -164,6 +166,8 @@ impl DrcEngine {
             keepout_zones: HashMap::new(),
             silk_carry: None,
             silk_hits: None,
+            mask_carry: None,
+            mask_memo: None,
             board_max_clearances: None,
             examined_tracks: None,
             examined_nets: None,
@@ -479,6 +483,25 @@ impl DrcEngine {
 
     pub fn take_silk_hits(&self) -> Option<Arc<super::silk_clearance::SilkHits>> {
         self.silk_hits.as_ref().and_then(|store| store.lock().expect("the lock is not poisoned").take())
+    }
+
+    pub fn keep_mask_memo(&mut self, carry: Option<super::solder_mask::memo::MaskCarry>) {
+        self.mask_carry = carry;
+        self.mask_memo = Some(Mutex::new(None));
+    }
+
+    pub(crate) fn mask_carry(&self) -> Option<&super::solder_mask::memo::MaskCarry> {
+        self.mask_carry.as_ref()
+    }
+
+    pub(crate) fn store_mask_memo(&self, memo: super::solder_mask::memo::MaskMemo) {
+        if let Some(store) = &self.mask_memo {
+            *store.lock().expect("the lock is not poisoned") = Some(memo);
+        }
+    }
+
+    pub fn take_mask_memo(&self) -> Option<super::solder_mask::memo::MaskMemo> {
+        self.mask_memo.as_ref().and_then(|store| store.lock().expect("the lock is not poisoned").take())
     }
 
     pub fn examine_only(&mut self, tracks: Arc<HashSet<Kiid>>) {

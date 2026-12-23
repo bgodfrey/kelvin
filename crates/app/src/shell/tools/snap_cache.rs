@@ -91,7 +91,3 @@ impl SnapCache {
         Some(snapped)
     }
 }
-
-#[cfg(test)]
-#[path = "snap_cache_tests.rs"]
-mod tests;

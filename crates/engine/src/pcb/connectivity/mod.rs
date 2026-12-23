@@ -307,6 +307,14 @@ impl ConnectivityData {
     }
 
     pub fn rebuild_ratsnest(&mut self, board: &mut impl NetTarget) {
+        self.rebuild(board, false);
+    }
+
+    pub(crate) fn rebuild_ratsnest_as_built(&mut self, board: &mut impl NetTarget) {
+        self.rebuild(board, true);
+    }
+
+    fn rebuild(&mut self, board: &mut impl NetTarget, as_built: bool) {
         let last_net = self.algo.net_count();
         if last_net >= self.nets.len() {
             self.nets.resize_with(last_net + 1, RnNet::default);
@@ -322,6 +330,7 @@ impl ConnectivityData {
                 self.nets[net].clear();
             }
         }
+        let mut untouched: Vec<RnNet> = if as_built { (0..last_net).map(|_| RnNet::default()).collect() } else { Vec::new() };
         for cluster in &clusters {
             let net = cluster.origin_net();
             if cluster.is_orphaned() && cluster.size() == 1 && self.algo.list.items[cluster.items()[0]].zone.is_some() {
@@ -329,6 +338,13 @@ impl ConnectivityData {
             }
             if self.algo.is_net_dirty(net) {
                 self.nets[net as usize].add_cluster(cluster, &mut self.algo.list);
+            } else if as_built && net >= 0 {
+                untouched[net as usize].add_cluster(cluster, &mut self.algo.list);
+            }
+        }
+        for (net, fresh) in untouched.into_iter().enumerate() {
+            if !self.algo.is_net_dirty(net as i32) && !self.nets[net].built_like(&fresh) {
+                self.nets[net] = fresh;
             }
         }
         self.algo.ratsnest_clusters = clusters;

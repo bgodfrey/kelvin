@@ -23,6 +23,7 @@ crates/app/src/dialogs/pcb/zone_properties.rs|identifier|hatch_offsets
 crates/app/src/dialogs/pcb/zone_properties.rs|identifier|island_removal
 crates/app/src/dialogs/pcb/zone_properties.rs|identifier|outline_style
 crates/app/src/dialogs/sch/image_properties.rs|spelling|The pixels turn grey when you press OK.
+crates/app/src/dialogs/sch/rescue.rs|raw-error|error.to_string()
 crates/app/src/drawing_sheet_editor/mod.rs|raw-error|error.to_string()
 crates/app/src/drawing_sheet_editor/panel.rs|identifier|height_mm
 crates/app/src/drawing_sheet_editor/panel.rs|identifier|width_mm
@@ -30,6 +31,7 @@ crates/app/src/fields_table/export.rs|identifier|field_delimiter
 crates/app/src/fields_table/export.rs|identifier|ref_delimiter
 crates/app/src/fields_table/export.rs|identifier|ref_range_delimiter
 crates/app/src/fields_table/export.rs|identifier|string_delimiter
+crates/app/src/first_run/scenes.rs|identifier|pic_programmer opened
 crates/app/src/footprint_editor/libraries.rs|raw-error|error.to_string()
 crates/app/src/footprint_editor/mod.rs|raw-error|Can't save file '{}': {error}
 crates/app/src/footprint_editor/mod.rs|raw-error|Insufficient permissions to write file '{}': {error}
@@ -53,6 +55,7 @@ crates/app/src/project_manager/mod.rs|raw-error|Could not start the text editor:
 crates/app/src/project_manager/tree_ops.rs|raw-error|Could not start the text editor: {error}
 crates/app/src/remote_symbols/mod.rs|raw-error|error.to_string()
 crates/app/src/setup/mod.rs|identifier|The design has no project file (.kicad_pro), so it has no project settings.
+crates/app/src/shell/attach/show_scenes.rs|identifier|box_mm
 crates/app/src/shell/checks/inspect.rs|raw-error|error.to_string()
 crates/app/src/shell/checks/run.rs|raw-error|error.to_string()
 crates/app/src/shell/language.rs|raw-error|error.to_string()
@@ -90,4 +93,5 @@ crates/app/src/vcs/mod.rs|identifier|remote_url
 crates/app/src/vcs/mod.rs|identifier|remote_user
 crates/app/src/vcs/mod.rs|identifier|ssh_key
 crates/app/src/viewer3d/export.rs|raw-error|Can't save file: {error}
+crates/app/src/viewer3d/look_bar.rs|modifier|Drag or Option-scroll to orbit. Pan with two fingers. Pinch to zoom. Double-tap with two fingers to fit.
 crates/app/src/viewer3d/parts.rs|raw-error|The choice could not be saved: {error}

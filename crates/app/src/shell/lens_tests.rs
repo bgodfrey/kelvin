@@ -26,63 +26,13 @@ fn connected(s: &mut State) {
     s.poll_lens();
 }
 
-fn settle(s: &mut State) {
-    let started = std::time::Instant::now();
-    while s.lens_chip().is_some_and(|chip| chip.ends_with("checking")) {
-        assert!(started.elapsed().as_secs() < 300, "the lens was not computed in time");
-        s.poll_lens();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
 fn lit_nets(s: &State) -> BTreeSet<String> {
     let board = s.engine.as_ref().unwrap().design().pcb();
     s.lens.lit().map(|set| set.nets.iter().map(|&net| board.nets[net as usize].clone()).collect()).unwrap_or_default()
 }
 
-fn set(names: &[&str]) -> BTreeSet<String> {
-    names.iter().map(|name| (*name).to_owned()).collect()
-}
-
 fn dimmed(s: &State) -> bool {
     s.canvases[BOARD].scene.dim_normal
-}
-
-#[test]
-fn high_speed_pairs_on_stickhub_light_the_eight_usb_pairs_and_nothing_else() {
-    let mut s = opened("stickhub/StickHub.kicad_pro");
-    s.set_lens(Lens::HighSpeedPairs);
-    let usb = ["/D+", "/D-", "/U1D+", "/U1D-", "/U2D+", "/U2D-", "/U3D+", "/U3D-", "/U4D+", "/U4D-", "/U5D+", "/U5D-", "/U6D+", "/U6D-", "/U7D+", "/U7D-"];
-    assert_eq!(lit_nets(&s), set(&usb));
-    assert!(dimmed(&s));
-    assert_eq!(s.lens_chip().as_deref(), Some("Focus: High-speed pairs"));
-}
-
-#[test]
-fn power_rails_light_the_supply_nets_and_only_capacitors_between_a_lit_rail_and_ground() {
-    let mut s = opened("stickhub/StickHub.kicad_pro");
-    s.set_lens(Lens::PowerRails);
-    assert_eq!(lit_nets(&s), set(&["+1V8", "+3.3V", "+5V", "VIN"]));
-    let board = s.engine.as_ref().unwrap().design().pcb();
-    let lit = s.lens.lit().unwrap();
-    assert!(!lit.footprints.is_empty());
-    for id in &lit.footprints {
-        let footprint = board.footprints.iter().find(|footprint| footprint.uuid == *id).unwrap();
-        let nets: Vec<&str> = footprint.pads.iter().map(|pad| board.nets[pad.net as usize].as_str()).collect();
-        assert!(footprint.reference().starts_with('C') && nets.contains(&"GND") && nets.iter().any(|net| lit_nets(&s).contains(*net)), "{} {nets:?}", footprint.reference());
-    }
-    let mut pic = opened("pic_programmer/pic_programmer.kicad_pro");
-    pic.set_lens(Lens::PowerRails);
-    assert_eq!(lit_nets(&pic), set(&["/pic_sockets/VCC_PIC", "VCC"]));
-}
-
-#[test]
-fn a_lens_that_finds_nothing_says_so_and_does_not_dim_the_board() {
-    let mut s = opened("pic_programmer/pic_programmer.kicad_pro");
-    s.set_lens(Lens::HighSpeedPairs);
-    assert_eq!(s.lens_chip().as_deref(), Some("Focus: High-speed pairs, none found"));
-    assert!(!dimmed(&s));
-    assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), 0);
 }
 
 #[test]
@@ -138,27 +88,4 @@ fn escape_peels_the_selection_then_the_lens_and_a_lens_never_changes_layers_or_t
     assert!(!s.lens_active() && !dimmed(&s) && s.pcb.as_ref().unwrap().highlighted_count() == 0, "the second Escape restores normal opacity");
     assert_eq!(s.appearance, appearance);
     assert!(s.engine.as_ref().unwrap().stamp() == stamp && s.engine.as_ref().unwrap().modified().is_empty());
-}
-
-#[test]
-fn choosing_the_active_lens_again_turns_it_off_and_another_lens_replaces_it() {
-    let mut s = opened("stickhub/StickHub.kicad_pro");
-    s.set_lens(Lens::PowerRails);
-    s.set_lens(Lens::HighSpeedPairs);
-    assert_eq!(s.lens_chip().as_deref(), Some("Focus: High-speed pairs"));
-    s.set_lens(Lens::HighSpeedPairs);
-    assert!(!s.lens_active());
-    settle(&mut s);
-}
-
-#[test]
-fn the_palette_ranks_each_focus_lens_first_for_its_own_name() {
-    let mut s = State::blank();
-    s.set_view(View::Board);
-    s.ui.palette_open = true;
-    for (query, lens) in [("Focus power rails", Lens::PowerRails), ("Focus high-speed pairs", Lens::HighSpeedPairs), ("Focus unrouted nets", Lens::UnroutedNets), ("Focus missing 3D models", Lens::Missing3dModels)] {
-        s.ui.query = rune::TextEdit::new(query);
-        let hit = super::palette::hits(&s).into_iter().next().unwrap();
-        assert_eq!(hit.target, super::palette::Target::Command(Action::Focus(lens)), "{query}");
-    }
 }

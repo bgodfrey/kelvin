@@ -83,7 +83,11 @@ pub(super) fn walk_edits(path: &PathBuf, edits: &[Value], wanted: Wanted) -> Vec
     let mut base: Checked = first;
     let mut steps = Vec::new();
     for (index, edit) in edits.iter().enumerate() {
-        apply(&mut engine, edit.clone()).unwrap_or_else(|error| panic!("edit {index} {edit}: {error}"));
+        match edit.as_str() {
+            Some("undo") => drop(engine.undo().expect("the history has an entry")),
+            Some("redo") => drop(engine.redo().expect("an entry was undone")),
+            _ => apply(&mut engine, edit.clone()).unwrap_or_else(|error| panic!("edit {index} {edit}: {error}")),
+        }
         let (got, checked, taken) = incremental(&engine, wanted, Some(&base));
         let full = reference(&engine, wanted);
         steps.push(Step { taken, difference: differs(&got, &full), markers: full.listed.0.len(), order: in_order(&full.markers, &full.board) });
@@ -755,6 +759,9 @@ fn item_local_text_findings_keep_the_order_of_the_geometry_walk_when_a_board_tex
 
 #[path = "incremental_formal_batch3_tests.rs"]
 mod batch3;
+
+#[path = "incremental_formal_rest_tests.rs"]
+mod rest;
 
 fn two_text_footprint(n: u32, at: (f64, f64)) -> String {
     format!(

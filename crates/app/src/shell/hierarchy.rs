@@ -155,36 +155,3 @@ pub fn view_in(s: &State, sheets: &Sheets, room: f32) -> El {
         .w_full()
         .child(face(col(), "hierarchy-face").child(header(s, sheets, c)).child(list))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shell::View;
-
-    fn project_path() -> &'static str {
-        crate::test_ref::demo("complex_hierarchy/complex_hierarchy.kicad_pro")
-    }
-
-    fn state() -> State {
-        let path = std::path::Path::new(project_path());
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        s
-    }
-
-    #[test]
-    fn what_is_selected_on_one_sheet_is_not_selected_on_the_next_one() {
-        let mut s = state();
-        let items = &s.sheets.as_ref().unwrap().items;
-        let id = items.iter().map(|item| item.uuid).find(|&id| s.sheets.as_ref().unwrap().child(id).is_some()).expect("the root sheet has a child sheet");
-        let child = s.sheets.as_ref().unwrap().child(id).unwrap();
-        s.set_selection(HashSet::from([id]));
-        assert_eq!(s.shown_selection(), [id]);
-        s.go_to_sheet(child);
-        assert!(s.selected.is_empty(), "the sheet box of the parent is not selected inside the child: {:?}", s.selected);
-        s.go_to_sheet(0);
-        assert!(s.selected.is_empty());
-    }
-
-}

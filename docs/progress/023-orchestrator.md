@@ -73,3 +73,21 @@ The owner: "huge code cleanup and de-bloating ... dead code, useless slop, ofc i
 - Test cull: 33 removed in three commits, not merged. Sent back: the ignored speed measuring tools return, and the lane reads the tests added since v0.2.0 group by group, then the 200 slowest app tests.
 - `pc-sh` clears a seat's incremental cache only when its drive has under 16 GB free and the cache is over 5 GB.
 - 030-check: full round passed on ff9cc81f5f, which already contains main: engine 3409/0, app 1536/0, plugins 467/0, ax and cli 0 failed, network 0 attempts, source checks 0. Two resolve tests hit their 120 s limit when run alone first, then passed (79 s for both). To merge after its report.
+
+### 15:48, 23 December
+
+- Check my board is merged and pushed (fc60d714da), GitHub's checks passed.
+- The number of tests in each crate has a limit (2181a3621b): `xtask test-bar` against `xtask/checks/test-count.txt`. AGENTS.md asks for the value of a test before it is written.
+- Test cull batch 1: 6,719 to 5,140 tests before my restore list (35 to 60 tests: plugin trust, update steps, save-as, approvals). Batch 2 is ordered: `engine/src/core` first (about 1,400 tests), then repeats of the KiCad comparison gates, `ax/tests`, a second pass on the rest. Judged by body, not by name.
+- One full round (`~/kelvin-build/full-round`) runs on cull batch 1, test speed and drc-rest merged together in `~/Honey/kelvin-wt/023-gate`. The three lanes run no whole suite.
+- drc-rest: diff read, sound. It waits for its last check on `seat-eng3`.
+- Drive C fell to 3.7 GB at about 15:00 and recovered by itself; cause unknown, nothing deleted.
+
+### 17:15, 23 December
+
+- Cloud boxes (instabox) carry the Linux work since about 16:00: `~/kelvin-build/box/README.md`. `~/kelvin-build/box-full <worktree>` runs the whole round on three of them in 190 s on warm builds; on the PC it took 1,142 s this time and 1,597 s before. Windows results still come from the PC.
+- Merged in `023-gate`: test speed round 1, drc-rest, test cull batch 1 (6,721 to 5,205 tests).
+- The first Linux rounds crashed the app, plugin, render and ax test programs with signal 11. Cause: debug builds name GPU objects, and the Vulkan loader of Linux reads its instance list for that without a lock while another test makes an instance. Headless devices on Linux no longer name objects. Release builds never did.
+- PC round on 06745af513: one failure, an xtask test with a 600 ms limit for starting a process; only its hanging case keeps that limit now.
+- drc-rest: `far-net-not-refilled` and `courtyard-rules-local` are caught (the script never ran their scenarios); 44 scenarios pass, corpus comparison and sweep 0 mismatches. On Linux a third scenario fails under both breaks as well, on the PC it does not; reason unknown.
+- Running: cull batch 2 (engine; the rest), test speed round 2, attached SPICE (one app test timed out twice, cause unknown), Rust release settings and hot paths.

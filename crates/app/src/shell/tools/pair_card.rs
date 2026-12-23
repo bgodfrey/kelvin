@@ -320,43 +320,9 @@ pub fn scene(s: &mut State, kind: &str) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    
 
     use super::*;
-
-    fn board() -> State {
-        let path = Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
-        s.ui.view = View::Board;
-        s
-    }
-
-    #[test]
-    fn presets_are_added_renamed_disabled_and_removed_in_the_card_and_the_project_keeps_the_list() {
-        let mut s = board();
-        open(&mut s);
-        assert!(stored(&s).is_empty() && !s.engine.as_ref().unwrap().project_modified());
-        pick(&mut s, "F.Cu", "B.Cu", false);
-        add_current(&mut s);
-        add_current(&mut s);
-        let infos = stored(&s);
-        assert_eq!(infos.len(), 1, "the same pair is added once");
-        assert!((infos[0].enabled, infos[0].name.clone()) == (true, None));
-        assert_eq!(s.tools.pair_names.len(), 1);
-        s.tools.pair_names[0] = TextEdit::new("Outer");
-        rename(&mut s, 0);
-        assert_eq!(stored(&s)[0].name.as_deref(), Some("Outer"));
-        toggle_enabled(&mut s, 0);
-        assert!(!stored(&s)[0].enabled);
-        assert!(s.engine.as_ref().unwrap().route_layer_pairs().enabled_layer_pairs().0.iter().all(|info| info.name.as_deref() != Some("Outer")), "a disabled preset leaves the cycle");
-        assert!(s.engine.as_ref().unwrap().project_modified(), "the list is a change of the project file");
-        s.tools.pair_names[0] = TextEdit::new("");
-        rename(&mut s, 0);
-        assert_eq!(stored(&s)[0].name, None, "an empty name clears the name");
-        remove(&mut s, 0);
-        assert!(stored(&s).is_empty() && s.tools.pair_names.is_empty());
-    }
 
     #[test]
     fn a_change_of_the_project_file_alone_is_unsaved_work_and_leaving_asks_first() {

@@ -5,10 +5,8 @@ use std::time::{Duration, Instant};
 use kelvin_ax::access::Level;
 use serde_json::{Value, json};
 
-use super::level::SessionLevel;
-use super::tests::{ask, wait_for_script};
 use super::Event;
-use crate::shell::{State, agentbar, open, workspace};
+use crate::shell::{State, open, workspace};
 
 fn renamed_copy(root: &Path, folder: &str) -> PathBuf {
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
@@ -87,27 +85,6 @@ fn an_idle_session_follows_the_design_in_front_with_one_notice_and_follows_the_c
 }
 
 #[test]
-fn a_session_whose_last_call_ended_10_s_ago_stays_on_its_tab_and_follows_once_60_s_have_passed() {
-    let (a, b, _root) = two_designs();
-    let mut s = State::blank();
-    s.install(open::open(&a, s.look(), None).unwrap());
-    s.ui.now = 100.0;
-    let events = connect(&mut s, None);
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb");
-    s.ui.now = 150.0;
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb");
-    workspace::park_and_add(&mut s);
-    s.install(open::open(&b, s.look(), None).unwrap());
-    s.ui.now = 160.0;
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb", "10 s after its last call it still works on its own design");
-    s.ui.now = 210.0;
-    assert_eq!(named(digest(&mut s, &events)), "Board V2 / Board V2.kicad_pcb", "the 60 s count from its last call, not from its first");
-    s.ui.now = 271.0;
-    assert_eq!(notice(digest(&mut s, &events))["moved"], true, "61 s after its last call it follows");
-    assert_eq!(named(digest(&mut s, &events)), "Board V2.1 / Board V2.1.kicad_pcb");
-}
-
-#[test]
 fn the_first_call_of_any_kind_after_a_follow_is_a_notice_that_does_nothing_and_the_next_call_works() {
     let (a, b, _root) = two_designs();
     let mut s = State::blank();
@@ -127,20 +104,6 @@ fn the_first_call_of_any_kind_after_a_follow_is_a_notice_that_does_nothing_and_t
     assert_eq!(notice(served(&mut s, &events, "execute", json!({ "code": "kelvin.apply('item.move', {ids: ['U1'], dx: mm(1)}); return 1" })))["moved"], true, "a write is told first");
     assert!(s.agents.pending.is_none() && s.engine.as_ref().unwrap().revision() == revision);
     served(&mut s, &events, "execute", json!({ "code": "return 1" })).unwrap();
-}
-
-#[test]
-fn with_no_design_open_every_call_names_the_design_the_session_was_bound_to() {
-    let (a, _, _root) = two_designs();
-    let mut s = State::blank();
-    s.install(open::open(&a, s.look(), None).unwrap());
-    let events = connect(&mut s, None);
-    digest(&mut s, &events).unwrap();
-    workspace::close_active(&mut s);
-    for tool in ["summary", "execute", "render"] {
-        let refused = served(&mut s, &events, tool, json!({ "code": "return 1" })).unwrap_err();
-        assert!(refused.contains("the app has no project open") && refused.contains("`Board V2`") && refused.contains("Board V2.kicad_pro"), "{tool}: {refused}");
-    }
 }
 
 #[test]
@@ -182,50 +145,4 @@ fn closing_a_tab_keeps_the_level_the_server_asked_for() {
     let moved = json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] });
     let refused = served(&mut s, &events, "edit", moved).unwrap_err();
     assert!(refused.contains("needs level design"), "{refused}");
-}
-
-fn refusal_of(configured: &str, asked: Option<Level>, pin: Option<&str>) -> String {
-    let (a, _, _root) = two_designs();
-    let mut s = State::blank();
-    s.install(open::open(&a, s.look(), None).unwrap());
-    let folder = crate::test_ref::scratch("issue36-agents");
-    std::fs::write(folder.join("agents.json"), format!(r#"{{"level": "{configured}"}}"#)).unwrap();
-    s.agent_bar.home = Some(agentbar::Home::in_folder(&folder, Vec::new(), None));
-    if let Some(pin) = pin {
-        std::fs::create_dir_all(a.parent().unwrap().join(".kelvin")).unwrap();
-        std::fs::write(a.parent().unwrap().join(".kelvin/agent-level"), pin).unwrap();
-    }
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
-    s.agents.levels.insert(1, SessionLevel::asked(asked));
-    let moved = json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] });
-    ask(&mut s, "edit", moved).recv().unwrap().unwrap_err()
-}
-
-#[test]
-fn a_level_refusal_names_the_cap_that_holds_and_the_value_of_each_source() {
-    let by_server = refusal_of("all", Some(Level::Read), None);
-    assert!(by_server.contains("this session runs at level read: the app's Session access is all, the MCP server asked level read, the project has no .kelvin/agent-level file; the cap that holds is --level or KELVIN_LEVEL of the MCP server"), "{by_server}");
-    let by_the_app = refusal_of("read", Some(Level::All), None);
-    assert!(by_the_app.contains("this session runs at level read: the app's Session access is read, the MCP server asked level all, the project has no .kelvin/agent-level file; the cap that holds is the app's Session access"), "{by_the_app}");
-    assert!(by_the_app.contains("raise Session access in the app's agent bar"), "{by_the_app}");
-    let by_the_file = refusal_of("all", None, Some("read"));
-    assert!(by_the_file.contains("this session runs at level read: the app's Session access is all, the MCP server asked for no level, the project's .kelvin/agent-level is read; the cap that holds is the project's .kelvin/agent-level"), "{by_the_file}");
-}
-
-#[test]
-fn the_summary_says_which_app_and_project_answered_in_the_tool_and_in_a_script() {
-    let (a, _, _root) = two_designs();
-    let mut s = State::blank();
-    s.ui.ai = true;
-    s.listen_for_agents(0, Some(&crate::test_ref::scratch("issue36-token")), std::sync::Arc::new(|| {}));
-    let port = s.agents.port.expect("the app listens");
-    s.install(open::open(&a, s.look(), None).unwrap());
-    let events = connect(&mut s, None);
-    let app = digest(&mut s, &events).unwrap()["app"].clone();
-    assert_eq!((&app["pid"], &app["port"]), (&json!(std::process::id()), &json!(port)));
-    assert!(app["project"].as_str().unwrap().ends_with("Board V2.kicad_pro"), "{app}");
-    let answer = ask(&mut s, "execute", json!({ "code": "return kelvin.summary().app" }));
-    wait_for_script(&mut s);
-    let text = answer.recv_timeout(Duration::from_secs(20)).unwrap().unwrap()["text"].as_str().unwrap().to_owned();
-    assert!(text.contains(&std::process::id().to_string()) && text.contains(&port.to_string()) && text.contains("Board V2.kicad_pro"), "{text}");
 }

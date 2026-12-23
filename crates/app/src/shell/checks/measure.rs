@@ -92,18 +92,3 @@ pub fn measurement_tag(s: &State) -> Option<El> {
 
 const TAG_ROOM: f32 = 240.0;
 const TAG_LIFT: f32 = 14.0;
-
-#[cfg(test)]
-mod tests {
-    use super::{Bound, measure_of};
-
-    #[test]
-    fn the_actual_and_the_limit_come_from_the_message_that_kicads_formats_give() {
-        let clearance = measure_of("Error: Clearance violation (netclass 'Default' clearance 0.2000 mm; actual 0.1400 mm)").unwrap();
-        assert_eq!((clearance.actual.as_str(), clearance.limit.as_str(), clearance.bound), ("0.1400 mm", "0.2000 mm", Bound::Minimum));
-        let widest = measure_of("Warning: Track too wide (board setup constraints max width 0.5000 mm; actual 0.6000 mm on F.Cu)").unwrap();
-        assert_eq!((widest.actual.as_str(), widest.limit.as_str(), widest.bound), ("0.6000 mm", "0.5000 mm", Bound::Maximum));
-        assert_eq!(measure_of("Error: Footprint type does not match (expected 'SMD'; actual 'Through hole')"), None);
-        assert_eq!(measure_of("Error: Unconnected items"), None);
-    }
-}

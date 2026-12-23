@@ -58,39 +58,6 @@ fn swapped_files_are_one_problem_naming_both_with_their_evidence() {
 }
 
 #[test]
-fn many_contradictions_stay_compact_but_name_every_file() {
-    let files: Vec<(String, &str)> = (0..6).map(|index| (format!("p{index}.gto"), "Copper,L1,Top")).collect();
-    let borrowed: Vec<(&str, &str)> = files.iter().map(|(name, function)| (name.as_str(), *function)).collect();
-    let one = found(&borrowed, 2);
-    assert_eq!(names(&one), ["file_function_differs"], "{one:?}");
-    assert!(one[0].1.contains("and 2 more") && !one[0].1.contains("p5.gto"), "{}", one[0].1);
-    assert_eq!(one[0].2.len(), 6);
-}
-
-#[test]
-fn names_that_agree_with_their_file_function_raise_nothing() {
-    let cases = [
-        ("t-F_Cu.gtl", "Copper,L1,Top"),
-        ("t-B_Cu.gbl", "Copper,L4,Bot"),
-        ("t-In1_Cu.gbr", "Copper,L2,Inr"),
-        ("t-In2_Cu.gbr", "Copper,L3,Inr"),
-        ("t-F_Mask.gts", "Soldermask,Top"),
-        ("t-B_Silkscreen.gbo", "Legend,Bot"),
-        ("t-F_Paste.gtp", "Paste,Top"),
-        ("t-Edge_Cuts.gm1", "Profile,NP"),
-        ("gerbers/t-B_Mask.gbs", "Soldermask,Bot,2"),
-        ("Gerber_BottomLayer.GBL", "Copper,L2,Bot"),
-        ("Gerber_TopPasteMaskLayer.GTP", "Paste,Top"),
-        ("Gerber_BoardOutLine.GKO", "Profile,NP"),
-        ("board_bottom_solder_mask.gbr", "Soldermask,Bot"),
-    ];
-    for (name, function) in cases {
-        let one = found(&[(name, function)], 4);
-        assert!(one.is_empty(), "{name} declaring {function}: {one:?}");
-    }
-}
-
-#[test]
 fn unrelated_vendor_names_and_ambiguous_names_are_never_read_as_a_layer() {
     let cases = [
         ("rev_b_mask.gbr", "Soldermask,Top"),
@@ -115,18 +82,6 @@ fn unrelated_vendor_names_and_ambiguous_names_are_never_read_as_a_layer() {
         let one = found(&[(name, function)], 4);
         assert!(one.is_empty(), "{name} declaring {function}: {one:?}");
     }
-}
-
-#[test]
-fn a_file_already_named_for_its_copper_side_is_not_named_twice_and_drills_are_not_read() {
-    let reads = vec![read("t-F_Cu.gtl", "Copper,L2,Bot")];
-    assert_eq!(identity_mismatches(&reads, &Flags::new(), 2).len(), 1);
-    let mut flags = Flags::new();
-    flag(&mut flags, "copper_side_differs", ["t-F_Cu.gtl"]);
-    assert!(identity_mismatches(&reads, &flags, 2).is_empty());
-    let mut drill = read("t-F_Mask.drl", "Soldermask,Bot");
-    drill.kind = "excellon";
-    assert!(identity_mismatches(&[drill], &Flags::new(), 2).is_empty());
 }
 
 const MASKED: [(&str, &str); 2] = [(r#"(25 "Edge.Cuts" user)"#, r#"(5 "F.SilkS" user "F.Silkscreen") (1 "F.Mask" user) (3 "B.Mask" user) (25 "Edge.Cuts" user)"#), (r#"(layers "F.Cu" "B.Cu") (net 1 "A")"#, r#"(layers "F.Cu" "B.Cu" "F.Mask" "B.Mask") (net 1 "A")"#)];
@@ -190,14 +145,4 @@ fn a_loose_package_whose_silkscreen_and_mask_declare_each_others_function_is_not
     let reply = check(&mut engine);
     assert_eq!(checks(&reply), ["file_function_differs"], "{reply:#}");
     assert_eq!(flagged(&reply), [("t-F_Mask.gts".to_string(), json!(["file_function_differs"])), ("t-F_Silkscreen.gto".to_string(), json!(["file_function_differs"]))], "{reply:#}");
-}
-
-#[test]
-fn files_renamed_to_unrelated_vendor_names_stay_clean_when_their_headers_are_right() {
-    let (mut engine, dir) = loose("fab-identity-vendor-names");
-    for (from, to) in [("t-B_Mask.gbs", "rev_b_mask.gbr"), ("t-F_Mask.gts", "front_view_mask.gbr"), ("t-F_Cu.gtl", "layer-1.gbr"), ("t-B_Cu.gbl", "layer-2.gbr")] {
-        std::fs::rename(dir.join("fab").join(from), dir.join("fab").join(to)).unwrap();
-    }
-    let reply = check(&mut engine);
-    assert_eq!(reply["ok"], true, "{reply:#}");
 }

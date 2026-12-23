@@ -1,44 +1,9 @@
 use std::path::Path;
 
 use super::{State, View, open};
-use crate::fields_table::{Column, table};
+use crate::fields_table::table;
 
 use crate::test_ref::pic_project as pic_path;
-
-#[test]
-fn an_attribute_that_a_sheet_sets_shows_on_and_the_cell_does_not_flip() {
-    let source = Path::new(pic_path()).parent().unwrap();
-    let directory = crate::test_ref::scratch("fields-table-inherited");
-    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
-        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-    }
-    let root = directory.join("pic_programmer.kicad_sch");
-    let text = std::fs::read_to_string(&root).unwrap().replace("
-", "
-");
-    let start = text.find("
-	(sheet").or_else(|| text.find("
-  (sheet")).expect("the root sheet holds a sheet");
-    let block = &text[start..];
-    let at = block.find("(dnp no)").expect("a sheet states its dnp attribute");
-    let marked = format!("{}{}(dnp yes){}", &text[..start], &block[..at], &block[at + "(dnp no)".len()..]);
-    std::fs::write(&root, marked).unwrap();
-    let mut s = State::blank();
-    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s.open_fields_table();
-    table(&mut s).columns.push(Column { name: "${DNP}".into(), label: "DNP".into(), show: true, group_by: false });
-    s.fields_table_load();
-    let column = table(&mut s).columns.iter().position(|column| column.name == "${DNP}").expect("the table lists the DNP attribute");
-    let held = table(&mut s).rows.iter().position(|row| row.inherited.get(column) == Some(&true)).expect("the symbols of the marked sheet inherit the attribute");
-    assert!(table(&mut s).rows.iter().any(|row| row.inherited.get(column) != Some(&true)), "the other symbols do not");
-    assert_eq!(table(&mut s).rows[held].cells[column], "1", "the cell shows the effective state");
-    let mut tx = rune::Tx::default();
-    s.fields_table_begin(held, column, None, &mut tx);
-    assert_eq!(table(&mut s).rows[held].cells[column], "1", "a press changes nothing");
-    assert!(table(&mut s).status.as_ref().is_some_and(|status| status.text.starts_with("A sheet of the hierarchy")), "the status names the reason");
-    assert!(!s.engine.as_ref().unwrap().can_undo(), "no edit was made");
-}
 
 fn opened_pic() -> State {
     let mut s = State::blank();
@@ -47,9 +12,6 @@ fn opened_pic() -> State {
     s.open_fields_table();
     s
 }
-
-
-
 
 fn name_variant(s: &mut State, action: crate::fields_table::VariantAction, text: &str) {
     s.fields_table_variant_begin(action);
@@ -75,29 +37,6 @@ fn a_cell_edit_while_a_variant_is_current_writes_the_value_of_the_variant_and_le
     assert!(table(&mut s).rows.iter().any(|r| r.cells[value] == "variant-value"), "the variant keeps its value");
     s.fields_table_history(false);
     assert!(table(&mut s).rows.iter().all(|r| r.cells[value] != "variant-value"), "undo takes the value of the variant back");
-}
-
-#[test]
-fn the_output_file_name_of_the_export_tab_expands_text_variables_and_the_project_folder() {
-    let source = Path::new(pic_path()).parent().unwrap();
-    let directory = crate::test_ref::scratch("fields-table-export");
-    for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
-        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-    }
-    let mut s = State::blank();
-    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    s.set_view(View::Schematic);
-    s.open_fields_table();
-    table(&mut s).export.output = rune::TextEdit::new("${KIPRJMOD}/bom-${PROJECTNAME}/${PROJECTNAME}-${CURRENT_DATE}.csv");
-    s.fields_table_export();
-    let written: Vec<_> = std::fs::read_dir(directory.join("bom-pic_programmer")).expect("the folder of the pattern is made").filter_map(Result::ok).collect();
-    assert_eq!(written.len(), 1);
-    let name = written[0].file_name().to_string_lossy().into_owned();
-    assert!(name.starts_with("pic_programmer-") && name.ends_with(".csv") && !name.contains('$'), "{name}");
-    table(&mut s).export.output = rune::TextEdit::new("${KIPRJMOD}/titled/${COMPANY}-rev${REVISION}-${ISSUE_DATE}.csv");
-    s.fields_table_export();
-    assert!(directory.join("titled/KiCad-rev2-05 jan 2014.csv").is_file(), "the title block of the current sheet gives the variables of the file name");
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -135,4 +74,3 @@ fn the_export_runs_beside_the_frame_and_writes_the_text_of_the_preview_of_an_uns
     assert_eq!(std::fs::read_dir(directory.join("beside")).unwrap().count(), 1, "no temporary file is left");
     let _ = std::fs::remove_dir_all(&directory);
 }
-

@@ -32,11 +32,6 @@ impl State {
         self.cross_flash.as_ref().is_some_and(|flash| flash.receiver == Some(view) && flash.phase % 2 == 1 && flash.items == *self.selected)
     }
 
-    #[cfg(test)]
-    pub(super) fn cross_flash_running(&self) -> bool {
-        self.cross_flash.is_some()
-    }
-
     pub(super) fn tick_cross_flash(&mut self, now: f64) -> bool {
         let Some(flash) = self.cross_flash.as_mut().filter(|flash| now >= flash.due) else { return false };
         flash.due = now + PERIOD_SECONDS;

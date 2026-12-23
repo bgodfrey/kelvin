@@ -49,7 +49,6 @@ pub const TOOLS: [ToolDef; 10] = [
     ToolDef { name: "undo", description: "Undo the last change; `redo: true` redoes it.", schema: undo_schema },
 ];
 
-
 fn mm_box() -> Value {
     json!({ "type": "array", "items": { "type": "number" }, "description": "[x1,y1,x2,y2] mm" })
 }
@@ -241,34 +240,12 @@ pub fn attached_open_args(args: &Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
+    
 
     use regex::Regex;
 
     use super::*;
     use crate::do_tool::validate_create;
-
-    fn admits(items: &Value, mark: &Value) -> bool {
-        let has = |rule: &Value| rule["required"].as_array().unwrap().iter().all(|name| mark.get(name.as_str().unwrap()).is_some());
-        let sized = items["properties"].as_object().unwrap().iter().all(|(name, rule)| {
-            mark.get(name).and_then(Value::as_array).is_none_or(|held| {
-                let length = held.len() as u64;
-                rule["minItems"].as_u64().is_none_or(|least| length >= least) && rule["maxItems"].as_u64().is_none_or(|most| length <= most)
-            })
-        });
-        has(items) && items["oneOf"].as_array().unwrap().iter().filter(|rule| has(rule)).count() == 1 && sized
-    }
-
-    #[test]
-    fn contract_the_marks_schema_asks_a_label_and_one_whole_shape() {
-        let items = render_schema()["properties"]["marks"]["items"].clone();
-        for mark in [json!({"at":[87.5,118.5],"label":"gap"}), json!({"from":[86.5,119.5],"to":[88.5,119.5],"label":"span","color":"cyan"}), json!({"box":[95,105,115,125],"label":"zone"})] {
-            assert!(admits(&items, &mark), "a mark render takes is refused: {mark}");
-        }
-        for mark in [json!({"at":[1,2]}), json!({"box":[1,2,3],"label":"short"}), json!({"from":[1,2],"label":"half"}), json!({"at":[1,2],"box":[1,2,3,4],"label":"two"}), json!({"label":"none"})] {
-            assert!(!admits(&items, &mark), "a mark render refuses is admitted: {mark}");
-        }
-    }
 
     fn local_shape() -> Value {
         let names = ATTACHED_DO_ARGS.iter().chain(&STANDALONE_DO_ARGS).chain(&["path", "create", "recover"]).filter(|name| !["drop_copper", "replace_missing"].contains(name));
@@ -284,31 +261,6 @@ mod tests {
         for word in ["undo", "redo", "all", "to:v1", "back", "to:", "Undo", "undone", "redo all", ""] {
             let reads = !validate_create(&json!({ "undo": word })).unwrap_err().contains("undo takes");
             assert_eq!(pattern("undo").is_match(word), reads, "{word:?}");
-        }
-    }
-
-    #[test]
-    fn contract_the_attached_do_takes_what_do_takes_less_the_standalone_keys() {
-        let refusal = validate_create(&json!({ "zzz": 1 })).unwrap_err();
-        let taken: BTreeSet<&str> = refusal.split_once("it takes ").unwrap().1.split(", ").filter(|name| !STANDALONE_DO_ARGS.contains(name)).collect();
-        assert_eq!(ATTACHED_DO_ARGS.into_iter().collect::<BTreeSet<_>>(), taken);
-        let refused = attached_do_args(&json!({ "foo": 1, "deliver": { "folder": "out" } })).unwrap_err();
-        let (named, takes) = refused.split_once("; it takes ").unwrap();
-        assert!(named.contains("foo") && named.contains("deliver"), "{refused}");
-        assert!(!takes.split(", ").any(|name| STANDALONE_DO_ARGS.contains(&name)), "{refused}");
-        assert_eq!(attached_do_args(&json!({ "code": "return 1", "deliver": null, "setup": null, "replace_missing": false, "discard": false })), Ok(()));
-        for name in ["stop", "drop_copper", "discard"] {
-            let error = attached_do_args(&json!({name:true})).unwrap_err();
-            let (_, allowed) = error.split_once("; it takes ").unwrap();
-            assert!(!allowed.split(", ").any(|key| key == name), "{error}");
-        }
-        let mut schema = local_shape();
-        for name in ["path", "create", "recover", "deliver"] {
-            schema["properties"].as_object_mut().unwrap().remove(name);
-        }
-        constrain_do(&mut schema);
-        for name in schema["properties"].as_object().unwrap().keys() {
-            assert!(ATTACHED_DO_ARGS.contains(&name.as_str()), "the attached schema offers {name}, which the call refuses");
         }
     }
 

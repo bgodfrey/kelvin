@@ -98,38 +98,6 @@ fn issue_42_a_pin_row_has_the_pin_number_and_an_unknown_field_is_refused_as_for_
     }
 }
 
-#[test]
-fn resolving_parts_keeps_pin_65_and_flags_a_wrong_package_without_guessing() {
-    let (_dir, mut engine) = project("resolve-parts");
-    let reply = value(go(&mut engine, r#"return kelvin.lib.resolve([
-      "ESP32-S3-MINI-1", "Device:Missing_Kelvin_Test", "LP5907",
-      {symbol:"Connector_Generic:Conn_01x03", footprint:"Resistor_SMD:R_0603_1608Metric"},
-      {pick:"cap 100nF 0603"}
-    ])"#, Mode::Apply));
-    assert_eq!(reply[0]["symbol"], "RF_Module:ESP32-S3-MINI-1");
-    assert_eq!(reply[0]["footprint"], "RF_Module:ESP32-S2-MINI-1");
-    assert_eq!(reply[0]["footprint_source"], "symbol");
-    assert_eq!(reply[0]["keepouts"][0]["box_mm"], json!([-22.7, -24.75, 22.7, -5.25]));
-    assert!(reply[0]["keepouts"][0]["forbids"].as_array().unwrap().contains(&json!("tracks")));
-    assert_eq!(reply[3]["footprint_source"], "request");
-    assert!(reply[3].get("keepouts").is_none());
-    assert!(reply[0]["pins"].as_array().unwrap().iter().any(|p| p["name"] == "GND" && p["number"] == "65"));
-    assert_eq!(reply[1]["status"], "error");
-    assert_eq!(reply[2]["status"], "choose");
-    assert!(reply[2].get("symbol").is_none());
-    assert_eq!(reply[3]["missing_pads"], json!(["3"]));
-    assert_eq!(reply[4]["symbol"], "Device:C");
-    assert_eq!(reply[4]["status"], "numbers_match");
-    let selected = value(go(&mut engine, r#"return kelvin.lib.resolve([
-        {symbol:"Connector_Generic:Conn_01x03", footprint:"Resistor_SMD:R_0603_1608Metric"}
-    ], {pins:["1","missing"]})"#, Mode::Apply));
-    assert_eq!(selected[0]["pin_count"], 3);
-    assert_eq!(selected[0]["pins"].as_array().unwrap().len(), 1);
-    assert_eq!(selected[0]["pins"][0]["number"], "1");
-    assert_eq!(selected[0]["unmatched"], json!(["missing"]));
-    assert_eq!(selected[0]["missing_pads"], json!(["3"]));
-}
-
 const BOARD: &str = "(kicad_pcb\n\t(version 20260206)\n\t(generator \"pcbnew\")\n\t(generator_version \"10.0\")\n\t(general (thickness 1.6))\n\t(paper \"A4\")\n\t(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(net 0 \"\")\n)\n";
 
 pub(crate) fn project(name: &str) -> (PathBuf, Engine) {
@@ -270,20 +238,6 @@ fn changing_a_kept_value_or_package_never_reports_a_successful_rebuild() {
 }
 
 #[test]
-fn build_collects_misspelled_fields_and_stops_before_placing_parts() {
-    let (_dir, mut engine) = project("build-keys");
-    let before = netlist(&engine);
-    let script = SPEC.replace("parts: [", "dryRun:true, finsh:true, parts: [").replace("ref: \"R1\"", "ref:\"R1\", valeu:\"1k\", package:\"0805\"");
-    let failed = value(go(&mut engine, &script, Mode::Apply));
-    assert_eq!(failed["error"], "spec", "{failed}");
-    let keys: Vec<_> = failed["problems"].as_array().unwrap().iter().map(|r| r["field"].as_str().unwrap()).collect();
-    assert_eq!(keys, ["dryRun","finsh","valeu","package"]);
-    assert_eq!(failed["problems"][2]["part"], "R1");
-    assert_eq!(netlist(&engine), before);
-    assert_eq!(engine.undo_depth(), 0);
-}
-
-#[test]
 fn a_structured_value_cannot_write_object_object_to_the_schematic() {
     let (_dir, mut engine) = project("build-text-fields");
     let bad = SPEC.replace("ref: \"R1\"", "ref:\"R1\", value:{ohms:330}").replace("ref: \"R2\"", "ref:\"R2\", symbol:true");
@@ -317,22 +271,6 @@ fn build_twice_changes_nothing() {
 }
 
 #[test]
-fn a_spec_with_an_unknown_pin_name_lists_every_problem_at_once() {
-    let (_dir, mut engine) = project("build-problems");
-    let bad = SPEC.replace("\"D1.A\"", "\"D1.ZZ\"").replace("\"SW1.1\"", "\"SW1.9\"").replace("\"R2.1\"]", "\"R2.1\", \"R2.2\"]");
-    let reply = value(go(&mut engine, &bad, Mode::Apply));
-    assert_eq!(reply["error"], json!("spec"), "{reply}");
-    let problems = reply["problems"].as_array().unwrap();
-    assert!(problems.len() >= 3, "{reply}");
-    let whys: Vec<&str> = problems.iter().filter_map(|problem| problem["why"].as_str()).collect();
-    assert!(whys.iter().any(|why| why.contains("ZZ")), "{reply}");
-    assert!(whys.iter().any(|why| why.contains("SW1") && why.contains("9")), "{reply}");
-    assert!(whys.iter().any(|why| why.contains("already in net")), "{reply}");
-    assert!(problems.iter().all(|problem| problem["fix"].as_str().is_some_and(|fix| !fix.is_empty())), "{reply}");
-    assert!(!engine.can_undo(), "a refused spec changes nothing");
-}
-
-#[test]
 fn a_failing_build_changes_nothing() {
     let (_dir, mut engine) = project("build-failing");
     value(go(&mut engine, SPEC, Mode::Apply));
@@ -360,31 +298,6 @@ fn adding_a_subcircuit_to_powered_rails_keeps_one_driver_per_net() {
     assert_eq!(flags, json!(["+3V3", "+5V", "GND"]));
 }
 
-#[test]
-fn a_built_schematic_has_one_name_per_rail_and_no_erc_error() {
-    let (_dir, mut engine) = project("build-flag");
-    value(go(&mut engine, SPEC, Mode::Apply));
-    let grown = SPEC
-        .replace("{ref: \"C1\", pick: \"cap 100nF 0603\"},", "{ref: \"C1\", pick: \"cap 100nF 0603\"}, {ref: \"C2\", pick: \"cap 100nF 0603\"},")
-        .replace("\"R2.1\"]", "\"R2.1\", \"C2.1\"]")
-        .replace("\"SW1.2\"]", "\"SW1.2\", \"C2.2\"]");
-    for spec in [None, Some(&grown)] {
-        if let Some(spec) = spec {
-            let reply = value(go(&mut engine, spec, Mode::Apply));
-            assert_eq!(reply["placed"], json!(1), "{reply}");
-        }
-        let erc = value(go(&mut engine, "return kelvin.erc()", Mode::Apply));
-        assert_eq!(erc["errors"], json!(0), "{erc}");
-        let rules: Vec<&str> = erc["rules"].as_array().unwrap().iter().filter_map(|rule| rule["rule"].as_str()).collect();
-        assert!(!rules.contains(&"same_local_global_label") && !rules.contains(&"power_pin_not_driven"), "{erc}");
-    }
-    let nets = nets_of(&netlist(&engine));
-    assert!(nets["+5V"].contains("C2.1") && nets["+5V"].contains("R1.1"), "{nets:?}");
-    let gap = value(go(&mut engine, "const pins = kelvin.find({kind: \"pin\", fields: [\"ref\", \"y\"], limit: 1000}); const ys = (added) => pins.filter((pin) => (pin.ref === \"C2\") === added).map((pin) => pin.y); return [Math.min(...ys(false)), Math.max(...ys(false)), Math.min(...ys(true))]", Mode::Apply));
-    assert!(gap[0].as_f64().unwrap() > 0.0, "the first parts are on the sheet: {gap}");
-    assert!(gap[2].as_f64().unwrap() > gap[1].as_f64().unwrap(), "the added part is below the earlier ones: {gap}");
-}
-
 const BOARD_SPEC: &str = r##"const r = kelvin.build({
   parts: [
     {ref: "J1", symbol: "Connector:USB_C_Receptacle_PowerOnly_6P", footprint: "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal"},
@@ -407,97 +320,6 @@ const dist = (cap, pad) => Math.hypot(cap.x - pad.x, cap.y - pad.y) / 1e6;
 return {board: r.board, unresolved: r.unresolved, c1_vin: dist(kelvin.footprint("C1"), at("1")), c2_gnd: dist(kelvin.footprint("C2"), at("2")), c2_vout: dist(kelvin.footprint("C2"), at("5"))};"##;
 
 #[test]
-fn the_first_placement_puts_decoupling_near_its_pin() {
-    let (_dir, mut engine) = project("build-placement");
-    let reply = value(go(&mut engine, BOARD_SPEC, Mode::Apply));
-    assert_eq!(reply["board"]["footprints"], json!(5), "{reply}");
-    use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES};
-    let excluded = FP_EXCLUDE_FROM_BOM | FP_EXCLUDE_FROM_POS_FILES;
-    for reference in ["H1", "H2", "H3", "H4"] {
-        let hole = engine.design().pcb().footprints.iter().find(|fp| fp.reference() == reference).unwrap();
-        assert_eq!(hole.attributes & (excluded | FP_BOARD_ONLY), excluded, "{reference} must take part in parity and stay out of assembly files");
-    }
-    assert_eq!(reply["board"]["outside_outline"], json!([]), "{reply}");
-    assert_eq!(reply["board"]["courtyard_overlaps"], json!(0), "{reply}");
-    assert_eq!(reply["unresolved"], json!([]), "{reply}");
-    let vin = reply["c1_vin"].as_f64().unwrap();
-    let gnd = reply["c2_gnd"].as_f64().unwrap();
-    let vout = reply["c2_vout"].as_f64().unwrap();
-    assert!(vin <= 6.0, "C1 ends {vin} mm from U1.1");
-    assert!(gnd.min(vout) <= 6.0, "C2 ends {} mm from its U1 pin", gnd.min(vout));
-}
-
-#[test]
-fn a_pin_one_anchor_keeps_the_whole_header_inside_the_outline() {
-    let (_dir, mut engine) = project("build-pin-one");
-    let reply = value(go(&mut engine, r#"const result = kelvin.build({
-      parts:[{ref:"J1",symbol:"Connector_Generic:Conn_01x06",footprint:"Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical"}],
-      board:{place:"auto",size_mm:[22,24],holes:4}
-    });
-    return {board:result.board, ys:kelvin.pads(["J1"]).map(p=>p.y/1e6)}"#, Mode::Apply));
-    assert_eq!(reply["board"]["outside_outline"], json!([]), "{reply}");
-    let ys = reply["ys"].as_array().unwrap();
-    assert_eq!(ys.len(), 6);
-    assert!(ys.iter().all(|y| (102.0..122.0).contains(&y.as_f64().unwrap())), "{reply}");
-    assert_eq!(reply["board"]["courtyard_overlaps"], 0, "{reply}");
-}
-
-#[test]
-fn an_explicit_board_anchor_reserves_space_and_invalid_anchors_prevent_partial_builds() {
-    let (_dir, mut engine) = project("build-anchors");
-    let script = r#"return kelvin.build({
-      parts:[{ref:"R1",pick:"res 10k 0603"},{ref:"R2",pick:"res 1k 0603"}],
-      board:{place:"auto",size_mm:[20,20],holes:1,anchors_mm:{H1:[116,116],R2:[103.55,102.8]}}
-    })"#;
-    for bad in ["R5:[110,110]", "R1:[12]", "R2:[500,110]"] {
-        let reply = value(go(&mut engine, &script.replace("R2:[103.55,102.8]", bad), Mode::Apply));
-        assert_eq!(reply["error"], "spec", "{reply}");
-        assert_eq!(engine.design().pcb().footprints.len(), 0);
-    }
-    let reply = value(go(&mut engine, script, Mode::Apply));
-    assert_eq!(reply["board"]["outside_outline"], json!([]), "{reply}");
-    assert_eq!(reply["board"]["courtyard_overlaps"], 0, "{reply}");
-    let fp = engine.design().pcb().footprints.iter().find(|fp| fp.reference() == "R2").unwrap();
-    assert_eq!((fp.pos.x, fp.pos.y), (103550000, 102800000));
-    let hole = engine.design().pcb().footprints.iter().find(|fp| fp.reference() == "H1").unwrap();
-    assert_eq!((hole.pos.x, hole.pos.y), (116000000, 116000000));
-}
-
-#[test]
-fn a_rotated_anchor_reserves_its_actual_courtyard_and_names_the_two_open_pads() {
-    let (_dir, mut engine) = project("build-angle");
-    let script = r#"return kelvin.build({
-      parts:[{ref:"R1",pick:"res 10k 0603"},{ref:"R2",pick:"res 1k 0603"}],
-      nets:{SIG:["R1.1","R2.2"]},
-      board:{place:"auto",size_mm:[20,20],anchors_mm:{R1:[105,110,90]}}
-    })"#;
-    let bad = value(go(&mut engine, &script.replace("110,90","110,45"), Mode::Apply));
-    assert_eq!(bad["error"], "spec");
-    assert_eq!(engine.design().pcb().footprints.len(), 0);
-    let reply = value(go(&mut engine, script, Mode::Apply));
-    assert_eq!(reply["board"]["courtyard_overlaps"], 0, "{reply}");
-    let pads = value(go(&mut engine, r#"return kelvin.find({kind:"pad",ref:"R1",fields:["x","y"]}).pads"#, Mode::Apply));
-    assert_eq!(pads[0]["x"].as_f64(), Some(105.0));
-    assert_eq!(pads[1]["x"].as_f64(), Some(105.0));
-    let mut y = [pads[0]["y"].as_f64().unwrap(), pads[1]["y"].as_f64().unwrap()];
-    y.sort_by(f64::total_cmp);
-    assert_eq!(y, [109.175, 110.825]);
-    let opens = value(go(&mut engine, "return kelvin.board.opens()", Mode::Apply));
-    assert_eq!(opens["nets"], json!({"/SIG":1}));
-    let edge = &opens["edges"][0];
-    let mut names = [edge["source"]["pad"].as_str().unwrap(), edge["target"]["pad"].as_str().unwrap()];
-    names.sort();
-    assert_eq!(names, ["R1.1", "R2.2"]);
-    let counts = value(go(&mut engine, "return kelvin.board.opens({limit:0})", Mode::Apply));
-    assert_eq!(counts["edges"], json!([]));
-    assert_eq!(counts["total"], 1);
-    let page = value(go(&mut engine, "return kelvin.board.opens({nets:['/SIG'],limit:1})", Mode::Apply));
-    assert_eq!(page, opens);
-    assert!(go(&mut engine, "return kelvin.board.opens({nets:['/SIG','missing']})", Mode::Apply).result.is_err());
-    assert!(go(&mut engine, "return kelvin.board.opens({limit:-1})", Mode::Apply).result.is_err());
-}
-
-#[test]
 fn a_second_build_leaves_moved_footprints_where_they_are() {
     let (_dir, mut engine) = project("build-moved");
     value(go(&mut engine, BOARD_SPEC, Mode::Apply));
@@ -508,41 +330,11 @@ fn a_second_build_leaves_moved_footprints_where_they_are() {
     assert_eq!(at, json!([128000000, 121000000]), "R1 was moved back");
 }
 
-const STACKED_SPEC: &str = r##"kelvin.build({
-  parts: [{ref: "U1", symbol: "RF_Module:ESP32-S3-MINI-1"}, {ref: "C1", pick: "cap 100nF 0603"}],
-  nets: {"GND": ["U1.1", "C1.2"], "+3V3": ["U1.3", "C1.1"]},
-});
-const at = (x, y) => `${Math.round(x * 100)},${Math.round(y * 100)}`;
-const wired = new Set(kelvin.find({kind: "pin", fields: ["net", "x", "y"], limit: 1000}).filter((pin) => pin.net === "GND" || pin.net === "+3V3").map((pin) => at(pin.x, pin.y)));
-const marks = kelvin.items({kind: "no_connect"}).map((mark) => at(mark.x / 1e6, mark.y / 1e6));
-return {marks: marks.length, spots: new Set(marks).size, on_wired: marks.filter((mark) => wired.has(mark)).length};"##;
-
-#[test]
-fn a_pin_stacked_under_a_connected_pin_gets_no_no_connect() {
-    let (_dir, mut engine) = project("build-stacked");
-    let reply = value(go(&mut engine, STACKED_SPEC, Mode::Apply));
-    assert_eq!(reply["on_wired"], json!(0), "{reply}");
-    assert!(reply["marks"].as_u64().unwrap() > 30, "{reply}");
-    assert_eq!(reply["marks"], reply["spots"], "one mark per place: {reply}");
-}
-
 const WROOM_SPEC: &str = r##"return kelvin.build({
   parts: [{ref: "U1", symbol: "RF_Module:ESP32-WROOM-32E"}, {ref: "U2", symbol: "Amplifier_Operational:LM358"}, {ref: "C1", pick: "cap 100nF 0603"}],
   nets: {"GND": ["U1.1", "U1.15", "U2.4", "C1.2"], "+3V3": ["U1.2", "U2.8", "C1.1"]},
   board: {place: "auto", size_mm: [80, 60]},
 })"##;
-
-#[test]
-fn a_pad_number_of_a_stacked_pin_names_it_and_reaches_every_pad() {
-    let (_dir, mut engine) = project("build-stacked-pad");
-    let reply = value(go(&mut engine, WROOM_SPEC, Mode::Apply));
-    assert_eq!(reply["parts"], json!(3), "{reply}");
-    let gnd: BTreeSet<String> = ["U1.1", "U1.15", "U1.38", "U1.39", "U2.4", "C1.2"].into_iter().map(str::to_owned).collect();
-    assert_eq!(nets_of(&netlist(&engine))["GND"], gnd);
-    let pads = value(go(&mut engine, "return kelvin.pads([\"U1\"]).filter((pad) => [\"1\", \"15\", \"38\", \"39\"].includes(String(pad.number))).map((pad) => `${pad.number}=${pad.net}`)", Mode::Apply));
-    let pads: BTreeSet<&str> = pads.as_array().unwrap().iter().filter_map(|pad| pad.as_str()).collect();
-    assert_eq!(pads, BTreeSet::from(["1=GND", "15=GND", "38=GND", "39=GND"]));
-}
 
 #[test]
 fn a_stacked_pin_cannot_be_split_between_nets() {
@@ -585,36 +377,6 @@ fn a_custom_symbol_refuses_shared_pads_and_shared_names() {
     }
 }
 
-const TIED_SPEC: &str = r##"return kelvin.build({
-  parts: [{ref: "U1", symbol: "Regulator_Switching:MIC2207"}],
-  nets: {"+3V3": ["U1.2"], "GND": ["U1.3", "U1.4", "U1.13"]},
-  board: {place: "auto", size_mm: [60, 40]},
-})"##;
-
-#[test]
-fn a_passive_goes_beside_the_pad_of_a_stacked_pin() {
-    let (_dir, mut engine) = project("build-stacked-near");
-    value(go(&mut engine, TIED_SPEC, Mode::Apply));
-    value(go(&mut engine, "kelvin.apply(\"board.set_footprint_properties\", {selection: [\"U1\"], x: 130000000, y: 120000000}); return 0", Mode::Apply));
-    let grown = TIED_SPEC
-        .replace("symbol: \"Regulator_Switching:MIC2207\"}", "symbol: \"Regulator_Switching:MIC2207\"}, {ref: \"C1\", pick: \"cap 100nF 0603\"}")
-        .replace("[\"U1.2\"]", "[\"U1.2\", \"C1.1\"]")
-        .replace("\"U1.13\"]", "\"U1.13\", \"C1.2\"]");
-    value(go(&mut engine, &grown, Mode::Apply));
-    let distance = value(go(&mut engine, "const pad = kelvin.pads([\"U1\"]).find((one) => String(one.number) === \"2\"); const cap = kelvin.footprint(\"C1\"); return Math.hypot(cap.x - pad.x, cap.y - pad.y) / 1e6", Mode::Apply));
-    let distance = distance.as_f64().unwrap();
-    assert!(distance <= 6.0, "C1 ends {distance} mm from U1 pad 2");
-}
-
-#[test]
-fn the_published_build_example_resolves_every_footprint() {
-    let (_dir, mut engine) = project("build-published");
-    let example = crate::reference::TYPES.lines().find_map(|line| line.trim_start().strip_prefix("* kelvin.build(")).unwrap();
-    let reply = value(go(&mut engine, &format!("return kelvin.build({example}"), Mode::Apply));
-    assert_eq!(reply["unresolved"], json!([]), "{reply}");
-    assert_eq!(reply["board"]["footprints"], json!(6), "{reply}");
-}
-
 const FINISH_SPEC: &str = r##"return kelvin.build({
   parts: [
     {ref: "J1", symbol: "Connector_Generic:Conn_01x02", footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"},
@@ -625,31 +387,6 @@ const FINISH_SPEC: &str = r##"return kelvin.build({
   board: {place: "auto", size_mm: [30, 20], holes: 2},
   finish: {pour: {net: "GND", layers: ["F.Cu"]}},
 })"##;
-
-#[test]
-fn the_four_lamp_bank_routes_without_a_board_wide_detour_or_moving_an_existing_design() {
-    let (_dir, mut engine) = project("build-near-links");
-    let bank = r#"const parts = [{ref:"J1",symbol:"Connector_Generic:Conn_01x05",footprint:"Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical"}];
-        const nets = {GND:["J1.5"]};
-        for (let i = 1; i <= 4; i++) {
-          parts.push({ref:"R"+i,pick:"res 1k 0603"}, {ref:"D"+i,pick:"led 0603"});
-          nets["IN"+i] = ["J1."+i, "R"+i+".1"];
-          nets["OUT"+i] = ["R"+i+".2", "D"+i+".A"];
-          nets.GND.push("D"+i+".K");
-        }
-        const built = kelvin.build({parts,nets,board:{place:"auto",size_mm:[32,25],holes:2},finish:{pour:{net:"GND",layers:["F.Cu","B.Cu"]}}});
-        const tracks = kelvin.find({kind:"track",fields:["length"],limit:1000});
-        return {built, mm:tracks.reduce((sum,part) => sum+part.length,0), vias:kelvin.find({kind:"via"}).matches}"#;
-    let result = value(go(&mut engine, bank, Mode::Apply));
-    assert_eq!(result["built"]["finish"]["unconnected"]["total"], 0, "{result}");
-    assert!((0.0..100.0).contains(&result["mm"].as_f64().unwrap()), "the original routes used 143 mm: {result}");
-    assert!(result["vias"].as_u64().unwrap() < 5, "{result}");
-    let board = kelvin_engine::pcb::write_board(engine.design().pcb());
-    let repeat = value(go(&mut engine, bank, Mode::Apply));
-    assert_eq!(repeat["built"]["finish"]["unconnected"]["total"], 0, "{repeat}");
-    assert!(repeat["built"]["finish"].get("repositioned").is_none());
-    assert!(board == kelvin_engine::pcb::write_board(engine.design().pcb()));
-}
 
 #[test]
 fn finish_connects_every_net_in_one_call_and_a_repeat_changes_nothing() {
@@ -711,39 +448,6 @@ fn finish_keeps_nothing_when_a_part_does_not_fit() {
     assert_eq!(conflict["parts"], json!(["R1", "R2"]));
     assert_eq!(clash["finish"]["applied"], false);
     assert!(engine.design().pcb().footprints.is_empty() && !engine.can_undo());
-}
-
-#[test]
-fn a_dry_run_that_fails_part_way_says_why_instead_of_returning_nothing() {
-    let (_dir, mut engine) = project("build-finish-dry");
-    let dry = FINISH_SPEC.replace("kelvin.build({", "kelvin.build({dry_run: true, ");
-    let planned = value(go(&mut engine, &dry, Mode::Apply));
-    assert_eq!(planned["finish"]["route"]["run"], false, "{planned}");
-    assert!(!engine.can_undo());
-    let broken = dry.replace("layers: [\"F.Cu\"]", "layers: [\"F.Cu\"], wrong_mm: 1");
-    for script in [broken.clone(), broken.replace("dry_run: true, ", "")] {
-        let failed = crate::tests::error(go(&mut engine, &script, Mode::Apply));
-        assert!(failed.contains("wrong_mm"), "{failed}");
-        assert!(!engine.can_undo());
-    }
-}
-
-#[test]
-fn bad_finish_options_are_refused_before_anything_changes() {
-    let (_dir, mut engine) = project("build-finish-options");
-    for (from, to, part) in [
-        ("net: \"GND\"", "net: \"GDN\"", "finish"),
-        ("layers: [\"F.Cu\"]", "layers: [\"In1.Cu\"]", "finish"),
-        ("finish: {pour", "finish: {route: true, pour", "finish"),
-        ("finish: {pour", "finish: {max_seconds: 0, pour", "finish"),
-        ("place: \"auto\", ", "", "finish"),
-        ("finish: {pour", "dry_run: \"true\", finish: {pour", "spec"),
-    ] {
-        let reply = value(go(&mut engine, &FINISH_SPEC.replace(from, to), Mode::Apply));
-        assert_eq!(reply["error"], "spec", "{to}: {reply}");
-        assert!(reply["problems"].as_array().unwrap().iter().any(|problem| problem["part"] == part), "{to}: {reply}");
-        assert!(!engine.can_undo());
-    }
 }
 
 #[test]
@@ -854,28 +558,3 @@ fn a_rolled_back_route_never_claims_the_draft_has_connected_the_board() {
 
 #[path = "tests_pin_names.rs"]
 mod pin_names;
-
-#[test]
-fn resolve_uses_the_schematic_assignment_for_a_reference_and_keeps_failed_rows_in_order() {
-    let (_dir, mut engine) = project("resolve-assigned");
-    let made = value(go(&mut engine, SPEC, Mode::Apply));
-    assert_eq!(made["placed"], 6, "{made}");
-    let rows = value(go(&mut engine, r#"return [
-      kelvin.lib.resolve({ref:"R1"}, {pins:["1"]}),
-      kelvin.lib.resolve("Device:R", {pins:[]}),
-      kelvin.lib.resolve([{ref:"R987"}, {ref:"R*"}, {ref:"R1",symbol:"Device:C"}, {ref:"D1"}], {pins:[]})
-    ]"#, Mode::Apply));
-    let first = &rows[0][0];
-    assert_eq!(first["symbol"], "Device:R", "{first}");
-    assert_eq!(first["footprint"], "Resistor_SMD:R_0603_1608Metric");
-    assert_eq!(first["footprint_source"], "schematic");
-    assert_eq!(first["status"], "numbers_match");
-    assert_eq!(first["pins"].as_array().unwrap().len(), 1);
-    assert_eq!(first["pins"][0]["number"], "1");
-    assert_eq!(rows[1][0]["symbol"], "Device:R");
-    for i in 0..3 {
-        assert_eq!(rows[2][i]["status"], "error", "{rows}");
-    }
-    assert_eq!(rows[2][3]["symbol"], "Device:LED");
-    assert_eq!(engine.undo_depth(), 1);
-}

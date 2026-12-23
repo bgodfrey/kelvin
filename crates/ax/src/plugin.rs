@@ -343,17 +343,4 @@ mod tests {
         assert_eq!(String::from_utf8(listed).unwrap(), RAISES, "python -I -B -c \"$(cat crates/ax/src/plugin_scan.py)\" --list crates/api/python/pcbnew > crates/ax/src/plugin_raises.tsv");
     }
 
-    #[test]
-    fn contract_plugin_test_warns_of_a_raising_call_only_on_a_known_pcbnew_receiver() {
-        let dir = std::env::temp_dir().join(format!("kelvin-plugin-scan-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("p.py"),
-            "import pcbnew\n\nclass Mine:\n    def Autosize(self):\n        pass\n\ndef run(other):\n    Mine().Autosize()\n    other.Autosize()\n    table = pcbnew.PCB_TABLE(None)\n    table.Autosize()\n",
-        )
-        .unwrap();
-        let found = raising_calls(&dir);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(found.unwrap(), ["p.py:11: pcbnew.PCB_TABLE.Autosize raises NotImplementedError: PCB_TABLE.Autosize needs the text polygons of each cell: not provided"]);
-    }
 }

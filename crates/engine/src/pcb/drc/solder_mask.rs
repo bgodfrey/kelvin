@@ -1,7 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_solder_mask.cpp.
 
+pub mod memo;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::geom::box2::Box2I;
 use crate::geom::corner_strategy::CornerStrategy;
@@ -26,6 +29,8 @@ use super::provider::DrcRun;
 use super::report::ViolatingRule;
 use super::rtree::DrcRtree;
 use super::silk_clearance::is_tented;
+use crate::kiid::Kiid;
+use memo::{MaskMemo, Record};
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 const BRIDGE_RULE: &str = "board setup solder mask min width";
@@ -186,6 +191,9 @@ struct SolderMask<'r, 'a> {
     aperture_net_map: HashMap<(ItemId, PcbLayerId), (ItemId, i32)>,
     aperture_net_map_all: HashMap<(ItemId, PcbLayerId), Vec<(ItemId, i32)>>,
     pending: Vec<Collision>,
+    recording: RefCell<Record>,
+    replayed: HashMap<ItemId, Arc<Record>>,
+    records: MaskMemo,
 }
 
 impl SolderMask<'_, '_> {
@@ -446,6 +454,12 @@ impl SolderMask<'_, '_> {
         {
             return false;
         }
+        let other_record = self.replayed.get(&other);
+        let item_uuid = item.uuid(pcb);
+        self.recording.borrow_mut().candidates.push((other.uuid(pcb), target_layer));
+        if other_record.is_some_and(|record| record.candidates.contains(&(item_uuid, target_layer))) {
+            return false;
+        }
         let key = if item < other { (item, other) } else { (other, item) };
         let mut checked = self.checked_pairs.borrow_mut();
         let layers = checked.entry(key).or_default();
@@ -502,6 +516,7 @@ impl SolderMask<'_, '_> {
         if !item_shape.as_ref().collide(&other_shape.as_ref(), clearance, Some(&mut actual), Some(&mut pos)) {
             return;
         }
+        self.recording.borrow_mut().quiet = false;
         let engine = self.run.engine;
         let item_constraint =
             item_constraint.get_or_insert_with(|| engine.eval_rules(board, DrcConstraintType::BridgedMask, Some(item), None, ref_layer));
@@ -529,12 +544,15 @@ impl SolderMask<'_, '_> {
         }
     }
 
-    fn test_mask_item_against_zones(&mut self, item: ItemId, item_bbox: &Box2I, mask_layer: PcbLayerId, target_layer: PcbLayerId) {
+    fn test_mask_item_against_zones(&mut self, item: ItemId, item_bbox: &Box2I, mask_layer: PcbLayerId, target_layer: PcbLayerId, kept: Option<&Record>) {
         let board = self.run.board;
         let pcb = board.board;
         let zones = self.run.caches.copper_zones.clone();
         for zone in zones {
             if !zone.layer_set(pcb).contains(target_layer) {
+                continue;
+            }
+            if kept.is_some_and(|kept| self.unchanged(zone.uuid(pcb)) && !kept.hit_zones.contains(&zone.uuid(pcb))) {
                 continue;
             }
             let zone_net = zone.net(pcb).unwrap_or(0);
@@ -550,6 +568,7 @@ impl SolderMask<'_, '_> {
             let Some(zone_query) = self.run.caches.copper_zone(board, zone) else { continue };
             let shape = board.effective_shape(item, mask_layer);
             let Some((_, pos)) = zone_query.query_colliding_actual(board, item_bbox, shape.as_ref(), target_layer, clearance) else { continue };
+            self.recording.borrow_mut().hit_zones.push(zone.uuid(pcb));
             let items = if is_mask_aperture(board, item) && zone_net >= 0 {
                 match self.check_mask_aperture(item, zone, target_layer, zone_net) {
                     Some(colliding) => vec![item, colliding, zone],
@@ -563,6 +582,22 @@ impl SolderMask<'_, '_> {
             violation.rule = Self::bridge_rule();
             self.run.report_violation(violation);
         }
+    }
+
+    fn unchanged(&self, uuid: Kiid) -> bool {
+        self.run.engine.mask_carry().is_some_and(|carry| !carry.changed.contains(&uuid))
+    }
+
+    fn kept_record(&self, item: ItemId) -> Option<Arc<Record>> {
+        let carry = self.run.engine.mask_carry().filter(|carry| carry.memo.largest == self.largest_clearance)?;
+        let uuid = item.uuid(self.run.board.board);
+        carry.memo.records.get(&uuid).filter(|_| self.unchanged(uuid)).cloned()
+    }
+
+    fn undisturbed(&self, bbox: &Box2I) -> bool {
+        let mut reach = *bbox;
+        reach.inflate_by(self.largest_clearance.saturating_mul(2));
+        self.run.engine.mask_carry().is_some_and(|carry| !carry.dirty.iter().any(|dirty| dirty.intersects(&reach)))
     }
 
     fn test_mask_bridges(&mut self) {
@@ -584,18 +619,34 @@ impl SolderMask<'_, '_> {
             }
             let bbox = board.bounding_box(item);
             let npth_no_copper = is_npth_pad_with_no_copper(board, item);
-            if item.is_on_layer(pcb, F_MASK) && !npth_no_copper {
-                self.test_item_against_items(item, F_MASK, F_MASK);
-                self.test_mask_item_against_zones(item, &bbox, F_MASK, F_CU);
-            } else if item.is_on_layer(pcb, F_CU) {
-                self.test_item_against_items(item, F_CU, F_MASK);
+            let kept = self.kept_record(item);
+            let replay = kept.as_ref().filter(|kept| kept.quiet && self.undisturbed(&bbox));
+            *self.recording.borrow_mut() = match replay {
+                Some(kept) => Record { quiet: true, candidates: kept.candidates.clone(), hit_zones: Vec::new() },
+                None => Record { quiet: true, ..Record::default() },
+            };
+            let test_items = replay.is_none();
+            let replay = replay.cloned();
+            for (mask, copper) in [(F_MASK, F_CU), (B_MASK, B_CU)] {
+                if item.is_on_layer(pcb, mask) && !npth_no_copper {
+                    if test_items {
+                        self.test_item_against_items(item, mask, mask);
+                    }
+                    self.test_mask_item_against_zones(item, &bbox, mask, copper, kept.as_deref());
+                } else if item.is_on_layer(pcb, copper) && test_items {
+                    self.test_item_against_items(item, copper, mask);
+                }
             }
-            if item.is_on_layer(pcb, B_MASK) && !npth_no_copper {
-                self.test_item_against_items(item, B_MASK, B_MASK);
-                self.test_mask_item_against_zones(item, &bbox, B_MASK, B_CU);
-            } else if item.is_on_layer(pcb, B_CU) {
-                self.test_item_against_items(item, B_CU, B_MASK);
-            }
+            let record = std::mem::take(&mut *self.recording.borrow_mut());
+            let record = match replay {
+                Some(kept) => {
+                    let record = Arc::new(Record { hit_zones: record.hit_zones, ..record });
+                    self.replayed.insert(item, kept);
+                    record
+                }
+                None => Arc::new(record),
+            };
+            self.records.records.insert(item.uuid(pcb), record);
         }
         let mut reported: HashSet<(ItemId, ItemId, ItemId)> = HashSet::new();
         let report_all = self.run.options.report_all_track_errors;
@@ -672,6 +723,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         aperture_net_map: HashMap::new(),
         aperture_net_map_all: HashMap::new(),
         pending: Vec::new(),
+        recording: RefCell::default(),
+        replayed: HashMap::new(),
+        records: MaskMemo { largest, records: HashMap::new() },
     };
     mask.build_rtrees();
     if mask.run.cancelled {
@@ -682,5 +736,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         return false;
     }
     mask.test_mask_bridges();
+    let records = std::mem::take(&mut mask.records);
+    mask.run.engine.store_mask_memo(records);
     !mask.run.cancelled
 }

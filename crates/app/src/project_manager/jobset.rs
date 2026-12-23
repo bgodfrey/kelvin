@@ -287,36 +287,10 @@ fn option_index(s: &State, key: &str) -> Option<usize> {
     s.manager.editor.as_ref()?.options.iter().position(|field| field.key == key)
 }
 
-#[cfg(test)]
-pub(crate) fn option_shape(s: &State, key: &str) -> Option<(String, &'static str, Vec<String>)> {
-    let field = &s.manager.editor.as_ref()?.options[option_index(s, key)?];
-    let (kind, names) = match &field.kind {
-        Kind::Text => ("text", Vec::new()),
-        Kind::Toggle => ("toggle", Vec::new()),
-        Kind::Fixed => ("fixed", Vec::new()),
-        Kind::List => ("list", Vec::new()),
-        Kind::Choice(choices) => ("choice", choices.iter().map(|(_, name)| name.clone()).collect()),
-        Kind::Layers(names) => ("layers", names.clone()),
-    };
-    Some((field.label.clone(), kind, names))
-}
-
-#[cfg(test)]
-pub(crate) fn pick_option(s: &mut State, key: &str, value: Value) {
-    if let Some(k) = option_index(s, key) {
-        pick(s, k, value);
-    }
-}
-
 pub(crate) fn toggle_option_layer(s: &mut State, key: &str, name: &str) {
     if let Some(k) = option_index(s, key) {
         toggle_layer(s, k, name);
     }
-}
-
-#[cfg(test)]
-pub(crate) fn job_setting(s: &State, job: usize, key: &str) -> Value {
-    s.manager.editor.as_ref().expect("open").jobset.jobs[job].job.to_settings()[key].clone()
 }
 
 pub(crate) fn remove(s: &mut State, index: usize) {

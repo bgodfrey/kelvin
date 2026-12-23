@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -49,13 +49,3 @@ fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into
     assert!(s.engine.as_ref().unwrap().design().pcb().embedded_files.contains_key(&*file.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_file(&file);
 }
-
-
-fn kelvin_app() -> PathBuf {
-    let own = std::env::current_exe().unwrap();
-    let beside = own.with_file_name("kelvin-app.exe");
-    let above = own.parent().and_then(Path::parent).map(|directory| directory.join("kelvin-app.exe"));
-    let staged = PathBuf::from(std::env::var("KELVIN_PACKAGE").expect("KELVIN_PACKAGE names the staged package")).join("bin").join("kelvin-app.exe");
-    std::env::var_os("KELVIN_APP").map(PathBuf::from).into_iter().chain([beside]).chain(above).chain([staged]).find(|program| program.is_file()).expect("kelvin-app.exe is found: set KELVIN_APP")
-}
-

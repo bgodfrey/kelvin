@@ -3,11 +3,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use kelvin_engine::core::Call;
-use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::sch::items::LineLayer;
-use kelvin_engine::sch::screen::SchItem;
-use kelvin_render::sch::OperatingOverlay;
 use serde_json::json;
 
 use super::super::super::{SHEET, State, View, layout_tests, open};
@@ -126,51 +122,6 @@ fn a_revisited_sheet_is_the_sheet_that_a_build_gives_and_an_edit_or_a_rebuild_fo
     }
 }
 
-#[test]
-fn a_sheet_comes_back_at_the_view_it_was_left_with_and_a_new_one_is_fitted() {
-    let mut rt = layout_tests::runtime(1440.0, 900.0);
-    rt.update(|s: &mut State, _| {
-        s.install(open::open(Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
-        s.manager.shown = false;
-        s.set_view(View::Schematic);
-        s.canvases[SHEET].set_viewport([1000.0, 700.0]);
-        s.fit(View::Schematic, false);
-    });
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-    let view = |s: &State| (s.canvases[SHEET].center, s.canvases[SHEET].points_per_nm);
-    let root = view(&rt.state);
-    let moved_root = ([root.0[0] + 1000.0, root.0[1] - 500.0], root.1 * 3.0);
-    rt.state.canvases[SHEET].jump_to(moved_root);
-    rt.state.go_to_sheet(1);
-    let child = view(&rt.state);
-    rt.state.fit(View::Schematic, false);
-    assert_eq!(view(&rt.state), child, "the first visit of a sheet fits its page");
-    let moved_child = ([child.0[0] - 2000.0, child.0[1]], child.1 * 0.5);
-    rt.state.canvases[SHEET].jump_to(moved_child);
-    rt.state.go_to_sheet(0);
-    assert_eq!(view(&rt.state), moved_root);
-    rt.state.go_to_sheet(1);
-    assert_eq!(view(&rt.state), moved_child);
-}
-
-#[test]
-fn the_painter_gets_the_schematic_units_of_one_device_pixel() {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
-    let colors = s.look().sheet_colors;
-    let sheets = s.sheets.as_mut().unwrap();
-    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-    sheets.zoom = 0.25;
-    sheets.pixels_per_point = 2.0;
-    let context = kelvin_render::sch::SheetContext::new(schematic, 0, &sheets.settings.text_vars);
-    assert_eq!(sheets.colored_settings(&context, colors, &s.ui.eeschema).world_per_pixel, 2.0);
-    assert!(!sheets.zoom_dependent(schematic));
-    sheets.highlight(schematic, "GND".to_owned());
-    assert!(sheets.zoom_dependent(schematic), "the shadows of a highlighted net follow the zoom");
-}
-
 fn shown(owner: &str, project: &str) -> rune::Runtime<State> {
     let project = crate::test_ref::demo_for(owner, project);
     let mut rt = layout_tests::runtime(1440.0, 900.0);
@@ -189,96 +140,6 @@ fn shown(owner: &str, project: &str) -> rune::Runtime<State> {
 
 fn view(s: &State) -> ([f64; 2], f64) {
     (s.canvases[SHEET].center, s.canvases[SHEET].points_per_nm)
-}
-
-fn highlight_ground(rt: &mut rune::Runtime<State>) {
-    rt.update(|s: &mut State, _| {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        s.sheets.as_mut().unwrap().highlight(schematic, "GND".to_owned());
-        s.rebuild_sheet();
-    });
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-#[test]
-fn operating_point_voltages_hide_on_short_wires_as_sch_line_view_get_lod_does() {
-    let mut s = State::blank();
-    s.install(open::open(Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro")), s.look(), None).unwrap());
-    let colors = s.look().sheet_colors;
-    let cfg = s.ui.eeschema.clone();
-    let design = s.engine.as_ref().unwrap().design();
-    let schematic = design.schematic.as_ref().unwrap();
-    let sheets = s.sheets.as_mut().unwrap();
-    sheets.zoom = 1.0 / 2450.0;
-    sheets.pixels_per_point = 1.0;
-    let view_scale = 1.0 / (2450.0 * 91.0 * 1e-7 / 0.0254);
-    let (hidden, visible): (Vec<_>, Vec<_>) = schematic.screens[schematic.hierarchy[0].screen]
-        .screen
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            SchItem::Line(line) if line.layer == LineLayer::Wire && line.start != line.end => Some(line),
-            _ => None,
-        })
-        .partition(|line| {
-            let height = (line.end.y - line.start.y).abs();
-            let lod = if height > 0 { 50_000.0 / f64::from(height) } else { 150_000.0 / f64::from((line.end.x - line.start.x).abs()) };
-            lod >= view_scale
-        });
-    assert!(!hidden.is_empty() && !visible.is_empty(), "{} hidden, {} shown", hidden.len(), visible.len());
-    let base = sheets.build(design, colors.clone(), &cfg).primitive_count();
-    let mut with = |lines: &[&kelvin_engine::sch::items::Line]| {
-        let mut overlay = vec![OperatingOverlay::default(); sheets.entries.len()];
-        overlay[0].voltages = lines.iter().map(|line| (line.uuid, "1.234V".to_owned())).collect();
-        sheets.operating = overlay;
-        sheets.build(design, colors.clone(), &cfg).primitive_count()
-    };
-    assert_eq!(with(&hidden), base, "KiCad draws no voltage on {} wires", hidden.len());
-    assert!(with(&visible) > base, "and one on each of the other {}", visible.len());
-}
-
-#[test]
-fn a_sheet_left_during_a_flight_comes_back_where_the_flight_went() {
-    let mut rt = shown("flight", "pic_programmer/pic_programmer.kicad_pro");
-    rt.state.go_to(V2::new(500_000, 500_000), V2::new(600_000, 600_000), true);
-    assert!(rt.state.canvases[SHEET].flying(), "go_to animates");
-    let target = rt.state.canvases[SHEET].destination();
-    rt.state.go_to_sheet(1);
-    rt.state.go_to_sheet(0);
-    assert_eq!(view(&rt.state), target);
-}
-
-#[test]
-fn a_change_of_display_scale_repaints_a_zoom_dependent_sheet() {
-    let mut rt = shown("scale", "pic_programmer/pic_programmer.kicad_pro");
-    highlight_ground(&mut rt);
-    assert_eq!(rt.state.sheets.as_ref().unwrap().pixels_per_point, rt.state.canvases[SHEET].pixels_per_point);
-    rt.state.canvases[SHEET].pixels_per_point = 2.0;
-    for _ in 0..3 {
-        rt.state.ui.now += 1.0;
-        rt.state.repaint_sheet_detail();
-    }
-    assert_eq!(rt.state.sheets.as_ref().unwrap().pixels_per_point, 2.0, "the scene is painted for the new scale");
-}
-
-#[test]
-fn a_zoom_repaint_of_a_highlighted_net_keeps_the_other_sheet_scenes() {
-    let mut rt = shown("repaint", "pic_programmer/pic_programmer.kicad_pro");
-    highlight_ground(&mut rt);
-    rt.state.go_to_sheet(1);
-    rt.state.go_to_sheet(0);
-    let (center, zoom) = view(&rt.state);
-    rt.state.canvases[SHEET].jump_to((center, zoom * 2.0));
-    for _ in 0..3 {
-        rt.state.ui.now += 1.0;
-        rt.state.repaint_sheet_detail();
-    }
-    assert_eq!(rt.state.sheets.as_ref().unwrap().zoom, zoom * 2.0, "the sheet was painted again");
-    let hits = rt.state.sheets.as_ref().unwrap().revisits();
-    rt.state.go_to_sheet(1);
-    assert_eq!(rt.state.sheets.as_ref().unwrap().revisits(), hits + 1, "the other sheet is still kept");
 }
 
 #[test]

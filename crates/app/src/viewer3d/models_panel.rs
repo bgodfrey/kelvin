@@ -125,11 +125,6 @@ impl ModelsPanel {
         self.browse = Some(browse);
     }
 
-    #[cfg(test)]
-    pub(crate) fn directory(&self) -> &str {
-        &self.directory
-    }
-
     pub(super) fn models(&self) -> Option<Vec<Model3d>> {
         self.rows.iter().map(ModelRow::model).collect()
     }

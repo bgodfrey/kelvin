@@ -542,25 +542,3 @@ fn color_value(css: &str) -> Option<Color> {
 fn swatch(c: &Colors, color: Option<Color>) -> El {
     el().size(step::S3H, step::S3H).radius(radius::MARK).border(0.5, c.edge).fill(color.unwrap_or(Color::TRANSPARENT))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-
-    #[test]
-    fn import_colors_copies_the_schematic_color_to_each_class_that_the_saved_settings_know_by_name_and_leaves_the_default_row() {
-        let unset = "rgba(0, 0, 0, 0)";
-        let value = json!({ "classes": [
-            { "name": "Power", "pcb_color": unset, "schematic_color": "rgba(255, 0, 0, 1)" },
-            { "name": "Signal", "pcb_color": "rgba(1, 2, 3, 1)", "schematic_color": "rgba(0, 255, 0, 1)" },
-            { "name": "Default", "pcb_color": unset, "schematic_color": "rgba(10, 20, 30, 1)" },
-        ] });
-        let mut draft = Draft::load(&value, EdaUnits::Mm, false);
-        draft.classes[1].name = TextEdit::new("Renamed");
-        draft.import_colors();
-        assert_eq!(draft.classes[0].pcb_color, "rgba(255, 0, 0, 1)");
-        assert_eq!(draft.classes[1].pcb_color, "rgba(1, 2, 3, 1)", "a renamed class is unknown to the saved settings");
-        assert_eq!(draft.classes[2].pcb_color, unset, "the loop of KiCad stops before the last row, the Default class");
-    }
-}

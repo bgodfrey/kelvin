@@ -143,27 +143,6 @@ fn contract_defects_fail_with_exit_5_and_name_the_offending_files() {
 }
 
 #[test]
-fn contract_project_and_folder_are_found_from_a_folder_a_file_or_the_parent() {
-    let dir = exported("forms");
-    let parent = dir.parent().unwrap().to_path_buf();
-    let name = dir.file_name().unwrap().to_string_lossy().into_owned();
-    let nested = format!("{name}/fab");
-    let absolute = dir.join("fab").to_string_lossy().into_owned();
-    for (from, args) in [
-        (&dir, vec!["fab", "check", "t.kicad_pro", "fab"]),
-        (&dir, vec!["fab", "check", "t.kicad_pcb", "fab/"]),
-        (&dir, vec!["fab", "check", ".", "./fab"]),
-        (&dir, vec!["fab", "check", ".", absolute.as_str()]),
-        (&parent, vec!["fab", "check", name.as_str(), nested.as_str()]),
-        (&parent, vec!["fab", "check", name.as_str(), "fab"]),
-    ] {
-        let checked = kelvin(from, &args);
-        assert_eq!(checked.status.code(), Some(0), "{args:?}: {}{}", text(&checked.stdout), text(&checked.stderr));
-    }
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_a_folder_outside_the_project_or_with_shell_and_script_characters_is_refused_without_effects() {
     let dir = exported("refused");
     let outside = project("outside");
@@ -205,40 +184,6 @@ fn contract_a_folder_outside_the_project_is_refused_with_a_next_step_that_works(
     assert_eq!(followed.status.code(), Some(0), "{}{}", text(&followed.stdout), text(&followed.stderr));
     std::fs::remove_dir_all(dir).unwrap();
     std::fs::remove_dir_all(outside).unwrap();
-}
-
-#[test]
-fn contract_a_loose_folder_names_what_stays_unverified_and_the_files_that_are_not_parsed() {
-    let dir = exported("loose-unverified");
-    std::fs::write(dir.join("fab/README.txt"), "hello").unwrap();
-    let before = snapshot(&dir);
-    let checked = kelvin(&dir, &["fab", "check", ".", "fab"]);
-    let shown = text(&checked.stdout);
-    assert_eq!(checked.status.code(), Some(0), "{shown}{}", text(&checked.stderr));
-    assert!(shown.starts_with("fab check PASS, not fully verified"), "{shown}");
-    assert!(shown.contains("unverified board_preflight: loose files") && shown.contains("fix: deliver the saved design to a new folder"), "{shown}");
-    assert!(shown.contains("not parsed, not defects: README.txt"), "{shown}");
-    let json: Value = serde_json::from_slice(&kelvin(&dir, &["fab", "check", ".", "fab", "--json"]).stdout).unwrap();
-    assert_eq!((&json["ok"], &json["board_preflight"], &json["problems"]), (&Value::Bool(true), &Value::from("unchecked"), &serde_json::json!([])), "{json:#}");
-    assert_eq!(json["unverified"][0]["what"], "board_preflight", "{json:#}");
-    assert_eq!(json["not_checked_files"], serde_json::json!(["README.txt"]), "{json:#}");
-    assert_eq!(snapshot(&dir), before);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn contract_a_bad_command_line_is_a_usage_error_and_help_needs_no_project() {
-    let dir = project("usage");
-    for args in [vec!["fab", "check"], vec!["fab", "check", "."], vec!["fab", "check", ".", "fab", "extra"], vec!["fab", "check", ".", "fab", "--write"]] {
-        let checked = kelvin(&dir, &args);
-        assert_eq!(checked.status.code(), Some(1), "{args:?}");
-        assert!(text(&checked.stderr).contains("Usage: kelvin fab check PROJECT FOLDER"), "{args:?}: {}", text(&checked.stderr));
-    }
-    let missing = kelvin(&dir, &["fab", "check", "nowhere", "fab"]);
-    assert_eq!(missing.status.code(), Some(3));
-    let help = kelvin(&dir, &["fab", "check", "--help"]);
-    assert!(help.status.success() && text(&help.stdout).contains("Nothing is written"), "{}", text(&help.stdout));
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

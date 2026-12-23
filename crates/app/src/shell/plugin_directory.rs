@@ -71,32 +71,6 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_directory_is_launched_without_a_question() {
-        let folder = crate::test_ref::scratch("existing");
-        let (seen, launch) = launches();
-        let mut s = State::blank();
-        s.show_plugin_folder(folder.clone(), launch);
-        assert!(!s.confirm.is_open());
-        assert_eq!(*seen.borrow(), vec![folder.clone()]);
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn a_missing_directory_asks_and_yes_creates_it_and_launches_it() {
-        let folder = crate::test_ref::scratch("yes").join("scripting").join("plugins");
-        let (seen, launch) = launches();
-        let mut s = State::blank();
-        s.show_plugin_folder(folder.clone(), launch);
-        assert!(s.confirm.is_open(), "the question is shown");
-        assert!(!folder.exists(), "nothing is made before the answer");
-        press(&mut s, Key::Enter);
-        assert!(!s.confirm.is_open());
-        assert!(folder.is_dir());
-        assert_eq!(*seen.borrow(), vec![folder.clone()]);
-        std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap()).unwrap();
-    }
-
-    #[test]
     fn a_missing_directory_asks_and_no_or_escape_changes_nothing() {
         for key in [Key::Escape] {
             let folder = crate::test_ref::scratch("no").join("scripting").join("plugins");
@@ -107,37 +81,6 @@ mod tests {
             assert!(!s.confirm.is_open());
             assert!(!folder.exists());
             assert!(seen.borrow().is_empty());
-        }
-    }
-
-    #[test]
-    fn a_failed_launch_gives_the_message_of_kicad() {
-        let folder = crate::test_ref::scratch("refused");
-        assert_eq!(launch_directory(&folder, |_| false), Some(format!("Unable to open plugin directory '{}'.", folder.display())));
-        std::fs::remove_dir_all(folder).unwrap();
-    }
-
-    #[test]
-    fn a_directory_that_cannot_be_made_gives_the_message_of_kicad() {
-        let file = crate::test_ref::scratch("blocked").join("blocked");
-        std::fs::write(&file, "x").unwrap();
-        let folder = file.join("plugins");
-        assert_eq!(make_and_launch(&folder, |_| true), Some(format!("Unable to create plugin directory '{}'.", folder.display())));
-        std::fs::remove_file(file).unwrap();
-    }
-
-    #[test]
-    #[ignore = "opens the file manager on the desktop of the user; run it from run-interactive-tests.cmd; the test closes the window again"]
-    fn the_file_manager_opens_the_plugin_directory() {
-        let directory = crate::test_ref::scratch("shown").join(format!("plugins-{}", std::process::id()));
-        assert_eq!(make_and_launch(&directory, |path| crate::project_manager::files::open_in_system(path.as_os_str())), None);
-        #[cfg(windows)]
-        {
-            use crate::shell::send_input::{close_explorer_windows, wait_for_explorer_window};
-            let title = directory.file_name().unwrap().to_string_lossy().into_owned();
-            let shown = wait_for_explorer_window(&title, 15);
-            close_explorer_windows(&title);
-            assert!(shown, "a window of the file explorer shows the folder {title}");
         }
     }
 

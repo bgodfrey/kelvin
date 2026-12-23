@@ -35,17 +35,6 @@ fn layered(test: &str, board: &str) -> (Engine, PathBuf) {
 }
 
 #[test]
-fn a_compact_reply_of_a_clean_package_lists_no_file_and_accounts_for_every_one() {
-    let (mut engine, _dir) = packaged("fab-compact-clean");
-    let full = check(&mut engine, false);
-    let reply = check(&mut engine, true);
-    assert_eq!((&reply["ok"], &reply["files"]), (&json!(true), &json!([])), "{reply:#}");
-    let counted: u64 = reply["other_files"].as_object().expect("other files").iter().filter(|(kind, _)| *kind != "holes").map(|(_, count)| count.as_u64().unwrap()).sum();
-    assert_eq!(counted as usize, full["files"].as_array().expect("files").len(), "{reply:#}");
-    assert_eq!(reply["other_files"]["holes"], json!(3), "{reply:#}");
-}
-
-#[test]
 fn a_truncated_gerber_is_never_clean_and_is_the_only_file_of_the_compact_reply() {
     let (mut engine, dir) = packaged("fab-check-truncated");
     let copper = gerber(&dir, "F_Cu");

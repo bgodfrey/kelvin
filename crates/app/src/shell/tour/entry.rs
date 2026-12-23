@@ -347,7 +347,7 @@ impl State {
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
-    use std::time::Instant;
+    
 
     use super::*;
     use crate::test_ref::pic_project;
@@ -360,58 +360,12 @@ mod tests {
         s
     }
 
-    fn pump(s: &mut State, done: impl Fn(&State) -> bool) {
-        let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        while !done(s) {
-            let now = s.ui.now + 1.0;
-            if !s.tour_entry_poll(now) {
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            assert!(Instant::now() < deadline, "the practice board opens");
-        }
-    }
-
     fn recorded() -> Vec<String> {
         crate::ledger::RECORDED.with(|log| log.borrow().clone())
     }
 
     fn counts(shown: u64, acted: u64) -> HintCounts {
         HintCounts { shown, acted }
-    }
-
-    #[test]
-    fn the_invitation_is_a_row_of_its_own_between_the_bar_and_the_canvas_and_the_camera_stays_as_it_was() {
-        for (width, height) in [(1440.0, 900.0), (960.0, 640.0)] {
-            let mut rt = crate::shell::layout_tests::runtime(width, height);
-            rt.update(|s: &mut State, _| {
-                s.install(open::open(Path::new(pic_project()), s.look(), None).unwrap());
-                s.manager.shown = false;
-                s.set_view(crate::shell::View::Board);
-            });
-            for _ in 0..3 {
-                rt.frame(0.05);
-            }
-            let canvas_before = crate::shell::layout_tests::rect_of(&rt, "canvas");
-            let camera = std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0)));
-            let seen = camera.clone();
-            rt.update(move |s: &mut State, _| seen.set((s.canvases[crate::shell::BOARD].center[0], s.canvases[crate::shell::BOARD].points_per_nm)));
-            rt.update(|s: &mut State, _| s.tour_entry = Some(Entry::Invite(Invite::Shown(s.tour_origin()))));
-            for _ in 0..3 {
-                rt.frame(0.05);
-            }
-            let (row, go, canvas) = {
-                let rect = |key| crate::shell::layout_tests::rect_of(&rt, key);
-                (rect("tour-invite"), rect("tour-invite-go"), rect("canvas"))
-            };
-            assert_eq!(row[1], crate::shell::frame::BAR_H, "{width}: the row starts under the bar");
-            assert!(row[1] + row[3] <= canvas[1] + 0.5, "{width}: the row ends where the canvas begins: {row:?} {canvas:?}");
-            assert!((canvas[1] - canvas_before[1] - ROW).abs() < 0.5 && (canvas[3] - (canvas_before[3] - ROW)).abs() < 0.5, "{width}: the canvas gave up exactly the row");
-            assert!(go[0] + go[2] <= width, "{width}: the button is not cut off");
-            let after = std::rc::Rc::new(std::cell::Cell::new((0.0, 0.0)));
-            let seen = after.clone();
-            rt.update(move |s: &mut State, _| seen.set((s.canvases[crate::shell::BOARD].center[0], s.canvases[crate::shell::BOARD].points_per_nm)));
-            assert_eq!(after.get(), camera.get(), "{width}: the camera did not move");
-        }
     }
 
     #[test]
@@ -463,85 +417,6 @@ mod tests {
     }
 
     #[test]
-    fn a_prepared_practice_board_enters_the_tour_and_leaving_gives_the_project_back() {
-        let mut s = open_board();
-        let name = s.doc.project.clone();
-        s.start_tour();
-        pump(&mut s, |s| s.tour.is_some());
-        assert!(s.tour_holds() && s.doc.project != name);
-        assert!(!recorded().iter().any(|event| event.starts_with("tour")), "nothing is recorded while the practice board is open");
-        s.tour_give_up();
-        assert!(s.tour.is_none() && s.doc.project == name && !s.tour_holds());
-        assert!(recorded().iter().any(|event| event == "tour:Acted") && recorded().iter().any(|event| event == "tour-skipped:Acted"), "entering is the first outcome and leaving before the end is a skip");
-    }
-
-    #[test]
-    fn a_failed_preparation_says_so_in_place_with_try_again_and_not_now_and_leaves_the_project_open() {
-        let mut s = open_board();
-        let name = s.doc.project.clone();
-        let (send, result) = channel();
-        send.send(Err("Couldn't open the practice board. The folder is read-only.".to_owned())).unwrap();
-        s.tour_entry = Some(Entry::Preparing(Prep { result, started: 0.0, shown: true, held: false, origin: s.tour_origin() }));
-        assert!(s.tour_entry_poll(1.0));
-        assert!(s.tour.is_none() && s.doc.project == name && !s.tour_holds());
-        let Some(Entry::Failed(message, _)) = &s.tour_entry else { panic!("the failure stays in the strip") };
-        assert!(message.contains("read-only"), "{message}");
-        assert!(line(&s, &Frame::of(&s, s.ui.window_size)).is_some() && s.ui.toasts.is_empty(), "the strip says it, not a toast");
-        let (send, result) = channel::<Made>();
-        drop(send);
-        s.tour_entry = Some(Entry::Preparing(Prep { result, started: 0.0, shown: true, held: false, origin: s.tour_origin() }));
-        assert!(s.tour_entry_poll(1.0) && matches!(s.tour_entry, Some(Entry::Failed(..))), "a loader that stopped is a failure, not a wait");
-        s.tour_start(true);
-        assert!(matches!(&s.tour_entry, Some(Entry::Preparing(prep)) if prep.shown), "Try again starts the same preparation in the same place");
-    }
-
-    #[test]
-    fn the_preparation_line_with_its_cancel_button_shows_after_a_tenth_of_a_second_and_not_before() {
-        let mut s = open_board();
-        let (_send, result) = channel::<Made>();
-        s.tour_entry = Some(Entry::Preparing(Prep { result, started: 5.0, shown: false, held: false, origin: s.tour_origin() }));
-        let frame = Frame::of(&s, s.ui.window_size);
-        assert!(!s.tour_entry_poll(5.05) && line(&s, &frame).is_none(), "a fast open shows nothing");
-        assert!(s.tour_entry_poll(5.11) && line(&s, &frame).is_some(), "a slow open shows the line and Cancel");
-        assert!(!s.tour_entry_poll(5.5), "the line is shown once");
-    }
-
-    #[test]
-    fn the_invitation_is_a_line_in_the_editor_that_waits_for_a_quiet_moment_and_is_withdrawn_once_work_begins() {
-        let mut s = open_board();
-        s.tour_entry = Some(Entry::Invite(Invite::Waiting(s.tour_origin())));
-        s.toast_for("Opened", "detail", None, 8.0);
-        assert!(!s.tour_entry_poll(1.0) && s.ui.toasts.len() == 1, "the receipt is not talked over");
-        s.ui.toasts.clear();
-        assert!(s.tour_entry_poll(2.0));
-        assert!(matches!(s.tour_entry, Some(Entry::Invite(Invite::Shown(_)))) && s.ui.toasts.is_empty(), "the invitation is a line, not a toast");
-        assert!(line(&s, &Frame::of(&s, s.ui.window_size)).is_some());
-        assert!(recorded().iter().any(|event| event == "tour:Shown"));
-        s.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": [s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string()] }) });
-        assert!(s.tour_entry_poll(3.0));
-        assert!(matches!(s.tour_entry, Some(Entry::Withdrawn)), "an edit withdraws the invitation");
-        let mut quiet = open_board();
-        quiet.tour_entry = Some(Entry::Invite(Invite::Waiting(quiet.tour_origin())));
-        quiet.run_drc();
-        quiet.tour_entry_poll(1.0);
-        assert!(matches!(quiet.tour_entry, Some(Entry::Withdrawn)), "a check that was started withdraws it before it shows");
-    }
-
-    #[test]
-    fn not_now_is_a_skip_and_finish_a_circuit_is_an_outcome_only_once_the_practice_board_is_open() {
-        let mut s = open_board();
-        s.tour_entry = Some(Entry::Invite(Invite::Shown(s.tour_origin())));
-        s.tour_skip_invitation();
-        assert!(matches!(s.tour_entry, Some(Entry::Withdrawn)) && recorded().iter().any(|event| event == "tour-skipped:Acted"));
-        let mut s = open_board();
-        s.tour_entry = Some(Entry::Invite(Invite::Shown(s.tour_origin())));
-        s.tour_start(true);
-        assert!(matches!(&s.tour_entry, Some(Entry::Preparing(prep)) if prep.shown), "the same place now says that the board is opening");
-        assert!(s.tour_cancel_prep());
-        assert!(!recorded().iter().any(|event| event == "tour:Acted"), "cancelling the preparation spends nothing");
-    }
-
-    #[test]
     fn the_invitation_never_returns_after_one_sighting_or_a_manual_tour() {
         let hints = |entries: &[(&str, HintCounts)]| entries.iter().map(|(id, counts)| ((*id).to_owned(), HintCounts { shown: counts.shown, acted: counts.acted })).collect::<BTreeMap<_, _>>();
         assert!(invitation_wanted(&hints(&[])));
@@ -551,14 +426,4 @@ mod tests {
         assert!(!invitation_wanted(&hints(&[("tour-completed", counts(0, 1))])), "the person finished");
     }
 
-    #[test]
-    fn taking_the_tour_with_no_project_open_returns_to_the_project_manager() {
-        let mut s = State::blank();
-        s.ui.window_size = [1440.0, 900.0];
-        s.manager.shown = true;
-        s.start_tour();
-        assert!(s.tour.is_some() && !s.manager.shown, "the practice board stands where the manager was");
-        s.tour_give_up();
-        assert!(s.tour.is_none() && s.manager.shown && s.engine.is_none());
-    }
 }

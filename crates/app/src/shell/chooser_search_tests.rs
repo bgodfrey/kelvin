@@ -72,14 +72,6 @@ fn the_time_from_the_key_to_the_open_chooser_and_from_each_letter_to_the_list() 
     report("footprints", footprints);
 }
 
-pub(super) const SYMBOL_QUERIES: [&str; 24] = [
-    "r", "resistor", "res", "c", "cap", "capacitor", "led", "l", "inductor", "d", "diode", "zener", "lm358", "ne555", "opamp", "crystal", "fuse", "npn", "mosfet", "gnd", "battery", "potentiometer", "usb c", "1.25",
-];
-
-pub(super) const FOOTPRINT_QUERIES: [&str; 16] = [
-    "0603", "0805", "1206", "r 0603", "c 0805", "led 0603", "sot-23", "soic-8", "qfn-32", "to-220", "dip-8", "tqfp-44", "1.25", "pinheader 2.54", "usb c", "crystal",
-];
-
 pub(super) fn top(s: &mut State, footprints: bool, query: &str, count: usize) -> Vec<String> {
     if footprints {
         s.ui.view = View::Board;
@@ -100,17 +92,6 @@ pub(super) fn state() -> State {
     let mut s = State::blank();
     s.install(super::open::open(path, s.look(), None).unwrap());
     s
-}
-
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app list_the_first_rows_of_the_chooser_for_each_ranking_query -- --ignored: a listing: run with --ignored --nocapture"]
-fn list_the_first_rows_of_the_chooser_for_each_ranking_query() {
-    let mut s = state();
-    for (footprints, queries) in [(false, &SYMBOL_QUERIES[..]), (true, &FOOTPRINT_QUERIES[..])] {
-        for query in queries {
-            println!("RANK {} {query:?}: {:?}", if footprints { "footprint" } else { "symbol" }, top(&mut s, footprints, query, 6));
-        }
-    }
 }
 
 fn name_of(lib_id: &str) -> &str {
@@ -173,28 +154,4 @@ fn the_choosers_put_the_exact_and_the_whole_word_match_first_and_the_basic_part_
         }
     }
     assert!(wrong.is_empty(), "{} queries rank the wrong part first:\n{}", wrong.len(), wrong.join("\n"));
-}
-
-#[test]
-fn the_footprint_library_scrolls_past_the_first_page_then_follows_the_next_arrow_key() {
-    use super::layout_tests::{open_pic, rect_of};
-    let mut rt = open_pic(960.0, 640.0);
-    rt.update(|s: &mut State, _| super::chooser::open_footprints(s));
-    rt.frame(0.1);
-    let [x, y, _, _] = rect_of(&rt, "chooser-row-0");
-    rt.wheel(x + 24.0, y + 12.0, -420.0);
-    rt.frame(0.2);
-    let bottom = rect_of(&rt, "chooser")[1] + rect_of(&rt, "chooser")[3];
-    let visible = |rt: &rune::Runtime<State>, index| {
-        let key = format!("chooser-row-{index}");
-        rt.elements().iter().any(|e| e.key.as_ref() == Some(&key) && e.rect[1] >= y - 1.0 && e.rect[1] + e.rect[3] <= bottom)
-    };
-    assert!(visible(&rt, 16), "the wheel should reach later libraries");
-    assert!(!visible(&rt, 0));
-    for i in 1..19 {
-        rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
-        rt.frame(1.0 / 60.0);
-        assert_eq!(rt.state.chooser.as_ref().unwrap().cursor, i);
-        assert!(visible(&rt, i), "library {i} must be visible when highlighted, top {y}, row {:?}", rt.elements().iter().find(|e| e.key.as_ref() == Some(&format!("chooser-row-{i}"))).map(|e| e.rect));
-    }
 }

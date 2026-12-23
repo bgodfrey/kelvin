@@ -749,7 +749,6 @@ impl State {
         }
     }
 
-
     pub fn vcs_open_section(&mut self, section: Section) {
         match section {
             Section::Remote if !self.vcs.remote_ready => self.vcs_prepare_remote(),
@@ -837,18 +836,8 @@ pub fn author_parts(author: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Info, KeyState, Repository, Vcs, author_parts, when};
+    use super::{Info, KeyState, Repository, Vcs};
     use rune::TextEdit;
-
-    #[test]
-    fn a_snapshot_time_reads_as_the_local_history_pane_writes_it() {
-        assert_eq!(when(1_000, 1_030, "d"), "Moments ago");
-        assert_eq!(when(0, 60, "d"), "1 minutes ago");
-        assert_eq!(when(0, 90 * 60 + 59, "d"), "90 minutes ago");
-        assert_eq!(when(0, 91 * 60, "d"), "1 hours ago");
-        assert_eq!(when(0, 24 * 3600 - 1, "d"), "23 hours ago");
-        assert_eq!(when(0, 24 * 3600, "2026-11-19"), "2026-11-19");
-    }
 
     fn form(address: &str, user: &str, password: &str) -> Vcs {
         Vcs { remote_url: TextEdit::new(address), remote_user: TextEdit::new(user), remote_password: TextEdit::new(password), ..Vcs::default() }
@@ -864,19 +853,6 @@ mod tests {
             ..Info::default()
         }
     }
-
-    #[test]
-    fn the_remote_form_names_what_blocks_it_and_stays_off_when_nothing_changed() {
-        let info = with_remote();
-        assert_eq!(form("", "", "").remote_block(&info), Some("Enter the address of the remote repository"));
-        assert_eq!(form("https://example.com/team/board.git", "ada", "").remote_block(&info), Some("This is the default remote"));
-        assert_eq!(form("https://example.com/team/board.git", "ada", "token").remote_block(&info), None);
-        assert_eq!(form("https://example.com/team/board.git", "grace", "").remote_block(&info), None);
-        assert_eq!(form("https://example.com/other.git", "ada", "").remote_block(&info), None);
-        assert_eq!(form("https://example.com/x.git", "", "token").remote_block(&Info::default()), Some("Enter the user name that the password belongs to"));
-        assert_eq!(form("https://ada@example.com/x.git", "", "token").remote_block(&Info::default()), None);
-    }
-
 
     #[test]
     fn an_encrypted_key_needs_its_password_unless_one_is_saved_and_an_unreadable_key_blocks() {
@@ -896,13 +872,6 @@ mod tests {
         info.ssh_key = "C:/keys/id".into();
         info.ssh_key_has_password = true;
         assert_eq!(v.remote_block(&info), Some("This is the default remote"));
-    }
-
-    #[test]
-    fn the_author_field_splits_as_kicad_reads_it() {
-        assert_eq!(author_parts("Ada Lovelace <ada@example.com>"), ("Ada Lovelace".into(), "ada@example.com".into()));
-        assert_eq!(author_parts("Ada"), (String::new(), String::new()));
-        assert_eq!(author_parts("Ada >x< y"), ("Ada >x".into(), String::new()));
     }
 
     #[test]

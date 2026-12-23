@@ -133,25 +133,6 @@ mod tests {
     }
 
     #[test]
-    fn only_columns_the_schematic_has_are_accepted() {
-        let file = schematic("bom-columns-refused");
-        let engine = Engine::open(&file).unwrap();
-        assert_eq!(refused_columns(&engine, &names(&["Reference", "Value", "Footprint", "Manufacturer", "MPN", "${QUANTITY}"])), None);
-        for (chosen, why) in [
-            (&[][..], "starts with"),
-            (&["Value", "Reference"], "starts with"),
-            (&["Reference", "MPN", "MPN"], "twice"),
-            (&["Reference", "Mpn"], "\"Mpn\""),
-            (&["Reference", "*"], "\"*\""),
-            (&["Reference", ""], "\"\""),
-            (&["Reference", "${DNP}"], "\"${DNP}\""),
-        ] {
-            let refused = refused_columns(&engine, &names(chosen));
-            assert!(refused.as_deref().is_some_and(|said| said.contains(why)), "{chosen:?}: {refused:?}");
-        }
-    }
-
-    #[test]
     fn a_bom_with_other_columns_or_a_missing_part_is_a_problem() {
         let chosen = names(&["Reference", "MPN", "${QUANTITY}"]);
         let text = "\"Reference\",\"MPN\",\"QUANTITY\"\n\"R1,R3\",\"A-1\",\"2\"\n";

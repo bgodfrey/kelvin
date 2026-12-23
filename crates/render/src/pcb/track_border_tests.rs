@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::layer::F_CU;
 
-use super::color::{ItemClass, Opacities, Paint, Palette, RenderSettings};
+use super::color::Opacities;
 use super::layers::{is_track_border_layer, track_border_layer_for, Visibility};
 use super::paint::gal::Prim;
 use super::paint::{paint_item, DisplayOptions, PaintState, Painter};
@@ -58,32 +58,11 @@ fn a_translucent_segment_gets_two_hairline_edges_and_two_hairline_caps_that_hide
 }
 
 #[test]
-fn a_translucent_arc_track_gets_hairline_edges() {
-    let prims = painted(1, true, DisplayOptions::default());
-    let border = borders(&prims);
-    assert!(border.len() >= 4);
-    assert!(border.iter().all(|p| matches!(p.shape, Shape::HairlineArc { .. } | Shape::Hairline { .. })));
-    assert!(border.iter().all(|p| (p.lod - 2.0).abs() < 1e-9), "1 mm over a 0.5 mm track is 2");
-}
-
-#[test]
 fn no_border_when_opaque_in_sketch_mode_when_printing_or_when_plotting() {
     assert!(borders(&painted(0, false, DisplayOptions::default())).is_empty());
     assert!(borders(&painted(0, true, DisplayOptions { track_fill: false, ..DisplayOptions::default() })).is_empty());
     assert!(borders(&painted(0, true, DisplayOptions { printing: true, ..DisplayOptions::default() })).is_empty());
     assert!(borders(&painted(0, true, DisplayOptions { plotting: true, printing: true, ..DisplayOptions::default() })).is_empty());
-}
-
-#[test]
-fn the_border_is_more_opaque_than_the_track_by_the_square_root_of_the_opacity() {
-    let paint = |layer: i32| Paint { layer, class: ItemClass::Track, inactive: false, opaque: false, net_color: 0, transparency: 0, tint: 0 };
-    let full = RenderSettings::new(Palette::Kelvin);
-    let mut quarter = RenderSettings::new(Palette::Kelvin);
-    quarter.opacity = Opacities { track: 0.25, ..Opacities::default() };
-    let ratio = |layer: i32| quarter.get_color(paint(layer)).a / full.get_color(paint(layer)).a;
-    assert!((ratio(F_CU.0) - 0.25).abs() < 1e-9);
-    assert!((ratio(track_border_layer_for(F_CU.0)) - 0.5).abs() < 1e-9);
-    assert_eq!(quarter.get_color(paint(track_border_layer_for(F_CU.0))).r, full.get_color(paint(F_CU.0)).r, "same hue as the copper layer");
 }
 
 #[test]

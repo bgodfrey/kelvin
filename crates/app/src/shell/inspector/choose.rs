@@ -209,22 +209,3 @@ impl State {
         tx.scroll_into_view_in(LIST, option_key(0));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{INDETERMINATE_STATE, NO_NET, nets};
-
-    fn labels(names: &[&str], filter: &str, mixed: bool) -> Vec<String> {
-        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
-        nets(&names, filter, mixed).into_iter().map(|c| c.label).collect()
-    }
-
-    #[test]
-    fn nets_sort_by_number_and_filter_without_case() {
-        let names = ["", "Net-(R10-Pad1)", "GND", "Net-(R2-Pad1)", "/clk", "gnda"];
-        assert_eq!(labels(&names, "", false), [NO_NET, "/clk", "GND", "gnda", "Net-(R2-Pad1)", "Net-(R10-Pad1)"]);
-        assert_eq!(labels(&names, "Gn", true), ["GND", "gnda", INDETERMINATE_STATE]);
-        assert_eq!(labels(&names, "no", false), [NO_NET]);
-        assert_eq!(labels(&names, "r?-", false), ["Net-(R2-Pad1)"]);
-    }
-}

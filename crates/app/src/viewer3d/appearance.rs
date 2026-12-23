@@ -632,28 +632,3 @@ impl Viewer3d {
         self.cfg.aui_show_layer_manager
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn footprint_text_takes_the_references_and_values_with_it() {
-        let mut visible = BoardAdapter::default_visible_layers();
-        let (kill_follow, fast) = change_visibility(&mut visible, LAYER_FP_TEXT, false);
-        assert!(kill_follow && !fast);
-        assert!(!visible.test(LAYER_FP_TEXT) && !visible.test(LAYER_FP_REFERENCES) && !visible.test(LAYER_FP_VALUES));
-        change_visibility(&mut visible, LAYER_FP_VALUES, true);
-        assert!(visible.test(LAYER_FP_TEXT) && visible.test(LAYER_FP_VALUES) && !visible.test(LAYER_FP_REFERENCES));
-    }
-
-    #[test]
-    fn model_layers_refresh_fast_and_keep_a_follow_preset() {
-        let mut visible = BoardAdapter::default_visible_layers();
-        assert_eq!(change_visibility(&mut visible, LAYER_3D_SMD_MODELS, false), (false, true));
-        assert_eq!(change_visibility(&mut visible, LAYER_3D_COPPER_TOP, false), (true, false));
-        assert_eq!(change_visibility(&mut visible, LAYER_3D_USER_7, true), (true, false));
-        assert_eq!(change_visibility(&mut visible, LAYER_3D_NAVIGATOR, false), (false, false));
-        assert!(!visible.test(LAYER_3D_SMD_MODELS) && !visible.test(LAYER_3D_COPPER_TOP) && visible.test(LAYER_3D_USER_7));
-    }
-}

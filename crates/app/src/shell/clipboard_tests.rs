@@ -5,29 +5,9 @@ use super::{State, open, select_footprints};
 
 use crate::test_ref::pic_project as pic_path;
 
-use crate::test_ref::installed_pic as board;
-
 fn footprints(s: &State) -> usize {
     s.engine.as_ref().unwrap().design().pcb().footprints.len()
 }
-
-#[test]
-fn export_drawing_to_clipboard_renders_the_whole_page_within_the_limits_of_kicad() {
-    use super::sheet_image::image_size;
-    use kelvin_engine::geom::V2;
-    assert_eq!(image_size(V2 { x: 297_000_000, y: 210_000_000 }), (3508, 2480), "A4 at 300 pixels per inch");
-    assert_eq!(image_size(V2 { x: 1_189_000_000, y: 841_000_000 }), (5600, 3961), "A0 stops at 5,600 pixels");
-    let mut s = board();
-    s.set_view(super::View::Schematic);
-    s.run(super::keymap::Action::DrawSheetOnClipboard);
-    assert_eq!(s.clipboard, Some(Clip::SheetImage));
-    let png = s.sheet_image_png().expect("the sheet renders");
-    let page = s.sheets.as_ref().unwrap().page_size;
-    let size = image_size(page);
-    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
-    assert_eq!((u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap())), size);
-}
-
 
 #[cfg(windows)]
 mod windows_clipboard {

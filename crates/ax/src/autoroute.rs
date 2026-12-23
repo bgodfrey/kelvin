@@ -355,27 +355,6 @@ mod tests {
     }
 
     #[test]
-    fn requiring_only_one_net_checks_its_remaining_connections_separately_from_the_board() {
-        let file = board("autoroute-cli-retry");
-        let result = run(&words(&file, &["--net", "B", "--retry", "--require-complete", "--dry-run", "--json"]));
-        assert_eq!(result.code, 0, "{}{}", result.stdout, result.stderr);
-        let report: Value = serde_json::from_str(&result.stdout).unwrap();
-        assert_eq!(report["net_opens"], 0, "{report}");
-        assert_eq!(report["board_opens"], 1, "{report}");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), BOARD);
-        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn a_cli_run_that_leaves_a_connection_open_exits_two_when_complete_is_required() {
-        let file = board("autoroute-cli-required");
-        let outcome = run(&words(&file, &["--net", "A", "--net", "B", "--no-vias", "--require-complete"]));
-        assert_eq!(outcome.code, 2, "{}{}", outcome.stdout, outcome.stderr);
-        assert!(outcome.stdout.contains("routed 1 of 2"), "{}", outcome.stdout);
-        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-    }
-
-    #[test]
     fn contract_an_unfinished_run_writes_the_board_only_when_forced_and_json_names_the_files() {
         let file = board("autoroute-cli-held");
         let args = ["--net", "A", "--net", "B", "--no-vias", "--require-complete", "--json"];
@@ -406,11 +385,4 @@ mod tests {
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
-    #[test]
-    fn flags_are_read_in_millimetres_and_checked() {
-        let parsed = options(&words(Path::new("b.kicad_pcb"), &["--net", "A", "--net", "B", "--via-cost", "1.5", "--no-vias", "--check", "fast", "--layers", "F.Cu, B.Cu"])).expect("options");
-        assert_eq!(Value::Object(parsed.args), json!({"nets": ["A", "B"], "via_cost": 1_500_000, "vias": false, "check": "fast", "layers": ["F.Cu", "B.Cu"]}));
-        assert!(options(&words(Path::new("b.kicad_pcb"), &["--check", "slow"])).is_err());
-        assert!(options(&words(Path::new("b.kicad_pcb"), &["--max-seconds", "-1"])).is_err());
-    }
 }

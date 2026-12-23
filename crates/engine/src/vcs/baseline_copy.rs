@@ -68,7 +68,7 @@ impl LocalHistory {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn copy_named(directory: &Path, name: &str, file: &Path) -> Option<BaselineCopy> {
     BaselineCopy::copy_into(directory, name, file)
 }

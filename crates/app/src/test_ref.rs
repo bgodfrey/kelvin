@@ -91,12 +91,6 @@ pub fn pic_schematic() -> crate::shell::State {
     s
 }
 
-#[cfg(test)]
-pub fn bom_generators() {
-    let script = kelvin_engine::sch::bom_plugins::stock_plugins_path().map(|folder| folder.join("bom_csv_grouped_by_value.py"));
-    assert!(script.as_ref().is_some_and(|script| script.is_file()), "the stock data lacks KiCad's BOM generator scripts: {script:?}");
-}
-
 fn private(key: &str, fill: impl FnOnce(&Path)) -> PathBuf {
     COPIES
         .lock()

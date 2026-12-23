@@ -31,3 +31,8 @@ far-net-not-refilled caught
 courtyard-rules-local caught
 refill-reach-without-reach caught
 reach-growth-not-a-fallback uncaught
+mask-dirty-ignored caught
+mask-zone-change-ignored caught
+mask-events-replayed caught
+mask-changed-record-kept caught
+ratsnest-not-as-built caught

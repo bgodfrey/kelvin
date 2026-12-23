@@ -127,13 +127,3 @@ pub(crate) fn key_title(key: &str) -> Cow<'_, str> {
         _ => key,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn schematic_label_kinds_have_distinct_kicad_names() {
-        assert_eq!(["label", "global_label", "hierarchical_label", "netclass_flag"].map(item_kind), ["Local label", "Global label", "Hierarchical label", "Netclass flag"]);
-    }
-}

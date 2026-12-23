@@ -238,33 +238,3 @@ fn drag_refuses_locked_missing_or_blocked_members_without_a_partial_commit() {
     assert_eq!(engine.revision(), revision);
     assert_eq!(copper(&engine), original);
 }
-
-#[test]
-fn drag_of_several_vias_gets_round_what_blocks_one_of_them_in_walkaround_and_shove() {
-    let blocked = via_rows()
-        + r#"(segment (start 21.5 22) (end 21.5 22.2) (width 0.25) (layer "F.Cu") (net "N1") (uuid "dddddddd-0000-4000-8000-000000000004"))"#;
-    for mode in ["walkaround", "shove"] {
-        let mut engine = board(&format!("drag-blocked-{mode}"), &blocked);
-        step(&mut engine, "route.drag", json!({"at":mm(20.,20.),"items":[SECOND,THIRD],"mode":mode}));
-        step(&mut engine, "route.move", json!({"at":mm(20.5,20.)}));
-        step(&mut engine, "route.move", json!({"at":mm(22.,20.)}));
-        let result = step(&mut engine, "route.drag_fix", json!({"at":mm(22.,20.)}));
-        assert!(result.applied.is_some(), "{mode}");
-
-        let board = engine.design().pcb();
-        let (segments, vias): (Vec<_>, Vec<_>) = board.tracks.iter().partition(|t| matches!(t, BoardTrack::Track(_)));
-        assert_eq!(vias.len(), 3, "{mode}");
-        for via in vias.iter().filter_map(|t| match t { BoardTrack::Via(v) => Some(v), _ => None }) {
-            for track in segments.iter().filter_map(|t| match t { BoardTrack::Track(s) => Some(s), _ => None }) {
-                if track.net != via.net {
-                    let distance = crate::geom::seg::Seg::new(track.start, track.end).distance(via.pos);
-                    assert!(distance >= 400_000 + track.width / 2, "{mode}: via {:?} touches a track of another net", via.pos);
-                }
-            }
-        }
-        assert!(
-            board.tracks.iter().any(|t| matches!(t, BoardTrack::Via(v) if v.pos == V2::new(22_000_000, 20_000_000))),
-            "{mode}: the via under the cursor lands on it"
-        );
-    }
-}

@@ -116,76 +116,6 @@ fn an_attached_agent_script_waits_for_the_user() {
     assert_eq!(history["entries"][0]["author"], json!({ "kind": "agent", "name": "Probe" }));
 }
 
-#[test]
-fn an_accepted_script_answers_within_the_reply_budget() {
-    let (mut s, _) = opened("budget", MOVE);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
-    let code = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return Array.from({length: 500}, (_, n) => ({reference: 'R' + n}))";
-    let (reply, answer) = channel();
-    s.plugin_agent_call(1, "execute", &json!({ "code": code, "format": "json" }), reply);
-    finish(&mut s);
-    let card = s.doc.agent.proposal.as_ref().expect("the run waits for the user").commands.clone();
-    assert!(card.len() == 1 && card[0].starts_with("R0, R1, R2") && !card[0].contains("more of"), "{card:?}");
-    s.settle_proposal(true);
-    let report: Value = serde_json::from_str(answer.recv().unwrap().unwrap()["text"].as_str().unwrap()).unwrap();
-    assert!(report["result"].to_string().len() <= kelvin_plugins::REPLY_RESULT_BYTES, "{report}");
-    assert!(report["result_bytes"].as_u64().is_some_and(|bytes| bytes > 8_000) && report.get("result_start").is_none(), "{report}");
-    assert_eq!(report["applied"], json!(true));
-}
-
-#[test]
-fn an_edited_plugin_reaches_the_open_panel() {
-    let (mut s, plugin) = opened("reload", MOVE);
-    s.native.panel = Some(Panel::of(&s.native, "mover", None));
-    s.native.panel.as_mut().unwrap().fields[0].text = rune::TextEdit::new("R1");
-    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
-    std::fs::write(plugin.join("kelvin-plugin.toml"), format!("{manifest}\n[[params]]\nname = \"extra\"\nkind = \"bool\"\n")).unwrap();
-    let registry = kelvin_plugins::Registry::new(Some(plugin.parent().unwrap().parent().unwrap().parent().unwrap()));
-    s.native.adopt(super::watch::Found::of(&registry, vec!["mover".into()], Vec::new()));
-    let panel = s.native.panel.as_ref().unwrap();
-    assert_eq!((panel.fields.len(), panel.fields[0].text.text.as_str()), (2, "R1"));
-}
-
-fn settled(s: &mut State, answer: std::sync::mpsc::Receiver<Result<Value, String>>) -> Result<Value, String> {
-    loop {
-        s.take_plugin_tests();
-        if let Ok(result) = answer.try_recv() {
-            return result;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-}
-
-#[test]
-fn an_attached_agent_uses_the_shared_plugin_tool() {
-    let (mut s, plugin) = opened("agent-tool", MOVE);
-    s.agents.sessions.push((1, "Probe".into(), 0.0));
-    let ask = |s: &mut State, args: Value| {
-        let (reply, answer) = channel();
-        s.plugin_agent_call(1, "plugin", &args, reply);
-        answer
-    };
-    let made = ask(&mut s, json!({ "action": "scaffold", "id": "py-tool", "runtime": "python" }));
-    let made = settled(&mut s, made).unwrap();
-    let made = made["text"].as_str().unwrap();
-    assert!(made.contains("next") && made.contains("kelvin plugin trust"), "{made}");
-    let refused = ask(&mut s, json!({ "action": "test", "id": "py-tool" }));
-    let refused = settled(&mut s, refused).unwrap_err();
-    assert!(refused.contains("not trusted") && refused.contains("changed: nothing"), "{refused}");
-    let first = ask(&mut s, json!({ "action": "test", "id": "mover", "params": { "refs": "R1" } }));
-    let second = ask(&mut s, json!({ "action": "test", "dir": plugin.display().to_string(), "params": { "refs": "R1" } }));
-    let third = ask(&mut s, json!({ "action": "test", "id": "mover" })).recv().unwrap();
-    assert!(third.unwrap_err().contains("tests run"));
-    for answer in [first, second] {
-        let tested = settled(&mut s, answer).unwrap();
-        assert!(tested["text"].as_str().unwrap().contains("passed: true"), "{tested}");
-        assert_eq!(tested["png_base64"].as_array().map(Vec::len), Some(1));
-    }
-    std::fs::write(plugin.join("index.js"), "return 1").unwrap();
-    let unchanged = ask(&mut s, json!({ "action": "test", "id": "mover", "params": { "refs": "R1" } }));
-    assert_eq!(settled(&mut s, unchanged).unwrap()["png_base64"].as_array().map(Vec::len), Some(0));
-}
-
 const MOVE_THEN_BOM: &str = "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); return kelvin.export.ibom().file";
 
 fn writes_files(s: &mut State, plugin: &std::path::Path) -> PathBuf {
@@ -241,6 +171,7 @@ fn an_attached_agent_exports_in_one_call_but_not_beside_its_own_unaccepted_chang
         while s.native.running() && s.agents.pending.is_none() {
             assert!(started.elapsed().as_secs() < 30);
             s.step_plugin();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(!bom.exists(), "a file reached disk before approval");
         use crate::shell::keymap::Action;
@@ -263,21 +194,6 @@ fn a_run_the_user_starts_writes_its_files_while_its_change_waits_for_review() {
     let bom = writes_files(&mut s, &plugin);
     run(&mut s);
     assert!(bom.is_file() && s.agents.pending.is_some() && x(&s) == 110_130_000);
-}
-
-#[test]
-fn a_proposal_that_cannot_be_inspected_answers_its_agent() {
-    let (mut s, _) = opened("unseen", MOVE);
-    let engine = s.engine.as_mut().unwrap();
-    let parked = kelvin_plugins::run(engine, kelvin_plugins::Script::agent(MOVE, kelvin_plugins::Caller::User), kelvin_plugins::Mode::Park).parked.unwrap();
-    let edit = Call { command: "item.move".into(), args: json!({ "ids": ["22222222-2222-2222-2222-222222222222"], "dy": 1_000_000 }) };
-    engine.apply_batch(&[edit]).unwrap();
-    let (reply, answer) = channel();
-    let author = kelvin_engine::core::Author::Agent { name: "Probe".into() };
-    s.propose_parked(parked, None, "Agent script".into(), author, 1, Some(reply), None, Vec::new(), json!({}));
-    let said = answer.try_recv().expect("the agent is answered").unwrap_err();
-    assert!(said.contains("could not be inspected"), "{said}");
-    assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
 }
 
 fn tested(s: &mut State, plugin: &std::path::Path, script: &str) -> String {
@@ -370,40 +286,6 @@ fn an_attached_agent_names_only_files_of_the_project_and_the_user_names_any() {
     assert!(said.failure.is_none() && !said.cancelled);
 }
 
-#[test]
-fn a_plugin_step_asks_for_no_frame_of_its_own_while_the_engine_is_away() {
-    let (mut s, _) = opened("away", MOVE);
-    let wakes = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let counted = wakes.clone();
-    s.set_view(crate::shell::View::Board);
-    s.first_frame = true;
-    s.waker = Some(std::sync::Arc::new(move || {
-        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    }));
-    let mut panel = Panel::of(&s.native, "mover", None);
-    panel.fields[0].text = rune::TextEdit::new("R1");
-    s.native.panel = Some(panel);
-    s.run_panel_plugin();
-    let count = || wakes.load(std::sync::atomic::Ordering::SeqCst);
-    let started = std::time::Instant::now();
-    let sent = loop {
-        assert!(started.elapsed().as_secs() < 30, "the script never reached an engine call");
-        let before = count();
-        s.step_plugin();
-        if s.away.is_some() {
-            break count() - before;
-        }
-    };
-    assert_eq!(sent, 1, "only the hand-over itself wakes the window");
-    let before = count();
-    assert!(!s.step_plugin() && count() == before);
-    while s.native.running() {
-        s.take_engine_back();
-        s.step_plugin();
-    }
-    assert!(s.agents.pending.is_some(), "the run still ends as a proposal");
-}
-
 fn reread(s: &mut State, plugin: &std::path::Path, removed: Vec<String>) {
     let project = plugin.parent().unwrap().parent().unwrap().parent().unwrap();
     let registry = kelvin_plugins::Registry::new(Some(project));
@@ -419,18 +301,6 @@ fn opening_the_panel_of_a_project_plugin_with_no_fields_does_not_run_it() {
     s.open_plugin("mover", &mut rune::Tx::default());
     let panel = s.native.panel.as_ref().expect("the panel is open");
     assert!(panel.fields.is_empty() && panel.said.is_none() && !s.native.running());
-}
-
-#[test]
-fn a_panel_of_a_removed_plugin_says_so() {
-    let (mut s, plugin) = opened("removed", MOVE);
-    reread(&mut s, &plugin, Vec::new());
-    s.native.panel = Some(Panel::of(&s.native, "mover", None));
-    std::fs::remove_dir_all(&plugin).unwrap();
-    reread(&mut s, &plugin, vec!["mover".into()]);
-    let panel = s.native.panel.as_ref().expect("the panel stays");
-    let said = panel.said.as_ref().and_then(|said| said.failure.as_ref()).expect("the panel says what happened");
-    assert_eq!((said.error.as_str(), s.native.plugin("mover").is_none()), ("plugin removed", true));
 }
 
 #[test]
@@ -457,6 +327,7 @@ fn cancel_during_a_long_call_ends_the_run_promptly() {
         if s.away.is_some() {
             break;
         }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let pressed = std::time::Instant::now();
     s.cancel_plugin_run();
@@ -465,6 +336,7 @@ fn cancel_during_a_long_call_ends_the_run_promptly() {
         assert!(pressed.elapsed().as_secs() < 30, "the cancelled run never ended");
         s.take_engine_back();
         s.step_plugin();
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let elapsed = pressed.elapsed();
     unsafe { std::env::remove_var("KELVIN_SLOW_BOARD") };

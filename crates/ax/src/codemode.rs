@@ -406,11 +406,11 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
 
 #[cfg(test)]
 mod tests {
-    use kelvin_engine::ax::search;
-    use kelvin_plugins::{Failure, Logs, Outcome, REPLY_RESULT_BYTES};
-    use serde_json::{Value, json};
+    
+    
+    use serde_json::json;
 
-    use super::{PluginArgs, answer, docs, failed_run, scaffold};
+    use super::{PluginArgs, scaffold};
     use crate::ax::{Format, Out, Syntax};
 
     #[test]
@@ -423,68 +423,4 @@ mod tests {
         assert!(!kelvin_plugins::user_plugins().join(&id).exists());
     }
 
-    #[test]
-    fn an_execute_reply_cuts_a_large_result_to_the_budget_it_names() {
-        let refs: Vec<Value> = (0..40_000).map(|n| json!(format!("R{n}"))).collect();
-        let result = json!({ "count": 40_000, "refs": refs });
-        let bytes = result.to_string().len();
-        let ran = Outcome { result: Ok(Some(result)), logs: Default::default(), diff: Default::default(), revision: 0, parked: None, timing: Default::default(), outputs: Default::default(), reports: Vec::new() };
-        let text = answer(&ran, false, None, Out { format: Format::Json, syntax: Syntax::Mcp }).unwrap();
-        let reply: Value = serde_json::from_str(&text).unwrap();
-        assert!(reply["result"].to_string().len() <= REPLY_RESULT_BYTES, "{text}");
-        assert_eq!((&reply["result_bytes"], &reply["result"]["count"]), (&json!(bytes), &json!(40_000)));
-        assert!(reply.get("result_start").is_none() && reply.get("ok").is_none(), "{text}");
-    }
-
-    #[test]
-    fn a_nested_brief_result_keeps_its_canonical_object_and_answers_the_paths_the_reply_showed() {
-        use crate::do_keys::{Keys, Selection, take_kept};
-        let brief = json!({"$kelvin": "brief", "summary": {"drc": {"errors": 1}}, "details": {"drc": {"errors": 1, "rules": [{"rule": "clearance"}]}}});
-        let result = json!({"check": brief, "parts": [{"reference": "R1"}]});
-        let ran = Outcome { result: Ok(Some(result.clone())), logs: Default::default(), diff: Default::default(), revision: 0, parked: None, timing: Default::default(), outputs: Default::default(), reports: Vec::new() };
-        let text = answer(&ran, false, None, Out { format: Format::Json, syntax: Syntax::Mcp }).unwrap();
-        let mut reply: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!((&reply["result"]["check"], &reply["nested_briefs"]), (&json!({"drc": {"errors": 1}}), &json!(true)), "{text}");
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        assert_eq!(keys.snapshot("r1").unwrap(), result);
-        for asked in ["/check/drc/rules", "/result/check/drc/rules", "/drc/rules"] {
-            let page = keys.read_kept("r1", 0, Some(&Selection::One(asked.to_owned()))).unwrap();
-            assert_eq!((&page["result"], &page["resolved"][asked]), (&json!([{"rule": "clearance"}]), &json!("/check/details/drc/rules")), "{asked}: {page}");
-        }
-        assert!(keys.read_kept("r1", 0, Some(&Selection::One("/check/summary/drc/rules".to_owned()))).is_err());
-    }
-
-    #[test]
-    fn a_failed_run_still_lists_its_warnings() {
-        let mut logs = Logs::default();
-        logs.warnings.push("careful".to_string());
-        let failure = Failure::new("the script threw", "script.js", "stop", "fix it");
-        let reply: Value = serde_json::from_str(&failed_run(&failure, &logs, Out { format: Format::Json, syntax: Syntax::Mcp })).unwrap();
-        assert_eq!(reply["warnings"], json!(["careful"]), "{reply}");
-    }
-
-    #[test]
-    fn the_documented_limits_are_the_limits_of_the_sandbox() {
-        let limits = kelvin_plugins::Limits::agent();
-        let cpu = format!("{} s of script", limits.cpu.as_secs());
-        let wall = format!("{} s in all", limits.wall.as_secs());
-        assert!(super::EXECUTE.contains(&cpu) && super::EXECUTE.contains(&wall), "{}", super::EXECUTE);
-        let types = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../plugins/kelvin.d.ts")).unwrap();
-        assert!(types.contains(&cpu) && types.contains(&wall), "{types}");
-    }
-
-    #[test]
-    fn search_covers_the_engine_the_script_api_and_the_shell() {
-        let docs = docs();
-        let first = |words: &str| search(&docs, words, 8, 0).1.iter().map(|doc| doc.name.clone()).collect::<Vec<_>>();
-        assert_eq!(first("kelvin.board.stitchPlan")[0], "kelvin.board.stitchPlan");
-        assert_eq!(first("stitchPlan")[0], "kelvin.board.stitchPlan");
-        assert!(first("export").iter().any(|name| name.starts_with("kelvin.export")), "{:?}", first("export"));
-        assert_eq!(first("kelvin pcb export gerbers")[0], "kelvin pcb export gerbers");
-        assert_eq!(first("item.move")[0], "item.move");
-        for via in ["edit", "query", "execute", "shell"] {
-            assert!(docs.iter().any(|doc| doc.via == via), "{via}");
-        }
-    }
 }

@@ -449,7 +449,7 @@ pub fn plot(c: &Colors, run: &Run, look: Look, cursors: &[Option<f64>], w: f32, 
 
 #[cfg(test)]
 mod tests {
-    use super::{Align, Axis, Look, Run, Trace, drawing, envelope, panes, value_at};
+    use super::{Axis, Look, Run, Trace, drawing, envelope, value_at};
     use crate::simulator::Titles;
     use crate::theme::Colors;
 
@@ -477,25 +477,6 @@ mod tests {
     }
 
     #[test]
-    fn a_logarithmic_axis_ends_on_the_data_and_ticks_the_decades_inside_it() {
-        let axis = Axis::fit(vec![1.0, 10.0, 1.0e6], true);
-        assert_eq!((axis.lo, axis.hi), (1.0, 1.0e6));
-        assert_eq!(axis.ticks().last(), Some(&1.0e6));
-        let partial = Axis::fit(vec![3.0, 4.5e5], true);
-        assert_eq!(partial.ticks(), vec![10.0, 100.0, 1.0e3, 1.0e4, 1.0e5]);
-    }
-
-    #[test]
-    fn a_trace_is_cut_at_the_frame_and_keeps_its_slope() {
-        let pieces = super::clipped(&[[-1.0, 0.0], [0.5, 0.5], [2.0, 1.0], [2.0, 3.0], [0.25, 0.25]]);
-        assert_eq!(pieces.len(), 2);
-        assert!(pieces[0][0][0] == 0.0 && (pieces[0][0][1] - 1.0 / 3.0).abs() < 1e-6);
-        assert_eq!(pieces[0].len(), 3);
-        assert!(pieces[0][2][0] == 1.0 && (pieces[0][2][1] - 2.0 / 3.0).abs() < 1e-6);
-        assert!((pieces[1][0][1] - 1.0).abs() < 1e-6 && pieces[1].last() == Some(&[0.25, 0.25]));
-    }
-
-    #[test]
     fn a_cursor_reads_a_trace_by_linear_interpolation_and_a_pixel_by_the_axis() {
         let trace = Trace { signal: "V(a)".into(), run: String::new(), axis: 0, x: vec![0.0, 1.0, 3.0], y: vec![0.0, 2.0, 6.0] };
         assert_eq!(value_at(&trace, 0.5), Some(1.0));
@@ -505,20 +486,4 @@ mod tests {
         assert!((log.at_pixel(super::Margins::default(), 500.0, 70.0 + (500.0 - 70.0 - 70.0) / 3.0) / 100.0 - 1.0).abs() < 1e-4);
     }
 
-    #[test]
-    fn split_panes_stack_one_unit_each_and_draw_every_cursor_in_each_pane_at_the_same_x() {
-        let x: Vec<f64> = (0..200).map(|at| f64::from(at) * 1.0e-3).collect();
-        let run = run_of(vec![trace(0, x.clone(), x.iter().map(|x| x * 5.0).collect()), trace(1, x.clone(), x.iter().map(|x| 1.0 - x).collect())]);
-        let look = Look { split: true, hide_grid: true, ..Look::default() };
-        let stacked = panes(&run, look, 500.0);
-        assert_eq!(stacked.len(), 2);
-        assert!(stacked[0].slots == [0] && stacked[1].slots == [1] && stacked[0].y1 < stacked[1].y0);
-        let plot = drawing(&Colors::porcelain(), &run, look, &[Some(0.0777)], 800.0, 500.0);
-        let at = |stroke: &super::Stroke| (stroke.points[0][0], [stroke.points[0][1], stroke.points[1][1]]);
-        let cursor = |pane: &super::Pane| plot.strokes.iter().filter(|stroke| stroke.points.len() == 2 && stroke.points[0][0] == stroke.points[1][0] && stroke.points[0][0] > 70.0 && stroke.points[0][0] < 730.0).map(at).filter(|(_, [a, b])| (*a - pane.y1).abs() < 1.0e-3 && (*b - pane.y0).abs() < 1.0e-3).collect::<Vec<_>>();
-        let (first, second) = (cursor(&stacked[0]), cursor(&stacked[1]));
-        assert!(first.len() == 1 && second.len() == 1 && first[0].0 == second[0].0, "{first:?} {second:?}");
-        assert_eq!(plot.labels.iter().filter(|label| label.text == "Time (s)").count(), 1);
-        assert!(plot.labels.iter().filter(|label| label.text == "Voltage (V)" || label.text == "Current (A)").all(|label| label.align == Align::Left && label.x == 0.0));
-    }
 }

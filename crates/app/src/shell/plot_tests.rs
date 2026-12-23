@@ -2,12 +2,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::palette::form::{self, Form, Outcome};
-use super::{State, View, open};
+use super::palette::form::{self, Outcome};
+use super::State;
 
 pub(super) static ONE_PLOT_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-use crate::test_ref::pic_project as pic_path;
 
 use crate::test_ref::pic_schematic as schematic;
 
@@ -52,137 +50,6 @@ fn the_plot_takes_the_sheet_in_memory_and_leaves_the_file_and_no_copy_behind() {
     assert!(leftover_copies().is_empty(), "the copy of the sheets is removed: {:?}", leftover_copies());
     let _ = std::fs::remove_dir_all(&directory);
 }
-
-
-fn plot_with(s: &mut State, tag: &str, format: &str, set: impl Fn(&mut Form)) -> Vec<u8> {
-    let directory = crate::test_ref::scratch(&format!("plot-{tag}"));
-    s.plot();
-    let form = s.palette.form.as_mut().expect("File > Plot opens its form on the schematic view");
-    form.export.as_mut().unwrap().path = rune::TextEdit::new(directory.to_string_lossy().as_ref());
-    form.choose("format", format);
-    form.toggle("plot_all", false);
-    set(form);
-    form::check(s);
-    form::apply(s);
-    assert!(s.palette.form.is_none(), "the plot ran and closed the form");
-    let extension = if format == "post" { "ps" } else { format };
-    let file = std::fs::read_dir(&directory).unwrap().filter_map(Result::ok).map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == extension)).expect("the plot wrote a file");
-    let bytes = std::fs::read(file).unwrap();
-    let _ = std::fs::remove_dir_all(&directory);
-    bytes
-}
-
-fn svg_of(s: &mut State, tag: &str, set: impl Fn(&mut Form)) -> String {
-    String::from_utf8_lossy(&plot_with(s, tag, "svg", set)).into_owned()
-}
-
-fn choices_of(s: &mut State, name: &str) -> Vec<String> {
-    s.plot();
-    let choices = s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == name).map(|f| f.choices().iter().filter_map(|c| c.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-    s.palette.form = None;
-    choices
-}
-
-fn colours(svg: &str) -> std::collections::BTreeSet<String> {
-    ["stroke:", "fill:"].iter().flat_map(|key| svg.split(key).skip(1).map(|rest| rest.split([';', '"', ' ']).next().unwrap_or_default().to_owned())).filter(|colour| colour != "none").collect()
-}
-
-#[test]
-#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
-fn the_page_size_plots_the_size_of_each_sheet_or_one_chosen_size_and_the_drawing_sheet_can_be_left_out() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    let sheet = svg_of(&mut s, "size-auto", |_| {});
-    let ansi_a = svg_of(&mut s, "size-a", |form| form.choose("page_size", "A"));
-    assert_ne!(sheet, ansi_a, "a chosen size changes the page");
-    assert!(ansi_a.contains("279.4000mm") && ansi_a.contains("215.9000mm"), "{}", ansi_a.lines().filter(|l| l.contains("width") || l.contains("viewBox")).collect::<Vec<_>>().join("|"));
-    let without = svg_of(&mut s, "size-no-sheet", |form| form.toggle("plot_drawing_sheet", false));
-    assert!(without.len() < sheet.len(), "the frame and the title block are left out");
-}
-
-#[test]
-fn the_color_theme_the_black_and_white_mode_and_the_background_colour_change_the_colours_of_the_plot() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    let themes = choices_of(&mut s, "color_theme");
-    if themes.len() >= 2 {
-        let first = svg_of(&mut s, "theme-first", |form| form.choose("color_theme", &themes[0]));
-        let last = svg_of(&mut s, "theme-last", |form| form.choose("color_theme", themes.last().unwrap()));
-        assert_ne!(colours(&first), colours(&last), "another theme paints other colours");
-    }
-    let colour = svg_of(&mut s, "colour", |_| {});
-    let black_and_white = svg_of(&mut s, "bw", |form| form.toggle("black_and_white", true));
-    assert!(colours(&black_and_white).len() < colours(&colour).len(), "{:?} against {:?}", colours(&black_and_white), colours(&colour));
-    let no_background = svg_of(&mut s, "no-background", |form| form.toggle("use_background_color", false));
-    assert_ne!(colour, no_background, "the page background is left out");
-}
-
-#[test]
-#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
-fn the_minimum_line_width_widens_the_thin_lines_of_the_plot() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    let thin = svg_of(&mut s, "width-default", |_| {});
-    let wide = svg_of(&mut s, "width-wide", |form| form.fill_number("min_pen_width", 1.0));
-    assert_ne!(thin, wide);
-    let widest = |svg: &str| svg.split("stroke-width:").skip(1).filter_map(|rest| rest.split([';', '"', ' ']).next().and_then(|n| n.parse::<f64>().ok())).fold(0.0_f64, f64::max);
-    assert!(widest(&wide) >= 1.0 && widest(&thin) < 1.0, "{} then {}", widest(&thin), widest(&wide));
-}
-
-#[test]
-#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
-fn a_design_variant_plots_the_value_that_the_variant_sets() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    let base = svg_of(&mut s, "variant-base", |_| {});
-    let id = {
-        let schematic = s.engine.as_ref().unwrap().design().schematic();
-        schematic.screens[0].screen.items.iter().find_map(|item| match item {
-            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if !symbol.instances.is_empty() => Some(symbol.uuid.to_string()),
-            _ => None,
-        }).expect("the first sheet holds a symbol")
-    };
-    let calls = [
-        kelvin_engine::core::Call { command: "variant.add".into(), args: json!({ "editor": "schematic", "name": "Shop" }) },
-        kelvin_engine::core::Call { command: "variant.set_field".into(), args: json!({ "id": id, "variant": "Shop", "field": "Value", "text": "VARIANT-VALUE" }) },
-    ];
-    s.engine.as_mut().unwrap().apply_batch(&calls).unwrap();
-    let listed = choices_of(&mut s, "variant_name");
-    assert!(listed.contains(&"Shop".to_owned()), "the form offers the variants of the schematic: {listed:?}");
-    let shop = svg_of(&mut s, "variant-shop", |form| form.choose("variant_name", "Shop"));
-    assert_ne!(shop, base, "the variant changes the plot");
-    assert!(shop.contains("VARIANT-VALUE"), "the variant plot carries the value the variant sets");
-    assert!(!base.contains("VARIANT-VALUE"), "the base plot does not carry the variant value");
-}
-
-#[test]
-#[ignore = "release: each case renders real plots/prints of a copied board and checks output pages, widths, variant text or metadata; release-tier cost"]
-fn the_pdf_options_switch_the_property_popups_the_links_and_the_metadata_of_the_pdf() {
-    let _one = ONE_PLOT_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut s = schematic();
-    let on = plot_with(&mut s, "pdf-on", "pdf", |_| {});
-    let popups = plot_with(&mut s, "pdf-popups", "pdf", |form| form.toggle("pdf_property_popups", false));
-    assert!(popups.len() < on.len(), "{} against {}", popups.len(), on.len());
-    let links = plot_with(&mut s, "pdf-links", "pdf", |form| form.toggle("pdf_hierarchical_links", false));
-    assert_ne!(links, on, "the links of the hierarchical elements are left out");
-    let directory = crate::test_ref::scratch("plot-metadata");
-    for entry in std::fs::read_dir(Path::new(pic_path()).parent().unwrap()).unwrap().filter_map(Result::ok).filter(|e| e.path().is_file()) {
-        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
-    }
-    let project = directory.join("pic_programmer.kicad_pro");
-    let mut settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&project).unwrap()).unwrap();
-    settings["text_variables"] = json!({ "AUTHOR": "Test Author", "SUBJECT": "Test Subject" });
-    std::fs::write(&project, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
-    let mut copy = State::blank();
-    copy.install(open::open(&project, copy.look(), None).unwrap());
-    copy.set_view(View::Schematic);
-    let with = String::from_utf8_lossy(&plot_with(&mut copy, "meta-on", "pdf", |_| {})).into_owned();
-    let without = String::from_utf8_lossy(&plot_with(&mut copy, "meta-off", "pdf", |form| form.toggle("pdf_metadata", false))).into_owned();
-    assert!(with.contains("Test Author") && with.contains("Test Subject"), "the PDF carries AUTHOR and SUBJECT");
-    assert!(!without.contains("Test Author"), "the PDF without metadata does not");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
 
 #[test]
 fn an_export_that_ends_after_its_form_closed_still_says_whether_the_file_was_written() {

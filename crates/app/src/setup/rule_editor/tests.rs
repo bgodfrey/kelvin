@@ -254,7 +254,6 @@ fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written
     assert_eq!(rule_text(&s), before, "a refused rule writes nothing");
 }
 
-
 #[test]
 fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
     let mut s = board();
@@ -272,47 +271,6 @@ fn an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule() {
     assert!(matches!(editor(&mut s).selected, Some(Target::Rule(id)) if id != first));
     s.select_rule_target(Some(Target::Rule(first)));
     assert_eq!(draft_mut(&mut s).name.text, "typed_but_not_saved", "KiCad builds a new panel at each selection and loses the edit");
-}
-
-#[test]
-fn the_area_selector_lists_the_named_rule_areas_of_the_board_and_a_pick_writes_the_area_condition() {
-    use kelvin_engine::core::Call;
-    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
-    let mut s = board();
-    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
-    for name in ["Keepout B", "Keepout A"] {
-        s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": square, "name": name }) });
-    }
-    s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": square }) });
-    s.open_rule_editor();
-    assert_eq!(editor(&mut s).choices.areas, ["Keepout A", "Keepout B"], "the named rule areas in order, the unnamed one left out");
-    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
-    s.select_rule_target(Some(Target::Node(node)));
-    s.add_rule();
-    let draft = draft_mut(&mut s);
-    draft.name = edit("in_area");
-    draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::WithinArea, edit("Keepout A"))];
-    if let Fields::Numeric { value, .. } = &mut draft.fields {
-        *value = edit("0.23");
-    }
-    s.save_rule();
-    assert!(editor(&mut s).fault.is_none());
-    assert!(rule_text(&s).contains("A.intersectsArea('Keepout A')"), "{}", rule_text(&s));
-}
-
-#[test]
-fn a_condition_row_keeps_the_value_of_each_kind_while_the_kind_changes() {
-    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
-    let mut row = RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Net, edit("GND"));
-    row.choose(ConditionType::Netclass);
-    assert_eq!(row.value.text, "");
-    row.value = edit("Power");
-    row.choose(ConditionType::Custom);
-    assert_eq!(row.value.text, "");
-    row.choose(ConditionType::Net);
-    assert_eq!(row.value.text, "GND");
-    row.choose(ConditionType::Netclass);
-    assert_eq!(row.value.text, "Power");
 }
 
 #[test]

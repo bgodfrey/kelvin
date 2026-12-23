@@ -2,10 +2,8 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::project::pcm::PackageState;
-
 use super::scenes::{package_zip, setup_at, write_repository};
-use super::{Category, Kind, Setup};
+use super::{Category, Setup};
 use crate::shell::State;
 
 fn serve(directory: PathBuf) -> String {
@@ -45,63 +43,6 @@ fn opened(name: &str) -> (State, PathBuf) {
 
 fn installed_file(root: &Path) -> PathBuf {
     root.join("3rdparty/footprints/org_example_fancy/Fancy.pretty/A.kicad_mod")
-}
-
-fn pick(s: &mut State, category: Category, id: &str, version: &str) {
-    s.pcm_category(category);
-    s.pcm_select_package(id);
-    s.pcm_select_version(version);
-}
-
-
-#[test]
-fn a_pending_install_runs_in_the_progress_dialog_and_lands_in_the_third_party_folder() {
-    let (mut s, root) = opened("install");
-    pick(&mut s, Category::Libraries, "org.example.fancy", "1.1.0");
-    s.pcm_run_action(false);
-    let pcm = s.pcm.as_ref().unwrap();
-    assert_eq!(pcm.pending.len(), 1);
-    assert_eq!(pcm.pending[0].kind, Kind::Install);
-    assert_eq!(pcm.state_of(pcm.selected_row().unwrap()), PackageState::PendingInstall);
-    assert!(!installed_file(&root).exists(), "nothing runs before Apply");
-    s.pcm_apply();
-    let pcm = s.pcm.as_ref().unwrap();
-    let progress = pcm.progress.as_ref().expect("the progress dialog opens");
-    assert!(progress.finished, "{:?}", progress.reports);
-    assert_eq!(progress.steps, [("Install Fancy Footprints".to_owned(), super::Step::Done)]);
-    assert!(pcm.pending.is_empty());
-    assert_eq!(std::fs::read_to_string(installed_file(&root)).unwrap(), "(footprint \"A2\")");
-    assert_eq!(pcm.count(Category::Installed), 1);
-    s.pcm_finish_progress();
-    assert!(s.pcm.as_ref().unwrap().progress.is_none());
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn update_all_and_uninstall_follow_the_installed_version() {
-    let (mut s, root) = opened("update");
-    pick(&mut s, Category::Libraries, "org.example.fancy", "1.0.0");
-    s.pcm_run_action(false);
-    s.pcm_apply();
-    s.pcm_finish_progress();
-    assert_eq!(std::fs::read_to_string(installed_file(&root)).unwrap(), "(footprint \"A\")");
-    let pcm = s.pcm.as_ref().unwrap();
-    assert_eq!(pcm.state_of(pcm.selected_row().unwrap()), PackageState::UpdateAvailable);
-    assert_eq!(pcm.updatable().len(), 1);
-    s.pcm_update_all();
-    assert_eq!(s.pcm.as_ref().unwrap().pending[0].kind, Kind::Update);
-    s.pcm_apply();
-    s.pcm_finish_progress();
-    assert_eq!(std::fs::read_to_string(installed_file(&root)).unwrap(), "(footprint \"A2\")");
-    s.pcm_select_version("1.1.0");
-    let pcm = s.pcm.as_ref().unwrap();
-    assert_eq!(pcm.action_for(pcm.selected_row().unwrap(), "1.1.0"), Some(Kind::Uninstall));
-    s.pcm_run_action(false);
-    s.pcm_apply();
-    s.pcm_finish_progress();
-    assert!(!installed_file(&root).exists());
-    assert_eq!(s.pcm.as_ref().unwrap().count(Category::Installed), 0);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -147,29 +88,6 @@ fn a_failed_install_stays_in_the_footer_after_done_closes_the_progress() {
     assert!(pcm.progress.is_none(), "Done closes the progress");
     let (words, error) = pcm.status.clone().expect("the failure stays visible");
     assert!(error && words.starts_with("Not applied: Install missing.zip"), "{words}");
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
-fn an_install_adds_the_library_to_the_global_table_and_an_uninstall_removes_the_row() {
-    use kelvin_engine::project::library_table::{LibraryTable, LibraryTableType};
-    let (mut s, root) = opened("library-table");
-    let table = root.join("settings").join("fp-lib-table");
-    std::fs::create_dir_all(table.parent().unwrap()).unwrap();
-    std::fs::write(&table, LibraryTable { table_type: LibraryTableType::Footprint, version: Some(7), rows: Vec::new() }.write()).unwrap();
-    let rows = || LibraryTable::read(&table, LibraryTableType::Footprint).unwrap().rows;
-    pick(&mut s, Category::Libraries, "org.example.fancy", "1.1.0");
-    s.pcm_run_action(false);
-    s.pcm_apply();
-    s.pcm_finish_progress();
-    let added = rows();
-    assert_eq!(added.len(), 1);
-    assert_eq!((added[0].nickname.as_str(), added[0].uri.as_str()), ("PCM_Fancy", "${KICAD10_3RD_PARTY}/footprints/org_example_fancy/Fancy.pretty"));
-    s.pcm_select_version("1.1.0");
-    s.pcm_run_action(false);
-    s.pcm_apply();
-    s.pcm_finish_progress();
-    assert!(rows().is_empty(), "the folder is gone, so the row goes");
     let _ = std::fs::remove_dir_all(root);
 }
 

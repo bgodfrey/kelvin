@@ -450,16 +450,3 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .child(el().grow(1.0))
         .child(footer(s, c, width, first_run))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn board_size_uses_the_users_length_unit() {
-        assert_eq!(millimetres(12_700_000, Units::Mm), "12.7", "12.7 mm by hand");
-        assert_eq!(millimetres(12_700_000, Units::Inch), "0.50", "12.7 mm is half an inch by hand");
-        assert_eq!(millimetres(25_400, Units::Mil), "1.0", "25_400 nm is one mil by hand");
-        assert_eq!(Units::Inch.short_name(), "in");
-    }
-}

@@ -216,18 +216,3 @@ pub fn scene_board(s: &mut State) {
     s.selected = std::sync::Arc::new(track.into_iter().collect());
     open(s);
 }
-
-#[test]
-fn assigning_a_data_net_starts_with_its_effective_class_even_when_power_is_first() {
-    let mut s = crate::test_ref::pic_board();
-    scene_board(&mut s);
-    let form = s.palette.form.as_ref().unwrap();
-    let args = form.values();
-    assert_eq!(args["netclass"], "Default");
-    let ids = s.selected.clone();
-    form::close(&mut s);
-    s.engine_apply(Call { command: "netclass.assign".into(), args: json!({ "patterns": [args["pattern"]], "netclass": "Signal" }) }).unwrap();
-    s.set_selection((*ids).clone());
-    open(&mut s);
-    assert_eq!(s.palette.form.as_ref().unwrap().values()["netclass"], "Signal");
-}

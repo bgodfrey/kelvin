@@ -16,17 +16,6 @@ use super::report::Violation;
 use super::run::run_tests;
 use super::tests::{ignore, qa_board, run};
 
-const REGRESSION_IGNORES: [DrcCode; 8] = [
-    DrcCode::InvalidOutline,
-    DrcCode::UnconnectedItems,
-    DrcCode::CopperSliver,
-    DrcCode::StarvedThermal,
-    DrcCode::DrillOutOfRange,
-    DrcCode::ViaDiameter,
-    DrcCode::LibFootprintIssues,
-    DrcCode::LibFootprintMismatch,
-];
-
 fn errors(drc: &DrcBoard, violations: &[Violation]) -> Vec<&'static str> {
     violations.iter().filter(|v| v.severity(&drc.design) == Severity::Error).map(|v| v.code.settings_key()).collect()
 }

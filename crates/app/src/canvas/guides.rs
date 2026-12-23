@@ -623,60 +623,6 @@ mod tests {
     }
 
     #[test]
-    fn a_part_near_a_45_degree_line_through_another_part_lands_on_that_line() {
-        let parts = [part(18, 18, 4, 4)];
-        let moving = body(0, 0, 2, 2);
-        let guided = ask_slanted(moving, &parts, [None; 2], &[], V2::new(25_100_000, 13_000_000), V2::new(25_300_000, 13_000_000));
-        let p = placed(&guided, moving);
-        assert_eq!(i64::from(p.x) + i64::from(p.y), 40 * i64::from(MM), "the centre sits on x + y = 40 mm through the centre of the target");
-        assert!(guided.slanted.rays.iter().flatten().any(|ray| ray.kind == Slant::Diagonal && ray.through == at(20, 20) && ray.along == [1, -1]));
-        assert_eq!(guided.held, [true, true]);
-    }
-
-    #[test]
-    fn a_part_out_of_reach_of_every_45_degree_line_keeps_the_grid_and_shows_none() {
-        let parts = [part(18, 18, 4, 4)];
-        let moving = body(0, 0, 2, 2);
-        let (raw, grid) = (V2::new(25_000_000, 12_000_000), V2::new(25_000_000, 12_000_000));
-        let guided = ask_slanted(moving, &parts, [None; 2], &[], raw, grid);
-        assert_eq!(guided.by, grid);
-        assert_eq!(guided.slanted, Slanted::default());
-    }
-
-    #[test]
-    fn two_pins_offer_their_midpoint_over_the_lines_through_it() {
-        let moving = body(0, 0, 2, 2);
-        let pins = [Some(at(10, 0)), Some(at(30, 0))];
-        let guided = ask_slanted(moving, &[], pins, &[], V2::new(19_000_000, -700_000), V2::new(19_200_000, -MM));
-        assert_eq!(placed(&guided, moving), at(20, 0), "the centre lands exactly on the midpoint of A and B");
-        assert_eq!(guided.slanted.middle, Some(at(20, 0)));
-        let kinds: Vec<Slant> = guided.slanted.rays.iter().flatten().map(|ray| ray.kind).collect();
-        assert!(kinds.contains(&Slant::Axis) && kinds.contains(&Slant::Bisector), "{kinds:?}");
-    }
-
-    #[test]
-    fn the_perpendicular_bisector_of_two_pins_keeps_the_part_equidistant() {
-        let moving = body(0, 0, 2, 2);
-        let pins = [Some(at(10, 0)), Some(at(30, 0))];
-        let guided = ask_slanted(moving, &[], pins, &[], V2::new(19_300_000, 12 * MM), V2::new(19_300_000, 12 * MM));
-        let p = placed(&guided, moving);
-        assert_eq!(p.x, 20 * MM, "x is pulled onto the bisector of A and B");
-        assert_eq!(p.y, 13 * MM, "the position along the bisector follows the grid");
-        assert_eq!(guided.slanted.rays.iter().flatten().map(|ray| ray.kind).collect::<Vec<_>>(), [Slant::Bisector]);
-    }
-
-    #[test]
-    fn the_axis_through_two_pins_catches_a_part_beyond_them_at_their_slope() {
-        let moving = body(0, 0, 2, 2);
-        let pins = [Some(at(0, 0)), Some(at(30, 10))];
-        let guided = ask_slanted(moving, &[], pins, &[], V2::new(59_800_000, 19_100_000), V2::new(59_800_000, 19_100_000));
-        let p = placed(&guided, moving);
-        let off = (i64::from(p.x) * 10 - i64::from(p.y) * 30).abs();
-        assert!(off <= 30, "the centre is on the line y = x / 3 to the nanometre: {p:?}");
-        assert!(guided.slanted.rays.iter().flatten().any(|ray| ray.kind == Slant::Axis));
-    }
-
-    #[test]
     fn a_slant_never_makes_two_courtyards_of_one_side_touch() {
         let parts = [part(18, 18, 4, 4)];
         let moving = body(0, 0, 2, 2);

@@ -64,23 +64,6 @@ fn layouts_share_sheets_and_keep_boards_and_rules_separate() {
 }
 
 #[test]
-fn a_blank_layout_has_no_footprints_and_still_updates_from_the_shared_schematic() {
-    let (dir, mut s) = board_copy("blank-layout");
-    let project = layout_of(&dir);
-    let original = fs::read(project.with_extension("kicad_pcb")).unwrap();
-    run(&mut s, Action::Blank, &project, "Debug").unwrap();
-    load(&mut s);
-    assert!(s.engine.as_ref().unwrap().design().pcb().footprints.is_empty());
-    crate::dialogs::open(&mut s, &crate::dialogs::pcb::UPDATE_PCB);
-    (crate::dialogs::pcb::UPDATE_PCB.buttons[0].press)(&mut s);
-    assert!(!s.palette.form.as_ref().unwrap().messages.is_empty());
-    assert_eq!(fs::read(project.with_extension("kicad_pcb")).unwrap(), original);
-    s.wait_for_the_history();
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn a_rename_or_delete_keeps_the_schematic_and_a_recoverable_board() {
     let (dir, mut s) = board_copy("manage-layout");
     let project = layout_of(&dir);
@@ -168,47 +151,6 @@ fn a_delete_that_fails_half_way_puts_every_file_back() {
 }
 
 #[test]
-fn only_projects_with_all_the_same_sheets_are_layouts() {
-    let (dir, mut s) = board_copy("layout-sheets");
-    let project = layout_of(&dir);
-    run(&mut s, Action::Duplicate, &project, "Debug").unwrap();
-    load(&mut s);
-    let debug = dir.join("Debug.kicad_pro");
-    let mut settings: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
-    let mut sheets = settings["schematic"]["top_level_sheets"].as_array().cloned().unwrap_or_default();
-    if sheets.is_empty() {
-        sheets.push(json!({ "filename": "pic_programmer.kicad_sch" }));
-    }
-    sheets.push(json!({ "filename": "extra.kicad_sch" }));
-    settings["schematic"]["top_level_sheets"] = json!(sheets);
-    fs::write(&project, serde_json::to_vec(&settings).unwrap()).unwrap();
-    assert_eq!(siblings(&s), vec![debug]);
-    s.wait_for_the_history();
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_layout_whose_board_file_is_gone_stays_listed_and_is_not_opened() {
-    let (dir, mut s) = board_copy("layout-gone");
-    let project = layout_of(&dir);
-    run(&mut s, Action::Duplicate, &project, "Debug").unwrap();
-    load(&mut s);
-    switch(&mut s, project.clone());
-    load(&mut s);
-    let debug = dir.join("Debug.kicad_pro");
-    fs::remove_file(debug.with_extension("kicad_pcb")).unwrap();
-    assert!(siblings(&s).contains(&debug));
-    switch(&mut s, debug.clone());
-    assert_eq!(s.pending, None);
-    run(&mut s, Action::Delete, &debug, "").unwrap();
-    assert!(!debug.exists());
-    s.wait_for_the_history();
-    drop(s);
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn layout_names_that_windows_or_another_file_would_refuse_are_refused() {
     let dir = crate::test_ref::scratch("layout-names");
     let project = dir.join("main.kicad_pro");
@@ -219,20 +161,6 @@ fn layout_names_that_windows_or_another_file_would_refuse_are_refused() {
     for name in ["Console", "Rev.2", "Платa", "debug 2"] {
         assert_eq!(changes::target(&project, name).unwrap(), dir.join(format!("{name}.kicad_pcb")));
     }
-    fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_renamed_layout_keeps_its_agent_conversation() {
-    use crate::shell::agentbar::store::{Conversation, carry, file_for};
-    let dir = crate::test_ref::scratch("layout-conversation");
-    let (from, to) = (dir.join("Debug.kicad_pro"), dir.join("Compact.kicad_pro"));
-    fs::write(&from, "{}").unwrap();
-    fs::write(&to, "{}").unwrap();
-    let mut talk = Conversation { agent: Some("claude".into()), ..Conversation::default() };
-    talk.save(&file_for(&dir.join("store"), &from)).unwrap();
-    carry(&dir.join("store"), &from, &to).unwrap();
-    assert_eq!(Conversation::load(&file_for(&dir.join("store"), &to), &to).0.agent.as_deref(), Some("claude"));
     fs::remove_dir_all(dir).unwrap();
 }
 

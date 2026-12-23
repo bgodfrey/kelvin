@@ -67,11 +67,6 @@ pub(super) fn last_action(s: &State) -> Option<(String, String)> {
     Some((entry.label.clone(), entry.author.clone()))
 }
 
-#[cfg(test)]
-pub(super) fn labels(s: &State) -> Vec<String> {
-    entries(s).map(|kept| kept.0.iter().map(|entry| entry.label.clone()).collect()).unwrap_or_default()
-}
-
 impl State {
     fn history_block(&self) -> Option<&'static str> {
         if self.plugin_locks_board() {

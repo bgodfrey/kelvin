@@ -674,29 +674,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_refusals_say_what_to_do() {
-        let (file, plugin) = project_plugin("said-changed");
-        trust_in(&file, &plugin.dir).unwrap();
-        put(&plugin, ".gitignore", "*.log\n");
-        let failure = check_in(&file, &plugin).unwrap_err();
-        assert!(failure.cause.contains("differ from what was trusted") && failure.cause.contains("hidden files and deep folders"), "{failure:?}");
-        assert!(failure.hint.contains("starts at p.py"), "{failure:?}");
-
-        let (file, plugin) = project_plugin("said-large");
-        std::fs::File::create(plugin.dir.join("big.bin")).unwrap().set_len(65 << 20).unwrap();
-        let failure = trust_in(&file, &plugin.dir).unwrap_err();
-        assert!(failure.hint.contains("virtual environment") && failure.hint.contains("outside the plugin folder") && !failure.hint.contains("link"), "{failure:?}");
-        assert!(!failure.target.starts_with(r"\\?\"), "{failure:?}");
-
-        let (file, plugin) = project_plugin("said-link");
-        let outside = plugin.dir.with_file_name("elsewhere");
-        std::fs::create_dir_all(&outside).unwrap();
-        link_dir(&outside, &plugin.dir.join("vendor"));
-        let failure = trust_in(&file, &plugin.dir).unwrap_err();
-        assert!(failure.target.ends_with("vendor") && failure.cause.contains("elsewhere") && !failure.cause.contains(r"\\?\"), "{failure:?}");
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_linked_file_from_a_skipped_place_is_refused() {

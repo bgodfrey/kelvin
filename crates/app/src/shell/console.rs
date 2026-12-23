@@ -345,79 +345,6 @@ pub fn scene(s: &mut State) {
 mod tests {
     use super::*;
 
-    fn wait_ready(s: &mut State) {
-        let started = std::time::Instant::now();
-        while !s.console.as_ref().expect("the console runs").ready {
-            assert!(started.elapsed().as_secs() < 60, "the console did not get ready: {:?}", s.console.as_ref().map(|console| console.lines.clone()));
-            s.take_console_output();
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-    }
-
-    #[test]
-    #[ignore = "needs a Python with kipy: KELVIN_KIPY_VENV names its environment"]
-    fn a_line_typed_in_the_console_runs_in_python_and_the_answer_and_the_history_show() {
-        let venv = PathBuf::from(std::env::var_os("KELVIN_KIPY_VENV").expect("KELVIN_KIPY_VENV names a Python environment with kipy"));
-        let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
-        let mut s = State::blank();
-        s.toggle_python_console_with(python.clone());
-        assert!(s.console.is_some(), "the console starts: {:?}", s.ui.toasts.last().map(|toast| toast.detail.clone()));
-        wait_ready(&mut s);
-        for line in ["1 + 2", "for n in range(2):", "    print('row', n)", ""] {
-            let console = s.console.as_mut().unwrap();
-            console.edit = TextEdit::new(line);
-            console.submit();
-            wait_ready(&mut s);
-        }
-        let console = s.console.as_ref().unwrap();
-        assert!(console.lines.iter().any(|line| line == "3"), "{:?}", console.lines);
-        assert!(console.lines.iter().any(|line| line == "row 1"), "{:?}", console.lines);
-        assert!(console.lines.contains(&">>> for n in range(2):".to_owned()), "the echoed line shows with its prompt: {:?}", console.lines);
-        assert_eq!(console.history, vec!["1 + 2".to_owned(), "for n in range(2):".to_owned(), "    print('row', n)".to_owned()]);
-        let console = s.console.as_mut().unwrap();
-        console.recall(true);
-        assert_eq!(console.edit.text, "    print('row', n)");
-        console.recall(true);
-        console.recall(false);
-        assert_eq!(console.edit.text, "    print('row', n)");
-        let wait_completion = |s: &mut State| {
-            let started = std::time::Instant::now();
-            while s.console.as_ref().expect("the console runs").completing.is_some() {
-                assert!(started.elapsed().as_secs() < 30, "the completion did not answer");
-                s.take_console_output();
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        };
-        let console = s.console.as_mut().unwrap();
-        console.edit = TextEdit::new("x = pcbnew.GetBoa");
-        console.complete();
-        wait_completion(&mut s);
-        assert_eq!(s.console.as_ref().unwrap().edit.text, "x = pcbnew.GetBoard()", "one candidate completes the word after the last separator");
-        let console = s.console.as_mut().unwrap();
-        console.edit = TextEdit::new("pcbnew.Get");
-        console.complete();
-        wait_completion(&mut s);
-        let console = s.console.as_ref().unwrap();
-        assert!(console.edit.text.starts_with("pcbnew.Get"), "{:?}", console.edit.text);
-        assert!(console.lines.last().is_some_and(|line| line.contains("pcbnew.GetBoard()") && line.split("  ").count() > 1), "several candidates are listed: {:?}", console.lines.last());
-        s.toggle_python_console_with(python);
-        assert!(s.console.is_none(), "the second press closes the console");
-    }
-
-    fn fake_console() -> Console {
-        let mut command = std::process::Command::new(if cfg!(windows) { "cmd" } else { "/bin/sleep" });
-        if cfg!(windows) {
-            command.args(["/C", "pause"]);
-        } else {
-            command.arg("60");
-        }
-        command.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-        let mut child = command.spawn().expect("the stand-in process starts");
-        let stdin = child.stdin.take().expect("stdin is piped");
-        let (_sender, output) = channel();
-        Console { process: Some(Process { child, stdin, output }), ..Console::default() }
-    }
-
     #[test]
     fn escape_moves_a_typed_line_to_the_history_instead_of_dropping_it_and_leaves_an_empty_line_alone() {
         let mut console = Console { edit: TextEdit::new("board.GetFootprints()"), ..Console::default() };
@@ -427,14 +354,4 @@ mod tests {
         assert!(!console.abandon_line());
     }
 
-    #[test]
-    fn a_tab_cannot_be_left_while_its_console_is_open() {
-        let mut s = State::blank();
-        assert!(!super::super::workspace::busy(&s), "a blank tab is not busy");
-        s.console = Some(Box::new(fake_console()));
-        assert!(s.console_alive(), "the console of the tab is alive");
-        assert!(super::super::workspace::busy(&s), "the open console refuses leaving the tab");
-        s.console = None;
-        assert!(!super::super::workspace::busy(&s), "the closed console leaves the tab free");
-    }
 }

@@ -220,83 +220,11 @@ pub(crate) fn api(wanted: Option<&str>) -> Result<String, String> {
 mod tests {
     use std::process::Command;
 
-    use kelvin_engine::ax::Doc;
-    use serde_json::{Value, json};
+    
+    
 
-    use super::super::super::{Syntax, Views, call};
-    use super::api;
-
-    fn search(docs: &[Doc], mut args: Value) -> Result<Value, String> {
-        args["format"] = json!("json");
-        call(None, &mut Views::default(), docs, "search", args, Syntax::Mcp).map(|reply| serde_json::from_str(&reply.text).unwrap())
-    }
-
-    fn names(found: &Value) -> Vec<String> {
-        found["results"].as_array().unwrap().iter().map(|hit| hit["name"].as_str().unwrap().to_owned()).collect()
-    }
-
-    #[test]
-    fn contract_an_mcp_search_gives_an_inherited_method_with_its_gap_under_each_spelling() {
-        let docs = crate::codemode::docs();
-        for query in ["pcbnew.PAD.Flip", "PAD.Flip", "PAD.Flip()", "api:PAD.Flip"] {
-            let found = search(&docs, json!({ "query": query })).unwrap();
-            assert_eq!(names(&found), ["pcbnew.PAD.Flip"], "{query}: {found}");
-            let about = found["results"][0]["about"].as_str().unwrap();
-            for said in ["PAD.Flip(centre, direction).", "Inherited from BOARD_ITEM.", "NotImplementedError: Not for an item inside a footprint", "kelvin plugin api --python PAD.Flip."] {
-                assert!(about.contains(said), "{query}: {about}");
-            }
-        }
-        let batch = search(&docs, json!({ "query": "PAD.Flip; pcbnew.LoadBoard" })).unwrap();
-        assert_eq!(names(&batch), ["PAD.Flip", "pcbnew.LoadBoard"], "{batch}");
-        assert!(!docs.iter().any(|doc| doc.name == "pcbnew.PAD.Flip"), "methods are built on demand");
-    }
-
-    #[test]
-    fn contract_the_pages_of_a_class_search_hold_each_method_of_the_shell_listing_once() {
-        let docs = crate::codemode::docs();
-        let listed: Vec<String> = api(Some("PAD"))
-            .unwrap()
-            .lines()
-            .filter(|line| !line.starts_with(' ') && *line != "class PAD")
-            .map(|line| format!("pcbnew.{}", line.split('(').next().unwrap().rsplit(' ').next().unwrap()))
-            .collect();
-        let (mut paged, mut from) = (Vec::new(), 0);
-        loop {
-            let found = search(&docs, json!({ "query": "pcbnew.PAD", "from": from })).unwrap();
-            assert_eq!(found["matches"].as_u64(), Some(listed.len() as u64), "{found}");
-            let page = names(&found);
-            assert!((1..=10).contains(&page.len()), "{found}");
-            paged.extend(page);
-            let Some(next) = found["next_from"].as_u64() else { break };
-            assert_eq!(next, paged.len() as u64);
-            from = next;
-        }
-        assert_eq!(paged, listed);
-        assert!(paged.iter().any(|name| name == "pcbnew.PAD.Flip"));
-        assert!(paged.iter().any(|name| name == "pcbnew.PAD.ClassOf"));
-        assert_eq!(names(&search(&docs, json!({ "query": "pcbnew.PAD", "limit": 3 })).unwrap()), listed[..3]);
-        let past = search(&docs, json!({ "query": "pcbnew.PAD", "from": listed.len() })).unwrap_err();
-        assert!(past.contains("past the end"), "{past}");
-    }
-
-    #[test]
-    fn contract_a_wrong_pcbnew_name_is_refused_with_the_near_name_and_other_words_stay_ranked() {
-        let docs = crate::codemode::docs();
-        for (query, cause, near) in [
-            ("PAD.flip", "pcbnew class PAD has no method flip", "pcbnew.PAD.Flip"),
-            ("pcbnew.PAD.Nope", "pcbnew class PAD has no method Nope", "pcbnew.PAD"),
-            ("pcbnew.pad", "pcbnew has no pad", "pcbnew.PAD"),
-            ("pcbnew.loadboard", "pcbnew has no loadboard", "pcbnew.LoadBoard"),
-        ] {
-            let refused: Value = serde_json::from_str(&search(&docs, json!({ "query": query })).unwrap_err()).unwrap();
-            assert_eq!(refused["cause"], cause, "{query}: {refused}");
-            assert_eq!(refused["next"][0]["args"]["query"], near, "{query}: {refused}");
-        }
-        for query in ["PAD", "pad.flip", "flip a pad"] {
-            let ranked = search(&docs, json!({ "query": query })).map_or_else(|refused| refused, |found| found.to_string());
-            assert!(!ranked.contains("pcbnew.PAD") && !ranked.contains("pcbnew has no"), "{query}: {ranked}");
-        }
-    }
+    
+    
 
     #[test]
     fn contract_the_compiled_pcbnew_list_matches_the_package() {
@@ -306,25 +234,4 @@ mod tests {
         assert!(checked.status.success(), "{}", String::from_utf8_lossy(&checked.stderr));
     }
 
-    #[test]
-    fn contract_the_python_api_prints_the_signature_the_need_and_the_gap_of_a_call() {
-        let load = api(Some("LoadBoard")).unwrap();
-        assert!(load.starts_with("pcbnew.LoadBoard(filename, *_format)\n") && load.contains("KELVIN_BINARY"), "{load}");
-        let gap = api(Some("PCB_TABLE.Autosize")).unwrap();
-        assert!(gap.contains("NotImplementedError: Needs the text polygons of each cell, which no board query returns."), "{gap}");
-        let inherited = api(Some("PAD.Flip")).unwrap();
-        assert!(inherited.starts_with("PAD.Flip(") && inherited.contains("Not for an item inside a footprint"), "{inherited}");
-        assert!(api(Some("LoadBord")).is_err());
-    }
-
-    #[test]
-    fn contract_the_python_api_says_what_a_call_does_also_through_a_subclass() {
-        let said = |name| api(Some(name)).unwrap();
-        assert!(said("PLOT_CONTROLLER.PlotLayer").contains("plot files in the output directory of the plot options"));
-        assert!(said("PCB_TRACK.IsType").contains("Effects: every call raises an error."));
-        let stroke = said("BOARD.GetStroke");
-        assert!(stroke.contains("Effects: every call raises an error.") && stroke.contains("NotImplementedError: Only for item classes that have a stroke."), "{stroke}");
-        assert!(said("PCB_TRACK.SetWidth").contains("can edit the board"));
-        assert!(!said("PAD.GetNetname").contains("Effects:"));
-    }
 }

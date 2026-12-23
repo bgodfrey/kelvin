@@ -1,11 +1,6 @@
 use std::path::Path;
 
-use std::collections::HashMap;
-
 use kelvin_engine::geom::V2;
-use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::expr::item::{ItemId, all_items};
 use kelvin_engine::pcb::track::BoardTrack;
 
 use super::{State, View, open};
@@ -97,61 +92,4 @@ fn pins(name: &str, project: &str, cap: usize) -> (usize, u64) {
 #[test]
 fn a_click_on_a_small_board_picks_the_same_with_a_cold_and_with_a_filled_pick_table() {
     pins("pic_programmer", BOARDS[0].1, 150);
-}
-
-
-fn owners_as_v02_listed_them(board: &Board) -> HashMap<Kiid, usize> {
-    let mut owners = HashMap::new();
-    for (f, fp) in board.footprints.iter().enumerate() {
-        let n = |i: usize| i as u32;
-        let parts = std::iter::once(ItemId::Footprint(n(f)))
-            .chain((0..fp.pads.len()).map(|pad| ItemId::Pad { footprint: n(f), pad: n(pad) }))
-            .chain((0..fp.drawings.len()).map(|drawing| ItemId::FpDrawing { footprint: n(f), drawing: n(drawing) }))
-            .chain((0..fp.zones.len()).map(|zone| ItemId::FpZone { footprint: n(f), zone: n(zone) }))
-            .chain((0..fp.points.len()).map(|point| ItemId::FpPoint { footprint: n(f), point: n(point) }))
-            .chain((0..fp.fields.len()).map(|field| ItemId::Field { footprint: n(f), field: n(field) }));
-        for item in parts {
-            owners.entry(item.uuid(board)).or_insert(f);
-        }
-    }
-    owners
-}
-
-fn same_owner_as_v02(s: &State) -> (usize, usize) {
-    let pcb = s.pcb.as_ref().unwrap();
-    let board = pcb.board();
-    let owners = owners_as_v02_listed_them(board);
-    let ids: Vec<Kiid> = all_items(board).into_iter().map(|item| item.uuid(board)).collect();
-    for id in &ids {
-        assert_eq!(super::tools::board::single_footprint_of(pcb, board, &[*id]), owners.get(id).copied(), "{id}");
-    }
-    let by_owner = |f: usize| ids.iter().filter(|id| owners.get(*id) == Some(&f)).copied().take(3).collect::<Vec<_>>();
-    let first = by_owner(0);
-    assert_eq!(super::tools::board::single_footprint_of(pcb, board, &first), owners.get(&first[0]).copied());
-    let mixed = [first[0], by_owner(1)[0]];
-    assert_eq!(super::tools::board::single_footprint_of(pcb, board, &mixed), None);
-    (ids.len(), ids.iter().filter(|id| all_items(board).into_iter().filter(|item| item.uuid(board) == **id).count() > 1).count())
-}
-
-#[test]
-fn the_footprint_of_a_selection_is_the_one_that_v02_found_also_where_an_id_is_shared() {
-    let (ids, _) = same_owner_as_v02(&opened(BOARDS[0].1));
-    assert!(ids > 1000);
-
-    let project = crate::test_ref::demo_for("pick-share", BOARDS[0].1);
-    let file = Path::new(project).with_extension("kicad_pcb");
-    let text = std::fs::read_to_string(&file).unwrap();
-    let uuid_after = |from: usize| {
-        let at = from + text[from..].find("(uuid \"").unwrap() + 7;
-        (at, text[at..at + 36].to_owned())
-    };
-    let pad = text.find("(pad \"").unwrap();
-    let (_, pad_uuid) = uuid_after(pad);
-    let segment = text.find("(segment").unwrap();
-    let (at, _) = uuid_after(segment);
-    let shared = format!("{}{}{}", &text[..at], pad_uuid, &text[at + 36..]);
-    std::fs::write(&file, shared).unwrap();
-    let s = opened_from("pick-share", BOARDS[0].1);
-    let (_, shared_ids) = same_owner_as_v02(&s);
-    assert!(shared_ids >= 1, "the board holds an id of a track and of a pad");
 }

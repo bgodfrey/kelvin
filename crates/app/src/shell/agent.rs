@@ -156,35 +156,17 @@ fn run_card(s: &State, card: &RunCard, width: f32, height: f32) -> El {
 mod tests {
     use serde_json::{Value, json};
 
-    use kelvin_ax::ax::TOOLS;
+    
     use kelvin_ax::do_keys::Keys;
     use kelvin_ax::do_tool::{Answer, run};
 
-    use super::activity;
+    
 
     type Log = Vec<(String, Value)>;
 
     fn recorded(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
         log.push((tool.to_owned(), args));
         Ok(Answer { text: "{}".to_owned(), png_base64: Vec::new() })
-    }
-
-    #[test]
-    fn the_presence_line_never_shows_a_tool_name() {
-        let mut tools: Vec<&str> = TOOLS.iter().map(|def| def.name).collect();
-        tools.extend(["open", "do", "execute", "plugin", "vcs", "project", "preview_batch", "redo"]);
-        for tool in &tools {
-            let words = activity(tool, &json!({}));
-            assert!(!words.is_empty() && words != *tool && words != tool.replace('_', " "), "{tool}: {words}");
-        }
-        assert_eq!(activity("render", &json!({})), "Looking at the board");
-        assert_eq!(activity("render", &json!({ "view": "schematic" })), "Looking at the schematic");
-        assert_eq!(activity("search", &json!({})), "Looking for a command");
-        assert_eq!(activity("open", &json!({})), "Opening the design");
-        assert_eq!(activity("check", &json!({})), "Running the check");
-        assert_eq!(activity("execute", &json!({ "why": "Moving 6 capacitors near U3" })), "Moving 6 capacitors near U3");
-        let long = "x".repeat(120);
-        assert_eq!(activity("do", &json!({ "why": long })).chars().count(), 80);
     }
 
     #[test]

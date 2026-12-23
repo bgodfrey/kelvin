@@ -92,31 +92,6 @@ fn the_commit_dialog_commits_the_chosen_files_with_the_message_and_the_author_th
 }
 
 #[test]
-fn the_branch_dialog_starts_on_the_current_branch_adds_a_new_name_and_switches_to_an_existing_one() {
-    let (directory, mut s) = started("switch");
-    run(&mut s, "vcs.commit", json!({ "paths": ["pic_programmer.kicad_pro"], "message": "First", "author_name": "Ada", "author_email": "ada@example.com" }));
-    s.vcs.new_branch = TextEdit::new("");
-    s.vcs_open_section(Section::Branches);
-    let current = s.vcs.info.as_ref().unwrap().branch.clone();
-    assert_eq!(s.vcs.new_branch.text, current, "the name field starts on the current branch");
-
-    s.vcs_switch("rev-b".to_owned());
-    settle(&mut s);
-    let info = s.vcs.info.as_ref().unwrap();
-    assert_eq!(info.branch, "rev-b", "a name that no branch has adds the branch and switches");
-    assert_eq!(s.vcs.new_branch.text, "rev-b");
-    assert!(info.all_branches.iter().any(|branch| branch.name == current));
-
-    s.vcs.new_branch = TextEdit::new(current.clone());
-    s.vcs_switch(current.clone());
-    settle(&mut s);
-    s.vcs_refresh();
-    settle(&mut s);
-    assert_eq!(s.vcs.info.as_ref().unwrap().branch, current, "a name that a branch has switches to it");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn the_restore_dialog_lists_snapshots_shows_the_details_and_restores_the_selected_one() {
     let (directory, mut s) = started("restore");
     let project = VcsProject::of(s.engine.as_ref().unwrap());

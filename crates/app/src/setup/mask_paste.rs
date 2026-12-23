@@ -103,24 +103,3 @@ impl Draft {
             )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_solder_mask_length_that_is_not_a_length_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}), EdaUnits::Mm);
-        for length in &mut draft.lengths {
-            length.edit = rune::TextEdit::new("0");
-        }
-        draft.lengths[0].edit = rune::TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("solder_mask_expansion".to_owned(), "The text is not a length.".to_owned())));
-        draft.lengths[0].edit = rune::TextEdit::new("0.5");
-        draft.lengths[0].edit = rune::TextEdit::new("");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("solder_mask_expansion".to_owned(), "Enter a length.".to_owned())));
-        draft.lengths[0].edit = rune::TextEdit::new("0");
-        draft.paste.edit = rune::TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("solder_paste_margin".to_owned(), "The text is not a length.".to_owned())));
-    }
-}

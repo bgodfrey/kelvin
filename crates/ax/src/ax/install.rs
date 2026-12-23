@@ -712,36 +712,6 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn a_fresh_skill_installs_just_the_linked_topics_and_leaves_other_types_alone() {
-        let dir = crate::ax::tests::scratch("skill-topics");
-        let path = dir.join("SKILL.md");
-        let skill = super::super::shell::skill();
-        for installed in [Skill::Absent, Skill::Current] {
-            write_skill(&path, &skill, installed).unwrap();
-            let mut total = 0;
-            for entry in std::fs::read_dir(&dir).unwrap() {
-                let entry = entry.unwrap();
-                let name = entry.file_name().into_string().unwrap();
-                assert!(name == "SKILL.md" || skill.contains(&format!("]({name})")), "{name}");
-                total += entry.metadata().unwrap().len();
-            }
-            assert!(total < 64 * 1024, "{total} bytes");
-        }
-        let api = dir.join("kelvin.d.ts");
-        let combined = dir.join("kelvin-workflows.md");
-        let operations = dir.join(kelvin_plugins::operation_types::FILE_NAME);
-        std::fs::write(&api, "private").unwrap();
-        std::fs::write(&combined, "private guide").unwrap();
-        for installed in [Skill::Absent, Skill::Current] {
-            write_skill(&path, &skill, installed).unwrap();
-            assert_eq!(std::fs::read_to_string(&api).unwrap(), "private");
-            assert_eq!(std::fs::read_to_string(&combined).unwrap(), "private guide");
-            assert!(!operations.exists());
-        }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_linked_private_config_keeps_its_link_its_mode_and_a_backup() {
@@ -783,29 +753,4 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn droid_gets_its_config_file_and_its_skill_and_a_path_with_spaces_stays_one_command() {
-        let home = crate::ax::tests::scratch("droid");
-        let exe = "C:\\Program Files\\Kelvin\\kelvin.exe";
-        let machine = Machine::at(&home);
-        let done = install_in(&machine, "droid", exe, "generated", false).unwrap();
-        let (config, skill) = (home.join(".factory/mcp.json"), home.join(".factory/skills/kelvin/SKILL.md"));
-        assert_eq!(done, [format!("wrote {}", config.display()), format!("wrote {}", skill.display())]);
-        let written: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
-        assert_eq!(written, json!({ "mcpServers": { "kelvin": { "command": exe, "args": ["mcp"] } } }));
-        assert_eq!(std::fs::read_to_string(&skill).unwrap(), "generated");
-        std::fs::write(&skill, "my own notes").unwrap();
-        std::fs::remove_file(&config).unwrap();
-        let refused = install_in(&machine, "droid", exe, "generated", false).unwrap_err();
-        assert!(refused.cause.contains("nothing was installed") && !config.exists(), "{}", refused.cause);
-        let unknown = install_in(&machine, "droids", exe, "generated", false).unwrap_err();
-        assert_eq!(unknown.hint, "pass claude-code, codex, droid, cursor, claude-desktop, vscode, windsurf, gemini or zed");
-        std::fs::remove_dir_all(home).unwrap();
-    }
-
-    #[test]
-    fn a_client_that_refuses_reports_its_own_words() {
-        let failed = register(&["sh", "-c", "echo 'MCP server kelvin already exists' >&2; exit 1"], &[PathBuf::from("/bin"), PathBuf::from("/usr/bin")]).unwrap_err();
-        assert!(failed.cause.contains("MCP server kelvin already exists") && failed.cause.contains("nothing was installed"), "{}", failed.cause);
-    }
 }

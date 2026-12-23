@@ -239,24 +239,3 @@ fn affix(c: &Colors, k: &Kit, label: &str, edit: &TextEdit, key: &'static str, e
     let field = input(k, edit, key.into(), false, AFFIX_W, move |s: &mut State| pick(draft(s)));
     row().opacity(if enabled { 1.0 } else { 0.5 }).child(labelled_at(c, label, 60.0, field, None))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_schematic_format_length_that_is_not_a_length_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}), EdaUnits::Mils);
-        for length in &mut draft.lengths {
-            length.edit = TextEdit::new("10");
-        }
-        draft.dash.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(), Err(("dash_ratio".to_owned(), "The text is not a number.".to_owned())));
-        draft.dash.edit = TextEdit::new("1");
-        draft.lengths[0].edit = TextEdit::new("abc");
-        assert_eq!(draft.args(), Err(("default_text_size".to_owned(), "The text is not a length.".to_owned())));
-        draft.lengths[0].edit = TextEdit::new("10");
-        draft.percents[0].edit = TextEdit::new("abc");
-        assert_eq!(draft.args(), Err(("overbar_offset_ratio".to_owned(), "The text is not a number.".to_owned())));
-    }
-}

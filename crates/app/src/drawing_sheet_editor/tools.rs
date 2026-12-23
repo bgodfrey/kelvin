@@ -732,9 +732,3 @@ pub fn active(s: &State) -> Option<Kind> {
 pub fn wants_image(s: &State) -> bool {
     matches!(s.ds.as_ref().and_then(|ed| ed.tools.tool.as_ref()), Some(Tool::Place { kind: Kind::Bitmap, .. }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

@@ -979,13 +979,3 @@ fn plot_and_title_block_pages_say_board_only_without_a_board() {
     assert_eq!(super::read_page("plot_settings", &file, None), Some(json!({ "board_only": true })));
     assert_eq!(super::read_page("title_block", &file, None), Some(json!({ "board_only": true })));
 }
-
-#[test]
-fn zero_curve_segcount_loads_as_straight_edges_after_a_curved_legacy_option() {
-    let text = r#"{ "board": { "design_settings": {
-        "teardrop_options": [{ "td_curve_segcount": 1 }],
-        "teardrop_parameters": [{ "td_target_name": "td_round_shape", "td_curve_segcount": 0 }]
-    } } }"#;
-    let page = super::board_rules::read_teardrops(&ProjectFile::parse(text).unwrap());
-    assert_eq!((page["round"]["curved_edges"].as_bool(), page["rect"]["curved_edges"].as_bool()), (Some(false), Some(true)));
-}

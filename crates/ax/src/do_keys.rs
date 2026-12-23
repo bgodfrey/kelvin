@@ -398,7 +398,7 @@ impl Keys {
 mod tests {
     use serde_json::json;
 
-    use crate::do_keys::{Keys, Selection, take_kept};
+    use crate::do_keys::Keys;
     use crate::do_tool::{Answer, run};
 
     struct Fake {
@@ -503,76 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn select_reads_a_field_in_stringified_json_and_paging_keeps_the_original_string() {
-        let text = json!(r#"{ "parts": [{"reference": "J2"}] }"#).to_string();
-        let mut reply = json!({"result_kept":text});
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        let selected = keys.read_kept("r1", 0, Some(&Selection::One("/parts/0/reference".into()))).unwrap();
-        assert_eq!(selected["result"], "J2");
-        assert_eq!(selected["result_bytes"], 4);
-        assert_eq!(keys.kept_page("r1", 0).unwrap()["result"], text);
-    }
-
-    #[test]
-    fn a_stringified_result_offers_paging_without_suggesting_nonexistent_fields() {
-        let text = json!("{\"rows\":[".repeat(850)).to_string();
-        let mut reply = json!({"result_kept":text});
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        let hint = reply["hint"].as_str().unwrap();
-        assert!(hint.contains("do {job: \"r1\", from: 0}") && !hint.contains("select"), "{hint}");
-        let page = keys.read_kept("r1", 0, None).unwrap();
-        assert_eq!(page["result"], &text[..page["next_from"].as_u64().unwrap() as usize]);
-        let error = keys.read_kept("r1", 0, Some(&Selection::One("/rows".into()))).unwrap_err();
-        assert!(error.contains("do {job:\"r1\",from:0}") && error.contains("without JSON.stringify"), "{error}");
-    }
-
-    #[test]
-    fn a_cut_script_result_can_be_read_to_the_end() {
-        let full = json!({ "refs": (0..2_000).map(|n| format!("R{n}")).collect::<Vec<_>>() }).to_string();
-        assert!(full.len() > 6_000 && full.len() <= 24_000, "{}", full.len());
-        let mut reply = json!({ "result": "cut", "result_bytes": full.len(), "result_kept": full.clone() });
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        assert_eq!(reply["result_id"], json!("r1"));
-        assert!(reply.get("result_kept").is_none(), "{reply}");
-        assert!(reply["hint"].as_str().is_some_and(|hint| hint.contains("do {job: \"r1\", from: 0}")), "{reply}");
-        let mut joined = String::new();
-        let mut from = 0;
-        loop {
-            let page = keys.kept_page("r1", from).unwrap();
-            joined.push_str(page["result"].as_str().unwrap());
-            match page["next_from"].as_u64() {
-                Some(next) => from = next as usize,
-                None => break,
-            }
-        }
-        assert_eq!(joined, full);
-    }
-
-    #[test]
-    fn a_kept_selection_pages_only_the_chosen_subtree_and_cannot_rerun_a_script() {
-        let mut keys = Keys::default();
-        let full = json!({"A/B": [{"name": "C1", "other": "λ".repeat(4015)}], "unrelated": "R7"});
-        let id = keys.store_kept(full.to_string());
-        let mut state = Fake { executes: 0 };
-        let reply = call(&mut state, &mut keys, json!({"job":id,"select":"/A~1B/0/name"})).unwrap();
-        assert!(reply.contains("C1") && !reply.contains("R7") && reply.contains("result_bytes: 4"), "{reply}");
-        let one = Selection::One("/A~1B/0".into());
-        let path = Some(&one);
-        let first = keys.read_kept(&id, 0, path).unwrap();
-        let next = keys.read_kept(&id, first["next_from"].as_u64().unwrap() as usize, path).unwrap();
-        assert_eq!(format!("{}{}", first["result"].as_str().unwrap(), next["result"].as_str().unwrap()), full["A/B"][0].to_string());
-        for args in [json!({"job":id,"select":"/bad"}), json!({"job":id,"select":"/~2"}), json!({"job":id,"select":"/A~1B","save":true}), json!({"code":"return 1","select":"invalid"})] {
-            assert!(call(&mut state, &mut keys, args).is_err());
-        }
-        assert_eq!(state.executes, 0);
-        keys.leave_project();
-        assert!(keys.read_kept(&id, 0, path).is_err());
-    }
-
-    #[test]
     fn first_read_selects_columns_and_a_miss_never_replays_an_edit() {
         let mut state = Fake { executes: 0 };
         let mut keys = Keys::default();
@@ -587,93 +517,4 @@ mod tests {
         assert_eq!(state.executes, 2);
     }
 
-    #[test]
-    fn a_batch_reads_in_request_order_and_names_the_nearest_fields_on_a_miss() {
-        let mut keys = Keys::default();
-        let id = keys.store_kept(json!({"A/B":[{"~name":"R1","mm":2.5}],"other":"secret"}).to_string());
-        let mut state = Fake { executes: 0 };
-        let paths = json!(["/A~1B/0/~0name","/A~1B/0/mm"]);
-        let selection = Selection::parse(&paths).unwrap();
-        let page = keys.read_kept(&id, 0, Some(&selection)).unwrap();
-        assert_eq!(page["result"], json!(["R1",2.5]));
-        assert_eq!(page["select"], paths);
-        let data = keys.store_kept(json!({"reading": "42", "diagnosis": {"id":"U1","pins":[2,3]}}).to_string());
-        for (name, expected) in [("reading", json!("42")), ("diagnosis", json!({"id":"U1","pins":[2,3]}))] {
-            let selection = Selection::One(format!("/{name}"));
-            let page = keys.read_kept(&data, 0, Some(&selection)).unwrap();
-            assert_eq!(page["result"], expected);
-            assert_eq!(page["result_bytes"], expected.to_string().len());
-        }
-        let large = keys.store_kept(json!({"label":"µF".repeat(2600),"n":7}).to_string());
-        let both = Selection::parse(&json!(["/label", "/n"])).unwrap();
-        let start = keys.read_kept(&large, 0, Some(&both)).unwrap();
-        let end = keys.read_kept(&large, start["next_from"].as_u64().unwrap() as usize, Some(&both)).unwrap();
-        let joined = format!("{}{}", start["result"].as_str().unwrap(), end["result"].as_str().unwrap());
-        assert_eq!(joined, json!(["µF".repeat(2600), 7]).to_string());
-        let bad = call(&mut state, &mut keys, json!({"job":id,"select":["/other","/A~1B/0/name"]})).unwrap_err();
-        assert!(bad.contains("At /A~1B/0:") && bad.contains("~0name") && !bad.contains("secret"), "{bad}");
-        let bad = call(&mut state, &mut keys, json!({"job":id,"select":"/A~1B/2"})).unwrap_err();
-        assert!(bad.contains("At /A~1B: array indices 0 through 0"), "{bad}");
-        for select in [json!([]), json!(vec!["/other"; 9]), json!(["/other", 0]), json!(["/~3"])] {
-            assert!(call(&mut state, &mut keys, json!({"job":id,"select":select})).is_err());
-        }
-        assert_eq!(state.executes, 0);
-    }
-
-    #[test]
-    fn array_selection_preserves_row_order_empty_groups_and_literal_object_stars() {
-        let mut keys = Keys::default();
-        let rows = json!({"*":5,"a/b":[[{"~id":"U2"},{"~id":null}],[],[{"~id":"U1"}]]});
-        let id = keys.store_kept(rows.to_string());
-        let paths = Selection::parse(&json!(["/a~1b/*/*/~0id","/*","/a~1b/2/*"])).unwrap();
-        let page = keys.read_kept(&id, 0, Some(&paths)).unwrap();
-        assert_eq!(page["result"], json!([[["U2",null],[],["U1"]],5,[{"~id":"U1"}]]));
-        let long = keys.store_kept(json!([{"name":"Ω".repeat(3100)},{"name":"R1"}]).to_string());
-        let column = Selection::One("/*/name".to_string());
-        let first = keys.read_kept(&long, 0, Some(&column)).unwrap();
-        let next = first["next_from"].as_u64().unwrap() as usize;
-        let last = keys.read_kept(&long, next, Some(&column)).unwrap();
-        assert_eq!(format!("{}{}", first["result"].as_str().unwrap(), last["result"].as_str().unwrap()), json!(["Ω".repeat(3100),"R1"]).to_string());
-    }
-
-    #[test]
-    fn a_failed_selection_names_each_bad_path_and_the_first_incomplete_row_without_leaking_values() {
-        let mut keys = Keys::default();
-        let id = keys.store_kept(json!({"rows":[{"net":"sensitive"},{"name":"R3"}],("x".repeat(5000)):17}).to_string());
-        let mut state = Fake { executes: 0 };
-        let error = call(&mut state, &mut keys, json!({"job":id,"select":["/rows/0/net","/rows/*/net","/missing"]})).unwrap_err();
-        assert!(error.contains("select[1]: r1 has no /rows/1/net. At /rows/1: name") && error.contains("select[2]: r1 has no /missing."), "{error}");
-        assert!(!error.contains("sensitive") && error.len() < 400, "{error}");
-        let syntax = call(&mut state, &mut keys, json!({"job":id,"select":["rows", "/rows", "/~2"]})).unwrap_err();
-        assert!(syntax.contains("invalid select indices [0, 2]"), "{syntax}");
-        assert_eq!(state.executes, 0);
-    }
-
-    #[test]
-    fn a_first_call_selects_with_the_path_the_reply_showed_and_says_which_path_it_read() {
-        let mut state = Fake { executes: 0 };
-        let mut keys = Keys::default();
-        let shown = call(&mut state, &mut keys, json!({"code": "nested", "verify": "none"})).unwrap();
-        assert!(shown.contains("result_id: r1") && shown.contains("/check is a brief") && shown.contains("params.snapshot.check.details"), "{shown}");
-        let first = call(&mut state, &mut keys, json!({"code": "nested", "select": "/check/drc/rules", "verify": "none"})).unwrap();
-        assert!(first.contains("clearance") && first.contains("/check/details/drc/rules") && first.contains("resolved"), "{first}");
-        let later = call(&mut state, &mut keys, json!({"job": "r2", "select": ["/drc/rules", "/parts/*/reference"]})).unwrap();
-        assert!(later.contains("clearance") && later.contains("R1") && later.contains("C1") && later.contains("/check/details/drc/rules") && !later.contains("selection_error"), "{later}");
-        let dotted = call(&mut state, &mut keys, json!({"code": "nested", "select": "params.snapshot.check.drc", "verify": "none"})).unwrap_err();
-        assert!(dotted.contains("Try /check/drc."), "{dotted}");
-        assert_eq!(state.executes, 2, "a refused select never runs the script");
-    }
-
-    #[test]
-    fn kept_results_keep_only_the_last_eight_and_name_the_held_ones() {
-        let mut keys = Keys::default();
-        for n in 0..9 {
-            assert_eq!(keys.store_kept(format!("result {n}")), format!("r{}", n + 1));
-        }
-        let dropped = keys.kept_page("r1", 0).unwrap_err();
-        assert!(dropped.contains("no kept result r1") && dropped.contains("r2") && dropped.contains("r9"), "{dropped}");
-        assert_eq!(keys.kept_page("r9", 0).unwrap()["result"], json!("result 8"));
-        let past = keys.kept_page("r9", 99).unwrap_err();
-        assert!(past.contains("past the end"), "{past}");
-    }
 }

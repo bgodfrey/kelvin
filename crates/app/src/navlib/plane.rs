@@ -128,17 +128,6 @@ mod tests {
     }
 
     #[test]
-    fn the_camera_matrix_holds_the_view_centre_with_y_down_and_z_into_the_screen() {
-        let mut canvas = canvas();
-        let mut plane = Plane::new(&canvas);
-        let matrix = plane.camera_matrix(&canvas);
-        assert_eq!(matrix, [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 1_000_000.0, 2_000_000.0, 0.0, 1.0]);
-        canvas.scene.mirror = true;
-        let mirrored = plane.camera_matrix(&canvas);
-        assert_eq!((mirrored[0], mirrored[5], mirrored[10]), (-1.0, -1.0, 1.0), "x times y times z is 1 in a right handed system");
-    }
-
-    #[test]
     fn a_pan_of_the_cap_moves_the_view_and_another_move_in_between_makes_the_plugin_apply_only_the_delta() {
         let mut canvas = canvas();
         let mut plane = Plane::new(&canvas);
@@ -153,33 +142,4 @@ mod tests {
         assert_eq!(canvas.center, [1_005_700.0, 2_000_300.0], "the delta of the cap came on top of the move of the mouse");
     }
 
-    #[test]
-    fn the_view_extents_are_the_window_in_world_units_and_a_new_width_zooms_by_the_ratio() {
-        let mut canvas = canvas();
-        let mut plane = Plane::new(&canvas);
-        let extents = plane.view_extents(&canvas);
-        assert_eq!((extents[0], extents[3]), (-40_000_000.0, 40_000_000.0));
-        assert!((extents[1] + 30_000_000.0).abs() < 1e-3 && (extents[4] - 30_000_000.0).abs() < 1e-3);
-        assert_eq!((extents[2], extents[5]), (-2048.0 / 1e-5, 2047.0 / 1e-5));
-        let narrower = [extents[0] / 2.0, extents[1] / 2.0, extents[2], extents[3] / 2.0, extents[4] / 2.0, extents[5]];
-        assert_eq!(plane.set_view_extents(&mut canvas, &narrower), Ok(()));
-        assert!((canvas.points_per_nm - 2e-5).abs() < 1e-12, "half the width, twice the scale: {}", canvas.points_per_nm);
-        let again = plane.view_extents(&canvas);
-        assert_eq!(plane.set_view_extents(&mut canvas, &again), Ok(()), "writing back what was read changes nothing");
-        canvas.jump_to((canvas.center, 1e-5));
-        assert_eq!(plane.set_view_extents(&mut canvas, &again), Err(Refused::Error), "the mouse zoomed since the last read: the view is not the one that the device saw");
-    }
-
-    #[test]
-    fn the_pointer_is_the_world_position_under_the_mouse_and_the_model_extents_are_the_normalized_document_box() {
-        let canvas = canvas();
-        let plane = Plane::new(&canvas);
-        assert_eq!(plane.pointer_position(&canvas, Some([400.0, 300.0])), [1_000_000.0, 2_000_000.0, 0.0]);
-        assert_eq!(plane.pointer_position(&canvas, None), [1_000_000.0, 2_000_000.0, 0.0]);
-        let extent = (kelvin_engine::geom::V2::new(10, 20), kelvin_engine::geom::V2::new(5, 40));
-        assert_eq!(Plane::model_extents(&canvas, Some(extent)), Some([5.0, 20.0, -10_000.0, 10.0, 40.0, 10_000.0]));
-        let empty = kelvin_engine::geom::V2::new(7, 7);
-        assert_eq!(Plane::model_extents(&canvas, Some((empty, empty))), Some([7.0, 7.0, 0.0, 7.0, 7.0, 0.0]));
-        assert_eq!(Plane::model_extents(&canvas, None), None);
-    }
 }

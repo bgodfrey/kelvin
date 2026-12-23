@@ -40,11 +40,6 @@ impl VertexPane {
     pub(super) fn corners(&self) -> &[[i64; 2]] {
         &self.rows
     }
-
-    #[cfg(test)]
-    pub(super) fn editing(&self) -> bool {
-        self.cell.is_some()
-    }
 }
 
 fn open_pane(s: &mut State) -> &mut VertexPane {

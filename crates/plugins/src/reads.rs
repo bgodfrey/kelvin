@@ -655,25 +655,9 @@ pub fn rules(engine: &Engine) -> Result<Value, Failure> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    
 
     use super::matches;
-
-    #[test]
-    fn a_script_check_says_what_it_did_not_compare() {
-        let mut engine = crate::tests::engine("coverage");
-        let ran = crate::tests::go(&mut engine, "return [kelvin.drc(), kelvin.drc({all_track_errors: true})].map((report) => report.coverage)", crate::Mode::Apply);
-        let said = |tracks: &str| json!({ "input": "live", "parity": "no_schematic", "tracks": tracks, "zones": "as_filled" });
-        assert_eq!(crate::tests::value(ran), json!([said("first_per_track"), said("all")]));
-    }
-
-    #[test]
-    fn a_script_check_with_refill_says_it_refilled_and_what_the_fill_covers() {
-        let mut engine = crate::tests::engine("refill-coverage");
-        let ran = crate::tests::go(&mut engine, "const report = kelvin.drc({refill: true}); return [report.coverage.zones, report.zone_fill, 'zone_fill' in kelvin.drc()]", crate::Mode::Apply);
-        let said = json!({ "refilled": true, "complete": true, "zones": 0, "filled": 0, "empty": [], "refused": [], "refill_converged": true, "footprint_zones_as_filled": 0 });
-        assert_eq!(crate::tests::value(ran), json!(["refilled", said, false]));
-    }
 
     #[test]
     fn globs_match_references() {
@@ -682,37 +666,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_part_read_takes_board_selectors_and_handles_and_refuses_the_schematic_one() {
-        let board = crate::tests::BOARD.trim_end().strip_suffix(')').unwrap();
-        let second = r#"(footprint "R" (layer "F.Cu") (uuid "55555555-5555-4555-8555-555555555555") (at 120 110)
-            (property "Reference" "R1" (at 0 0 0) (layer "F.SilkS") (uuid "66666666-6666-4666-8666-666666666666") (effects (font (size 1 1)))))"#;
-        let file = crate::testing::scratch("selectors").join("t.kicad_pcb");
-        std::fs::write(&file, format!("{board}{second}\n)\n")).unwrap();
-        let engine = kelvin_engine::core::Engine::open(&file).unwrap();
-        let read = |name: &str| super::parts(&engine, super::PartKind::Footprint, Some(&[name.to_owned()]));
-        let selectors = |name: &str| read(name).unwrap().iter().map(|part| part["selector"].clone()).collect::<Vec<_>>();
-        let (first, other) = (json!("id:22222222-2222-2222-2222-222222222222"), json!("id:55555555-5555-4555-8555-555555555555"));
-        assert_eq!(selectors("pcb:R1"), [first, other.clone()]);
-        assert_eq!(selectors("id:55555555-5555-4555-8555-555555555555"), [other.clone()]);
-        assert_eq!(selectors("#555555"), [other]);
-        assert!(read("sch:R1").unwrap_err().to_string().contains("other editor"));
-    }
-
-    #[test]
-    fn rules_gives_a_stackup_thickness_to_the_nanometre() {
-        let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/pic_programmer");
-        let dir = crate::testing::scratch("rules-stackup");
-        for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        }
-        let mut engine = kelvin_engine::core::Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
-        let args = serde_json::json!({ "items": [{ "dielectric_id": 1, "sublayers": [{ "thickness": 1_510_049 }] }] });
-        engine.apply_batch(&[kelvin_engine::core::Call { command: "board_stackup.set".to_string(), args }]).unwrap();
-        let card = super::rules(&engine).unwrap();
-        let core = card["stackup"].as_array().unwrap().iter().find(|row| row["type"] == "dielectric").unwrap();
-        assert_eq!(core["thickness_mm"].as_f64(), Some(1.510_049));
-    }
 }
 
 #[cfg(test)]

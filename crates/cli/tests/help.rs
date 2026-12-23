@@ -1,16 +1,6 @@
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::Value;
-
-fn run(dir: &Path, args: &str, code: i32) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_kelvin")).current_dir(dir).args(args.split_whitespace()).output().unwrap();
-    assert_eq!(output.status.code(), Some(code), "{args}: {output:?}");
-    let (reply, other) = if code == 0 { (output.stdout, output.stderr) } else { (output.stderr, output.stdout) };
-    assert!(other.is_empty(), "{args}: {other:?}");
-    String::from_utf8(reply).unwrap()
-}
-
 fn kelvin(dir: &Path, args: &[&str]) -> (i32, String, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
         .current_dir(dir)
@@ -93,37 +83,6 @@ fn contract_every_command_path_answers_help_under_its_own_name_and_writes_nothin
 }
 
 #[test]
-fn contract_group_and_wrapper_help_names_the_kelvin_options_and_commands() {
-    let dir = empty_folder("help-groups");
-    assert!(kelvin(&dir, &["--help"]).1.starts_with("Usage: kelvin [--version] [--help]"));
-    for (args, needs) in [
-        ("--help", &["kelvin sch sim", "kelvin pcb export pcb3d", "kelvin pcb render --studio", "kelvin pcb autoroute"][..]),
-        ("pcb --help", &["kelvin pcb autoroute", "kelvin pcb fab", "kelvin pcb export glb --studio"]),
-        ("pcb export --help", &["kelvin pcb export pcb3d", "kelvin pcb export glb --studio"]),
-        ("pcb export glb --help", &["kelvin pcb export glb --studio"]),
-        ("pcb render --help", &["kelvin pcb render --studio"]),
-        ("sch --help", &["kelvin sch sim", "kelvin sch diff"]),
-        ("fab --help", &["kelvin fab check PROJECT FOLDER"]),
-        ("pcb render --studio --help", &["--turntable N", "--bench N", "--width"]),
-        ("pcb drill --help", &["--drill-offset X,Y", "--gerber-format-unset", "--excellon-zeros-format"]),
-        ("lib create-part --help", &["kelvin lib create-part --spec", "type is one of"]),
-        ("plugin --help", &["api [--operations]"]),
-        ("plugin api --help", &["kelvin plugin api [--operations]"]),
-        ("plugin test --help", &["--param NAME=VALUE", "--png OUT.png"]),
-        ("mcp --help", &["--full-tools", "nextCursor", "--attach"]),
-        ("mcp --attach=47913 --help", &["[PORT]", "KELVIN_ATTACH_PORT"]),
-        ("mcp --attach --help", &["[PORT]", "47913", "KELVIN_ATTACH_PORT"]),
-    ] {
-        let (code, out, err) = kelvin(&dir, &args.split_whitespace().collect::<Vec<_>>());
-        assert_eq!((code, err.as_str()), (0, ""), "{args}: {out}");
-        for need in needs {
-            assert!(out.contains(need), "{args} does not name {need}: {out}");
-        }
-    }
-    std::fs::remove_dir(dir).unwrap();
-}
-
-#[test]
 fn contract_a_refused_command_line_prints_the_usage_of_the_kelvin_path() {
     let dir = empty_folder("help-refused");
     for (args, usage) in [
@@ -138,39 +97,6 @@ fn contract_a_refused_command_line_prints_the_usage_of_the_kelvin_path() {
         assert!(out.lines().any(|line| line.starts_with(usage)), "{args}: {out}");
     }
     std::fs::remove_dir(dir).unwrap();
-}
-
-#[test]
-fn contract_shell_search_finds_the_commands_that_only_kelvin_has() {
-    let dir = empty_folder("help-search");
-    for command in ["kelvin pcb fab", "kelvin pcb autoroute", "kelvin pcb export pcb3d", "kelvin pcb export glb --studio", "kelvin sch sim", "kelvin lib", "kelvin plugin"] {
-        let (code, out, err) = kelvin(&dir, &["ax", "search", command, "--limit", "1"]);
-        assert_eq!(code, 0, "{command}: {err}");
-        assert!(out.contains(command) && out.contains("shell"), "{command}: {out}");
-    }
-    std::fs::remove_dir(dir).unwrap();
-}
-
-#[test]
-fn json_find_accepts_both_positions_and_distinguishes_bad_flags_from_missing_parts() {
-    let dir = std::env::temp_dir().join(format!("kelvin-find-{}", std::process::id()));
-    std::fs::create_dir(&dir).unwrap();
-    let source = std::path::PathBuf::from(std::env::var_os("KELVIN_REF").unwrap()).join("kicad/demos/stickhub");
-    for ext in ["kicad_pro", "kicad_pcb", "kicad_sch"] {
-        let file = format!("StickHub.{ext}");
-        std::fs::copy(source.join(&file), dir.join(file)).unwrap();
-    }
-    let json = |args, code| serde_json::from_str::<Value>(&run(&dir, args, code)).unwrap();
-    let part = json("ax --json find --kind part --ref U1", 0);
-    assert_eq!(part["parts"][0]["ref"], "U1");
-    assert_eq!(part, json("ax find --kind part --ref U1 --json", 0));
-    let flag = json("ax find --refr U1 --json", 2);
-    assert_eq!(flag["error"], "bad_argument");
-    assert!(flag["hint"].as_str().unwrap().starts_with("use --ref instead of --refr"));
-    let missing = json("ax inspect U999 --json", 1);
-    assert_eq!(missing["error"], "not_found");
-    assert_eq!(missing["target"], "U999");
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

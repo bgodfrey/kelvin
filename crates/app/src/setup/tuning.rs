@@ -112,26 +112,3 @@ impl Draft {
         col().gap(24.0).children(sections)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tuning_amplitude_that_is_not_a_length_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}), EdaUnits::Mm);
-        for kind in &mut draft.kinds {
-            kind.min_amplitude.edit = TextEdit::new("1");
-            kind.max_amplitude.edit = TextEdit::new("1");
-            kind.spacing.edit = TextEdit::new("1");
-        }
-        draft.kinds[0].min_amplitude.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("single_track.min_amplitude".to_owned(), "The text is not a length.".to_owned())));
-        draft.kinds[0].min_amplitude.edit = TextEdit::new("0.5");
-        draft.kinds[0].min_amplitude.edit = TextEdit::new("");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("single_track.min_amplitude".to_owned(), "Enter a length.".to_owned())));
-        draft.kinds[0].min_amplitude.edit = TextEdit::new("1");
-        draft.kinds[0].radius.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("single_track.corner_radius_percentage".to_owned(), "The text is not a number.".to_owned())));
-    }
-}

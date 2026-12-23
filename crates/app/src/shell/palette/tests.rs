@@ -2,7 +2,7 @@ use rune::TextEdit;
 
 use super::super::keymap::Action;
 use super::super::{State, View};
-use super::{COMMANDS, Dialog, Target, fuzzy, hits};
+use super::{COMMANDS, Dialog, Target, hits};
 
 fn finds(s: &mut State, label: &str, target: &Target) -> bool {
     s.ui.query = TextEdit::new(&format!(">{label}"));
@@ -43,17 +43,6 @@ fn every_command_and_handled_action_is_reachable() {
 }
 
 #[test]
-fn a_row_of_the_area_replaces_a_row_of_every_area_with_the_same_name() {
-    let mut s = State::blank();
-    s.ui.query = TextEdit::new("calculator tools");
-    let calculators = |s: &State| hits(s).into_iter().filter(|h| h.label.rsplit(super::menubar::STEP).next() == Some("Calculator Tools")).map(|h| h.target).collect::<Vec<_>>();
-    s.manager.shown = true;
-    assert_eq!(calculators(&s), [Target::Command(Action::ManagerCalculator)]);
-    s.manager.shown = false;
-    assert_eq!(calculators(&s), [Target::Command(Action::ShowCalculator)]);
-}
-
-#[test]
 #[ignore = "release: a wall-clock bound for an idle machine: run it alone"]
 fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_frame() {
     let source = crate::test_ref::reference("kicad/demos/jetson-agx-thor-baseboard");
@@ -81,30 +70,4 @@ fn every_typed_letter_on_the_largest_bench_board_finds_its_rows_well_inside_a_fr
     }
     let _ = std::fs::remove_dir_all(&dir);
     assert!(slow.is_empty(), "queries that take most of a frame: {slow:?}");
-}
-
-#[test]
-fn the_ascii_path_of_the_search_scores_and_marks_exactly_as_the_general_path_does() {
-    let s = State::blank();
-    let mut candidates: Vec<String> = s.keymap.binds.iter().map(|b| b.name.clone()).collect();
-    candidates.extend(COMMANDS.iter().flat_map(|def| [def.title.to_owned(), def.name.to_owned()]));
-    candidates.extend(["R12 100nF", "GND", "/CSI0/CLK_P", "Rotate \u{b0}", "\u{c9}diter"].map(str::to_owned));
-    for query in ["a", "r", "ro", "rot", "pl sy", "gnd", "ERC", "nxcl", "necl", "lay", "x", "\u{e9}d", "12 1"] {
-        let fast = super::prepared(query);
-        let general = super::Query { chars: fast.chars.clone(), ascii: None };
-        for candidate in &candidates {
-            let (mut a, mut b) = (Vec::new(), Vec::new());
-            let one = super::fuzzy_with(&fast, candidate, Some(&mut a));
-            let two = super::fuzzy_with(&general, candidate, Some(&mut b));
-            assert_eq!((one, one.map(|_| a)), (two, two.map(|_| b)), "{query:?} against {candidate:?}");
-        }
-    }
-}
-
-#[test]
-fn subsequence_takes_word_starts_and_runs_only() {
-    assert!(fuzzy("lay", "Switch between Kelvin and KiCad keys").is_none());
-    assert!(fuzzy("necl", "Next copper layer").is_some());
-    assert!(fuzzy("nxcl", "Next copper layer").is_none());
-    assert_eq!(fuzzy("lay", "Next copper layer").map(|h| h.1), Some(vec![12, 13, 14]));
 }

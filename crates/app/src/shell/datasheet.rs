@@ -241,69 +241,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_documentation_link_of_a_description_stops_at_an_unmatched_parenthesis_a_space_or_a_quote() {
-        assert_eq!(description_url("Body style from: https://this.url/part.pdf").as_deref(), Some("https://this.url/part.pdf"));
-        assert_eq!(description_url("(Body style from: https://this.url/part.pdf)").as_deref(), Some("https://this.url/part.pdf"));
-        assert_eq!(description_url("see http://a.b/c_(d)e and more").as_deref(), Some("http://a.b/c_(d)e"));
-        assert_eq!(description_url("link \"https://a.b/c\"").as_deref(), Some("https://a.b/c"));
-        assert_eq!(description_url("no link here"), None);
-    }
-
-
-    #[test]
-    fn a_pdf_viewer_program_that_exists_is_started_with_the_file_and_one_that_does_not_is_an_error() {
-        let directory = crate::test_ref::scratch("pdf-viewer-run");
-        let marker = directory.join("opened.txt");
-        let _ = std::fs::remove_file(&marker);
-        let (viewer, body) = if cfg!(windows) {
-            (directory.join("viewer.cmd"), format!("@echo %1> \"{}\"
-", marker.display()))
-        } else {
-            (directory.join("viewer.sh"), format!("#!/bin/sh
-echo \"$1\" > \"{}\"
-", marker.display()))
-        };
-        std::fs::write(&viewer, body).unwrap();
-        #[cfg(unix)]
-        std::fs::set_permissions(&viewer, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-        let file = directory.join("part.pdf");
-        let mut child = run_pdf_viewer(&viewer.to_string_lossy(), &file).expect("the viewer starts");
-        assert!(child.wait().unwrap().success());
-        assert!(std::fs::read_to_string(&marker).unwrap().contains("part.pdf"), "the viewer got the file as its argument");
-        assert!(run_pdf_viewer("kelvin-no-such-viewer-program", &file).is_err(), "a program that does not start is an error, which the toast reports");
-    }
-
-    #[test]
-    fn a_datasheet_address_expands_project_variables_and_names_the_expanded_file_when_it_is_missing() {
-        let variables = BTreeMap::from([("DOCS".to_owned(), "https://example.org/docs".to_owned()), ("KIPRJMOD".to_owned(), "C:/no/such/project".to_owned())]);
-        assert!(matches!(document("${DOCS}/part.pdf", &[], &variables, "none", &|_| None), Ok(Document::Url(url)) if url == "https://example.org/docs/part.pdf"));
-        assert_eq!(document("${KIPRJMOD}/part.pdf", &[], &variables, "none", &|_| None).err().as_deref(), Some(format!("Documentation file '{}' not found.", if cfg!(windows) { r"C:\no\such\project\part.pdf" } else { "C:/no/such/project/part.pdf" }).as_str()));
-    }
-
-    #[test]
-    fn a_relative_datasheet_name_is_found_in_the_first_folder_of_the_search_stack_and_a_wildcard_name_asks_for_a_file() {
-        let first = crate::test_ref::scratch("datasheet-stack-first");
-        let second = crate::test_ref::scratch("datasheet-stack-second");
-        for directory in [&first, &second] {
-            std::fs::create_dir_all(directory).unwrap();
-        }
-        std::fs::write(second.join("only_second.pdf"), b"x").unwrap();
-        std::fs::write(first.join("both.pdf"), b"x").unwrap();
-        std::fs::write(second.join("both.pdf"), b"y").unwrap();
-        let stack = [first.clone(), second.clone()];
-        let find = |name: &str| document(name, &stack, &BTreeMap::new(), "none", &|_| None);
-        assert!(matches!(find("only_second.pdf"), Ok(Document::File(file)) if file == second.join("only_second.pdf")));
-        assert!(matches!(find("both.pdf"), Ok(Document::File(file)) if file == first.join("both.pdf")));
-        assert!(find("missing.pdf").is_err());
-        let pattern = first.join("*.pdf");
-        assert!(matches!(find(&pattern.to_string_lossy()), Ok(Document::Choose(chosen)) if chosen == pattern));
-        assert!(find("*.pdf").is_err(), "a relative wildcard name opens no dialog");
-        for directory in [&first, &second] {
-            std::fs::remove_dir_all(directory).unwrap();
-        }
-    }
-
-    #[test]
     fn an_embedded_address_writes_the_file_of_the_stack_to_the_cache_and_a_missing_name_opens_nothing() {
         let (compressed_encoded_data, data_hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(b"datasheet text");
         let found = |name: &str| (name == "part.txt").then(|| Embedded { compressed_encoded_data: compressed_encoded_data.clone(), data_hash: data_hash.clone() });

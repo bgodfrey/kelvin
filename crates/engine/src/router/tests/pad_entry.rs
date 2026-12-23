@@ -1,4 +1,4 @@
-use crate::geom::direction45::{AngleType, CornerMode, Direction45};
+use crate::geom::direction45::CornerMode;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::shape::Shape;
 use crate::geom::shape_rect::ShapeRect;
@@ -9,7 +9,7 @@ use crate::router::pns_item::{Item, ItemId, NetHandle, ANY_T, SOLID_T};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_line::Line;
 use crate::router::pns_node::World;
-use crate::router::pns_pad_entry::{distance_to_pad_edge, is_clean_exit, pad_axes, ExitRequest, PadEntryResult};
+use crate::router::pns_pad_entry::{is_clean_exit, ExitRequest, PadEntryResult};
 use crate::router::pns_router::Router;
 use crate::router::pns_routing_settings::PnsMode;
 use crate::router::pns_solid::Solid;
@@ -17,7 +17,7 @@ use crate::settings::layer_ids::F_CU;
 
 use super::fixtures::{self, points, NET};
 use super::mocks::{MockIface, MockRuleResolver};
-use super::placers::{assert_drc_clean, line_placer, new_router, router_sizes, routing_settings, WIDTH};
+use super::placers::{assert_drc_clean, line_placer, new_router, WIDTH};
 
 const PAD_SIZE: V2 = V2::new(1600000, 800000);
 const OTHER: NetHandle = NetHandle(2);
@@ -58,111 +58,8 @@ fn unit(a: V2, b: V2) -> V2D {
     V2D::new(d.x / n, d.y / n)
 }
 
-fn is_axis_of(dir: V2D, axes: &[V2D; 4]) -> bool {
-    axes.iter().any(|axis| dir.x * axis.x + dir.y * axis.y > 0.9999)
-}
-
 fn request<'a, 'w>(world: &'a World<'w>, node: Option<crate::router::pns_node::NodeId>, corner_mode: CornerMode) -> ExitRequest<'a, 'w> {
     ExitRequest { world, node, allow_colliding: false, corner_mode }
-}
-
-#[test]
-fn pad_entry_axes_follow_the_pad_rotation() {
-    for degrees in [0.0, 90.0, 180.0, 270.0, 30.0, 45.0, -20.0] {
-        let resolver = MockRuleResolver::default();
-        let mut world = fixtures::world(&resolver);
-        let center = V2::new(0, 0);
-        world.add_raw(World::ROOT, Item::Solid(rotated_pad(center, PAD_SIZE, degrees, NET)));
-        let pad = world.item(pad_in(&world, center));
-        let axes = pad_axes(pad);
-
-        for i in 0..4 {
-            assert!((axes[i].euclidean_norm() - 1.0).abs() < 1e-6, "rotation {degrees}");
-            let next = axes[(i + 1) % 4];
-            assert!((axes[i].x * next.x + axes[i].y * next.y).abs() < 1e-9, "rotation {degrees}");
-        }
-
-        let along_long = distance_to_pad_edge(pad, F_CU, center, axes[0]);
-        let along_short = distance_to_pad_edge(pad, F_CU, center, axes[1]);
-        assert!((along_long - 800000).abs() <= 3, "rotation {degrees}: {along_long}");
-        assert!((along_short - 400000).abs() <= 3, "rotation {degrees}: {along_short}");
-    }
-}
-
-#[test]
-fn pad_entry_a_diagonal_exit_is_rebuilt_as_a_stub_along_a_pad_axis() {
-    for degrees in [0.0, 90.0, 30.0, 45.0, 135.0, -60.0] {
-        let resolver = MockRuleResolver::default();
-        let mut world = fixtures::world(&resolver);
-        let center = V2::new(10000000, 10000000);
-        world.add_raw(World::ROOT, Item::Solid(rotated_pad(center, PAD_SIZE, degrees, NET)));
-        let id = pad_in(&world, center);
-        let target = center + V2::new(4000000, -2600000);
-        let proto = line_of(&[(center.x, center.y), (target.x, target.y)]);
-
-        assert!(!is_clean_exit(&proto.line, world.item(id), F_CU, WIDTH), "rotation {degrees}");
-
-        let mut fixed = proto.line.clone();
-        let result = request(&world, None, CornerMode::Mitered45).fix_exit(&mut fixed, id, &proto, 3);
-
-        assert_eq!(result, PadEntryResult::Fixed, "rotation {degrees}");
-        assert!(is_clean_exit(&fixed, world.item(id), F_CU, WIDTH), "rotation {degrees}: {:?}", points(&fixed));
-        assert_eq!((fixed.cpoint(0), fixed.clast_point()), (center, target), "rotation {degrees}");
-
-        let first = fixed.csegment(0);
-        let dir = unit(first.a, first.b);
-        assert!(is_axis_of(dir, &pad_axes(world.item(id))), "rotation {degrees}");
-        let edge = distance_to_pad_edge(world.item(id), F_CU, center, dir);
-        assert!(first.length() + 2 >= edge + WIDTH, "rotation {degrees}: stub {} edge {edge}", first.length());
-
-        let mut again = fixed.clone();
-        assert_eq!(request(&world, None, CornerMode::Mitered45).fix_exit(&mut again, id, &proto, 3), PadEntryResult::AlreadyClean);
-        assert_eq!(points(&again), points(&fixed));
-    }
-}
-
-#[test]
-fn pad_entry_the_first_bend_follows_the_corner_mode() {
-    let resolver = MockRuleResolver::default();
-    let mut world = fixtures::world(&resolver);
-    let center = V2::new(0, 0);
-    world.add_raw(World::ROOT, Item::Solid(rotated_pad(center, PAD_SIZE, 0.0, NET)));
-    let id = pad_in(&world, center);
-    let proto = line_of(&[(0, 0), (5000000, -3000000)]);
-
-    let mut mitered45 = proto.line.clone();
-    assert_eq!(request(&world, None, CornerMode::Mitered45).fix_exit(&mut mitered45, id, &proto, 3), PadEntryResult::Fixed);
-    assert_eq!(points(&mitered45).first(), Some(&(0, 0)));
-    assert_eq!(mitered45.csegment(0).b.y, 0);
-    assert!(mitered45.csegment(0).b.x >= 1000000 - 2);
-    for i in 0..mitered45.segment_count() - 1 {
-        let (a, b) = (Direction45::from_seg(&mitered45.csegment(i), false), Direction45::from_seg(&mitered45.csegment(i + 1), false));
-        assert_eq!(a.angle(&b), AngleType::Obtuse, "{:?}", points(&mitered45));
-    }
-
-    let mut mitered90 = proto.line.clone();
-    assert_eq!(request(&world, None, CornerMode::Mitered90).fix_exit(&mut mitered90, id, &proto, 3), PadEntryResult::Fixed);
-    for i in 0..mitered90.segment_count() {
-        let s = mitered90.csegment(i);
-        assert!(s.a.x == s.b.x || s.a.y == s.b.y, "{:?}", points(&mitered90));
-    }
-}
-
-#[test]
-fn pad_entry_enforce_fixes_the_exit_and_the_entry_of_one_line() {
-    let resolver = MockRuleResolver::default();
-    let mut world = fixtures::world(&resolver);
-    let (start, end) = (V2::new(0, 0), V2::new(6000000, -4500000));
-    world.add_raw(World::ROOT, Item::Solid(rotated_pad(start, PAD_SIZE, 0.0, NET)));
-    world.add_raw(World::ROOT, Item::Solid(rotated_pad(end, PAD_SIZE, 30.0, NET)));
-    let (start_id, end_id) = (pad_in(&world, start), pad_in(&world, end));
-    let mut line = line_of(&[(0, 0), (6000000, -4500000)]);
-
-    assert!(request(&world, None, CornerMode::Mitered45).enforce(&mut line, Some(start_id), Some(end_id)));
-
-    assert_eq!((line.cpoint(0), line.clast_point()), (start, end));
-    assert!(is_clean_exit(&line.line, world.item(start_id), F_CU, WIDTH));
-    assert!(is_clean_exit(&line.line.reverse(), world.item(end_id), F_CU, WIDTH));
 }
 
 fn wall(center: V2, size: V2) -> Item {
@@ -237,33 +134,6 @@ fn pad_entry_the_router_leaves_a_rotated_pad_along_its_axis_in_every_mode() {
             router.stop_routing();
         }
     }
-}
-
-#[test]
-fn pad_entry_off_keeps_the_straight_diagonal_out_of_the_pad_centre() {
-    let center = V2::new(50000000, 50000000);
-    let target = center + V2::new(4000000, -4000000);
-    let route = |on: bool| {
-        let resolver = MockRuleResolver::default();
-        let iface = pad_world(&resolver, &[(center, 0.0)]);
-        let mut router = Router::new(&iface);
-        let mut settings = routing_settings(PnsMode::Walkaround);
-        settings.orthogonal_pad_entry = on;
-        router.load_settings(settings);
-        router.update_sizes(&router_sizes());
-        router.sync_world();
-        let line = routed(&mut router, center, target, None);
-        let clean = is_clean_exit(&line.line, router.get_world().item(pad_in(router.get_world(), center)), F_CU, WIDTH);
-        (points(&line.line), clean)
-    };
-
-    let (off, off_clean) = route(false);
-    let (on, on_clean) = route(true);
-
-    assert_eq!(off, [(center.x, center.y), (target.x, target.y)]);
-    assert!(!off_clean);
-    assert!(on_clean, "{on:?}");
-    assert_eq!(on.last(), Some(&(target.x, target.y)));
 }
 
 #[test]

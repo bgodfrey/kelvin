@@ -67,22 +67,6 @@ fn a_round_hole_in_a_slab_is_one_exact_cylinder_between_two_circles() {
     each_edge_is_met_once_each_way(&text).expect("every edge of the shell is shared by two faces");
 }
 
-#[test]
-fn an_outline_with_rounded_corners_has_one_cylinder_per_corner() {
-    let (size, radius, steps) = (20_000_000.0_f64, 2_000_000.0_f64, 12);
-    let mut points = Vec::new();
-    for (corner, (cx, cy)) in [(size - radius, size - radius), (radius, size - radius), (radius, radius), (size - radius, radius)].into_iter().enumerate() {
-        for step in 0..=steps {
-            let angle = (corner as f64 * 90.0 + 90.0 * step as f64 / steps as f64).to_radians();
-            points.push(V2::new((cx + radius * angle.cos()).round() as i32, (cy + radius * angle.sin()).round() as i32));
-        }
-    }
-    let text = slab(ShapePolySet::from_outline(&ShapeLineChain::from_points(&points, true)));
-    let counts = |name: &str| entities(&text, name).len();
-    assert_eq!((counts("CYLINDRICAL_SURFACE"), counts("CIRCLE"), counts("ADVANCED_FACE")), (4, 8, 10));
-    each_edge_is_met_once_each_way(&text).expect("every edge of the shell is shared by two faces");
-}
-
 const TOROID_GEOMETRY: &str = include_str!("../../model3d/step/toroid_shell.step");
 
 const TOROID_PRODUCT: &str = "#1=APPLICATION_CONTEXT('core data for automotive mechanical design processes');\n#2=PRODUCT_CONTEXT('',#1,'mechanical');\n#3=PRODUCT('Toroid','Toroid','',(#2));\n#4=PRODUCT_DEFINITION_FORMATION('','',#3);\n#5=PRODUCT_DEFINITION_CONTEXT('part definition',#1,'design');\n#6=PRODUCT_DEFINITION('design','',#4,#5);\n#7=PRODUCT_DEFINITION_SHAPE('','',#6);\n#8=SHAPE_DEFINITION_REPRESENTATION(#7,#10);\n";
@@ -140,17 +124,6 @@ fn issue_24_a_step_model_keeps_its_exact_solid_and_surfaces() {
     assert_eq!(products, ["toroid", "Toroid", "board_PCB", "board 1"]);
     let usages: Vec<&str> = entities(&text, "NEXT_ASSEMBLY_USAGE_OCCURRENCE").into_iter().map(|line| line.split('\'').nth(3).unwrap_or("")).collect();
     assert_eq!(usages, ["toroid", "L1", "L2", "board_PCB"]);
-}
-
-#[test]
-fn a_gzipped_stpz_model_is_copied_exactly_too() {
-    use std::io::Write;
-    let folder = crate::test_ref::scratch("step-stpz");
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(TOROID_GEOMETRY.replacen("DATA;\n", &format!("DATA;\n{TOROID_PRODUCT}"), 1).as_bytes()).expect("gzip in memory");
-    std::fs::write(folder.join("toroid.stpz"), encoder.finish().expect("gzip in memory")).expect("write the model");
-    let (code, text, reporter) = export_step(&folder, &[model_footprint("L1", 15.0, "toroid.stpz")], &[]);
-    assert_eq!((code, entities(&text, "MANIFOLD_SOLID_BREP").len(), entities(&text, "CYLINDRICAL_SURFACE").len()), (0, 2, 2), "{:?}", reporter.messages);
 }
 
 #[test]

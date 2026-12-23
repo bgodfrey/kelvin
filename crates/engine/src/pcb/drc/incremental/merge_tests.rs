@@ -24,7 +24,7 @@ fn identity(found: &[Noted]) -> Vec<(u8, i32, Vec<Kiid>, i32)> {
 }
 
 fn plan(zones: HashSet<Kiid>, layers: Lset, nets: HashSet<i32>, zone_order: HashMap<Kiid, usize>) -> Plan {
-    Plan { changed: HashSet::new(), near: Vec::new(), nets, layers, zones, zone_order, nets_whole: false, duplicated: HashSet::new(), footprint_rank: Vec::new(), diff_pair_boxes: OnceLock::new() }
+    Plan { changed: HashSet::new(), near: Vec::new(), nets, layers, zones, zone_order, nets_whole: false, duplicated: HashSet::new(), footprint_rank: Vec::new(), diff_pair_boxes: OnceLock::new(), touched_items: Default::default() }
 }
 
 fn with_empty_board(test: impl FnOnce(&ExprBoard)) {

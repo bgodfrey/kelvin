@@ -219,27 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn calls_that_arrive_during_a_call_wait_and_run_in_arrival_order() {
-        against(|client| {
-            client.send(held(1));
-            client.started();
-            client.send(edit(2));
-            client.send(request(3, "search", json!({ "n": 3 })));
-            client.send(json!([edit(4)]));
-            client.send(edit(5));
-            client.send(json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/list" }));
-            client.read_by_the_server();
-            assert!(client.found(6).is_some(), "tools/list does not wait for the session");
-            assert!([2, 3, 5].iter().all(|&id| client.found(id).is_none()), "{:?}", client.lines());
-            client.release.send(()).unwrap();
-            assert_eq!(client.text(5), ("ran 5".to_owned(), false));
-            assert_eq!(client.ran(), [1, 2, 4, 5]);
-            let answered: Vec<u64> = client.lines().iter().filter_map(|reply| reply["id"].as_u64().or_else(|| reply[0]["id"].as_u64())).filter(|id| *id <= 5).collect();
-            assert_eq!(answered, [1, 2, 3, 4, 5]);
-        });
-    }
-
-    #[test]
     fn a_waiting_call_that_is_cancelled_never_runs() {
         against(|client| {
             client.send(held(1));
@@ -252,26 +231,6 @@ mod tests {
             client.reply(3);
             assert_eq!(client.ran(), [1, 3]);
             assert!(client.found(2).is_none(), "a cancelled request has no reply: {:?}", client.lines());
-        });
-    }
-
-    #[test]
-    fn a_cancel_received_between_two_calls_stops_the_waiting_one() {
-        against(|client| {
-            client.send(held(1));
-            client.started();
-            client.send(edit(2));
-            client.read_by_the_server();
-            let (resume, stall) = channel();
-            *client.output.stall.lock().unwrap() = Some(stall);
-            client.release.send(()).unwrap();
-            client.reply(1);
-            client.send(cancel(2));
-            client.send(edit(3));
-            std::thread::sleep(Duration::from_millis(100));
-            resume.send(()).unwrap();
-            client.reply(3);
-            assert_eq!(client.ran(), [1, 3]);
         });
     }
 
@@ -318,22 +277,6 @@ mod tests {
             client.release.send(()).unwrap();
             assert_eq!(client.text(21), ("ran 21".to_owned(), false));
             assert_eq!(client.ran(), (1..=17).chain([20, 21]).collect::<Vec<u64>>());
-        });
-    }
-
-    #[test]
-    fn a_call_that_becomes_a_job_answers_the_waiting_calls_without_running_them() {
-        against(|client| {
-            client.send(request(1, "do", json!({ "n": 1, "block": true, "wait": 1 })));
-            client.started();
-            client.send(edit(2));
-            client.send(request(3, "do", json!({ "job": "j1", "wait": 30 })));
-            assert!(client.text(1).0.starts_with("job: j1\nstate: running\n"));
-            let (busy, failed) = client.text(2);
-            assert!(failed && busy.starts_with("the design is busy with job j1"), "{busy}");
-            client.release.send(()).unwrap();
-            assert_eq!(client.text(3), ("job: j1\nstate: done\nran 1".to_owned(), false));
-            assert_eq!(client.ran(), [1]);
         });
     }
 

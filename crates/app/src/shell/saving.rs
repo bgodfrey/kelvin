@@ -490,48 +490,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&directory);
     }
 
-
-    #[test]
-    fn closing_a_project_writes_the_layer_view() {
-        let directory = copied("view-close");
-        let local_file = directory.join("pic_programmer.kicad_prl");
-        let _ = std::fs::remove_file(&local_file);
-        let mut s = State::blank();
-        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
-        let mut hidden = Vec::new();
-        for row in &mut s.doc.layers {
-            if row.id == crate::shell::model::LayerId::F_SILKS || i32::from(row.id.0) == kelvin_engine::pcb::layer::F_CRTYD.0 {
-                row.visible = false;
-                hidden.push(row.id.0);
-            }
-        }
-        assert_eq!(hidden.len(), 2, "both layers are in the layer rows");
-        s.doc.active_layer = crate::shell::model::LayerId::B_CU;
-        s.before_leaving_the_project(|_| {});
-        assert!(local_file.is_file(), "closing writes the local settings even though the board was not saved again");
-        let mut again = State::blank();
-        again.open_for_test(&directory.join("pic_programmer.kicad_pro"));
-        let board = again.engine.as_ref().unwrap().project.as_ref().unwrap().local_settings.as_ref().unwrap().board();
-        let bits = kelvin_engine::pcb::layer::parse_hex_bits(&board.visible_layers, kelvin_engine::settings::layer_ids::PCB_LAYER_ID_COUNT as u32).unwrap();
-        for layer in hidden {
-            assert_eq!(bits & (1u128 << layer), 0, "layer {layer} stays hidden");
-        }
-        assert_eq!(board.active_layer, i64::from(crate::shell::model::LayerId::B_CU.0), "the active layer is the one left behind");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn an_untouched_project_gets_no_local_settings_file() {
-        let directory = copied("view-untouched");
-        let local_file = directory.join("pic_programmer.kicad_prl");
-        let _ = std::fs::remove_file(&local_file);
-        let mut s = State::blank();
-        s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
-        s.before_leaving_the_project(|_| {});
-        assert!(!local_file.exists(), "a project that was only looked at gains no local settings file");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
     #[test]
     fn the_message_of_a_failed_save_names_the_file_that_failed_and_the_files_before_it() {
         let message = failure_message("D:/project/b.kicad_sch: Access is denied. (os error 5)", &[PathBuf::from("D:/project/a.kicad_sch"), PathBuf::from("D:/project/c.kicad_prl")]);

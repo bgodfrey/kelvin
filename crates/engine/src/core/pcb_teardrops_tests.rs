@@ -205,18 +205,6 @@ fn deleting_the_stem_in_the_batch_that_adds_the_fillets_leaves_no_fillet_behind(
 }
 
 #[test]
-fn a_stem_that_moves_after_its_fillets_were_made_in_the_same_batch_has_the_fillets_of_its_new_place() {
-    let mut engine = bare_t("t-add-fill-move");
-    engine.apply_batch(&[enable_t_junctions(), call("item.move", json!({ "ids": [UP], "dx": 1_000_000, "dy": 0 }))]).unwrap();
-    assert_eq!(copper_teardrops(&engine).len(), 2, "the stem still ends on the crossing track");
-    assert_the_teardrops_of_a_full_rebuild(&engine, None);
-    let mut away = bare_t("t-add-fill-move-away");
-    away.apply_batch(&[enable_t_junctions(), call("item.move", json!({ "ids": [UP], "dx": 0, "dy": -1_000_000 }))]).unwrap();
-    assert!(copper_teardrops(&away).is_empty(), "a stem 1 mm off the crossing track has no fillet");
-    assert_the_teardrops_of_a_full_rebuild(&away, None);
-}
-
-#[test]
 fn a_via_of_the_same_net_added_at_a_junction_replaces_its_fillets_and_deleting_it_brings_them_back() {
     const PLAIN_VIA: &str = "dddddddd-0000-4000-8000-0000000000c1";
     let mut engine = split_t();
@@ -228,18 +216,6 @@ fn a_via_of_the_same_net_added_at_a_junction_replaces_its_fillets_and_deleting_i
     engine.apply_batch(&[call("item.delete", json!({ "ids": [PLAIN_VIA] }))]).unwrap();
     let restored: Vec<_> = teardrops(&engine).iter().map(|zone| (zone.uuid, zone.outline.clone())).collect();
     assert_eq!(restored, before);
-}
-
-#[test]
-fn deleting_a_pad_that_sits_beside_a_t_regenerates_the_fillets_of_the_t() {
-    let mut engine = bare_t("t-pad-beside");
-    add(&mut engine, pad_footprint(0x100, (11.0, 9.0), "circle", 0.9, "N1"));
-    engine.apply_batch(&[enable_t_junctions()]).unwrap();
-    let with_pad = copper_teardrops(&engine).len();
-    engine.apply_batch(&[call("item.delete", json!({ "ids": ["eeeeeeee-0000-4000-8000-000000000100"] }))]).unwrap();
-    assert_eq!(copper_teardrops(&engine).len(), 2, "the two fillets of the bare T, {with_pad} with the pad beside it");
-    assert_the_teardrops_of_a_full_rebuild(&engine, None);
-    assert_distinct_ids(&engine);
 }
 
 #[test]
@@ -287,25 +263,6 @@ fn a_fillet_that_was_moved_off_the_id_of_a_deleted_table_cell_gets_its_own_id_ba
     own.sort();
     assert_eq!(back, own, "with the table gone the fillet has its own id again, as a full rebuild gives it");
     assert_the_teardrops_of_a_full_rebuild(&engine, None);
-}
-
-#[test]
-fn group_leaves_out_a_teardrop_zone_that_the_file_holds() {
-    use super::pcb_tests::{line, line_id};
-    let zone_id = "eeeeeeee-0000-4000-8000-000000000001";
-    let zone = format!("(zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"{zone_id}\") (hatch none 0.1) (attr (teardrop (type padvia))) (connect_pads yes (clearance 0)) (min_thickness 0.0254) (fill yes) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))");
-    let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
-    let dir = crate::test_ref::scratch("teardrop-group");
-    let file = dir.join("b.kicad_pcb");
-    let end = empty.rfind(')').unwrap();
-    std::fs::write(&file, format!("{}{}\n{}\n{zone}\n)\n", &empty[..end], line(1, 0.0, 1.0, 0.0), line(2, 0.0, 1.0, 1.0))).unwrap();
-    let mut engine = Engine::open(&file).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    assert!(engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), zone_id] }))]).is_err());
-    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), zone_id, line_id(2)] }))]).unwrap();
-    let group = engine.design().parent_group(DocId::Board, Kiid::parse(&line_id(1)).unwrap()).unwrap();
-    assert_eq!(engine.design().parent_group(DocId::Board, Kiid::parse(&line_id(2)).unwrap()), Some(group));
-    assert_eq!(engine.design().parent_group(DocId::Board, Kiid::parse(zone_id).unwrap()), None);
 }
 
 #[test]

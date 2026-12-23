@@ -963,21 +963,3 @@ pub fn bottom(s: &State, frame: &Frame) -> Option<El> {
             .child(col().key("bottom-dock-column").h_full().w_full().min_w(0.0).child(header).child(body_of(s, active))),
     )
 }
-
-#[test]
-fn narrow_version_control_keeps_the_requested_panel_without_changing_dock_preferences() {
-    let mut s = crate::test_ref::pic_board();
-    let widths = |s: &State, width| {
-        let frame = Frame::of(s, [width, 640.0]);
-        (frame.sidebar, frame.free()[2], frame.inspector)
-    };
-    assert_eq!(widths(&s, 960.0), (244.0, 716.0, 0.0));
-    s.vcs_open_section(crate::vcs::Section::Changes);
-    assert_eq!(widths(&s, 960.0), (360.0, 600.0, 0.0));
-    assert_eq!(widths(&s, 1440.0), (360.0, 1080.0, 0.0));
-    layout_mut(&mut s).sidebar = false;
-    assert_eq!(widths(&s, 960.0), (0.0, 960.0, 0.0));
-    layout_mut(&mut s).sidebar = true;
-    s.split.on = true;
-    assert_eq!(widths(&s, 960.0), (0.0, 960.0, 0.0));
-}

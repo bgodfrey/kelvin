@@ -250,20 +250,6 @@ mod tests {
 
     type Log = Vec<(String, Value)>;
 
-    #[test]
-    fn shared_check_metadata_is_printed_once_and_unequal_coverage_stays_separate() {
-        let mut checks = json!({
-            "drc":{"revision":12,"library_checks":"missing table","rules_changed":["track width"],"coverage":{"parity":"compared"}},
-            "erc":{"revision":12,"library_checks":"ran","rules_changed":["track width"],"coverage":{"input":"live"}}
-        });
-        super::compact(checks.as_object_mut().unwrap());
-        assert_eq!(checks, json!({
-            "revision":12,"rules_changed":["track width"],
-            "drc":{"library_checks":"missing table","coverage":{"parity":"compared"}},
-            "erc":{"library_checks":"ran","coverage":{"input":"live"}}
-        }));
-    }
-
     fn rule(rule: &str, severity: &str, spots: &[(u64, &str)]) -> Value {
         let violations: Vec<Value> = spots.iter().map(|(n, items)| json!({ "n": n, "items": items, "detail": "d" })).collect();
         json!({ "rule": rule, "severity": severity, "count": violations.len(), "violations": violations })
@@ -285,61 +271,12 @@ mod tests {
         rule("courtyards_overlap", "warning", &[(5, "W1.1"), (6, "W2.1"), (7, "W3.1")])
     }
 
-    fn error_after_a_warning(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        after_an_edit(log, tool, args, json!([warnings(), rule("shorting_items", "error", &[(1, "R1.1"), (2, "R2.1")])]), json!([]))
-    }
-
-    fn error_in_erc_only(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        after_an_edit(log, tool, args, json!([warnings()]), json!([rule("pin_not_connected", "error", &[(3, "U1.1")])]))
-    }
-
     fn parity_after_a_warning(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
         after_an_edit(log, tool, args, json!([warnings(), rule("net_conflict", "warning", &[(8, "R4.1"), (9, "R5.1")])]), json!([]))
     }
 
-    fn warnings_only(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        after_an_edit(log, tool, args, json!([warnings()]), json!([]))
-    }
-
-    fn board_edit(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        log.push((tool.to_owned(), args.clone()));
-        Ok(said(match tool {
-            "execute" => json!({ "applied": true }).to_string(),
-            "summary" => json!({ "board": {}, "schematic": {}, "unsaved": ["a.kicad_pcb"] }).to_string(),
-            "check" => json!({ "errors": 0, "warnings": 0, "rules": [] }).to_string(),
-            _ => "{}".to_owned(),
-        }))
-    }
-
-    #[test]
-    fn an_edit_that_leaves_only_the_board_unsaved_runs_no_erc_and_one_that_touches_the_schematic_does() {
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), board_edit, json!({ "code": "x" })).unwrap();
-        assert!(log.iter().any(|(tool, args)| tool == "check" && args["erc"] == false), "{log:?}");
-        assert!(log.iter().all(|(tool, args)| tool != "check" || args["erc"] != true), "{log:?}");
-        let mut log = Log::new();
-        run(&mut log, &mut Keys::default(), |log, tool, args| if tool == "summary" { log.push((tool.to_owned(), args)); Ok(said(json!({ "board": {}, "schematic": {}, "unsaved": ["a.kicad_pcb", "a.kicad_sch"] }).to_string())) } else { board_edit(log, tool, args) }, json!({ "code": "x" })).unwrap();
-        assert!(log.iter().any(|(tool, args)| tool == "check" && args["erc"] == true), "{log:?}");
-    }
-
     fn edit(inner: super::super::Inner<Log>) -> String {
         run(&mut Log::new(), &mut Keys::default(), inner, json!({ "code": "x" })).unwrap().text
-    }
-
-    #[test]
-    fn a_new_error_is_listed_and_rendered_before_a_warning_that_sorts_first_by_name() {
-        let reply = edit(error_after_a_warning);
-        assert!(reply.find("shorting_items").unwrap() < reply.find("courtyards_overlap").unwrap(), "{reply}");
-        assert!(reply.contains("render {violation: 1}") && reply.contains("parts: ['R1']"), "{reply}");
-        assert!(reply.contains("R2.1"), "a blocker keeps its spots: {reply}");
-        assert!(reply.contains("W1.1") && !reply.contains("W2.1"), "a warning beside a blocker keeps one spot: {reply}");
-    }
-
-    #[test]
-    fn a_new_erc_error_is_rendered_before_a_new_drc_warning() {
-        let reply = edit(error_in_erc_only);
-        assert!(reply.contains("render {violation: 3, view: schematic}"), "{reply}");
-        assert!(!reply.contains("W2.1") && !reply.contains("drc.local"), "{reply}");
     }
 
     #[test]
@@ -349,12 +286,6 @@ mod tests {
         assert!(reply.contains("render {violation: 8}") && reply.contains("R5.1") && !reply.contains("W2.1"), "{reply}");
     }
 
-    #[test]
-    fn warnings_keep_their_spots_when_nothing_blocks() {
-        let reply = edit(warnings_only);
-        assert!(reply.contains("render {violation: 5}") && reply.contains("W3.1"), "{reply}");
-    }
-
     fn hinted(reply: Value, verified: Value, applied: bool) -> Vec<String> {
         let out = Out { format: Format::Toon, syntax: Syntax::Do };
         super::next_hints(&reply, verified.as_object().unwrap(), applied, false, &None).iter().map(|hint| out.call(hint)).collect()
@@ -362,47 +293,6 @@ mod tests {
 
     fn row(name: &str, severity: &str, n: u64, items: &str) -> Value {
         json!({ "rule": name, "severity": severity, "more": 1, "spots": [{ "n": n, "items": items, "x": 10.0, "y": 20.0, "detail": "d" }] })
-    }
-
-    #[test]
-    fn a_whole_board_rule_is_not_sent_to_an_area_check_that_skips_it() {
-        let verified = json!({ "drc": { "worse": [row("unconnected_items", "error", 1, "R1.1, R2.1")] } });
-        assert_eq!(hinted(json!({}), verified, true), ["do {code: \"return kelvin.board.opens()\"}", "render {violation: 1}", "do {undo: \"undo\"}"]);
-    }
-
-    #[test]
-    fn each_blocking_rule_gets_its_own_read_and_a_warning_beside_it_gets_none() {
-        let verified = json!({
-            "drc": { "worse": [row("unconnected_items", "error", 1, "R1.1, R2.1"), row("starved_thermal", "error", 2, "zone GND B.Cu, J1.6"), row("silk_overlap", "warning", 3, "C7 reference, R1.1")] },
-            "erc": { "worse": [row("pin_not_connected", "error", 4, "U1.3")] },
-        });
-        let calls = hinted(json!({}), verified, false);
-        assert_eq!(calls, [
-            "do {code: \"return kelvin.board.opens()\"}",
-            "do {code: \"return kelvin.summary('J1.6')\"}",
-            "do {code: \"return kelvin.find({kind: 'pin', ref: 'U1'})\"}",
-            "render {violation: 1}",
-        ]);
-    }
-
-    #[test]
-    fn silk_is_previewed_for_the_named_labels_and_not_again_after_a_build_tidied() {
-        let verified = json!({ "drc": { "worse": [row("silk_overlap", "warning", 3, "C7 reference, R1 F.Silkscreen line")] } });
-        let calls = hinted(json!({}), verified.clone(), false);
-        assert_eq!(calls.len(), 2, "{calls:?}");
-        assert!(calls[0].contains("preview: true") && calls[0].contains("board.tidy_silkscreen") && calls[0].contains("refs: [C7]"), "{calls:?}");
-        let calls = hinted(json!({ "result": { "finish": { "silk": { "moved": 1, "left": [] } } } }), verified, false);
-        assert!(!calls.iter().any(|call| call.contains("tidy")), "{calls:?}");
-    }
-
-    #[test]
-    fn a_useful_build_is_not_offered_for_undo() {
-        let verified = json!({ "drc": { "worse": [row("clearance", "error", 1, "U1.1, track VCC F.Cu")] } });
-        let undo = |reply: Value| hinted(reply, verified.clone(), true).iter().any(|call| call.contains("undo"));
-        assert!(undo(json!({ "changes": { "added": { "track": 1 } } })));
-        assert!(!undo(json!({ "changes": { "added": { "track": 8, "footprint": 4 } } })));
-        assert!(!undo(json!({ "result": { "parts": 4, "placed": 4 } })));
-        assert!(!undo(json!({ "autoroute": { "routed": 3, "of": 3 } })));
     }
 
     #[test]

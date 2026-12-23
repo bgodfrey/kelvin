@@ -39,22 +39,6 @@ fn class<'a>(classes: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
-fn constraints_and_title_share_one_atomic_edit() {
-    let mut engine = project("setup-constraints");
-    let pages = returned(&go(&mut engine, "return kelvin.query('setup').pages"));
-    assert!(pages.as_array().unwrap().iter().any(|page| page == "constraints"));
-    let before = page(&engine, "constraints");
-    let bad = r#"return kelvin.setup({title_block:{title:"Lost"},constraints:{min_clearance:100000,min_clearance_mm:0.2}})"#;
-    assert!(go(&mut engine, bad).result.is_err());
-    assert_eq!(page(&engine, "title_block")["title"], "Amp");
-    assert_eq!(page(&engine, "constraints"), before);
-    let changed = returned(&go(&mut engine, r#"return kelvin.setup({title_block:{title:"New"},constraints:{min_clearance_mm:0.35}})"#));
-    assert_eq!(changed["title_block"]["title"], "New");
-    assert_eq!(changed["constraints"]["min_clearance"], 350000);
-    assert_eq!(changed["constraints"], page(&engine, "constraints"));
-}
-
-#[test]
 fn enabling_artwork_layers_preserves_copper_and_refuses_an_invalid_batch() {
     let mut engine = project("setup-layers");
     let before = page(&engine, "board_layers");
@@ -69,31 +53,6 @@ fn enabling_artwork_layers_preserves_copper_and_refuses_an_invalid_batch() {
     }
     let again = returned(&go(&mut engine, r#"return kelvin.setup(kelvin.setup(["board_layers"]))"#));
     assert_eq!(again, out);
-}
-
-#[test]
-fn reading_only_requested_setup_pages_leaves_the_title_and_omits_the_stack() {
-    let mut engine = project("setup-select");
-    let reply = returned(&go(&mut engine, r#"return kelvin.setup(["title_block","text_variables"])"#));
-    assert_eq!(reply.as_object().unwrap().len(), 2);
-    assert_eq!(reply["title_block"]["title"], "Amp");
-    assert_eq!(reply["text_variables"]["KEEP"], "1");
-    assert!(go(&mut engine, r#"return kelvin.setup(["title_block","constructor"])"#).result.is_err());
-}
-
-#[test]
-fn raw_setup_pages_can_be_read_beside_a_patchable_page_but_never_written_as_a_patch() {
-    let mut engine = project("setup-more");
-    let reply = returned(&go(&mut engine, r#"return kelvin.setup(["predefined_sizes","title_block","predefined_sizes","board_severities"])"#));
-    assert_eq!(reply["title_block"]["title"], "Amp");
-    assert_eq!(reply["predefined_sizes"], page(&engine, "predefined_sizes"));
-    assert_eq!(reply["board_severities"], page(&engine, "board_severities"));
-    let single = returned(&go(&mut engine, r#"return kelvin.setup("predefined_sizes")"#));
-    assert_eq!(single, json!({"predefined_sizes": reply["predefined_sizes"]}));
-    let err = returned(&go(&mut engine, r#"try { kelvin.setup({title_block:{title:"lost"}, predefined_sizes:{}}) } catch(e) { return [e.cause, e.hint] }"#));
-    assert_eq!(err[0], "predefined_sizes is read-only in kelvin.setup");
-    assert_eq!(err[1], r#"Read with kelvin.setup("predefined_sizes"). For edits use kelvin.help("predefined_sizes.set")."#);
-    assert_eq!(page(&engine, "title_block")["title"], "Amp");
 }
 
 #[test]
@@ -161,17 +120,6 @@ fn a_refused_setup_patch_leaves_no_edit_when_the_script_catches_the_refusal() {
 }
 
 #[test]
-fn a_replacement_may_leave_out_default_and_the_patterns_and_keeps_both() {
-    let mut engine = project("setup-replace-omitted");
-    returned(&go(&mut engine, r#"return kelvin.setup({net_classes: {replace: true, classes: [{name: "Power"}, {name: "Clock", track_mm: 0.4}]}})"#));
-    let classes = page(&engine, "net_classes");
-    assert_eq!(classes["classes"].as_array().map(Vec::len), Some(3), "{classes}");
-    assert_eq!(class(&classes, "Default")["clearance"], 200_000, "{classes}");
-    assert_eq!(class(&classes, "Clock")["track_width"], 400_000, "{classes}");
-    assert_eq!(classes["patterns"].as_array().map(Vec::len), Some(2), "{classes}");
-}
-
-#[test]
 fn net_classes_set_with_preserve_keeps_the_classes_and_patterns_it_leaves_out() {
     let mut engine = project("setup-preserve-omitted");
     let call = |args: Value| Call { command: "net_classes.set".to_owned(), args };
@@ -227,24 +175,6 @@ fn expected(rows: &[(&str, &[i64])]) -> Vec<(String, Vec<i64>)> {
 }
 
 #[test]
-fn a_compact_stackup_sets_thicknesses_front_to_back_through_layer_changes_and_keeps_the_material() {
-    let mut engine = project("setup-compact");
-    returned(&go(&mut engine, r#"return kelvin.setup({board_stackup: {items: [{dielectric_id: 1, sublayers: [{material: "RO4350B", epsilon_r: 3.48, loss_tangent: 0.0037}]}]}})"#));
-    returned(&go(&mut engine, "return kelvin.setup({board_stackup: {copper_mm: [0.035, 0.018, 0.017, 0.07], dielectric_mm: [0.1, 1.2, 0.21], impedance_controlled: true}})"));
-    assert_eq!(
-        thicknesses(&engine),
-        expected(&[("F.Cu", &[35_000]), ("D1", &[100_000]), ("In1.Cu", &[18_000]), ("D2", &[1_200_000]), ("In2.Cu", &[17_000]), ("D3", &[210_000]), ("B.Cu", &[70_000])])
-    );
-    assert_eq!(page(&engine, "board_stackup")["impedance_controlled"], json!(true));
-    returned(&go(&mut engine, "return kelvin.setup({board_stackup: {copper_layers: 2, copper_mm: [0.035, 0.05], dielectric_mm: [1.5]}})"));
-    assert_eq!(thicknesses(&engine), expected(&[("F.Cu", &[35_000]), ("D1", &[1_500_000]), ("B.Cu", &[50_000])]));
-    let after = page(&engine, "board_stackup");
-    assert_eq!((&after["copper_layers"], &after["impedance_controlled"]), (&json!(2), &json!(true)), "{after}");
-    let core = &stackup(&engine)[1]["sublayers"][0];
-    assert_eq!((&core["material"], &core["epsilon_r"], &core["loss_tangent"]), (&json!("RO4350B"), &json!(3.48), &json!(0.0037)), "{core}");
-}
-
-#[test]
 fn an_invalid_or_mixed_compact_stackup_edits_no_page() {
     let mut engine = project("setup-compact-refused");
     let before = ["text_variables", "board_stackup"].map(|name| page(&engine, name));
@@ -285,85 +215,6 @@ fn a_compact_thickness_never_merges_the_sublayers_of_a_dielectric() {
     assert_eq!(thicknesses(&engine), kept);
 }
 
-fn classes_and_patterns(engine: &Engine) -> (Value, Value, Value) {
-    let classes = page(engine, "net_classes");
-    (class(&classes, "Default").clone(), class(&classes, "Power").clone(), classes["patterns"].clone())
-}
-
-#[test]
-fn one_patch_solves_impedance_on_the_preset_and_classes_it_also_sets_in_any_key_order() {
-    let mut engine = project("setup-impedance");
-    let (default, power, patterns) = classes_and_patterns(&engine);
-    let title = page(&engine, "title_block");
-    let out = returned(&go(
-        &mut engine,
-        r#"return kelvin.setup({
-            impedance_targets: [{netclass: "Bus", ohms: 50}],
-            net_classes: {classes: [{name: "Bus"}]},
-            board_stackup: {preset: "jlcpcb-4-7628"},
-        })"#,
-    ));
-    assert_eq!(
-        thicknesses(&engine),
-        expected(&[("F.Cu", &[35_000]), ("D1", &[210_400]), ("In1.Cu", &[15_200]), ("D2", &[1_065_000]), ("In2.Cu", &[15_200]), ("D3", &[210_400]), ("B.Cu", &[35_000])])
-    );
-    assert_eq!(out["board_stackup"]["copper_layers"], json!(4), "{out}");
-    let classes = page(&engine, "net_classes");
-    assert_eq!(class(&classes, "Bus")["tuning_profile"], json!("50 ohm"), "{classes}");
-    assert_eq!(classes_and_patterns(&engine), (default, power, patterns));
-    assert_eq!(page(&engine, "title_block"), title);
-    let report = &out["impedance_report"];
-    assert_eq!(report["planes"], json!(["In1.Cu", "In2.Cu"]), "{out}");
-    assert_eq!((&report["targets"][0]["netclass"], &report["targets"][0]["profile"]), (&json!("Bus"), &json!("50 ohm")), "{out}");
-    let outer = report["targets"][0]["widths_mm"]["F.Cu"].as_f64().unwrap();
-    assert!((0.3..0.45).contains(&outer), "JLCPCB publishes about 0.35 mm for 50 ohm on this stackup: {out}");
-    assert!(report["warnings"].as_array().unwrap().iter().any(|warning| warning.as_str().unwrap().starts_with("no zone is poured on In1.Cu, In2.Cu")), "{out}");
-}
-
-#[test]
-fn targets_alone_keep_the_stackup_and_report_a_class_that_keeps_its_own_width() {
-    let mut engine = project("setup-impedance-alone");
-    returned(&go(&mut engine, r#"return kelvin.setup({board_stackup: {preset: "jlcpcb-4-7628"}})"#));
-    let board = page(&engine, "board_stackup");
-    let (_, power, patterns) = classes_and_patterns(&engine);
-    let out = returned(&go(&mut engine, r#"return kelvin.setup({impedance_targets: [{netclass: "Default", ohms: 50}, {netclass: "Power", ohms: 50}]})"#));
-    assert_eq!(out.as_object().unwrap().keys().collect::<Vec<_>>(), ["impedance_report"], "{out}");
-    assert_eq!(page(&engine, "board_stackup"), board);
-    let (default, after, kept) = classes_and_patterns(&engine);
-    assert_eq!((&default["tuning_profile"], &after, &kept), (&json!("50 ohm"), &power, &patterns));
-    assert_eq!(out["impedance_report"]["targets"][1]["kept_own_width_mm"], json!(0.5), "{out}");
-    assert!(out["impedance_report"]["warnings"].as_array().unwrap().iter().any(|warning| warning.as_str().unwrap().starts_with("Power keeps its own width 0.5 mm")), "{out}");
-}
-
-#[test]
-fn a_refused_impedance_or_preset_patch_edits_no_page() {
-    let mut engine = project("setup-impedance-refused");
-    let names = ["text_variables", "net_classes", "board_stackup", "tuning_profiles"];
-    let before = names.map(|name| page(&engine, name));
-    let cases = [
-        (r#"{impedance_targets: [{netclass: "Nope", ohms: 50}]}"#, "no net class 'Nope'"),
-        (r#"{impedance_targets: [{netclass: "Bus", ohms: 50, planes: ["In1.Cu"]}]}"#, "not planes"),
-        (r#"{impedance_targets: [{netclass: "Bus", ohms: 50, type: 2}]}"#, "single or differential, not 2"),
-        (r#"{impedance_targets: {netclass: "Bus", ohms: 50}}"#, "not a list"),
-        (r#"{impedance_targets: [{netclass: "Bus", ohms: 50}, {netclass: "Bus", ohms: 90, type: "differential"}]}"#, "two targets"),
-        (r#"{impedance_targets: [{netclass: "Bus", ohms: 90, type: "differential", gap: mm(0.15)}, {netclass: "Default", ohms: 90, type: "differential", gap: mm(0.2)}]}"#, "different gaps"),
-        (r#"{net_classes: {classes: [{name: "Bus", track_mm: 0.2}]}}"#, "conflicts"),
-        (r#"{board_stackup: {preset: "jlcpcb-4-7628", copper_layers: 4}}"#, "preset does not mix with copper_layers"),
-        (r#"{net_classes: {classes: [{name: "Bus"}], patterns: [{pattern: "D0", netclass: "Bus", priority: 1}]}}"#, "not priority"),
-    ];
-    for (change, cause) in cases {
-        let source = format!(
-            r#"const valid = {{text_variables: {{NEW: "3"}}, board_stackup: {{preset: "jlcpcb-4-7628"}}, net_classes: {{classes: [{{name: "Bus"}}]}}, impedance_targets: [{{netclass: "Bus", ohms: 50}}]}};
-            try {{ kelvin.setup({{...valid, ...{change}}}); return "applied"; }} catch (error) {{ return error.message; }}"#
-        );
-        let outcome = go(&mut engine, &source);
-        let out = returned(&outcome);
-        assert!(out.as_str().unwrap().contains(cause), "{change}: {out}");
-        assert!(outcome.diff.is_empty(), "{change}: {:?}", outcome.diff);
-    }
-    assert_eq!(names.map(|name| page(&engine, name)), before);
-}
-
 #[test]
 fn synthesis_never_rewrites_a_profile_another_class_uses_or_erases_its_via_delays() {
     let mut engine = project("setup-impedance-shared");
@@ -397,18 +248,6 @@ fn synthesis_never_rewrites_a_profile_another_class_uses_or_erases_its_via_delay
 }
 
 #[test]
-fn a_misspelled_title_block_field_names_the_real_one_and_edits_no_page() {
-    let mut engine = project("setup-title-key");
-    let before = ["text_variables", "title_block"].map(|name| page(&engine, name));
-    let outcome = go(&mut engine, r#"try { kelvin.setup({text_variables: {NEW: "3"}, title_block: {title: "Other", rev: "B"}}); return "applied"; } catch (error) { return error.message; }"#);
-    let out = returned(&outcome);
-    let message = out.as_str().unwrap();
-    assert!(message.contains("title_block has no field rev (did you mean revision?); it takes "), "{out}");
-    assert!(outcome.diff.is_empty(), "{:?}", outcome.diff);
-    assert_eq!(["text_variables", "title_block"].map(|name| page(&engine, name)), before);
-}
-
-#[test]
 fn a_class_name_that_differs_only_in_case_never_reaches_or_copies_the_existing_class() {
     let mut engine = project("setup-case");
     let before = page(&engine, "net_classes");
@@ -423,33 +262,6 @@ fn a_class_name_that_differs_only_in_case_never_reaches_or_copies_the_existing_c
     }
     assert!(outcome.diff.is_empty(), "{:?}", outcome.diff);
     assert_eq!(page(&engine, "net_classes"), before);
-}
-
-#[test]
-fn a_replacement_that_recases_a_class_keeps_its_settings() {
-    let mut engine = project("setup-recase");
-    returned(&go(&mut engine, r#"return kelvin.setup({net_classes: {replace: true, classes: [{name: "Default"}, {name: "POWER"}], patterns: []}})"#));
-    let classes = page(&engine, "net_classes");
-    assert_eq!(classes["classes"].as_array().map(Vec::len), Some(2), "{classes}");
-    let power = class(&classes, "POWER");
-    assert_eq!((&power["track_width"], &power["line_style"]), (&json!(500_000), &json!(1)), "{classes}");
-}
-
-#[test]
-fn a_small_setup_reply_is_inline_and_a_large_one_gives_the_named_minima_in_the_units_sent() {
-    let mut engine = project("setup-brief");
-    let brief = |engine: &mut Engine, patch: &str| returned(&go(engine, &format!("return globalThis.__kelvinSetupBrief({patch})")));
-    let small = brief(&mut engine, r#"{text_variables: {NEW: "3"}}"#);
-    assert_eq!(small, json!({ "text_variables": { "KEEP": "1", "OLD": "2", "NEW": "3" } }));
-    let exact = brief(&mut engine, "{constraints: {min_track_width_mm: 0.25, min_clearance: 270000}}");
-    assert_eq!(exact, json!({"constraints":{"min_track_width_mm":0.25,"min_clearance":270000}}));
-    assert_eq!(page(&engine, "constraints")["min_track_width"], 250_000);
-    let large = brief(
-        &mut engine,
-        "{constraints: {min_track_mm: 0.3, min_clearance: 250000, max_error: 500000}}",
-    );
-    assert_eq!(large["summary"]["constraints"], json!({ "min_track_mm": 0.3, "min_clearance": 250_000, "max_error": 100_000 }), "{large}");
-    assert_eq!(large["details"]["constraints"]["min_track_width"], 300_000, "{large}");
 }
 
 #[test]

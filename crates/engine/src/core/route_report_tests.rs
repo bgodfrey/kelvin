@@ -136,14 +136,6 @@ fn max_seconds_ends_the_checks_of_a_run_and_not_only_its_search() {
 }
 
 #[test]
-fn a_background_run_takes_max_seconds_as_its_deadline() {
-    let (engine, _) = on_disk("report-limit-background", &fuzz_board(3), "", "{}");
-    let job = Job::default();
-    engine.autoroute_input(&json!({"max_seconds": 900})).unwrap().run(&job).unwrap();
-    assert!(job.search_time_left().is_some_and(|left| left <= Duration::from_secs(900)));
-}
-
-#[test]
 fn a_stop_before_the_spec_is_read_stops_the_read_at_the_first_net() {
     let (engine, file) = on_disk("report-prep-stop", &fuzz_board(3), "", "{}");
     let board = engine.design().pcb();

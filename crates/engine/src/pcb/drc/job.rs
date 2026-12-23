@@ -186,7 +186,7 @@ impl DrcBoard {
         let propagating = phase("load: kept connectivity");
         connectivity.propagate_nets(&mut board);
         if carried {
-            connectivity.rebuild_ratsnest(&mut board);
+            connectivity.rebuild_ratsnest_as_built(&mut board);
         }
         drop(propagating);
         DrcBoard::with_connectivity(path, board, project, settings, connectivity)

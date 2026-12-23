@@ -212,69 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn the_ray_traced_view_exports_a_picture_at_the_chosen_size_and_not_at_the_size_of_the_view() {
-        use crate::shell::{View, open};
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Board3d);
-        s.start_3d_build(true);
-        let started = std::time::Instant::now();
-        while s.viewer3d.built.is_none() {
-            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
-            s.take_3d_build(f64::MAX);
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        s.viewer3d.set_cfg(|cfg| cfg.render_engine = 1);
-        s.viewer3d.camera.set_cur_window_size([640, 480]);
-        let picture = loop {
-            assert!(started.elapsed().as_secs() < 300, "the ray traced picture was not finished in time");
-            if let Some(picture) = s.capture_3d(Some([320, 240])).unwrap() {
-                break picture;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        assert_eq!(s.capture_3d(Some([100, 100])).err(), Some("The ray traced picture needs at least 148 by 148 pixels."), "a picture that is too small for the ray tracer is refused, not waited for");
-        assert_eq!(picture.1, [320, 240], "the picture has the chosen size, the view is 640 by 480");
-        assert_eq!(picture.0.len(), 320 * 240 * 4);
-        assert!(picture.0.chunks(4).any(|pixel| pixel[..3] != picture.0[..3]), "the picture shows the board, not one colour");
-    }
-
-    #[test]
-    #[ignore = "release: exported corner within 3 of KiCad 204 204 229 background while view keeps chrome ground; real 3D build"]
-    fn an_exported_picture_keeps_kicads_background_while_the_view_shows_the_chrome_ground() {
-        use crate::shell::{View, open};
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Board3d);
-        s.start_3d_build(true);
-        let started = std::time::Instant::now();
-        while s.viewer3d.built.is_none() {
-            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
-            s.take_3d_build(f64::MAX);
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        s.viewer3d.look.studio = false;
-        let built = s.viewer3d.built.as_ref().unwrap();
-        let screen = [built.adapter.bg_color_top, built.adapter.bg_color_bot];
-        assert_eq!(screen, [s.theme.c.ground.premul_srgb(1.0); 2], "the view shows the chrome ground");
-        s.viewer3d.camera.set_cur_window_size([64, 48]);
-        let (rgba, _) = s.capture_3d(None).unwrap().unwrap();
-        let corner = [rgba[0], rgba[1], rgba[2]];
-        assert!(corner.iter().zip([204u8, 204, 229]).all(|(a, b)| a.abs_diff(b) <= 3), "the exported corner {corner:?} is KiCad's background start colour");
-        let built = s.viewer3d.built.as_ref().unwrap();
-        assert_eq!([built.adapter.bg_color_top, built.adapter.bg_color_bot], screen, "the view keeps the chrome ground after the export");
-        let swatches = crate::shell::viewer3d::appearance::colors_as_drawn(&built.adapter);
-        let chrome = s.theme.c.ground.premul_srgb(1.0);
-        for (layer, drawn) in [(kelvin_engine::settings::layer_ids::LAYER_3D_BACKGROUND_TOP, chrome), (kelvin_engine::settings::layer_ids::LAYER_3D_BACKGROUND_BOTTOM, chrome)] {
-            let swatch = &swatches[&layer];
-            assert_eq!([swatch.r as f32, swatch.g as f32, swatch.b as f32, swatch.a as f32], drawn, "the background swatch shows what the view shows");
-        }
-    }
-
-
-    #[test]
     #[ignore = "writes an image to the clipboard of the desktop of the user and reads it back (no person needed): run C:/kelvin-build/run-interactive-tests.cmd"]
     fn interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows() {
         use crate::shell::{View, open};

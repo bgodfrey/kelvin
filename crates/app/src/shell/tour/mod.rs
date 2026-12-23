@@ -245,12 +245,6 @@ impl State {
         self.tour_connect_to_d1();
     }
 
-    #[cfg(test)]
-    pub(super) fn tour_drift(&self) -> Option<[f64; 2]> {
-        use super::{BOARD, SHEET};
-        let tour = self.tour.as_ref()?;
-        Some(align::drift(&tour.anchors, &self.canvases[BOARD], &self.canvases[SHEET], self.canvases[BOARD].pixels_per_point))
-    }
 }
 
 pub(super) fn poll(s: &mut State, now: f64, tx: &mut rune::Tx) -> bool {

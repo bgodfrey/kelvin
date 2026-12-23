@@ -487,42 +487,6 @@ impl Pcb {
     }
 
     #[cfg(test)]
-    pub fn high_contrast_layer(&self) -> i32 {
-        self.builder.view().active_layer
-    }
-
-    #[cfg(test)]
-    pub fn net_painted(&self) -> Vec<(i32, [f32; 3])> {
-        let mut painted: Vec<(i32, [f32; 3])> = self
-            .builder
-            .layers()
-            .filter(|(_, paint, _)| paint.net_color != 0)
-            .map(|(_, paint, _)| {
-                let c = self.builder.settings().get_color(paint);
-                (i32::from(paint.net_color), [c.r as f32, c.g as f32, c.b as f32])
-            })
-            .collect();
-        painted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        painted.dedup();
-        painted
-    }
-
-    #[cfg(test)]
-    pub fn ratsnest_colors(&self) -> Vec<[f32; 4]> {
-        let mut colors: Vec<[f32; 4]> = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color).collect();
-        colors.dedup();
-        colors
-    }
-
-    #[cfg(test)]
-    pub fn ratsnest_default_dimmed(&self) -> (f32, f32) {
-        let default = view_layer_style(&self.builder, LAYER_RATSNEST).opacity;
-        let drawn = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color);
-        let dimmed = drawn.filter(|color| color[..3] == view_layer_style(&self.builder, LAYER_RATSNEST).color).map(|color| color[3]).next().unwrap_or(f32::NAN);
-        (dimmed, default)
-    }
-
-    #[cfg(test)]
     pub fn ratsnest_drawn(&self, scene: &Scene) -> Vec<String> {
         let mut v: Vec<String> = self.ratsnest_shapes.iter().map(|&(h, l)| format!("{:?} {:?}", scene.layer_style(l), scene.bounds(h))).collect();
         v.sort();
@@ -597,16 +561,6 @@ impl Pcb {
     #[cfg(test)]
     pub fn catch_ups(&self) -> u32 {
         self.builder.catch_ups()
-    }
-
-    #[cfg(test)]
-    pub fn builder_zoom(&self) -> f64 {
-        self.builder.pixels_per_nm()
-    }
-
-    #[cfg(test)]
-    pub fn hi_contrast_factor(&self) -> f64 {
-        self.builder.settings().hi_contrast_factor
     }
 
     pub fn set_zoom(&mut self, scene: &mut Scene, points_per_nm: f64) -> bool {
@@ -994,4 +948,3 @@ fn outline_box(board: &Board) -> Option<(V2, V2)> {
 pub fn visible_layers(rows: &[LayerRow]) -> Lset {
     Lset::of(&rows.iter().filter(|l| l.visible).map(|l| PcbLayerId(i32::from(l.id.0))).collect::<Vec<_>>())
 }
-

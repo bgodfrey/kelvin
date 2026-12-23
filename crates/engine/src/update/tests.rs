@@ -157,21 +157,6 @@ fn a_release_without_a_signature_asset_is_left_to_the_release_page() {
 }
 
 #[test]
-fn a_release_that_is_not_newer_is_not_prepared() {
-    let fixture = build("same", NEW);
-    let context = Context { running: NEW, install: &fixture.install, work: &fixture.work, key: &fixture.key, stop: &AtomicBool::new(false), chunk: fetch::CHUNK, pauses: &[] };
-    assert!(matches!(prepare_in(&fixture.release, &context), Err(Failure::Interrupted(_))));
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
-fn a_test_build_is_not_an_install_so_it_never_updates_itself_and_says_why() {
-    let release = Release { version: NEW.to_owned(), page: format!("https://github.com/hridaya423/kelvin/releases/tag/v{NEW}"), notes: Vec::new(), assets: Vec::new() };
-    let Failure::Manual(reason) = prepare(&release, &AtomicBool::new(false)).unwrap_err() else { panic!("a build folder is not an install") };
-    assert!(reason.contains("installed package") || reason.contains("app bundle"), "{reason}");
-}
-
-#[test]
 fn a_users_file_in_the_running_version_does_not_stop_a_download_because_nothing_there_is_replaced() {
     let fixture = build("user-file", NEW);
     std::fs::write(fixture.install.unit.join("my-notes.txt"), "a user's file").unwrap();

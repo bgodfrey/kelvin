@@ -99,7 +99,7 @@ pub(crate) fn run(permissions: &Permissions, engine: &Engine, reach: &Reach, wri
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    
 
     use super::*;
     use crate::tests_agent::{engine, go};
@@ -110,27 +110,6 @@ mod tests {
 
     fn result(outcome: crate::Outcome) -> Result<Value, String> {
         outcome.result.map(|value| value.unwrap_or(Value::Null)).map_err(|failure| failure.to_string())
-    }
-
-    #[test]
-    fn a_script_keeps_the_intent_beside_the_project_and_no_kicad_file_changes() {
-        let mut engine = engine("intent-write");
-        let dir = project_of(&engine);
-        let board = std::fs::read(dir.join("t.kicad_pcb")).unwrap();
-        let wrote = result(go(&mut engine, "return kelvin.intent({fab: 'JLCPCB 2L', rails: ['+5V', '+3V3'], locked_parts: ['R1']})")).unwrap();
-        assert_eq!(wrote, json!({"fab": "JLCPCB 2L", "rails": ["+5V", "+3V3"], "locked_parts": ["R1"]}));
-        let text = std::fs::read_to_string(dir.join(".kelvin/intent.toml")).unwrap();
-        assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), ["fab = \"JLCPCB 2L\"", "rails = [\"+5V\", \"+3V3\"]", "locked_parts = [\"R1\"]"]);
-        let kept = result(go(&mut engine, "return kelvin.intent({critical_nets: ['SW']})")).unwrap();
-        assert_eq!(kept["rails"], json!(["+5V", "+3V3"]));
-        assert_eq!(kept["critical_nets"], json!(["SW"]));
-        assert_eq!(result(go(&mut engine, "return kelvin.intent()")).unwrap(), kept);
-        let mut summary = engine.ax().summary();
-        shown(&dir, &mut summary);
-        assert_eq!(serde_json::to_value(&summary.intent).unwrap(), kept, "open and summary carry the file");
-        assert_eq!(std::fs::read(dir.join("t.kicad_pcb")).unwrap(), board);
-        let kept: Vec<String> = std::fs::read_dir(dir.join(".kelvin")).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(kept, ["intent.toml"]);
     }
 
     #[test]

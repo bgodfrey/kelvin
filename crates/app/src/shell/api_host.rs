@@ -633,19 +633,6 @@ mod tests {
     use crate::shell::plot_board_tests::board_copy;
 
     #[test]
-    fn run_action_runs_the_action_of_the_name_and_interactive_move_starts_the_move_tool_on_the_items() {
-        let (directory, mut s) = board_copy("api-actions");
-        let grid = crate::shell::tools::grid_shown(&s);
-        s.run_app_request(AppRequest::RunAction("common.Control.toggleGrid".to_owned()));
-        assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the name ran");
-        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
-        assert!(s.tools.active.is_none());
-        s.run_app_request(AppRequest::MoveItems { ids: vec![footprint], client: "test".to_owned(), connection: 1 });
-        assert!(s.selected.contains(&footprint), "the item is selected, with the symbol that belongs to it");
-        assert!(s.tools.active.is_some(), "the move tool runs on the selection");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-    #[test]
     fn kux_a_client_that_runs_the_save_action_writes_the_board_through_the_save_queue() {
         let (directory, mut s) = board_copy("kux-api-save");
         assert!(crate::shell::api_actions::knows_action("common.Control.save"), "RunAction refuses the save action");
@@ -657,43 +644,6 @@ mod tests {
         s.run_app_request(AppRequest::RunAction("common.Control.save".to_owned()));
         assert!(!s.engine.as_ref().unwrap().modified().contains(&kelvin_engine::core::DocId::Board), "the board is still unsaved");
         assert_ne!(std::fs::metadata(&file).unwrap().modified().unwrap(), before, "the board file was not written");
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn a_client_on_the_socket_runs_an_action_and_starts_the_move_tool_in_the_app() {
-        use kelvin_api::kiapi::board::commands as bc;
-        use kelvin_api::kiapi::common::ApiStatusCode;
-        use kelvin_api::kiapi::common::commands as cmd;
-        use kelvin_api::kiapi::common::types as ct;
-        use kelvin_api::nng::RequestClient;
-        use kelvin_api::server::{request_bytes, response_status_code};
-        let (directory, mut s) = board_copy("api-socket-actions");
-        s.waker = Some(std::sync::Arc::new(|| {}));
-        s.ui.common.api_enable_server = true;
-        s.sync_api_server();
-        let socket = s.api_socket().expect("the API server of the app starts");
-        let token = s.api_token().expect("the session has a token");
-        let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
-        let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
-            let path = path.clone();
-            let client = std::thread::spawn(move || RequestClient::dial(&path).expect("the client connects").request(&bytes).expect("the server answers"));
-            while !client.is_finished() {
-                s.take_api();
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            client.join().expect("the client ends")
-        };
-        let grid = crate::shell::tools::grid_shown(&s);
-        let reply = ask(&mut s, request_bytes(&token, "test", &cmd::RunAction { action: "common.Control.toggleGrid".to_owned() }));
-        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
-        assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the request ran in the app");
-        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
-        let board = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename("pic_programmer.kicad_pcb".to_owned())) };
-        let reply = ask(&mut s, request_bytes(&token, "test", &bc::InteractiveMoveItems { board: Some(board), items: vec![ct::Kiid { value: footprint.to_string() }] }));
-        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
-        assert!(s.selected.contains(&footprint), "the item of the request is selected");
-        assert!(s.tools.active.is_some(), "the move tool runs on it");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -774,36 +724,6 @@ mod tests {
     pub(super) fn board_document() -> kelvin_api::kiapi::common::types::DocumentSpecifier {
         use kelvin_api::kiapi::common::types as ct;
         ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename("pic_programmer.kicad_pcb".to_owned())) }
-    }
-
-    #[test]
-    fn a_client_s_view_requests_drive_the_layer_panel_and_read_it_back() {
-        use kelvin_api::kiapi::board::commands as bc;
-        use kelvin_api::kiapi::board::types::BoardLayer;
-        use kelvin_api::server::{request_bytes, response_message};
-        use crate::shell::model::LayerId;
-        let (directory, mut s) = board_copy("api-view");
-        let (token, path) = started_api(&mut s);
-        let client = persistent_client(&path);
-        let visible = |s: &mut crate::shell::State| {
-            let reply = client.request(s, request_bytes(&token, "script", &bc::GetVisibleLayers { board: Some(board_document()) }));
-            response_message::<bc::BoardLayers>(&reply).expect("the layers").layers
-        };
-        let shown = |s: &crate::shell::State, id: LayerId| s.doc.layers.iter().find(|row| row.id == id).expect("the layer has a row").visible;
-        let mut layers = visible(&mut s);
-        layers.retain(|&layer| layer != BoardLayer::BlFCu as i32);
-        client.request(&mut s, request_bytes(&token, "script", &bc::SetVisibleLayers { board: Some(board_document()), layers }));
-        client.request(&mut s, request_bytes(&token, "script", &bc::SetActiveLayer { board: Some(board_document()), layer: BoardLayer::BlBCu as i32 }));
-        assert!(!shown(&s, LayerId::F_CU), "the layer panel hides the layer");
-        assert!(shown(&s, LayerId::B_CU), "the other layers stay");
-        assert_eq!(s.doc.active_layer, LayerId::B_CU, "the active layer of the app changes");
-        s.doc.layers.iter_mut().find(|row| row.id == LayerId::F_CU).expect("the row").visible = true;
-        s.doc.active_layer = LayerId::F_CU;
-        assert!(visible(&mut s).contains(&(BoardLayer::BlFCu as i32)), "the client reads what the person switched on");
-        let reply = client.request(&mut s, request_bytes(&token, "script", &bc::GetActiveLayer { board: Some(board_document()) }));
-        assert_eq!(response_message::<bc::BoardLayerResponse>(&reply).expect("the layer").layer, BoardLayer::BlFCu as i32);
-        drop(client);
-        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

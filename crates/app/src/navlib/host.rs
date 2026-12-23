@@ -40,21 +40,6 @@ impl Navlib {
         Navlib { library: Some(None), spnav: Some(None), ..Navlib::default() }
     }
 
-    #[cfg(test)]
-    pub fn with_spnav(spnav: Spnav) -> Navlib {
-        Navlib { spnav: Some(Some(spnav)), ..Navlib::default() }
-    }
-
-    #[cfg(test)]
-    pub fn is_connected(&self, profile: Profile) -> bool {
-        self.sessions.contains_key(&profile)
-    }
-
-    #[cfg(test)]
-    pub fn focused(&self) -> Option<Profile> {
-        self.focused
-    }
-
     fn library(&mut self) -> Option<Arc<Library>> {
         self.library.get_or_insert_with(|| Library::system().ok().map(Arc::new)).clone()
     }

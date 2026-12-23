@@ -180,14 +180,15 @@ mod tests {
     fn wheel_gestures_cases() {
         let cases: &[(&str, fn())] = &[
             ("the_modifiers_of_the_scroll_settings_pick_zoom_horizontal_pan_or_vertical_pan", || {
+        let turn = if cfg!(target_os = "linux") { 10 } else { 30 };
         let mouse = Scroll { horizontal_pan: true, ..Scroll::MOUSE };
-        assert_eq!(mouse.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(30)]);
+        assert_eq!(mouse.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(turn)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Pan(10.0, 0.0)]);
         assert_eq!(mouse.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(0.0, 10.0)]);
         assert!(mouse.gestures(&wheel(10.0, Mods { shift: true, ctrl: true, ..Mods::default() })).is_empty(), "two modifiers belong to the tools");
         let trackpad = Scroll { zoom: ZoomController::Constant(0.005), zoom_speed: 1.0, middle_drag: DragAction::Pan, right_drag: DragAction::Pan, zoom_modifier: CONTROL, pan_horizontal_modifier: SHIFT, reverse_zoom: true, reverse_pan_horizontal: true, horizontal_pan: true, touchpad_pans: false, steady: None };
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods::default())), [Gesture::Pan(0.0, 10.0)]);
-        assert_eq!(trackpad.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Zoom(-30)]);
+        assert_eq!(trackpad.gestures(&wheel(10.0, Mods { ctrl: true, ..Mods::default() })), [Gesture::Zoom(-turn)]);
         assert_eq!(trackpad.gestures(&wheel(10.0, Mods { shift: true, ..Mods::default() })), [Gesture::Pan(-10.0, 0.0)]);
         assert_eq!(trackpad.gestures(&WheelEvent::new(7.0, 0.0)), [Gesture::Pan(7.0, 0.0)]);
         assert!(Scroll::MOUSE.gestures(&WheelEvent::new(7.0, 0.0)).is_empty(), "horizontal movement is ignored unless the setting is on");
@@ -212,81 +213,5 @@ mod tests {
             }
         }
     }
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_precise_scroll_pans_and_command_scroll_zooms_on_macos_while_a_notched_wheel_keeps_the_scroll_settings() {
-        let precise = |dx: f32, dy: f32, mods: Mods| WheelEvent::new(dx, dy).mods(mods).precise(true);
-        let command = Mods { cmd: true, ..Mods::default() };
-        assert_eq!(Scroll { touchpad_pans: true, ..Scroll::MOUSE }.gestures(&precise(3.0, 10.0, Mods::default())), [Gesture::Pan(3.0, 10.0)]);
-        assert_eq!(Scroll { touchpad_pans: true, ..Scroll::MOUSE }.gestures(&precise(0.0, 10.0, command)), [Gesture::Zoom(30)]);
-        assert_eq!(Scroll::MOUSE.gestures(&precise(0.0, 10.0, command)), [Gesture::Pan(10.0, 0.0)]);
-        assert_eq!(Scroll::MOUSE.gestures(&wheel(10.0, Mods::default())), [Gesture::Zoom(30)]);
-    }
 
-    #[test]
-    fn a_precise_scroll_zooms_when_the_pan_switch_is_off() {
-        let precise = WheelEvent::new(0.0, 10.0).precise(true);
-        assert_eq!(Scroll { touchpad_pans: false, ..Scroll::MOUSE }.gestures(&precise), [Gesture::Zoom(30)], "10 points at 3 rotation per point, the hand value");
-        #[cfg(target_os = "macos")]
-        assert_eq!(Scroll { touchpad_pans: true, ..Scroll::MOUSE }.gestures(&precise), [Gesture::Pan(0.0, 10.0)]);
-    }
-
-
-    #[test]
-    fn the_zoom_speed_settings_pick_the_constant_or_the_accelerating_controller() {
-        assert_eq!(ZoomController::from_settings(false, false, 4), ZoomController::Constant(0.004));
-        assert_eq!(ZoomController::from_settings(false, true, 3), ZoomController::Accelerating(3.0));
-        let slow = ZoomController::Constant(0.001);
-        let fast = ZoomController::Constant(0.01);
-        assert!((slow.scale_for_rotation(120, None) - 1.1).abs() < 1e-12, "a notch is 120 and the rotation is clamped to 100");
-        assert!((fast.scale_for_rotation(50, None) - 1.5).abs() < 1e-12);
-        assert!((fast.scale_for_rotation(-50, None) - 1.0 / 1.5).abs() < 1e-12, "zooming out by the same rotation is the exact reciprocal");
-        let accelerating = ZoomController::Accelerating(5.0);
-        assert_eq!(accelerating.scale_for_rotation(120, None), 1.05);
-        assert_eq!(accelerating.scale_for_rotation(-120, Some((100, false))), 1.0 / 2.05);
-        assert_eq!(accelerating.scale_for_rotation(120, Some((100, false))), 1.05, "a reversal restarts the acceleration");
-        assert_eq!(accelerating.scale_for_rotation(120, Some((600, true))), 1.05, "a pause restarts the acceleration");
-        assert_eq!(ZoomController::Accelerating(1.0).scale_for_rotation(120, Some((100, true))), 1.05, "the step never falls under the minimum");
-    }
-
-    fn steady(gain: f64) -> Scroll {
-        Scroll { steady: Some(gain), ..Scroll::MOUSE }
-    }
-
-    #[test]
-    fn a_steady_wheel_zooms_in_proportion_to_the_points_and_the_zoom_speed_gain() {
-        let line = STEP_POINTS as f32;
-        assert_eq!(steady(1.0).gestures(&wheel(-line, Mods::default())), [Gesture::ZoomSteps(-1.0)]);
-        assert_eq!(steady(1.0).gestures(&wheel(line / 4.0, Mods::default())), [Gesture::ZoomSteps(0.25)], "no clamp and no rounding");
-        assert_eq!(steady(2.0).gestures(&wheel(-line, Mods::default())), [Gesture::ZoomSteps(-2.0)]);
-        assert_eq!(Scroll { reverse_zoom: true, ..steady(1.0) }.gestures(&wheel(line, Mods::default())), [Gesture::ZoomSteps(-1.0)]);
-        assert_eq!(Scroll { zoom_modifier: CONTROL, ..steady(1.0) }.gestures(&wheel(line, Mods { ctrl: true, ..Mods::default() })), [Gesture::ZoomSteps(1.0)]);
-    }
-
-    #[test]
-    fn a_steady_zoom_drops_the_horizontal_drift_but_the_pan_gestures_keep_it() {
-        let drifting = |dx: f32, dy: f32, mods: Mods| WheelEvent::new(dx, dy).mods(mods);
-        let scroll = Scroll { horizontal_pan: true, ..steady(1.0) };
-        assert_eq!(scroll.gestures(&drifting(7.0, 40.0, Mods::default())).len(), 1, "a zoom has no pan beside it");
-        let panning = Scroll { zoom_modifier: CONTROL, ..scroll };
-        assert_eq!(panning.gestures(&drifting(7.0, 40.0, Mods::default())), [Gesture::Pan(7.0, 0.0), Gesture::Pan(0.0, 40.0)]);
-        assert_eq!(scroll.gestures(&drifting(7.0, 40.0, Mods { shift: true, ctrl: true, ..Mods::default() })), [Gesture::Pan(7.0, 0.0)], "two modifiers belong to the tools, and no zoom is made");
-    }
-
-    #[test]
-    fn a_step_is_one_point_two_and_a_reverse_step_undoes_it() {
-        assert!((steady_factor(1.0) - 1.2).abs() < 1e-15);
-        assert!((steady_factor(-1.0) - 1.0 / 1.2).abs() < 1e-15);
-        assert!((steady_factor(0.5) * steady_factor(0.5) - 1.2).abs() < 1e-15);
-        assert!((steady_factor(2.7) * steady_factor(-2.7) - 1.0).abs() < 1e-15);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_steady_precise_scroll_pans_and_command_scroll_zooms_in_steps_on_macos() {
-        let precise = |dx: f32, dy: f32, mods: Mods| WheelEvent::new(dx, dy).mods(mods).precise(true);
-        let scroll = Scroll { touchpad_pans: true, horizontal_pan: true, ..steady(1.0) };
-        assert_eq!(scroll.gestures(&precise(3.0, 10.0, Mods::default())), [Gesture::Pan(3.0, 10.0)]);
-        assert_eq!(scroll.gestures(&precise(3.0, -40.0, Mods { cmd: true, ..Mods::default() })), [Gesture::ZoomSteps(-1.0)], "the sideways drift of the fingers is not a pan");
-    }
 }

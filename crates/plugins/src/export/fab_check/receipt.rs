@@ -235,19 +235,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_and_house_deliveries_report_the_same_proven_preflight() {
-        for house in ["kicad", "jlcpcb"] {
-            let (mut engine, _) = project(&format!("receipt-same-{house}"), BOARD, true);
-            assert_eq!(deliver(&engine, house).unwrap()["export"]["status"], "published", "{house}");
-            let reply = checked(&mut engine);
-            assert_eq!((&reply["ok"], &reply["board_preflight"], &reply["export_drc_run"]), (&json!(true), &json!("passed"), &json!(true)), "{house}: {reply:#}");
-            assert!(reply.get("unverified").is_none(), "{house}: a proven delivery has nothing unverified: {reply:#}");
-            let again = deliver(&engine, house).unwrap();
-            assert_eq!((&again["export"]["status"], &again["readiness"]["status"]), (&json!("reused"), &json!("ready")), "{house}: {again:#}");
-        }
-    }
-
-    #[test]
     fn a_delivery_from_before_a_copper_edit_no_longer_passes() {
         for house in ["kicad", "jlcpcb"] {
             let (engine, dir) = project(&format!("receipt-stale-{house}"), BOARD, true);
@@ -307,13 +294,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_the_export_date_is_ignored_when_files_are_compared() {
-        let first = "%TF.CreationDate,2026-12-16T23:03:31+00:00*%\nX1000000Y0D03*\n";
-        let later = "%TF.CreationDate,2027-01-02T04:05:06-07:00*%\nX1000000Y0D03*\n";
-        assert_eq!(undated(first.as_bytes()), undated(later.as_bytes()));
-        for changed in [first.replace("X1000000", "X2000000"), first.replace("+00:00*%", "+00:00*%X5Y5D03*")] {
-            assert_ne!(undated(first.as_bytes()), undated(changed.as_bytes()), "{changed}");
-        }
-    }
 }

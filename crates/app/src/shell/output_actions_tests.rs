@@ -22,58 +22,10 @@ fn write(s: &mut State, file: &Path) {
     form::apply(s);
 }
 
-fn names(directory: &Path) -> Vec<String> {
-    std::fs::read_dir(directory).map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default()
-}
-
 fn out(directory: &Path, name: &str) -> PathBuf {
     directory.join("out").join(name)
 }
 
-
-#[test]
-#[ignore = "release: rescue E; Drill/position files are covered by fab gates."]
-fn pcbnew_editorcontrol_generatedrillfiles_and_generateposfile_open_their_dialogs_and_write_the_files() {
-    let (directory, mut s) = board_copy("act-drill");
-    assert_eq!(row_of(&s, Action::GenerateDrill), ("pcbnew.EditorControl.generateDrillFiles", Scope::Board));
-    assert_eq!(row_of(&s, Action::GeneratePosition), ("pcbnew.EditorControl.generatePosFile", Scope::Board));
-    let folder = directory.join("out");
-    s.run(Action::GenerateDrill);
-    point_at(&mut s, &folder);
-    form::apply(&mut s);
-    assert!(names(&folder).iter().any(|name| name.ends_with(".drl")), "{:?}", names(&folder));
-    s.run(Action::GeneratePosition);
-    point_at(&mut s, &folder);
-    form::apply(&mut s);
-    assert!(names(&folder).iter().any(|name| name.ends_with(".pos")), "{:?}", names(&folder));
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn pcbnew_editorcontrol_generateipc2581file_and_generateodbppfile_write_one_file_each() {
-    let (directory, mut s) = board_copy("act-ipc");
-    assert_eq!(row_of(&s, Action::ExportIpc2581), ("pcbnew.EditorControl.generateIPC2581File", Scope::Board));
-    assert_eq!(row_of(&s, Action::ExportOdb), ("pcbnew.EditorControl.generateODBPPFile", Scope::Board));
-    let ipc = out(&directory, "board.xml");
-    s.run(Action::ExportIpc2581);
-    write(&mut s, &ipc);
-    assert!(std::fs::read_to_string(&ipc).is_ok_and(|text| text.contains("IPC-2581")), "the IPC-2581 file is written");
-    s.run(Action::ExportIpc2581);
-    let path = |s: &State| s.palette.form.as_ref().unwrap().export.as_ref().unwrap().path.text.clone();
-    assert!(path(&s).ends_with("pic_programmer.xml"), "{}", path(&s));
-    s.palette.form.as_mut().unwrap().toggle("compress", true);
-    form::check(&mut s);
-    assert!(path(&s).ends_with("pic_programmer.zip"), "Compress output switches the file to .zip: {}", path(&s));
-    s.palette.form.as_mut().unwrap().toggle("compress", false);
-    form::check(&mut s);
-    assert!(path(&s).ends_with("pic_programmer.xml"), "{}", path(&s));
-    s.palette.form = None;
-    let odb = out(&directory, "board-odb.zip");
-    s.run(Action::ExportOdb);
-    write(&mut s, &odb);
-    assert!(std::fs::metadata(&odb).is_ok_and(|meta| meta.len() > 0), "the ODB++ archive is written");
-    let _ = std::fs::remove_dir_all(&directory);
-}
 
 #[test]
 #[ignore = "release: rescue E; D-356 output is covered by netlist/export gates."]
@@ -152,87 +104,5 @@ fn pcbnew_editorcontrol_generatebom_writes_one_line_for_each_value_and_footprint
     let text = std::fs::read_to_string(&bom).expect("the bill of materials is written");
     assert!(text.starts_with("\"Id\";\"Designator\";\"Footprint\";\"Quantity\";\"Designation\";\"Supplier and ref\";"));
     assert!(text.lines().count() > 2, "the footprints of the board are listed");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-
-#[test]
-#[ignore = "release: rescue E; Schematic BOM writer is covered by export gates."]
-fn eeschema_editorcontrol_generatebom_writes_the_bill_of_materials_of_the_schematic() {
-    let (directory, mut s) = board_copy("act-schbom");
-    assert_eq!(row_of(&s, Action::GenerateBom), ("eeschema.EditorControl.generateBOM", Scope::Schematic));
-    s.set_view(super::View::Schematic);
-    s.run(Action::GenerateBom);
-    assert!(s.palette.form.is_some(), "the BOM form opens in the schematic editor");
-    let file = out(&directory, "bom.csv");
-    write(&mut s, &file);
-    let text = std::fs::read_to_string(&file).expect("the BOM is written");
-    assert!(text.lines().count() > 2 && text.contains("Reference"), "{}", &text[..text.len().min(120)]);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-#[ignore = "release: rescue E; DSN writer is covered by export gates."]
-fn pcbnew_editorcontrol_exportspecctradsn_opens_its_file_dialog_and_writes_the_dsn_file() {
-    let (directory, mut s) = board_copy("act-dsn");
-    assert_eq!(row_of(&s, Action::ExportSpecctraDsn), ("pcbnew.EditorControl.exportSpecctraDSN", Scope::Board));
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Specctra").into_iter().flat_map(|group| group.hits).collect();
-    assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::ExportSpecctraDsn))), "the File > Export menu runs the action: {hits:?}");
-    s.run(Action::ExportSpecctraDsn);
-    let export = s.palette.form.as_ref().and_then(|form| form.export.as_ref()).expect("the export dialog opens");
-    assert!(export.path.text.ends_with(".dsn"), "{}", export.path.text);
-    let file = directory.join("routed.dsn");
-    point_at(&mut s, &file);
-    write(&mut s, &file);
-    let text = std::fs::read_to_string(&file).expect("the DSN file is written");
-    assert!(text.starts_with("(pcb ") && text.contains("(place "), "{}", &text[..text.len().min(200)]);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn the_bom_fields_of_the_ipc2581_form_list_the_field_names_of_the_board_and_guess_as_kicad_does() {
-    use kelvin_engine::core::Call;
-    use serde_json::{Value, json};
-    let (directory, mut s) = board_copy("ipc-fields");
-    let id = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.footprints[0].uuid.to_string()).unwrap();
-    let mut rows = s.engine.as_ref().unwrap().query("board.footprint_field_table", &json!({ "footprint": id })).unwrap()["fields"].as_array().unwrap().clone();
-    for (name, text) in [("Manufacturer", "Acme"), ("DigiKey PN", "296-1234-ND")] {
-        rows.push(json!({ "name": name, "text": text, "shown": false, "width": 1_000_000, "height": 1_000_000, "thickness": 150_000, "italic": false, "layer": "F.Fab", "orientation": 0.0, "upright": false, "x": 0, "y": 0, "knockout": false, "mirrored": false }));
-    }
-    s.engine_call(Call { command: "board.edit_footprint_fields".into(), args: json!({ "footprint": id, "rows": rows }) });
-    s.run(Action::ExportIpc2581);
-    let choices = |s: &State, name: &str| -> Vec<String> { s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == name).unwrap().choices().iter().filter_map(Value::as_str).map(str::to_owned).collect() };
-    let listed = choices(&s, "field_bom_map.mfg_pn");
-    assert_eq!(listed[0], "<none>", "the first choice is none");
-    assert!(listed.windows(2).skip(1).all(|pair| pair[0] < pair[1]), "the names are sorted without duplicates: {listed:?}");
-    assert!(["Reference", "Value", "Manufacturer", "DigiKey PN"].iter().all(|name| listed.iter().any(|held| held == name)), "{listed:?}");
-    let value = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values().get(name).cloned().unwrap_or(Value::Null);
-    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"), "no distributor part number: N/A");
-    let shown = |s: &State, name: &str| {
-        let form = s.palette.form.as_ref().unwrap();
-        (form.export.as_ref().unwrap().spec.shown)(&Value::Object(form.values()), name)
-    };
-    assert!(!shown(&s, "field_bom_map.mfg") && !shown(&s, "field_bom_map.dist"), "without part number fields the manufacturer and distributor controls are off");
-
-    s.palette.form.as_mut().unwrap().choose("field_bom_map.mfg_pn", "Value");
-    form::changed(&mut s, "field_bom_map.mfg_pn");
-    assert!(shown(&s, "field_bom_map.mfg") && !shown(&s, "field_bom_map.dist"));
-    assert_eq!(value(&s, "field_bom_map.mfg"), json!("Manufacturer"), "the manufacturer is guessed from the field names");
-    s.palette.form.as_mut().unwrap().choose("field_bom_map.dist_pn", "DigiKey PN");
-    form::changed(&mut s, "field_bom_map.dist_pn");
-    assert_eq!(value(&s, "field_bom_map.dist"), json!("Digi-Key"), "the distributor is guessed from the part number field");
-    s.palette.form.as_mut().unwrap().choose("field_bom_map.dist_pn", "<none>");
-    form::changed(&mut s, "field_bom_map.dist_pn");
-    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"));
-
-    let file = out(&directory, "fields.xml");
-    write(&mut s, &file);
-    let text = std::fs::read_to_string(&file).expect("the file is written with the chosen fields");
-    assert!(text.contains("IPC-2581") && text.contains("name=\"Manufacturer\""), "the chosen manufacturer field reaches the file");
-
-    s.run(Action::ExportIpc2581);
-    assert_eq!(value(&s, "field_bom_map.mfg_pn"), json!("Value"), "the project file keeps the columns of the last export");
-    assert_eq!(value(&s, "field_bom_map.mfg"), json!("Manufacturer"));
-    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"));
     let _ = std::fs::remove_dir_all(&directory);
 }

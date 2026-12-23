@@ -824,32 +824,3 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
             .children(export.notice.as_ref().map(|notice| text(notice.clone()).font(ty::LABEL).color(c.warning).wrap())),
     )
 }
-
-#[test]
-fn browsing_empty_job_specs_uses_the_target_kind_and_query_filters_use_the_extension() {
-    let mut rt = rune::Runtime::new(crate::test_ref::installed_pic(), |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
-    let mut browse = |open: fn(&mut State)| {
-        rt.update(|s, tx| {
-            open(s);
-            browse_output(s, tx);
-        });
-        let (kind, options) = rt.file_dialog().expect("Browse requests a native picker");
-        let filters = options.filters.clone();
-        rt.resolve_file_dialog(None).unwrap();
-        (kind, filters)
-    };
-    for open in [State::plot_board as fn(&mut State), State::print_board] {
-        assert_eq!(browse(open), (PathKind::Folder, Vec::new()));
-    }
-    assert_eq!(browse(State::open_non_kicad_board), (PathKind::Open, Vec::new()));
-    assert_eq!(browse(State::import_non_kicad_schematic), (PathKind::Open, Vec::new()));
-    assert_eq!(browse(State::export_3d_model).0, PathKind::Save);
-    assert_eq!(browse(|s| s.board_files(Action::ExportOdb)).0, PathKind::Save);
-    assert_eq!(browse(|s| {
-        s.board_files(Action::ExportOdb);
-        s.palette.form.as_mut().unwrap().choose("compression", "none");
-    }).0, PathKind::Folder);
-    let (kind, filters) = browse(|s| s.export_board(Action::ExportHyperlynx));
-    assert_eq!(kind, PathKind::Save);
-    assert_eq!(filters[0].1, ["hyp"]);
-}

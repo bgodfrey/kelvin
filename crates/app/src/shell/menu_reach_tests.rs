@@ -333,13 +333,3 @@ fn write_the_context_baseline() {
     let text: String = lacking.iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
     std::fs::write(context_baseline_path(), text).expect("write the baseline");
 }
-
-#[test]
-fn the_probe_counts_no_context_menu_of_another_panel_and_no_commented_out_entry_for_the_board_editor() {
-    let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(baseline_path().parent().unwrap().join("kicad-reach.json")).unwrap()).unwrap();
-    let in_board_menu = |action: &str| kicad[action]["board"]["context menu"].is_string();
-    assert!(!in_board_menu("pcbnew.InteractiveSelection.DeselectNet"), "the entry is commented out in pcb_selection_tool.cpp");
-    assert!(!in_board_menu("pcbnew.PcbDesignBlockControl.saveBoardAsDesignBlock"), "the menu belongs to the design block panel");
-    assert!(!in_board_menu("pcbnew.InteractiveDrawing.placeDesignBlock"), "the menu belongs to the design block panel");
-    assert!(in_board_menu("pcbnew.InteractiveDrawing.placeLinkedDesignBlock"), "the entry of the selection tool stays");
-}

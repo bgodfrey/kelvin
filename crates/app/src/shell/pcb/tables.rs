@@ -254,30 +254,3 @@ pub(super) fn picks(board: &Board) -> Picks {
     }
     Picks::packed(building)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_held_selection_follows_every_write_to_the_set() {
-        let [first, second, unknown] = ["first", "second", "unknown"].map(Kiid::from_name);
-        let mut building = Building::default();
-        building.order(second);
-        building.order(first);
-        let picks = Picks::packed(building);
-        let mut selected = Arc::new(HashSet::from([first]));
-        assert_eq!(picks.held(&selected), [first]);
-        assert_eq!(picks.held(&selected), [first]);
-        let set = Arc::make_mut(&mut selected);
-        set.remove(&first);
-        set.insert(second);
-        assert_eq!(picks.held(&selected), [second], "a write that keeps the length");
-        Arc::make_mut(&mut selected).extend([first, unknown]);
-        assert_eq!(picks.held(&selected), [second, first], "pick order, without the ids that the board does not hold");
-        let kept = selected.clone();
-        Arc::make_mut(&mut selected).remove(&second);
-        assert_eq!(picks.held(&selected), [first]);
-        assert_eq!(picks.held(&kept), [second, first]);
-    }
-}

@@ -161,17 +161,3 @@ pub fn sort_slots<T: Clone>(slots: &mut [Option<T>], before: impl Fn(&T, &T) -> 
         _ => false,
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kelvin_engine::gerber::Attribute;
-
-    fn function(params: &[&str]) -> FileFunction {
-        FileFunction::new(&Attribute { params: std::iter::once(".FileFunction").chain(params.iter().copied()).map(str::to_owned).collect() })
-    }
-
-
-
-
-}

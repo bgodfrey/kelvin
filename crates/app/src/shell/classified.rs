@@ -22,12 +22,6 @@ macro_rules! classified {
                 )*
             }
 
-            #[cfg(test)]
-            pub(crate) fn field_names(class: $crate::shell::classified::Class) -> Vec<&'static str> {
-                let mut names = Vec::new();
-                $( if class == $crate::shell::classified::Class::$class { names.push(stringify!($field)); } )*
-                names
-            }
         }
     };
 }

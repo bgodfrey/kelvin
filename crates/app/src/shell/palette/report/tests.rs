@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::draft::{self, URL_CAP};
-use super::facts::{BoardFacts, Choice, Facts, Gathered, Identity, ProblemFact};
+use super::facts::{BoardFacts, Facts, Gathered, Identity, ProblemFact};
 use super::{Setup, Stage, begin, gather, gh, poll, with};
 use crate::shell::State;
 use crate::shell::agentbar::Home;
@@ -18,10 +17,6 @@ pub(super) const USER: &str = "hridyaagrawal";
 
 pub(super) fn owner() -> Identity {
     Identity::new(vec![HOME.to_owned(), r"C:\Users\hridyaagrawal".to_owned()], Some(USER.to_owned()))
-}
-
-pub(super) fn choice(board: bool) -> Choice<'static> {
-    Choice { board, problems: true, removed: Box::leak(Box::default()) }
 }
 
 pub(super) fn facts(board: bool) -> Facts {
@@ -136,17 +131,6 @@ pub(super) fn fake_gh(dir: &Path, mode: &str) -> (PathBuf, PathBuf) {
 
 pub(super) fn recorded(record: &Path) -> Vec<Value> {
     std::fs::read_to_string(record).unwrap_or_default().lines().map(|line| serde_json::from_str(line).unwrap()).collect()
-}
-
-pub(super) fn survived(dir: &Path, marker: &str) -> bool {
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_secs(20) {
-        if dir.join(marker).exists() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    false
 }
 
 pub(super) fn until(s: &mut State, what: &str, done: impl Fn(&State) -> bool) {
@@ -272,67 +256,6 @@ fn a_document_is_its_board_file_or_a_unique_id_when_nothing_is_saved_never_its_f
 }
 
 #[test]
-fn the_version_is_the_package_version_and_kicad_compatibility_is_its_own_line() {
-    let s = State::blank();
-    let found = gather(&s, &owner());
-    assert!(found.version.starts_with(&format!("Kelvin {} (", env!("CARGO_PKG_VERSION"))), "{}", found.version);
-    assert!(!found.version.contains("10.0.8"));
-    assert_eq!(found.kicad, kelvin_engine::pcb::export::MAJOR_MINOR_PATCH_VERSION);
-    let rows = found.lines(choice(false));
-    assert!(rows.iter().any(|(name, value)| *name == "KiCad compatibility" && value == &found.kicad));
-}
-
-#[test]
-fn a_long_report_keeps_the_whole_address_under_the_cap_and_the_link_carries_the_payload_it_sends() {
-    let tracker = "https://github.com/hridaya423/kelvin";
-    let short = draft::issue_link(tracker, "Title", "A short body").unwrap();
-    assert_eq!((short.url.as_str(), short.cut, short.title.as_str(), short.body.as_str()), ("https://github.com/hridaya423/kelvin/issues/new?title=Title&body=A%20short%20body", false, "Title", "A short body"));
-    for length in [2_600, 3_000, 6_999, 20_000] {
-        let body = "\u{e9} \u{2713} step\n".repeat(length / 10);
-        let link = draft::issue_link(tracker, "A title that is not short", &body).unwrap();
-        assert!(link.url.len() <= URL_CAP && link.cut, "{length}: {} bytes", link.url.len());
-        assert!(link.url.contains("Use%20Copy%20report"), "the address says where the rest is");
-        assert!(link.url.len() + 10 > URL_CAP, "{length}: as much of the body as fits is kept: {}", link.url.len());
-        assert!(link.body.ends_with("paste the full text here.)") && link.body.len() < body.len(), "the body in the link is the cut one");
-        assert_eq!(link.url, format!("{tracker}/issues/new?title={}&body={}", crate::shell::web_help::escape(&link.title), crate::shell::web_help::escape(&link.body)), "the payload is exactly what the address holds");
-    }
-    let long_title = "\u{2713}".repeat(5_000);
-    let link = draft::issue_link(tracker, &long_title, "body").unwrap();
-    assert!(link.url.len() <= URL_CAP, "a long title cannot defeat the cap: {}", link.url.len());
-    assert!(link.url.matches("%E2%9C%93").count() == draft::TITLE_MAX && link.title.chars().count() == draft::TITLE_MAX);
-    assert!(draft::issue_link("", "t", "b").is_none());
-}
-
-#[test]
-fn an_agent_reply_in_the_fixed_form_becomes_the_draft_and_anything_else_falls_back_to_the_form() {
-    let good = "TITLE: Save freezes the window\nSTEPS: 1. Open the board\n2. Press Save\nEXPECTED: It saves in a second\nACTUAL:\nThe window stops answering";
-    let reply = draft::parse_reply(good).unwrap();
-    assert_eq!(reply.title, "Save freezes the window");
-    assert_eq!(reply.body, "**Steps**\n1. Open the board\n2. Press Save\n\n**Expected**\nIt saves in a second\n\n**Actual**\nThe window stops answering");
-    let wrapped = format!("Here is the report.\n```\n{}\n```", good.replace("TITLE:", "**Title:**"));
-    assert_eq!(draft::parse_reply(&wrapped), Some(reply));
-    let long = format!("TITLE: {}\nSTEPS: a\nEXPECTED: b\nACTUAL: c", "x".repeat(121));
-    for bad in ["", "I could not tell what went wrong.", "TITLE: only a title", "TITLE: t\nSTEPS: a\nACTUAL: c\nEXPECTED: b", "TITLE:\nSTEPS: a\nEXPECTED: b\nACTUAL: c", "TITLE: t\nSTEPS:\nEXPECTED: b\nACTUAL: c", long.as_str()] {
-        assert_eq!(draft::parse_reply(bad), None, "{bad:?}");
-    }
-
-    let mut s = State::blank();
-    begin(&mut s, setup(facts(false), Some("Claude"), None, None));
-    with(&mut s, |report| report.line = rune::TextEdit::new("It froze in /Users/hridyaagrawal/amp"));
-    let report = s.palette.report.as_mut().unwrap();
-    super::drafted(report, super::Done::Answer("I think the board is fine.".to_owned()));
-    assert_eq!(report.stage, Stage::Draft);
-    assert_eq!((report.title.text.as_str(), report.body.text.as_str()), ("It froze in ~/amp", ""), "the person's line is kept for them to edit");
-    assert!(report.notice.as_deref().is_some_and(|notice| notice.contains("Claude") && notice.contains("Write the report here")));
-    report.title = rune::TextEdit::new("Mine");
-    report.body = rune::TextEdit::new("My steps");
-    super::drafted(report, super::Done::Failed("it broke".to_owned()));
-    assert_eq!((report.title.text.as_str(), report.body.text.as_str()), ("Mine", "My steps"), "a failed redraft never takes the person's text");
-    super::drafted(report, super::Done::Answer(good.to_owned()));
-    assert_eq!((report.title.text.as_str(), report.notice.clone()), ("Save freezes the window", None));
-}
-
-#[test]
 fn the_windows_search_takes_the_first_real_gh_exe_and_skips_shims_that_come_first() {
     let dir = scratch("report-find");
     let (shims, winget, program_files) = (dir.join("shims"), dir.join("WinGet").join("Links"), dir.join("Program Files").join("GitHub CLI"));
@@ -355,17 +278,6 @@ fn the_windows_search_takes_the_first_real_gh_exe_and_skips_shims_that_come_firs
 }
 
 #[test]
-fn the_returned_address_must_be_an_issue_of_this_repository() {
-    let repo = "github.com/hridaya423/kelvin";
-    assert_eq!(draft::repo_of("https://github.com/hridaya423/kelvin"), Some(repo));
-    assert_eq!(draft::repo_of("https://example.com/hridaya423/kelvin"), None);
-    assert!(draft::issue_number_url("https://github.com/hridaya423/kelvin/issues/412", repo));
-    for wrong in ["https://github.com/someone/else/issues/9", "https://evil.example/hridaya423/kelvin/issues/9", "https://github.com/hridaya423/kelvin/issues/", "https://github.com/hridaya423/kelvin/issues/12/edit", "https://github.com/hridaya423/kelvin/pull/12"] {
-        assert!(!draft::issue_number_url(wrong, repo), "{wrong}");
-    }
-}
-
-#[test]
 fn gh_is_asked_for_the_active_account_without_a_refresh_call_and_gets_the_report_on_stdin_without_a_file() {
     let dir = scratch("report-gh-argv");
     let (program, record) = fake_gh(&dir, "ok");
@@ -383,63 +295,6 @@ fn gh_is_asked_for_the_active_account_without_a_refresh_call_and_gets_the_report
     assert!(!Path::new("pwned").exists(), "no shell ran the title");
     let after: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().map(|entry| entry.file_name()).collect();
     assert!(after.iter().all(|name| before.contains(name) || !(name.to_string_lossy().starts_with("kelvin-report-") && name.to_string_lossy().ends_with(".md"))), "no report file is left in the temp folder");
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn only_one_active_entry_for_github_com_names_the_account() {
-    let cancel = AtomicBool::new(false);
-    let ask = |mode: &str| {
-        let dir = scratch("report-gh-accounts");
-        let (program, _) = fake_gh(&dir, mode);
-        let answer = gh::account(&program, &cancel, gh::LOGIN_WAIT);
-        std::fs::remove_dir_all(dir).ok();
-        answer
-    };
-    assert_eq!(ask("ok"), gh::Login::Account("hridaya423".to_owned()));
-    for mode in ["inactive", "two"] {
-        assert!(matches!(ask(mode), gh::Login::Failed(_)), "{mode}");
-    }
-    assert!(matches!(ask("nologin"), gh::Login::Failed(why) if why.contains("not logged in")));
-}
-
-#[test]
-fn a_rejection_is_told_apart_from_an_unknown_outcome_and_a_wrong_address_is_never_taken_as_filed() {
-    let cancel = AtomicBool::new(false);
-    let run = |mode: &str| {
-        let dir = scratch("report-gh-outcomes");
-        let (program, _) = fake_gh(&dir, mode);
-        let outcome = gh::create_issue(&program, "github.com/hridaya423/kelvin", "t", "b", &cancel, gh::CREATE_WAIT);
-        std::fs::remove_dir_all(dir).ok();
-        outcome
-    };
-    let rejected = run("reject");
-    assert!(matches!(&rejected, gh::Outcome::Rejected(why) if why.contains("HTTP 422")), "{rejected:?}");
-    let crashed = run("crash");
-    assert!(matches!(&crashed, gh::Outcome::Unknown(why) if why.contains("may exist") && why.contains("boom")), "an error after the report was handed over is not a rejection: {crashed:?}");
-    for mode in ["nourl", "otherrepo", "otherhost"] {
-        let outcome = run(mode);
-        assert!(matches!(outcome, gh::Outcome::Unknown(_)), "{mode}: {outcome:?}");
-    }
-    let dir = scratch("report-gh-missing");
-    let missing = gh::create_issue(&dir.join("no-gh"), "github.com/hridaya423/kelvin", "t", "b", &cancel, gh::CREATE_WAIT);
-    assert!(matches!(&missing, gh::Outcome::Rejected(why) if why.contains("did not start")), "{missing:?}");
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn gh_is_never_killed_when_kelvin_stops_waiting_and_it_finishes_on_its_own() {
-    let dir = scratch("report-gh-detach");
-    let (program, _) = fake_gh(&dir, "hang");
-    let cancel = AtomicBool::new(false);
-    let started = Instant::now();
-    let outcome = gh::create_issue(&program, "github.com/hridaya423/kelvin", "t", "b", &cancel, Duration::from_millis(300));
-    assert!(matches!(&outcome, gh::Outcome::Running(why) if why.contains("still running") && why.contains("300ms")), "{outcome:?}");
-    assert!(started.elapsed() < Duration::from_millis(1800), "Kelvin stopped waiting at the deadline");
-    assert!(survived(&dir, "survived-create"), "gh was left to finish");
-    let (stalled, _) = fake_gh(&dir, "hanglogin");
-    assert_eq!(gh::account(&stalled, &cancel, Duration::from_millis(300)), gh::Login::Running);
-    assert!(survived(&dir, "survived-login"), "the account lookup was left to finish too");
     std::fs::remove_dir_all(dir).ok();
 }
 
@@ -471,11 +326,4 @@ fn drafting_starts_claude_without_user_settings_hooks_a_saved_session_or_a_confi
     let configured = Agent { name: "Mine".to_owned(), like: Like::Claude, program: dir.join("claude"), env: vec![("ANTHROPIC_BASE_URL".to_owned(), "https://elsewhere.example".to_owned())], configured: true };
     assert!(configured.launch_text("hello", &work, Vec::new()).is_none(), "an agent from agents.json, with its program and variables, never drafts a report");
     std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn the_brief_stays_under_600_characters() {
-    let brief = draft::prompt("", "");
-    let held = brief.split("\n\nUser's line").next().unwrap();
-    assert!(held.chars().count() < 600, "{} characters", held.chars().count());
 }

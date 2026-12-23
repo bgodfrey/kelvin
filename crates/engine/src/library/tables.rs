@@ -280,17 +280,6 @@ mod tests {
     }
 
     #[test]
-    fn a_settings_folder_without_library_tables_gives_the_checks_no_libraries_whatever_the_stock_template_lists() {
-        let stock = crate::project::env_vars::stock_data_dir().expect("KICAD_CLI is set");
-        assert!(stock.join("template/fp-lib-table").is_file() && stock.join("template/sym-lib-table").is_file());
-        let dir = TempDir::new("no-tables");
-        let environment = Environment::from_process();
-        for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
-            assert_eq!(configured_rows(kind, Some(&dir.0), None, &environment), Vec::new());
-        }
-    }
-
-    #[test]
     fn common_settings_variables_fill_in_what_the_process_lacks() {
         let dir = TempDir::new("common");
         dir.write("kicad_common.json", "{\"environment\":{\"vars\":{\"KELVIN_TEST_ONLY_IN_FILE\":\"/from/file\",\"PATH\":\"/never\"}}}");

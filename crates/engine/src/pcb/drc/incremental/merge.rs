@@ -17,6 +17,7 @@ use super::super::diff_pair_coupling::{diff_pair_boxes, pair_reach};
 use super::super::eval::is_net_a_diff_pair;
 use super::super::engine::{DrcEngine, ERROR_LIMIT, EXTENDED_ERROR_LIMIT};
 use super::super::registry::PROVIDERS;
+use super::super::solder_mask::memo::{MaskCarry, MaskMemo};
 use super::super::report::{MarkerLayer, Violation};
 use super::{Changes, Checked, EXACT_REACH, Noted, Renet, Source};
 
@@ -65,6 +66,7 @@ pub(super) struct Plan {
     duplicated: HashSet<Kiid>,
     footprint_rank: Vec<usize>,
     diff_pair_boxes: OnceLock<HashMap<i32, Box2I>>,
+    touched_items: Arc<Vec<Box2I>>,
 }
 
 type Order = (u8, u8, i32, usize, usize);
@@ -184,12 +186,14 @@ impl Plan {
         let reach = reach.max(base.reach);
         let (changed, boxes, mut nets, layers) = touched(edit, base.renetted.iter().chain(renetted));
         let dirty = dirty_region(&boxes);
+        let solid: Vec<Box2I> = edit.solid_boxes.iter().copied().chain(base.renetted.iter().chain(renetted).map(|renet| renet.bbox)).collect();
+        let solid = dirty_region(&solid);
         nets.extend(nets_near(expr, &dirty, net_reach));
         let zone_order = zone_order(expr.board);
         let mut near = near_region(&dirty, reach);
         near.extend(copper_units(base, expr, &zone_order));
         let footprint_rank = footprint_rank(expr.board);
-        let mut plan = Plan { changed, near, nets, layers, zones: edit.zones.clone(), zone_order, nets_whole: false, duplicated: base.duplicated.clone(), footprint_rank, diff_pair_boxes: OnceLock::new() };
+        let mut plan = Plan { changed, near, nets, layers, zones: edit.zones.clone(), zone_order, nets_whole: false, duplicated: base.duplicated.clone(), footprint_rank, diff_pair_boxes: OnceLock::new(), touched_items: Arc::new(solid) };
         loop {
             let more: HashSet<i32> = base.noted.iter().filter(|noted| scope(noted.violation.provider) == Scope::Nets && plan.replaces(noted, expr)).flat_map(|noted| noted.nets.iter().copied()).filter(|net| !plan.nets.contains(net)).collect();
             if more.is_empty() {
@@ -266,7 +270,7 @@ impl Plan {
         self.changed.len()
     }
 
-    pub(super) fn apply(&self, checker: &mut DrcEngine) {
+    pub(super) fn apply(&self, checker: &mut DrcEngine, memo: Option<Arc<MaskMemo>>) {
         if !self.nets_whole {
             checker.examine_only_nets(Arc::new(self.nets.clone()));
         }
@@ -274,6 +278,7 @@ impl Plan {
         checker.examine_layers(self.layers);
         checker.examine_zones(Arc::new(self.zones.clone()));
         let changed = Arc::new(self.changed.clone());
+        checker.keep_mask_memo(memo.map(|memo| MaskCarry { memo, changed: changed.clone(), dirty: self.touched_items.clone() }));
         checker.examine_items(changed.clone());
         checker.examine_local_items(changed);
     }

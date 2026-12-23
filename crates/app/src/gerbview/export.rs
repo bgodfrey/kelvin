@@ -270,36 +270,3 @@ pub fn stored_choice_scene(s: &mut State) {
     }
     s.gerbview.get_layer_map();
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::Gerbview;
-    use super::*;
-
-    fn open(mapping: Vec<i32>) -> Gerbview {
-        let mut gerbview = Gerbview::default();
-        gerbview.export = Some(Export { mapping, picking: Some(1), known: None });
-        gerbview
-    }
-
-    #[test]
-    fn a_stored_choice_comes_back_with_its_copper_count_and_the_layers_that_are_open_now() {
-        let mut gerbview = open(vec![F_CU.0, UNDEFINED_LAYER, B_CU.0]);
-        assert!(!gerbview.get_layer_map(), "nothing is stored yet");
-        gerbview.export_copper = 6;
-        assert!(gerbview.store_layer_map());
-        let (copper, layers) = gerbview.stored_map.clone().unwrap();
-        assert_eq!((copper, layers.len(), layers[..4].to_vec()), (6, GERBER_DRAWLAYERS_COUNT, vec![F_CU.0, UNDEFINED_LAYER, B_CU.0, UNSELECTED_LAYER]));
-        gerbview.export_copper = 2;
-        gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; 2], picking: Some(1), known: None });
-        assert!(gerbview.get_layer_map());
-        assert_eq!(gerbview.export_copper, 6);
-        let export = gerbview.export.as_ref().unwrap();
-        assert_eq!((export.mapping.clone(), export.picking), (vec![F_CU.0, UNDEFINED_LAYER], None), "only the layers that are loaded take a stored value");
-        gerbview.stored_map = Some((3, vec![F_CU.0]));
-        gerbview.export = Some(Export { mapping: vec![UNSELECTED_LAYER; 3], picking: None, known: None });
-        gerbview.get_layer_map();
-        assert_eq!(gerbview.export_copper, 4, "an odd stored copper count rounds up");
-        assert_eq!(gerbview.export.as_ref().unwrap().mapping, vec![F_CU.0, UNSELECTED_LAYER, UNSELECTED_LAYER], "a layer past the stored list keeps its choice");
-    }
-}

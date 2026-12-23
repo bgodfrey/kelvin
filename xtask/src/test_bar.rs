@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 
@@ -10,7 +10,8 @@ pub fn run(args: &[&str]) -> ExitCode {
     let root = worktree_root();
     let files = rust_sources(&root);
     let entries = allow_entries(&root, "test-bar.txt");
-    let problems = evaluate(&files, &entries);
+    let mut problems = evaluate(&files, &entries);
+    problems.extend(off_budget(&files, &allow_entries(&root, "test-count.txt")));
     for problem in &problems {
         println!("{problem}");
     }
@@ -51,6 +52,26 @@ fn allow_entries(root: &PathBuf, file: &str) -> Vec<(String, String)> {
         entries.push((key.to_string(), rest.to_string()));
     }
     entries
+}
+
+fn off_budget(files: &[(String, String)], budget: &[(String, String)]) -> Vec<String> {
+    let mut counts: BTreeMap<String, usize> = budget.iter().map(|(area, _)| (area.clone(), 0)).collect();
+    for (path, source) in files {
+        let tests = tests_of(source).len();
+        if tests > 0 {
+            let area = path.split('/').take(if path.starts_with("crates/") { 2 } else { 1 }).collect::<Vec<_>>().join("/");
+            *counts.entry(area).or_default() += tests;
+        }
+    }
+    let allowed = |area: &str| budget.iter().find(|(key, _)| key == area).and_then(|(_, count)| count.parse::<usize>().ok()).unwrap_or(0);
+    counts
+        .iter()
+        .filter_map(|(area, &count)| match count.cmp(&allowed(area)) {
+            std::cmp::Ordering::Greater => Some(format!("{area}: {count} tests, {} allowed: delete a weaker test or do not add the new one (AGENTS.md, Verification)", allowed(area))),
+            std::cmp::Ordering::Less => Some(format!("{area}: {count} tests, {} allowed: lower its line in xtask/checks/test-count.txt to {count}", allowed(area))),
+            std::cmp::Ordering::Equal => None,
+        })
+        .collect()
 }
 
 struct Fault {

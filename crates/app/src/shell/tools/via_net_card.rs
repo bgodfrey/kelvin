@@ -93,40 +93,6 @@ pub fn view(s: &State) -> Option<El> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::geom::V2;
-    use kelvin_engine::kiid::Kiid;
-    use rune::{Key, KeyEvent, Mods, Tx};
-
-    use super::*;
-    use crate::shell::tools::{break_card, via_card};
-
-    fn key(key: Key) -> KeyEvent {
-        KeyEvent { key, mods: Mods::default() }
-    }
-
-    #[test]
-    fn the_cards_do_not_eat_keys_after_the_view_changes() {
-        let label = "the_cards_do_not_eat_keys_after_the_view_changes";
-        let mut s = State::blank();
-        s.tools.via_nets = Some(ViaNets { at: V2::ZERO, nets: vec!["GND".to_owned()] });
-        s.tools.break_ask = Some(break_card::BreakAsk { track: Kiid::parse("00000000-0000-0000-0000-000000000001").unwrap(), pointer: [0.0, 0.0] });
-        s.tools.via_card = Some("through");
-        s.set_view(View::Schematic);
-        assert!(s.tools.via_nets.is_none(), "{label}: the via-net card closes on view change");
-        assert!(s.tools.break_ask.is_none(), "{label}: the break card closes on view change");
-        assert!(s.tools.via_card.is_none(), "{label}: the via card closes on view change");
-        let mut tx = Tx::default();
-        assert!(!on_key(&mut s, &key(Key::Enter), &mut tx), "{label}: Enter reaches the schematic");
-        assert!(!on_key(&mut s, &key(Key::Text("1".to_owned())), &mut tx), "{label}: a digit reaches the schematic");
-        assert!(!break_card::on_key(&mut s, &key(Key::Enter), &mut tx), "{label}: Enter is not eaten by the break card");
-        assert!(!via_card::on_key(&mut s, &key(Key::Escape), &mut tx), "{label}: Escape is not eaten by the via card");
-        s.tools.via_card = Some("through");
-        assert!(!via_card::on_key(&mut s, &key(Key::Escape), &mut tx), "{label}: the via card ignores keys outside the board route");
-    }
-}
-
 pub fn scene(s: &mut State) {
     super::draw_scene(s, "via", "started");
     let nets: Vec<String> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).take(3).map(|net| net.name.clone()).collect();

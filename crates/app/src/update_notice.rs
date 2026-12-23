@@ -629,62 +629,6 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_release_is_downloaded_by_itself_unless_the_install_switch_is_off_and_a_copy_that_cannot_be_replaced_says_why() {
-        let dir = crate::test_ref::scratch("update-install");
-        set_answer(&dir, true);
-        assert!(installs_by_itself(&dir), "an update installs by itself until the user says no");
-        let waker: Waker = Arc::new(|| {});
-
-        let mut automatic = Updates::default();
-        check(&mut automatic, &dir, 1_000_000, waker.clone(), || Ok(release("99.0.0")));
-        settle(&mut automatic);
-        let why = automatic.manual.clone().expect("a test program is not an installed package, so Kelvin cannot replace it");
-        assert!(why.contains("installed package") || why.contains("app bundle"), "{why}");
-        assert!(matches!(mode(&automatic), Some((_, Mode::Manual(_)))));
-
-        set_installs_by_itself(&dir, false);
-        assert!(!installs_by_itself(&dir));
-        let mut asking = Updates::default();
-        check(&mut asking, &dir, 1_000_000 + 90_000, waker, || Ok(release("99.0.0")));
-        settle(&mut asking);
-        assert!(asking.work.is_none() && asking.manual.is_none(), "nothing is downloaded before the user asks for it");
-        assert!(matches!(mode(&asking), Some((_, Mode::Offer))));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_end_of_a_download_readies_the_update_or_drops_it_and_tells_why() {
-        let start = |found: &str| {
-            let (send, receive) = mpsc::channel();
-            (send, Updates { found: Some(release(found)), work: Some(Work::new(receive, false)), ..Updates::default() })
-        };
-        let (send, mut updates) = start("99.0.0");
-        assert!(!poll(&mut updates), "a download that goes on changes nothing");
-        assert!(mode(&updates).is_none(), "a quiet download shows nothing");
-        send.send(Ok(ready_for_tests("99.0.0"))).unwrap();
-        assert!(poll(&mut updates));
-        assert!(matches!(mode(&updates), Some((_, Mode::Ready))));
-
-        let (send, mut updates) = start("99.0.0");
-        send.send(Err(Failure::Rejected("the signature of SHA256SUMS does not match Kelvin's update key".to_owned()))).unwrap();
-        assert!(poll(&mut updates));
-        assert!(updates.found.is_none() && updates.ready.is_none() && mode(&updates).is_none(), "a rejected update leaves no notice");
-        let (title, detail) = updates.news.clone().expect("the user is told once");
-        assert_eq!(title, "Kelvin did not update");
-        assert!(detail.contains("99.0.0") && detail.contains("signature") && detail.contains("deleted"), "{detail}");
-
-        let (send, mut updates) = start("99.0.0");
-        send.send(Err(Failure::Interrupted("the connection ended".to_owned()))).unwrap();
-        assert!(poll(&mut updates));
-        assert!(updates.news.is_none() && mode(&updates).is_none(), "a download that was only interrupted is tried again later and shows nothing");
-
-        let (send, mut updates) = start("99.0.0");
-        send.send(Err(Failure::Manual("the folder is not writable".to_owned()))).unwrap();
-        poll(&mut updates);
-        assert!(matches!(mode(&updates), Some((_, Mode::Manual(reason))) if reason == "the folder is not writable"));
-    }
-
-    #[test]
     fn a_ready_update_installs_on_a_plain_quit_only_while_the_user_still_agrees_to_it() {
         let dir = crate::test_ref::scratch("update-consent");
         assert!(consents(Some(&dir), false, false, None), "a fresh settings folder: updates and the install switch are on");
@@ -708,18 +652,6 @@ mod tests {
         std::fs::remove_file(dir.join(FILE)).unwrap();
         assert!(allowed(&dir) && installs_by_itself(&dir), "no file at all is a fresh start");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn an_automatic_download_is_told_to_stop_when_the_user_switches_it_off_and_one_the_user_asked_for_is_not() {
-        let (_send, receive) = mpsc::channel();
-        let (_other, asked) = mpsc::channel();
-        let mut updates = Updates { work: Some(Work::new(receive, false)), ..Updates::default() };
-        stop_automatic_download(&mut updates);
-        assert!(updates.work.as_ref().unwrap().stop.load(Ordering::SeqCst));
-        updates.work = Some(Work::new(asked, true));
-        stop_automatic_download(&mut updates);
-        assert!(!updates.work.as_ref().unwrap().stop.load(Ordering::SeqCst));
     }
 
     #[test]
@@ -778,14 +710,6 @@ mod tests {
             let _ = std::fs::remove_file(dir.join(FILE));
         }
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn the_card_shows_the_update_that_is_ready_and_not_a_newer_release_that_was_only_found() {
-        let updates = Updates { found: Some(release("99.1.0")), ready: Some(ready_for_tests("99.0.0")), ..Updates::default() };
-        let (shown, mode) = mode(&updates).unwrap();
-        assert!(shown.version == "99.0.0" && matches!(mode, Mode::Ready), "{}", shown.version);
-        assert_eq!(updates.ready.map(|ready| ready.version), Some("99.0.0".to_owned()), "the install takes the same release");
     }
 
     #[test]

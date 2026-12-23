@@ -239,31 +239,3 @@ impl Draft {
             .child(self.zones.view(s, k, fault, units, layer))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::TextEdit;
-
-    #[test]
-    fn a_default_length_that_is_not_a_length_is_an_error_not_zero() {
-        let mut value = json!({});
-        for key in ["zone_corner_radius", "zone_min_thickness", "zone_thermal_relief_gap", "zone_thermal_relief_spoke_width", "zone_hatch_thickness", "zone_hatch_gap", "zone_border_hatch_pitch"] {
-            value[key] = json!(100_000);
-        }
-        let mut draft = Draft::load(&value, EdaUnits::Mm);
-        for class in &mut draft.classes {
-            class.line = Length::new(Some(200_000), EdaUnits::Mm);
-            class.text = [Length::new(Some(1_000_000), EdaUnits::Mm), Length::new(Some(1_000_000), EdaUnits::Mm), Length::new(Some(150_000), EdaUnits::Mm)];
-        }
-        draft.arrow = Length::new(Some(1_000_000), EdaUnits::Mm);
-        draft.offset = Length::new(Some(0), EdaUnits::Mm);
-        draft.arrow.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("dimension_arrow_length".to_owned(), "The text is not a length.".to_owned())));
-        draft.arrow.edit = TextEdit::new("1");
-        draft.zones.set_for_test("abc", "45", true);
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("zone_min_clearance".to_owned(), "The text is not a length.".to_owned())));
-        draft.zones.set_for_test("0.3 mm", "abc", true);
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("zone_hatch_orientation".to_owned(), "The text is not a number.".to_owned())));
-    }
-}

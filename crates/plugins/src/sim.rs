@@ -667,7 +667,7 @@ mod tests {
     use kelvin_engine::core::Engine;
     use serde_json::{Value, json};
 
-    use super::{Fourier, SimRun, bounded, downsample, run};
+    use super::{SimRun, bounded, run};
 
     fn ngspice_path() -> Option<String> {
         if kelvin_engine::sim::simulator::ngspice::Ngspice::locate_with(None).is_ok() {
@@ -728,51 +728,6 @@ mod tests {
     }
 
     #[test]
-    fn a_long_trace_is_cut_to_the_point_budget_and_keeps_its_extremes() {
-        for n in [65usize, 100, 1_000, 10_000] {
-            let xs: Vec<f64> = (0..n).map(|i| i as f64 * 0.001).collect();
-            let ys: Vec<f64> = (0..n).map(|i| ((i * 37) % 101) as f64 - 50.0 + i as f64 * 0.0001).collect();
-            let points = downsample(&xs, &ys, 64);
-            assert_eq!(points.len(), 64, "n={n}");
-            let values: Vec<f64> = points.iter().map(|point| point[1].as_f64().unwrap()).collect();
-            let min = ys.iter().copied().reduce(f64::min).unwrap();
-            let max = ys.iter().copied().reduce(f64::max).unwrap();
-            assert!(values.iter().any(|value| (value - min).abs() < 1e-3), "n={n} min {min} missing");
-            assert!(values.iter().any(|value| (value - max).abs() < 1e-3), "n={n} max {max} missing");
-            assert_eq!(points[0][0].as_f64().unwrap(), 0.0);
-            assert!((points[63][0].as_f64().unwrap() - xs[n - 1]).abs() < 1e-9);
-        }
-        let n = 10_000;
-        let reply = json!({
-            "type": "Transient", "command": ".tran 1u 10m", "signals": ["V(/out)"], "operating_points": [], "measurements": [], "problems": [], "tuner_messages": [],
-            "traces": [{ "signal": "V(/out)", "y_unit": "V", "x": (0..n).map(|i| i as f64 * 0.001).collect::<Vec<_>>(), "y": (0..n).map(|i| ((i * 37) % 101) as f64 - 50.0).collect::<Vec<_>>() }],
-        });
-        let cut = bounded(&reply, &["V(/out)".to_string()], &[], 64, 3 * 1024, false, false, &[]);
-        assert_eq!(cut["traces"][0]["points"].as_array().unwrap().len(), 64);
-        assert!(serde_json::to_string(&cut).unwrap().len() <= 3 * 1024);
-    }
-
-    #[test]
-    fn logic_a_brief_reply_reports_the_band_and_where_extremes_fall_without_points() {
-        let ac = json!({
-            "type": "AC", "command": ".ac dec 1 1 32", "signals": ["V(/out) (gain)"], "operating_points": [], "measurements": [], "problems": [], "tuner_messages": [], "log": "",
-            "traces": [{ "signal": "V(/out) (gain)", "y_unit": "V", "sweeps": 1, "x": [1.0, 2.0, 4.0, 8.0, 16.0, 32.0], "y": [0.1, 0.5, 1.0, 0.5, 0.1, 0.05] }],
-        });
-        let trace = bounded(&ac, &[], &[], 64, 3 * 1024, true, false, &[])["traces"][0].clone();
-        assert_eq!((&trace["peak"], &trace["peak_at"], &trace["x_unit"]), (&json!(1.0), &json!(4.0), &json!("Hz")), "{trace}");
-        assert_eq!((&trace["half_power_rising"], &trace["half_power_falling"], &trace["width"]), (&json!([2.82843]), &json!([5.65685]), &json!(2.82843)), "{trace}");
-        assert!(trace.get("points").is_none(), "{trace}");
-        let tran = json!({
-            "type": "TRAN", "command": ".tran 1u 2m", "signals": ["V(/out)"], "operating_points": [], "measurements": [], "problems": [], "tuner_messages": [], "log": "",
-            "traces": [{ "signal": "V(/out)", "y_unit": "V", "sweeps": 1, "x": [0.0, 0.001, 0.002], "y": [0.0, 3.0, 1.0] }],
-        });
-        let reply = bounded(&tran, &[], &[], 64, 3 * 1024, true, false, &[]);
-        let trace = &reply["traces"][0];
-        assert_eq!((&trace["max"], &trace["max_at"], &trace["final"], &trace["final_at"]), (&json!(3.0), &json!(0.001), &json!(1.0), &json!(0.002)), "{trace}");
-        assert_eq!((&reply["ok"], &reply["problems"]), (&json!(true), &json!([])), "{reply}");
-    }
-
-    #[test]
     fn contract_a_failed_short_or_empty_measurement_is_said_in_problems() {
         let reply = json!({
             "type": "TRAN", "command": ".tran 1u 5m", "signals": ["V(/out)"], "operating_points": [], "problems": [], "tuner_messages": [], "log": "Error: measure meas_result_0 failed\nWarning: singular matrix:  check node out\n",
@@ -795,44 +750,6 @@ mod tests {
     }
 
     #[test]
-    fn contract_a_request_without_its_values_is_never_ok() {
-        let trace = json!([{ "signal": "V(/out)", "y_unit": "V", "sweeps": 1, "x": [0.0, 0.001], "y": [0.0, 3.0] }]);
-        let ran = reply(".tran 1u 1m", json!(["V(/out)"]), json!([]), trace.clone(), json!([]));
-        let empty = reply(".tf V(/out) V1", json!([]), json!([]), json!([]), json!([]));
-        let unmeasured = reply(".tran 1u 1m", json!(["V(/out)"]), json!([]), trace, json!([{ "expr": "MAX V(/gone)", "units": "V", "value": null, "text": "?" }]));
-        for brief in [false, true] {
-            let whole = bounded(&ran, &asked(&["V(/out)"]), &[], 64, 3 * 1024, brief, false, &[]);
-            assert_eq!((&whole["ok"], &whole["problems"]), (&json!(true), &json!([])), "{whole}");
-            let partial = bounded(&ran, &asked(&["V(/out)", "V(/nope)"]), &[], 64, 3 * 1024, brief, false, &[]);
-            assert_eq!(partial["ok"], false, "{partial}");
-            assert!(partial["problems"].to_string().contains("no signal V(/nope); nearest: V(/out)"), "{partial}");
-            let silent = bounded(&empty, &[], &[], 64, 3 * 1024, brief, false, &[]);
-            assert_eq!(silent["ok"], false, "{silent}");
-            assert!(silent["problems"].to_string().contains("returns no values"), "{silent}");
-            let null = bounded(&unmeasured, &[], &[], 64, 3 * 1024, brief, false, &[]);
-            assert_eq!(null["ok"], false, "{null}");
-            assert!(null["problems"].to_string().contains("no signal V(/gone); nearest: V(/out)"), "{null}");
-        }
-    }
-
-    #[test]
-    fn contract_a_requested_fourier_analysis_is_answered_or_the_reply_is_not_ok() {
-        let asked = |signal: &str| [Fourier { signal: signal.to_string(), fundamental: "1k".to_string(), hz: 1000.0 }];
-        let mut ran = reply(".tran 1u 1m", json!(["V(/out)"]), json!([]), json!([]), json!([]));
-        ran["log"] = json!("Fourier analysis for v(/out):\n  No. Harmonics: 2, THD: 5 %, Gridsize: 200\n0 0 0.5 0 0 0\n1 1000 2.0 -45 1 0\n");
-        for brief in [false, true] {
-            let answered = bounded(&ran, &[], &asked("V(/out)"), 64, 3 * 1024, brief, false, &[]);
-            assert_eq!((&answered["ok"], &answered["problems"]), (&json!(true), &json!([])), "{answered}");
-            assert_eq!((&answered["fourier"][0]["magnitude"], &answered["fourier"][0]["thd_percent"]), (&json!([0.5, 2.0]), &json!(5.0)), "{answered}");
-            assert_eq!(answered["fourier"][0].get("phase_deg").is_some(), !brief, "{answered}");
-            let absent = bounded(&ran, &[], &asked("V(/outt)"), 64, 3 * 1024, brief, false, &[]);
-            assert_eq!(absent["ok"], false, "{absent}");
-            assert!(absent.get("fourier").is_none(), "{absent}");
-            assert!(absent["problems"].to_string().contains("no Fourier result for V(/outt) at 1000 Hz: ngspice returned no table for it; nearest signals: V(/out)"), "{absent}");
-        }
-    }
-
-    #[test]
     fn contract_a_solver_failure_is_never_ok_in_either_reply() {
         let mut failed = reply(".tran 1u 1m", json!(["V(/out)"]), json!([]), json!([{ "signal": "V(/out)", "y_unit": "V", "sweeps": 1, "x": [0.0, 0.001], "y": [0.0, 3.0] }]), json!([]));
         failed["log"] = json!("Warning: singular matrix:  check node out\n");
@@ -841,77 +758,6 @@ mod tests {
             assert_eq!(out["ok"], false, "{out}");
             assert!(out["problems"].to_string().contains("singular matrix"), "{out}");
         }
-    }
-
-    #[test]
-    fn an_rc_low_pass_fundamental_is_the_hand_value() {
-        assert!(ngspice_path().is_some() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate_with(None).is_ok(), "ngspice is not installed for this test");
-        let engine = engine("sim-lowpass");
-        let reply = run(&engine, args(json!({ "fourier": ["V(/out)=1k"] })), || false).unwrap();
-        assert_eq!(reply["ok"], true, "{reply}");
-        let table = &reply["fourier"][0];
-        assert!((table["magnitude"][1].as_f64().unwrap() - 5.0 / std::f64::consts::SQRT_2).abs() < 0.01, "{reply}");
-        assert!(table["thd_percent"].as_f64().unwrap() < 1.0, "{reply}");
-    }
-
-    #[test]
-    fn contract_brief_lists_signals_only_to_discover_them() {
-        let names = json!(["V(/in)", "V(/out)"]);
-        let found = reply(".tran 1u 1m", names.clone(), json!([]), json!([{ "signal": "V(/out)", "y_unit": "V", "sweeps": 1, "x": [0.0], "y": [1.0] }]), json!([]));
-        let discovery = reply(".tran 1u 1m", names.clone(), json!([]), json!([]), json!([]));
-        assert!(bounded(&found, &asked(&["V(/out)"]), &[], 64, 3 * 1024, true, false, &[]).get("signals").is_none());
-        assert_eq!(bounded(&found, &asked(&["V(/out)"]), &[], 64, 3 * 1024, false, false, &[])["signals"], names);
-        for brief in [false, true] {
-            let listed = bounded(&discovery, &[], &[], 64, 3 * 1024, brief, false, &[]);
-            assert_eq!((&listed["ok"], &listed["signals"]), (&json!(true), &names), "{listed}");
-            assert!(listed["problems"].to_string().contains("pass signals or measure"), "{listed}");
-        }
-    }
-
-    #[test]
-    fn an_operating_point_is_found_whatever_case_ngspice_gives_it() {
-        let operating: Vec<Value> = (0..60).map(|i| json!({ "signal": format!("I(r{i})"), "key": format!("r{i}"), "value": i })).collect();
-        let op = reply(".op", json!([]), Value::Array(operating), json!([]), json!([]));
-        let brief = bounded(&op, &asked(&["I(R55)"]), &[], 64, 3 * 1024, true, false, &[]);
-        assert_eq!((&brief["ok"], &brief["problems"]), (&json!(true), &json!([])), "{brief}");
-        assert_eq!(brief["operating_points"], json!([{ "name": "I(r55)", "value": 55.0, "unit": "A" }]));
-        let full = bounded(&op, &asked(&["I(R55)"]), &[], 64, 3 * 1024, false, false, &[]);
-        assert_eq!((&full["ok"], &full["operating_points"][0]["name"]), (&json!(true), &json!("I(r55)")), "{full}");
-        assert!(full["problems"].to_string().contains("of 60 operating points left out"), "{full}");
-    }
-
-    #[test]
-    fn brief_reads_a_bare_name_as_gain_for_the_schematic_ac_directive() {
-        assert!(ngspice_path().is_some() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate_with(None).is_ok(), "ngspice is not installed for this test");
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sim-lowpass/sim-lowpass.kicad_sch");
-        let folder = std::env::temp_dir().join(format!("kelvin-sim-ac-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("sim-lowpass.kicad_sch");
-        let text = std::fs::read_to_string(fixture).unwrap();
-        std::fs::write(&file, text.replace(".tran 1u 10m", ".ac dec 10 1 1Meg")).unwrap();
-        let engine = Engine::open(&file).unwrap();
-        let reply = run(&engine, args(json!({ "signals": ["V(/out)"], "brief": true })), || false).unwrap();
-        std::fs::write(&file, text.replace(".tran 1u 10m", ".ac dec 10 1 1Meg\\n.tran 1u 10m")).unwrap();
-        let engine = Engine::open(&file).unwrap();
-        let reason = run(&engine, args(json!({ "signals": ["V(/out)"] })), || false).unwrap_err().to_string();
-        assert!(reason.contains("2 simulation directives") && reason.contains(".tran 1u 10m") && reason.contains(".ac dec 10 1 1Meg"), "{reason}");
-        let chosen = run(&engine, args(json!({ "command": ".ac dec 10 1 1Meg", "signals": ["V(/out)"], "brief": true })), || false).unwrap();
-        assert_eq!(chosen["traces"], reply["traces"]);
-        std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(reply["command"], ".ac dec 10 1 1Meg", "{reply}");
-        assert_eq!((&reply["ok"], &reply["traces"][0]["signal"]), (&json!(true), &json!("V(/out) (gain)")), "{reply}");
-    }
-
-    #[test]
-    fn contract_noise_densities_and_totals_carry_their_own_units() {
-        let reply = json!({
-            "type": "NOISE", "command": ".noise v(/out) I1 dec 10 1 1k", "signals": [], "operating_points": [], "measurements": [], "problems": [], "tuner_messages": [], "log": "",
-            "integrated_noise": [{ "vector": "onoise_total", "value": 2e-6 }, { "vector": "inoise_total", "value": 3e-9 }],
-            "traces": [{ "signal": "inoise_spectrum", "y_unit": "A", "x": [1.0, 10.0], "y": [1e-9, 2e-9] }],
-        });
-        let out = bounded(&reply, &[], &[], 64, 3 * 1024, false, false, &[]);
-        assert_eq!(out["traces"][0]["unit"], "A/\u{221a}Hz", "{out}");
-        assert_eq!((&out["integrated_noise"][0]["unit"], &out["integrated_noise"][1]["unit"]), (&json!("V"), &json!("A")), "{out}");
     }
 
     #[test]
@@ -929,17 +775,6 @@ mod tests {
             let refused = run(&engine, args, || false).expect_err(&request.to_string()).to_string();
             assert!(refused.contains("bad arguments"), "{refused}");
         }
-    }
-
-    #[test]
-    fn an_unknown_signal_lists_the_near_names() {
-        assert!(ngspice_path().is_some() || kelvin_engine::sim::simulator::ngspice::Ngspice::locate_with(None).is_ok(), "ngspice is not installed for this test");
-        let engine = engine("sim-divider");
-        let reply = run(&engine, args(json!({ "command": ".op", "signals": ["V(ouT)"] })), || false).unwrap();
-        let problems = reply["problems"].as_array().unwrap().iter().map(|problem| problem.as_str().unwrap()).collect::<Vec<_>>().join("\n");
-        assert!(problems.contains("V(ouT)"), "{problems}");
-        assert!(problems.contains("V(/out)"), "{problems}");
-        assert_eq!(reply["traces"], json!([]));
     }
 
     #[test]

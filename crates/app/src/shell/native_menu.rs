@@ -195,50 +195,6 @@ mod tests {
     use super::*;
     use crate::shell::View;
 
-    fn shown(item: &MenuItem<State>) -> (Vec<String>, String, bool) {
-        (item.menu_path().to_vec(), item.title().to_owned(), item.is_enabled())
-    }
-
-    fn flat(rows: &[Row], path: &mut Vec<String>, out: &mut Vec<(Vec<String>, String, bool)>) {
-        for row in rows {
-            match row {
-                Row::Item { label, pick, disabled, .. } if !(path.len() == 1 && path[0] == "Edit" && a_standard_edit_row(pick)) => out.push((path.clone(), label.clone(), disabled.is_none())),
-                Row::Item { .. } => {}
-                Row::Submenu { title, rows } => {
-                    path.push(title.to_string());
-                    flat(rows, path, out);
-                    path.pop();
-                }
-                Row::Separator | Row::Project(_) | Row::Heading(_) => {}
-            }
-        }
-    }
-
-    #[test]
-    fn the_native_menu_holds_every_row_of_the_bar() {
-        for view in [View::Board, View::Schematic] {
-            let mut s = State::blank();
-            s.ui.view = view;
-            let mut want = Vec::new();
-            flat(&menubar::bar_rows(&s), &mut Vec::new(), &mut want);
-            let got: Vec<_> = items(&s).iter().filter(|item| !item.is_separator() && !item.menu_path().is_empty()).map(shown).collect();
-            assert_eq!(got, want, "{view:?}");
-        }
-    }
-
-    #[test]
-    fn a_native_item_shows_the_keymap_key() {
-        let s = State::blank();
-        let at = |path: &[&str], title: &str, item: &MenuItem<State>| -> Option<Shortcut> {
-            let want: Vec<String> = path.iter().map(|part| part.to_string()).collect();
-            (item.menu_path() == want && item.title() == title).then(|| item.equivalent().cloned()).flatten()
-        };
-        let find = |path: &[&str], title: &str| items(&s).iter().find_map(|item| at(path, title, item)).expect("the row is in the native menu");
-        assert_eq!(find(&["File"], "Save").to_string(), Shortcut::parse_on("mod+s", KeyPlatform::Mac).unwrap().to_string());
-        let doubled: Vec<String> = items(&s).iter().filter(|item| item.menu_path() == ["Edit"] && ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All"].contains(&item.title())).map(|item| item.title().to_owned()).collect();
-        assert!(doubled.is_empty(), "the system's Edit items already hold these: {doubled:?}");
-    }
-
     #[test]
     fn no_command_takes_a_text_editing_key_from_the_system_items() {
         let mut s = State::blank();

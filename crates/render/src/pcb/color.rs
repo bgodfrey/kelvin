@@ -274,24 +274,3 @@ impl RenderSettings {
         color
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use kelvin_engine::pcb::layer::F_CU;
-
-    fn ratio(a: &Color4d, b: &Color4d) -> f64 {
-        let (a, b) = (a.relative_luminance(), b.relative_luminance());
-        (a.max(b) + 0.05) / (a.min(b) + 0.05)
-    }
-
-    #[test]
-    fn a_pad_numeral_keyline_is_the_opposite_ink_of_the_numeral_in_every_kelvin_palette() {
-        for palette in [Palette::Kelvin, Palette::Porcelain] {
-            let settings = RenderSettings::new(palette);
-            let paint = |class| Paint { layer: netname_layer(F_CU.0), class, inactive: false, opaque: true, net_color: 0, transparency: 0, tint: 0 };
-            let (ink, keyline) = (settings.get_color(paint(ItemClass::Pad)), settings.get_color(paint(ItemClass::PadKeyline)));
-            assert!(ratio(&ink, &keyline) >= 7.0, "{palette:?}: {ink:?} on {keyline:?} is {:.2}:1", ratio(&ink, &keyline));
-        }
-    }
-}

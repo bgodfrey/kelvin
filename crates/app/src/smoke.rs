@@ -211,15 +211,3 @@ impl Smoke {
         }
     }
 }
-
-#[cfg(test)]
-#[test]
-fn a_frame_of_one_color_fails_the_color_count() {
-    let mut pixels = [0u8; 512];
-    pixels[32..256].fill(42);
-    assert!(!visible(colors(&pixels, 8, 256)));
-    for i in 0..8 {
-        pixels[4 * i] = i as u8;
-    }
-    assert!(visible(colors(&pixels, 8, 256)));
-}

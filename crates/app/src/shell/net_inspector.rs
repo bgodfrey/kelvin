@@ -182,6 +182,7 @@ impl NetInspector {
             Line::Group(_) => None,
         }
     }
+
 }
 
 fn read_rows(reply: &Value, delay: bool) -> Vec<NetRow> {

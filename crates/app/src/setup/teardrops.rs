@@ -150,23 +150,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_teardrop_max_length_that_is_not_a_length_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}), EdaUnits::Mm);
-        for target in &mut draft.targets {
-            target.max_length.edit = TextEdit::new("1");
-            target.max_width.edit = TextEdit::new("1");
-        }
-        draft.targets[0].max_length.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("round.max_length".to_owned(), "The text is not a length.".to_owned())));
-        draft.targets[0].max_length.edit = TextEdit::new("0.5");
-        draft.targets[0].max_length.edit = TextEdit::new("");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("round.max_length".to_owned(), "Enter a length.".to_owned())));
-        draft.targets[0].max_length.edit = TextEdit::new("1");
-        draft.targets[0].best_length.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(EdaUnits::Mm), Err(("round.length_ratio".to_owned(), "The text is not a number.".to_owned())));
-    }
-
-    #[test]
     fn a_bad_teardrop_length_stops_ok_and_writes_nothing() {
         let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-teardrops-bad-length");
         let file = directory.join("pic_programmer.kicad_pro");

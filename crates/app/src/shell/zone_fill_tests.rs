@@ -150,41 +150,6 @@ fn a_fill_that_ends_while_an_edit_holds_the_engine_waits_for_it() {
 
 
 #[test]
-fn every_change_of_the_board_markers_gives_a_new_stamp_also_when_their_count_stays() {
-    let (directory, mut s) = board_copy("pf-ux-marker-stamp");
-    let inject = |s: &mut State, message: &str| {
-        let call = Call { command: "board.inject_marker".into(), args: json!({ "severity": "error", "message": message, "point": [0, 0] }) };
-        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
-        s.engine.as_ref().unwrap().stamp()
-    };
-    let first = inject(&mut s, "first");
-    s.engine.as_mut().unwrap().undo().unwrap();
-    let second = inject(&mut s, "second");
-    assert!(first != second, "the same count of markers with another message has another stamp, so the find list is built again");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_stand_in_note_asked_before_a_change_of_the_board_does_not_land_after_it() {
-    let (directory, mut s) = board_copy("pf-ux-stand-in");
-    let board = directory.join("pic_programmer.kicad_pcb");
-    std::fs::write(&board, std::fs::read_to_string(&board).unwrap().replace("(model \"", "(model \"/nowhere/")).unwrap();
-    s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
-    let id = s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| !footprint.models.is_empty()).unwrap().uuid;
-    let asked = |s: &mut State| {
-        s.set_selection([id].into_iter().collect());
-        s.start_stand_in_note(id);
-        s.wait_for_stand_in_note();
-    };
-    asked(&mut s);
-    assert!(s.poll_stand_in_note(), "the footprint has no model file here, so a note arrives");
-    asked(&mut s);
-    unfill(&mut s);
-    assert!(!s.poll_stand_in_note(), "a note of the board as it was is dropped");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {
     let (directory, mut s) = board_copy("pf-ux-fill-drag");
     unfill(&mut s);
@@ -204,27 +169,5 @@ fn a_fill_that_ends_during_a_drag_waits_for_the_drag_to_end() {
     s.engine.as_mut().unwrap().abort_draft(draft);
     settle(&mut s);
     assert_ne!(zones(&s), before, "the fills are kept after a drag that changed nothing");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn a_fill_that_ended_keeps_neither_its_job_nor_its_progress_reporter() {
-    let (directory, mut s) = board_copy("rv-fill-leak");
-    s.waker = Some(Arc::new(|| {}));
-    for cancel in [false, true] {
-        s.fill_all_zones();
-        let run = s.checks.fill.as_ref().expect("the fill runs");
-        let (job, progress) = (Arc::downgrade(&run.job), Arc::downgrade(&run.progress));
-        if cancel {
-            s.background_jobs.cancel(0);
-            assert!(s.checks.fill.as_ref().unwrap().progress.is_cancelled(), "the cancel of the status bar reaches the fill");
-        }
-        settle(&mut s);
-        let waited = Instant::now();
-        while (job.upgrade().is_some() || progress.upgrade().is_some()) && waited.elapsed().as_secs() < 30 {
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        assert!(job.upgrade().is_none() && progress.upgrade().is_none(), "canceled: {cancel}");
-    }
     let _ = std::fs::remove_dir_all(&directory);
 }

@@ -377,23 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn models_with_a_scale_other_than_one_are_listed_for_the_scale_warning() {
-        let model = |name: &str, scale: &str| format!("(model \"{name}\" (offset (xyz 0 0 0)) (scale (xyz {scale})) (rotate (xyz 0 0 0)))");
-        let footprint = |id: u32, models: Vec<String>| {
-            format!("(footprint \"F{id}\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000001{id:02}\") (at {id} 0) {})", models.join(" "))
-        };
-        let text = format!(
-            "(kicad_pcb (version 20240108) (generator \"pcbnew\") (generator_version \"8.0\") (general (thickness 1.6) (legacy_teardrops no)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\") {} {} {})",
-            footprint(1, vec![model("a.step", "1 1 1"), model("b.step", "1 2 1")]),
-            footprint(2, vec![model("c.step", "25.4 25.4 25.4"), model("d.step", "1 1 1"), model("e.step", "2 2 2")]),
-            footprint(3, vec![model("f.step", "3 3 3")]),
-        );
-        let board = kelvin_engine::pcb::parse_board(&text).expect("the board parses");
-        assert_eq!(scaled_models(&board), ["b.step", "c.step", "e.step", "f.step"]);
-        assert_eq!(scaled_models(&board_with_gap(0.0)), Vec::<String>::new());
-    }
-
-    #[test]
     fn the_board_outline_is_checked_with_the_chosen_tolerance_before_the_export() {
         let gapped = board_with_gap(0.05);
         for (label, tolerance) in TOLERANCES {

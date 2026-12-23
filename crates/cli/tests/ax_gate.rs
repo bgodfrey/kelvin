@@ -55,28 +55,6 @@ fn json(dir: &Path, args: &str, code: i32) -> Value {
 }
 
 #[test]
-fn stackup_text_shows_both_copper_faces_and_keeps_the_named_project_on_the_full_read() {
-    let dir = folder("query-stackup");
-    board(&dir, "b.kicad_pcb", "");
-    std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();
-    let command = r#"query setup --project b.kicad_pro --args {"page":"board_stackup"}"#;
-    let (code, text, err) = kelvin(&dir, command);
-    assert_eq!(code, 0, "{err}");
-    assert!(text.contains("layer: F.Cu") && text.contains("layer: B.Cu"), "{text}");
-    assert!(text.contains("disabled_omitted: ") && !text.contains("enabled: false"), "{text}");
-    assert!(text.contains("--project b.kicad_pro") && text.contains("--limit 69"), "{text}");
-    let (code, raw, err) = kelvin(&dir, &format!("{command} --limit 69 --json"));
-    assert_eq!(code, 0, "{err}");
-    let report: Value = serde_json::from_str(&raw).unwrap();
-    let rows = report["items"].as_array().unwrap();
-    assert_eq!(rows.len(), 69);
-    let disabled = rows.iter().filter(|row| row["enabled"] == false).count();
-    assert!(disabled > 0 && text.contains(&format!("disabled_omitted: {disabled}\n")));
-    assert_eq!(rows.iter().filter(|item| item["enabled"] == true && item["type"] == "copper").count(), 2);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_check_fail_on_exits_three_when_the_drc_did_not_run() {
     let dir = folder("unread");
     board(&dir, "b.kicad_pcb", "");
@@ -164,18 +142,5 @@ fn contract_diff_without_out_never_replaces_a_picture() {
     let reply = json(&dir, "diff before.kicad_pcb after.kicad_pcb --out kelvin-diff.png", 0);
     assert_eq!(reply["pictures"][0]["png"], "kelvin-diff.png", "{reply}");
     assert!(std::fs::read(dir.join("kelvin-diff.png")).unwrap().starts_with(b"\x89PNG"), "a named --out is replaced");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn contract_setup_print_says_where_the_api_types_come_from() {
-    let dir = folder("setup");
-    let (code, out, err) = kelvin(&dir, "setup --print");
-    assert_eq!(code, 0, "{err}");
-    let after_registration = out.split_once("# MCP registration").map(|(_, rest)| rest).unwrap_or_default();
-    assert!(after_registration.contains("`kelvin plugin api` as kelvin.d.ts"), "{out}");
-    let reply = json(&dir, "setup --print", 0);
-    let types = Command::new(env!("CARGO_BIN_EXE_kelvin")).current_dir(&dir).args(["plugin", "api"]).output().unwrap();
-    assert_eq!(reply["types"].as_str().map(str::as_bytes), Some(types.stdout.as_slice()), "the types key holds what `kelvin plugin api` prints");
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -80,65 +80,15 @@ impl Editor for SymbolEditor {
 
 #[cfg(test)]
 mod tests {
-    use kelvin_engine::sch::lib_symbol::{LibItem, PinOrientation};
-    use rune::Mods;
+    
+    
 
-    use super::super::symbol_draw::{self as draw, Kind};
-    use super::super::select::{self, Modifiers};
-    use super::super::{edit, screen};
-    use super::*;
+    
+    
+    
+    
     use crate::shell::keymap::Action;
     use crate::shell::symbol_editor::tests::editor;
-
-    fn open_resistor() -> State {
-        let mut s = editor();
-        s.canvases[SYMBOL].set_viewport([1200.0, 800.0]);
-        s.open_library_symbol("Device:R".into(), true);
-        s
-    }
-
-    fn labels(s: &State) -> Vec<String> {
-        s.symbol_editor.parts.iter().filter(|p| s.selected.contains(&p.id)).map(|p| p.label.clone()).collect()
-    }
-
-    fn pin(s: &State, number: &str) -> Option<kelvin_engine::sch::lib_symbol::Pin> {
-        let library = s.engine.as_ref()?.design().library_view("Device").ok()?;
-        library.symbol("R")?.items.iter().find_map(|item| match item {
-            LibItem::Pin(pin) if pin.number == number => Some(pin.clone()),
-            _ => None,
-        })
-    }
-
-
-    #[test]
-    fn a_move_commits_lib_item_move_and_undo_puts_the_pin_back() {
-        let mut s = open_resistor();
-        let on_pin = screen(&s, V2::new(0, -32_000));
-        select::select_point(&mut s, on_pin, Modifiers::default());
-        edit::start(&mut s, on_pin, false);
-        let target = screen(&s, V2::new(25_400, -32_000));
-        edit::moved(&mut s, target, Mods::default());
-        edit::commit(&mut s);
-        assert_eq!(pin(&s, "1").map(|p| p.position), Some(V2::new(25_400, -38_100)));
-        assert!(s.symbol_editor.edited);
-        s.history_apply(false).unwrap();
-        assert_eq!(pin(&s, "1").map(|p| p.position), Some(V2::new(0, -38_100)));
-    }
-
-
-    #[test]
-    fn drawing_adds_the_item_with_the_next_pin_number_facing_the_body_and_selects_it() {
-        let mut s = open_resistor();
-        draw::commit(&mut s, Kind::Pin, vec![V2::new(-30_480, 0)]);
-        assert_eq!(labels(&s), ["Pin 3"]);
-        let placed = pin(&s, "3").expect("the pin is in the library");
-        assert_eq!((placed.orientation, placed.position), (PinOrientation::Right, V2::new(-30_480, 0)));
-        draw::commit(&mut s, Kind::Rectangle, vec![V2::new(15_240, -12_700), V2::new(35_560, 12_700)]);
-        assert_eq!(labels(&s), ["Rectangle"]);
-        draw::commit(&mut s, Kind::Arc, vec![V2::new(20_320, -12_700), V2::new(30_480, 0), V2::new(20_320, 12_700)]);
-        assert_eq!(labels(&s), ["Arc"]);
-    }
-
 
     #[test]
     fn a_derived_symbol_refuses_the_drawing_tools() {

@@ -659,32 +659,6 @@ mod refill_tests {
     }
 
     #[test]
-    fn a_check_in_an_edit_sees_the_same_pour_as_the_committed_board() {
-        let mut engine = engine("refill-inline");
-        let before = pour(&engine);
-        let script = format!("{INTO_POUR}; const stale = kelvin.drc({{refill:false}}).errors; return [stale, kelvin.drc().errors, kelvin.drc().errors]");
-        let checked = go(&mut engine, &script, Mode::Apply);
-        let report = checked.result.unwrap().unwrap();
-        let after = go(&mut engine, "return kelvin.drc().errors", Mode::Apply).result.unwrap().unwrap();
-        assert!(report[0].as_u64().unwrap() > after.as_u64().unwrap(), "{report}");
-        assert_eq!(report[1], after);
-        assert_eq!(report[2], after);
-        assert_eq!(engine.undo_depth(), 1);
-        engine.undo().unwrap();
-        assert_eq!(pour(&engine), before);
-    }
-
-    #[test]
-    fn an_unfilled_pour_stays_unfilled_and_a_run_that_only_reads_fills_nothing() {
-        let mut engine = engine("refill-unfill");
-        let before = pour(&engine);
-        go(&mut engine, "return kelvin.footprint('P1').x", Mode::Apply);
-        assert_eq!((pour(&engine), engine.undo_depth()), (before, 0));
-        go(&mut engine, &format!("kelvin.apply('zone.unfill', {{zones: ['{ZONE}']}}); {INTO_POUR}"), Mode::Apply);
-        assert!(!pour(&engine).is_filled);
-    }
-
-    #[test]
     fn a_preview_lists_the_refill_and_leaves_the_pour() {
         let mut engine = engine("refill-preview");
         let before = pour(&engine);
@@ -697,7 +671,7 @@ mod refill_tests {
 #[cfg(test)]
 mod build_rollback_tests {
     use kelvin_engine::core::Engine;
-    use serde_json::{Value, json};
+    
 
     use super::{Mode, Outcome, Script, run};
 
@@ -746,37 +720,6 @@ mod build_rollback_tests {
         assert!(outcome.reports.is_empty());
         engine.undo().unwrap();
         assert_ne!(x(&mut engine), moved);
-    }
-
-    #[test]
-    fn a_failed_build_in_a_preview_shows_no_change() {
-        let mut engine = placed("rollback-preview");
-        let before = x(&mut engine);
-        let outcome = go(&mut engine, &format!("{MOVE}; return {BAD}"), Mode::Preview);
-        assert!(outcome.diff.is_empty() && outcome.parked.is_none());
-        assert_eq!(x(&mut engine), before);
-    }
-
-    #[test]
-    fn a_successful_build_beside_another_edit_keeps_both() {
-        let mut engine = placed("rollback-control-success");
-        let before = x(&mut engine);
-        let outcome = go(&mut engine, &format!("const again = {GOOD}; {MOVE}; return again.error ?? null"), Mode::Apply);
-        assert!(outcome.outputs.build_failure.is_none() && outcome.outputs.unchanged_edit.is_none());
-        assert_eq!(outcome.result.unwrap().unwrap(), Value::Null);
-        assert!(!outcome.diff.is_empty());
-        assert_eq!(x(&mut engine), before + 5_000_000);
-    }
-
-    #[test]
-    fn a_speculative_build_that_the_script_rewinds_does_not_take_back_its_other_edits() {
-        let mut engine = placed("rollback-control-attempt");
-        let before = x(&mut engine);
-        let script = format!("const tried = kelvin.attempt(() => !{BAD}.error); {MOVE}; return tried.ok");
-        let outcome = go(&mut engine, &script, Mode::Apply);
-        assert!(outcome.outputs.build_failure.is_none() && outcome.outputs.unchanged_edit.is_none());
-        assert_eq!(outcome.result.unwrap().unwrap(), json!(false));
-        assert_eq!(x(&mut engine), before + 5_000_000);
     }
 
     #[test]

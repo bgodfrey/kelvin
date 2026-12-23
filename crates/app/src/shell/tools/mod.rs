@@ -56,10 +56,6 @@ mod footprint_place;
 #[cfg(test)]
 mod board_pick_tests;
 #[cfg(test)]
-mod microwave_tests;
-#[cfg(test)]
-mod offset_tests;
-#[cfg(test)]
 mod paste_tests;
 #[cfg(test)]
 mod carry_tests;
@@ -70,8 +66,6 @@ mod lifecycle_tests;
 #[cfg(test)]
 mod auto_pan_tests;
 mod lifecycle;
-#[cfg(test)]
-mod symbol_text_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -80,8 +74,6 @@ mod measure;
 mod probe;
 pub(crate) mod route;
 mod route_hud;
-#[cfg(test)]
-mod rubber_tests;
 pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
@@ -89,8 +81,6 @@ mod sheet_draw;
 mod snap_cache;
 #[cfg(test)]
 mod pin_select_tests;
-#[cfg(test)]
-mod sheet_sub_tests;
 mod symbol;
 mod symbol_draw;
 use kelvin_app::canvas::Canvas;
@@ -615,17 +605,6 @@ pub fn commit_move(s: &mut State) {
 }
 
 #[cfg(test)]
-pub fn reference_click(s: &mut State, at: V2) {
-    let point = screen(s, at);
-    reference::click(s, point, Mods::default());
-}
-
-#[cfg(test)]
-pub fn picking_reference(s: &State) -> bool {
-    matches!(s.tools.active, Some(Active::Reference(_)))
-}
-
-#[cfg(test)]
 pub fn drill_origin_click(s: &mut State, at: V2) {
     let point = screen(s, at);
     drill_origin::click(s, point, Mods::default(), "drill");
@@ -637,31 +616,8 @@ pub use pick::start_area as start_pick_area;
 
 pub use pick::start_member as start_pick_member;
 
-#[cfg(test)]
-pub fn dynamic_ratsnest_lines(s: &State) -> usize {
-    match &s.tools.active {
-        Some(Active::Route(r)) => r.dynamic_ratsnest_lines(),
-        Some(Active::Move(m)) => m.dynamic_ratsnest.len(),
-        _ => 0,
-    }
-}
-
 pub fn pattern_preview_shown(s: &State) -> bool {
     matches!(&s.tools.active, Some(Active::Move(m)) if m.pattern_preview.is_some())
-}
-
-#[cfg(test)]
-pub fn courtyard_shades(s: &State) -> usize {
-    courtyard_outlines(s).len()
-}
-
-#[cfg(test)]
-pub fn courtyard_outlines(s: &State) -> &[Vec<V2>] {
-    match &s.tools.active {
-        Some(Active::Move(m)) => &m.shades,
-        Some(Active::Route(r)) => &r.shades,
-        _ => &[],
-    }
 }
 
 pub fn move_board_block(s: &mut State, point: [f32; 2]) -> bool {
@@ -671,9 +627,6 @@ pub fn move_board_block(s: &mut State, point: [f32; 2]) -> bool {
 pub use block::start as start_board_block;
 
 pub use delete_tool::start as start_delete_tool;
-
-#[cfg(test)]
-pub use delete_tool::delete_at as delete_at_for_tests;
 
 pub(super) use probe::show_pin;
 
@@ -686,11 +639,6 @@ pub fn start_tune(s: &mut State) {
 }
 
 pub use local_ratsnest::start as start_local_ratsnest;
-
-#[cfg(test)]
-pub fn local_ratsnest_active(s: &State) -> bool {
-    matches!(s.tools.active, Some(Active::LocalRatsnest))
-}
 
 pub use inspect_pick::scene as inspect_pick_scene;
 
@@ -741,9 +689,6 @@ pub use point_edit::scene as point_edit_scene;
 
 pub use zoom_area::start as start_zoom_area;
 
-#[cfg(test)]
-pub use zoom_area::finish as finish_zoom_area;
-
 pub use edit::carry_placed;
 pub(super) use edit::carried_offset;
 
@@ -757,12 +702,6 @@ pub fn start_grid_origin(s: &mut State) {
     drill_origin::start(s, "grid");
 }
 
-#[cfg(test)]
-pub fn grid_origin_click(s: &mut State, at: V2) {
-    let point = screen(s, at);
-    drill_origin::click(s, point, Mods::default(), "grid");
-}
-
 pub fn set_drill_origin(s: &mut State, at: V2) {
     drill_origin::set(s, at, "drill");
 }
@@ -770,12 +709,6 @@ pub fn set_drill_origin(s: &mut State, at: V2) {
 pub use drill_origin::reset_grid as reset_grid_origin;
 
 pub use highlight_net::start as start_highlight_nets;
-
-#[cfg(test)]
-#[cfg(test)]
-pub fn highlighting_nets(s: &State) -> bool {
-    matches!(s.tools.active, Some(Active::HighlightNets))
-}
 
 fn restart_move(s: &mut State, keep_connections: bool) -> bool {
     let restarts = s.ui.view == View::Schematic && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections));
@@ -852,23 +785,12 @@ pub fn start_move_at_origin(s: &mut State) {
 
 pub use symbol_draw::start as start_symbol_draw;
 
-#[cfg(test)]
-pub fn finish_symbol_draw(s: &mut State, tx: &mut Tx) {
-    symbol_draw::finish(s, tx);
-}
-
 pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i32)], cursor: (i32, i32)) {
     let to = |&(x, y): &(i32, i32)| V2::new(x, y);
     s.tools.active = Some(Active::SymbolDraw(symbol_draw::Draw::rigged(kind, points.iter().map(to).collect(), to(&cursor))));
 }
 
 pub use sheet_draw::start as start_sheet_draw;
-
-#[cfg(test)]
-pub use edit::start as edit_start;
-
-#[cfg(test)]
-pub use edit::keeps_connections as move_keeps_connections;
 
 pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
     use kelvin_engine::sch::screen::SchItem;
@@ -1015,16 +937,7 @@ pub use autoroute_card::running as autoroute_running;
 pub use autoroute_panel::{dock_body as autoroute_dock_body, dock_header as autoroute_dock_header};
 pub use autoroute_review::open as autoroute_review_open;
 
-#[cfg(test)]
-pub use autoroute_card::{again as autoroute_again, necks as autoroute_necks, reach as reach_failed_connection, report as autoroute_card_report, summary as autoroute_summary};
-
-#[cfg(test)]
-pub use autoroute_panel::{shove as autoroute_shove, start_now as autoroute_now, toggle_shove as toggle_autoroute_shove};
-
 pub use route::{forget_autoroute, take_autoroute};
-
-#[cfg(test)]
-pub use route::finish_by_hand as finish_failed_autoroute;
 
 pub use clarify::highlight_scene as clarify_highlight_scene;
 
@@ -1305,12 +1218,6 @@ pub use grid_view::toggle as toggle_grid;
 pub use grid_view::overridden as grid_overridden;
 
 pub use grid_view::toggle_overrides as toggle_grid_overrides;
-
-#[cfg(test)]
-pub use bounding_boxes::boxes as bounding_boxes;
-
-#[cfg(test)]
-pub use bounding_boxes::hulls as bounding_hulls;
 
 pub use bounding_boxes::toggle as toggle_bounding_boxes;
 

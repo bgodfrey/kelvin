@@ -1,13 +1,12 @@
-crates/app/src/shell/dialog_tests.rs	1139
 crates/app/src/shell/keymap.rs	1441
-crates/app/src/shell/mod.rs	3423
+crates/app/src/shell/mod.rs	3341
 crates/app/src/shell/palette/form.rs	1636
-crates/app/src/shell/palette/menu.rs	1276
-crates/app/src/shell/palette/menubar.rs	1044
+crates/app/src/shell/palette/menu.rs	1228
+crates/app/src/shell/palette/menubar.rs	1042
 crates/app/src/shell/scene_table.rs	2114
 crates/app/src/shell/tools/draw.rs	1046
-crates/app/src/shell/tools/mod.rs	1398
-crates/app/src/shell/tools/sheet_draw.rs	2000
+crates/app/src/shell/tools/mod.rs	1305
+crates/app/src/shell/tools/sheet_draw.rs	1340
 crates/engine/src/core/pcb_select_point.rs	1050
 crates/engine/src/core/pcb_tests.rs	2304
 crates/engine/src/core/sch_create.rs	1093
@@ -23,5 +22,4 @@ crates/engine/src/sim/ngspice_data/hsim.rs	2073
 crates/engine/src/specctra/reader.rs	1573
 crates/engine/src/specctra/tokens.rs	1609
 crates/engine/src/zint/qr.rs	1163
-crates/plugins/src/tests.rs	1037
 crates/render/src/scene.rs	1038

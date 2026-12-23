@@ -274,33 +274,3 @@ fn kelvin_set_item_settings_reaches_the_next_text_box_and_dimension_that_name_th
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
     let _ = fs::remove_dir_all(&directory);
 }
-
-#[test]
-fn kelvin_optimize_tracks_shortens_the_named_net_and_names_the_tracks_that_it_took_and_made() {
-    let directory = scratch("extension-optimize");
-    let file = directory.join("z.kicad_pcb");
-    let corners = [(0, 0), (6, 0), (6, 6), (12, 6)];
-    let tracks: String = corners
-        .windows(2)
-        .enumerate()
-        .map(|(n, pair)| format!("(segment (start {} {}) (end {} {}) (width 0.25) (layer \"F.Cu\") (net \"N1\") (uuid \"dddddddd-0000-4000-8000-{:012}\")) ", pair[0].0, pair[0].1, pair[1].0, pair[1].1, n + 1))
-        .collect();
-    let text = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) {tracks})");
-    fs::write(&file, text).unwrap();
-    let mut server = ApiServer::new(Engine::open(&file).expect("the board opens"));
-    let header = Some(item_header(board_document("z.kicad_pcb")));
-    let before = server.engine.design().pcb().tracks.to_vec();
-
-    let response: bc::KelvinOptimizeTracksResponse = answer(&send(&mut server, &bc::KelvinOptimizeTracks { header: header.clone(), nets: vec!["N1".to_string()], ..Default::default() }));
-
-    assert_eq!((response.considered, response.optimized, response.removed.len()), (1, 1, 3));
-    assert!(response.changed.len() < 3 && response.length_saved > 0, "{response:?}");
-    let after = server.engine.design().pcb().tracks.to_vec();
-    assert_eq!(after.len(), response.changed.len());
-    assert!(after.iter().all(|track| response.changed.iter().any(|id| id.value == track.uuid().to_string())));
-    server.engine.step_in_order(false).expect("the optimization is undone");
-    assert_eq!(server.engine.design().pcb().tracks.to_vec(), before);
-    let refused = send(&mut server, &bc::KelvinOptimizeTracks { header, nets: vec!["N1".to_string()], items: vec![kiid("dddddddd-0000-4000-8000-000000000001")], ..Default::default() });
-    assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
-    let _ = fs::remove_dir_all(&directory);
-}

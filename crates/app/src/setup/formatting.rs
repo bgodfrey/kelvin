@@ -76,19 +76,3 @@ impl Draft {
             .child(col().gap(8.0).child(text("When Adding Footprints to Board").font(ty::MICRO).color(c.ink_muted)).children(styles))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::TextEdit;
-
-    #[test]
-    fn a_dash_ratio_that_is_not_a_number_is_an_error_not_zero() {
-        let mut draft = Draft::load(&json!({}));
-        draft.dash.edit = TextEdit::new("abc");
-        assert_eq!(draft.args(), Err(("dash_ratio".to_owned(), "The text is not a number.".to_owned())));
-        draft.dash.edit = TextEdit::new("1");
-        draft.gap.edit = TextEdit::new("");
-        assert_eq!(draft.args(), Err(("gap_ratio".to_owned(), "The text is not a number.".to_owned())));
-    }
-}

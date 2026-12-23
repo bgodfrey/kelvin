@@ -66,11 +66,6 @@ impl State {
         true
     }
 
-    #[cfg(test)]
-    pub(super) fn selection_text(&mut self) -> Option<String> {
-        self.selection_text_at(None)
-    }
-
     pub(super) fn selection_text_at(&mut self, reference: Option<V2>) -> Option<String> {
         if self.ui.view == View::Symbol {
             return self.symbol_items_text();

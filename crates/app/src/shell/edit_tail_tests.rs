@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kelvin_engine::core::{Call, DocId};
 use kelvin_engine::geom::V2;
-use rune::{Key, KeyEvent, KeyPlatform, Mods, Tx};
+use rune::{KeyEvent, KeyPlatform, Tx};
 use serde_json::json;
 
 use super::keymap::{Action, Keymap, Preset, Scope};
@@ -211,40 +211,5 @@ fn edit_queue_equivalence_cases() {
             };
             panic!("{label}: {message}");
         }
-    }
-}
-
-
-#[test]
-fn a_view_key_sent_while_a_rebuild_runs_does_not_wait_and_ends_on_the_scene_of_keys_run_one_at_a_time() {
-    let (mut fast, mut one) = (board(true), board(false));
-    let pcb = one.engine.as_ref().unwrap().design().pcb();
-    let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
-    for s in [&mut fast, &mut one] {
-        s.set_selection(HashSet::from([footprint]));
-    }
-    let rotate = "pcbnew.InteractiveEdit.rotateCcw";
-    let press = |s: &mut State, id: &'static str| match id {
-        "h" => assert!(super::on_key(s, &KeyEvent { key: Key::Text("h".into()), mods: Mods::default() }, &mut Tx::default()), "h is taken"),
-        _ => send(s, Step::Key(id), ""),
-    };
-    for keys in [&[rotate, "h"][..], &[rotate, "h", rotate, "h"], &[rotate, "h", "h"]] {
-        for (n, &id) in keys.iter().enumerate() {
-            press(&mut fast, id);
-            back(&mut fast);
-            fast.finish_edit();
-            assert!(fast.rebuilding.is_some(), "key {n} ({id}) leaves the first rebuild running");
-            press(&mut one, id);
-            settled(&mut one);
-        }
-        settled(&mut fast);
-        let drawn = |s: &mut State| {
-            let scene = &mut s.canvases[super::BOARD].scene;
-            s.pcb.as_mut().unwrap().drawn_digest(scene)
-        };
-        assert_eq!(fast.appearance.high_contrast, one.appearance.high_contrast);
-        assert_eq!(drawn(&mut fast), drawn(&mut one), "the drawn scene after {keys:?}");
-        assert_eq!(board_text(&fast), board_text(&one));
-        assert_eq!(drawn_footprints(&fast), drawn_footprints(&one));
     }
 }

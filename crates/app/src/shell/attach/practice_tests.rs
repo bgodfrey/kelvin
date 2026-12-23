@@ -38,6 +38,7 @@ fn heard(s: &mut State, client: &mut Client) -> Option<Value> {
             Err(error) if matches!(error.kind(), ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted) => return None,
             Err(_) => {}
         }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     panic!("the client heard nothing but {line:?}");
 }

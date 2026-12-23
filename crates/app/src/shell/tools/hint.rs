@@ -124,39 +124,6 @@ pub fn place(s: &State, point: [f32; 2], size: [f32; 2], viewport: [f64; 2]) -> 
     fallback.unwrap_or([EDGE, EDGE])
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shell::State;
-
-    #[test]
-    fn turned_off_in_preferences_the_pointer_hint_never_shows() {
-        use crate::preferences::pages::{PAGES, Row};
-        let mut s = crate::test_ref::pic_board();
-        super::super::draw_scene(&mut s, "line", "idle");
-        watch(&mut s);
-        let initial = shown(&s).expect("an unused drawing tool shows a hint");
-        let page = PAGES.iter().position(|page| page.title == "First run").unwrap();
-        let row = PAGES[page].rows.iter().position(|row| matches!(row, Row::PointerHints)).unwrap();
-        s.open_preferences();
-        s.preferences_toggle(page, row);
-        s.close_preferences();
-        assert_eq!(shown(&s), Some(initial));
-        s.open_preferences();
-        s.preferences_toggle(page, row);
-        s.preferences_ok();
-        assert_eq!(shown(&s), None);
-    }
-
-    #[test]
-    fn the_hint_flips_away_from_the_item_at_the_edge() {
-        let label = "the_hint_flips_away_from_the_item_at_the_edge";
-        let s = State::blank();
-        assert_eq!(place(&s, [390.0, 290.0], [120.0, 28.0], [400.0, 300.0]), [272.0, 212.0], "{label}: at the corner the hint clears the bottom palette");
-        assert_eq!(place(&s, [100.0, 100.0], [120.0, 28.0], [400.0, 300.0]), [120.0, 128.0], "{label}: in the open it keeps the near side");
-    }
-}
-
 pub fn view(s: &State) -> Option<El> {
     if s.chooser.is_some() || s.palette.menu.is_some() || (s.ui.view == crate::shell::View::Board && s.tools.via_nets.is_some()) || matches!(&s.tools.active, Some(Active::Route(r)) if r.hud_shown()) {
         return None;

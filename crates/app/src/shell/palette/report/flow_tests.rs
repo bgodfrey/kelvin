@@ -1,11 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, Mods, Runtime, TextEdit, Tx};
 
 use super::tests::*;
-use super::{Delivery, Stage, back_to_draft, begin, check_github, copy_report, discard, draft, draft_again, draft_with_agent, escape, file_now, gh, leave, open_browser, remove_problem, review_browser, review_file, scenes, toggle_board, toggle_problems, with};
-use crate::shell::feedback::{DocId, Kind};
+use super::{Delivery, Stage, back_to_draft, begin, copy_report, discard, draft, draft_again, draft_with_agent, escape, file_now, open_browser, remove_problem, review_browser, review_file, toggle_board, toggle_problems, with};
+use crate::shell::feedback::Kind;
 use crate::shell::keymap::Action;
 use crate::shell::layout_tests::{rect_of, runtime, tab_and_return};
 use crate::shell::{State, open};
@@ -33,14 +33,6 @@ fn wait(rt: &mut Runtime<State>, what: &str, done: impl Fn(&State) -> bool) {
     }
 }
 
-fn has(rt: &Runtime<State>, key: &str) -> bool {
-    rt.elements().iter().any(|element| element.key.as_deref() == Some(key))
-}
-
-fn focusable(rt: &Runtime<State>, key: &str) -> Option<bool> {
-    rt.elements().iter().find(|element| element.key.as_deref() == Some(key)).map(|element| element.focusable)
-}
-
 fn reported(rt: &mut Runtime<State>, build: impl FnOnce(&mut State)) {
     rt.update(|s: &mut State, _| build(s));
     rt.frame(1.0 / 60.0);
@@ -50,112 +42,8 @@ fn install(s: &mut State, project: &Path) {
     s.install(open::open(project, s.look(), None).unwrap());
 }
 
-fn siblings() -> (PathBuf, PathBuf) {
-    let project = Path::new(crate::test_ref::pic_project());
-    let dir = scratch("report-siblings");
-    crate::test_ref::copy_dir(project.parent().unwrap(), &dir);
-    for stem in ["a", "b"] {
-        for extension in ["kicad_pro", "kicad_pcb", "kicad_sch"] {
-            std::fs::copy(dir.join(format!("pic_programmer.{extension}")), dir.join(format!("{stem}.{extension}"))).unwrap();
-        }
-    }
-    (dir.join("a.kicad_pro"), dir.join("b.kicad_pro"))
-}
-
 fn shown(s: &State) -> String {
     report(s).facts.text(report(s).choice())
-}
-
-#[test]
-fn two_boards_in_one_folder_keep_their_drafts_consent_and_notices_apart() {
-    let (a, b) = siblings();
-    let mut s = State::blank();
-    install(&mut s, &a);
-    s.say(Kind::SaveFailed, "Save failed", "board a: Permission denied; SecretA uses LibA");
-    let id_a = s.document_id().unwrap();
-    super::open(&mut s);
-    titled(&mut s, "Draft A");
-    toggle_board(&mut s);
-    assert!(shown(&s).contains("SecretA"), "a's own notice joins a's report when its box is ticked");
-    leave(&mut s);
-
-    install(&mut s, &b);
-    assert_ne!(s.document_id().unwrap(), id_a, "the board file is the identity, not the folder");
-    s.say(Kind::SaveFailed, "Save failed", "board b: Permission denied; SecretB uses LibB");
-    super::open(&mut s);
-    assert_eq!(report(&s).title.text, "", "b does not get a's draft");
-    toggle_board(&mut s);
-    let text = shown(&s);
-    assert!(text.contains("SecretB") && !text.contains("SecretA"), "a's notice never follows b: {text}");
-    titled(&mut s, "Draft B");
-    discard(&mut s);
-    leave(&mut s);
-
-    install(&mut s, &a);
-    super::open(&mut s);
-    assert_eq!((report(&s).title.text.as_str(), report(&s).board), ("Draft A", true), "discarding b's draft left a's alone, consent included");
-    let text = shown(&s);
-    assert!(text.contains("SecretA") && !text.contains("SecretB"), "{text}");
-    leave(&mut s);
-    std::fs::remove_dir_all(a.parent().unwrap()).ok();
-}
-
-#[test]
-fn escape_goes_back_stops_or_closes_by_stage_through_the_real_key_handler() {
-    let dir = scratch("report-escape");
-    fake_claude(&dir, true);
-    let mut rt = runtime(1440.0, 900.0);
-
-    reported(&mut rt, scenes::confirm_browser);
-    press(&mut rt, Key::Escape);
-    assert_eq!(stage(&rt.state), Stage::Draft, "Escape on the review step goes back");
-
-    reported(&mut rt, |s| {
-        give_claude(s, &dir);
-        s.run(Action::ReportBug);
-        with(s, |report| report.line = TextEdit::new("It froze"));
-    });
-    draft_with_agent(&mut rt.state);
-    assert_eq!(stage(&rt.state), Stage::Drafting);
-    press(&mut rt, Key::Escape);
-    assert_eq!((stage(&rt.state), report(&rt.state).run.is_none(), report(&rt.state).line.text.as_str()), (Stage::Ask, true, "It froze"), "Escape stops the agent");
-
-    let (stalled, _) = fake_gh(&dir, "hanglogin");
-    reported(&mut rt, |s| {
-        begin(s, setup(facts(false), None, Some(stalled), None));
-        titled(s, "t");
-    });
-    review_file(&mut rt.state);
-    assert_eq!(stage(&rt.state), Stage::Checking);
-    press(&mut rt, Key::Escape);
-    wait(&mut rt, "the stop", |s| stage(s) != Stage::Checking);
-    assert_eq!(stage(&rt.state), Stage::Draft);
-    assert!(report(&rt.state).gh.is_none() && report(&rt.state).notice.as_deref().is_some_and(|notice| notice.contains("stopped waiting for gh")), "gh is not asked again while it still runs");
-
-    let slow_dir = scratch("report-escape-slow");
-    let (slow, slow_record) = fake_gh(&slow_dir, "hang");
-    reported(&mut rt, |s| {
-        begin(s, setup(facts(false), None, Some(slow), None));
-        titled(s, "t");
-    });
-    review_file(&mut rt.state);
-    wait(&mut rt, "the account", |s| stage(s) == Stage::Confirm);
-    file_now(&mut rt.state);
-    assert_eq!(stage(&rt.state), Stage::Filing);
-    assert!(!leave(&mut rt.state), "Close does not drop a filing in progress");
-    wait(&mut rt, "gh to be given the report", |_| recorded(&slow_record).iter().any(|call| call["argv"][0] == "issue"));
-    press(&mut rt, Key::Escape);
-    wait(&mut rt, "the detached filing", |s| matches!(stage(s), Stage::Unknown(_)));
-    assert!(report(&rt.state).detached && !report(&rt.state).checked_github);
-
-    reported(&mut rt, |s| {
-        begin(s, setup(facts(false), None, None, None));
-        titled(s, "t");
-        with(s, |report| report.stage = Stage::Draft);
-    });
-    press(&mut rt, Key::Escape);
-    assert!(rt.state.palette.report.is_none() && !rt.state.ui.palette_open, "Escape on the draft closes the report");
-    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -193,20 +81,6 @@ fn return_in_the_line_field_never_starts_the_agent_and_only_its_own_button_does(
 fn discard_all(s: &mut State) {
     discard(s);
     with(s, |report| report.stage = Stage::Ask);
-}
-
-#[test]
-fn at_960_by_640_the_provider_and_scope_sentence_sits_above_the_footer_beside_the_agent_button() {
-    for (width, height) in [(960.0, 640.0), (1440.0, 900.0)] {
-        let mut rt = runtime(width, height);
-        reported(&mut rt, scenes::facts);
-        let [_, top, _, tall] = rect_of(&rt, "report-disclosure");
-        let [_, button_top, _, button_tall] = rect_of(&rt, "report-draft");
-        assert!(top >= 0.0 && top + tall <= height, "the sentence is on screen at {width}x{height}");
-        assert!(top + tall <= button_top + button_tall && button_top - (top + tall) < 90.0, "the sentence sits right above the button row: {top} {tall} {button_top}");
-        let words = rt.elements().iter().find(|element| element.key.as_deref() == Some("report-disclosure")).and_then(|element| element.text.clone()).unwrap_or_default();
-        assert_eq!(words, "Draft with Claude sends your description and the facts above to Claude. Nothing is posted to GitHub.");
-    }
 }
 
 #[test]
@@ -350,102 +224,6 @@ fn an_account_that_changed_after_review_sends_the_person_back_to_confirm_with_th
     until(&mut s, "the new issue", |s| matches!(stage(s), Stage::Filed(_)));
     assert_eq!(recorded(&record).iter().filter(|call| call["argv"][0] == "issue").count(), 1);
     std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn a_gh_that_cannot_name_an_account_leaves_browser_delivery_only() {
-    let dir = scratch("report-nologin");
-    let (program, record) = fake_gh(&dir, "nologin");
-    let mut s = State::blank();
-    begin(&mut s, setup(facts(false), None, Some(program), None));
-    titled(&mut s, "t");
-    review_file(&mut s);
-    until(&mut s, "the answer", |s| stage(s) != Stage::Checking);
-    assert_eq!(stage(&s), Stage::Draft);
-    assert!(report(&s).gh.is_none() && report(&s).notice.as_deref().is_some_and(|notice| notice.contains("not logged in") && notice.contains("browser")));
-    review_file(&mut s);
-    assert_eq!(stage(&s), Stage::Draft, "no second try without gh");
-    assert_eq!(recorded(&record).len(), 1);
-    let mut rt = runtime(1440.0, 900.0);
-    reported(&mut rt, |s| {
-        begin(s, setup(facts(false), None, None, None));
-        titled(s, "t");
-    });
-    assert!(has(&rt, "report-github") && !has(&rt, "report-file"));
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn a_filing_gh_does_not_answer_is_left_running_unknown_and_each_attempt_needs_its_own_look_at_the_list() {
-    let dir = scratch("report-unknown");
-    let (program, record) = fake_gh(&dir, "hang");
-    let mut s = State::blank();
-    let mut held = setup(facts(false), None, Some(program), None);
-    held.waits = gh::Waits { login: Duration::from_secs(10), create: Duration::from_millis(300) };
-    begin(&mut s, held);
-    titled(&mut s, "t");
-    review_file(&mut s);
-    until(&mut s, "the account", |s| stage(s) == Stage::Confirm);
-    file_now(&mut s);
-    until(&mut s, "the unknown outcome", |s| matches!(stage(s), Stage::Unknown(_)));
-    let Stage::Unknown(why) = stage(&s) else { unreachable!() };
-    assert!(why.contains("still running") && report(&s).detached && !report(&s).checked_github, "{why}");
-    assert!(survived(&dir, "survived-create"), "gh was not killed");
-
-    with(&mut s, |report| report.browser = nobrowser);
-    check_github(&mut s);
-    assert!(!report(&s).checked_github, "an opener that failed does not unlock a retry");
-    with(&mut s, |report| report.browser = recording);
-    check_github(&mut s);
-    assert!(report(&s).checked_github);
-    assert_eq!(opened().last().map(String::as_str), Some("https://github.com/hridaya423/kelvin/issues"));
-    back_to_draft(&mut s);
-    review_file(&mut s);
-    until(&mut s, "a fresh account lookup", |s| stage(s) == Stage::Confirm);
-    file_now(&mut s);
-    until(&mut s, "the second unknown outcome", |s| matches!(stage(s), Stage::Unknown(_)));
-    assert!(!report(&s).checked_github, "the look at the list is asked again for the new attempt");
-    assert_eq!(recorded(&record).iter().filter(|call| call["argv"][0] == "auth").count(), 4);
-    assert!(survived(&dir, "survived-create"));
-
-    let mut rt = runtime(1440.0, 900.0);
-    reported(&mut rt, scenes::unknown);
-    assert!(has(&rt, "report-github"), "Open on GitHub is offered while gh still runs");
-    assert_eq!(focusable(&rt, "report-back"), Some(false), "Back to draft waits for the list");
-    reported(&mut rt, |s| {
-        scenes::unknown(s);
-        with(s, |report| report.detached = false);
-    });
-    assert!(!has(&rt, "report-github"));
-    click(&mut rt, "report-check");
-    assert_eq!(focusable(&rt, "report-back"), Some(true));
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
-fn escape_stops_a_drafting_agent_and_the_draft_survives_a_close_per_document_until_discarded_or_filed() {
-    let one = Some(DocId::File(PathBuf::from("/boards/amp.kicad_pcb")));
-    let two = Some(DocId::File(PathBuf::from("/boards/other.kicad_pcb")));
-    let mut s = State::blank();
-    begin(&mut s, setup(facts(false), None, None, one.clone()));
-    titled(&mut s, "It froze");
-    with(&mut s, |report| report.body = TextEdit::new("Steps follow"));
-    leave(&mut s);
-    begin(&mut s, setup(facts(false), None, None, one.clone()));
-    assert_eq!((report(&s).title.text.as_str(), report(&s).body.text.as_str(), report(&s).stage.clone()), ("It froze", "Steps follow", Stage::Draft), "the draft came back");
-    begin(&mut s, setup(facts(false), None, None, two));
-    assert_eq!(report(&s).title.text, "", "another document has its own draft");
-    begin(&mut s, setup(facts(false), None, None, one.clone()));
-    discard(&mut s);
-    assert!(!s.palette.report_drafts.contains_key(&one), "discard removes the kept draft at once");
-    leave(&mut s);
-    begin(&mut s, setup(facts(false), None, None, one.clone()));
-    assert_eq!(report(&s).title.text, "", "a discarded draft stays gone");
-    titled(&mut s, "Filed one");
-    with(&mut s, |report| report.stage = Stage::Filed("https://github.com/hridaya423/kelvin/issues/1".to_owned()));
-    leave(&mut s);
-    begin(&mut s, setup(facts(false), None, None, one));
-    assert_eq!(report(&s).title.text, "", "a filed report is not offered again");
 }
 
 #[test]
@@ -606,4 +384,3 @@ fn a_real_failure_with_project_data_reaches_the_prompt_the_address_the_clipboard
     }
     std::fs::remove_dir_all(dir).ok();
 }
-

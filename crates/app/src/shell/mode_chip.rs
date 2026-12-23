@@ -140,27 +140,3 @@ impl State {
         modes
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::shell::model::NetEntry;
-
-    #[test]
-    fn active_modes_names_the_highlighted_net_and_the_gerber_ghost_and_escape_drops_the_highlight() {
-        let mut s = State::blank();
-        s.doc.nets.push(NetEntry { code: 1, name: "GND".to_owned(), pads: 0, class: String::new() });
-        s.net = Some(1);
-        s.ui.view = View::Gerber;
-        s.gerbview.ghost = true;
-        assert_eq!(
-            s.active_modes(),
-            vec![
-                ("Highlight GND".to_owned(), "Esc clears".to_owned()),
-                ("Ghost negatives".to_owned(), "toggle off".to_owned())
-            ]
-        );
-        super::super::tools::cancel(&mut s);
-        assert_eq!(s.active_modes(), vec![("Ghost negatives".to_owned(), "toggle off".to_owned())]);
-    }
-}

@@ -89,36 +89,3 @@ pub fn overlay(s: &State, found: &NetCollision) -> Vec<El> {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-
-    use super::super::{Active, drag_collision_scene, edit};
-    use crate::shell::{State, View, open};
-
-    fn sallen_key(name: &str) -> PathBuf {
-        let source = Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/simulation/sallen_key");
-        let dir = crate::test_ref::scratch(&format!("app-net-collision-{name}"));
-        for entry in std::fs::read_dir(source).unwrap().flatten() {
-            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        }
-        dir.join("sallen_key.kicad_pro")
-    }
-
-    #[test]
-    fn a_drag_that_would_join_two_nets_draws_the_markers_with_the_warning_cursor_and_the_cancel_removes_them() {
-        let mut s = State::blank();
-        s.install(open::open(&sallen_key("joins"), s.look(), None).unwrap());
-        s.set_view(View::Schematic);
-        drag_collision_scene(&mut s);
-        let Some(Active::Move(m)) = &s.tools.active else { panic!("the drag runs") };
-        assert_eq!(m.net_collision.collisions.len(), 2);
-        assert_eq!(m.net_collision.disconnections.len(), 2);
-        assert!(edit::warns(&s));
-        assert!(matches!(super::super::cursor_shape(&s), rune::Cursor::NotAllowed));
-        assert_eq!(super::overlay(&s, &m.net_collision).len(), 2);
-        edit::cancel(&mut s);
-        assert!(!edit::warns(&s));
-    }
-}

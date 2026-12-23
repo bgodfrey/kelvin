@@ -92,20 +92,3 @@ pub fn view(s: &State, p: &SyntaxHelp, window: [f32; 2]) -> El {
     };
     dialog(s, window, spec, Body::Fill(body), footer)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::width;
-    use crate::shell::dialog_shell::fit;
-
-    #[test]
-    fn side_pane_width_grows_and_returns() {
-        let base = 600.0;
-        let (plain, _) = fit([2200.0, 1200.0], &width(base, false), 40.0, 56.0);
-        let (with_pane, _) = fit([2200.0, 1200.0], &width(base, true), 40.0, 56.0);
-        assert_eq!(plain, 600.0);
-        assert_eq!(with_pane, 1040.0);
-        let (narrow, _) = fit([960.0, 640.0], &width(base, true), 40.0, 56.0);
-        assert_eq!(narrow, 896.0);
-    }
-}

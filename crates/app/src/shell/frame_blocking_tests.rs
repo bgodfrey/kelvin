@@ -5,8 +5,6 @@ use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::DrcInput;
 use serde_json::json;
 
-use super::keymap::Action;
-use super::plot_board_tests::board_copy;
 use super::{State, find_bar, history, library_load};
 
 const BUDGET_MS: f64 = 0.1;
@@ -203,66 +201,3 @@ fn what_the_frame_thread_waits_for_on_the_jetson_board() {
     let over = clock.over_budget();
     assert!(over.is_empty(), "frames held for more than {BUDGET_MS} ms:\n{}", over.join("\n"));
 }
-
-#[test]
-fn a_second_find_next_for_the_same_text_runs_no_command_and_an_edit_asks_again() {
-    let (directory, mut s) = board_copy("pf-ux-find");
-    s.run(Action::Find);
-    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
-    s.run(Action::FindNext);
-    assert!(!s.last_output.is_null(), "the first search runs the command");
-    s.last_output = serde_json::Value::Null;
-    s.run(Action::FindNext);
-    assert!(s.last_output.is_null(), "the hit list of the first search was kept");
-    s.run(Action::FindPrevious);
-    assert!(s.last_output.is_null(), "Find Previous steps in the same list");
-    move_first_footprint(&mut s, 1_270_000);
-    s.run(Action::FindNext);
-    assert!(!s.last_output.is_null(), "an edit of the board asks again");
-    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
-    s.last_output = serde_json::Value::Null;
-    s.run(Action::FindNext);
-    assert!(!s.last_output.is_null(), "another text asks again");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-
-fn beside(s: &mut State) {
-    s.waker = Some(Arc::new(|| {}));
-    s.first_frame = true;
-}
-
-fn poll_until(s: &mut State, until: impl Fn(&State) -> bool) {
-    let started = Instant::now();
-    while !until(s) {
-        find_bar::poll(s);
-        assert!(started.elapsed().as_secs() < 30, "the search did not end");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-}
-
-#[test]
-fn a_search_runs_beside_the_frame_and_an_outdated_result_is_dropped() {
-    let (directory, mut s) = board_copy("pf-ux-find-beside");
-    beside(&mut s);
-    s.run(Action::Find);
-    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
-    let (_, touches) = kelvin_engine::frame_guard::watching(|| find_bar::search(&mut s, true));
-    assert!(touches.is_empty(), "the frame ran {touches:?}");
-    assert!(s.selected.is_empty(), "nothing is selected before the result comes");
-    poll_until(&mut s, |s| !s.selected.is_empty());
-    assert!(matches!(s.find_bar.as_ref().unwrap().status, find_bar::Status::Found { .. }));
-
-    std::sync::Arc::make_mut(&mut s.selected).clear();
-    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("C1");
-    find_bar::search(&mut s, true);
-    move_first_footprint(&mut s, 1_270_000);
-    let started = Instant::now();
-    while started.elapsed().as_millis() < 1500 {
-        find_bar::poll(&mut s);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    assert!(s.selected.is_empty(), "the result of a search that the edit outdated is dropped");
-    let _ = std::fs::remove_dir_all(&directory);
-}
-

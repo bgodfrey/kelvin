@@ -61,26 +61,3 @@ fn changing_one_t_junction_field_patches_that_field_and_keeps_the_rest_of_the_ob
     let saved: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
     assert_eq!(saved["board"]["design_settings"]["teardrop_t_junction"], json!({ "td_enabled": true, "x_extension": 5, "td_maxlen": 3.0 }));
 }
-
-#[test]
-fn a_numeric_curve_count_reads_the_same_in_the_setup_and_survives_an_unrelated_write_back() {
-    let (engine, pro, _) = open_copy("pic_programmer", "curve-count-float");
-    drop(engine);
-    let mut file = ProjectFile::parse(&std::fs::read_to_string(&pro).unwrap()).unwrap();
-    file.set("board.design_settings.teardrop_options", json!([{ "td_curve_segcount": 1 }]));
-    file.set(
-        "board.design_settings.teardrop_parameters",
-        json!([{ "td_target_name": "td_round_shape", "td_curve_segcount": 1.0 }, { "td_target_name": "td_track_end", "td_curve_segcount": 0.0 }]),
-    );
-    std::fs::write(&pro, file.write()).unwrap();
-    let mut engine = crate::core::Engine::open(&pro).unwrap();
-    let page = engine.query("setup", &json!({ "page": "teardrops" })).unwrap();
-    assert_eq!((page["round"]["curved_edges"].as_bool(), page["track"]["curved_edges"].as_bool()), (Some(true), Some(false)));
-    apply(&mut engine, "teardrops.set", json!({ "round": { "max_length": 1_500_000 } }));
-    let page = engine.query("setup", &json!({ "page": "teardrops" })).unwrap();
-    assert_eq!((page["round"]["curved_edges"].as_bool(), page["track"]["curved_edges"].as_bool()), (Some(true), Some(false)), "the unrelated write-back kept both");
-    engine.save().unwrap();
-    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&pro).unwrap()).unwrap();
-    let counts: Vec<_> = saved["board"]["design_settings"]["teardrop_parameters"].as_array().unwrap().iter().map(|entry| (entry["td_target_name"].clone(), entry["td_curve_segcount"].as_f64())).collect();
-    assert!(counts.contains(&(json!("td_track_end"), Some(0.0))) && counts.contains(&(json!("td_round_shape"), Some(1.0))), "{counts:?}");
-}

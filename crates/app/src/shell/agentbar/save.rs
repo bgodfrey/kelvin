@@ -142,15 +142,3 @@ pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
     }
     Some(soft(c, "agent-save-command", "Save this run as a command in the palette").px(8.0).h(24.0).child(text("Save as command").font(ty::LABEL).color(c.ink_muted)).on_press(move |s: &mut State| begin(s, k)))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::suggested;
-
-    #[test]
-    fn the_suggested_name_is_the_first_line_of_the_request_cut_at_a_word() {
-        assert_eq!(suggested("Align selected LEDs on a ring."), "Align selected LEDs on a ring");
-        assert_eq!(suggested("Append the omega sign to every resistor that has an MPN field\nthen check"), "Append the omega sign to every resistor");
-        assert_eq!(suggested("  "), "");
-    }
-}

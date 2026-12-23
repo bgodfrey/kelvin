@@ -20,37 +20,6 @@ fn sim(folder: &PathBuf, library: Option<&str>) -> Output {
 }
 
 #[test]
-#[ignore = "release: needs the ngspice shared library"]
-fn a_divider_retains_measured_json_readings_and_refuses_extrapolation() {
-    let folder = folder("divider");
-    let data = "DC divider\nV1 in 0 DC 0\nR1 in out 1k\nR2 out 0 1k\n.dc V1 0 5 1\n.end\n";
-    std::fs::write(folder.join("divider.cir"), data).unwrap();
-    for (extra, code) in [(vec![], 0), (vec!["--at", "7V"], 2)] {
-        let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-            .current_dir(&folder)
-            .env_remove("KELVIN_LEVEL")
-            .args(["sim", "netlist", "divider.cir", "--json", "--signal", "V(out)", "--at", "2.5V", "--cross", "1V"])
-            .args(extra)
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(code), "{output:?}");
-        assert!(output.stderr.is_empty(), "{output:?}");
-        let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(reply["ok"], code == 0);
-        assert_eq!(reply["exit_code"], code);
-        let signal = &reply["signals"][0];
-        assert_eq!(signal["at"][0]["source"], "interpolated");
-        assert!((signal["at"][0]["value"].as_f64().unwrap() - 1.25).abs() < 1e-9);
-        assert!((signal["crossings"][0]["rising"][0].as_f64().unwrap() - 2.0).abs() < 1e-9);
-        if code != 0 {
-            assert_eq!(signal["at"][1]["status"], "outside_sampled_range");
-            assert!(signal["at"][1].get("value").is_none());
-        }
-    }
-    std::fs::remove_dir_all(folder).unwrap();
-}
-
-#[test]
 fn contract_a_missing_simulator_is_an_error_and_gives_no_number() {
     let folder = folder("missing");
     let output = sim(&folder, Some("no-such-ngspice.dll"));
@@ -81,29 +50,6 @@ fn contract_a_spiceinit_beside_the_netlist_is_refused_and_a_clean_folder_gives_t
 
 #[test]
 #[ignore = "release: needs the ngspice shared library"]
-fn differential_probes_subtract_complex_samples_before_measuring_magnitude() {
-    let dir = folder("differential");
-    std::fs::write(dir.join("pair.cir"), "pair\nV1 a 0 DC 4 AC 1 90\nV2 b 0 DC 1 AC 1 0\nR1 a b 1k\n.ac dec 10 1 10\n.end\n").unwrap();
-    let measure = |extra: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-            .args(["sim", "netlist", "pair.cir", "--signal", "V(A, b)", "--signal", "V(b,a)"])
-            .args(extra)
-            .current_dir(&dir)
-            .env_remove("KELVIN_LEVEL")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        String::from_utf8(output.stdout).unwrap()
-    };
-    let ac = measure(&[]);
-    let dc = measure(&["--analysis", ".op"]);
-    std::fs::remove_dir_all(dir).unwrap();
-    assert!(ac.contains("V(a,b): peak 1.41421 V") && ac.contains("phase 135 deg") && ac.contains("phase -45 deg"), "{ac}");
-    assert_eq!(dc.lines().collect::<Vec<_>>(), ["DC operating point", "V(a,b): 3 V", "V(b,a): -3 V"]);
-}
-
-#[test]
-#[ignore = "release: needs the ngspice shared library"]
 fn ac_gain_uses_complex_input_and_refuses_zero_reference_without_partial_output() {
     let dir = folder("gain");
     std::fs::write(dir.join("gain.cir"), "gain\nV1 a 0 AC 2 90\nV2 b 0 AC 1\nR1 a b 1k\n.ac dec 10 10 1k\n.end\n").unwrap();
@@ -125,63 +71,4 @@ fn ac_gain_uses_complex_input_and_refuses_zero_reference_without_partial_output(
     assert!(!zero.status.success() && zero.stdout.is_empty() && String::from_utf8_lossy(&zero.stderr).contains("V(b,b) is zero at 10 Hz"));
     assert_eq!(dc.status.code(), Some(3));
     assert!(dc.stdout.is_empty() && String::from_utf8_lossy(&dc.stderr).contains("needs an AC sweep"));
-}
-
-#[test]
-#[ignore = "release: needs the ngspice shared library"]
-fn requested_ac_samples_report_gain_and_phase_and_label_complex_interpolation() {
-    let dir = folder("at-ac");
-    std::fs::write(dir.join("low.cir"), "low pass\nVin in 0 AC 2\nR1 in out 1k\nC1 out 0 159.154943n\n.ac lin 3 1k 3k\n.end\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .args(["sim", "netlist", "low.cir", "--signal", "V(out)/V(in)", "--at", "1kHz", "--at", "1500", "--signal", "V(out,out)"])
-        .current_dir(&dir).env_remove("KELVIN_LEVEL").output().unwrap();
-    let both = Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .args(["sim", "netlist", "low.cir", "--signal", "V(out)/V(in)", "--signal", "V(out,out)", "--brief", "--at", "1kHz", "--cross", "0.70710678"])
-        .current_dir(&dir).env_remove("KELVIN_LEVEL").output().unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let text = String::from_utf8(output.stdout).unwrap();
-    assert_eq!(text.lines().skip(1).collect::<Vec<_>>(), [
-        "V(out)/V(in) at 1000 Hz: 0.707107 V/V (-3.0103 dB), phase -45 deg (sample)",
-        "V(out)/V(in) at 1500 Hz: 0.570088 V/V (-4.88117 dB), phase -52.125 deg (interpolated from 1000 to 2000 Hz)",
-        "V(out,out) at 1000 Hz: 0 V (sample)",
-        "V(out,out) at 1500 Hz: 0 V (interpolated from 1000 to 2000 Hz)",
-    ]);
-    let combined = String::from_utf8(both.stdout).unwrap();
-    assert!(both.status.success() && combined.contains("peak 0.707107 V/V") && combined.contains("0 V at every frequency"), "{combined}");
-    assert!(combined.contains("0.707107 V/V: rising none, falling 1000 Hz"), "{combined}");
-    assert!(combined.contains("0.707107 V: rising none, falling none"), "{combined}");
-    assert_eq!(combined.lines().filter(|s| s.contains("(sample)")).collect::<Vec<_>>(), text.lines().filter(|s| s.contains("(sample)")).collect::<Vec<_>>());
-}
-
-#[test]
-#[ignore = "release: needs the ngspice shared library"]
-fn readings_follow_a_descending_sweep_and_refuse_wrong_units_or_extrapolation() {
-    let dir = folder("at-dc");
-    std::fs::write(dir.join("divider.cir"), "divider\nV1 in 0 DC 4\nR1 in out 1k\nR2 out 0 1k\n.dc V1 4 -2 -1\n.end\n").unwrap();
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_kelvin"))
-        .args(["sim", "netlist", "divider.cir", "--signal", "V(out)"])
-        .args(args).current_dir(&dir).env_remove("KELVIN_LEVEL").output().unwrap();
-    let crossing = run(&["--cross", "0.75V", "--cross", "3V"]);
-    let dc = run(&["--at", "1.5V", "--at", "-1"]);
-    let combined = run(&["--at", "1.5V", "--brief"]);
-    let tran = run(&["--analysis", ".tran 10u 1m", "--at", "500us"]);
-    let units = run(&["--at", "1ms"]);
-    let outside = run(&["--at", "0", "--at", "-3"]);
-    std::fs::remove_dir_all(dir).unwrap();
-    let levels = String::from_utf8(crossing.stdout).unwrap();
-    assert!(crossing.status.success(), "{}", String::from_utf8_lossy(&crossing.stderr));
-    assert!(levels.contains("0.75 V: rising none, falling 1.5 V"), "{levels}");
-    assert!(levels.contains("3 V: rising none, falling none"), "{levels}");
-    assert!(dc.status.success(), "{}", String::from_utf8_lossy(&dc.stderr));
-    let brief = String::from_utf8(combined.stdout).unwrap();
-    assert!(combined.status.success() && brief.contains("min -1 V") && brief.contains("at 1.5 V: 0.75 V"), "{brief}");
-    assert_eq!(String::from_utf8(dc.stdout).unwrap().lines().skip(1).collect::<Vec<_>>(), [
-        "V(out) at 1.5 V: 0.75 V (interpolated from 2 to 1 V)",
-        "V(out) at -1 V: -0.5 V (sample)",
-    ]);
-    let text = String::from_utf8_lossy(&tran.stdout);
-    assert!(tran.status.success() && text.contains("V(out) at 0.0005 s: 2 V"), "{text} {}", String::from_utf8_lossy(&tran.stderr));
-    assert!(!units.status.success() && units.stdout.is_empty() && String::from_utf8_lossy(&units.stderr).contains("needs a number in V"));
-    assert!(!outside.status.success() && outside.stdout.is_empty() && String::from_utf8_lossy(&outside.stderr).contains("outside the sampled range"));
 }

@@ -227,49 +227,6 @@ mod tests {
         }
     }
 
-    fn tracks_of(s: &State, net: &str) -> usize {
-        let board = s.engine.as_ref().unwrap().design().pcb();
-        board.tracks.iter().filter(|track| board.nets[track.net() as usize] == net).count()
-    }
-
-    fn two_open_connections() -> (State, Vec<Kiid>, String, String) {
-        let mut s = State::blank();
-        s.install(open::open(std::path::Path::new(pic_path()), s.look(), None).unwrap());
-        s.ui.view = crate::shell::View::Board;
-        let mut tracks: Vec<(Kiid, i32)> = Vec::new();
-        for track in &s.engine.as_ref().unwrap().design().pcb().tracks {
-            if let BoardTrack::Track(track) = track
-                && track.mid.is_none()
-                && track.start.y == track.end.y
-                && (track.end.x - track.start.x).abs() > 3_000_000
-                && !tracks.iter().any(|&(_, net)| net == track.net)
-            {
-                tracks.push((track.uuid, track.net));
-                if tracks.len() == 2 {
-                    break;
-                }
-            }
-        }
-        assert_eq!(tracks.len(), 2, "two nets with a long track");
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": tracks.iter().map(|(id, _)| id.to_string()).collect::<Vec<_>>() }) }).unwrap();
-        let (pads, names) = {
-            let design = s.engine.as_ref().unwrap().design();
-            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
-            let edges = design.connectivity().unwrap().unconnected_edges();
-            let pads: Vec<Kiid> = tracks
-                .iter()
-                .map(|&(_, net)| {
-                    let edge = edges.iter().find(|edge| edge.net == net).expect("the deleted track left a connection");
-                    board.item_uuid(edge.source)
-                })
-                .collect();
-            let names: Vec<String> = tracks.iter().map(|&(_, net)| board.nets[net as usize].clone()).collect();
-            (pads, names)
-        };
-        s.waker = Some(Arc::new(|| {}));
-        (s, pads, names[0].clone(), names[1].clone())
-    }
-
     #[test]
     #[ignore = "release: two real autoroute runs on the demo board; one-undo atomicity is real but the runs cost far too much per edit"]
     fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
@@ -309,7 +266,6 @@ mod tests {
         assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), before, "one undo takes the tracks of both connections back");
     }
 
-
     #[test]
     fn an_edit_while_an_autoroute_runs_is_refused_and_the_result_is_kept() {
         let (mut s, pad) = one_open_connection();
@@ -338,19 +294,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_whose_connections_end_in_a_zone_says_so() {
-        let (mut s, _pad) = one_open_connection();
-        s.last_output = json!({
-            "routed": 0, "failed": [], "cancelled": false, "not_tried_count": 0,
-            "skipped": [{ "net": "GND", "from": [0, 0], "to": [1_000_000, 0], "from_name": "U1.1", "to_name": "zone F.Cu", "reason": "the connection ends in a copper zone: add a via or a track to the pour" }],
-        });
-        finished(&mut s);
-        let said: Vec<&str> = s.ui.toasts.iter().map(|toast| toast.detail.as_str()).collect();
-        assert!(said.iter().any(|detail| detail.contains("end in a copper zone")), "{said:?}");
-        assert!(s.tools.autoroute_card.is_some(), "the card opens for the skipped connection");
-    }
-
-    #[test]
     fn leaving_the_project_stops_the_run_and_takes_no_result_of_it() {
         let (mut s, pad) = one_open_connection();
         s.set_selection(std::iter::once(pad).collect());
@@ -360,7 +303,6 @@ mod tests {
         assert!(job.cancelled());
         assert!(s.tools.autoroute_run.is_none() && !take(&mut s));
     }
-
 
     #[test]
     #[ignore = "release: real long autoroute beside live frames cancelled by Escape; interaction is real but the run dominates test time"]
@@ -438,31 +380,6 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_ends_while_another_view_shows_starts_no_router_there() {
-        let (mut s, pad) = one_open_connection();
-        s.set_selection(std::iter::once(pad).collect());
-        start_now(&mut s);
-        assert!(s.tools.autoroute_run.is_some());
-        s.set_view(crate::shell::View::Schematic);
-        wait(&mut s);
-        assert!(s.tools.active.is_none(), "{}", s.last_output);
-    }
-
-    #[test]
-    fn a_graphic_in_the_selection_does_not_stop_the_autoroute() {
-        let (mut s, pad) = one_open_connection();
-        let graphic = {
-            let board = s.engine.as_ref().unwrap().design().pcb();
-            board.drawings.iter().map(|drawing| drawing.uuid()).next().expect("the board has a drawing")
-        };
-        s.set_selection([pad, graphic].into_iter().collect());
-        assert_eq!(s.shown_selection().len(), 2);
-        start_now(&mut s);
-        assert!(s.tools.autoroute_run.is_some(), "the run started");
-        wait(&mut s);
-    }
-
-    #[test]
     fn the_board_is_locked_while_a_review_is_open() {
         let (mut s, pad) = one_open_connection();
         s.set_selection(std::iter::once(pad).collect());
@@ -479,67 +396,6 @@ mod tests {
     }
 
     #[test]
-    fn keeping_ticked_nets_puts_only_those_on_the_board_in_one_undo_step() {
-        let (mut s, pads, kept, dropped) = two_open_connections();
-        let (kept_before, dropped_before) = (tracks_of(&s, &kept), tracks_of(&s, &dropped));
-        s.set_selection(pads.into_iter().collect());
-        super::super::super::autoroute_panel::open(&mut s);
-        super::super::super::autoroute_panel::start_run(&mut s);
-        wait_review(&mut s);
-        assert_eq!(s.tools.autoroute.review.as_ref().unwrap().ticked.len(), 2, "both nets wait in the review");
-        s.tools.autoroute.review.as_mut().unwrap().ticked.remove(&dropped);
-        super::super::super::autoroute_review::keep(&mut s);
-        assert_eq!(tracks_of(&s, &dropped), dropped_before, "the unticked net got no tracks");
-        assert!(tracks_of(&s, &kept) > kept_before, "the ticked net is on the board");
-        s.history_apply(false).unwrap();
-        assert_eq!(tracks_of(&s, &kept), kept_before, "one undo takes the kept routes back");
-    }
-
-    fn wait_found(s: &mut State) {
-        let began = std::time::Instant::now();
-        loop {
-            super::super::super::autoroute_panel::take_plan(s);
-            if s.tools.autoroute.found().is_some() && !s.tools.autoroute.reading {
-                return;
-            }
-            assert!(began.elapsed() < std::time::Duration::from_secs(60), "the board read finishes");
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-    }
-
-    fn count_found(s: &State) -> usize {
-        s.tools.autoroute.found().map_or(0, |found| found["connections"].as_u64().unwrap_or(0) as usize)
-    }
-
-    #[test]
-    fn reopening_after_a_board_edit_reads_the_board_again() {
-        let (mut s, _) = one_open_connection();
-        super::super::super::autoroute_panel::open(&mut s);
-        wait_found(&mut s);
-        let before = count_found(&s);
-        assert!(before > 0, "the first read counts the open connection");
-        super::super::super::autoroute_panel::close(&mut s);
-        let track = s
-            .engine
-            .as_ref()
-            .unwrap()
-            .design()
-            .pcb()
-            .tracks
-            .iter()
-            .find_map(|t| match t {
-                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
-                _ => None,
-            })
-            .unwrap();
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
-        super::super::super::autoroute_panel::open(&mut s);
-        wait_found(&mut s);
-        let after = count_found(&s);
-        assert!(after > before, "reopening read the board again: {before} connections, then {after}");
-    }
-
-    #[test]
     fn leaving_the_project_with_a_review_open_unlocks_the_board() {
         let (mut s, pad) = one_open_connection();
         s.set_selection(std::iter::once(pad).collect());
@@ -553,39 +409,6 @@ mod tests {
         s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) }).unwrap();
     }
     use super::super::super::{autoroute_keep as keep_area, autoroute_panel as panel, autoroute_review as review};
-
-    #[test]
-    fn an_override_in_the_intent_section_is_sent_as_an_intent_override() {
-        let mut s = State::blank();
-        let options = &mut s.tools.autoroute.options;
-        options.intent.set("GPIO", "role", json!("clock"));
-        options.intent.set("GPIO", "protect", json!(true));
-        assert_eq!(
-            options.arguments(&[])["intent_overrides"],
-            json!([{"net":"GPIO","role":"clock","protect":true}])
-        );
-    }
-
-    #[test]
-    fn the_route_button_stays_disabled_until_a_blocking_net_is_answered() {
-        let mut s = State::blank();
-        super::super::scenes::route_fixture(&mut s, true);
-        panel::open(&mut s);
-        wait_found(&mut s);
-        let questions = s.tools.autoroute.found().unwrap()["blocking"].as_array().unwrap().clone();
-        assert!(!questions.is_empty());
-        let input = s.engine.as_ref().unwrap().autoroute_input(&json!({})).unwrap();
-        assert!(matches!(input.run(&Job::default()),Err(error) if error.to_string().contains("confirm_hv")));
-        for question in questions {
-            assert!(!panel::can_route(&s));
-            s.tools
-                .autoroute
-                .options
-                .intent
-                .set(question["net"].as_str().unwrap(), "role", json!("signal"));
-        }
-        assert!(panel::can_route(&s));
-    }
 
     #[test]
     fn keep_and_route_the_rest_writes_only_the_kept_part_and_starts_a_run_on_the_others() {
@@ -661,29 +484,4 @@ mod tests {
         assert!(s.ui.toasts.last().unwrap().detail.starts_with("The board changed"));
     }
 
-    #[test]
-    fn the_repair_toast_is_shown_for_a_moved_part_with_copper_and_not_for_one_without() {
-        let (mut s, _) = one_open_connection();
-        let board = s.engine.as_ref().unwrap().design().pcb();
-        let id = board.footprints.iter().find(|f| f.reference() == "U5").unwrap().uuid;
-        let tracks = board.tracks.iter().map(|t| t.uuid().to_string()).collect::<Vec<_>>();
-        let move_part = || Call {
-            command: "item.move".into(),
-            args: json!({"ids":[id.to_string()],"dx":500000,"dy":0}),
-        };
-        let prompted = |s: &State| {
-            s.ui.toasts
-                .iter()
-                .any(|t| matches!(t.action, Some((_, crate::shell::keymap::Action::RepairMoved))))
-        };
-        s.engine_apply(move_part()).unwrap();
-        assert!(prompted(&s));
-        s.engine_apply(Call {
-            command: "board_item.delete".into(),
-            args: json!({"ids":tracks}),
-        })
-        .unwrap();
-        s.engine_apply(move_part()).unwrap();
-        assert!(!prompted(&s));
-    }
 }

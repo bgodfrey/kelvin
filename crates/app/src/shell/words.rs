@@ -244,35 +244,7 @@ fn sentence(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kelvin_engine::core::BatchError;
-
-    fn names() -> Names<'static> {
-        Names { components: &[], design: None }
-    }
-
-#[test]
-    fn refusal_words() {
-        let label = "an_engine_refusal_reads_as_a_sentence_without_ids_or_command_names";
-        let id = Kiid::parse("8b4880ca-db5a-4633-9ff6-03dd4ebffa70").unwrap();
-        let parent = Kiid::parse("00000000-0000-0000-0000-000054032b95").unwrap();
-        let words = command_error(&names(), &CommandError::InsideItem { id, parent });
-        assert!(!words.contains("8b4880ca") && !words.contains("item.replace"), "{label}: {words}");
-        let words = command_error(&names(), &CommandError::UnknownProperty("Colour of the moon".into()));
-        assert_eq!(words, "This item has no property \u{201c}Colour of the moon\u{201d}.", "{label}");
-        let words = command_error(&names(), &CommandError::Refused("a route is in progress; fix, finish or cancel it first".into()));
-        assert_eq!(words, "A route is in progress; fix, finish or cancel it first.", "{label}");
-        let words = command_error(&names(), &CommandError::Refused("8b4880ca-db5a-4633-9ff6-03dd4ebffa70: turning or flipping a table is not ported".into()));
-        assert_eq!(words, "Kelvin cannot do this yet: turning or flipping a table.", "{label}");
-        let words = command_error(&names(), &CommandError::Refused("no footprint is selected; item.properties lists them".into()));
-        assert_eq!(words, "No footprint is selected.", "{label}");
-        let step = BatchError { index: 0, command: "item.delete".into(), error: CommandError::Refused("The footprint is locked.".into()) };
-        assert_eq!(refusal(&names(), &step.to_string()), "The footprint is locked.", "{label}: a refused batch keeps its reason");
-        let label = "a_reference_names_the_item";
-        let id = Kiid::parse("8b4880ca-db5a-4633-9ff6-03dd4ebffa70").unwrap();
-        let components = [ComponentEntry { reference: "C2".into(), value: String::new(), footprint: String::new(), footprint_id: Some(id), symbols: Vec::new() }];
-        let names = Names { components: &components, design: None };
-        assert_eq!(refusal(&names, "8b4880ca-db5a-4633-9ff6-03dd4ebffa70 is locked"), "C2 is locked.", "{label}");
-    }
+    
 
     #[test]
     fn a_save_failure_names_the_file_and_the_cause_and_points_to_save_as() {

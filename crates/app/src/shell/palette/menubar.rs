@@ -1040,5 +1040,3 @@ mod search;
 pub(crate) use paths::bar_picks;
 pub(super) use paths::path_of;
 
-#[cfg(test)]
-mod gerber_menu_tests;

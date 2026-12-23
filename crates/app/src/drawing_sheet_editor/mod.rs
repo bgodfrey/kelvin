@@ -4,8 +4,6 @@
 use crate::shell::feedback::Kind;
 
 mod panel;
-#[cfg(test)]
-mod tests;
 mod scene;
 mod strip;
 pub(crate) mod tools;

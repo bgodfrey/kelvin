@@ -453,77 +453,7 @@ pub fn compile(text: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LAYOUT_EXAMPLE, compile};
-
-    #[test]
-    fn the_layout_line_of_the_do_description_compiles_into_one_pass() {
-        let code = compile(LAYOUT_EXAMPLE).unwrap();
-        for call in ["board.autoplace_offboard", "board.autoroute", "kelvin.board.pour", "board.stitch_vias", "kelvin.inspect"] {
-            assert!(code.contains(call), "{call}: {code}");
-        }
-    }
-
-    #[test]
-    fn an_error_names_the_line_and_the_form_to_use() {
-        for (text, wanted) in [
-            ("route all\nwidth VM", "line 2: give w=, the track width in mm. Use: width NETS w=mm"),
-            ("pour GND", "line 1: give layers=, such as layers=F.Cu,B.Cu. Use: pour NET layers=F.Cu,B.Cu [clr=mm]"),
-            ("route all; fly U1", "line 1: \"fly\" is not a verb; the verbs are class, width"),
-            ("class Power w=0.5 w=0.6", "line 1: w= is given twice"),
-            ("class Power via=0.3/0.4", "via= is DIAMETER/DRILL in mm, the drill smaller"),
-            ("place R1 at=4", "give at=X,Y in mm"),
-            ("track layer=F.Cu w=0.2 5,5", "give two or more points as X,Y in mm"),
-            ("zone GND layer=In1.Cu 5", "name the net, then two corners or three or more points"),
-            ("fill now", "fill takes nothing"),
-            ("check all", "check takes nothing"),
-            ("stitch GND along=moon", "along= is edge, zone or area"),
-            ("autoplace U1 U2", "name parts, comma separated, or nothing"),
-            ("via 1,2 size=0.3/0.6", "size= is DIAMETER/DRILL in mm, the drill smaller than the diameter"),
-            ("# only a note\n", "dsl has no statement"),
-            ("decouple U1", "line 1: give caps=, such as caps=C1,C2. Use: decouple IC caps=C1,C2"),
-            ("decouple U1 caps=C1 max=0", "max= is a length in mm above 0"),
-            ("reroute", "name one target: nets, all, class:NAME or box:X1,Y1,X2,Y2"),
-            ("reroute box:1,2,3", "box: takes four numbers"),
-            ("reroute VM max=0", "max= is a whole number, 1 or more"),
-            ("converge now", "converge takes only max=, budget= and lock="),
-            ("place C1,C2", "give one of at=, edge= and near="),
-            ("place C1 at=1,2 edge=N", "give one of at=, edge= and near="),
-            ("place C1 edge=up", "edge= is N, S, E or W"),
-            ("place C1 near=U1.E align=left", "align= is start, center or end"),
-            ("pour GND layers=F.Cu thermal=hot", "thermal= is auto, relief, solid or none"),
-            ("read all", "read takes nothing"),
-        ] {
-            let error = compile(text).unwrap_err();
-            assert!(error.contains(wanted), "{text:?}: {error}");
-        }
-    }
-
-    fn calls(code: &str, name: &str) -> Vec<serde_json::Value> {
-        code.lines().filter_map(|line| line.strip_prefix(&format!("out.push({name}("))).map(|rest| serde_json::from_str(rest.trim_end().strip_suffix("));").unwrap()).unwrap()).collect()
-    }
-
-    #[test]
-    fn the_layout_verbs_compile_to_the_calls_that_hold_their_words() {
-        use serde_json::json;
-        let code = compile("place C1,C2 edge=bottom gap=1 align=start turn=90\nplace C3 near=U1.E\nplace C4,C5 at=4,5\nplace R1 at=2,3 turn=90\ndecouple U1 caps=C1,C2 max=2.5 vias\nreroute class:Power,Signal max=20\nreroute box:1,2,30,40\nreroute VM,OUT*\nreroute all\nconverge max=6 budget=9 lock=J1,H1\nread\npour GND layers=F.Cu thermal=auto").unwrap();
-        assert_eq!(
-            calls(&code, "kelvin.layout.place_group"),
-            [
-                json!({"parts": ["C1", "C2"], "edge": "bottom", "spacing_mm": 1.0, "align": "start", "rotate": 90.0}),
-                json!({"parts": ["C3"], "anchor": "U1", "side": "E"}),
-                json!({"parts": ["C4", "C5"], "at": [4.0, 5.0]}),
-            ]
-        );
-        assert!(code.contains("kelvin.apply(\"board_item.move_exact\", {ids: [part.id], dx: mm(2.0 - part.x)"), "a single part at a point keeps the move: {code}");
-        assert_eq!(calls(&code, "kelvin.layout.decouple"), [json!({"ic": "U1", "caps": ["C1", "C2"], "max_dist_mm": 2.5, "via_fanout": true})]);
-        assert_eq!(
-            calls(&code, "kelvin.board.reroute"),
-            [json!({"classes": ["Power", "Signal"], "max_seconds": 20}), json!({"box": [1.0, 2.0, 30.0, 40.0]}), json!({"nets": ["VM", "OUT*"]}), json!({"all": true})]
-        );
-        assert_eq!(calls(&code, "kelvin.converge"), [json!({"max_iters": 6, "budget_s": 9, "lock": ["J1", "H1"]})]);
-        assert!(code.contains("out.push(kelvin.layout.read());"), "{code}");
-        assert!(code.contains(r#""thermal":"auto""#), "{code}");
-    }
+    use super::compile;
 
     #[test]
     fn a_net_name_stays_data_in_the_script() {

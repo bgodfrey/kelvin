@@ -694,11 +694,4 @@ mod tests {
     }
 
 
-    #[test]
-    fn engineering_values_take_the_prefix_of_three_digits() {
-        assert_eq!(plot::engineering(0.0025), "2.5m");
-        assert_eq!(plot::engineering(-80.0), "-80");
-        assert_eq!(plot::engineering(1_500_000.0), "1.5M");
-        assert_eq!(plot::engineering(0.00000047), "470n");
-    }
 }

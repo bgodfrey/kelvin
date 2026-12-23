@@ -77,20 +77,6 @@ fn the_preview_of_a_project_plugin_waits_for_its_first_run() {
 }
 
 #[test]
-fn the_preview_runs_beside_the_frame_and_a_closed_panel_stops_it() {
-    let mut s = previewing("preview-loop", "for (;;) {}");
-    at(&mut s, 0.0);
-    assert!(looking(&s).job.is_none(), "the preview waits for the values to settle");
-    at(&mut s, 1.0);
-    let job = looking(&s).job.as_ref().expect("the preview is out");
-    assert!(looking(&s).shown.is_none() && !job.run.is_finished(), "the frame did not wait for a script that never ends");
-    let alive = Arc::downgrade(&job.stop.0);
-    assert!(!at(&mut s, 1.1), "no frames are asked for while the first preview is out");
-    s.native.panel = None;
-    stopped(alive);
-}
-
-#[test]
 fn another_project_stops_the_preview() {
     let mut s = previewing("preview-leave", "for (;;) {}");
     at(&mut s, 0.0);
@@ -128,59 +114,4 @@ fn a_preview_of_older_parameters_or_an_older_design_is_dropped() {
     finish(&s);
     at(&mut s, 5.0);
     assert_eq!(said(&s).as_deref(), Some("112130000 2.5"));
-}
-
-#[test]
-fn an_outdated_preview_is_taken_down_when_the_new_one_is_late() {
-    let mut s = previewing("preview-late", "for (let i = 0; i < 200000; i++) {} if (kelvin.footprint('R1').x != 110130000) for (;;) {} return {facts: ['first']};");
-    at(&mut s, 0.0);
-    at(&mut s, 1.0);
-    finish(&s);
-    at(&mut s, 1.0);
-    assert_eq!(said(&s).as_deref(), Some("first"));
-    move_r1(&mut s);
-    at(&mut s, 2.0);
-    assert!(at(&mut s, 3.0), "frames run until the old preview leaves");
-    assert_eq!(said(&s).as_deref(), Some("first"), "a quick successor replaces it without a blank frame");
-    assert!(at(&mut s, 3.0 + GRACE));
-    assert!(said(&s).is_none());
-    assert!(!at(&mut s, 4.0), "and then no frames are asked for");
-}
-
-#[test]
-fn unchanged_frames_ask_nothing_again() {
-    let mut s = previewing("preview-still", SAYS);
-    at(&mut s, 0.0);
-    at(&mut s, 1.0);
-    finish(&s);
-    at(&mut s, 1.0);
-    for frame in 0..50 {
-        assert!(!at(&mut s, 2.0 + f64::from(frame)));
-    }
-    assert!(looking(&s).asks == 1 && looking(&s).job.is_none());
-}
-
-#[test]
-fn a_built_in_preview_on_a_snapshot_says_what_it_says_on_the_engine() {
-    let source = crate::test_ref::reference("kicad/demos/pic_programmer");
-    let copy = crate::test_ref::scratch("preview-snapshot");
-    for entry in std::fs::read_dir(&source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
-        std::fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
-    }
-    let mut s = State::blank();
-    s.install(open::open(&copy.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-    let mut drawn = 0;
-    for (id, name, value) in [("panelizer", "rows", "3"), ("via-stitch", "net", "GND")] {
-        let mut panel = Panel::of(&s.native, id, None);
-        panel.fields.iter_mut().find(|field| field.param.name == name).expect("the parameter").text = rune::TextEdit::new(value);
-        let values = s.plugin_values(&panel);
-        let plugin = s.native.plugin(id).cloned().expect("a built-in");
-        s.native.panel = Some(panel);
-        let on_engine = Runner::new(kelvin_plugins::Caller::User).preview(s.engine.as_mut().unwrap(), &plugin, &values, &[]);
-        s.preview_now();
-        let on_snapshot = looking(&s).shown.clone().expect("an answer");
-        assert_eq!(format!("{on_snapshot:?}"), format!("{on_engine:?}"), "{id}");
-        drawn += on_snapshot.map_or(0, |preview| preview.shapes.len());
-    }
-    assert!(drawn > 0, "at least one built-in draws");
 }

@@ -626,54 +626,6 @@ fn evaluate_with(s: &State, entries: &[Entry], listing: bool) -> Vec<Row> {
 }
 
 #[cfg(test)]
-fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut count = 0;
-    for entry in entries.iter().filter(|entry| (entry.condition)(s)) {
-        match entry.kind {
-            Kind::Action(name) => {
-                out.push(name.rsplit('.').next().unwrap().to_owned());
-                count += 1;
-            }
-            Kind::Submenu(title, builder) => {
-                let mut resolved = Vec::new();
-                for entry in builder() {
-                    add_entry(&mut resolved, entry);
-                }
-                let inner = declared(s, &resolved);
-                if !inner.is_empty() {
-                    out.push(format!("{title}[{}]", inner.join(" ")));
-                    count += 1;
-                }
-            }
-            Kind::CancelTool => {
-                out.push("cancel".to_owned());
-                count += 1;
-            }
-            Kind::Zoom => {
-                out.push("Zoom".to_owned());
-                count += 1;
-            }
-            Kind::Grid => {
-                out.push("Grid".to_owned());
-                count += 1;
-            }
-            Kind::Separator => {
-                if count > 0 {
-                    out.push("-".to_owned());
-                }
-                count = 0;
-            }
-            _ => {}
-        }
-    }
-    while out.last().is_some_and(|last| last == "-") {
-        out.pop();
-    }
-    out
-}
-
-#[cfg(test)]
 pub(crate) fn context_menu_actions(s: &State, schematic: bool) -> Vec<&'static str> {
     let sets = if schematic { vec![schematic_menu()] } else { vec![board_menu(), router_menu(), draw_menu()] };
     sets.iter().flat_map(|entries| all_names(entries)).filter(|name| target_of(s, name).is_some()).collect()

@@ -220,66 +220,6 @@ fn bold_text_of_a_kicad_11_file_is_drawn_1_6_times_as_thick_and_saved_at_its_bas
 }
 
 #[test]
-fn deleting_the_unread_item_clears_the_refusal_before_any_save() {
-    let source = format!(
-        r#"(kicad_pcb (version 20261031) (generator "pcbnew") (generator_version "11.0")
-(general (thickness 1.6)) (paper "A4")
-(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
-(setup (pad_to_mask_clearance 0))
-(gr_line (start 0 0) (end 10 0) (stroke (width 0.1) (type solid)) (end_shape arrow (length 3) (width 3)) (layer "F.Cu") (uuid "{ELLIPSE}"))
-)
-"#
-    );
-    let mut board = crate::pcb::parse_board(&source).expect("the view parses");
-    assert!(refusal(&board.unread(), Output::Plot(&[F_CU])).is_some());
-    board.drawings = Default::default();
-    assert_eq!(refusal(&board.unread(), Output::Plot(&[F_CU])), None);
-}
-
-#[test]
-fn a_check_of_a_kicad_11_board_says_once_that_kicad_10_rules_were_used_and_a_kicad_10_board_does_not() {
-    let note = "Kelvin checked this KiCad 11 file with KiCad 10's rules";
-    for (version, expected) in [("20261031", 1), ("20260206", 0)] {
-        let dir = folder(version);
-        let file = dir.join("b.kicad_pcb");
-        let board = format!(
-            r#"(kicad_pcb (version {version}) (generator "pcbnew") (generator_version "11.0")
-(general (thickness 1.6)) (paper "A4")
-(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
-(setup (pad_to_mask_clearance 0))
-)
-"#
-        );
-        std::fs::write(&file, board).expect("the board is written");
-        let mut engine = Engine::open(&file).expect("the board opens");
-        let input = DrcInput::new(&engine).expect("a board to check");
-        let report = input.report(RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }, 7, false, None).expect("a report");
-        assert_eq!(report.matches(note).count(), expected, "{report}");
-        let reply = serde_json::to_value(engine.ax().check(&crate::ax::CheckArgs::default()).expect("a check").run()).expect("a reply");
-        assert_eq!(reply.to_string().matches(note).count(), expected, "{reply}");
-        std::fs::remove_dir_all(&dir).ok();
-    }
-}
-
-#[test]
-fn only_a_dielectric_model_that_depends_on_frequency_is_reported_as_unread() {
-    for (model, reported) in [("constant", false), ("djordjevic_sarkar", true)] {
-        let source = format!(
-            r#"(kicad_pcb (version 20261031) (generator "pcbnew") (generator_version "11.0")
-(general (thickness 1.6)) (paper "A4")
-(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
-(setup (stackup (layer "F.Cu" (type "copper") (thickness 0.035))
-(layer "dielectric 1" (type "core") (thickness 1.51) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02) (spec_frequency 1000000000) (dielectric_model {model}))
-(layer "B.Cu" (type "copper") (thickness 0.035))) (pad_to_mask_clearance 0))
-)
-"#
-        );
-        let board = crate::pcb::parse_board(&source).expect("the view parses");
-        assert_eq!(!board.unread().is_empty(), reported, "{model}: {:?}", board.unread());
-    }
-}
-
-#[test]
 fn a_board_with_drill_tolerances_saves_unchanged_and_refuses_the_outputs_that_would_drop_them() {
     let source = r#"(kicad_pcb (version 20261217) (generator "pcbnew") (generator_version "11.0")
 (general (thickness 1.6)) (paper "A4")

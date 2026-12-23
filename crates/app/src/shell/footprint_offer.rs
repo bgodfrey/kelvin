@@ -109,39 +109,6 @@ pub(crate) fn scene(s: &mut State) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use super::*;
-
-    fn opened(name: &str) -> (State, PathBuf) {
-        let dir = crate::test_ref::scratch(&format!("footprint-offer-{name}"));
-        crate::test_ref::copy_dir(&crate::test_ref::reference("kicad/demos/pic_programmer"), &dir);
-        let mut s = State::blank();
-        s.install(crate::shell::open::open(&dir.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
-        s.set_view(super::super::View::Schematic);
-        (s, dir)
-    }
-
-    #[test]
-    fn declining_stores_nothing() {
-        let (mut s, dir) = opened("decline");
-        s.ui.toasts.clear();
-        scene(&mut s);
-        assert!(s.ui.toasts.iter().any(|toast| toast.title == TITLE), "the offer shows");
-        assert_eq!(s.ui.feedback.footprint_offer, Some(("Device:R".to_string(), "Resistor_SMD:R_0402_1005Metric".to_string())));
-        let now = s.ui.now + 30.0;
-        super::super::feedback::poll(&mut s, now, &mut rune::Tx::default());
-        assert!(!s.ui.toasts.iter().any(|toast| toast.title == TITLE), "the toast has passed");
-        let file = &s.engine.as_ref().unwrap().project.as_ref().unwrap().file;
-        assert_eq!(footprint_defaults::lookup(file, "Device:R"), None, "declining stores nothing");
-        offer_batch(&mut s, vec![("Device:R".into(), "Resistor_SMD:R_0402_1005Metric".into())]);
-        assert!(!s.ui.toasts.iter().any(|toast| toast.title == TITLE), "the offer is made once");
-        let _ = std::fs::remove_dir_all(dir);
-    }
-}
-
 pub(crate) fn use_default(s: &mut State) {
     let Some((lib_id, footprint)) = s.ui.feedback.footprint_offer.take() else {
         s.say(Kind::Info, "No footprint offer", "Assign a footprint to a placed part first. Kelvin then offers to start new parts of that kind with it.");

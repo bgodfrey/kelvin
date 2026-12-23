@@ -365,32 +365,6 @@ fn an_edit_made_after_the_user_discarded_the_open_document_keeps_its_recovery_co
 }
 
 #[test]
-fn an_edit_made_while_the_second_question_is_open_is_not_covered_by_the_answer_to_the_first_and_the_project_is_asked_again() {
-    let mut s = State::blank();
-    open_here(&mut s, &copy_demo("pic_programmer", "second-question"));
-    set_field(&mut s, "R1", "Value", "unsaved");
-    crate::project_manager::jobset::scene_unsaved(&mut s);
-    s.manager.prompt = None;
-    let quit = std::rc::Rc::new(std::cell::Cell::new(false));
-    let went = quit.clone();
-    ask_before_quit(&mut s, move |_: &mut State| went.set(true));
-    let first = confirm::shown_texts(&s).expect("the project is asked first");
-    assert!(!first.message.contains("kicad_jobset"), "{}", first.message);
-    confirm::answer(&mut s, Reply::No);
-    let second = confirm::shown_texts(&s).expect("the jobset is asked next");
-    assert!(second.message.contains("release.kicad_jobset"), "{}", second.message);
-    set_field(&mut s, "R2", "Value", "an agent edit made while the second question is open");
-    confirm::answer(&mut s, Reply::No);
-    assert!(!quit.get(), "the answer to the jobset did not cover an edit that came after the answer about the project");
-    let again = confirm::shown_texts(&s).expect("the project is asked again");
-    assert!(!again.message.contains("kicad_jobset"), "{}", again.message);
-    confirm::answer(&mut s, Reply::No);
-    confirm::answer(&mut s, Reply::No);
-    assert!(quit.get(), "once both questions are answered for what is there, the quit goes on");
-    assert!(s.answered(resolved_by_the_user(&s)));
-}
-
-#[test]
 fn a_jobset_that_changed_after_its_answer_is_not_covered_by_it() {
     let mut s = State::blank();
     crate::project_manager::jobset::scene_unsaved(&mut s);

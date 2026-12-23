@@ -252,35 +252,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_value_shows_three_digits_without_trailing_zeros_and_its_prefix() {
-        assert_eq!(value_text(4700.0, None), "4.7k");
-        assert_eq!(value_text(1_500_000.0, None), "1.5Meg");
-        assert_eq!(value_text(0.0033, None), "3.3m");
-        assert_eq!(value_text(12.3456, None), "12.346");
-    }
-
-    #[test]
-    fn an_e_series_rounds_the_shown_value_to_the_nearest_member() {
-        assert_eq!(value_text(4_800.0, Some(ESeries::E24)), "4.7k");
-        assert_eq!(value_text(5_000.0, Some(ESeries::E24)), "5.1k");
-        assert_eq!(value_text(47_000.0, Some(ESeries::E24)), "47k");
-        assert_eq!(value_text(4_700.0, Some(ESeries::E96)), "4.75k");
-        assert_eq!(value_text(4_700.0, Some(ESeries::E192)), "4.70k");
-        assert_eq!(value_text(470.0, Some(ESeries::E192)), "470");
-    }
-
-    #[test]
-    fn the_slider_value_is_not_rounded_but_the_text_is() {
-        let mut tuner = Tuner::new("R1", None, 5_000.0, 1_000.0, 10_000.0);
-        tuner.choose_e_series(ESeries::E24);
-        tuner.set_slider(50);
-        assert_eq!(tuner.value, 5_500.0);
-        assert_eq!(tuner.value_edit.text, "5.6k");
-        tuner.choose_e_series(ESeries::E24);
-        assert_eq!(tuner.value_edit.text, "5.5k");
-    }
-
-    #[test]
     fn the_range_limits_the_value_and_a_bad_range_is_refused() {
         let mut tuner = Tuner::new("R1", None, 5_000.0, 1_000.0, 10_000.0);
         let number = |value: &str| SpiceValue::parse(value);

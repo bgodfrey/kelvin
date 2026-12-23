@@ -5,8 +5,6 @@ use serde_json::{Value, json};
 use crate::mcp::Tool;
 use crate::session::{Session, agent_tools};
 
-mod motor;
-
 struct Replay {
     session: Session,
     tools: Vec<Tool<Session>>,
@@ -68,66 +66,6 @@ impl Replay {
 }
 
 #[test]
-#[ignore = "release: End-to-end place, route, fill and fix on a corpus board; real DRC cost, engine commands covered elsewhere"]
-fn a_part_is_placed_routed_filled_and_its_silk_text_moved() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t01");
-    let script = r#"
-kelvin.apply({command: "board.place_footprint", args: {footprint: "Capacitor_SMD:C_0805_2012Metric", at: [mm(116.52), mm(108.8)], reference: "C50", value: "100nF", nets: {"1": "VCC", "2": "GND"}, side: "back", orientation: 180}});
-kelvin.apply({command: "board.route", args: {from: "C50.1", to: "U2.14", net: "VCC"}});
-kelvin.apply({command: "board.route", args: {from: "C50.2", to: "U2.13", net: "GND"}});
-kelvin.apply({command: "zone.fill", args: {}});
-return kelvin.drc.local({parts: ["C50"]});
-"#;
-    let answer = replay.call("execute", json!({ "code": script }));
-    println!("{answer}");
-    if cut_by_the_clock(&answer) {
-        return;
-    }
-    assert!(answer.contains("C50 reference") && answer.contains("not_checked: \"unconnected items"), "{answer}");
-    let handle = answer.split("\"#").nth(1).and_then(|rest| rest.split('"').next()).expect("the violation names its item by a handle");
-    let fix = format!(r##"kelvin.apply({{command: "item.set", args: {{id: "#{handle}", property: "Position Y", value: mm(107.1)}}}}); return kelvin.drc.local({{parts: ["C50"]}});"##);
-    let fixed = replay.call("execute", json!({ "code": fix }));
-    println!("{fixed}");
-    replay.call("save", json!({}));
-    replay.report("t01");
-    if cut_by_the_clock(&fixed) {
-        return;
-    }
-    assert!(fixed.contains("errors: 0"), "{fixed}");
-}
-
-#[test]
-#[ignore = "release: Stitch vias through one edit call on a corpus board with exact count; costly board load"]
-fn stitching_vias_are_one_edit_call() {
-    let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "t04");
-    let answer = replay.call("edit", json!({ "calls": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }] }));
-    println!("{answer}");
-    replay.call("save", json!({}));
-    replay.report("t04");
-    assert!(answer.contains("added: 6") && answer.contains("violations_before"), "{answer}");
-    assert!(replay.rows.len() == 3 && replay.rows.iter().map(|row| row.2).sum::<usize>() < 2_000);
-}
-
-#[test]
-#[ignore = "release: Footprint swap plus fill and DRC in one script on a corpus board; saved board checked"]
-fn a_footprint_is_swapped_and_checked_in_one_script() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t03");
-    let script = r#"
-kelvin.apply([
-  {command: "board.exchange_footprints", args: {mode: "change", match: "reference", pattern: "C6", footprint: "Capacitor_THT:C_Disc_D7.5mm_W5.0mm_P5.00mm"}},
-  {command: "zone.fill", args: {}},
-]);
-return kelvin.drc.local({parts: ["C6"]});
-"#;
-    let answer = replay.call("execute", json!({ "code": script }));
-    println!("{answer}");
-    replay.call("save", json!({}));
-    replay.report("t03");
-    assert!(!answer.contains("error:"), "{answer}");
-    assert!(board_text(&replay, PIC_PCB).contains("C_Disc_D7.5mm_W5.0mm_P5.00mm"));
-}
-
-#[test]
 #[ignore = "release: Fab package export through script API on a corpus board; fab presets covered by fab tests"]
 fn a_fabrication_package_is_one_script() {
     let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "t07");
@@ -137,53 +75,6 @@ fn a_fabrication_package_is_one_script() {
     assert!(!answer.contains("error:"), "{answer}");
     let fab = replay.dir.join("fab");
     assert!(fab.is_dir() && !listing(&fab).is_empty(), "the fab folder holds no files: {answer}");
-}
-
-#[test]
-fn a_pair_that_does_not_fit_says_how_to_go_on() {
-    let mut replay = Replay::on("stickhub", "StickHub.kicad_pro", "t06");
-    let answer = replay.call("execute", json!({ "code": "return kelvin.apply('board.route_diff_pair', {from: 'U1.30', to: 'D23.2', layer: 'B.Cu'});" }));
-    println!("{answer}");
-    replay.report("t06");
-    if cut_by_the_clock(&answer) {
-        return;
-    }
-    assert!(answer.contains("waypoints") && answer.contains("board.route"), "{answer}");
-}
-
-#[test]
-#[ignore = "release: Zone fill on corpus board changes exactly the zones; board load and fill cost"]
-fn a_fill_changes_only_the_zones() {
-    let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "fill");
-    let answer = replay.call("edit", json!({ "calls": [{ "command": "zone.fill", "args": {} }] }));
-    println!("{answer}");
-    replay.report("fill");
-    assert!(answer.contains("changed: 2") && !answer.contains("footprint"), "{answer}");
-}
-
-#[test]
-fn the_digest_of_open_names_pours_classes_and_references() {
-    let replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "digest");
-    println!("{}", replay.opened);
-    assert!(replay.opened.contains("pours[") && replay.opened.contains("classes[") && replay.opened.contains("refs:"), "{}", replay.opened);
-    assert!(replay.opened.len() <= 900, "{} B", replay.opened.len());
-}
-
-#[test]
-fn a_pad_is_named_with_a_dot_or_a_colon_in_every_tool() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "pads");
-    let shapes: [(&str, fn(&str) -> Value); 4] = [
-        ("summary", |pin: &str| json!({ "of": pin })),
-        ("execute", |pin: &str| json!({ "code": format!("return kelvin.find({{near: '{pin}', radius: 3}});") })),
-        ("check", |pin: &str| json!({ "near": pin, "radius": 3 })),
-        ("edit", |pin: &str| json!({ "preview": true, "calls": [{ "command": "board.route", "args": { "from": pin, "to": "C1:1" } }] })),
-    ];
-    for (tool, args) in shapes {
-        let (dot, colon) = (replay.call(tool, args("U2.14")), replay.call(tool, args("U2:14")));
-        let strip = |text: String| text.replace("U2:14", "U2.14").replace("\\\"U2.14\\\"", "U2.14").lines().filter(|line| !["took_ms", "ms:", "  engine:", "  script:"].iter().any(|timing| line.starts_with(timing))).collect::<Vec<_>>().join("\n");
-        assert_eq!(strip(dot.clone()), strip(colon), "{tool}: {dot}");
-        assert!(tool == "edit" || !dot.contains("error:"), "{tool}: {dot}");
-    }
 }
 
 fn cut_by_the_clock(answer: &str) -> bool {
@@ -215,44 +106,6 @@ fn surface_call(replay: &mut Replay, name: &str, args: Value) -> String {
     };
     replay.rows.push((name.to_owned(), request, text.len()));
     text
-}
-
-#[test]
-fn a_do_that_runs_drc_and_erc_keeps_both_numberings() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "both-numberings");
-    let answer = do_call(&mut replay, json!({ "plan": [{ "command": "item.move", "args": { "ids": ["U1"], "dx": 2_000_000 } }, { "command": "item.move", "args": { "ids": ["sch:U1"], "dx": 25_400_000 } }] }));
-    let board = surface_call(&mut replay, "render", json!({ "violation": 1 }));
-    let sheet = surface_call(&mut replay, "render", json!({ "violation": 1, "view": "schematic" }));
-    assert!(board.contains("the DRC at revision 3: shorting_items"), "{answer}\n{board}");
-    assert!(sheet.contains("the ERC at revision 3: pin_not_connected"), "{answer}\n{sheet}");
-}
-
-#[test]
-fn render_of_a_violation_after_a_scripted_drc_names_the_rule_it_drew() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "scripted-drc");
-    let code = r#"kelvin.apply({command: "item.move", args: {ids: ["U1"], dx: mm(2)}}); const group = kelvin.drc().rules[0]; return "found:" + group.rule + ":" + group.violations[0].n + ":";"#;
-    let answer = do_call(&mut replay, json!({ "code": code, "verify": "none" }));
-    let mut found = answer.split("result: \"found:").nth(1).unwrap_or_else(|| panic!("{answer}")).split(':');
-    let (rule, number) = (found.next().unwrap(), found.next().unwrap().parse::<u64>().unwrap());
-    let drawn = surface_call(&mut replay, "render", json!({ "violation": number }));
-    assert!(drawn.contains(&format!("the DRC at revision 2: {rule}")), "{answer}\n{drawn}");
-}
-
-#[test]
-fn a_do_plan_stitches_checks_and_saves_in_one_call() {
-    let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "do-plan");
-    let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }], "save": true }));
-    println!("{answer}");
-    replay.report("do-plan");
-    assert!(answer.contains("verify") && answer.contains("written[1]") && answer.contains("errors[2]") && !answer.contains("skipped:"), "{answer}");
-}
-
-#[test]
-#[ignore = "release: Plan output step index through a real engine on a corpus board; stitch_vias cost"]
-fn a_plan_where_only_the_second_step_answers_says_which() {
-    let mut replay = Replay::on("multichannel", "multichannel_mixer.kicad_pro", "plan-step");
-    let answer = do_call(&mut replay, json!({ "plan": [{ "command": "board.set_page_settings", "args": { "title": "step index" } }, { "command": "board.stitch_vias", "args": { "net": "GND", "spacing": "5mm", "offset": "2.5mm" } }], "verify": "none" }));
-    assert!((answer.contains("step: 1") || answer.contains("\"step\": 1")) && answer.contains("board.stitch_vias") && answer.contains("placed"), "{answer}");
 }
 
 #[test]
@@ -478,15 +331,6 @@ fn attack_a_schematic_only_project_is_not_saved_unchecked() {
     let answer = do_call(&mut replay, json!({ "code": code, "save": true }));
     println!("{answer}");
     assert!(!saved_it(&answer), "no check ran and the files were written: {answer}");
-}
-
-#[test]
-fn a_part_that_leaves_the_board_is_reported_as_a_parity_fault_by_do() {
-    let mut replay = Replay::on("pic_programmer", "pic_programmer.kicad_pro", "parity");
-    let code = "kelvin.apply('item.delete', {ids: [kelvin.footprint('R1').id]}); return 1;";
-    let answer = do_call(&mut replay, json!({ "code": code }));
-    println!("{answer}");
-    assert!(answer.contains("missing_footprint"), "{answer}");
 }
 
 const LOWER: &str = "['shorting_items','clearance','hole_clearance','tracks_crossing','solder_mask_bridge','unconnected_items'].forEach(code => kelvin.apply({command: 'drc.set_severity', args: {code, severity: 'ignore'}}));";

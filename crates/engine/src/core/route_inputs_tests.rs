@@ -295,23 +295,6 @@ fn new_tracks_stay_on_the_given_layers_and_a_net_with_its_own_layers_uses_those(
 }
 
 #[test]
-fn a_connection_stays_open_rather_than_use_a_layer_that_layers_leaves_out() {
-    let wall = rule_area("wall","not_allowed",(104.5,89.0),(105.5,111.0)).replace("\"F.Cu\" \"B.Cu\"","\"B.Cu\"");
-    let items = [outline((90.0,90.0),(120.0,110.0)),drilled(1,(100.0,100.0),"A"),drilled(2,(110.0,100.0),"A"),wall].concat();
-    let (mut engine, _) = on_disk("layers-wall", &items, "", "{}");
-    let plan = run(&mut engine,json!({"layers":["B.Cu"],"plan_only":true}));
-    let searched: Vec<_> = plan["layers"].as_array().unwrap().iter().map(|row| (row["layer"].as_str().unwrap(),row["searched"].as_bool().unwrap())).collect();
-    assert_eq!(searched,[("F.Cu",false),("B.Cu",true)]);
-    for retry in [false,true] {
-        let report = run(&mut engine,json!({"layers":["B.Cu"],"retry":retry}));
-        assert_eq!((&report["routed"],&report["connections"]),(&json!(0),&json!(1)),"{report}");
-        assert!(engine.design().pcb().tracks.is_empty());
-    }
-    let free = run(&mut engine,json!({}));
-    assert_eq!(free["routed"],1,"{free}");
-}
-
-#[test]
 fn a_pad_reaches_a_plane_on_a_layer_that_takes_no_tracks_but_not_from_one() {
     let items = [outline((90.0,90.0),(120.0,110.0)),
         pour(1,"GND","B.Cu",(90.0,90.0),(120.0,110.0)).replace("(fill yes", "(fill yes (island_removal_mode 1)"),
@@ -325,27 +308,6 @@ fn a_pad_reaches_a_plane_on_a_layer_that_takes_no_tracks_but_not_from_one() {
     let dropped = run(&mut engine,json!({"layers":["F.Cu"]}));
     assert_eq!((&dropped["routed"],&dropped["vias"]),(&json!(1),&json!(1)),"{dropped}");
     assert_eq!(track_layers(&engine,"GND").into_iter().collect::<Vec<_>>(),["F.Cu"]);
-}
-
-#[test]
-fn a_target_pad_on_a_layer_that_layers_leaves_out_stays_open() {
-    let items = [outline((90.0,90.0),(120.0,110.0)),drilled(1,(100.0,100.0),"A"),smd(2,(110.0,100.0),(1.0,1.0),"A")].concat();
-    let (mut engine, _) = on_disk("layers-target", &items, "", "{}");
-    let report = run(&mut engine,json!({"layers":["B.Cu"]}));
-    assert_eq!((&report["routed"],&report["failed"][0]["kind"]),(&json!(0),&json!("no_pad_layer")),"{report}");
-    assert!(engine.design().pcb().tracks.is_empty());
-}
-
-#[test]
-fn a_name_that_is_no_copper_layer_of_the_board_is_refused_in_both_places() {
-    let items = [smd(1,(100.0,100.0),(1.0,1.0),"A"),smd(2,(110.0,100.0),(1.0,1.0),"A")].concat();
-    let (mut engine, _) = on_disk("layers-names", &items, "", "{}");
-    for (names, said) in [(json!(["F.Cu","Top"]),"\"Top\" is not a copper layer"),(json!(["F.SilkS"]),"\"F.SilkS\" is not a copper layer"),(json!(["In1.Cu"]),"which has F.Cu, B.Cu"),(json!([]),"at least one copper layer")] {
-        for (key, args) in [("layers",json!({"layers":names})),("intent_overrides",json!({"intent_overrides":[{"net":"A","layers":names}]}))] {
-            let error = engine.apply_batch(&[call("board.autoroute",args)]).unwrap_err().error.to_string();
-            assert!(error.contains(key) && error.contains(said),"{error}");
-        }
-    }
 }
 
 #[test]

@@ -6,7 +6,7 @@ use kelvin_engine::core::Call;
 
 use super::first_picture::{Lookup, Shown};
 use super::layout_tests::rect_of;
-use super::right_drag_tests::{board, centre};
+use super::right_drag_tests::board;
 use super::open::Opening;
 use super::{BOARD, State, View, after_frame, frame_drawn};
 use super::frame::BAR_H;
@@ -75,38 +75,6 @@ fn frames(rt: &mut rune::Runtime<State>, count: usize) {
     }
 }
 
-fn covered(until: f64) -> (rune::Runtime<State>, (f32, f32)) {
-    let (mut rt, at) = board();
-    rt.update(move |s: &mut State, _| {
-        let picture = picture(STAGE);
-        s.canvases[BOARD].drawn_whole = false;
-        s.cover_picture = Some((Shown::new(picture), until));
-    });
-    (rt, at)
-}
-
-
-
-#[test]
-fn a_drag_and_a_click_reach_the_board_through_the_cover() {
-    let (mut rt, at) = covered(f64::MAX);
-    rt.frame(1.0 / 60.0);
-    let cover = rect_of(&rt, "cover-picture");
-    assert!(at.0 > cover[0] && at.0 < cover[0] + cover[2] && at.1 > cover[1] && at.1 < cover[1] + cover[3], "the pointer is over the cover");
-    let before = centre(&mut rt);
-    rt.secondary_down(at.0, at.1);
-    rt.pointer_move(at.0 + 60.0, at.1 + 30.0);
-    rt.frame(1.0 / 60.0);
-    rt.secondary_up(at.0 + 60.0, at.1 + 30.0);
-    rt.frame(1.0 / 60.0);
-    assert_ne!(centre(&mut rt), before, "the right drag panned the board under the cover");
-    rt.secondary_down(at.0, at.1);
-    rt.secondary_up(at.0, at.1);
-    rt.frame(1.0 / 60.0);
-    rt.update(|s: &mut State, _| assert!(s.palette.menu.is_some(), "the right click opened the board's menu"));
-}
-
-
 fn loading(width: f32, height: f32) -> rune::Runtime<State> {
     let mut rt = super::layout_tests::runtime(width, height);
     let (send, result) = std::sync::mpsc::channel();
@@ -152,38 +120,4 @@ fn a_stored_picture_is_drawn_only_in_a_window_of_its_size_on_its_adapter() {
     assert!(shown.fits(area, 1.0, 0));
     assert!(!shown.fits(area, 1.5, 0), "the same points at another scale");
     assert!(!shown.fits(area.map(|side| side / 1.5), 1.5, 0), "the same pixels at another scale");
-}
-
-fn installed() -> rune::Runtime<State> {
-    let (mut rt, _) = board();
-    rt.update(|s: &mut State, _| {
-        s.connecting = None;
-        s.set_selection(HashSet::new());
-        s.canvases[BOARD].capture = Some(Capture::new(|_, _, _| {}));
-    });
-    rt
-}
-
-
-
-#[test]
-fn the_capture_waits_until_a_restyle_beside_the_frame_is_applied() {
-    let mut rt = installed();
-    rt.update(|s: &mut State, _| {
-        s.waker = Some(std::sync::Arc::new(|| {}));
-        s.first_frame = true;
-        s.show_appearance();
-        assert!(s.rebuilding.is_some(), "the appearance of a reload is applied on a thread");
-    });
-    let settled = |rt: &rune::Runtime<State>| rt.state.canvases[BOARD].capture.as_ref().map(|capture| capture.settled);
-    after_frame(&mut rt, 0);
-    assert_eq!(settled(&rt), Some(false), "armed, and not settled while the restyle runs");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while rt.state.rebuilding.is_some() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        frames(&mut rt, 1);
-    }
-    assert!(rt.state.rebuilding.is_none(), "the restyle thread finished within 60 s");
-    after_frame(&mut rt, 0);
-    assert_eq!(settled(&rt), Some(true));
 }

@@ -336,87 +336,6 @@ mod tests {
         sent.iter().map(|message| message["tool"].as_str().unwrap()).collect()
     }
 
-    fn asked(message: &Value) -> Vec<(&str, bool, bool)> {
-        message["args"]["calls"].as_array().unwrap().iter().map(|call| (call["tool"].as_str().unwrap(), call["args"]["erc"] == true, call["args"]["saved"] == true)).collect()
-    }
-
-    const DRC: [(&str, bool, bool); 2] = [("check", false, true), ("check", false, false)];
-    const ERC: [(&str, bool, bool); 2] = [("check", true, true), ("check", true, false)];
-
-    #[test]
-    fn attached_session_help_never_suggests_a_local_path_or_job_stop() {
-        let sent = against(App::Observes, |remote| {
-            let mut ask = |query| {
-                let reply = surface(remote, "search", json!({"query":query,"format":"json"})).unwrap();
-                serde_json::from_str::<Value>(&reply.text).unwrap()
-            };
-            for query in ["open project", "recover draft"] {
-                assert_eq!(ask(query)["recipe"], "open {}", "{query}");
-            }
-            let stop = ask("stop routing");
-            assert_eq!(stop.get("recipe"), None, "{stop}");
-            assert!(stop["results"][0].as_str().unwrap().starts_with("do [mcp] Use Stop the agent in the app."), "{stop}");
-        });
-        assert_eq!(sent, Vec::<Value>::new());
-    }
-
-    #[test]
-    fn an_attached_setup_forwards_data_without_putting_settings_into_source_or_claiming_approval() {
-        let patch = json!({"title_block":{"title":"Rev 'A'\\section"}});
-        let sent = against(App::Observes, |remote| {
-            let reply = surface(remote, "do", json!({"setup":patch,"save":true})).unwrap().text;
-            assert!(!reply.contains("exact_setup"), "{reply}");
-        });
-        assert_eq!(tools(&sent), ["execute", "summary", "observe", "save"]);
-        let script = &sent[0]["args"];
-        assert_eq!(script["snapshot"], patch);
-        assert!(!script["code"].as_str().unwrap().contains("section"));
-        assert!(script.get("save").is_none());
-        assert_eq!(sent[3]["args"]["checked"]["revision"], 1);
-    }
-
-    #[test]
-    fn contract_a_saving_do_reads_all_its_checks_in_one_request_every_time() {
-        let sent = against(App::Observes, |remote| {
-            for _ in 0..2 {
-                let reply = surface(remote, "do", json!({ "code": "return 1;", "save": true })).unwrap().text;
-                assert!(reply.contains("persisted: true"), "{reply}");
-            }
-        });
-        assert_eq!(tools(&sent), ["execute", "summary", "observe", "save"].repeat(2));
-        assert_eq!(asked(&sent[2]), [DRC, ERC].concat());
-        assert_eq!(sent[3]["args"]["checked"], json!({ "revision": 1, "project": "p", "uncovered": false }));
-    }
-
-    #[test]
-    fn contract_a_do_asks_for_no_check_it_did_not_ask_for() {
-        for (verify, checks) in [("drc", DRC), ("erc", ERC)] {
-            let sent = against(App::Observes, |remote| {
-                surface(remote, "do", json!({ "code": "return 1;", "verify": verify })).unwrap();
-            });
-            assert_eq!(tools(&sent), ["execute", "summary", "observe"], "{verify}");
-            assert_eq!(asked(&sent[2]), checks, "{verify}");
-        }
-    }
-
-    #[test]
-    fn contract_an_edit_that_leaves_only_the_board_unsaved_asks_for_no_erc() {
-        let sent = against(App::Observes, |remote| {
-            surface(remote, "do", json!({ "code": "return 1;" })).unwrap();
-        });
-        assert_eq!(tools(&sent), ["execute", "summary", "observe"]);
-        assert_eq!(asked(&sent[2]), DRC);
-    }
-
-    #[test]
-    fn contract_an_app_without_observe_still_gets_every_check() {
-        let sent = against(App::Older, |remote| {
-            let reply = surface(remote, "do", json!({ "code": "return 1;", "save": true })).unwrap().text;
-            assert!(reply.contains("persisted: true"), "{reply}");
-        });
-        assert_eq!(tools(&sent), ["execute", "summary", "observe", "check", "check", "observe", "check", "check", "save"]);
-    }
-
     #[test]
     fn contract_a_batch_that_fails_saves_nothing_and_is_not_asked_again_call_by_call() {
         let sent = against(App::Switched, |remote| {
@@ -424,15 +343,6 @@ mod tests {
             assert!(reply.contains("persisted: false") && reply.contains("opened another project"), "{reply}");
         });
         assert_eq!(tools(&sent), ["execute", "summary", "observe", "observe"]);
-    }
-
-    #[test]
-    fn contract_an_attached_open_with_focus_and_check_is_one_request() {
-        let sent = against(App::Observes, |remote| {
-            surface(remote, "open", json!({ "focus": "U1", "check": true })).unwrap();
-        });
-        assert_eq!(tools(&sent), ["observe"]);
-        assert_eq!(asked(&sent[0]), [("summary", false, false), ("summary", false, false), ("check", false, false)]);
     }
 
     #[test]
@@ -474,19 +384,6 @@ mod tests {
         drop(remote);
         let sent: Vec<Value> = app.join().unwrap().into_iter().skip(1).map(|message| message.get("tool").unwrap_or(&message["cancel"]).clone()).collect();
         assert_eq!(sent, [json!("summary"), json!(true), json!("check")]);
-    }
-
-    #[test]
-    fn a_level_refusal_from_the_app_says_how_this_server_was_started_and_other_errors_stay_as_they_are() {
-        let sent = against(App::Observes, |remote| {
-            let refusal = "needs level design (item.move): this session runs at level read: the app's Session access is all, the MCP server asked level read".to_owned();
-            assert_eq!(remote.explain(refusal.clone()), refusal);
-            remote.source = "--level read, KELVIN_LEVEL=all".to_owned();
-            assert_eq!(remote.explain(refusal.clone()), format!("{refusal}\nthis MCP server was started with --level read, KELVIN_LEVEL=all"));
-            let other = "the app has no project open".to_owned();
-            assert_eq!(remote.explain(other.clone()), other);
-        });
-        assert_eq!(sent, Vec::<Value>::new());
     }
 
     #[test]

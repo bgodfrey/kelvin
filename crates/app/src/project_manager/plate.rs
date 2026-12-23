@@ -70,6 +70,7 @@ pub struct Facts {
     pub nets: usize,
 }
 
+#[cfg_attr(test, derive(Clone))]
 pub struct Picture {
     pub size: [u32; 2],
     pub rgba: Vec<u8>,
@@ -246,7 +247,23 @@ pub fn canvases(board_file: &Path, palettes: &[Palette], size: [u32; 2], margin:
     Some(palettes.iter().map(one).collect())
 }
 
+#[cfg(test)]
 pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
+    type Key = (std::path::PathBuf, Option<(u64, std::time::SystemTime)>, [u32; 3]);
+    type Drawn = Arc<std::sync::OnceLock<Option<Picture>>>;
+    static DRAWN: std::sync::LazyLock<std::sync::Mutex<HashMap<Key, Drawn>>> = std::sync::LazyLock::new(Default::default);
+    let stamp = std::fs::metadata(board_file).ok().and_then(|file| Some((file.len(), file.modified().ok()?)));
+    let key = (board_file.to_owned(), stamp, [room[0], room[1], margin].map(f32::to_bits));
+    let drawn = DRAWN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(key).or_default().clone();
+    drawn.get_or_init(|| drawn_afresh(board_file, room, margin)).clone()
+}
+
+#[cfg(not(test))]
+pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
+    drawn_afresh(board_file, room, margin)
+}
+
+fn drawn_afresh(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
     let (board, lo, hi) = load(board_file)?;
     let inputs = Inputs::default();
     let span = [f64::from(hi.x) - f64::from(lo.x), f64::from(hi.y) - f64::from(lo.y)];

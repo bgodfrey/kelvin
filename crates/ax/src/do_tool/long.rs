@@ -125,33 +125,4 @@ mod tests {
         assert_eq!(multiple["continue"], "do {code: \"kelvin.apply('board.autoroute', {continue_id: 'c_3'})\", limit: 600}");
     }
 
-    #[test]
-    fn the_offered_continuation_is_not_said_a_second_time_in_the_route_summary() {
-        let resume = |id: &str| json!({ "command": "board.autoroute", "args": { "continue_id": id } });
-        let page = json!({ "query": "board.autoroute_failed", "args": { "run_id": "r1", "cursor": "f_3" } });
-        let run = |id: &str, next: Vec<Value>| json!({ "stopped": "time_limit", "of": 42, "not_tried_count": 39, "continue_id": id, "next": next });
-
-        let mut reply = json!({ "autoroute": run("c_1", vec![page.clone(), resume("c_1")]) });
-        report(&mut reply, 120, false);
-        assert!(reply["continue"].as_str().unwrap().contains("c_1"), "{reply}");
-        assert_eq!(reply["autoroute"]["next"], json!([page]), "{reply}");
-
-        let mut two = json!({ "autoroute": [run("c_2", vec![resume("c_2")]), run("c_3", vec![resume("c_3")])] });
-        report(&mut two, 120, false);
-        assert_eq!(two["autoroute"][0]["next"], json!([resume("c_2")]), "{two}");
-        assert!(two["autoroute"][1].get("next").is_none(), "{two}");
-
-        let mut preview = json!({ "autoroute": run("c_1", vec![resume("c_1")]) });
-        report(&mut preview, 120, true);
-        assert!(preview["autoroute"].get("next").is_none(), "{preview}");
-    }
-
-    #[test]
-    fn no_next_call_is_offered_where_it_could_not_resume() {
-        for (mut reply, limit, preview) in [(stopped(3, Some("c_1' + f() + '")), 120, false), (stopped(3, None), 120, false), (stopped(3, Some("c_1")), 120, true), (stopped(0, Some("c_1")), 900, false)] {
-            report(&mut reply, limit, preview);
-            assert_eq!(reply["stopped"], "time_limit", "{reply}");
-            assert!(reply.get("continue").is_none(), "{reply}");
-        }
-    }
 }

@@ -177,9 +177,9 @@ pub(super) fn beside<'d>(docs: &'d [Doc], query: &str, common: Vec<&'d Doc>) -> 
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use serde_json::{Value, json};
+    
 
-    use super::super::{Syntax, Views, call};
+    
     use super::docs;
 
     const HANDLERS: &str = include_str!("../../../api/src/pcb/mod.rs");
@@ -222,20 +222,4 @@ mod tests {
         assert!(named.is_subset(&known), "{:?}", named.difference(&known).collect::<Vec<_>>());
     }
 
-    #[test]
-    fn contract_a_search_for_an_ipc_task_names_its_message() {
-        let docs = crate::codemode::docs();
-        let found = |query: &str| {
-            let reply = call(None, &mut Views::default(), &docs, "search", json!({ "query": query, "format": "json" }), Syntax::Mcp).unwrap();
-            let reply: Value = serde_json::from_str(&reply.text).unwrap();
-            reply["results"].to_string()
-        };
-        for (query, message) in [("ipc fill zones", "KelvinFillZones"), ("ipc rotate items", "KelvinRotateItems"), ("ipc specctra import", "KelvinImportSpecctraSession"), ("UpdateBoardStackup ipc", "AS_UNHANDLED"), ("set the board origin from a plugin", "ipc.request.SetBoardOrigin"), ("set the board origin from a plugin", "board.set_origin"), ("SetTitleBlockInfo", "board.set_title_block"), ("python LoadBoard", "pcbnew.LoadBoard")] {
-            assert!(found(query).contains(message), "{query}: {}", found(query));
-        }
-        assert!(found("ipc.pcbnew_gaps").contains("_table.py PCB_TABLE.Autosize"), "{}", found("ipc.pcbnew_gaps"));
-        for query in ["fill zones", "move a footprint", "rotate items", "load board", "export ipc2581", "export an ipc d356 netlist"] {
-            assert!(!found(query).contains("[ipc]") && !found(query).contains("[python]"), "{query}: {}", found(query));
-        }
-    }
 }

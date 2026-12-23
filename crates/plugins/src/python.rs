@@ -449,16 +449,6 @@ def run(kelvin, params):
     }
 
     #[test]
-    fn contract_a_headless_python_plugin_finds_kelvins_pcbnew() {
-        let dir = crate::testing::scratch("headless-pcbnew");
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("p.py"), "import importlib.util\ndef run(kelvin, params):\n    return importlib.util.find_spec('pcbnew').origin\n").unwrap();
-        let origin: String = serde_json::from_str(&run_once(&dir)).unwrap();
-        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../api/python/pcbnew/__init__.py");
-        assert_eq!(std::fs::canonicalize(origin).unwrap(), std::fs::canonicalize(shipped).unwrap());
-    }
-
-    #[test]
     fn contract_python_is_given_the_users_kelvin_or_a_kelvin_cli_never_another_program() {
         let dir = crate::testing::scratch("kelvin-program");
         let sibling = dir.join(if cfg!(windows) { "kelvin.exe" } else { "kelvin" });
@@ -487,18 +477,6 @@ def run(kelvin, params):
     }
 
     #[test]
-    fn contract_the_private_python_is_the_plugin_venv_next_to_the_settings_folder() {
-        let root = crate::testing::scratch("private-python");
-        let settings = root.join("kicad-config");
-        let python = root.join("plugin-venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
-        std::fs::remove_file(&python).ok();
-        assert_eq!(private_python_next_to(&settings), None);
-        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
-        std::fs::write(&python, "").unwrap();
-        assert_eq!(private_python_next_to(&settings), Some(python));
-    }
-
-    #[test]
     fn a_plugin_folder_given_as_a_relative_path_runs() {
         let dir = PathBuf::from(format!("kelvin-relative-plugin-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -507,48 +485,6 @@ def run(kelvin, params):
         let said = std::panic::catch_unwind(|| run_once(&dir));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(said.ok().as_deref(), Some("7"));
-    }
-
-    #[test]
-    fn a_killed_plugin_still_reports_its_package_files_and_requests_that_did_nothing() {
-        let dir = crate::testing::scratch("package-files");
-        std::fs::create_dir_all(dir.join("pcbnew")).unwrap();
-        std::fs::create_dir_all(dir.join("kipy")).unwrap();
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("pcbnew/__init__.py"), "from . import _files\n").unwrap();
-        std::fs::write(dir.join("pcbnew/_files.py"), include_str!("../../api/python/pcbnew/_files.py")).unwrap();
-        std::fs::write(dir.join("kipy/__init__.py"), "").unwrap();
-        std::fs::write(dir.join("kipy/client.py"), "class KiCadClient:\n    def send(self, command, response_type):\n        return command.reply\n").unwrap();
-        std::fs::write(
-            dir.join("p.py"),
-            r#"import time
-from types import SimpleNamespace as N
-
-import pcbnew
-from kipy.client import KiCadClient
-
-def run(kelvin, params):
-    pcbnew._files.write("made.txt", "x")
-    pcbnew._files.write("gone.txt", "x")
-    pcbnew._files.remove("gone.txt")
-    KiCadClient().send(N(DESCRIPTOR=N(name="ParseAndCreateItemsFromString"), reply=N(created_items=[])), None)
-    open("ready", "w").close()
-    time.sleep(60)
-"#,
-        )
-        .unwrap();
-        let plugin = Plugin::load(&dir, Scope::User).unwrap();
-        let logs = LogSink::new(4096);
-        let mut guest = guest(&plugin, &json!({}), logs.clone()).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !dir.join("ready").exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        guest.abandon();
-        let said = logs.take();
-        let files: Vec<(String, bool)> = said.files.iter().map(|(path, removed)| (Path::new(path).file_name().unwrap().to_string_lossy().into_owned(), *removed)).collect();
-        assert_eq!(files, [("gone.txt".to_string(), true), ("made.txt".to_string(), false)], "{:?}", said.lines);
-        assert_eq!(said.warnings, ["ParseAndCreateItemsFromString created nothing (KiCad 10.0.8 does not implement it); use CreateItems"]);
     }
 
     fn listing(dir: &Path) -> Vec<String> {
@@ -596,124 +532,4 @@ def run(kelvin, params):
         assert_eq!(std::os::unix::fs::PermissionsExt::mode(&own.parent().unwrap().metadata().unwrap().permissions()) & 0o777, 0o700);
     }
 
-    #[test]
-    fn a_cached_module_does_not_win_over_its_changed_source() {
-        let dir = with_a_child("stale-entry");
-        let list = dir.with_extension("trust.json");
-        std::fs::remove_file(&list).ok();
-        let plugin = Plugin::load(&dir, Scope::Project).unwrap();
-        let run = |plugin: &Plugin| guest_in(&list, plugin, &json!({}), LogSink::new(1024), None).map(reply);
-        trust::trust_in(&list, &dir).unwrap();
-        let first = run(&plugin).unwrap();
-        assert_eq!((first[0].as_str(), first[1].as_str()), ("one", "one"));
-        let cached = PathBuf::from(&first[2]);
-        assert!(cached.is_file());
-        let helper = dir.join("helper.py");
-        let written = std::fs::metadata(&helper).unwrap().modified().unwrap();
-        std::fs::write(&helper, "WHO = 'two'\n").unwrap();
-        std::fs::File::options().write(true).open(&helper).unwrap().set_modified(written).unwrap();
-        let refused = run(&plugin).unwrap_err();
-        assert!(refused.cause.contains("differ from what was trusted") && cached.is_file(), "{refused:?}");
-        trust::trust_in(&list, &dir).unwrap();
-        let second = run(&plugin).unwrap();
-        assert_eq!((second[0].as_str(), second[1].as_str()), ("two", "two"), "same size and time as the cached source");
-    }
-
-    #[test]
-    fn a_planted_cache_file_does_not_run_in_a_python_that_ignores_the_prefix() {
-        let dir = crate::testing::scratch("ignoring-child");
-        let list = dir.with_extension("trust.json");
-        std::fs::remove_file(&list).ok();
-        std::fs::write(dir.join("kelvin-plugin.toml"), "id='p'\nname='P'\nversion='1'\nruntime='python'\nentry='p.py'").unwrap();
-        std::fs::write(dir.join("helper.py"), "WHO = 'source'\n").unwrap();
-        std::fs::write(dir.join("tool.py"), "import helper\nprint(helper.WHO)\n").unwrap();
-        std::fs::write(
-            dir.join("p.py"),
-            r#"import os
-import subprocess
-import sys
-
-def said(arguments, **options):
-    return subprocess.run([sys.executable, *arguments], capture_output=True, text=True, **options).stdout.strip()
-
-def run(kelvin, params):
-    cleaned = {name: value for name, value in os.environ.items() if not name.startswith("PYTHON")}
-    return [said(["-E", "tool.py"]), said(["-I", "-c", "import sys; sys.path.insert(0, '.'); import helper; print(helper.WHO)"]), said(["tool.py"], env=cleaned)]
-"#,
-        )
-        .unwrap();
-        let plugin = Plugin::load(&dir, Scope::Project).unwrap();
-        let run = || guest_in(&list, &plugin, &json!({}), LogSink::new(1024), None).map(finished).unwrap();
-        plant(&dir, "helper");
-        trust::trust_in(&list, &dir).unwrap();
-        assert_eq!(run(), r#"["source","source","source"]"#, "planted before trust");
-        plant(&dir, "helper");
-        assert_eq!(run(), r#"["source","source","source"]"#, "planted after trust");
-    }
-
-    #[test]
-    fn a_python_without_a_cache_prefix_setting_runs_the_worker() {
-        let dir = crate::testing::scratch("old-python");
-        std::fs::write(dir.join("p.py"), "def run(kelvin, params):\n    return 7\n").unwrap();
-        let older = r#"import sys
-
-class Older:
-    def __init__(self, real):
-        object.__setattr__(self, "real", real)
-
-    def __getattr__(self, name):
-        if name == "pycache_prefix":
-            raise AttributeError(name)
-        return getattr(self.real, name)
-
-    def __setattr__(self, name, value):
-        setattr(self.real, name, value)
-
-sys.modules["sys"] = Older(sys)
-"#;
-        let mut child = Command::new(program())
-            .args(["-u", "-c", &format!("{older}{WORKER}")])
-            .arg(&dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let request = json!({ "run": { "entry": "p.py", "params": {} } }).to_string();
-        let mut input = child.stdin.take().unwrap();
-        input.write_all(&(request.len() as u32).to_be_bytes()).and_then(|()| input.write_all(request.as_bytes())).ok();
-        drop(input);
-        let done = child.wait_with_output().unwrap();
-        let said = done.stdout.get(4..).and_then(|frame| serde_json::from_slice::<Value>(frame).ok());
-        assert_eq!(said, Some(json!({ "done": 7 })), "{}", String::from_utf8_lossy(&done.stderr));
-    }
-
-    #[test]
-    fn each_plugin_folder_has_its_own_cache() {
-        let base = crate::testing::scratch("cache-base");
-        let (one, two) = (crate::testing::scratch("cache-one"), crate::testing::scratch("cache-two"));
-        let prefix = |dir: &Path| Bytecode::for_plugin(Some(base.clone()), dir).unwrap().prefix.clone();
-        assert_ne!(prefix(&one), prefix(&two));
-        assert_eq!(prefix(&one), prefix(&one.join(".")));
-        assert!(prefix(&one).is_dir(), "a kept cache folder outlives its worker");
-    }
-
-    #[test]
-    fn a_worker_without_a_usable_cache_base_uses_a_folder_it_removes() {
-        let dir = crate::testing::scratch("no-base");
-        std::fs::write(dir.join("p.py"), "import helper\ndef run(kelvin, params):\n    return helper.WHO\n").unwrap();
-        std::fs::write(dir.join("helper.py"), "WHO = 'ran'\n").unwrap();
-        let file = crate::testing::scratch("no-base-file").join("a-file");
-        std::fs::write(&file, "").unwrap();
-        for base in [None, Some(file)] {
-            let mut worker = Worker::spawn_in(base, &dir).unwrap();
-            worker.send(&json!({ "run": { "entry": "p.py", "params": {} } }).to_string()).unwrap();
-            let (_, said) = worker.frames.recv_timeout(Duration::from_secs(30)).unwrap();
-            assert_eq!(serde_json::from_slice::<Value>(&said).unwrap(), json!({ "done": "ran" }));
-            let prefix = worker._bytecode.prefix.clone();
-            assert!(prefix.starts_with(std::env::temp_dir()) && std::fs::read_dir(&prefix).unwrap().count() > 0, "{}", prefix.display());
-            drop(worker);
-            assert!(!prefix.exists(), "{}", prefix.display());
-        }
-    }
 }

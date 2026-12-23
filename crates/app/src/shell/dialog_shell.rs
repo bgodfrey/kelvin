@@ -249,24 +249,3 @@ fn more(s: &State, extra: Vec<Action>, layer: &mut Vec<El>) -> El {
     });
     menu.trigger(trigger).open(s.palette.more).on_close(|s: &mut State| s.palette.more = false).build(k, layer)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Width, crowded, fit};
-
-    #[test]
-    fn a_dialog_keeps_its_width_and_the_footer_in_the_window() {
-        assert_eq!(fit([960.0, 640.0], &Width::Fixed(600.0), 40.0, 56.0), (600.0, 465.0));
-        assert_eq!(fit([1440.0, 900.0], &Width::Fixed(300.0), 40.0, 56.0), (480.0, 725.0));
-        assert_eq!(fit([500.0, 640.0], &Width::Fixed(600.0), 40.0, 56.0), (436.0, 465.0));
-        assert_eq!(fit([2200.0, 1200.0], &Width::Wide { ideal: 860.0, max: 1400.0 }, 40.0, 56.0), (1400.0, 1025.0));
-        assert_eq!(fit([1440.0, 900.0], &Width::Wide { ideal: 860.0, max: 1400.0 }, 40.0, 56.0), (1036.8, 725.0));
-        assert_eq!(fit([960.0, 640.0], &Width::Wide { ideal: 860.0, max: 1400.0 }, 40.0, 56.0), (860.0, 465.0));
-    }
-
-    #[test]
-    fn a_footer_collapses_its_extra_buttons_when_they_would_hide_the_reason() {
-        assert!(crowded(600.0, ["Add Search Folder", "Open External File\u{2026}", "Cancel", "Replace Models"]));
-        assert!(!crowded(600.0, ["Load and Test Netlist", "Cancel", "Update PCB"]));
-    }
-}

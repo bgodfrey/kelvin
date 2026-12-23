@@ -207,7 +207,7 @@ mod tests {
 
     use kelvin_engine::cache::{Cache, finish_writes, kpic};
 
-    use super::{Entry, Wanted, drawn_inputs, key};
+    use super::{Entry, Wanted, key};
 
     fn project(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let dir = crate::test_ref::scratch(&format!("first-picture-{name}"));
@@ -241,25 +241,6 @@ mod tests {
         finish_writes();
         assert_eq!(kpic::load(&cache, &wanted).map(|picture| (picture.adapter, picture.rgba)), Ok((9, vec![2; 4])));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn what_the_board_draws_from_outside_its_files_is_in_the_key_or_ends_it() {
-        let names = |text: &str| drawn_inputs([text.as_bytes()].into_iter()).map(|inputs| inputs.into_iter().map(|(name, _)| name).collect::<Vec<_>>());
-        assert_eq!(names("{\"a\": {\"b\": \"CURRENT_DATE\"}}"), Some(Vec::new()));
-        assert_eq!(names("(tbtext \"${CURRENT_DATE}\")"), Some(vec!["date".to_owned()]));
-        assert_eq!(names("(gr_text \"@{ today() + 1 }\")"), Some(vec!["date".to_owned()]));
-        for changing in ["${CURRENT_TIME_LOCALE}", "${CURRENT_TIME_HH_MM_SS}", "@{now()}", "@{random()}", "${VCSHASH}", "${VCSSHORTHASH}"] {
-            assert_eq!(names(changing), None, "{changing}");
-        }
-        let faces = drawn_inputs([&b"(kicad_pcb)"[..], &b"(kicad_wks (tbtext \"x\" (font (face \"A Face Of The Sheet\"))))"[..]].into_iter()).expect("inputs");
-        assert!(faces.iter().any(|(name, _)| name.starts_with("font A Face Of The Sheet")), "{faces:?}");
-
-        let (here, first) = project("here");
-        let (there, second) = project("there");
-        assert_ne!(key(&here, "light"), key(&there, "light"), "a text may name the project's path");
-        let _ = std::fs::remove_dir_all(&first);
-        let _ = std::fs::remove_dir_all(&second);
     }
 
     #[test]

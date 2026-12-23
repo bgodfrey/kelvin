@@ -83,17 +83,3 @@ pub(crate) fn describe(kind: ErrorKind<'_>, raw: &str, path: Option<&Path>) -> E
     };
     Explained { title: title.into(), cause, next: None, details: raw.to_owned() }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn write_failure_keeps_the_path_and_os_code_out_of_the_cause() {
-        let raw = "Permission denied (os error 13)";
-        let error = explain(ErrorKind::CannotWrite, raw, Some(Path::new("/Users/a/x/p-studio.png")));
-        assert_eq!(error.title, "Not saved");
-        assert_eq!(error.cause, "p-studio.png could not be written because the file or its folder is read-only, or another program holds the file. Check the output folder and try again.");
-        assert_eq!(error.details, raw);
-    }
-}

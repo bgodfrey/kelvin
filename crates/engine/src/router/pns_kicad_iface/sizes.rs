@@ -580,16 +580,3 @@ impl SizeChoice {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn choice(connected: bool) -> SizeChoice {
-        let mut choice = SizeChoice::new(None, connected);
-        choice.track_widths = vec![0, 250_000, 400_000];
-        choice.via_dimensions = vec![ViaSize { diameter: 0, drill: 0 }, ViaSize { diameter: 800_000, drill: 400_000 }];
-        choice
-    }
-
-}

@@ -342,7 +342,4 @@ pub fn next_marker(s: &mut State) {
 
 #[cfg(test)]
 impl State {
-    pub fn find_after_item(&self) -> Option<String> {
-        self.find.after.as_ref().and_then(|hit| hit["item"].as_str()).map(str::to_owned)
-    }
 }

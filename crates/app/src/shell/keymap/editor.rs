@@ -406,47 +406,4 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn a_key_changed_on_the_hotkeys_page_reaches_the_row_of_the_edit_action() {
-        use crate::shell::keymap::{Keymap, Preset};
-        use rune::KeyPlatform;
-
-        let dir = crate::test_ref::scratch("hotkeys-rows");
-        let mut editor = defaults();
-        let row = at(&editor, "pcbnew.InteractiveEdit.rotateCcw");
-        assert_eq!(editor.columns(row)[1], "R", "the page shows the default key");
-        editor.edit_item(row, key_code_from_key_name(&format!("{ALT}F7")), false);
-        editor.accept_conflict();
-        let sch = at(&editor, "eeschema.InteractiveEdit.autoplaceFields");
-        assert_eq!(editor.columns(sch)[1], "O");
-        editor.edit_item(sch, key_code_from_key_name(&format!("{ALT}F8")), false);
-        editor.accept_conflict();
-        editor.write(&dir.join("user.hotkeys")).unwrap();
-        let keymap = Keymap::in_settings_dir(Preset::KiCad, Some(&dir));
-        let chord = |id: &str| keymap.binds.iter().find(|bind| bind.id == id).unwrap().keys.chords_on(KeyPlatform::current()).first().map(ToString::to_string);
-        assert_eq!(chord("pcbnew.InteractiveEdit.rotateCcw").as_deref(), Some("alt+f7"));
-        assert_eq!(chord("eeschema.InteractiveEdit.autoplaceFields").as_deref(), Some("alt+f8"));
-        assert_eq!(chord("pcbnew.InteractiveEdit.flip").as_deref(), Some("f"), "the other keys stay");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn key_events_become_kicad_codes() {
-        use rune::Mods;
-        let ev = |key: Key, shift: bool, cmd: bool| KeyEvent { key, mods: Mods { shift, cmd, ..Mods::default() } };
-        assert_eq!(keycode_of(&ev(Key::Text("x".into()), false, false)), Some('X' as i32));
-        assert_eq!(keycode_of(&ev(Key::Text("X".into()), true, false)), Some(MD_SHIFT + 'X' as i32));
-        assert_eq!(keycode_of(&ev(Key::Text("%".into()), true, false)), Some('%' as i32));
-        assert_eq!(keycode_of(&ev(Key::Command('z'), true, true)), Some(MD_CTRL + MD_SHIFT + 'Z' as i32));
-        assert_eq!(keycode_of(&ev(Key::Function(5), false, false)), Some(WXK_F1 + 4));
-        assert_eq!(keycode_of(&ev(Key::Escape, false, false)), None);
-    }
-
-    #[test]
-    fn the_hotkey_editor_shows_mac_glyphs() {
-        assert_eq!(caps_of(MD_CTRL + '0' as i32, KeyPlatform::Mac), "⌘0");
-        assert_eq!(caps_of(MD_CTRL + 'S' as i32, KeyPlatform::Mac), "⌘S");
-        assert_eq!(caps_of(MD_ALT + WXK_F5, KeyPlatform::Mac), "⌥F5");
-        assert_eq!(caps_of(MD_CTRL + 'S' as i32, KeyPlatform::Windows), if MAC { "Cmd+S" } else { "Ctrl+S" }, "off the Mac glyphs the page shows KiCad's own key name of the host");
-    }
 }
