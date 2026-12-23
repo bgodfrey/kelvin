@@ -662,6 +662,22 @@
     }
 
     #[test]
+    fn a_part_that_draws_many_bands_at_once_leaves_none_of_them_out() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let scene = busy_scene(false);
+        let whole = render_rgba(&scene, &camera, size);
+        let (device, queue) = headless_device();
+        let mut renderer = Renderer::new(&device);
+        renderer.upload(&device, &queue, &scene);
+        let mut draw = |full_ms, rest| super::draw_frames(&device, &queue, &mut renderer, Frames::Shared(&scene), &[camera], size, false, Some((0, full_ms)), rest);
+        draw(40_000.0, false);
+        let rested = draw(10.0, true);
+        let wrong = rested.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+        assert_eq!(wrong, 0, "pixels that differ between a draw whose last part has many bands and a whole draw");
+    }
+
+    #[test]
     #[ignore = "release: Pan over 1,000,000-shape culled layer keeps small earlier layer; huge scene GPU render"]
     fn pans_over_a_large_culled_layer_keep_the_small_layer_drawn_before_it() {
         let size = (480, 320);

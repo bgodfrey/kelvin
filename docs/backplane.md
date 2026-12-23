@@ -298,6 +298,8 @@ When a file of the project changes on disk (looked at twice a second; taken once
 
 Fixed on the way, with the switch off too:
 
+- A board that is slow to draw is drawn in parts. A part of sixteen bands or more lost two of them, and the picture kept two strips of what
+  was there before (often black), until the next full draw.
 - A box or line drawn before the first text of a sheet put the ground behind the texts on top of them: only slivers of the
   letters showed. That ground was also darkened when a selection dims the rest.
 - That ground is four pixels wide at the zoom of the last paint, and a new zoom alone does not paint a sheet without named

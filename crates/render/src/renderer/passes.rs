@@ -409,9 +409,12 @@ impl Renderer {
         let rect = [0.0, 0.0, self.used.0 as f32, self.used.1 as f32];
         match regions {
             Some(regions) => {
-                for &[x0, y0, x1, y1] in regions {
+                for (k, &[x0, y0, x1, y1]) in regions.iter().enumerate() {
                     pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                    self.draw_composite(device, queue, &mut pass, target, rect, self.visible);
+                    match k {
+                        0 => self.draw_composite(device, queue, &mut pass, target, rect, self.visible),
+                        _ => pass.draw(0..4, 0..1),
+                    }
                 }
             }
             None => self.draw_composite(device, queue, &mut pass, target, rect, self.visible),
