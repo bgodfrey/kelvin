@@ -12,7 +12,7 @@ mod watch;
 
 use std::path::PathBuf;
 
-use kelvin_plugins::{Broken, Failure, Mount, Plugin, Registry, Runner};
+use kelvin_plugins::{Broken, Failure, Mount, Plugin, Registry};
 
 pub use ghost::Change;
 pub(super) use ghost::{Seen, Settled};
@@ -35,7 +35,6 @@ use super::attach::Pending;
 
 #[derive(Default)]
 pub struct Native {
-    runner: Runner,
     found: Vec<Plugin>,
     broken: Vec<Broken>,
     project: Option<PathBuf>,
@@ -100,9 +99,8 @@ impl State {
             self.native = Native::default();
             return;
         };
-        let runner = std::mem::take(&mut self.native.runner);
         let panel = self.native.panel.take().filter(|_| self.native.project.as_ref() == Some(&project));
-        self.native = Native { runner, project: Some(project.clone()), panel, ..Native::default() };
+        self.native = Native { project: Some(project.clone()), panel, ..Native::default() };
         self.read_plugins(Registry::new(Some(&project)));
     }
 

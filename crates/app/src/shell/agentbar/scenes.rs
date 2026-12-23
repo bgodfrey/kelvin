@@ -148,6 +148,19 @@ fn working_run(s: &mut State) -> bool {
     true
 }
 
+pub(in crate::shell) fn check_run(s: &mut State, connected: bool, outcome: Option<(Outcome, &str)>) {
+    let agents = if connected { vec![agent(Like::Claude, "Claude")] } else { Vec::new() };
+    let running = matches!(outcome, Some((Outcome::Running, _)));
+    if running && !working_run(s) {
+        return;
+    }
+    if !running {
+        opened(s, agents);
+    }
+    s.agent_bar.conversation.turns = outcome.map(|(outcome, reply)| turn(crate::shell::checks::datasheets::ASKED, &[], reply, outcome)).into_iter().collect();
+    s.agent_bar.open = false;
+}
+
 pub fn working(s: &mut State) {
     if working_run(s) {
         s.agents.sessions.push((1, "Claude".into(), 0.0));

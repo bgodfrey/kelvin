@@ -2,7 +2,7 @@
 // Forced by libcurl: a GET with the Accept and Authorization headers that follows redirects. Kelvin has no libcurl; the request is HTTP/1.1 over the standard library, with the platform TLS library for https.
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -69,6 +69,7 @@ struct Url {
     host: String,
     port: u16,
     target: String,
+    public_only: bool,
 }
 
 impl Url {
@@ -96,7 +97,7 @@ impl Url {
         if host.is_empty() {
             return Err(format!("URL {url:?} has no host"));
         }
-        Ok(Url { https, host, port, target })
+        Ok(Url { https, host, port, target, public_only: false })
     }
 
     fn origin(&self) -> (bool, String, u16) {
@@ -146,12 +147,34 @@ fn refuse_control_characters(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn is_public(address: IpAddr) -> bool {
+    let public_v4 = |v4: Ipv4Addr| {
+        let [a, b, c, _] = v4.octets();
+        let reserved = a == 0 || a >= 240 || (a == 100 && (64..128).contains(&b)) || (a == 192 && b == 0 && c == 0) || (a == 198 && (b == 18 || b == 19));
+        !(reserved || v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_multicast() || v4.is_broadcast() || v4.is_documentation())
+    };
+    match address {
+        IpAddr::V4(v4) => public_v4(v4),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => public_v4(v4),
+            None => {
+                let [a, b, ..] = v6.segments();
+                a & 0xe000 == 0x2000 && a != 0x2002 && !(a == 0x2001 && (b == 0 || b == 0xdb8))
+            }
+        },
+    }
+}
+
 fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
     if crate::offline::network_is_forbidden() && !matches!(url.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
         crate::offline::record_refusal(&url.host);
         return Err(format!("{}: {}", crate::offline::REFUSAL, url.host));
     }
     let addresses = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| format!("Could not resolve host: {}", url.host))?;
+    let addresses: Vec<_> = addresses.collect();
+    if url.public_only && addresses.iter().any(|address| !is_public(address.ip())) {
+        return Err(format!("{} is not a public address", url.host));
+    }
     let mut last_error = None;
     for address in addresses {
         match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
@@ -392,6 +415,17 @@ pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_
     request(url, request_headers, None, follow_redirects, limit, None, &mut |_, _| {})
 }
 
+pub fn get_public_hop(url: &str, limit: u64, stop: &AtomicBool) -> Result<Reply, String> {
+    let mut parsed = Url::parse(url)?;
+    parsed.public_only = true;
+    let headers = [("Accept".to_string(), "application/pdf,*/*".to_string())];
+    fetch(&parsed, &headers, None, limit, Some(stop), &mut |_, _| {})
+}
+
+pub fn resolve_location(url: &str, location: &str) -> Result<String, String> {
+    Ok(Url::parse(url)?.resolve(location))
+}
+
 pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
     let mut current = Url::parse(url)?;
     let origin = (current.https, current.host.clone(), current.port);
@@ -511,6 +545,20 @@ mod tests {
     fn assert_bare(head: &str) {
         assert!(head.starts_with("GET /next ") && head.contains("Accept: */*"), "{head}");
         assert!(!head.contains("secret"), "{head}");
+    }
+
+    #[test]
+    fn a_public_download_never_connects_to_a_private_address() {
+        let (port, heads) = serve(OK);
+        let refused = get_public_hop(&format!("http://127.0.0.1:{port}/"), 100, &AtomicBool::new(false)).unwrap_err();
+        assert!(refused.contains("not a public address"), "{refused}");
+        assert!(heads.try_recv().is_err(), "nothing was sent");
+        for address in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::1"] {
+            assert!(!is_public(address.parse().unwrap()), "{address}");
+        }
+        for address in ["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "::ffff:8.8.8.8"] {
+            assert!(is_public(address.parse().unwrap()), "{address}");
+        }
     }
 
     #[test]

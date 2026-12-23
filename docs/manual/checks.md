@@ -61,6 +61,16 @@ Open the **Parity** tab to compare the board with the schematic and list any par
 
 To see why a clearance or rule applies to the current selection, open **Inspect > Clearance Resolution** or **Inspect > Constraints Resolution**. Run **Compare Footprint with Library** or **Compare Symbol with Library** to see how a placed part differs from its library entry. Open **Inspect > Show Board Statistics** to count the items on the board.
 
+## Check the design against its datasheets
+
+The **Chips** tab of Checks asks your connected AI agent to compare the chips and other parts with their datasheets before you order. It needs AI features turned on and an agent (see [Working with AI](ai.md)). Press **Check datasheets**. It takes a few minutes, findings arrive one at a time, and **Stop** ends the run.
+
+- **What it can and cannot do:** In tests it found about 6 in 10 of the mistakes that board makers later had to fix, and about one warning in 40 was wrong. An empty list is not an all-clear. It does not check the layout, prices or stock.
+- **Findings:** Select one to see the part on the board or schematic, why it is a problem, a suggested fix, and the datasheet page and words that show it. **Not proven** means Kelvin could not find those words on that page. **Out of date** means the circuit around the finding changed after the check. **Dismiss** asks for a reason, and a dismissed finding stays dismissed.
+- **Not checked:** The agent lists the parts it could not check and why. A part with no order number is usually one of them.
+- **Downloads:** Kelvin downloads no datasheets for a project until you press **Allow downloads**. Allowing it also lets the check search the web, which sends part numbers to a search engine. The permission is kept in your Kelvin settings, not in the project.
+- **Stored datasheets:** They are kept in `.kelvin/datasheets/` inside the project and can take over 100 MB. Git and local history leave them out. **Clear datasheets** deletes the ones Kelvin downloaded; findings and files you put there yourself stay. **Open datasheet** opens only a PDF or a public web address.
+
 ## Checks and agents
 
 When an agent saves through the MCP server or `kelvin do --save`, Kelvin refuses the save if the checks find new errors, changed rules, or unchecked files. See [Working with AI](ai.md).

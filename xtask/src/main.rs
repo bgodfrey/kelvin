@@ -42,6 +42,7 @@ mod dup_fn;
 mod theme_scan;
 mod words;
 mod kicad11;
+mod kicad11_edit;
 mod kicad_cli;
 mod fp_svg;
 mod cli;
@@ -204,6 +205,7 @@ fn run() -> ExitCode {
     match args.as_slice() {
         ["roundtrip"] => roundtrip(None),
         ["kicad11-roundtrip", rest @ ..] if rest.len() <= 1 => kicad11::roundtrip(rest.first().copied()),
+        ["kicad11-edit", rest @ ..] if rest.len() <= 1 => kicad11_edit::run(rest.first().copied()),
         ["roundtrip", filter] => roundtrip(Some(filter)),
         ["weird", rest @ ..] => weird::run(rest),
         ["oracle", kind @ ("drc" | "erc")] => oracle(kind),

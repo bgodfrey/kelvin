@@ -83,6 +83,8 @@ pub struct Report {
     pub part_watts: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub heat_basis: Option<String>,
+    pub heat_overstated: Vec<String>,
+    pub heat_left_out: Vec<String>,
     pub densest: Option<Densest>,
     pub busiest_via: Option<ViaResult>,
     pub guesses: Vec<Guess>,
@@ -254,7 +256,13 @@ fn named(parts: &[&str]) -> String {
     }
 }
 
-fn heat_basis(board: &Board, setup: &Setup, heated: &[String]) -> String {
+struct HeatBasis {
+    said: String,
+    overstated: Vec<String>,
+    left_out: Vec<String>,
+}
+
+fn heat_basis(board: &Board, setup: &Setup, heated: &[String]) -> HeatBasis {
     let drawing: BTreeSet<&str> =
         setup.loads.iter().filter(|load| load.amps > 0.0 && !is_connector(&load.pin.reference)).map(|load| load.pin.reference.as_str()).collect();
     let passes_on = |part: &str| {
@@ -279,7 +287,8 @@ fn heat_basis(board: &Board, setup: &Setup, heated: &[String]) -> String {
     if !overstated.is_empty() || !left_out.is_empty() {
         out.push_str(" The hottest spot is an estimate, not a measurement.");
     }
-    out
+    let owned = |parts: Vec<&str>| parts.into_iter().map(str::to_string).collect();
+    HeatBasis { said: out, overstated: owned(overstated), left_out: owned(left_out) }
 }
 
 fn distance(a: [i32; 2], b: [i32; 2]) -> f64 {
@@ -320,6 +329,8 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Re
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(part, _, _)| part)
     });
+    let basis = thermal.as_ref().map(|thermal| heat_basis(xray.board(), setup, &thermal.heated_parts));
+    let (heat_basis, heat_overstated, heat_left_out) = basis.map_or_else(Default::default, |basis| (Some(basis.said), basis.overstated, basis.left_out));
     let measured = setup.loads.iter().all(|load| load.guessed.is_none()) && setup.links.iter().all(|link| link.guessed.is_none());
     Ok(Report {
         incomplete: xray.incomplete(),
@@ -336,7 +347,9 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Re
         hottest: thermal.as_ref().map(|thermal| thermal.peak.clone()),
         hottest_high_c: heat.zip(thermal.as_ref()).map(|(options, thermal)| thermal.peak.celsius + (thermal.peak.celsius - options.ambient_c) * HEAT_LOW),
         hot_part,
-        heat_basis: thermal.as_ref().map(|thermal| heat_basis(xray.board(), setup, &thermal.heated_parts)),
+        heat_basis,
+        heat_overstated,
+        heat_left_out,
         densest: densest_of(&dc),
         busiest_via: dc.vias.iter().max_by(|a, b| a.amps.total_cmp(&b.amps)).cloned(),
         guesses,

@@ -269,7 +269,7 @@ fn a_run_the_user_starts_writes_its_files_while_its_change_waits_for_review() {
 fn a_proposal_that_cannot_be_inspected_answers_its_agent() {
     let (mut s, _) = opened("unseen", MOVE);
     let engine = s.engine.as_mut().unwrap();
-    let parked = kelvin_plugins::run(engine, kelvin_plugins::Script::agent(MOVE, kelvin_plugins::Permissions::all()), kelvin_plugins::Mode::Park).parked.unwrap();
+    let parked = kelvin_plugins::run(engine, kelvin_plugins::Script::agent(MOVE, kelvin_plugins::Caller::User), kelvin_plugins::Mode::Park).parked.unwrap();
     let edit = Call { command: "item.move".into(), args: json!({ "ids": ["22222222-2222-2222-2222-222222222222"], "dy": 1_000_000 }) };
     engine.apply_batch(&[edit]).unwrap();
     let (reply, answer) = channel();
@@ -470,4 +470,19 @@ fn cancel_during_a_long_call_ends_the_run_promptly() {
     unsafe { std::env::remove_var("KELVIN_SLOW_BOARD") };
     assert!(elapsed < std::time::Duration::from_secs(1), "the run ended {elapsed:?} after Cancel");
     assert!(s.native.panel.as_ref().unwrap().said.as_ref().unwrap().cancelled, "the panel must say Stopped");
+}
+
+#[test]
+fn contract_a_test_an_attached_agent_asks_for_holds_the_preview_script_to_the_agents_level() {
+    let (mut s, plugin) = opened("test-preview-level", MOVE);
+    s.agents.sessions.push((1, "Probe".into(), 0.0));
+    let manifest = std::fs::read_to_string(plugin.join("kelvin-plugin.toml")).unwrap();
+    std::fs::write(plugin.join("kelvin-plugin.toml"), format!("preview = \"preview.js\"\n{manifest}")).unwrap();
+    let done = "return {shapes: [], facts: [], problems: []}";
+    std::fs::write(plugin.join("preview.js"), format!("kelvin.blender.open({{model: 't.glb'}}); {done}")).unwrap();
+    let refused = tested(&mut s, &plugin, "return 1");
+    assert!(refused.contains("needs level all") && refused.contains("kelvin.blender.open"), "{refused}");
+    std::fs::write(plugin.join("preview.js"), done).unwrap();
+    let ran = tested(&mut s, &plugin, "return 1");
+    assert!(ran.contains("passed") && ran.contains("preview"), "{ran}");
 }

@@ -349,13 +349,50 @@ fn a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and
 }
 
 fn ngspice_run(netlist: &str) -> Option<super::ngspice::SimResults> {
+    ngspice_run_after(netlist, &[])
+}
+
+fn ngspice_run_after(netlist: &str, after_load: &[&str]) -> Option<super::ngspice::SimResults> {
     use std::time::Duration;
 
     use super::ngspice::{Ngspice, Session};
 
     let ngspice = Ngspice::locate().ok()?;
-    let session = Session { before: Vec::new(), netlist: netlist.to_string(), after_load: Vec::new(), after_run: Vec::new(), input_dir: None, timeout: Some(Duration::from_secs(60)), live: Default::default() };
+    let session = Session { before: Vec::new(), netlist: netlist.to_string(), after_load: after_load.iter().map(|command| command.to_string()).collect(), after_run: Vec::new(), input_dir: None, timeout: Some(Duration::from_secs(60)), live: Default::default() };
     Some(ngspice.run(&session).unwrap())
+}
+
+const UNPARSED: &str = ".title unknown model
+V1 a 0 1
+D1 a 0 nomodel
+.op
+.end
+";
+
+const DIVIDER: &str = ".title divider
+V1 in 0 dc 4
+R1 in out 1k
+R2 out 0 1k
+.op
+.end
+";
+
+#[test]
+fn a_circuit_that_ngspice_does_not_parse_gives_a_plotless_result_and_the_next_run_works() {
+    let Some(results) = ngspice_run(UNPARSED) else { return };
+    assert_eq!((results.current_plot.as_str(), results.plots.len()), ("const", 1), "ngspice 36 ended the program at `setplot const`");
+    assert_eq!((results.plots[0].raw.title.as_str(), results.plots[0].raw.plot_name.as_str()), ("Constant values", "constants"));
+    let next = ngspice_run(DIVIDER).unwrap();
+    assert_eq!((next.get_real_vector("v(out)", None), next.plot(&next.current_plot).unwrap().raw.title.as_str()), (vec![2.0], "divider"));
+}
+
+#[test]
+fn a_tuned_value_in_a_circuit_that_ngspice_does_not_parse_is_an_error_line_and_changes_a_parsed_circuit() {
+    let Some(results) = ngspice_run_after(UNPARSED, &["alter @R1=3000", "altermod @AR2[position]=0.5"]) else { return };
+    let errors: Vec<&str> = results.log.lines().filter(|line| line.contains("no such device") || line.contains("no circuit")).collect();
+    assert_eq!(errors, ["Error: no such device or model name r1", "Error: no such device or model name ar2"], "ngspice 36 ended the program at `alter`; ngspice 46 prints these lines");
+    let tuned = ngspice_run_after(DIVIDER, &["alter @r1=3000"]).unwrap();
+    assert!((tuned.get_real_vector("v(out)", None)[0] - 1.0).abs() < 1e-9, "4 V over 3k and 1k leaves 1 V");
 }
 
 #[test]

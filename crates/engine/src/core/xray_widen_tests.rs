@@ -98,3 +98,27 @@ fn a_kicad_11_board_with_copper_kelvin_cannot_read_is_reported_incomplete_and_no
     assert!(!widen(&mut engine));
     assert_eq!(width(&engine), 250_000);
 }
+
+#[test]
+fn without_a_part_widening_moves_on_from_a_chip_whose_tracks_cannot_be_widened() {
+    let branch = "bbbbbbbb-0000-4000-8000-000000000099";
+    let second = format!(
+        "(footprint \"t:p\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000003\") (at 125 104)
+           (property \"Reference\" \"U2\" (at 0 0) (layer \"F.Fab\") (uuid \"cccccccc-0000-4000-8000-000000000003\"))
+           (pad \"1\" smd rect (at 0 0) (size 0.2 0.2) (layers \"F.Cu\") (net 1 \"VCC\") (pintype \"power_in\") (uuid \"dddddddd-0000-4000-8000-000000000003\")))
+         (segment (start 100 100) (end 100 104) (width 0.25) (locked yes) (layer \"F.Cu\") (net 1) (uuid \"aaaaaaaa-0000-4000-8000-000000000005\"))
+         (segment (start 100 104) (end 125 104) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"{branch}\"))"
+    );
+    let built = project_of("xray-widen-next-chip", 108.0, 20241229, &second);
+    let file = built.design().dir.join("t.kicad_pcb");
+    let text = std::fs::read_to_string(&file).unwrap().replace(&format!("(net 1) (uuid \"{SUPPLY}\")"), &format!("(net 1) (locked yes) (uuid \"{SUPPLY}\")"));
+    std::fs::write(&file, text).unwrap();
+    let mut engine = Engine::open(&file.with_extension("kicad_pro")).unwrap();
+    assert!(widen(&mut engine));
+    let widths: Vec<i32> = engine.design().pcb().tracks.iter().filter_map(|item| match item {
+        BoardTrack::Track(track) if track.uuid.to_string() == branch => Some(track.width),
+        _ => None,
+    }).collect();
+    assert_eq!(widths, [500_000]);
+    assert_eq!(width(&engine), 250_000, "the locked track of the first chip stays");
+}

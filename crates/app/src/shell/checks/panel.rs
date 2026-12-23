@@ -95,17 +95,24 @@ fn title_bar(s: &State, c: &Colors) -> El {
 
 fn segments(s: &State, k: &Kit) -> El {
     let selected = match (s.checks.shown, s.checks.page()) {
+        _ if s.checks.datasheets.open => 3,
         (Checker::Design, Section::Parity) => 2,
         (Checker::Design, _) => 0,
         (Checker::Electrical, _) => 1,
     };
-    SegmentedControl::new(&["DRC", "ERC", "Parity"], Some(selected))
+    let names: &[&str] = if crate::ai_switch::on(s) { &["DRC", "ERC", "Parity", "Chips"] } else { &["DRC", "ERC", "Parity"] };
+    SegmentedControl::new(names, Some(selected))
         .fit()
         .label("Checker")
         .on_pick(|s: &mut State, i, tx| {
             if tx.by_keys() {
                 tx.instant();
             }
+            if i == 3 {
+                super::datasheets::open(s);
+                return;
+            }
+            super::datasheets::close(s);
             match i {
                 0 => {
                     s.show_checker(Checker::Design);
@@ -445,6 +452,9 @@ pub fn overlay(s: &State) -> Option<El> {
 }
 
 fn finding_page(s: &State, k: &Kit, c: &Colors, width: f32, height: f32) -> El {
+    if s.checks.datasheets.open && crate::ai_switch::on(s) {
+        return super::datasheets::page(s, c, Some(segments(s, k)));
+    }
     let shown = s.checks.shown;
     let problem = s.checks.problem.as_ref().filter(|problem| problem.checker == shown);
     let available = s.engine.as_ref().map(|engine| match shown {

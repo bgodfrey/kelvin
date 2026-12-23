@@ -40,6 +40,7 @@ pub const KELVIN_COMMANDS: &[(&str, &str)] = &[
     ("do", "run one script on one project without MCP, preview or checked save: kelvin do PROJECT CODE [--save] [--json] [--discard-draft]"),
     ("ax", "run agent tool calls from the shell"),
     ("api", "KiCad IPC API server: kelvin api serve FILE"),
+    ("check", "the datasheet check: parts, findings, allow downloads, dismiss. See kelvin check --help"),
     ("lib", "deprecated alias for kelvin parts. Use kelvin parts --help"),
     ("parts", "check and create local parts or search and import LCSC parts. See kelvin parts --help"),
     ("parts check", "check local files and pin to pad mapping: kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod] [--symbol NAME] [--json]"),

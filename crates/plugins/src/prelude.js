@@ -1101,6 +1101,14 @@
       create: (options) => call("part_create", createSpec(options)),
     }, "datasheet", { value: specFromDatasheet })),
     datasheet: (options) => call("datasheet_read", options ?? {}),
+    check: Object.freeze({
+      design: (options) => call("check_design", options ?? {}),
+      report: (finding) => call("check_report", finding ?? {}),
+      withdraw: (options) => call("check_withdraw", options ?? {}),
+      findings: (options) => call("check_findings", options ?? {}),
+      datasheets: (options) => call("check_datasheets", options ?? {}),
+      unchecked: (options) => call("check_unchecked", options ?? {}),
+    }),
     export: Object.freeze({
       fab: (options) => call("export_fab", options ?? {}),
       ibom: (options) => call("export_ibom", options ?? {}),

@@ -272,7 +272,7 @@ fn a_returned_build_failure_withdraws_the_new_part_before_a_retry() {
 fn without_the_files_write_permission_nothing_is_written() {
     let (mut engine, folder) = project("named-permission");
     let before = tree(&folder);
-    let mut script = Script::agent(&format!("return kelvin.lib.create({HEADER})"), Permissions::all());
+    let mut script = Script::agent(&format!("return kelvin.lib.create({HEADER})"), crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::BoardRead, Permission::SchematicRead]);
     let text = error(run(&mut engine, script, Mode::Apply));
     assert!(text.contains("files.write"), "{text}");

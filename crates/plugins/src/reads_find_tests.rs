@@ -28,7 +28,7 @@ fn contract_a_script_find_of_wires_by_net_keeps_both_instances_of_a_shared_sheet
     let mut engine = Engine::open(&dir.join("t.kicad_sch")).unwrap();
     let source = r#"const both = kelvin.find("wires", {net: ["/A/SIG", "/B/SIG"], fields: ["x2"]});
         return [both.wires.map(w => [w.x2, w.sheet]), kelvin.find("wire", "/B/SIG").map(w => w.sheet)]"#;
-    let outcome = run(&mut engine, Script::agent(source, Permissions::all()), Mode::Apply);
+    let outcome = run(&mut engine, Script::agent(source, crate::Caller::User), Mode::Apply);
     assert_eq!(outcome.result.unwrap(), Some(json!([[[35.56, "/A/"], [35.56, "/B/"]], ["/B/"]])));
 }
 
@@ -126,10 +126,10 @@ fn contract_a_hole_find_takes_the_pad_and_column_aliases_without_turning_into_a_
 #[test]
 fn contract_a_hole_find_needs_board_read_and_not_schematic_read() {
     let mut engine = open_board("find-holes-permission", DRILLED);
-    let mut script = Script::agent(r#"kelvin.find({kind: "hole"})"#, Permissions::all());
+    let mut script = Script::agent(r#"kelvin.find({kind: "hole"})"#, crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::SchematicRead]);
     assert!(crate::tests::error(run(&mut engine, script, Mode::Apply)).contains("board.read"));
-    let mut script = Script::agent(r#"return kelvin.find({kind: "hole"}).matches"#, Permissions::all());
+    let mut script = Script::agent(r#"return kelvin.find({kind: "hole"}).matches"#, crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::BoardRead]);
     assert_eq!(run(&mut engine, script, Mode::Apply).result.unwrap(), Some(json!(3)));
 }

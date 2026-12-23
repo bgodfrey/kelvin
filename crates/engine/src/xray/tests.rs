@@ -531,6 +531,7 @@ fn the_report_names_the_chips_heated_those_that_may_pass_power_on_and_those_left
         report.heat_basis.as_deref(),
         Some("Chip heat included, as all the power each takes in: U1, U2. May be overstated, because power can leave through their other pins: U2. Left out, because their current is not stated or cannot be worked out: U3. The hottest spot is an estimate, not a measurement.")
     );
+    assert_eq!((report.heat_overstated, report.heat_left_out), (vec!["U2".to_string()], vec!["U3".to_string()]));
 }
 
 #[test]

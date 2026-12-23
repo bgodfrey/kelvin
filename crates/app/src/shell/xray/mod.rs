@@ -191,6 +191,7 @@ impl State {
             return;
         }
         self.xray.stop.stop();
+        self.stop_widening();
         self.xray_unpaint();
         let restore = !self.xray.checks_were_open;
         *self.xray = XrayState::default();
@@ -357,7 +358,7 @@ impl State {
         if self.engine.is_none() || self.pcb.is_none() {
             return false;
         }
-        let mut changed = false;
+        let mut changed = self.take_widening();
         if let Some(job) = &self.xray.job {
             match job.try_recv() {
                 Ok(found) => {
@@ -600,7 +601,7 @@ impl State {
         true
     }
 
-    fn xray_to_board(&mut self) {
+    pub(super) fn xray_to_board(&mut self) {
         if !split::shows(self, View::Board) {
             self.set_view(View::Board);
         }

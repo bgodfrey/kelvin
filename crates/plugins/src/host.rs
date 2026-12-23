@@ -5,11 +5,8 @@ use kelvin_engine::pcb::board_outline::board_polygon_outlines;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use kelvin_engine::parts::datasheet::text::Page;
 use kelvin_engine::progress_reporter::ProgressReporter;
 
 use crate::clock::{Clock, Limits};
@@ -21,7 +18,7 @@ use crate::logs::LogSink;
 use crate::outputs::{Outputs, Reach};
 use crate::outside;
 use crate::panel;
-use crate::policy::{self, Level, Permission, Permissions};
+use crate::policy::{self, Caller, Level, Permission, Permissions};
 use crate::parts;
 use crate::reads::{self, Check, PartKind};
 use crate::reference;
@@ -55,7 +52,7 @@ pub(crate) struct HostState {
     pub(crate) calls: usize,
     pub(crate) changes: usize,
     pub(crate) reach: Reach,
-    pub(crate) datasheets: HashMap<PathBuf, Vec<Page>>,
+    pub(crate) datasheets: crate::check::Datasheets,
     pub(crate) outputs: Outputs,
     pub(crate) clock: Arc<Clock>,
     pub(crate) interrupt: Option<Arc<ProgressReporter>>,
@@ -89,13 +86,13 @@ impl HostState {
             calls: 0,
             changes: 0,
             reach: Reach { external: script.external, dry: mode == Mode::Preview, reads: script.reads.clone() },
-            datasheets: HashMap::new(),
+            datasheets: Default::default(),
             outputs: Outputs::default(),
             clock,
             interrupt: None,
             mode,
             by_user: false,
-            attached: false,
+            attached: matches!(script.caller, Caller::Attached(_)),
             app: script.app.clone(),
             doubtful: false,
             clean,
@@ -212,7 +209,7 @@ fn without_text(said: &str) -> String {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Result<T, Failure> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(op: &str, args: Value) -> Result<T, Failure> {
     T::deserialize(&args).map_err(|error| {
         let mut failure = bad_arguments(op, &error);
         if let Some(object) = args.as_object() {
@@ -565,12 +562,12 @@ impl Host<'_> {
             "datasheet" => {
                 permissions.require(Permission::FilesRead, "kelvin.parts.specFromDatasheet")?;
                 let args = parse(op, args)?;
-                parts::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets, permissions, args)
+                parts::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, args)
             }
             "datasheet_read" => {
                 permissions.require(Permission::FilesRead, "kelvin.datasheet")?;
                 let args = parse(op, args)?;
-                datasheet::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets, permissions, args)
+                datasheet::datasheet(self.engine, &self.state.reach, &mut self.state.datasheets.pages, permissions, args)
             }
             "part_import" => {
                 permissions.require(Permission::Network, "kelvin.parts.import")?;
@@ -647,7 +644,7 @@ impl Host<'_> {
                 self.state.rewind(self.engine, mark);
                 Ok(Value::Null)
             }
-            other => Err(Failure::choices("unknown operation", other, "the kelvin object has no such operation", "call an operation of the kelvin object; kelvin.commands(\"words\") searches them by words", &policy::similar(other, 8, None))),
+            other => crate::check::call(other, self.engine, &mut self.state, args).unwrap_or_else(|| Err(Failure::choices("unknown operation", other, "the kelvin object has no such operation", "call an operation of the kelvin object; kelvin.commands(\"words\") searches them by words", &policy::similar(other, 8, None)))),
         }
     }
 

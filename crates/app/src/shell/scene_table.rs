@@ -843,7 +843,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-rule-area-settings", |s| tools::draw_scene(s, "rule-area", "settings")),
     ("technical", stage::technical),
     ("point-editor-zone", stage::zone_corner),
-    ("checks", |s| s.run(Action::RunErc)), ("checks-price-cliffs", checks::price_cliffs::scene),
+    ("checks", |s| s.run(Action::RunErc)), ("checks-price-cliffs", checks::price_cliffs::scene), ("checks-datasheets-no-agent", |s| checks::datasheets_scene::scene(s, "no-agent")), ("checks-datasheets-ready", |s| checks::datasheets_scene::scene(s, "ready")), ("checks-datasheets-running", |s| checks::datasheets_scene::scene(s, "running")), ("checks-datasheets-findings", |s| checks::datasheets_scene::scene(s, "findings")), ("checks-datasheets-unproven", |s| checks::datasheets_scene::scene(s, "unproven")), ("checks-datasheets-stale", |s| checks::datasheets_scene::scene(s, "stale")), ("checks-datasheets-nothing", |s| checks::datasheets_scene::scene(s, "nothing")), ("checks-datasheets-schematic", |s| checks::datasheets_scene::scene(s, "schematic")), ("checks-datasheets-listed", |s| checks::datasheets_scene::scene(s, "listed")), ("checks-datasheets-not-checked", |s| checks::datasheets_scene::scene(s, "not-checked")), ("checks-datasheets-all-checked", |s| checks::datasheets_scene::scene(s, "all-checked")),
     ("compare-symbol", stage::compare_symbol),
     ("compare-footprint", stage::compare_footprint),
     ("compare-footprint-blend", |s| {
@@ -914,7 +914,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("checks-problem", |s| checks::scene(s, "problem")),
     ("checks-drc-selected", |s| checks::scene(s, "drc-selected")),
-    ("checks-stale", |s| checks::scene(s, "stale")), ("xray", xray::scenes::found), ("xray-dark", xray::scenes::found_dark), ("xray-narrowest", xray::scenes::narrowest), ("xray-heat", xray::scenes::heat), ("xray-heat-dark", xray::scenes::heat_dark), ("xray-3d", xray::scenes::found_3d), ("xray-3d-dark", xray::scenes::found_3d_dark), ("xray-3d-heat", xray::scenes::heat_3d), ("xray-stale", xray::scenes::stale), ("xray-running", xray::scenes::running), ("xray-supply", xray::scenes::supply), ("xray-supply-dark", xray::scenes::supply_dark),
+    ("checks-stale", |s| checks::scene(s, "stale")), ("xray", xray::scenes::found), ("xray-dark", xray::scenes::found_dark), ("xray-narrowest", xray::scenes::narrowest), ("xray-heat", xray::scenes::heat), ("xray-heat-dark", xray::scenes::heat_dark), ("xray-3d", xray::scenes::found_3d), ("xray-3d-dark", xray::scenes::found_3d_dark), ("xray-3d-bottom", xray::scenes::bottom_3d), ("xray-3d-heat", xray::scenes::heat_3d), ("xray-stale", xray::scenes::stale), ("xray-running", xray::scenes::running), ("xray-supply", xray::scenes::supply), ("xray-supply-dark", xray::scenes::supply_dark),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),

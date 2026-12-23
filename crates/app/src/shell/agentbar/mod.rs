@@ -456,41 +456,67 @@ fn run_id() -> String {
 
 pub fn submit(s: &mut State) {
     let prompt = s.agent_bar.edit.text.trim().to_owned();
-    if prompt.is_empty() || s.agent_bar.running.is_some() {
+    if prompt.is_empty() || !send(s, &prompt, &prompt, Sending::Chat) {
         return;
+    }
+    let bar = &mut s.agent_bar;
+    bar.edit = TextEdit::new("");
+    bar.edit.focused = true;
+    bar.menu = None;
+    if let Some(project) = bar.project.clone() {
+        bar.drafts.remove(&project);
+    }
+    bar.save();
+}
+
+pub(super) enum Sending {
+    Chat,
+    Check { search: bool },
+}
+
+pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -> bool {
+    let (fresh, search) = match sending {
+        Sending::Chat => (false, false),
+        Sending::Check { search } => (true, search),
+    };
+    if s.agent_bar.running.is_some() {
+        return false;
     }
     if s.engine.is_none() {
         s.agent_bar.problem = Some("Open a project before asking an agent.".to_owned());
-        return;
+        return false;
     }
     follow_project(s);
-    let Some(agent) = s.agent_bar.agent().cloned() else { return };
+    let Some(agent) = s.agent_bar.agent().cloned() else { return false };
     if s.agents.pending.is_some() {
         s.agent_bar.problem = Some("Another change waits for your review. Accept or reject it first.".to_owned());
-        return;
+        return false;
     }
     let (Some(port), Some(token)) = (s.agents.port, s.agents.token.clone()) else {
         s.agent_bar.problem = Some(format!("Agents cannot reach Kelvin: port {} is taken by another program. Close it and open the project again.", super::attach::port()));
-        return;
+        return false;
     };
     let home = s.agent_bar.home.get_or_insert_with(Home::of_this_computer);
     let Some(kelvin) = home.kelvin.clone() else {
         s.agent_bar.problem = Some("The kelvin command is missing beside Kelvin. Reinstall Kelvin so that agents can reach the design.".to_owned());
-        return;
+        return false;
     };
     let work_base = home.work.clone();
-    let Some(project) = s.agent_bar.project.clone() else { return };
+    let Some(project) = s.agent_bar.project.clone() else { return false };
     let vars: Vec<(String, String)> = std::env::vars().collect();
     let run = run_id();
     let work = work_base.join(store::key_of(&project));
-    let session = s.agent_bar.conversation.sessions.get(&agent.name).cloned();
+    let session = s.agent_bar.conversation.sessions.get(&agent.name).filter(|_| !fresh).cloned();
     let now = s.ui.now;
     let key = agent.key();
-    let warmed = warmed(s, &key, &prompt, now);
+    if fresh {
+        end_warm(s);
+    }
+    let warmed = (!fresh).then(|| warmed(s, &key, prompt, now)).flatten();
     let started = match warmed {
         Some(running) => Ok(running),
         None => {
-            let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt: &prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work }, vars);
+            let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work, search }, vars);
             Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, key })
         }
     };
@@ -503,20 +529,15 @@ pub fn submit(s: &mut State) {
                 crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
             }
             bar.expanded_steps.clear();
-            bar.conversation.turns.push(Turn { agent: agent.name.clone(), prompt, steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+            bar.conversation.turns.push(Turn { agent: agent.name.clone(), prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
             bar.save.clear();
             bar.running = Some(running);
-            bar.edit = TextEdit::new("");
-            bar.edit.focused = true;
             bar.problem = None;
-            bar.menu = None;
-            if let Some(project) = bar.project.clone() {
-                bar.drafts.remove(&project);
-            }
         }
         Err(error) => bar.problem = Some(format!("{} did not start: {error}. Check {}.", agent.name, agent.program.display())),
     }
     bar.save();
+    bar.running.is_some()
 }
 
 fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
@@ -527,13 +548,17 @@ fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
     (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, key: warm.key })
 }
 
-pub fn stop(s: &mut State) {
+fn end_warm(s: &mut State) {
     if let Some(warm) = s.agent_bar.warm.take() {
         s.agents.deny(&warm.run, &warm.sessions);
         for &session in &warm.sessions {
             s.cancel_agent_run(session);
         }
     }
+}
+
+pub fn stop(s: &mut State) {
+    end_warm(s);
     let Some(mut running) = s.agent_bar.running.take() else { return };
     running.process.stop();
     s.agents.deny(&running.run, &running.sessions);
@@ -598,13 +623,17 @@ pub fn poll(s: &mut State) -> bool {
     }
     if ended.is_some() || answered {
         let running = bar.running.take().expect("a run is running");
-        let codex = bar.agent().is_some_and(|agent| agent.like == agents::Like::Codex);
+        let like = bar.agent().map(|agent| agent.like);
         if let Some(turn) = bar.turn() {
             turn.outcome = match (&ended, turn.reply.is_empty()) {
                 (None, _) | (Some((true, _)), _) | (Some((false, _)), false) => Outcome::Answered,
                 (Some((false, last_error)), true) => {
                     let cause = last_error.clone().unwrap_or_else(|| format!("{agent} stopped without an answer"));
-                    Outcome::Failed(if codex { format!("{cause}. {}.", agents::CODEX_WITHOUT_CONFIG) } else { cause })
+                    Outcome::Failed(match like {
+                        Some(agents::Like::Codex) => format!("{cause}. {}.", agents::CODEX_WITHOUT_CONFIG),
+                        Some(agents::Like::Droid) if cause.contains("unknown option '--only-tools'") => "This Droid is too old: Kelvin needs its --only-tools option. Run droid update, then try again.".to_owned(),
+                        _ => cause,
+                    })
                 }
             };
         }

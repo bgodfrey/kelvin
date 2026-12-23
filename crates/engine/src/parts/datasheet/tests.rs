@@ -108,3 +108,33 @@ fn the_text_of_a_pdf_keeps_its_places() {
     let cells: Vec<(i64, &str)> = pages[0].lines[0].cells.iter().map(|cell| (cell.left.round() as i64, cell.text.as_str())).collect();
     assert_eq!(cells, [(72, "Pin No."), (172, "Symbol")]);
 }
+
+#[test]
+fn a_page_that_breaks_the_reader_does_not_lose_the_other_pages() {
+    let page = |content: u32| format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content} 0 R /Resources << /Font << /F1 7 0 R >> >> >>");
+    let stream = |content: &str| format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_string(),
+        page(5),
+        page(6),
+        stream("m"),
+        stream("BT /F1 10 Tf 72 700 Td (Pin No.) Tj ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_string(),
+    ];
+    let mut pdf = "%PDF-1.4\n".to_string();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    let table = pdf.len();
+    pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+    for offset in offsets {
+        pdf.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n", objects.len() + 1));
+    let pages = super::text::pages(pdf.as_bytes()).unwrap();
+    let read: Vec<(usize, String)> = pages.iter().map(|page| (page.number, page.text())).collect();
+    assert_eq!(read, [(1, String::new()), (2, "Pin No.".to_string())]);
+}

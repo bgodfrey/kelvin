@@ -109,6 +109,8 @@ fn main() {
             eprintln!("kelvin lib is deprecated. Use kelvin parts.");
         }
         kelvin_ax::parts::run(&argv[2..])
+    } else if argv.get(1).is_some_and(|command| command == "check") {
+        kelvin_ax::check::run(&argv[2..])
     } else if argv.get(1).is_some_and(|command| command == "plugin") {
         kelvin_ax::plugin::run(&argv[2..])
     } else if kelvin_ax::cli::pcb_studio::wanted(&argv) {

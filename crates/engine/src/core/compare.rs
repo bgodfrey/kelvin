@@ -114,8 +114,16 @@ fn id(args: &Args) -> u32 {
     u32::try_from(args.int("id")).unwrap_or(0)
 }
 
+fn not_a_finding(review: &Review, id: u32) -> Result<(), ReviewError> {
+    match review.pins.iter().any(|pin| pin.id == id && pin.finding.is_some()) {
+        true => Err(ReviewError::Finding(id)),
+        false => Ok(()),
+    }
+}
+
 pub(super) fn pin_resolve(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     change(project, |_, review| {
+        not_a_finding(review, id(args))?;
         review.resolve(id(args), args.bool("resolved"))?;
         Ok(json!({ "id": id(args), "resolved": args.bool("resolved") }))
     })
@@ -123,6 +131,7 @@ pub(super) fn pin_resolve(project: Option<&VcsProject>, args: &Args) -> Result<V
 
 pub(super) fn pin_remove(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     change(project, |_, review| {
+        not_a_finding(review, id(args))?;
         review.remove(id(args))?;
         Ok(json!({ "removed": id(args) }))
     })

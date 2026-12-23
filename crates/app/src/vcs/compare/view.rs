@@ -210,6 +210,9 @@ fn ago(created: u64) -> String {
 
 fn pin_actions(pin: &Pin, k: &Kit, place: &str) -> El {
     let (id, resolved) = (pin.id, pin.resolved);
+    if pin.finding.is_some() {
+        return row().child(text("Dismiss this in Checks, under Chips.").key(format!("compare-{place}-finding-{id}")).font(ty::LABEL).wrap());
+    }
     row().gap(6.0)
         .child(
             Button::new(if resolved { "Reopen" } else { "Resolve" })

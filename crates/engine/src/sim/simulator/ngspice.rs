@@ -283,6 +283,11 @@ fn run_text(loaded: &Loaded, command: &str) -> bool {
     unsafe { (loaded.command)(command.as_ptr().cast_mut()) == 0 }
 }
 
+fn altered_device(command: &str) -> Option<String> {
+    let device = command.strip_prefix("alter @").or_else(|| command.strip_prefix("altermod @"))?;
+    device.split(['[', '=']).next().map(str::to_lowercase)
+}
+
 fn text_array(array: *mut *mut c_char) -> Vec<String> {
     let mut names = Vec::new();
     let mut at = array;
@@ -373,6 +378,21 @@ impl Loaded {
         asked
     }
 
+    fn circuit_was_not_parsed(&self) -> bool {
+        const NONE: &str = "no circuit loaded";
+        self.ask("showmod kelvin").contains(NONE) && !self.ask("state").contains(NONE)
+    }
+
+    // Forced by ngspice 36: `alter` and `altermod` end the program when the circuit was not parsed; the line is the one that ngspice 46 prints then.
+    fn tune(&self, command: &str) {
+        match altered_device(command).filter(|_| self.circuit_was_not_parsed()) {
+            Some(device) => output().push_str(&format!("Error: no such device or model name {device}\n")),
+            None => {
+                run_text(self, command);
+            }
+        }
+    }
+
     fn vector(&self, plot: &str, name: &str) -> Option<Vector> {
         let wanted = CString::new(format!("{plot}.{name}")).ok()?;
         let info = unsafe { (self.vec_info)(wanted.as_ptr().cast_mut()).as_ref() }?;
@@ -396,16 +416,26 @@ impl Loaded {
 
     fn collect(&self, log: String) -> SimResults {
         let current = unsafe { (self.cur_plot)().as_ref().map(|first| CStr::from_ptr(first).to_string_lossy().into_owned()) }.unwrap_or_default();
+        // Forced by ngspice 36: the first command after a run prints "Background thread stopped" before its own answer.
+        self.ask("echo");
         let mut plots = Vec::new();
+        let mut shown = current.clone();
+        // Forced by ngspice 36: `setplot` ends the program when the circuit was not parsed, and then the current plot is the only one.
+        let mut show = |name: &str| {
+            if shown != name {
+                run_text(self, &format!("setplot {name}"));
+                shown = name.to_string();
+            }
+        };
         for name in text_array(unsafe { (self.all_plots)() }) {
             let Ok(plot) = CString::new(name.clone()) else { continue };
             let vectors = text_array(unsafe { (self.all_vecs)(plot.as_ptr().cast_mut()) }).iter().filter_map(|vector| self.vector(&name, vector)).collect();
-            run_text(self, &format!("setplot {name}"));
+            show(&name);
             let title = self.ask("echo $curplottitle");
             let plot_name = self.ask("echo $curplotname");
             plots.push(Plot { name, raw: RawPlot { title, plot_name, vectors } });
         }
-        run_text(self, &format!("setplot {current}"));
+        show(&current);
         SimResults { log, plots, current_plot: current }
     }
 
@@ -532,7 +562,7 @@ impl Ngspice {
             return Ok(ended(std::mem::take(&mut *output())));
         }
         for command in &session.after_load {
-            run_text(loaded, command);
+            loaded.tune(command);
         }
         if stopped() {
             return Ok(ended(std::mem::take(&mut *output())));

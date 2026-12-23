@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::kiid::Kiid;
-use kelvin_plugins::{FILE_NAME, Failure, Invocation, Level, Mode, Plugin, Registry, Runner, Runtime, Scope, Test, listing, outcome, scope_of};
+use kelvin_plugins::{Caller, FILE_NAME, Failure, Invocation, Mode, Plugin, Registry, Runner, Runtime, Scope, Test, listing, outcome, scope_of};
 use serde_json::{Map, Value, json};
 
 use crate::strip::Camera;
@@ -41,10 +41,10 @@ pub struct Tested {
     pub new_errors: bool,
 }
 
-pub fn test(runner: &mut Runner, plugin: &Plugin, board: &Path, params: &Map<String, Value>, selection: &[String], level: Level) -> Result<Tested, Failure> {
+pub fn test(runner: &Runner, plugin: &Plugin, board: &Path, params: &Map<String, Value>, selection: &[String]) -> Result<Tested, Failure> {
     let mut before = None;
     let mut previewed = None;
-    let run = kelvin_plugins::test(runner, plugin, board, params, selection, level, |engine| {
+    let run = kelvin_plugins::test(runner, plugin, board, params, selection, |engine| {
         before = Camera::of(engine).and_then(|camera| camera.picture(engine).map(|picture| (camera, picture, crate::strip::boxes(engine))));
     })?;
     if plugin.preview.is_some() {
@@ -268,7 +268,7 @@ fn command(args: &[String]) -> Result<Ran, String> {
             let board = board()?;
             let plugin = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
             allowed_here(&plugin)?;
-            let mut tested = test(&mut Runner::default(), &plugin, &board, &options.params, &options.select, Level::All).map_err(said)?;
+            let mut tested = test(&Runner::new(Caller::User), &plugin, &board, &options.params, &options.select).map_err(said)?;
             if let Some(png) = &tested.png {
                 let id = tested.report["plugin"].as_str().unwrap_or("plugin").split(' ').next().unwrap_or("plugin").to_string();
                 let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{id}.png")));
@@ -289,8 +289,8 @@ fn command(args: &[String]) -> Result<Ran, String> {
             let _claim = (!options.preview).then(|| crate::claim::take(&board)).transpose()?;
             let mut engine = open(&board).map_err(said)?;
             let mode = if options.preview { Mode::Preview } else { Mode::Apply };
-            let invocation = Invocation { params: &options.params, selection: &options.select, callable: Vec::new(), mode, limits: None, external: true, level: Level::All };
-            let ran = Runner::default().run(&mut engine, &plugin, invocation).map_err(said)?;
+            let invocation = Invocation { params: &options.params, selection: &options.select, callable: Vec::new(), mode, limits: None, external: true };
+            let ran = Runner::new(Caller::User).run(&mut engine, &plugin, invocation).map_err(said)?;
             let mut report = outcome(&ran);
             let mut code = i32::from(ran.result.is_err());
             let save = ran.result.is_ok() && !options.preview && !ran.diff.is_empty();
@@ -312,7 +312,7 @@ fn command(args: &[String]) -> Result<Ran, String> {
             let board = board()?;
             let plugin = find(&argument()?, options.project.as_deref().or_else(|| board.parent())).map_err(said)?;
             let mut engine = open(&board).map_err(said)?;
-            let shown = Runner::default().preview(&mut engine, &plugin, &options.params, &options.select).map_err(said)?;
+            let shown = Runner::new(Caller::User).preview(&mut engine, &plugin, &options.params, &options.select).map_err(said)?;
             let mut report = json!({ "shapes": shown.shapes.len(), "facts": shown.facts, "problems": shown.problems });
             if let Some(png) = crate::strip::preview(&engine, &shown) {
                 let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{}-preview.png", plugin.manifest.id)));

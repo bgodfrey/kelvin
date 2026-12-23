@@ -176,7 +176,7 @@ fn a_built_in_preview_on_a_snapshot_says_what_it_says_on_the_engine() {
         let values = s.plugin_values(&panel);
         let plugin = s.native.plugin(id).cloned().expect("a built-in");
         s.native.panel = Some(panel);
-        let on_engine = Runner::default().preview(s.engine.as_mut().unwrap(), &plugin, &values, &[]);
+        let on_engine = Runner::new(kelvin_plugins::Caller::User).preview(s.engine.as_mut().unwrap(), &plugin, &values, &[]);
         s.preview_now();
         let on_snapshot = looking(&s).shown.clone().expect("an answer");
         assert_eq!(format!("{on_snapshot:?}"), format!("{on_engine:?}"), "{id}");

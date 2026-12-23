@@ -103,6 +103,8 @@ It exits with `0` when Kelvin is up to date or the update is ready or installing
 - `kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod]` checks local files and compares pin and pad numbers. It exits with `0` for clean checks, `5` for findings, `3` for unreadable input, and `1` for bad usage.
 - `kelvin lib` is a deprecated alias for `kelvin parts`.
 
+`kelvin check parts PROJECT` prints every part and net as the datasheet check reads them, and `kelvin check findings PROJECT` prints what it reported. `kelvin check allow PROJECT` permits datasheet downloads and web search for that project, `kelvin check dismiss PROJECT ID REASON` dismisses a finding, and `kelvin check clear PROJECT` deletes the stored datasheets. See [Checks](checks.md#check-the-design-against-its-datasheets).
+
 ## Plugins
 
 ```text

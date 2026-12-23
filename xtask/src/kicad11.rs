@@ -18,19 +18,7 @@ struct Counts {
 
 pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad11");
-    let mut files = Vec::new();
-    let mut pending = vec![root.join("demos"), root.join("qa/data")];
-    while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                pending.push(path);
-            } else {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
+    let files = files(&root);
     let mut counts: BTreeMap<&str, Counts> = BTreeMap::new();
     let mut failures = Vec::new();
     for path in files {
@@ -74,7 +62,24 @@ pub fn roundtrip(filter: Option<&str>) -> ExitCode {
     if failures.is_empty() && !counts.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn newer(path: &Path) -> Option<&'static str> {
+pub(crate) fn files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.join("demos"), root.join("qa/data")];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+pub(crate) fn newer(path: &Path) -> Option<&'static str> {
     let (kind, known) = match path.extension()?.to_str()? {
         "kicad_pcb" => ("kicad_pcb", SEXPR_BOARD_FILE_VERSION),
         "kicad_mod" => ("kicad_mod", SEXPR_BOARD_FILE_VERSION),

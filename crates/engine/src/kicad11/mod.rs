@@ -27,6 +27,11 @@ pub struct Origin {
     unseen: Vec<Unseen>,
 }
 
+// Forced by KiCad: on Windows it writes CRLF, and Kelvin's text writer turns each newline of its own output into CRLF.
+fn lf(source: &str) -> String {
+    source.replace("\r\n", "\n")
+}
+
 pub(crate) struct View {
     pub text: String,
     kind: Kind,
@@ -45,7 +50,7 @@ impl View {
         if version <= ten || version > eleven {
             return Ok(None);
         }
-        let renamed = view::rename(source, kind)?;
+        let renamed = view::rename(&lf(source), kind)?;
         let mut text = view::hide(&renamed, kind, ten)?;
         let bold = version >= bold::VERSION;
         if bold {
@@ -56,7 +61,7 @@ impl View {
     }
 
     pub(crate) fn origin(self, source: &str, base: String) -> Origin {
-        Origin { kind: self.kind, original: source.to_owned(), renamed: self.renamed, base, bold: self.bold, unseen: self.unseen }
+        Origin { kind: self.kind, original: lf(source), renamed: self.renamed, base, bold: self.bold, unseen: self.unseen }
     }
 }
 

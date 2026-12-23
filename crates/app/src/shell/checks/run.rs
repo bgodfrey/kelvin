@@ -154,9 +154,10 @@ pub struct Running {
 
 pub struct Checks {
     pub shown: Checker,
+    pub datasheets: Box<super::datasheets::Datasheets>,
     pub running: Option<Running>,
     pub(in crate::shell) fill: Option<super::super::zone_fill::Run>,
-    pub(in crate::shell) after_edit: super::after_edit::AfterEdit,
+    pub(in crate::shell) after_edit: Box<super::after_edit::AfterEdit>,
     pub drc: Option<Finished<DrcMarkers>>,
     pub erc: Option<Finished<ErcMarkers>>,
     severities: [i32; 2],
@@ -190,9 +191,10 @@ impl Default for Checks {
     fn default() -> Checks {
         Checks {
             shown: Checker::Electrical,
+            datasheets: Default::default(),
             running: None,
             fill: None,
-            after_edit: super::after_edit::AfterEdit::default(),
+            after_edit: Default::default(),
             drc: None,
             erc: None,
             severities: [RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING; 2],
@@ -483,6 +485,7 @@ impl State {
     }
 
     pub(in crate::shell) fn run_erc(&mut self) {
+        super::datasheets::close(self);
         if self.checks.running.is_some() {
             return;
         }
@@ -507,6 +510,7 @@ impl State {
     }
 
     pub(in crate::shell) fn run_drc(&mut self) {
+        super::datasheets::close(self);
         if self.checks.running.is_some() {
             return;
         }
@@ -822,14 +826,9 @@ impl State {
     }
 
     pub(in crate::shell) fn mark_board(&mut self) {
-        let markers: Vec<(V2, Severity)> = self
-            .checks
-            .drc
-            .iter()
-            .flat_map(|f| &f.markers.markers)
-            .filter(|m| m.drawn())
-            .map(|m| (m.position, severity_of(&m.node)))
-            .collect();
+        let markers: Vec<(V2, Severity)> = self.checks.datasheets.board_marks().unwrap_or_else(|| {
+            self.checks.drc.iter().flat_map(|f| &f.markers.markers).filter(|m| m.drawn()).map(|m| (m.position, severity_of(&m.node))).collect()
+        });
         if let Some(pcb) = self.pcb.as_mut() {
             pcb.mark(&mut self.canvases[BOARD].scene, markers);
         }

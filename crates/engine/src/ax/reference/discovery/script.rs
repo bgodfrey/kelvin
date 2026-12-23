@@ -101,7 +101,7 @@ mod tests {
                 let under = |name: &str| outer.as_ref().map_or_else(|| name.to_owned(), |outer| format!("{outer}.{name}"));
                 let named = |keyword: &str| bare.strip_prefix(keyword).and_then(|rest| rest.split([' ', ':']).next());
                 scopes.push(match named("interface ") {
-                    Some(interface) => ["Export", "Parts", "Sim"].into_iter().find(|group| interface.strip_prefix("Kelvin") == Some(*group)).map(|group| format!("kelvin.{}", group.to_lowercase())),
+                    Some(interface) => ["Check", "Export", "Parts", "Sim"].into_iter().find(|group| interface.strip_prefix("Kelvin") == Some(*group)).map(|group| format!("kelvin.{}", group.to_lowercase())),
                     None => named("namespace ").or_else(|| named("const ")).map(under),
                 });
             } else if rest.starts_with(['(', '<']) {

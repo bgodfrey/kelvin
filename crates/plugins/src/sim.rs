@@ -694,7 +694,7 @@ mod tests {
     }
 
     fn script_value(engine: &mut Engine, source: &str) -> Value {
-        let outcome = crate::run(engine, crate::run::Script::agent(source, crate::Permissions::all()), crate::Mode::Apply);
+        let outcome = crate::run(engine, crate::run::Script::agent(source, crate::Caller::User), crate::Mode::Apply);
         match outcome.result {
             Ok(value) => value.unwrap_or(Value::Null),
             Err(failure) => panic!("{failure}"),
@@ -971,7 +971,7 @@ mod tests {
     fn a_session_below_level_all_starts_no_simulator() {
         let mut engine = engine("sim-divider");
         let script = "return kelvin.sim.run({command: '.op\\n.control\\nshell true\\n.endc'})";
-        let outcome = crate::run(&mut engine, crate::run::Script::agent(script, crate::policy::Level::Project.permissions()), crate::Mode::Apply);
+        let outcome = crate::run(&mut engine, crate::run::Script::agent(script, crate::Caller::Server(crate::Level::Project)), crate::Mode::Apply);
         let refused = outcome.result.expect_err("the simulator can run programs").to_string();
         assert!(refused.contains("needs level all"), "{refused}");
         let run = crate::policy::operation("sim.run").unwrap();

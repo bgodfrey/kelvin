@@ -62,6 +62,12 @@ kelvin.parts.search	look up LCSC stock price and manufacturer number online|sour
 kelvin.parts.import	download symbol footprint and 3d model of an LCSC number into the project library
 kelvin.parts.specFromDatasheet	extract the pin table and land pattern from a datasheet PDF into a part spec
 kelvin.parts.create	draw a part spec into the project library as symbol and footprint
+kelvin.check.design	list every part value pin and net to compare with datasheets
+kelvin.check.report	record a mistake found by reading a datasheet with the page that shows it
+kelvin.check.withdraw	take back a datasheet finding that turned out wrong	remove a false alarm of this run from the check
+kelvin.check.findings	list the datasheet check findings and the dismissed ones
+kelvin.check.datasheets	download the datasheets of the chips on the board|check my board before ordering
+kelvin.check.unchecked	say which parts the datasheet check could not look at|list the chips left out of the check with a reason
 kelvin.datasheet	search the text pages and headings of a datasheet PDF|find thermal resistance or pin configuration in the document
 kelvin.sim.run	spice simulate the circuit transient AC or DC|measure voltage waveforms while tuning component values
 kelvin.panel.plan	preview panel geometry rails tabs and problems without writing|try an array of boards before saving

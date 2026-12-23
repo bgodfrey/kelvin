@@ -125,7 +125,7 @@ pub fn running(s: &mut State) {
         eprintln!("kelvin: scene set-up plugin-running: no engine is open");
         return;
     };
-    let Ok(session) = Session::start(engine, Script::agent("for (;;) {}", kelvin_plugins::Permissions::all()), Mode::Park) else {
+    let Ok(session) = Session::start(engine, Script::agent("for (;;) {}", kelvin_plugins::Caller::User), Mode::Park) else {
         eprintln!("kelvin: scene set-up plugin-running: the plugin session did not start");
         return;
     };

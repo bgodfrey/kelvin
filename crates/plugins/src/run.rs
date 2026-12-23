@@ -10,6 +10,7 @@ use kelvin_engine::pcb::board::Board;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+use crate::check;
 use crate::clock::{Clock, Limits, Over};
 use crate::error::Failure;
 use crate::guest::{Event, Guest};
@@ -19,7 +20,7 @@ use crate::invoke;
 use crate::logs::{LogSink, Logs};
 use crate::manifest::Runtime;
 use crate::outputs::Outputs;
-use crate::policy::{Level, Permissions};
+use crate::policy::{Caller, Level, Permissions};
 use crate::registry::Plugin;
 use crate::sandbox;
 
@@ -36,6 +37,7 @@ pub struct Script {
     pub params: Value,
     pub label: String,
     pub author: Author,
+    pub(crate) caller: Caller,
     pub permissions: Permissions,
     pub selection: Vec<String>,
     pub limits: Limits,
@@ -48,14 +50,15 @@ pub struct Script {
 }
 
 impl Script {
-    pub fn agent(source: impl Into<String>, permissions: Permissions) -> Script {
+    pub fn agent(source: impl Into<String>, caller: Caller) -> Script {
         Script {
             source: source.into(),
             file: "script.js".to_string(),
             params: json!({}),
             label: "Agent script".to_string(),
             author: Author::Agent { name: "Agent".to_string() },
-            permissions,
+            caller,
+            permissions: caller.permissions(),
             selection: Vec::new(),
             limits: Limits::default(),
             callable: Vec::new(),
@@ -141,6 +144,8 @@ pub struct Session {
     clock: Arc<Clock>,
     heap: Arc<Heap>,
     held: Option<(String, String, Instant)>,
+    aside: Option<check::Aside>,
+    prepared: bool,
     review_writes: bool,
     approved: bool,
     result: Option<Result<String, Failure>>,
@@ -200,7 +205,7 @@ impl Session {
             Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
             Err(failure) => (Vec::new(), Some(Err(failure))),
         };
-        Session { state, frames, clock, heap, held: None, review_writes: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None }
+        Session { state, frames, clock, heap, held: None, aside: None, prepared: false, review_writes: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None }
     }
 
     pub fn review_file_writes(&mut self) {
@@ -227,12 +232,18 @@ impl Session {
         self.state.by_user = true;
     }
 
-    pub(crate) fn attached(&mut self) {
-        self.state.attached = true;
-    }
-
     pub fn elapsed(&self) -> Duration {
         self.clock.total()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pdfs_read(&self) -> usize {
+        self.state.datasheets.pages.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_fetch(&mut self, fetch: check::Fetch) {
+        self.state.datasheets.fetch = fetch;
     }
 
     pub fn stop_handle(&self) -> Arc<Clock> {
@@ -254,11 +265,38 @@ impl Session {
                         self.held = Some((op, args, sent));
                         return Progress::Waiting;
                     }
+                    if !self.prepared {
+                        if self.aside.is_none() {
+                            self.aside = check::aside(engine, &self.state, &op, &args);
+                        }
+                        if let Some(aside) = &self.aside {
+                            if self.clock.stopped() {
+                                let failure = Failure::new("cancelled", &self.file, "the run was stopped before it finished", "run it again");
+                                self.abandon(failure);
+                                continue;
+                            }
+                            let done = aside.wait(deadline.saturating_duration_since(Instant::now()));
+                            if let Ok(None) = done {
+                                self.held = Some((op, args, sent));
+                                return Progress::Waiting;
+                            }
+                            self.aside = None;
+                            self.prepared = true;
+                            match done {
+                                Ok(Some(check::Prepared::Fetched(fetched))) => self.state.datasheets.fetched = Some(fetched),
+                                Ok(Some(check::Prepared::Read(path, Some(pages)))) => {
+                                    self.state.datasheets.pages.insert(path, pages);
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
                     if !heavy && !engine_free(&op) {
                         self.held = Some((op, args, sent));
                         return Progress::Heavy;
                     }
                     self.approved = false;
+                    self.prepared = false;
                     self.answer(engine, op, args, sent);
                     if heavy {
                         deadline = (Instant::now() + patience).min(started + BATCH);
@@ -457,6 +495,7 @@ impl Session {
                 _ => Host { engine, state }.call(&op, args).map(Ok),
             }
         }));
+        state.datasheets.fetched = None;
         let cancelled = interrupted.load(Ordering::Relaxed);
         engine.set_interrupt(None);
         self.state.interrupt = None;
@@ -497,6 +536,7 @@ impl Session {
         self.frames.iter_mut().for_each(|frame| frame.guest.abandon());
         self.frames.clear();
         self.held = None;
+        self.aside = None;
         self.result = Some(Err(failure));
     }
 
@@ -582,7 +622,6 @@ mod refill_tests {
     use kelvin_engine::pcb::zone::Zone;
 
     use super::{Mode, Outcome, Script, run};
-    use crate::Permissions;
 
     const ZONE: &str = "eeeeeeee-0000-4000-8000-0000000000a1";
     const INTO_POUR: &str = "kelvin.apply('item.move', {ids: ['P1'], dx: mm(-20)})";
@@ -597,7 +636,7 @@ mod refill_tests {
     }
 
     fn go(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
-        let outcome = run(engine, Script::agent(source, Permissions::all()), mode);
+        let outcome = run(engine, Script::agent(source, crate::Caller::User), mode);
         assert!(outcome.result.is_ok(), "{:?}", outcome.result.as_ref().err().map(ToString::to_string));
         outcome
     }
@@ -661,7 +700,6 @@ mod build_rollback_tests {
     use serde_json::{Value, json};
 
     use super::{Mode, Outcome, Script, run};
-    use crate::Permissions;
 
     const SCHEMATIC: &str = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n";
     const BOARD: &str = "(kicad_pcb\n\t(version 20260206)\n\t(generator \"pcbnew\")\n\t(generator_version \"10.0\")\n\t(general (thickness 1.6))\n\t(paper \"A4\")\n\t(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(net 0 \"\")\n)\n";
@@ -682,7 +720,7 @@ mod build_rollback_tests {
     }
 
     fn go(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
-        let outcome = run(engine, Script::agent(source, Permissions::all()), mode);
+        let outcome = run(engine, Script::agent(source, crate::Caller::User), mode);
         assert!(outcome.result.is_ok(), "{:?}", outcome.result.as_ref().err().map(ToString::to_string));
         outcome
     }

@@ -1,6 +1,7 @@
 mod anchors;
 mod builtin;
 mod changed;
+mod check;
 mod clock;
 mod datasheet;
 mod digest;
@@ -48,7 +49,7 @@ pub use invoke::{Invocation, Runner, SELECTION, asks_to_open, files_of_project, 
 pub use logs::Logs;
 pub use manifest::{FILE_NAME, MANIFEST_REFERENCE, Manifest, Mount, Param, ParamKind, Runtime, valid_id};
 pub use outside::{admit, barred_query, refused_in_preview, runs_alone, staged_inside};
-pub use policy::{Level, Operation, Permission, Permissions, Route, file_arguments, level_for, operation, project_needs, route_of};
+pub use policy::{Caller, Level, Operation, Permission, Permissions, Route, file_arguments, level_for, operation, project_needs, route_of};
 pub use reads::{matches, wanted};
 pub use report::{REPLY_RESULT_BYTES, changes, footprint_wizard, listing, outcome, reply};
 pub use saved::{command_id, save_command};

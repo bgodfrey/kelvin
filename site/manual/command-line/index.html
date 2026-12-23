@@ -89,6 +89,7 @@ kelvin pcb stitch board.kicad_pcb --net GND --along edge --spacing 2</code></pre
 <li><code>kelvin parts check [LIBRARY.kicad_sym] [FOOTPRINT.kicad_mod]</code> checks local files and compares pin and pad numbers. It exits with <code>0</code> for clean checks, <code>5</code> for findings, <code>3</code> for unreadable input, and <code>1</code> for bad usage.</li>
 <li><code>kelvin lib</code> is a deprecated alias for <code>kelvin parts</code>.</li>
 </ul>
+<p><code>kelvin check parts PROJECT</code> prints every part and net as the datasheet check reads them, and <code>kelvin check findings PROJECT</code> prints what it reported. <code>kelvin check allow PROJECT</code> permits datasheet downloads and web search for that project, <code>kelvin check dismiss PROJECT ID REASON</code> dismisses a finding, and <code>kelvin check clear PROJECT</code> deletes the stored datasheets. See <a href="/manual/checks/#check-the-design-against-its-datasheets">Checks</a>.</p>
 <h2 id="plugins">Plugins</h2>
 <div class="term" data-name="Output" data-copy><div class="term-head"><span>Output</span></div><pre><code>kelvin plugin list
 kelvin plugin scaffold my-plugin --name &quot;My plugin&quot;

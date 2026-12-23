@@ -57,6 +57,11 @@ pub fn found_3d_dark(s: &mut State) {
     found_3d(s);
 }
 
+pub fn bottom_3d(s: &mut State) {
+    found_3d(s);
+    s.run(Action::V3dViewBottom);
+}
+
 pub fn heat_3d(s: &mut State) {
     heat(s);
     s.run(Action::View3d);

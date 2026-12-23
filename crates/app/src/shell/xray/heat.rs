@@ -23,11 +23,46 @@ pub(super) fn verdict(k: &Kit, c: &Colors, base: &Base) -> El {
         format!("Kelvin does not know how warm {whose} may get, so it cannot say whether this is a problem. A datasheet states the highest temperature.")
     });
     let mut body = col().key("xray-verdict").gap(step::S1).label(said.clone()).child(text(said).font(ty::BODY_STRONG).color(c.ink).wrap()).children(unjudged.map(|unjudged| line(unjudged, c))).child(line("In a 25 \u{b0}C room, in still air.".to_string(), c));
+    if let Some(doubt) = doubt(base) {
+        body = body.child(col().key("xray-heat-doubt").child(line(doubt, c)));
+    }
     if let Some(hot) = warmest {
         let area = hot.bounds;
         body = body.child(row().child(plain_button(k, "xray-show-hot", &format!("Show {}", hot.part), move |s| s.xray_show_area(area))));
     }
     body
+}
+
+fn warmest_first(base: &Base, parts: &[String]) -> Vec<String> {
+    let mut parts = parts.to_vec();
+    parts.sort_by_key(|part| base.hot.iter().position(|hot| hot.part == *part).unwrap_or(usize::MAX));
+    parts
+}
+
+fn some_of(parts: &[String]) -> String {
+    match parts.len() {
+        1..=3 => parts.join(", "),
+        more => format!("{} and {} more", parts[..3].join(", "), more - 3),
+    }
+}
+
+fn doubt(base: &Base) -> Option<String> {
+    let (over, out) = (&warmest_first(base, &base.report.heat_overstated), &warmest_first(base, &base.report.heat_left_out));
+    let cooler = (!over.is_empty()).then(|| format!("{} may be cooler than shown, because {} power on", some_of(over), if over.len() == 1 { "it passes" } else { "they pass" }));
+    let warmer = (!out.is_empty()).then(|| format!("{} may be warmer than shown, because {} not counted", some_of(out), if out.len() == 1 { "its current is" } else { "their currents are" }));
+    let said: Vec<String> = [cooler, warmer].into_iter().flatten().collect();
+    (!said.is_empty()).then(|| format!("{}.", said.join("; ")))
+}
+
+fn note_of(base: &Base, part: &str) -> Option<&'static str> {
+    let listed = |parts: &[String]| parts.iter().any(|listed| listed == part);
+    if listed(&base.report.heat_left_out) {
+        Some("own heat not counted")
+    } else if listed(&base.report.heat_overstated) {
+        Some("may be cooler")
+    } else {
+        (!heats_itself(base, part)).then_some("warmed by what is near it")
+    }
 }
 
 fn heats_itself(base: &Base, part: &str) -> bool {
@@ -38,7 +73,7 @@ pub(super) fn rows(c: &Colors, base: &Base) -> El {
     let mut list = col().key("xray-hot-rows").px(step::S2).role("listbox").label("Parts, warmest first");
     for (at, hot) in base.hot.iter().enumerate() {
         let said = format!("{} \u{b0}C", rounded(hot.celsius, 0));
-        let by = (!heats_itself(base, &hot.part)).then_some("warmed by what is near it");
+        let by = note_of(base, &hot.part);
         let area = hot.bounds;
         list = list.child(
             row()

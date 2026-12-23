@@ -42,7 +42,7 @@ pub(crate) fn engine(name: &str) -> Engine {
 }
 
 pub(crate) fn go(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
-    run(engine, Script::agent(source, crate::Permissions::all()), mode)
+    run(engine, Script::agent(source, crate::Caller::User), mode)
 }
 
 pub(crate) fn value(outcome: Outcome) -> Value {
@@ -109,8 +109,8 @@ fn align_to_grid_snaps_a_part_700_nm_off_the_grid() {
     assert_eq!(value(go(&mut engine, r#"kelvin.footprint("R1").x"#, Mode::Apply)), json!(110_490_700));
     let plugin = Plugin::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/align-to-grid"), Scope::User).unwrap();
     let params = json!({ "refs": "R1", "grid_mm": 1.27, "move_routed": false, "keep_rules": false, "refill": false });
-    let invocation = Invocation { params: params.as_object().unwrap(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::All };
-    value(Runner::default().run(&mut engine, &plugin, invocation).unwrap());
+    let invocation = Invocation { params: params.as_object().unwrap(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    value(Runner::new(crate::Caller::User).run(&mut engine, &plugin, invocation).unwrap());
     assert_eq!(value(go(&mut engine, r#"kelvin.footprint("R1").x"#, Mode::Apply)), json!(110_490_000));
 }
 
@@ -134,7 +134,7 @@ fn a_preview_or_a_throw_leaves_history_and_the_unsaved_state_alone() {
 fn endless_scripts_and_memory_hogs_are_stopped() {
     let mut engine = engine("limits");
     let limited = |source: &str| {
-        let mut script = Script::agent(source, crate::Permissions::all());
+        let mut script = Script::agent(source, crate::Caller::User);
         script.limits = Limits { cpu: Duration::from_millis(200), memory: 32 << 20, ..Limits::default() };
         script
     };
@@ -185,7 +185,7 @@ fn the_sandbox_has_no_way_out() {
 #[test]
 fn permissions_are_checked_against_what_changed() {
     let mut engine = engine("permissions");
-    let mut script = Script::agent(MOVE, crate::Permissions::all());
+    let mut script = Script::agent(MOVE, crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::BoardRead]);
     let text = error(run(&mut engine, script, Mode::Apply));
     assert!(text.contains("board.write"), "{text}");
@@ -244,29 +244,29 @@ entry = "plugin.py"
 permissions = ["board.read", "board.write"]
 "#;
 
-fn python(runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
+fn python(runner: &Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
     python_within(60, runner, engine, dir, body)
 }
 
-fn python_within(seconds: u64, runner: &mut Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
+fn python_within(seconds: u64, runner: &Runner, engine: &mut Engine, dir: &std::path::Path, body: &str) -> Outcome {
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), format!("def run(kelvin, params):\n{body}")).unwrap();
     let plugin = Plugin::load(dir, Scope::User).unwrap();
     let limits = Limits { cpu: Duration::from_secs(seconds), ..crate::python::limits() };
-    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits), external: false, level: crate::Level::All };
+    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: Some(limits), external: false };
     runner.run(engine, &plugin, invocation).unwrap()
 }
 
 #[test]
 fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
     let (mut engine, dir) = (engine("python"), crate::testing::scratch("python-plugin"));
-    let mut runner = Runner::default();
+    let runner = Runner::new(crate::Caller::User);
     let moved = r#"    r = kelvin.footprint("R1")
     kelvin.apply("item.move", {"ids": [r["id"]], "dx": kelvin.mm(1)})
 "#;
-    let first = python(&mut runner, &mut engine, &dir, &format!("{moved}    return kelvin.footprint('R1')['x']"));
+    let first = python(&runner, &mut engine, &dir, &format!("{moved}    return kelvin.footprint('R1')['x']"));
     assert_eq!(value(first), json!(111_130_000));
-    let edited = python(&mut runner, &mut engine, &dir, "    return 'edited'");
+    let edited = python(&runner, &mut engine, &dir, "    return 'edited'");
     assert_eq!(value(edited), json!("edited"));
     for (body, said) in [
         ("    while True: pass", "time"),
@@ -276,20 +276,20 @@ fn python_reloads_edits_and_a_lost_worker_changes_nothing() {
         ("    kelvin.footprint('R9')", "plugin.py:"),
     ] {
         let seconds = if said == "time" { 1 } else { 60 };
-        let outcome = python_within(seconds, &mut runner, &mut engine, &dir, &format!("{moved}{body}"));
+        let outcome = python_within(seconds, &runner, &mut engine, &dir, &format!("{moved}{body}"));
         assert!(outcome.diff.is_empty());
         let text = error(outcome);
         assert!(text.contains(said) && !text.contains("<string>"), "{text}");
     }
     assert_eq!(engine.undo_depth(), 1);
-    assert_eq!(value(python(&mut runner, &mut engine, &dir, "    return kelvin.footprint('R1')['x']")), json!(111_130_000));
+    assert_eq!(value(python(&runner, &mut engine, &dir, "    return kelvin.footprint('R1')['x']")), json!(111_130_000));
 }
 
 #[test]
 fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
     let mut engine = engine("stepped");
     let endless = "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); for (;;) {}";
-    let mut session = Session::start(&mut engine, Script::agent(endless, crate::Permissions::all()), Mode::Park).unwrap();
+    let mut session = Session::start(&mut engine, Script::agent(endless, crate::Caller::User), Mode::Park).unwrap();
     let mut heavy = 0;
     let started = std::time::Instant::now();
     while started.elapsed() < Duration::from_millis(300) {
@@ -304,7 +304,7 @@ fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
     }
     assert!((1..=2).contains(&heavy), "one hand-over at most for each of the two engine calls, got {heavy}");
     assert!(engine.drafting() && engine.undo().is_none() && engine.save().is_err());
-    assert!(Session::start(&mut engine, Script::agent("1", crate::Permissions::all()), Mode::Apply).err().unwrap().to_string().contains("busy"));
+    assert!(Session::start(&mut engine, Script::agent("1", crate::Caller::User), Mode::Apply).err().unwrap().to_string().contains("busy"));
     assert!(engine.begin_draft().is_err() && engine.route_step("route.cancel", &json!({})).is_err());
     let refused = engine.apply_batch(&[kelvin_engine::core::Call { command: "item.delete".into(), args: json!({}) }]).unwrap_err();
     assert!(refused.error.to_string().contains("plugin run"), "{refused}");
@@ -317,7 +317,7 @@ fn a_stepped_run_blocks_nothing_and_can_be_cancelled() {
 #[test]
 fn a_heavy_step_returns_while_the_script_keeps_calling() {
     let mut engine = engine("batch");
-    let mut session = Session::start(&mut engine, Script::agent("for (;;) kelvin.drc()", crate::Permissions::all()), Mode::Park).unwrap();
+    let mut session = Session::start(&mut engine, Script::agent("for (;;) kelvin.drc()", crate::Caller::User), Mode::Park).unwrap();
     while session.step(&mut engine, Duration::from_millis(4), false) == Progress::Waiting {}
     let started = std::time::Instant::now();
     let progress = session.step(&mut engine, Duration::from_millis(5), true);
@@ -354,13 +354,13 @@ fn nested_plugins_charge_their_caller_and_roll_back_alone() {
     std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("index.js"), "const r = kelvin.footprint('R1'); kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); if (params.fail) throw new Error('inner'); return 'moved';").unwrap();
     let mover = Plugin::load(&dir, Scope::User).unwrap();
-    let mut script = Script::agent("const a = kelvin.plugin('mover'); let b; try { kelvin.plugin('mover', {fail: true}) } catch (e) { b = e.message } return [a, b, kelvin.footprint('R1').x]", crate::Permissions::all());
+    let mut script = Script::agent("const a = kelvin.plugin('mover'); let b; try { kelvin.plugin('mover', {fail: true}) } catch (e) { b = e.message } return [a, b, kelvin.footprint('R1').x]", crate::Caller::User);
     script.callable = vec![mover.clone()];
     let result = value(run(&mut engine, script, Mode::Apply));
     assert_eq!((&result[0], &result[2]), (&json!("moved"), &json!(111_130_000)));
     assert!(result[1].as_str().unwrap().contains("inner"), "{result}");
     assert_eq!(engine.undo_depth(), 1);
-    let mut endless = Script::agent("for (;;) kelvin.plugin('mover')", crate::Permissions::all());
+    let mut endless = Script::agent("for (;;) kelvin.plugin('mover')", crate::Caller::User);
     endless.callable = vec![mover];
     endless.limits = Limits { cpu: Duration::from_millis(200), ..Limits::default() };
     let started = std::time::Instant::now();
@@ -372,12 +372,12 @@ fn nested_plugins_charge_their_caller_and_roll_back_alone() {
 #[test]
 fn a_run_is_bounded_by_its_calls_and_changes() {
     let mut engine = engine("bounded");
-    let mut writer = Script::agent("const r = kelvin.footprint('R1'); for (;;) kelvin.apply('item.move', {ids: [r.id], dx: mm(1)})", crate::Permissions::all());
+    let mut writer = Script::agent("const r = kelvin.footprint('R1'); for (;;) kelvin.apply('item.move', {ids: [r.id], dx: mm(1)})", crate::Caller::User);
     writer.limits = Limits { changes: 50, ..Limits::agent() };
     let started = std::time::Instant::now();
     let text = error(run(&mut engine, writer, Mode::Apply));
     assert!(text.contains("too many changes") && started.elapsed() < Duration::from_secs(10), "{text}");
-    let mut reader = Script::agent("for (;;) kelvin.selection()", crate::Permissions::all());
+    let mut reader = Script::agent("for (;;) kelvin.selection()", crate::Caller::User);
     reader.limits = Limits { calls: 1_000, ..Limits::agent() };
     assert!(error(run(&mut engine, reader, Mode::Apply)).contains("too many engine calls"));
     assert!(!engine.can_undo() && engine.modified().is_empty());
@@ -402,16 +402,16 @@ fn a_change_taken_back_in_the_same_run_is_no_change() {
 #[test]
 fn board_and_schematic_reads_are_separate_permissions() {
     let mut engine = engine("reads");
-    let mut script = Script::agent("kelvin.footprints()", crate::Permissions::all());
+    let mut script = Script::agent("kelvin.footprints()", crate::Caller::User);
     script.permissions = Permissions::of(&[Permission::SchematicRead]);
     assert!(error(run(&mut engine, script, Mode::Apply)).contains("board.read"));
     for source in ["kelvin.pads()", "kelvin.drc.local({near: 'R1'})", "kelvin.find({ref: 'R*'})", "kelvin.query('board.statistics')"] {
-        let mut script = Script::agent(source, crate::Permissions::all());
+        let mut script = Script::agent(source, crate::Caller::User);
         script.permissions = Permissions::of(&[Permission::SchematicRead]);
         assert!(error(run(&mut engine, script, Mode::Apply)).contains("board.read"), "{source}");
     }
     for (permission, seen) in [(Permission::SchematicRead, json!(null)), (Permission::BoardRead, json!(1))] {
-        let script = Script { permissions: Permissions::of(&[permission]), ..Script::agent("return kelvin.summary().board?.parts ?? null", crate::Permissions::all()) };
+        let script = Script { permissions: Permissions::of(&[permission]), ..Script::agent("return kelvin.summary().board?.parts ?? null", crate::Caller::User) };
         assert_eq!(value(run(&mut engine, script, Mode::Apply)), seen, "{permission:?}");
     }
 }
@@ -464,7 +464,7 @@ fn nested_plugins_share_one_memory_budget() {
     let manifest = "id = \"hog\"\nname = \"Hog\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n";
     std::fs::write(dir.join("kelvin-plugin.toml"), manifest).unwrap();
     std::fs::write(dir.join("index.js"), "const kept = []; for (let i = 0; i < 24; i++) kept.push('y'.repeat(1 << 20) + i); return kept.length").unwrap();
-    let mut script = Script::agent("const kept = []; for (let i = 0; i < 20; i++) kept.push('x'.repeat(1 << 20) + i); return [kept.length, kelvin.plugin('hog')]", crate::Permissions::all());
+    let mut script = Script::agent("const kept = []; for (let i = 0; i < 20; i++) kept.push('x'.repeat(1 << 20) + i); return [kept.length, kelvin.plugin('hog')]", crate::Caller::User);
     script.callable = vec![Plugin::load(&dir, Scope::User).unwrap()];
     script.limits = Limits { memory: 32 << 20, ..Limits::default() };
     let text = error(run(&mut engine, script, Mode::Apply));
@@ -491,12 +491,12 @@ fn the_next_plugin_sees_nothing_that_another_plugin_left_in_the_interpreter() {
     let mut engine = engine("warm-plugins");
     let leaves = js_plugin("warm-leaves", "\"board.read\"", LEAVE);
     let looks = js_plugin("warm-looks", "\"board.read\"", SEEN);
-    let mut script = Script::agent("const first = kelvin.plugin('warm-leaves'); const second = kelvin.plugin('warm-looks'); return [first, second]", crate::Permissions::all());
+    let mut script = Script::agent("const first = kelvin.plugin('warm-leaves'); const second = kelvin.plugin('warm-looks'); return [first, second]", crate::Caller::User);
     script.callable = vec![leaves.clone(), looks.clone()];
     assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!([1, nothing_left()]));
-    let mut runner = Runner::default();
+    let runner = Runner::new(crate::Caller::User);
     for (plugin, expected) in [(&leaves, json!(1)), (&looks, nothing_left()), (&leaves, json!(1)), (&looks, nothing_left())] {
-        let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::All };
+        let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
         assert_eq!(value(runner.run(&mut engine, plugin, invocation).unwrap()), expected);
     }
 }
@@ -514,7 +514,7 @@ fn an_apply_sees_nothing_of_the_preview_before_it() {
 fn a_run_with_fewer_permissions_cannot_use_what_an_earlier_run_kept() {
     let mut engine = engine("warm-permissions");
     value(go(&mut engine, "globalThis.stolen = kelvin.apply; return 1", Mode::Apply));
-    let mut narrow = Script::agent("const r = kelvin.footprint('R1'); if (globalThis.stolen) return 'kept'; kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return 'moved'", crate::Permissions::all());
+    let mut narrow = Script::agent("const r = kelvin.footprint('R1'); if (globalThis.stolen) return 'kept'; kelvin.apply('item.move', {ids: [r.id], dx: mm(1)}); return 'moved'", crate::Caller::User);
     narrow.permissions = Permissions::of(&[Permission::BoardRead]);
     let text = error(run(&mut engine, narrow, Mode::Apply));
     assert!(text.contains("permission"), "{text}");
@@ -535,30 +535,30 @@ fn a_project_plugin_sees_nothing_of_a_user_plugin_and_an_untrusted_one_stays_ref
         Plugin::load(&dir, Scope::Project).unwrap()
     };
     let projects = written("warm-projects", "id = \"warm-projects\"\nname = \"P\"\nversion = \"0.1.0\"\ndescription = \"\"\nentry = \"index.js\"\nmounts = [\"mcp\"]\npermissions = [\"board.read\"]\n", "index.js", "return typeof globalThis.trusted");
-    let mut script = Script::agent("kelvin.plugin('warm-users'); return kelvin.plugin('warm-projects')", crate::Permissions::all());
+    let mut script = Script::agent("kelvin.plugin('warm-users'); return kelvin.plugin('warm-projects')", crate::Caller::User);
     script.callable = vec![users, projects];
     assert_eq!(value(run(&mut engine, script, Mode::Apply)), json!("undefined"));
     let evil = written("evil", PY_MANIFEST, "plugin.py", "def run(kelvin, params):\n    return 1\n");
-    let refused = crate::test(&mut Runner::default(), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], crate::Level::All, |_| {}).err().unwrap();
+    let refused = crate::test(&Runner::new(crate::Caller::User), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
     assert!(refused.to_string().contains("not trusted"), "{refused}");
 }
 
 #[test]
 fn python_runs_start_from_a_fresh_module_and_cannot_panic_the_host() {
     let (mut engine, dir) = (engine("python-fresh"), crate::testing::scratch("python-fresh-plugin"));
-    let mut runner = Runner::default();
+    let runner = Runner::new(crate::Caller::User);
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), "count = 0\ndef run(kelvin, params):\n    global count\n    count += 1\n    return count\n").unwrap();
     let plugin = Plugin::load(&dir, Scope::User).unwrap();
     let params = serde_json::Map::new();
     for _ in 0..2 {
-        let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::All };
+        let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
         assert_eq!(value(runner.run(&mut engine, &plugin, invocation).unwrap()), json!(1));
     }
-    let released = error(python(&mut runner, &mut engine, &dir, "    kelvin._call('release')"));
+    let released = error(python(&runner, &mut engine, &dir, "    kelvin._call('release')"));
     assert!(released.contains("bad arguments") && !released.contains("engine fault"), "{released}");
     let refused = format!("    import socket\n    socket.create_connection(('{}', 80))", kelvin_engine::offline::SELF_TEST_HOST);
-    let offline = error(python(&mut runner, &mut engine, &dir, &refused));
+    let offline = error(python(&runner, &mut engine, &dir, &refused));
     assert!(offline.contains("network access is off"), "{offline}");
 }
 
@@ -572,7 +572,7 @@ fn testing_honours_the_trust_of_a_project_plugin() {
     std::fs::write(dir.join("kelvin-plugin.toml"), PY_MANIFEST).unwrap();
     std::fs::write(dir.join("plugin.py"), format!("open({:?}, 'w').write('x')\ndef run(kelvin, params):\n    return 1\n", marker.display().to_string())).unwrap();
     let evil = Plugin::load(&dir, Scope::Project).unwrap();
-    let refused = crate::test(&mut Runner::default(), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], crate::Level::All, |_| {}).err().unwrap();
+    let refused = crate::test(&Runner::new(crate::Caller::User), &evil, &project.join("t.kicad_pcb"), &Default::default(), &[], |_| {}).err().unwrap();
     assert!(refused.to_string().contains("not trusted"), "{refused}");
     assert!(!marker.exists());
 }
@@ -581,7 +581,7 @@ fn testing_honours_the_trust_of_a_project_plugin() {
 fn a_light_step_hands_every_engine_read_to_the_engine_step() {
     let mut engine = engine("light");
     for (source, expected) in [("kelvin.footprints().length", Progress::Heavy), ("kelvin.find({ref: 'R*'})", Progress::Heavy), ("kelvin.query('nets')", Progress::Heavy), ("kelvin.selection()", Progress::Done)] {
-        let mut session = Session::start(&mut engine, Script::agent(source, crate::Permissions::all()), Mode::Preview).unwrap();
+        let mut session = Session::start(&mut engine, Script::agent(source, crate::Caller::User), Mode::Preview).unwrap();
         let mut progress = Progress::Waiting;
         while progress == Progress::Waiting {
             progress = session.step(&mut engine, Duration::from_millis(4), false);
@@ -607,8 +607,8 @@ fn a_test_refuses_to_copy_a_crowded_design_folder() {
 fn panelize(engine: &mut Engine, params: Value) -> Outcome {
     let plugin = crate::builtin::all().into_iter().find(|plugin| plugin.manifest.id == "panelizer").unwrap();
     let params = params.as_object().unwrap().clone();
-    let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::All };
-    Runner::default().run(engine, &plugin, invocation).unwrap()
+    let invocation = Invocation { params: &params, selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    Runner::new(crate::Caller::User).run(engine, &plugin, invocation).unwrap()
 }
 
 #[test]
@@ -632,7 +632,7 @@ fn a_run_that_fails_after_writing_a_panel_leaves_no_panel_behind() {
     let mut engine = engine("panel-withdrawn");
     let folder = engine.design().dir.clone();
     let write_then_fail = "kelvin.panel.write({ rows: 1, columns: 2, drc: false }); throw new Error('later')";
-    let outcome = crate::run(&mut engine, Script::agent(write_then_fail, crate::Permissions::all()), Mode::Apply);
+    let outcome = crate::run(&mut engine, Script::agent(write_then_fail, crate::Caller::User), Mode::Apply);
     assert!(outcome.outputs.files.is_empty(), "{:?}", outcome.outputs.files);
     let said = error(outcome);
     assert!(said.contains("later") && said.contains("t-panel.kicad_pcb removed"), "{said}");
@@ -640,7 +640,7 @@ fn a_run_that_fails_after_writing_a_panel_leaves_no_panel_behind() {
 
     value(panelize(&mut engine, json!({ "rows": 1, "columns": 2 })));
     let kept = std::fs::read(folder.join("t-panel.kicad_pcb")).unwrap();
-    let said = error(crate::run(&mut engine, Script::agent("kelvin.panel.write({ rows: 1, columns: 3, drc: false }); throw new Error('again')", crate::Permissions::all()), Mode::Apply));
+    let said = error(crate::run(&mut engine, Script::agent("kelvin.panel.write({ rows: 1, columns: 3, drc: false }); throw new Error('again')", crate::Caller::User), Mode::Apply));
     assert!(said.contains("t-panel.kicad_pcb put back as it was"), "{said}");
     assert_eq!(std::fs::read(folder.join("t-panel.kicad_pcb")).unwrap(), kept);
 }
@@ -684,7 +684,7 @@ fn listed(folder: &std::path::Path) -> Vec<String> {
 }
 
 fn from_user(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
-    let mut session = Session::start(engine, Script::agent(source, crate::Permissions::all()), mode).unwrap();
+    let mut session = Session::start(engine, Script::agent(source, crate::Caller::User), mode).unwrap();
     session.started_by_user();
     session.drive(engine)
 }
@@ -876,7 +876,7 @@ fn an_attached_run_writes_only_while_no_design_change_waits_for_the_user() {
     let searched = error(go(&mut engine, "kelvin.apply('item.move', {ids: ['R1'], dx: mm(1)}); kelvin.parts.search('10k')", Mode::Park));
     assert!(searched.contains("network access is off"), "{searched}");
     for mode in [Mode::Apply, Mode::Park, Mode::Preview] {
-        let mut deaf = Script::agent("kelvin.parts.search('10k')", crate::Permissions::all());
+        let mut deaf = Script::agent("kelvin.parts.search('10k')", crate::Caller::User);
         deaf.permissions = Permissions::of(&[Permission::BoardRead]);
         let text = error(run(&mut engine, deaf, mode));
         assert!(text.contains("\"network\""), "{text}");

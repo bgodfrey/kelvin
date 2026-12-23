@@ -1,7 +1,7 @@
 use kelvin_engine::core::Engine;
 
 use super::*;
-use crate::{Mode, Permissions, Script, run};
+use crate::{Mode, Script, run};
 
 fn autorouted(net: &str, run_id: &str) -> Value {
     json!({
@@ -345,7 +345,7 @@ fn edits_after_routing_report_the_final_copper_separately_from_the_router_pass()
     let route = "kelvin.apply('board.autoroute',{nets:['VCC']});";
     let extra = "kelvin.apply('board.add_track',{layer:'F.Cu',start:'R1.1',end:[109000000,105000000],net:'VCC'});";
     for mode in [Mode::Preview, Mode::Apply] {
-        let script = Script::agent(format!("{route} {extra} return 'wired';"), Permissions::all());
+        let script = Script::agent(format!("{route} {extra} return 'wired';"), crate::Caller::User);
         let report = reply(&run(&mut engine, script, mode));
         assert_eq!(report["autoroute"]["routed"], 1, "{report}");
         assert_eq!(report["final_copper"]["tracks"][0]["length_mm"], 7.0, "{report}");
@@ -363,7 +363,7 @@ fn a_routing_plan_describes_the_work_without_reporting_zero_open_connections() {
     let file = crate::testing::scratch("autoroute-plan-only").join("t.kicad_pcb");
     std::fs::write(&file, WALLED).unwrap();
     let mut engine = Engine::open(&file).unwrap();
-    let script = Script::agent("kelvin.apply('board.autoroute', {nets: ['A'], plan_only: true}); return 'planned';", Permissions::all());
+    let script = Script::agent("kelvin.apply('board.autoroute', {nets: ['A'], plan_only: true}); return 'planned';", crate::Caller::User);
     let report = reply(&run(&mut engine, script, Mode::Apply));
     assert_eq!(report["autoroute"], json!({"plan_only":true,"connections":1,"nets":1,"skipped_count":0}), "{report}");
 }
@@ -373,7 +373,7 @@ fn a_script_that_returns_its_real_autoroute_gets_no_second_report_of_it() {
     let file = crate::testing::scratch("autoroute-said-once").join("t.kicad_pcb");
     std::fs::write(&file, WALLED).unwrap();
     let mut engine = Engine::open(&file).unwrap();
-    let script = Script::agent("return kelvin.apply('board.autoroute', {nets: ['A'], vias: false});", Permissions::all());
+    let script = Script::agent("return kelvin.apply('board.autoroute', {nets: ['A'], vias: false});", crate::Caller::User);
     let report = reply(&run(&mut engine, script, Mode::Apply));
     assert_eq!(report["left_undone"], json!(1), "{report}");
     assert!(report.get("reports").is_none() && report.get("left").is_none(), "{report}");

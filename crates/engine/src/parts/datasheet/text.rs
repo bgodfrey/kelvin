@@ -1,11 +1,11 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use pdf_extract::{Document, MediaBox, OutputDev, OutputError, Transform, output_doc};
+use pdf_extract::{Document, MediaBox, OutputDev, OutputError, Transform, output_doc, output_doc_page};
 
 use super::super::PartError;
 
 const MOST_BYTES: usize = 64 * 1024 * 1024;
-const MOST_PAGES: usize = 600;
+const MOST_PAGES: usize = 1500;
 const SAME_LINE: f64 = 0.45;
 const WORD_GAP: f64 = 0.2;
 const CELL_GAP: f64 = 0.85;
@@ -241,13 +241,37 @@ pub fn pages(bytes: &[u8]) -> Result<Vec<Page>, PartError> {
         if document.get_pages().len() > MOST_PAGES {
             return Err(format!("it has more than {MOST_PAGES} pages"));
         }
-        let mut collected = Collected::default();
-        output_doc(&document, &mut collected).map_err(|error| error.to_string())?;
-        Ok(collected.pages)
+        Ok(document)
     }));
-    let pages = read.map_err(|_| unreadable("its fonts or streams are beyond the reader".to_string()))?.map_err(unreadable)?;
+    let beyond = || unreadable("its fonts or streams are beyond the reader".to_string());
+    let document = read.map_err(|_| beyond())?.map_err(unreadable)?;
+    let whole = catch_unwind(AssertUnwindSafe(|| {
+        let mut collected = Collected::default();
+        output_doc(&document, &mut collected).map(|()| collected.pages)
+    }));
+    let pages = match whole {
+        Ok(Ok(pages)) => pages,
+        _ => {
+            let pages = page_by_page(&document);
+            if pages.iter().all(|page| page.lines.is_empty()) {
+                return Err(beyond());
+            }
+            pages
+        }
+    };
     if pages.iter().all(|page| page.lines.is_empty()) {
         return Err(unreadable("it holds no text, only pictures; a scanned datasheet cannot be read".to_string()));
     }
     Ok(pages)
+}
+
+fn page_by_page(document: &Document) -> Vec<Page> {
+    let read = |number: u32| {
+        let mut collected = Collected::default();
+        match catch_unwind(AssertUnwindSafe(|| output_doc_page(document, &mut collected, number))) {
+            Ok(Ok(())) => collected.pages.pop(),
+            _ => None,
+        }
+    };
+    document.get_pages().into_keys().map(|number| read(number).unwrap_or(Page { number: number as usize, lines: Vec::new() })).collect()
 }

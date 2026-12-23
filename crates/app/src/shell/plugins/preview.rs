@@ -7,7 +7,7 @@ use std::time::Duration;
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
 use kelvin_plugins::preview::{Preview, Severity, Shape as Drawn, Tone};
-use kelvin_plugins::{Failure, Plugin, Progress, Runner, Scope};
+use kelvin_plugins::{Caller, Failure, Plugin, Progress, Runner, Scope};
 use rune::{Color, Cursor, El, LineCap, Shape, canvas, col, el, row, text};
 use serde_json::{Map, Value};
 
@@ -199,7 +199,7 @@ impl State {
 }
 
 fn look(engine: &mut Engine, plugin: &Plugin, values: &Map<String, Value>, selection: &[String], stop: &AtomicBool) -> Option<Result<Preview, Failure>> {
-    let mut session = match Runner::default().start_preview(engine, plugin, values, selection) {
+    let mut session = match Runner::new(Caller::User).start_preview(engine, plugin, values, selection) {
         Ok(session) => session,
         Err(failure) => return Some(Err(failure)),
     };

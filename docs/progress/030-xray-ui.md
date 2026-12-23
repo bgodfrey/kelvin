@@ -203,3 +203,15 @@ The X-ray colours are drawn over the 3D board (`render/src/model3d/marks.rs`, on
 Evidence (PC, seat-app5, at 7b4864c9e0): snapshots and two click runs (Heat tab, "Show U36") in `~/kelvin-build/023/xray-ui/3d/`, judged by eye. Whole app suite: 1521 passed, 3 failed, 94 ignored; the three (two agentbar tests, "file in use by another process"; one api_host test, "Kelvin is busy") each passed run alone. `cargo check --workspace --all-targets` exit 0; comments, dead-pub, dup-fn, swallow, test-bar, theme-check 0; size-check 0 over; user KiCad settings unchanged.
 
 Gaps: no name labels in 3D, only rings; no test pins the 3D column or its close; the 3D view was not turned or flipped in a snapshot, so the overlay from below is unseen. The solver has not yet given the field for which parts' heat is uncertain.
+
+## Last round (23 December)
+
+- Stop on a widening never worked in the app: `AppSpec::hold` runs no click or key handler while the engine is away, so the click waited for the command to end. The search now runs on its own thread from `XrayWidenInput` (`core/xray_widen.rs`), the app keeps taking input, and the result is applied as `item.set` widths plus `zone.fill` in one undo step. A board edited during the search gets nothing applied. `board.xray_widen` uses the same search.
+- The button also works from 3D (it returns to the 2D board first).
+- `board.xray_widen` without a part moves on to the next chip that has tracks to widen.
+- Heat says which parts may be cooler or warmer than shown (`Report.heat_overstated`, `heat_left_out`), warmest first, and marks their rows.
+- 3D board turned over (`xray-3d-bottom`, pic_programmer): bottom copper colours sit on the pads, not mirrored against the board.
+
+Evidence (PC, seat-app5, at 95ae46e67e): app suite 1527 passed, 0 failed, 94 ignored, plus desktop_ack 3 passed; engine lib suite 3385 passed, 0 failed, 174 ignored; `cargo check --workspace --all-targets` exit 0; comments, dead-pub, dup-fn, swallow, test-bar, theme-check 0; size-check 0 over; user KiCad settings unchanged. New tests seen failing with their behaviour broken: the Stop click, the 3D column, the next chip. Snapshots `~/kelvin-build/023/xray-ui/round3/`.
+
+Gaps: the Stop click is in a headless window with real frames and clicks, not on a desktop; no name labels in 3D; the "board changed during the search" refusal has no test; the heat sentence for left-out parts was not seen on a real board.

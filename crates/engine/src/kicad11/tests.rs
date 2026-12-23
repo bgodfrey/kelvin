@@ -330,3 +330,13 @@ fn a_footprint_zone_and_point_stored_relative_to_the_footprint_are_read_where_ki
         assert_eq!(written.matches(relative).count(), 2, "{relative} in {written}");
     }
 }
+
+#[test]
+fn a_file_with_crlf_lines_is_written_with_plain_newlines_for_the_text_writer_to_convert() {
+    let source = board_with_an_ellipse().replace('\n', "\r\n");
+    let mut board = crate::pcb::parse_board(&source).expect("the view parses");
+    assert_eq!(crate::pcb::write_board(&board), board_with_an_ellipse());
+    board.drawings.remove(1);
+    let edited = crate::pcb::write_board(&board);
+    assert!(!edited.contains('\r') && edited.contains("gr_ellipse"), "{edited:?}");
+}

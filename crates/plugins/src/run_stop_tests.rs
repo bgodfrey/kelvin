@@ -31,7 +31,7 @@ fn a_long_drc_stops_at_the_wall_limit() {
     std::fs::write(&file, BOARD).unwrap();
     let mut engine = Engine::open(&file).unwrap();
     unsafe { std::env::set_var("KELVIN_SLOW_BOARD", "slow-t.kicad_pcb") };
-    let mut script = Script::agent("return kelvin.drc()", crate::Permissions::all());
+    let mut script = Script::agent("return kelvin.drc()", crate::Caller::User);
     script.limits = Limits { wall: Duration::from_millis(500), ..Limits::default() };
     let started = std::time::Instant::now();
     let outcome = run(&mut engine, script, Mode::Apply);
@@ -46,7 +46,7 @@ fn a_long_drc_stops_at_the_wall_limit() {
 #[test]
 fn a_command_running_when_the_wall_passes_hands_its_result_to_the_script() {
     let mut engine = engine("late-batch");
-    let mut script = Script::agent(r#"kelvin.apply(Array.from({length: 15000}, () => ({command: "item.move", args: {ids: ["R1"], dx: 1000}}))); return 1"#, crate::Permissions::all());
+    let mut script = Script::agent(r#"kelvin.apply(Array.from({length: 15000}, () => ({command: "item.move", args: {ids: ["R1"], dx: 1000}}))); return 1"#, crate::Caller::User);
     script.limits = Limits { wall: Duration::from_millis(300), grace: Duration::from_secs(30), ..Limits::default() };
     assert_eq!(value(run(&mut engine, script, Mode::Apply)), 1);
     assert!(!engine.modified().is_empty());
@@ -61,7 +61,7 @@ fn a_command_that_ignores_the_wall_and_outlasts_the_grace_still_hands_back_its_r
     std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
     std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
     let mut engine = Engine::open(&dir.join("t.kicad_pcb")).unwrap();
-    let mut script = Script::agent("kelvin.apply('board.autoroute', {}); return 1", crate::Permissions::all());
+    let mut script = Script::agent("kelvin.apply('board.autoroute', {}); return 1", crate::Caller::User);
     script.limits = Limits { wall: Duration::from_millis(1000), grace: Duration::from_millis(500), ..Limits::default() };
     let started = std::time::Instant::now();
     let outcome = run(&mut engine, script, Mode::Apply);
@@ -100,7 +100,7 @@ fn a_failed_run_removes_an_imported_part() {
 #[test]
 fn a_batch_longer_than_the_script_limit_is_not_cut_off() {
     let mut engine = engine("long-batch");
-    let mut script = Script::agent(r#"kelvin.apply(Array.from({length: 15000}, () => ({command: "item.move", args: {ids: ["R1"], dx: 1000}}))); return 1"#, crate::Permissions::all());
+    let mut script = Script::agent(r#"kelvin.apply(Array.from({length: 15000}, () => ({command: "item.move", args: {ids: ["R1"], dx: 1000}}))); return 1"#, crate::Caller::User);
     script.limits = Limits { cpu: Duration::from_millis(500), ..Limits::default() };
     let started = std::time::Instant::now();
     value(run(&mut engine, script, Mode::Apply));

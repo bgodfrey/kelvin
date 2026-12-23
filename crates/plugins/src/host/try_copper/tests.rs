@@ -158,7 +158,9 @@ fn a_reader_can_preview_candidates_but_not_keep_one() {
     let mut engine = blocked("try-reader");
     let original = tracks(&engine);
     let reader = |engine: &mut Engine, preview: bool| {
-        run(engine, Script::agent(format!("return kelvin.tryCopper({{candidates: [{AROUND}], preview: {preview}}})"), Permissions::of(&[Permission::BoardRead])), Mode::Apply)
+        let mut script = Script::agent(format!("return kelvin.tryCopper({{candidates: [{AROUND}], preview: {preview}}})"), crate::Caller::User);
+        script.permissions = Permissions::of(&[Permission::BoardRead]);
+        run(engine, script, Mode::Apply)
     };
     assert_eq!(value(&reader(&mut engine, true))["accepted"], json!(0));
     let denied = reader(&mut engine, false).result.expect_err("a reader cannot keep copper").to_string();

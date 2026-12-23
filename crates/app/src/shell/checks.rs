@@ -2,6 +2,8 @@ use crate::shell::feedback::Kind;
 mod after_edit;
 pub(in crate::shell) mod edit;
 pub(crate) mod inspect;
+pub(in crate::shell) mod datasheets;
+pub(in crate::shell) mod datasheets_scene;
 mod detail;
 mod host;
 mod list;

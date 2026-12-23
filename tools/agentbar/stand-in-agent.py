@@ -76,6 +76,8 @@ def turn(kelvin, server, prompt, session, turns):
     if move:
         calls.append(("find", {"kind": "part", "ref": move.group(1)}))
         calls.append(("edit", {"calls": [{"command": "item.move", "args": {"ids": [move.group(1)], "dx": move.group(2) + "mm"}}]}))
+    if "datasheets of its chips" in prompt:
+        calls = [("execute", {"code": "return kelvin.check.report({pins: ['U1.1'], claim: 'Pin 1 is on the wrong net', why: 'It floats', fix: 'Tie it low'});"})]
     said = []
     for tool, args in calls:
         if "slow" in prompt:
@@ -85,7 +87,9 @@ def turn(kelvin, server, prompt, session, turns):
         said.append((tool, ok, text))
     resumed = " (resumed %s)" % session if argument("--resume") else ""
     last_tool, last_ok, last_text = said[-1]
-    if last_tool == "execute":
+    if "datasheets of its chips" in prompt:
+        answer = "Reported one finding." if last_ok else "The report was refused: %s" % last_text.splitlines()[0]
+    elif last_tool == "execute":
         answer = "Ran the script; you accepted it." if last_ok else "You rejected the script: %s" % last_text.splitlines()[0]
     elif last_tool == "edit":
         answer = "Moved %s by %s mm; you accepted it." % (move.group(1), move.group(2)) if last_ok else "You rejected the move: %s" % last_text.splitlines()[0]

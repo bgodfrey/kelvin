@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::ax::{AxError, Detail, Doc, Fault, engine_docs};
 use kelvin_engine::core::{Author, DocId, Engine};
-use kelvin_plugins::{Failure, Invocation, Level, Limits, Logs, Mode, Mount, Outcome, Plugin, Registry, Runner, Runtime, Script, scope_of};
+use kelvin_plugins::{Caller, Failure, Invocation, Level, Limits, Logs, Mode, Mount, Outcome, Plugin, Registry, Runner, Runtime, Script, scope_of};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -313,8 +313,8 @@ pub fn open_design(engine: Option<&Engine>, out: Out) -> Result<(PathBuf, bool),
     Ok((design.file(*doc).to_path_buf(), !engine.modified().is_empty()))
 }
 
-pub fn test(runner: &mut Runner, found: &Plugin, board: &Path, unsaved: bool, args: &PluginArgs, level: Level, out: Out) -> Result<Reply, String> {
-    let tested = plugin::test(runner, found, board, &args.params, &args.selection, level).map_err(said(out))?;
+pub fn test(caller: Caller, found: &Plugin, board: &Path, unsaved: bool, args: &PluginArgs, out: Out) -> Result<Reply, String> {
+    let tested = plugin::test(&Runner::new(caller), found, board, &args.params, &args.selection).map_err(said(out))?;
     let mut report = tested.report;
     if unsaved {
         report["note"] = json!("the open design has unsaved changes; the test used the files on disk");
@@ -327,7 +327,6 @@ pub fn test(runner: &mut Runner, found: &Plugin, board: &Path, unsaved: bool, ar
 
 #[derive(Default)]
 pub struct Plugins {
-    pub runner: Runner,
     known: Option<(Option<PathBuf>, Registry)>,
 }
 
@@ -358,7 +357,7 @@ pub fn execute(plugins: &mut Plugins, engine: Option<&mut Engine>, args: Value, 
     if args.keep_build { out.syntax = Syntax::Do; }
     let callable = callable(plugins.refresh(project_folder(engine.as_deref())));
     let engine = engine.ok_or_else(|| refused(out, AxError::new(Fault::NoDesign, None, "no design is open", "pass path in the same call: do {path: \"board.kicad_pro\", code}")))?;
-    let mut script = Script::agent(args.code, level.permissions());
+    let mut script = Script::agent(args.code, Caller::Server(level));
     script.shell_docs = Some(external_docs);
     if let Some(value) = args.snapshot { script.params = serde_json::json!({"snapshot":value}); }
     script.author = Author::Agent { name: agent_name() };
@@ -392,14 +391,14 @@ pub fn plugin(plugins: &mut Plugins, mut engine: Option<&mut Engine>, args: Valu
                 Some(board) => (board.clone(), false),
                 None => open_design(engine.as_deref(), out)?,
             };
-            test(&mut plugins.runner, &found, &board, unsaved, &args, level, out)
+            test(Caller::Server(level), &found, &board, unsaved, &args, out)
         }
         Action::Run => {
             let registry = plugins.refresh(project);
             let (found, callable) = (runnable(registry, &args, out)?, callable(registry));
             let engine = engine.as_deref_mut().ok_or_else(|| refused(out, AxError::new(Fault::NoDesign, None, "no design is open", "pass path in the same call: do {path: \"board.kicad_pro\", code}")))?;
-            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None, external: kelvin_plugins::asks_to_open(&args.params), level };
-            let ran = plugins.runner.run(engine, &found, invocation).map_err(said(out))?;
+            let invocation = Invocation { params: &args.params, selection: &args.selection, callable, mode: args.mode(Mode::Apply), limits: None, external: kelvin_plugins::asks_to_open(&args.params) };
+            let ran = Runner::new(Caller::Server(level)).run(engine, &found, invocation).map_err(said(out))?;
             answer(&ran, args.preview, engine.run_changes(), out).map(text)
         }
     }

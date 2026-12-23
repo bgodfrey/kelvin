@@ -367,6 +367,10 @@ impl DrcInput {
         })
     }
 
+    pub(super) fn on(&self, board: Arc<Board>) -> DrcInput {
+        DrcInput { path: self.path.clone(), board, project: self.project.clone(), rules: self.rules.clone(), rules_file: self.rules_file.clone(), netlist: None }
+    }
+
     pub(super) fn never_ignore(&mut self, codes: &[DrcCode]) {
         let Some(project) = &mut self.project else { return };
         let mut settings = CheckSettings::load(project);

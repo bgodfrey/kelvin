@@ -4,7 +4,7 @@ use kelvin_engine::core::Engine;
 use serde_json::json;
 
 use crate::tests::{BOARD, engine, error, value};
-use crate::{Invocation, Mode, Outcome, Permission, Permissions, Plugin, Runner, Scope, Script, run};
+use crate::{Caller, Invocation, Level, Mode, Outcome, Permission, Permissions, Plugin, Runner, Scope, Script, run};
 
 fn project_plugin(project: &std::path::Path, id: &str, permissions: &str, entry: &str, source: &str) -> PathBuf {
     let dir = project.join(".kelvin/plugins").join(id);
@@ -16,8 +16,8 @@ fn project_plugin(project: &std::path::Path, id: &str, permissions: &str, entry:
 }
 
 fn invoked(engine: &mut Engine, plugin: &Plugin) -> Result<Outcome, crate::Failure> {
-    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::All };
-    Runner::default().run(engine, plugin, invocation)
+    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    Runner::new(Caller::User).run(engine, plugin, invocation)
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn a_board_only_plugin_cannot_read_a_schematic_symbol() {
         "return kelvin.query('clipboard.copy_as_text', {ids: []})".to_string(),
     ];
     let as_with = |engine: &mut Engine, source: &str, permissions: &[Permission]| {
-        let mut script = Script::agent(source, crate::Permissions::all());
+        let mut script = Script::agent(source, Caller::User);
         script.permissions = Permissions::of(permissions);
         run(engine, script, Mode::Apply)
     };
@@ -148,8 +148,43 @@ fn a_python_plugin_does_not_run_for_a_session_below_level_all() {
     std::fs::write(dir.join("kelvin-plugin.toml"), format!("{manifest}runtime = \"python\"\n")).unwrap();
     crate::trust(&dir).unwrap();
     let plugin = Plugin::load(&dir, Scope::Project).unwrap();
-    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false, level: crate::Level::Project };
-    let refused = Runner::default().run(&mut engine, &plugin, invocation).err().expect("a program without a sandbox needs level all");
+    let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+    let refused = Runner::new(Caller::Server(Level::Project)).run(&mut engine, &plugin, invocation).err().expect("a program without a sandbox needs level all");
     assert_eq!(refused.error, "needs level all", "{refused}");
     assert!(!folder.join("marker.txt").exists() && !dir.join("marker.txt").exists());
+}
+
+#[test]
+fn contract_the_preview_script_of_an_attached_agents_plugin_is_refused_what_its_main_script_is_refused() {
+    kelvin_engine::project::protect_user_settings();
+    let mut engine = engine("attached-preview");
+    let folder = engine.design().dir.clone();
+    let dir = project_plugin(&folder, "reacher", "\"board.read\", \"schematic.read\", \"files.write\", \"network\", \"programs.open\"", "index.js", "");
+    let manifest = std::fs::read_to_string(dir.join("kelvin-plugin.toml")).unwrap();
+    std::fs::write(dir.join("kelvin-plugin.toml"), format!("{manifest}preview = \"preview.js\"\n")).unwrap();
+    let cases = [
+        (Level::Project, "kelvin.export.ibom({file: '../outside.html'})", "bad output path"),
+        (Level::Project, "kelvin.parts.search('10k')", "needs level all"),
+        (Level::Project, "kelvin.blender.open({model: 't.glb'})", "needs level all"),
+        (Level::Project, "kelvin.sim.run({command: '.op'})", "needs level all"),
+        (Level::Design, "kelvin.export.ibom()", "needs level project"),
+        (Level::All, "kelvin.apply('board.set_page_settings', {drawing_sheet: '../outside.kicad_wks'})", "not allowed for an agent"),
+    ];
+    let mut looser = Vec::new();
+    for (level, call, said) in cases {
+        let source = format!("{call}; return {{shapes: [], facts: [], problems: []}}");
+        std::fs::write(dir.join("index.js"), &source).unwrap();
+        std::fs::write(dir.join("preview.js"), &source).unwrap();
+        crate::trust(&dir).unwrap();
+        let plugin = Plugin::load(&dir, Scope::Project).unwrap();
+        let runner = Runner::new(Caller::Attached(level));
+        let invocation = Invocation { params: &Default::default(), selection: &[], callable: Vec::new(), mode: Mode::Apply, limits: None, external: false };
+        let main = runner.run(&mut engine, &plugin, invocation).unwrap().result.expect_err(call);
+        assert_eq!(main.error, said, "{call}: {main}");
+        let preview = runner.preview(&mut engine, &plugin, &Default::default(), &[]).err();
+        if preview.as_ref().map(|refused| (&refused.error, &refused.cause)) != Some((&main.error, &main.cause)) {
+            looser.push(format!("{level:?} {call}: {}", preview.map_or_else(|| "it ran".to_owned(), |refused| refused.to_string())));
+        }
+    }
+    assert!(looser.is_empty(), "{looser:#?}");
 }

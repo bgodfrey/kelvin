@@ -541,7 +541,7 @@ impl State {
         self.mark_board();
         let mut sheet_changed = false;
         if let Some(sheets) = self.sheets.as_mut() {
-            let markers = self.checks.erc_screen();
+            let markers = self.checks.datasheets.sheet_marks().unwrap_or_else(|| self.checks.erc_screen());
             sheet_changed = sheets.markers != markers;
             sheets.markers = markers;
         }

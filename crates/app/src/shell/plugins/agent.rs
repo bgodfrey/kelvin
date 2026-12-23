@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use kelvin_ax::ax::{Out, base64};
 use kelvin_ax::codemode::{self, Action, ExecuteArgs, PluginArgs, TESTS_AT_ONCE};
 use kelvin_engine::core::Author;
-use kelvin_plugins::{Invocation, Level, Limits, Mode, Plugin, Registry, Runner, Script};
+use kelvin_plugins::{Caller, Invocation, Level, Limits, Mode, Plugin, Registry, Runner, Script};
 use serde_json::{Map, Value, json};
 
 use super::super::State;
@@ -53,7 +53,7 @@ impl State {
     fn agent_execute(&mut self, session: u64, args: ExecuteArgs, out: Out, reply: &Sender<Result<Value, String>>) -> Result<(), String> {
         self.agent_busy()?;
         let author = self.author_of(session);
-        let mut script = Script::agent(args.code, self.level_of(session).permissions());
+        let mut script = Script::agent(args.code, Caller::Attached(self.level_of(session)));
         script.shell_docs = Some(kelvin_ax::codemode::external_docs);
         if let Some(value) = args.snapshot { script.params = serde_json::json!({"snapshot":value}); }
         script.author = Author::Agent { name: author.clone() };
@@ -103,8 +103,8 @@ impl State {
                 self.settle_tools();
                 let external = self.opens_programs() && kelvin_plugins::asks_to_open(&args.params);
                 let engine = self.engine.as_mut().ok_or("the app has no project open")?;
-                let invocation = Invocation { params: &params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external, level };
-                let run = self.native.runner.start(engine, &plugin, invocation).map_err(|failure| codemode::failed(&failure, &[], out))?;
+                let invocation = Invocation { params: &params, selection: &selection, callable, mode: args.mode(Mode::Park), limits: None, external };
+                let run = Runner::new(Caller::Attached(level)).start(engine, &plugin, invocation).map_err(|failure| codemode::failed(&failure, &[], out))?;
                 let reach = plugin.manifest.runtime == kelvin_plugins::Runtime::Python || plugin.manifest.permissions.iter().any(|permission| matches!(permission, kelvin_plugins::Permission::FilesWrite | kelvin_plugins::Permission::Network | kelvin_plugins::Permission::ProgramsOpen));
                 self.run_session(run, Origin::Agent { session, reply: reply.clone(), out, preview: args.preview, reach }, plugin.manifest.name.clone(), author);
             }
@@ -126,8 +126,7 @@ impl State {
                 std::thread::Builder::new()
                     .name("kelvin-plugin-test".into())
                     .spawn(move || {
-                        let mut runner = Runner { attached: true, ..Runner::default() };
-                        let tested = codemode::test(&mut runner, &found, &board, unsaved, &args, level, out)
+                        let tested = codemode::test(Caller::Attached(level), &found, &board, unsaved, &args, out)
                             .map(|reply| json!({ "text": reply.text, "png_base64": reply.images.iter().map(|png| base64(png)).collect::<Vec<_>>() }));
                         let _ = send.send(tested);
                         if let Some(wake) = wake {

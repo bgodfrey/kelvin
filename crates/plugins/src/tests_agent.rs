@@ -32,7 +32,7 @@ pub(crate) fn engine(name: &str) -> Engine {
 }
 
 pub(crate) fn go(engine: &mut Engine, source: &str) -> Outcome {
-    run(engine, Script::agent(source, crate::Permissions::all()), Mode::Apply)
+    run(engine, Script::agent(source, crate::Caller::User), Mode::Apply)
 }
 
 fn value(outcome: Outcome) -> Value {
@@ -398,7 +398,7 @@ fn a_script_reads_by_id_or_name_only_from_a_document_it_may_read() {
     std::fs::write(dir.join("t.kicad_pcb"), BOARD.replace("\"R1\"", "\"C1\"")).unwrap();
     let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
     let mut with = |permission: crate::Permission, source: &str| {
-        let mut script = Script::agent(source, crate::Permissions::all());
+        let mut script = Script::agent(source, crate::Caller::User);
         script.permissions = crate::Permissions::of(&[permission]);
         run(&mut engine, script, Mode::Apply)
     };

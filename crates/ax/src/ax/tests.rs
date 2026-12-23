@@ -435,7 +435,7 @@ fn every_hint_of_the_default_surface_names_a_tool_of_the_default_surface() {
         assert!(codes.iter().any(|code| code.starts_with(start)), "no hint starts with {start}: {codes:?}");
     }
     for code in codes {
-        let ran = kelvin_plugins::run(&mut engine, kelvin_plugins::Script::agent(code, kelvin_plugins::Permissions::all()), kelvin_plugins::Mode::Preview);
+        let ran = kelvin_plugins::run(&mut engine, kelvin_plugins::Script::agent(code, kelvin_plugins::Caller::User), kelvin_plugins::Mode::Preview);
         assert!(ran.result.is_ok(), "{code}: {:?}", ran.result.err().map(|failure| failure.to_string()));
     }
 }

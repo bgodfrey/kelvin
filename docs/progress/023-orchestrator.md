@@ -29,6 +29,13 @@ The owner: "huge code cleanup and de-bloating ... dead code, useless slop, ofc i
 - Proof: the full suite, the source checks, roundtrip, drc-compare and the other KiCad comparisons give the same result before and after. Report lines, tests, build time and binary size before and after.
 - The orchestrator decides what goes and reviews it, without a separate reviewer lane.
 
+## After the cleanup: speed of the Rust code (owner, 2026-12-23: "top 99th percentile level rust engineering. use every single trick in the book")
+
+- Found on 2026-12-23: the release profile has the default settings (16 codegen units, no cross-crate LTO, no PGO); no explicit SIMD; std hash maps at about 1,080 places against 40 with FxHash; no inline small vectors. mimalloc was measured before: -27 % CPU in the parallel phase, +200 to 650 MB peak, not adopted (`docs/progress/perf-pf-open.md`).
+- Step 1, when the PC is quiet and before the 0.2.3 build is frozen: compare builds with fat LTO, 1 codegen unit, then PGO. Measure time, peak memory, program size and build time on the scoreboard boards. Outputs must be byte-identical.
+- Step 2, on branch `023-speed` from the cleaned main: profile the slowest user actions, then fix by measured share: allocation, hashing, data layout, then SIMD with a run-time CPU check.
+- A change stays only when it is measured faster, or lower in memory, on a quiet machine, with no output or behaviour difference and no memory growth. No blanket rewrite.
+
 ## Log
 
 - 2026-12-22 22:50: four 030 lanes were first resumed as children of the roadmap thread; stopped, committed, and restarted here.
@@ -49,3 +56,20 @@ The owner: "huge code cleanup and de-bloating ... dead code, useless slop, ofc i
 - 2026-12-23 09:04: 023-drc-rest gives the right findings but is not faster on the Jetson board (3.2 s, main 2.8 s). Only the reuse that saves at least 10 % or 50 ms stays; the ratsnest-order fix stays in any case.
 - 2026-12-23 09:04: seat-eng2 and seat-router build on drive D (junctions).
 - 2026-12-23 09:55: 030-xray round 2 gate on eeb03548f0: check 0, nine source checks rc 0, engine suite 3382 passed and 1 failed (update tidy, not X-ray), ax and cli 513 passed, network-check 0 attempts. The failure was real: the updater's lock was given back only by closing its file, so a copy of the handle in a child process, or a late close on Windows, made the next tidy skip itself. The guard now unlocks when it is dropped; a new test fails without that and passes with it (update 95, launcher 7). This is the likely cause of the random update failures on Linux as well; not rerun there.
+- 2026-12-23 10:11: pushed 543d53e574 (X-ray solver round 2 and the updater lock).
+- 2026-12-23 10:40: security review 2 of 023-attach-sim (GPT-6.3 Astra xhigh, 8200024be9): DO NOT MERGE. The preview script of a plugin test ignores the caller's access level and the worker (the level part is in 0.2.2 as well); a plugin test outlives its agent; a queued call can start after its agent left; the documents promise more than the limits give. Report: ~/kelvin-build/023/attach-review/review-2.md. Fixes: 023-preview-level first and alone, then 023-setplot (ngspice 36 on Linux ends Kelvin after a run without a plot, in 0.2.2 as well), then the rest on 023-attach-sim, then review 3.
+- 2026-12-23 10:40: 023-drc-rest measured in release, edits alternating: only the solder mask reuse helps (Jetson silk edit 0.83 to 0.65 s); silk, footprint and parity reuse are removed; the ratsnest fix stays.
+- 2026-12-23 10:40: MacBook disk was at 2.3 GB free; old temp folders of three other projects deleted with the owner's yes, 23 GB free.
+- 2026-12-23 12:20: merged locally, not pushed yet: 023-preview-level (plugin preview scripts keep the caller's access level; in 0.2.2 the hole needs a plugin that the user trusted), the KiCad 11 edit proof with the CRLF fix, X-ray round 3 (Stop during the search for wider tracks), 023-setplot (ngspice 36 on Linux ended Kelvin on a circuit that it does not parse; also in 0.2.2).
+- 2026-12-23 12:20: gates. KiCad 11: engine suite 3385 passed, 0 failed, roundtrip 767/351 legacy/0 failed. Combined e3f662106f: check, eight source checks rc 0, ax and cli 513 passed, network-check 0 attempts, plugins 464 passed and 1 failed. App suite on 240b5970ec: 1526 passed, 2 failed.
+- 2026-12-23 12:20: the failures under load. Four autoroute tests passed their 120 s limit once; the group passes 15 of 15 in 18 s. `apply_then_review...` could not delete its scratch folder (Windows sharing violation), cleanup is no longer asserted. `restore_brings_back...` got the 30 s busy reply, second time seen, 7 of 7 repeats pass in about 2 s; reading the code shows no lost request, the cause is not proven. Plugin test `a_command_running_when_the_wall_passes...`: 300 ms limit under load, repeats running.
+
+## 23 December, 14:30
+
+- 8eac33951e pushed about 12:58 (engine 3388/0, GitHub checks passed).
+- Two lanes from 13:20 on Sonnet 5.6 medium: `023-test-speed` (seat-app5 and the MacBook) and `023-test-cull` (seat-eng). Briefs and measurements in `~/kelvin-build/023/tests/`.
+- Test speed: the app suite costs about 2,500 CPU-seconds with 12 or with 32 threads (383 s and 290 s wall on a loaded PC). On the MacBook with opt-level 1: 132 s wall, 11.5 minutes to build.
+- The full round of 030-check took 53 minutes (13:30 to 14:23); its test programs ran for about 16 of them. One engine test build of the cull lane took 10 min 24 s. So the speed lane now makes `~/kelvin-build/full-round` first (one build, programs side by side, same tests and counts) and measures the engine build.
+- Test cull: 33 removed in three commits, not merged. Sent back: the ignored speed measuring tools return, and the lane reads the tests added since v0.2.0 group by group, then the 200 slowest app tests.
+- `pc-sh` clears a seat's incremental cache only when its drive has under 16 GB free and the cache is over 5 GB.
+- 030-check: full round passed on ff9cc81f5f, which already contains main: engine 3409/0, app 1536/0, plugins 467/0, ax and cli 0 failed, network 0 attempts, source checks 0. Two resolve tests hit their 120 s limit when run alone first, then passed (79 s for both). To merge after its report.

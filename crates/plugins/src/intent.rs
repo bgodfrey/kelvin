@@ -158,7 +158,7 @@ mod tests {
         let thrown = result(go(&mut engine, "kelvin.intent({fab: 'x'}); throw new Error('stop')")).unwrap_err();
         assert!(thrown.contains("stop"), "{thrown}");
         assert!(!dir.join(".kelvin/intent.toml").exists(), "the file stays");
-        let preview = crate::run(&mut engine, crate::Script::agent("return kelvin.intent({fab: 'y'})", crate::Permissions::all()), crate::Mode::Preview);
+        let preview = crate::run(&mut engine, crate::Script::agent("return kelvin.intent({fab: 'y'})", crate::Caller::User), crate::Mode::Preview);
         assert_eq!(result(preview).unwrap()["fab"], "y");
         assert!(!dir.join(".kelvin/intent.toml").exists(), "a preview wrote the file");
     }

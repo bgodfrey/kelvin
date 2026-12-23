@@ -112,6 +112,7 @@ pub struct Ask<'a> {
     pub token: &'a str,
     pub run: &'a str,
     pub work: &'a Path,
+    pub search: bool,
 }
 
 pub struct Launch {
@@ -216,7 +217,7 @@ impl Agent {
         format!("{}|{}", self.name, self.program.display())
     }
 
-    fn codex_settings(&self, work: &str, home: Option<&PathBuf>) -> Vec<String> {
+    fn codex_settings(&self, work: &str, home: Option<&PathBuf>, search: bool) -> Vec<String> {
         let mut readable = vec![work.to_owned()];
         for dir in [self.program.parent().map(Path::to_path_buf), std::fs::canonicalize(&self.program).ok().and_then(|path| path.parent().map(Path::to_path_buf))].into_iter().flatten() {
             if home == Some(&dir) {
@@ -234,7 +235,7 @@ impl Agent {
         let filesystem = filesystem.join(",");
         vec![
             "approval_policy=\"never\"".to_owned(),
-            "web_search=\"disabled\"".to_owned(),
+            format!("web_search=\"{}\"", if search { "cached" } else { "disabled" }),
             "default_permissions=\"kelvin\"".to_owned(),
             format!("permissions.kelvin.filesystem={{\":minimal\"=\"read\",{filesystem}}}"),
         ]
@@ -252,7 +253,7 @@ impl Agent {
             Like::Codex => {
                 let mut args = codex_head(&work);
                 args.push("--ephemeral".to_owned());
-                for setting in self.codex_settings(&work, home.as_ref()) {
+                for setting in self.codex_settings(&work, home.as_ref(), false) {
                     args.extend(["-c".to_owned(), setting]);
                 }
                 args.push("-".to_owned());
@@ -282,7 +283,7 @@ impl Agent {
         let args = match self.like {
             Like::Claude => {
                 stdin = user_line(ask.prompt);
-                let mut args = words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__kelvin", "--append-system-prompt", BRIEF]);
+                let mut args = words(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp_config, "--strict-mcp-config", "--tools", if ask.search { "WebSearch" } else { "" }, "--allowedTools", if ask.search { "mcp__kelvin,WebSearch" } else { "mcp__kelvin" }, "--append-system-prompt", BRIEF]);
                 ask.choice.append(self.like, &mut args);
                 if let Some(session) = session {
                     args.extend(words(&["--resume", session]));
@@ -292,7 +293,7 @@ impl Agent {
             Like::Codex => {
                 let mut args = codex_head(&work);
                 ask.choice.append(self.like, &mut args);
-                let mut settings = self.codex_settings(&work, home.as_ref());
+                let mut settings = self.codex_settings(&work, home.as_ref(), ask.search);
                 settings.extend([
                     format!("mcp_servers.kelvin.command={}", toml_string(&kelvin)),
                     format!("mcp_servers.kelvin.args=[\"mcp\",\"--attach\",\"{port}\"]"),
@@ -313,13 +314,13 @@ impl Agent {
             }
             Like::Droid => {
                 files.push((ask.work.join(".factory").join("mcp.json"), mcp_config.clone()));
-                let mut args = words(&["exec", "-o", "stream-json", "--cwd", &work, "--only-tools", "MCP:kelvin", "--append-system-prompt", BRIEF]);
+                let mut args = words(&["exec", "-o", "stream-json", "--cwd", &work, "--only-tools", if ask.search { "MCP:kelvin,WebSearch" } else { "MCP:kelvin" }, "--auto", "high", "--append-system-prompt", BRIEF]);
                 if let Some(session) = session {
                     args.extend(words(&["-s", session]));
                 }
                 args
             }
         };
-        Launch { program: self.program.clone(), args, env, stdin, files, keep: (self.like == Like::Claude).then_some(super::run::WARM_FOR) }
+        Launch { program: self.program.clone(), args, env, stdin, files, keep: (self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
     }
 }

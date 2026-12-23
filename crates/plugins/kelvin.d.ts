@@ -289,6 +289,50 @@ interface KelvinPanelOptions {
 }
 
 /**
+ * Check the design against the datasheets of its chips. Findings are kept in the project's review file; the design does
+ * not change.
+ * Example: return kelvin.check.design()
+ */
+interface KelvinCheck {
+  /**
+   * The parts list to read: every part with its value, footprint, fields and fitted flag, then every net with its pins.
+   * Pass next_from as from for the rest.
+   * Example: return kelvin.check.design()
+   */
+  design(options?: { from?: number }): { text: string; next_from?: number; incomplete?: string };
+  /**
+   * Report one mistake, as soon as it is found. Refused when a part or pin (reference.number) is not in the design.
+   * claim is one plain sentence. datasheet is a file from datasheets() and quote the exact words on its page: a finding
+   * whose quote is not found there is kept and shown as not proven. A finding on the same parts and pins replaces the
+   * earlier one, and one the user dismissed stays dismissed until the circuit around it changes.
+   * Example: return kelvin.check.report({pins: ["U1.3"], claim: "The reset pin floats.", why: "It needs a pull-up.", fix: "Add 10k to 3V3.", datasheet: ".kelvin/datasheets/mcu.pdf", page: 12, quote: "a pull-up resistor is required"})
+   */
+  report(finding: { parts?: string[]; pins?: string[]; claim: string; why: string; fix: string; datasheet?: string; page?: number; quote?: string; confidence?: number }): { id: number; proven: boolean; not_proven_because?: string; dismissed_by_user?: string };
+  /**
+   * Take back a finding of yours that turned out wrong. Only one first reported in this run and not dismissed by the user.
+   * Example: return kelvin.check.withdraw({id: 3})
+   */
+  withdraw(options: { id: number }): { withdrawn: number };
+  /**
+   * The findings already kept, with the reason of each dismissed one.
+   * Example: return kelvin.check.findings()
+   */
+  findings(options?: { from?: number }): { findings: { id: number; parts: string[]; pins: string[]; claim: string; dismissed?: string; out_of_date?: boolean; not_proven_because?: string }[]; total: number; next_from?: number; incomplete?: string };
+  /**
+   * Without urls, the stored datasheets and whether the user allows downloads. With urls (at most 8 PDF addresses), downloads
+   * them into .kelvin/datasheets; refused until the user has allowed downloads for this project.
+   * Example: return kelvin.check.datasheets({urls: ["https://www.ti.com/lit/ds/symlink/tlv755p.pdf"]})
+   */
+  datasheets(options?: { urls?: string[] }): { downloads_allowed: boolean; stored: { file: string; url: string }[] } | { downloaded: { url: string; file?: string; error?: string }[] };
+  /**
+   * Say which parts this check could not look at, each with one plain reason. Replaces the earlier list; an empty list
+   * says that nothing was left out. The user sees it under the findings. Returns the number of parts named.
+   * Example: return kelvin.check.unchecked({items: [{parts: ["J1", "J2"], why: "Their pinout depends on the cable."}]})
+   */
+  unchecked(options: { items: { parts: string[]; why: string }[] }): { parts: number };
+}
+
+/**
  * ngspice simulation of the open schematic, in-process: no shell and no file.
  * Needs schematic.read and programs.open: SPICE text can run programs, so a session needs level all, as for every sim.* operation.
  * A run never changes the design. The reply is bounded: at most 3 KB by default, 12 KB with detail: true, numbers rounded to
@@ -793,6 +837,9 @@ declare namespace kelvin {
    * Example: return kelvin.datasheet({file: "sensor.pdf", find: ["thermal resistance", "pin configuration"]})
    */
   function datasheet(options: { file: string; find?: string[]; page?: number; max?: number; from?: number }): { file: string; pages: number; outline: { page: number; title: string }[] } | { file: string; pages: number; found: { phrase: string; hits: { page: number; snippet: string }[]; total: number }[]; note?: string } | { file: string; page: number; pages: number; text: string; next_from?: number };
+
+  /** The datasheet check of the open design; see KelvinCheck. */
+  const check: KelvinCheck;
 
   /** ngspice simulation of the open schematic; see KelvinSim. */
   const sim: KelvinSim;

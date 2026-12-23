@@ -1,10 +1,12 @@
 use kelvin_engine::pcb::layer::{B_CU, F_CU};
+use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::xray::{DcResult, LayerField, Link, Path as Route, PinRef, PinResult, PinRole, Setup, Supply, Through};
 
 use super::answers;
 use super::picture::{Unit, board_picture};
 use super::solve::through_a_resistor_on_purpose;
 use super::tags::{Want, meets, place};
+use crate::shell::{State, View, dock};
 
 fn triangle(net: &str, volts: [f64; 3]) -> LayerField {
     LayerField {
@@ -150,4 +152,93 @@ fn board_labels_cover_neither_a_mark_nor_each_other() {
         assert!(areas.iter().skip(index + 1).all(|&other| !meets(area, other)), "label {index} covers a label: {areas:?}");
         assert!(wants.iter().all(|want| !meets(area, [want.at[0] - MARK / 2.0, want.at[1] - MARK / 2.0, want.at[0] + MARK / 2.0, want.at[1] + MARK / 2.0])), "label {index} covers a mark: {areas:?}");
     }
+}
+
+#[test]
+fn x_ray_closed_in_the_3d_view_leaves_the_checks_column_of_both_views_as_it_was() {
+    for board_column in [false, true] {
+        let (directory, mut s) = crate::shell::plot_board_tests::board_copy(&format!("xray-3d-column-{board_column}"));
+        let columns = |s: &State| [View::Board, View::Board3d].map(|view| s.ui.docks[dock::kind_of(view)].checks);
+        if board_column {
+            dock::toggle_checks(&mut s);
+        }
+        let before = columns(&s);
+        s.toggle_xray();
+        s.set_view(View::Board3d);
+        assert!(dock::checks_open(&s), "the panel stays beside the 3D board");
+        s.close_xray();
+        assert_eq!(columns(&s), before);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+const CROWD: usize = 20_000;
+
+fn widen_by_its_button(tag: &str, stop: bool) {
+    let (directory, _) = crate::shell::plot_board_tests::board_copy(tag);
+    let file = directory.join("pic_programmer.kicad_pcb");
+    let crowd: String = (0..CROWD).map(|at| {
+        let (x, y) = (400 + at % 100 * 2, 100 + at / 100);
+        format!("(segment (start {x} {y}) (end {} {y}) (width 0.25) (layer \"B.Cu\") (uuid \"ffffffff-0000-4000-8000-{at:012}\"))\n", x + 1)
+    }).collect();
+    let text = std::fs::read_to_string(&file).expect("the board");
+    let body = text.trim_end().strip_suffix(')').expect("a closed board");
+    std::fs::write(&file, format!("{body}{crowd})\n")).expect("the crowded board");
+    let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(crate::shell::open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+        s.manager.shown = false;
+        super::scenes::found(s);
+    });
+    let widths = |s: &State| {
+        let tracks = &s.engine.as_ref().expect("open").design().pcb().tracks;
+        tracks.iter().filter_map(|item| match item { BoardTrack::Track(track) => Some(track.width), _ => None }).collect::<Vec<_>>()
+    };
+    let click = |rt: &mut rune::Runtime<State>, key: &str| {
+        let [x, y, w, h] = crate::shell::layout_tests::rect_of(rt, key);
+        rt.pointer_move(x + w / 2.0, y + h / 2.0);
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    };
+    (0..60).for_each(|_| { rt.frame(1.0 / 60.0); });
+    rt.state.first_frame = true;
+    let mut before = Vec::new();
+    rt.update(|s: &mut State, _| before = widths(s));
+    click(&mut rt, "xray-widen");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.state.away.is_none() && rt.state.xray.widening.is_some(), "the search runs beside the app, which keeps taking clicks");
+    if stop {
+        click(&mut rt, "xray-widen-stop");
+    }
+    for _ in 0..120_000 {
+        rt.frame(1.0e-6);
+        if rt.state.away.is_none() && rt.state.xray.widening.as_ref().is_none_or(|widening| widening.done) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    let (mut after, mut said, mut undone) = (Vec::new(), None, Vec::new());
+    rt.update(|s: &mut State, _| (after, said) = (widths(s), s.xray.widened.clone()));
+    if stop {
+        assert_eq!(said.as_deref(), Some("Stopped. The board was not changed."));
+        assert_eq!(after, before);
+    } else {
+        assert_ne!(after, before, "{said:?}");
+        rt.update(|s: &mut State, _| {
+            s.engine.as_mut().expect("open").undo();
+            undone = widths(s);
+        });
+        assert_eq!(undone, before, "one Undo puts every track back");
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_stop_button_ends_a_widening_and_leaves_the_board_as_it_was() {
+    widen_by_its_button("xray-stop-button", true);
+}
+
+#[test]
+fn the_widen_button_widens_tracks_that_one_undo_puts_back() {
+    widen_by_its_button("xray-widen-button", false);
 }

@@ -55,6 +55,15 @@
 <p>Open the <strong>Parity</strong> tab to compare the board with the schematic and list any parts, nets, or fields that disagree. When they match, the panel displays <strong>The board and the schematic agree on parts, nets and fields.</strong> Enabling <strong>Test for parity between PCB and schematic</strong> runs the same comparison during <strong>Run DRC</strong>.</p>
 <h2 id="other-inspections">Other inspections</h2>
 <p>To see why a clearance or rule applies to the current selection, open <strong>Inspect &gt; Clearance Resolution</strong> or <strong>Inspect &gt; Constraints Resolution</strong>. Run <strong>Compare Footprint with Library</strong> or <strong>Compare Symbol with Library</strong> to see how a placed part differs from its library entry. Open <strong>Inspect &gt; Show Board Statistics</strong> to count the items on the board.</p>
+<h2 id="check-the-design-against-its-datasheets">Check the design against its datasheets</h2>
+<p>The <strong>Chips</strong> tab of Checks asks your connected AI agent to compare the chips and other parts with their datasheets before you order. It needs AI features turned on and an agent (see <a href="/manual/ai/">Working with AI</a>). Press <strong>Check datasheets</strong>. It takes a few minutes, findings arrive one at a time, and <strong>Stop</strong> ends the run.</p>
+<ul class="dots">
+<li><strong>What it can and cannot do:</strong> In tests it found about 6 in 10 of the mistakes that board makers later had to fix, and about one warning in 40 was wrong. An empty list is not an all-clear. It does not check the layout, prices or stock.</li>
+<li><strong>Findings:</strong> Select one to see the part on the board or schematic, why it is a problem, a suggested fix, and the datasheet page and words that show it. <strong>Not proven</strong> means Kelvin could not find those words on that page. <strong>Out of date</strong> means the circuit around the finding changed after the check. <strong>Dismiss</strong> asks for a reason, and a dismissed finding stays dismissed.</li>
+<li><strong>Not checked:</strong> The agent lists the parts it could not check and why. A part with no order number is usually one of them.</li>
+<li><strong>Downloads:</strong> Kelvin downloads no datasheets for a project until you press <strong>Allow downloads</strong>. Allowing it also lets the check search the web, which sends part numbers to a search engine. The permission is kept in your Kelvin settings, not in the project.</li>
+<li><strong>Stored datasheets:</strong> They are kept in <code>.kelvin/datasheets/</code> inside the project and can take over 100 MB. Git and local history leave them out. <strong>Clear datasheets</strong> deletes the ones Kelvin downloaded; findings and files you put there yourself stay. <strong>Open datasheet</strong> opens only a PDF or a public web address.</li>
+</ul>
 <h2 id="checks-and-agents">Checks and agents</h2>
 <p>When an agent saves through the MCP server or <code>kelvin do --save</code>, Kelvin refuses the save if the checks find new errors, changed rules, or unchecked files. See <a href="/manual/ai/">Working with AI</a>.</p>
     </main>

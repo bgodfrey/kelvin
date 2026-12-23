@@ -61,7 +61,7 @@
         for tool in ["vcs_status", "review", "deliver"] {
             assert_eq!(refusal(tool), format!("unknown tool: {tool}"));
         }
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     fn text(answer: &Receiver<Result<Value, String>>) -> String {
@@ -100,7 +100,7 @@
         s.check_autosave(&directory, |_, _| {});
         let shown = crate::shell::confirm::shown_texts(&s).expect("the edit is offered");
         assert_eq!(shown.buttons, ["Restore", "Discard"], "{:?}", shown.extra);
-        std::fs::remove_dir_all(&directory).unwrap();
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
@@ -128,7 +128,7 @@
         let refused = text(&ask(&mut s, "undo", json!({})));
         assert!(refused.contains("user move") && refused.contains("is by the user, not by this agent"), "{refused}");
         assert_eq!(u1_x(&s), start + 5_000_000);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -148,7 +148,7 @@
         let fresh = text(&ask(&mut s, "render", json!({ "violation": 1 })));
         assert!(fresh.contains("violation 1 of a new DRC"), "{fresh}");
         for project in [first, second] {
-            std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_dir_all(project.parent().unwrap());
         }
     }
 
@@ -173,7 +173,7 @@
         assert_eq!(summed.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
         assert_eq!(checked.recv().unwrap(), Err(OTHER_PROJECT.to_string()));
         for project in [first, second] {
-            std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_dir_all(project.parent().unwrap());
         }
     }
 
@@ -219,7 +219,7 @@
         s.agent_events();
         assert!(s.agents.running.is_none() && s.agents.queued.is_empty());
         assert!(summed.recv().unwrap().unwrap()["text"].as_str().unwrap().contains("parts: 63"));
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     fn opened(test: &str) -> (State, Kiid) {
@@ -294,7 +294,7 @@
         assert!(text.contains("applied: true") && text.contains("U1"), "{text}");
         let undone = ask(&mut s, "undo", json!({})).recv().unwrap().unwrap();
         assert!(undone["text"].as_str().unwrap().contains("revision"), "{undone}");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     fn apply_mode(s: &mut State) {
@@ -350,7 +350,7 @@
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "Undo run stopped"), "{:?}", s.ui.toasts.iter().map(|toast| toast.title.as_str()).collect::<Vec<_>>());
         s.undo_agent_run();
         assert_eq!(u1_x(&s), start + 7_000_000);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -381,7 +381,7 @@
         saved.try_recv().unwrap().unwrap();
         assert_ne!(std::fs::read(&board).unwrap(), before, "the accepted save wrote the file");
         s.finish_autosave_for_test();
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -403,7 +403,7 @@
         let reply = answer.try_recv().expect("the no-op answered inside the call").unwrap();
         assert!(reply["text"].as_str().unwrap().contains("applied: false"), "{reply}");
         assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -425,7 +425,7 @@
         s.undo_agent_run();
         assert_eq!(u1_x(&s), start, "the run is still the person's to undo after a trusted save");
         s.finish_autosave_for_test();
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -442,7 +442,7 @@
         assert!(s.agents.pending.is_none(), "{:?}", answer.try_recv());
         answer.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
         assert!(file.exists(), "the export did not run");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -464,7 +464,7 @@
         assert!(refused.contains("needs level design"), "{refused}");
         assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
         assert!(s.agents.run_card.is_none() && s.agents.pending.is_none());
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -498,7 +498,7 @@
         assert!(s.agents.run_card.is_none());
         s.engine.as_mut().unwrap().redo().unwrap();
         assert_eq!(u1_x(&s), start + 41_000_000);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 
     #[test]
@@ -519,5 +519,5 @@
         assert!(answer.recv_timeout(std::time::Duration::from_secs(5)).unwrap().is_err());
         assert!(!file.exists());
         assert_eq!(u1_x(&s), start);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }

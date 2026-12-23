@@ -110,6 +110,36 @@ impl Level {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Caller {
+    User,
+    Server(Level),
+    Attached(Level),
+}
+
+impl Caller {
+    pub fn level(self) -> Level {
+        match self {
+            Caller::User => Level::All,
+            Caller::Server(level) | Caller::Attached(level) => level,
+        }
+    }
+
+    pub fn permissions(self) -> Permissions {
+        match self {
+            Caller::User => Permissions::all(),
+            Caller::Server(level) | Caller::Attached(level) => level.permissions(),
+        }
+    }
+
+    pub(crate) fn plugin_permissions(self, listed: &[Permission]) -> Permissions {
+        match self.level() {
+            Level::All => Permissions::of(listed),
+            level => Permissions::of(listed).within(&level.permissions()),
+        }
+    }
+}
+
 pub fn level_for(op: &Operation, args: &Value) -> Level {
     let row = GATE.lines().find(|line| line.split(" | ").next() == Some(op.name));
     let listed = row.and_then(|line| line.rsplit(" | ").next()).and_then(|word| Level::parse(word).ok());
