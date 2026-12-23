@@ -799,7 +799,7 @@ fn close_or_cancel_analysis(s: &mut State) {
     }
 }
 
-fn header_actions(s: &State, expanded: bool) -> El {
+pub(super) fn header_actions(s: &State, expanded: bool) -> El {
     let c = &s.theme.c;
     let tool = |key: &str, name: &str, active: bool, action: Action| {
         pill(c, key, name, active, move |s| {
@@ -815,11 +815,11 @@ fn header_actions(s: &State, expanded: bool) -> El {
     row().items_center().gap(4.0)
         .child(tool("tune", "Tune", s.tuning(), Action::SimTune))
         .child(tool("probe", "Probe", s.probing(), Action::SimProbe))
-        .child(chrome::icon_button(c, key.into(), icon, space::ICON_BUTTON, false).label(label).help(label)
-            .on_press(move |s: &mut State| s.simulator_expand(!expanded)))
+        .children((!crate::embed::on()).then(|| chrome::icon_button(c, key.into(), icon, space::ICON_BUTTON, false).label(label).help(label)
+            .on_press(move |s: &mut State| s.simulator_expand(!expanded))))
 }
 
-fn content(s: &State, w: f32, h: f32) -> El {
+pub(super) fn content(s: &State, w: f32, h: f32) -> El {
     let Some(simulator) = s.simulator.as_ref() else { return el() };
     let c = &s.theme.c;
     let room = (h - TOOLBAR_H - STRIP_H).max(0.0);
@@ -853,7 +853,7 @@ fn content(s: &State, w: f32, h: f32) -> El {
 }
 
 pub fn dock(s: &State, width: f32, room: f32) -> Option<El> {
-    s.simulator.as_ref().filter(|simulator| !simulator.expanded)?;
+    s.simulator.as_ref().filter(|simulator| simulator.docked())?;
     let c = &s.theme.c;
     let close = chrome::icon_button(c, "sim-view-close".into(), &glyphs::CLOSE, space::ICON_BUTTON, false)
         .label("Close simulator").help("Close simulator").on_press(close_or_cancel_analysis);
@@ -907,6 +907,9 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
             primary: dialog_shell::Primary::None,
         }
     };
+    if crate::embed::on() {
+        return super::host::frame(s, window, footer);
+    }
     dialog_shell::dialog(s, window, spec, body, footer).on_key(super::keys::keys).focusable(true)
 }
 

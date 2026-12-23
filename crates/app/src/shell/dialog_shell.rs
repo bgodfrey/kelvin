@@ -173,7 +173,7 @@ fn header(c: &Colors, title: String, subject: Option<String>, close: Option<fn(&
     parts::header_bar(c, col().min_w(0.0).child(name).children(named), button)
 }
 
-fn foot(s: &State, footer: Footer, width: f32, layer: &mut Vec<El>) -> El {
+pub(crate) fn foot(s: &State, footer: Footer, width: f32, layer: &mut Vec<El>) -> El {
     let c = &s.theme.c;
     let k = &s.theme.kit;
     let bar = row().h(space::DIALOG_FOOTER_H).px(space::DIALOG_PAD).gap(space::BUTTON_GAP).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule);

@@ -225,7 +225,7 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection`; `OpenGerbers` | Simulator frame |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection`; `OpenGerbers` | openEMS simulator frame |
 | Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked; comment; routing plan changed | Dialogs, progress of other work, `canvas-idle` |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
@@ -246,9 +246,21 @@ The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability 
 The Gerber viewer (`crates/app/src/gerbview/host.rs`, capability `embed-gerbview`):
 
 - `OpenGerbers` replaces the open files. Each named file is loaded or comes back with a reason; a job file or a zip counts as one. The type of
-  a plot or drill file is read from its content. The frame has no document and never has unsaved work.
+  a plot or drill file is read from its content. Opening may take 58 s before the host is told that Kelvin is busy; other commands 30 s. The frame has no document and never has unsaved work.
 - Tested with `phase0/embed/gerbers.py` on Kelvin and bp.17.3 with the order files of board F: the same files load and fail. After a job file
   the fork's title names another file than its own active layer; Kelvin's names the active layer.
+
+The simulator (`crates/app/src/simulator/host.rs`, capability `sim-frame`, also in the headless manifest):
+
+- The frame is Kelvin's expanded simulator over the whole window. It needs the project's schematic. "Simulator" in Kelvin's own menu, Tune
+  and Probe post `ET_SHOW_REQUESTED` for the frame they lead to. There is no docked panel beside the schematic when embedded.
+- It opens the workbook the project names, else the one beside the root sheet, else one analysis from the schematic's directive.
+  Nothing is run until asked. The fork does not look for a workbook beside the root sheet, and can overwrite one there when it saves.
+- `modified` means that the analyses, signals, cursors or measurements differ from the workbook as it was opened or saved. `Close` can fail,
+  save or discard for the simulator alone.
+- ngspice comes from `KELVIN_NGSPICE`, a file or a folder; a runtime for Backplane sets it to the library folder of its KiCad.
+- Tested with `phase0/embed/simulator.py` on Kelvin and bp.17.3 with two of KiCad's demo projects: same titles but for the name of a workbook
+  that does not exist yet, same `modified` and `Close` answers. Simulations run by agents (`sim-run`) are not there yet.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):

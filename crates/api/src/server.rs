@@ -52,8 +52,8 @@ pub fn failure_bytes(token: &str, error: ApiResponseStatus) -> Vec<u8> {
     ApiResponse { header: Some(ApiResponseHeader { kicad_token: token.to_string() }), status: Some(error), message: None }.encode_to_vec()
 }
 
-pub fn busy_response(token: &str) -> Vec<u8> {
-    failure_bytes(token, status(ApiStatusCode::AsBusy, "Kelvin is busy and did not answer in 30 s; try again"))
+pub fn busy_response(token: &str, waited: std::time::Duration) -> Vec<u8> {
+    failure_bytes(token, status(ApiStatusCode::AsBusy, format!("Kelvin is busy and did not answer in {} s; try again", waited.as_secs())))
 }
 
 pub fn run<Req, Resp>(request: &ApiRequest, handler: impl FnOnce(&str, Req) -> Result<Resp, ApiResponseStatus>) -> ApiResult

@@ -9,6 +9,7 @@ mod export;
 pub(crate) mod failure;
 mod failure_fix;
 pub mod format;
+mod host;
 mod image;
 pub(crate) mod job;
 pub(crate) mod keys;
@@ -273,6 +274,7 @@ pub struct Simulator {
     pub path_input: TextEdit,
     pub missing: Option<String>,
     pub workbook: Option<PathBuf>,
+    pub saved: Option<Value>,
     pub save_as_requested: bool,
     pub bottom: Bottom,
     pub options: u32,
@@ -307,12 +309,16 @@ pub fn sim(s: &mut State) -> &mut Simulator {
 }
 
 impl State {
+    pub fn show_simulator(&mut self) {
+        if crate::embed::on() { self.simulator_show_frame() } else { self.open_simulator() }
+    }
+
     pub fn open_simulator(&mut self) {
         if self.engine.as_ref().is_none_or(|engine| engine.design().schematic.is_none()) {
             self.say(Kind::Refusal { near: None }, TITLE, "Open a project with a schematic first.");
             return;
         }
-        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), editing_signal: None, syntax_help: false, run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, workbook: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, zoom_undo: Vec::new(), zoom_redo: Vec::new(), side: None, expanded: false, console: true, kit: kit(&self.theme.c) }));
+        self.simulator = Some(Box::new(Simulator { tabs: vec![Tab::new("")], active: 0, command: TextEdit::new(""), chosen: Vec::new(), selected_signals: Vec::new(), signal_anchor: None, tuners: Vec::new(), measurements: Vec::new(), fourier: Vec::new(), format_form: None, analysis: None, user_signals: Vec::new(), measure_input: TextEdit::new(""), signal_input: TextEdit::new(""), editing_signal: None, syntax_help: false, run: None, running: None, rerun: false, stopped: false, error: None, path: saved_path(), path_input: TextEdit::new(&saved_path()), missing: None, workbook: None, saved: None, save_as_requested: false, bottom: Bottom::Console, options: DEFAULT_OPTIONS, compat: job::project_compatibility(self.engine.as_ref()), cursors: vec![None; 2], cursor_signals: vec![None; 2], cursor_formats: default_cursor_formats(), cursor: 0, look: Look { legend: true, ..Look::default() }, zoom_undo: Vec::new(), zoom_redo: Vec::new(), side: None, expanded: false, console: true, kit: kit(&self.theme.c) }));
         self.ui.palette_open = false;
         self.set_view(View::Schematic);
         self.simulator_check_ngspice();

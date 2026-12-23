@@ -135,7 +135,7 @@ impl ApiHost {
                 Ok(answer) => answer,
                 Err(_) => {
                     abandoned.store(true, Ordering::Relaxed);
-                    busy_response(&answer_token)
+                    busy_response(&answer_token, Duration::from_secs(30))
                 }
             }
         });

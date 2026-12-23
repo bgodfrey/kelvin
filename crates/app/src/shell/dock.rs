@@ -269,7 +269,7 @@ fn content_of(s: &State, view: View) -> [bool; 3] {
     };
     let inspector = match view {
         View::Board | View::Schematic => ready && (layout_of(s).checks || s.native.panel.is_some() || s.native.assembly.is_some() ||
-            (view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded))),
+            (view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| simulator.docked()))),
         View::Footprint => ready,
         View::Gerber => s.gerbview.loaded() > 0 && (s.gerbview.selected.is_some() || s.gerbview.dcodes_open || s.gerbview.export.is_some() || s.gerbview.draw_params.is_some() || s.gerbview.print.is_some()),
         View::Board3d => split::stored_both(s) && layout_of(s).checks,
@@ -286,7 +286,7 @@ fn content_of(s: &State, view: View) -> [bool; 3] {
 
 fn want_of(s: &State) -> (Option<f32>, Option<f32>) {
     let left = (s.vcs.open && s.engine.is_some()).then_some(360.0);
-    let right = (!split::stored_both(s) && s.ui.view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded)).then_some(crate::simulator::DOCK_W);
+    let right = (!split::stored_both(s) && s.ui.view == View::Schematic && s.simulator.as_ref().is_some_and(|simulator| simulator.docked())).then_some(crate::simulator::DOCK_W);
     (left, right)
 }
 
@@ -818,7 +818,7 @@ pub fn right(s: &State, frame: &Frame) -> Option<El> {
         _ if checks_open(s) => checks::right_panel(s, frame.inspector, content_h),
         View::Gerber => gerbview::right(s, content_h),
         View::Symbol => symbol_editor::side(s, content_h),
-        View::Schematic if s.simulator.as_ref().is_some_and(|simulator| !simulator.expanded) => crate::simulator::dock(s, frame.inspector, content_h - space::ROW_H).unwrap_or_else(|| inspector_body(s)),
+        View::Schematic if s.simulator.as_ref().is_some_and(|simulator| simulator.docked()) => crate::simulator::dock(s, frame.inspector, content_h - space::ROW_H).unwrap_or_else(|| inspector_body(s)),
         _ => {
             if let Some(plugin) = super::plugins::panel(s).filter(|_| matches!(s.opening, Opening::Ready) && matches!(s.ui.view, View::Board | View::Schematic)) {
                 plugin

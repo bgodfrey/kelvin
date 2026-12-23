@@ -38,10 +38,11 @@ pub use markers::{clicked, rings};
 use keys::{Chord, DEFAULT_RESERVED};
 use x11::Windows;
 
-use crate::shell::{State, View, modal_open};
+use crate::shell::{State, View};
 
 const PARENT_POLL: Duration = Duration::from_millis(500);
 const COMMAND_WAIT: Duration = Duration::from_secs(30);
+const GERBERS_WAIT: Duration = Duration::from_secs(58);
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Options {
@@ -83,7 +84,7 @@ impl Session {
 
 fn dialog_open(s: &State) -> bool {
     let form = s.palette.form.as_ref().is_some_and(|form| form.dialog.is_none_or(|dialog| !dialog.modeless));
-    form || modal_open(s) || s.confirm.is_open()
+    form || crate::shell::dialog_open(s) || s.confirm.is_open()
 }
 
 fn flipped(s: &State, view: View) -> bool {
@@ -242,10 +243,11 @@ pub fn answer_first(api: Box<Callback>) -> Box<Callback> {
         Routed::Answer(reply) => reply,
         Routed::Api => api(connection, bytes),
         Routed::Command(command) => {
+            let wait = if matches!(*command, Command::OpenGerbers(_)) { GERBERS_WAIT } else { COMMAND_WAIT };
             let (reply, answer) = channel();
             session.asked.lock().unwrap_or_else(PoisonError::into_inner).push_back(Asked { command: *command, reply });
             session.wake();
-            answer.recv_timeout(COMMAND_WAIT).unwrap_or_else(|_| busy_response(&session.token))
+            answer.recv_timeout(wait).unwrap_or_else(|_| busy_response(&session.token, wait))
         }
     })
 }

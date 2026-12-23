@@ -113,7 +113,7 @@ impl State {
         self.simulator_unpark(next);
     }
 
-    fn workbook_file(&self) -> Option<PathBuf> {
+    pub(super) fn workbook_file(&self) -> Option<PathBuf> {
         if let Some(file) = self.simulator.as_ref().and_then(|simulator| simulator.workbook.clone()) {
             return Some(file);
         }
@@ -122,14 +122,8 @@ impl State {
         Some(engine.design().file(DocId::Screen(0)).with_extension("wbk"))
     }
 
-    pub fn simulator_save_workbook(&mut self) {
-        let Some(file) = self.workbook_file() else { return };
-        let simulator = sim(self);
-        let user_signals = simulator.user_signals.clone();
-        let formats = match (simulator.run.as_ref(), simulator.cursors.is_empty()) {
-            (Some(run), false) => super::view::updated_formats(run, &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats),
-            _ => simulator.cursor_formats.clone(),
-        };
+    pub(super) fn workbook_content(&self, formats: &[[String; 2]]) -> Option<Value> {
+        let simulator = self.simulator.as_ref()?;
         let cursor_formats: Vec<Value> = formats.iter().map(|[x, y]| json!({ "x": x, "y": y })).collect();
         let tabs: Vec<Value> = (0..simulator.tabs.len())
             .map(|at| {
@@ -150,11 +144,25 @@ impl State {
             })
             .filter(|tab| !tab["command"].as_str().unwrap_or_default().is_empty())
             .collect();
-        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &json!({ "tabs": tabs, "user_signals": user_signals, "cursor_formats": cursor_formats })).map_err(|error| error.to_string())).and_then(|reply| {
+        Some(json!({ "tabs": tabs, "user_signals": simulator.user_signals, "cursor_formats": cursor_formats }))
+    }
+
+    pub fn simulator_save_workbook(&mut self) {
+        let Some(file) = self.workbook_file() else { return };
+        let simulator = sim(self);
+        let formats = match (simulator.run.as_ref(), simulator.cursors.is_empty()) {
+            (Some(run), false) => super::view::updated_formats(run, &simulator.cursors, &simulator.cursor_signals, &simulator.cursor_formats),
+            _ => simulator.cursor_formats.clone(),
+        };
+        let Some(content) = self.workbook_content(&formats) else { return };
+        let saved = self.engine.as_ref().ok_or("No project is open.".to_owned()).and_then(|engine| engine.query("sim.workbook_text", &content).map_err(|error| error.to_string())).and_then(|reply| {
             kelvin_engine::atomic_file::write(file.as_ref(), reply["workbook"].as_str().unwrap_or_default().as_bytes()).map_err(|error| format!("{}: {error}", file.display()))
         });
         match saved {
-            Ok(()) => self.say(Kind::Info, TITLE, format!("Saved the workbook {}", file.display())),
+            Ok(()) => {
+                self.simulator_settled_workbook();
+                self.say(Kind::Info, TITLE, format!("Saved the workbook {}", file.display()));
+            }
             Err(error) => self.say(Kind::Refusal { near: None }, TITLE, error),
         }
     }
@@ -191,12 +199,16 @@ impl State {
             self.say(Kind::Refusal { near: None }, TITLE, format!("There is no workbook {}. Save one first.", file.display()));
             return;
         }
-        let reply = self.engine.as_ref().map(|engine| engine.query("sim.workbook", &json!({ "file": file.to_string_lossy() })));
-        let reply = match reply {
-            Some(Ok(reply)) => reply,
-            Some(Err(error)) => return self.say(Kind::Refusal { near: None }, TITLE, error.to_string()),
-            None => return,
-        };
+        if let Err(error) = self.simulator_load_workbook(&json!({ "file": file.to_string_lossy() })) {
+            return self.say(Kind::Refusal { near: None }, TITLE, error);
+        }
+        self.simulator_settled_workbook();
+        self.simulator_run();
+    }
+
+    pub(super) fn simulator_load_workbook(&mut self, from: &Value) -> Result<(), String> {
+        let engine = self.engine.as_ref().ok_or("No project is open.")?;
+        let reply = engine.query("sim.workbook", from).map_err(|error| error.to_string())?;
         let formats: Vec<[String; 2]> = reply["cursor_formats"].as_array().into_iter().flatten().map(|slot| [slot["x"].as_str(), slot["y"].as_str()].map(|format| format.unwrap_or("3~V").to_owned())).collect();
         let tabs: Vec<Tab> = reply["tabs"]
             .as_array()
@@ -222,7 +234,7 @@ impl State {
         let simulator = sim(self);
         simulator.user_signals = reply["user_defined_signals"].as_array().into_iter().flatten().filter_map(|signal| signal.as_str().map(str::to_owned)).collect();
         if tabs.is_empty() {
-            return self.say(Kind::Refusal { near: None }, TITLE, "The workbook has no analysis tab.");
+            return Err("The workbook has no analysis tab.".to_owned());
         }
         let count = tabs.iter().map(|tab| tab.cursors.len()).max().unwrap_or(0).max(2);
         let mut formats = if formats.len() >= 3 { formats } else { default_cursor_formats() };
@@ -234,6 +246,6 @@ impl State {
             tab.cursor_signals.resize(count, None);
         }
         self.simulator_unpark(0);
-        self.simulator_run();
+        Ok(())
     }
 }

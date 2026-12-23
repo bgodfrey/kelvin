@@ -13,7 +13,7 @@ use crate::shell::chrome::{Weight, button, surface};
 use crate::shell::ghost_diff::arrow;
 use crate::shell::tools::draw_marks::dashed;
 use crate::shell::tools::{Active, gesture_active, screen};
-use crate::shell::{State, View, modal_open};
+use crate::shell::{State, View, dialog_open};
 use crate::theme::{srgb, text as ty};
 
 const REWRITES_THE_DOCUMENT: [&str; 20] = [
@@ -55,7 +55,7 @@ fn dialog(s: &State) -> Option<(String, bool)> {
     if let Some(title) = s.confirm.asking() {
         return Some((title.to_owned(), false));
     }
-    modal_open(s).then(|| ("Properties".to_owned(), false))
+    dialog_open(s).then(|| ("Properties".to_owned(), false))
 }
 
 pub fn holds(s: &State) -> Option<[Holds; 2]> {

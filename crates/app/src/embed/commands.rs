@@ -36,7 +36,7 @@ pub(super) type Answer<T> = Result<T, ApiResponseStatus>;
 #[derive(Default)]
 pub struct Main {
     ready: bool,
-    view: Option<View>,
+    view: Option<FrameKind>,
     undrawn: Option<(FrameKind, f64)>,
     sampled: f64,
     start_theme: Option<ThemeMode>,
@@ -64,6 +64,10 @@ fn view_of(kind: FrameKind) -> Option<View> {
     [View::Board, View::Schematic, View::Board3d, View::Symbol, View::Footprint, View::Gerber].into_iter().find(|view| kind_of(*view) == Some(kind))
 }
 
+fn shown_kind(s: &State) -> Option<FrameKind> {
+    if s.simulator_framed() { Some(FrameKind::FkSimulator) } else { kind_of(s.ui.view) }
+}
+
 pub(super) fn known(kind: i32) -> Answer<FrameKind> {
     let kind = FrameKind::try_from(kind).unwrap_or(FrameKind::FkUnknown);
     if KINDS.contains(&kind) { Ok(kind) } else { Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not embed {}", kind.as_str_name()))) }
@@ -81,7 +85,7 @@ fn sheet_file(s: &State, index: usize) -> Option<&Path> {
 fn document(s: &State, kind: FrameKind) -> Option<PathBuf> {
     match kind {
         _ if library::is_library(kind) => library::document(s, kind),
-        FrameKind::FkGerbview => None,
+        FrameKind::FkGerbview | FrameKind::FkSimulator => None,
         FrameKind::FkSch => sheet_file(s, s.sheets.as_ref()?.current).map(Path::to_path_buf),
         _ => s.engine.as_ref()?.design().board.as_ref().map(|(path, _)| path.clone()),
     }
@@ -90,6 +94,9 @@ fn document(s: &State, kind: FrameKind) -> Option<PathBuf> {
 pub(super) fn modified(s: &State, kind: FrameKind) -> bool {
     if library::is_library(kind) {
         return library::modified(s, kind);
+    }
+    if kind == FrameKind::FkSimulator {
+        return s.simulator_modified();
     }
     s.engine.as_ref().is_some_and(|engine| match kind {
         FrameKind::FkSch => engine.modified().iter().any(|doc| matches!(doc, DocId::Screen(_))),
@@ -114,6 +121,8 @@ pub(super) fn describe(s: &State, kind: FrameKind, frame: &mut FrameInfo) {
         frame.lib_id = library::lib_id(s, kind);
     } else if kind == FrameKind::FkGerbview {
         frame.title = s.gerber_title();
+    } else if kind == FrameKind::FkSimulator {
+        frame.title = s.simulator_title();
     } else {
         frame.title = title(&file, kind);
     }
@@ -125,8 +134,9 @@ fn open(s: &State, session: &Session, kind: FrameKind) -> Answer<()> {
     if let Opening::Failed { message, .. } = &s.opening {
         return Err(bad_request(message.clone()));
     }
-    if !library::is_library(kind) && kind != FrameKind::FkGerbview && document(s, kind).is_none() {
-        let what = if kind == FrameKind::FkSch { "schematic" } else { "board" };
+    let needed = if kind == FrameKind::FkSimulator { FrameKind::FkSch } else { kind };
+    if !library::is_library(kind) && kind != FrameKind::FkGerbview && document(s, needed).is_none() {
+        let what = if needed == FrameKind::FkSch { "schematic" } else { "board" };
         return Err(bad_request(format!("the project has no {what}")));
     }
     if session.link.frame(kind).is_none() {
@@ -209,13 +219,17 @@ impl Main {
     }
 
     fn turn_to(&mut self, s: &mut State, kind: FrameKind) {
-        if let Some(view) = view_of(kind) {
+        if kind == FrameKind::FkSimulator {
+            s.simulator_show_frame();
+            self.view = Some(kind);
+        } else if let Some(view) = view_of(kind) {
+            s.simulator_leave_frame();
             match view {
                 View::Board3d => s.show_3d_view(),
                 _ if library::is_library(kind) => library::turn_to(s, kind),
                 _ => s.set_view(view),
             }
-            self.view = Some(view);
+            self.view = Some(kind);
         }
     }
 
@@ -228,7 +242,7 @@ impl Main {
         } else {
             None
         };
-        let unsaved: Vec<FrameInfo> = [FrameKind::FkPcb, FrameKind::FkSch, FrameKind::FkSymbolEditor, FrameKind::FkFootprintEditor]
+        let unsaved: Vec<FrameInfo> = [FrameKind::FkPcb, FrameKind::FkSch, FrameKind::FkSymbolEditor, FrameKind::FkFootprintEditor, FrameKind::FkSimulator]
             .into_iter()
             .filter(|kind| one.is_none_or(|one| one == *kind) && modified(s, *kind))
             .map(|kind| {
@@ -239,12 +253,15 @@ impl Main {
             .collect();
         let dirty = !unsaved.is_empty() || (one.is_none() && s.unsaved_work());
         if dirty {
-            let names: Vec<&str> = unsaved.iter().map(|frame| frame.document.as_str()).collect();
+            let names: Vec<&str> = unsaved.iter().map(|frame| if frame.document.is_empty() { frame.title.as_str() } else { frame.document.as_str() }).collect();
+            let modified_simulator = one.is_none_or(|one| one == FrameKind::FkSimulator) && s.simulator_modified();
             let library = one.filter(|kind| library::is_library(*kind));
             match (request.mode(), library) {
                 (CloseMode::CmFailIfModified, _) => return Err(bad_request(format!("unsaved changes: {}", names.join(", ")))),
                 (CloseMode::CmSave, Some(kind)) => library::save(s, kind)?,
                 (CloseMode::CmDiscard, Some(kind)) => library::discard(s, kind)?,
+                (CloseMode::CmSave, _) if modified_simulator && !save_workbook(s) => return Err(bad_request("the workbook could not be saved")),
+                (CloseMode::CmSave | CloseMode::CmDiscard, None) if one == Some(FrameKind::FkSimulator) => {}
                 (CloseMode::CmSave, None) if !s.save_now() || s.unsaved_work() => return Err(bad_request("the changes could not be saved")),
                 (CloseMode::CmDiscard, None) if one.is_some() => return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin drops unsaved changes only when it closes every editor")),
                 (CloseMode::CmSave | CloseMode::CmDiscard, None) => {}
@@ -254,6 +271,10 @@ impl Main {
             Some(kind) => {
                 session.windows.hide(kind).map_err(window_error)?;
                 session.link.close(kind);
+                if kind == FrameKind::FkSimulator && s.simulator.is_some() {
+                    s.close_simulator();
+                    self.view = shown_kind(s);
+                }
             }
             None => self.quit_at = Some(now + REPLY_SENT),
         }
@@ -298,10 +319,11 @@ impl Main {
     }
 
     fn report_view(&mut self, s: &State, session: &Session) {
-        if self.view.replace(s.ui.view) == Some(s.ui.view) {
+        let shown = shown_kind(s);
+        if std::mem::replace(&mut self.view, shown) == shown {
             return;
         }
-        let Some(kind) = kind_of(s.ui.view).filter(|kind| open(s, session, *kind).is_ok()) else { return };
+        let Some(kind) = shown.filter(|kind| open(s, session, *kind).is_ok()) else { return };
         session.link.update(kind, |frame| describe(s, kind, frame));
         if session.link.frame(kind).is_some_and(|frame| !frame.shown) {
             session.link.post(EventType::EtShowRequested, session.link.frame(kind), String::new());
@@ -330,7 +352,7 @@ impl Main {
             FrameKind::FkPcb => s.board_drawn(),
             _ => true,
         };
-        (kind_of(s.ui.view) == Some(kind) && s.first_frame && drawn).then_some(kind)
+        (shown_kind(s) == Some(kind) && s.first_frame && drawn).then_some(kind)
     }
 
     fn report_drawn(&mut self, s: &State, session: &Session) {
@@ -339,6 +361,11 @@ impl Main {
             session.link.post(EventType::EtFrameDrawn, session.link.frame(kind), String::new());
         }
     }
+}
+
+fn save_workbook(s: &mut State) -> bool {
+    s.simulator_save_workbook();
+    !s.simulator_modified()
 }
 
 fn hide(session: &Session, request: &pb::HideFrame) -> Answer<pb::HideFrameResponse> {
@@ -399,7 +426,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if !main.ready && matches!(s.opening, Opening::Ready | Opening::Failed { .. }) {
         main.ready = true;
-        main.view = Some(s.ui.view);
+        main.view = shown_kind(s);
         session.link.set_ready();
     }
     if !main.ready {
@@ -413,7 +440,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     while let Some(kind) = { session.shown.lock().unwrap_or_else(PoisonError::into_inner).pop_front() } {
         if session.windows.at_home(kind) {
-            changed |= view_of(kind) != Some(s.ui.view);
+            changed |= shown_kind(s) != Some(kind);
             main.turn_to(s, kind);
         }
     }

@@ -16,7 +16,7 @@ use x11rb::wrapper::ConnectionExt as _;
 
 use super::keys::{Chord, keycodes};
 
-pub const KINDS: [FrameKind; 6] = [FrameKind::FkPcb, FrameKind::FkSch, FrameKind::FkPcb3d, FrameKind::FkSymbolEditor, FrameKind::FkFootprintEditor, FrameKind::FkGerbview];
+pub const KINDS: [FrameKind; 7] = [FrameKind::FkPcb, FrameKind::FkSch, FrameKind::FkPcb3d, FrameKind::FkSymbolEditor, FrameKind::FkFootprintEditor, FrameKind::FkGerbview, FrameKind::FkSimulator];
 const PARKED: (i16, i16) = (-10000, -10000);
 const UNPARENTED: (u16, u16) = (1440, 900);
 const LOCKS: [u16; 4] = [0, 2, 16, 18];
