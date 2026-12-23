@@ -45,9 +45,9 @@ fn names_of(files: &[PathBuf]) -> String {
 }
 
 impl State {
-    pub(super) fn start_first_save_backup(&mut self) {
+    pub(crate) fn start_first_save_backup(&mut self) {
         self.after_backup = None;
-        if rune::is_headless() {
+        if rune::is_headless() || self.autosave.unanswered() {
             return;
         }
         if let (Some(waker), Some(engine)) = (self.waker.clone(), self.engine.as_mut()) {

@@ -236,6 +236,10 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
 its window. `Close{kind}` with `CM_DISCARD` is refused when the board or the schematic has changes, because Kelvin holds both in one project.
 
+A project whose `.history` ends in an auto-save newer than the last save is opened first and the recovery question is asked over it: a host shows
+no window before the editor answers, so asking first would never end. The fork asks before its API answers, in a window of its own. Until the
+question is answered agents can only read and no backup goes into the history; closing without an answer keeps the question for the next start.
+
 The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability `embed-editor-requested`):
 
 - `ShowFrame` takes the item as "Library:Name", or none. An unknown item leaves the open one and gives a notice.

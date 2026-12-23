@@ -131,6 +131,7 @@ pub struct Autosave {
     reading: Option<Receiver<Loaded>>,
     read_at: f64,
     checking: Option<Checking>,
+    unanswered: bool,
     next_title: Option<String>,
     pub(crate) restoring: Option<RecoveryCopy>,
 }
@@ -204,6 +205,10 @@ impl Autosave {
         self.finish();
         self.done_at_revision = None;
         self.due = None;
+    }
+
+    pub(crate) fn unanswered(&self) -> bool {
+        self.unanswered
     }
 
     pub fn title_next_save(&mut self, title: String) {
@@ -648,7 +653,7 @@ impl State {
         let history = LocalHistory::with_config(&engine.design().dir, config);
         let discarded: Vec<PathBuf> = engine.modified().iter().filter(|doc| matches!(doc, DocId::Screen(_) | DocId::Board)).map(|&doc| engine.design().file(doc).to_path_buf()).collect();
         HistoryManager::new(history.clone()).remove_autosave_files_of(&discarded);
-        if self.engine.as_ref().is_some_and(|engine| crate::shell::workspace::another_tab_holds(self, &engine.design().dir)) {
+        if self.engine.as_ref().is_some_and(|engine| self.autosave.unanswered || crate::shell::workspace::another_tab_holds(self, &engine.design().dir)) {
             return;
         }
         history.close_project(AutoBackup::load().limit_total_size);
@@ -660,6 +665,9 @@ impl State {
     pub fn open_project(&mut self, path: PathBuf, waker: Waker) {
         self.finish_saving();
         let directory = if path.is_dir() { path.clone() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+        if crate::embed::on() {
+            return self.open_and_then_ask(path, &directory, waker);
+        }
         self.check_autosave(&directory, move |s, cancelled| {
             if cancelled {
                 crate::project_manager::close_current(s);
@@ -667,6 +675,15 @@ impl State {
             } else {
                 s.opening = open::spawn(path, s.look(), waker, s.ui.now);
             }
+        });
+    }
+
+    fn open_and_then_ask(&mut self, path: PathBuf, directory: &Path, waker: Waker) {
+        self.opening = open::spawn(path, self.look(), waker, self.ui.now);
+        self.autosave.unanswered = true;
+        self.check_autosave(directory, |s, cancelled| {
+            s.autosave.unanswered = cancelled;
+            s.start_first_save_backup();
         });
     }
 

@@ -82,3 +82,27 @@ fn a_changed_board_invalidates_both_answers_without_losing_the_schematic_draft()
     assert!(schematic(&directory).contains("Draft before crash"));
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn inside_a_host_the_project_opens_first_and_an_unanswered_question_comes_back() {
+    let directory = copied_pic("ask-after-opening");
+    let config = HistoryConfig::load();
+    let history = LocalHistory::with_config(&directory, config.clone());
+    let mut editor = opened(&directory);
+    let saved = schematic(&directory);
+    retitle(&mut editor, "Draft before crash");
+    assert!(editor.run_autosave(&config));
+    std::mem::forget(editor);
+    let mut s = State::blank();
+    s.open_and_then_ask(directory.join("pic_programmer.kicad_pro"), &directory, std::sync::Arc::new(|| {}));
+    assert!(matches!(s.opening, open::Opening::Loading { .. }), "the project does not wait for the answer");
+    assert!(s.confirm.is_open(), "the question is asked over it");
+    let mut left = opened(&directory);
+    left.autosave.unanswered = s.autosave.unanswered;
+    left.close_autosave(false);
+    assert!(history.recovery_offer().is_some(), "closing without an answer drops nothing");
+    answer(&mut s, Reply::No);
+    assert!(!s.autosave.unanswered && history.recovery_offer().is_none());
+    assert_eq!(schematic(&directory), saved);
+    std::fs::remove_dir_all(directory).unwrap();
+}

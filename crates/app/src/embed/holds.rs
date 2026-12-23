@@ -16,7 +16,7 @@ use crate::shell::tools::{Active, gesture_active, screen};
 use crate::shell::{State, View, dialog_open};
 use crate::theme::{srgb, text as ty};
 
-const REWRITES_THE_DOCUMENT: [&str; 20] = [
+const REWRITES_THE_DOCUMENT: [&str; 22] = [
     "Annotate Schematic",
     "Assign Netclass",
     "Change Footprints",
@@ -28,6 +28,8 @@ const REWRITES_THE_DOCUMENT: [&str; 20] = [
     "Generate Multichannel Rule Areas",
     "Geographical Reannotation",
     "Import Netlist",
+    "Recover auto-saved files",
+    "Recover unsaved changes",
     "Remove Unused Pads",
     "Set Teardrops",
     "Set Track and Via Properties",
@@ -53,7 +55,7 @@ fn dialog(s: &State) -> Option<(String, bool)> {
         return Some((form.title.to_owned(), false));
     }
     if let Some(title) = s.confirm.asking() {
-        return Some((title.to_owned(), false));
+        return Some((title.to_owned(), REWRITES_THE_DOCUMENT.contains(&title)));
     }
     dialog_open(s).then(|| ("Properties".to_owned(), false))
 }

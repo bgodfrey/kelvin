@@ -283,7 +283,7 @@ pub(crate) fn close_current(s: &mut State) {
     {
         back_up(&project, &AutoBackup::load(), &s.manager.backup_failures.0);
         report_backup_failures(s);
-        if let Some(directory) = project.parent() {
+        if let Some(directory) = project.parent().filter(|_| !s.autosave.unanswered()) {
             LocalHistory::with_config(directory, HistoryConfig::load()).close_project(AutoBackup::load().limit_total_size);
         }
     }
