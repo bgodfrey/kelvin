@@ -8,6 +8,7 @@ mod extremes;
 mod fill;
 mod guard;
 mod model;
+mod trimmed;
 mod unroll;
 mod write;
 
@@ -36,6 +37,7 @@ pub(in crate::pcb::model3d) use colours::Rgb;
 use fill::fill;
 use unroll::{round_in_v, unroll, winds_round};
 use guard::Guard;
+use trimmed::{sag, trimmed};
 pub use model::{load_model, Box3, Placement, SaveError, StepModel, SHAPE_TOLERANCE};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -58,6 +60,8 @@ const WRAPPED_SHARE: f64 = 0.02;
 const MINIMUM_WRAPPED_TRIANGLES: usize = 3;
 const EDGE_SAMPLES: u32 = 16;
 const FACE_REACH_RATIO: f64 = 1.2;
+const ROUGH_PER_TOLERANCE: f64 = 2.0;
+const BETTER_FIT: f64 = 0.5;
 
 pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     let bytes = std::fs::read(path).map_err(|_| StepError::Unreadable)?;
@@ -435,10 +439,17 @@ fn face_entity(table: &Table, entry: &PlaceHolder<truck_stepio::r#in::FaceAnyHol
     }
 }
 
-pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Extent, tolerance: f64) -> Option<(Vec<[f64; 3]>, Vec<[usize; 3]>)> {
+type FaceMesh = (Vec<[f64; 3]>, Vec<[usize; 3]>);
+
+pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Extent, tolerance: f64) -> Option<FaceMesh> {
     clamp_edges(piece);
     clamp_surface(&mut piece.faces[0].surface);
     let boundary_limit = tolerance * BOUNDARY_LIMIT_PER_TOLERANCE;
+    let general = || trimmed(&*piece, tolerance, boundary_limit).map(|mesh| (mesh.positions, mesh.triangles));
+    let spline = matches!(piece.faces[0].surface, Surface::BSplineSurface(_) | Surface::NurbsSurface(_));
+    if let Some(mesh) = spline.then(general).flatten() {
+        return Some(mesh);
+    }
     let meshed = (!winds_round(&*piece, tolerance, boundary_limit) && boundary_projects_onto_surface(&*piece, tolerance, boundary_limit)).then(|| {
         let polygon = piece.robust_triangulation(tolerance).to_polygon();
         (!is_wrapped(&piece.faces[0].surface, &polygon, tolerance * WRAPPED_LIMIT_PER_TOLERANCE)).then_some(polygon)
@@ -448,12 +459,23 @@ pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Exten
         (polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect::<Vec<_>>(), triangles)
     });
     let face_extent = Extent::of(&*piece, true);
-    let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+    let inside = |(positions, _): &FaceMesh| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
     let bulges = round_in_v(&piece.faces[0].surface);
-    let unrolled_inside = |(positions, triangles): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && (bulges || face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE)) && !triangles.is_empty();
+    let unrolled_inside = |(positions, triangles): &FaceMesh| extent.holds(positions) && (bulges || face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE)) && !triangles.is_empty();
     let unrolled = || unroll(&*piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
     let filled = || fill(&*piece, tolerance).map(|filled| (filled.positions, filled.triangles));
-    meshed.filter(inside).or_else(|| unrolled().filter(unrolled_inside)).or_else(|| filled().filter(inside))
+    let fit = |(positions, triangles): &FaceMesh| sag(&piece.faces[0].surface, positions, triangles);
+    let general = || if spline { None } else { general() };
+    let smooth = match meshed.filter(inside) {
+        Some(mesh) if spline => Some(mesh),
+        Some(mesh) => {
+            let rough = fit(&mesh);
+            let better = (rough > tolerance * ROUGH_PER_TOLERANCE).then(general).flatten().filter(|general| fit(general) < rough * BETTER_FIT);
+            better.or(Some(mesh))
+        }
+        None => general(),
+    };
+    smooth.or_else(|| unrolled().filter(unrolled_inside)).or_else(|| filled().filter(inside))
 }
 
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {

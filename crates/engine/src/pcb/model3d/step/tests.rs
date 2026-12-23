@@ -86,13 +86,13 @@ fn a_face_on_a_bspline_surface_with_an_unclamped_knot_vector_is_triangulated_in_
 }
 
 #[test]
-fn a_face_whose_boundary_curves_leave_its_surface_and_is_not_flat_is_clipped_to_the_surface_domain_instead_of_hanging_truck() {
+fn a_face_whose_boundary_curves_leave_its_surface_and_is_not_flat_is_meshed_whole_instead_of_hanging_truck() {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = send.send(load_text(include_str!("boundary_off_surface.step")).map(|scene| triangles(&scene.get_model().expect("the face has meshes"))));
     });
     let triangles = receive.recv_timeout(std::time::Duration::from_secs(30)).expect("the face finishes").expect("the face loads");
-    assert_eq!(triangles, 1184);
+    assert_eq!(triangles, 3122);
 }
 
 #[test]
@@ -194,9 +194,9 @@ fn a_strip_that_winds_around_a_cylinder_is_triangulated_in_slabs_of_its_unrolled
 }
 
 #[test]
-fn a_helical_strip_whose_boundary_closes_after_whole_turns_is_triangulated_in_slabs_of_its_unrolled_surface() {
+fn a_helical_strip_whose_edges_run_past_its_ends_is_drawn_as_a_spiral_and_not_as_a_tube() {
     let strip = model(include_str!("coil_strip_face.step"));
-    assert_eq!(triangles(&strip), 713);
+    assert_eq!(triangles(&strip), 512);
     assert!(longest_edge(&strip) < 8.0, "longest edge {}", longest_edge(&strip));
 }
 
@@ -285,4 +285,20 @@ fn the_data_section_parsed_in_chunks_equals_the_whole_file_parse_and_a_comment_b
     assert_eq!(parse_in_chunks(&quoted), ruststep::parser::parse(&quoted).ok());
     let commented = CUBE.replacen("\n#132 =", "\n/* note; */ #132 =", 1);
     assert_eq!(parse_exchange(&commented).ok(), ruststep::parser::parse(&commented).ok());
+}
+
+#[test]
+fn a_spiral_band_whose_edges_run_past_its_ends_and_a_closed_spline_collar_between_two_rings_are_drawn_whole() {
+    const BAND: f64 = 11.310;
+    const COLLAR: f64 = 20.076;
+    let model = model(include_str!("spiral_band_and_closed_collar.step"));
+    let (mut band, mut collar) = (0.0, 0.0);
+    for mesh in &model.meshes {
+        for corners in mesh.face_idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| mesh.positions[corners[k] as usize].map(f64::from));
+            let normal = Vector3::new(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(Vector3::new(c[0] - a[0], c[1] - a[1], c[2] - a[2]));
+            *(if a[0] < 10.0 { &mut band } else { &mut collar }) += normal.magnitude() / 4.0;
+        }
+    }
+    assert!((band - BAND).abs() < BAND * 0.01 && (collar - COLLAR).abs() < COLLAR * 0.01, "{band} {collar}");
 }

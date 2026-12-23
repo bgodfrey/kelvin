@@ -81,7 +81,8 @@ pub fn trim_curve(curve: &mut Curve3D, start: Point3, end: Point3) {
     }
     let at = |index: u32| curve.subs(low + (high - low) * f64::from(index) / f64::from(ARC_SAMPLES));
     let arc: f64 = (0..ARC_SAMPLES).map(|index| at(index).distance(at(index + 1))).sum();
-    if arc > start.distance(end) * STRAIGHT_ARC_PER_CHORD {
+    let closed = curve.front().distance(curve.back()) <= VERTEX_GAP;
+    if closed && arc > start.distance(end) * STRAIGHT_ARC_PER_CHORD {
         return;
     }
     if low > first + RANGE_SLACK {
