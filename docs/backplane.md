@@ -225,7 +225,7 @@ starts it as `kicad` beside `kicad-cli`, with `KELVIN_BACKPLANE=1`.
 
 | Served | Not yet |
 |---|---|
-| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection` | Gerber and simulator frames |
+| `AttachToParent`, `ShowFrame`, `HideFrame`, `GetFrames`, `NextEvents`, `SetReservedKeys`, `Close`, `SetTheme`, `ReloadDocument`, `ResolveConflict`; `SelectItems`; `RunChecks`, `CancelProgress`, `GetMarkers`, `SetHostMarkers`, `ClickMarker`; `CommentSelection`; `OpenGerbers` | Simulator frame |
 | Events: frame opened, closed, shown, hidden, drawn; title, document, modified, focus; show requested, editor requested; attached, detached; theme; document reloaded, reload conflict; selection changed; progress and end of a check; marker clicked; comment; routing plan changed | Dialogs, progress of other work, `canvas-idle` |
 
 `SetChrome` and `SetHostGeometry` are answered but change nothing: Kelvin has no such toolbars and draws its dialogs inside
@@ -242,6 +242,13 @@ The symbol and footprint editors (`crates/app/src/embed/library.rs`, capability 
   has unsaved changes. Reloading the board or the schematic keeps the open items.
 - A symbol opened from the schematic is reported by its library name, as in the fork. `ShowFrame` with that same name keeps the
   schematic's copy open; the fork loads the library's symbol.
+
+The Gerber viewer (`crates/app/src/gerbview/host.rs`, capability `embed-gerbview`):
+
+- `OpenGerbers` replaces the open files. Each named file is loaded or comes back with a reason; a job file or a zip counts as one. The type of
+  a plot or drill file is read from its content. The frame has no document and never has unsaved work.
+- Tested with `phase0/embed/gerbers.py` on Kelvin and bp.17.3 with the order files of board F: the same files load and fail. After a job file
+  the fork's title names another file than its own active layer; Kelvin's names the active layer.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):

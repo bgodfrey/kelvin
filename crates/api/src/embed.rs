@@ -12,7 +12,7 @@ use crate::kiapi::backplane::embed::{self as pb, EventType, FrameKind};
 use crate::kiapi::common::{ApiRequest, ApiResponse, ApiResponseHeader, ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, failure_bytes, status};
 
-const CAPABILITIES: [&str; 11] = ["embed", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63", "plan-keys", "plan-view-api", "plan-select", "coedit"];
+const CAPABILITIES: [&str; 12] = ["embed", "embed-gerbview", "embed-frame-drawn", "embed-editor-requested", "embed-checks", "embed-host-markers", "click-marker", "comment-key-63", "plan-keys", "plan-view-api", "plan-select", "coedit"];
 const MAX_EVENTS: usize = 1024;
 const DEFAULT_BATCH: usize = 256;
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -21,6 +21,7 @@ const PACKAGE: &str = "kiapi.backplane.embed.";
 pub enum Command {
     Attach(pb::AttachToParent),
     Show(pb::ShowFrame),
+    OpenGerbers(pb::OpenGerbers),
     Hide(pb::HideFrame),
     ReservedKeys(pb::SetReservedKeys),
     Close(pb::Close),
@@ -279,6 +280,7 @@ impl Embed {
             Some("SetHostGeometry") => return self.immediate(&request, |_: pb::SetHostGeometry| pb::SetHostGeometryResponse {}),
             Some("AttachToParent") => parse(&request).map(Command::Attach),
             Some("ShowFrame") => parse(&request).map(Command::Show),
+            Some("OpenGerbers") => parse(&request).map(Command::OpenGerbers),
             Some("HideFrame") => parse(&request).map(Command::Hide),
             Some("SetReservedKeys") => parse(&request).map(Command::ReservedKeys),
             Some("Close") => parse(&request).map(Command::Close),

@@ -56,12 +56,12 @@ fn kind_of(view: View) -> Option<FrameKind> {
         View::Board3d => Some(FrameKind::FkPcb3d),
         View::Symbol => Some(FrameKind::FkSymbolEditor),
         View::Footprint => Some(FrameKind::FkFootprintEditor),
-        _ => None,
+        View::Gerber => Some(FrameKind::FkGerbview),
     }
 }
 
 fn view_of(kind: FrameKind) -> Option<View> {
-    [View::Board, View::Schematic, View::Board3d, View::Symbol, View::Footprint].into_iter().find(|view| kind_of(*view) == Some(kind))
+    [View::Board, View::Schematic, View::Board3d, View::Symbol, View::Footprint, View::Gerber].into_iter().find(|view| kind_of(*view) == Some(kind))
 }
 
 pub(super) fn known(kind: i32) -> Answer<FrameKind> {
@@ -81,6 +81,7 @@ fn sheet_file(s: &State, index: usize) -> Option<&Path> {
 fn document(s: &State, kind: FrameKind) -> Option<PathBuf> {
     match kind {
         _ if library::is_library(kind) => library::document(s, kind),
+        FrameKind::FkGerbview => None,
         FrameKind::FkSch => sheet_file(s, s.sheets.as_ref()?.current).map(Path::to_path_buf),
         _ => s.engine.as_ref()?.design().board.as_ref().map(|(path, _)| path.clone()),
     }
@@ -111,6 +112,8 @@ pub(super) fn describe(s: &State, kind: FrameKind, frame: &mut FrameInfo) {
     if library::is_library(kind) {
         frame.title = library::title(kind).to_owned();
         frame.lib_id = library::lib_id(s, kind);
+    } else if kind == FrameKind::FkGerbview {
+        frame.title = s.gerber_title();
     } else {
         frame.title = title(&file, kind);
     }
@@ -122,7 +125,7 @@ fn open(s: &State, session: &Session, kind: FrameKind) -> Answer<()> {
     if let Opening::Failed { message, .. } = &s.opening {
         return Err(bad_request(message.clone()));
     }
-    if !library::is_library(kind) && document(s, kind).is_none() {
+    if !library::is_library(kind) && kind != FrameKind::FkGerbview && document(s, kind).is_none() {
         let what = if kind == FrameKind::FkSch { "schematic" } else { "board" };
         return Err(bad_request(format!("the project has no {what}")));
     }
@@ -181,6 +184,28 @@ impl Main {
             self.undrawn = Some((kind, now));
         }
         Ok(pb::ShowFrameResponse { frame: session.link.frame(kind), frames: session.link.frames() })
+    }
+
+    fn open_gerbers(&mut self, s: &mut State, session: &Session, request: &pb::OpenGerbers, now: f64) -> Answer<pb::OpenGerbersResponse> {
+        let kind = FrameKind::FkGerbview;
+        open(s, session, kind)?;
+        let mut response = pb::OpenGerbersResponse::default();
+        for (file, outcome) in request.files.iter().zip(s.open_gerbers_for_the_host(&request.files)) {
+            match outcome {
+                Ok(()) => response.loaded.push(file.clone()),
+                Err(error) => {
+                    response.failed.push(file.clone());
+                    response.errors.push(error);
+                }
+            }
+        }
+        if request.show {
+            let (x, y, width, height) = (request.x, request.y, request.width, request.height);
+            self.show(s, session, &pb::ShowFrame { kind: kind as i32, x, y, width, height, ..pb::ShowFrame::default() }, now)?;
+        }
+        session.link.update(kind, |frame| describe(s, kind, frame));
+        response.frame = session.link.frame(kind);
+        Ok(response)
     }
 
     fn turn_to(&mut self, s: &mut State, kind: FrameKind) {
@@ -252,6 +277,7 @@ impl Main {
     fn command(&mut self, s: &mut State, session: &Session, command: Command, now: f64) -> Vec<u8> {
         let link = &session.link;
         match command {
+            Command::OpenGerbers(request) => link.answer(self.open_gerbers(s, session, &request, now)),
             Command::Show(request) => link.answer(self.show(s, session, &request, now)),
             Command::Close(request) => link.answer(self.close(s, session, &request, now)),
             Command::Theme(request) => link.answer(Ok(self.theme(s, session, &request))),

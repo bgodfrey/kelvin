@@ -4,6 +4,7 @@ mod display;
 mod draw_params;
 mod print;
 pub mod export;
+mod host;
 mod inspect;
 mod list;
 mod load;
