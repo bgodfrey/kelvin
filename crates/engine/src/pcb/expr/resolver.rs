@@ -22,6 +22,7 @@ use super::{LayerChoices, PcbContext, PcbExpr};
 pub struct PcbUcode {
     has_geometry_dependent_functions: bool,
     reads_beyond_item_classes: bool,
+    reads_place: bool,
 }
 
 const ITEM_CLASS_FIELDS: [&str; 5] = ["netclass", "netname", "type", "layer", "net"];
@@ -34,6 +35,7 @@ impl Resolver<PcbExpr> for PcbUcode {
         let known_field = field.is_empty() || ITEM_CLASS_FIELDS.iter().any(|name| field.eq_ignore_ascii_case(name));
         if !is_null && !(known_var && known_field) {
             self.reads_beyond_item_classes = true;
+            self.reads_place |= !(known_var && field.eq_ignore_ascii_case("pad_type"));
         }
         create_var_ref(var, field).map(|vref| Box::new(vref) as Box<dyn VarRef<PcbExpr>>)
     }
@@ -42,6 +44,7 @@ impl Resolver<PcbExpr> for PcbUcode {
         let lower = name.to_lowercase();
         if !ITEM_CLASS_FUNCTIONS.contains(&lower.as_str()) {
             self.reads_beyond_item_classes = true;
+            self.reads_place = true;
         }
         if functions::is_geometry_dependent(&lower) {
             self.has_geometry_dependent_functions = true;
@@ -55,6 +58,10 @@ impl Resolver<PcbExpr> for PcbUcode {
 
     fn reads_only_item_classes(&self) -> bool {
         !self.reads_beyond_item_classes
+    }
+
+    fn reads_no_place(&self) -> bool {
+        !self.reads_place
     }
 }
 

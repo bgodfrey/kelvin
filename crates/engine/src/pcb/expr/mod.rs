@@ -374,6 +374,11 @@ impl<'a> ExprBoard<'a> {
         map.get(uuid).copied()
     }
 
+    pub(super) fn net_class_of(&self, item: ItemId) -> &NetClass {
+        let code = item.net(self.board).and_then(|code| usize::try_from(code).ok());
+        code.and_then(|code| self.net_classes.get(code)).map_or(&self.net_settings.default_net_class, Arc::as_ref)
+    }
+
     pub fn effective_net_class(&self, item: ItemId) -> Arc<NetClass> {
         match item.net(self.board) {
             Some(code) if code >= 0 && (code as usize) < self.net_classes.len() => self.net_classes[code as usize].clone(),

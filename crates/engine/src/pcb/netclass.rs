@@ -145,6 +145,10 @@ impl NetClass {
         if self.constituents.len() == 1 { self.name.clone() } else { self.constituents.join(",") }
     }
 
+    pub fn is_named(&self, name: &str) -> bool {
+        if self.constituents.len() == 1 { self.name == name } else { self.name() == name }
+    }
+
     pub fn human_readable_name(&self) -> String {
         let c = &self.constituents;
         match c.len() {

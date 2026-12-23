@@ -2,7 +2,7 @@
 // ProcessAssertions, IsNetADiffPair, IsNetTieExclusion, GetCachedOwnClearance). The reporter of EvalRules,
 // EvalZoneConnection and ProcessAssertions is a list of the HTML lines that `REPORTER::Report` receives.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{
@@ -70,7 +70,7 @@ struct Eval<'e, 'b, 'r> {
     proxy: Option<Proxy>,
     a_is_non_copper: bool,
     b_is_non_copper: bool,
-    condition_cache: HashMap<&'e str, bool>,
+    condition_cache: FxHashMap<&'e str, bool>,
     constraint: Constraint,
     report: Option<&'r mut Vec<String>>,
 }
@@ -566,7 +566,7 @@ impl DrcEngine {
             proxy: proxy.clone(),
             a_is_non_copper,
             b_is_non_copper,
-            condition_cache: HashMap::new(),
+            condition_cache: FxHashMap::default(),
             constraint,
             report,
         };

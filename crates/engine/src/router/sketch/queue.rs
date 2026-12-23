@@ -1,11 +1,13 @@
 // Port of Backplane KiCad bp.17.3 pcbnew/router/pns_sketch_router.cpp (OPEN_ENTRY, OPEN_CMP), with the heap of
 // libstdc++'s std::priority_queue, whose order of equal entries decides between equally long routes.
 
+pub(super) const GOAL: u32 = u32::MAX;
+
 #[derive(Clone, Copy)]
 pub(super) struct OpenEntry {
     pub f: f32,
     pub g: f32,
-    pub rec: Option<u32>,
+    pub rec: u32,
 }
 
 fn after(a: &OpenEntry, b: &OpenEntry) -> bool {

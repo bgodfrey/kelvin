@@ -16,12 +16,13 @@ use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::{Constraint, DrcEngine};
 use crate::pcb::expr::item::ItemId;
-use crate::pcb::expr::{ExprBoard, ExprState};
+use crate::pcb::expr::{evaluate_for, ExprBoard, ExprState};
 use crate::pcb::layer::{PcbLayerId, F_CU};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 use crate::project::project_file::ProjectFile;
 use crate::kiid::Kiid;
+use super::track_clearances::{place_tests, PlaceTest, CLEARANCE_TYPES};
 use super::BoardChange;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +74,8 @@ pub struct BoardRules {
     engine: DrcEngine,
     zone_names: Option<HashMap<String, Vec<ItemId>>>,
     pub(in crate::router) class_only_clearances: bool,
+    place_tests: Option<Vec<PlaceTest>>,
+    pub(super) has_physical_rules: bool,
     first_dummy: usize,
     has_connectivity: bool,
 }
@@ -138,10 +141,15 @@ impl BoardRules {
             Some(rules) => DrcEngine::with_rules_text(&expr, rules.text.as_deref(), &rules.name),
             None => DrcEngine::with_rules_text(&expr, None, ""),
         };
-        let class_only_clearances = [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance, DrcConstraintType::HoleToHole, DrcConstraintType::EdgeClearance, DrcConstraintType::PhysicalClearance, DrcConstraintType::PhysicalHoleClearance]
+        let class_only_clearances = CLEARANCE_TYPES
             .into_iter()
             .flat_map(|kind| engine.constraints(kind))
             .all(|constraint| engine.condition(constraint).is_none_or(DrcRuleCondition::reads_only_item_classes));
+        let place_tests = if class_only_clearances { None } else { place_tests(&engine) };
+        let has_physical_rules = [DrcConstraintType::PhysicalClearance, DrcConstraintType::PhysicalHoleClearance]
+            .into_iter()
+            .flat_map(|kind| engine.constraints(kind))
+            .any(|constraint| !engine.rules[constraint.rule].is_implicit());
         drop(engine_span);
         let zone_names = engine.has_geometry_dependent_rules.then(|| {
             let mut names = HashMap::<String, Vec<ItemId>>::new();
@@ -153,7 +161,7 @@ impl BoardRules {
         });
         let state = expr.into_state();
         let (connectivity, appended) = (RefCell::new(connectivity), RefCell::default());
-        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, appended, state: RefCell::new(Some(state)), engine, zone_names, class_only_clearances, first_dummy, has_connectivity }
+        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, appended, state: RefCell::new(Some(state)), engine, zone_names, class_only_clearances, place_tests, has_physical_rules, first_dummy, has_connectivity }
     }
 
     pub fn from_file(board: &Board, project: Option<&ProjectFile>, rules_path: Option<&Path>) -> BoardRules {
@@ -317,6 +325,27 @@ impl BoardRules {
                 ItemId::Track(slot as u32)
             }
         }
+    }
+
+    pub(super) fn knows_places(&self) -> bool {
+        self.place_tests.is_some()
+    }
+
+    pub(super) fn dummy_width(&self, index: usize) -> i32 {
+        match &self.board.borrow().tracks[self.dummy_slot(DummyKind::Track, index)] {
+            BoardTrack::Track(track) => track.width,
+            BoardTrack::Via(_) => unreachable!("the first dummies are tracks"),
+        }
+    }
+
+    pub(super) fn places(&self, head: DummyUpdate) -> u32 {
+        let tests = self.place_tests.as_deref().unwrap_or_default();
+        if tests.is_empty() {
+            return 0;
+        }
+        let item = Some(self.resolve(RuleItem::Dummy(head)));
+        let here = |expr: &ExprBoard, test: &PlaceTest| evaluate_for(test, expr, item, None, DrcConstraintType::Clearance as i32, head.layer, None);
+        self.with(|expr| tests.iter().fold(0, |places, test| places << 1 | u32::from(here(expr, test))))
     }
 
     fn set_tool_item(&self, slot: usize, item: ToolItem) -> ItemId {

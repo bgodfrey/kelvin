@@ -15,7 +15,7 @@ use crate::pcb::drc::engine::Constraint as DrcConstraint;
 use crate::pcb::drc::eval::is_net_tie_exclusion;
 use crate::pcb::drc::item_props::{has_drilled_hole, has_hole, is_keepout_zone, is_on_copper_layer, pad_of, zone_of};
 use crate::pcb::expr::item::{all_items, ItemId as BoardId};
-use crate::pcb::item::{PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
+use crate::pcb::item::{PCB_BARCODE_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
 use crate::pcb::layer::{PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::ViaType as PcbViaType;
@@ -28,6 +28,7 @@ use crate::settings::layer_ids::PCB_LAYER_ID_COUNT;
 
 use super::commit::board_via_type;
 use super::rules::{BoardRules, DummyKind, DummyUpdate, PlacedVia, RuleItem};
+use super::track_clearances::{head_and_obstacle, Probe, TrackClearances, TrackQuestion};
 use super::{board_layer_from_pns, net_code};
 
 const PCBNEW_LAYER_ID_START: i32 = 0;
@@ -67,6 +68,7 @@ pub struct PcbnewRuleResolver<'b> {
     has_user_physical_constraint: Cell<Option<bool>>,
     clearance_cache: RefCell<HashMap<(ItemId, ItemId, bool), i32>>,
     temp_clearance_cache: RefCell<HashMap<(TempSide, TempSide, bool), i32>>,
+    track_clearances: RefCell<TrackClearances>,
     hull_cache: RefCell<HashMap<(ItemId, i32, i32, i32), ShapeLineChain>>,
 }
 
@@ -134,6 +136,7 @@ impl<'b> PcbnewRuleResolver<'b> {
             has_user_physical_constraint: Cell::new(None),
             clearance_cache: RefCell::default(),
             temp_clearance_cache: RefCell::default(),
+            track_clearances: RefCell::default(),
             hull_cache: RefCell::default(),
         }
     }
@@ -190,6 +193,10 @@ impl<'b> PcbnewRuleResolver<'b> {
             && matches!(id.layer(self.board), EDGE_CUTS | MARGIN)
     }
 
+    fn asks_physical(&self, item: ItemRef<'_>) -> bool {
+        self.rules.has_physical_rules || self.rules_id(item.board_item()).is_some_and(|id| self.rules.with(|expr| id.kicad_type(expr.board) == PCB_BARCODE_T))
+    }
+
     fn hole_parent(&self, item: ItemRef<'_>) -> Option<BoardId> {
         let parent = item.parent().or_else(|| item.parent_pad_via().and_then(|pv| pv.parent()));
         self.board_id(parent)
@@ -218,6 +225,37 @@ impl<'b> PcbnewRuleResolver<'b> {
         let net = if item.net().is_null() { -1 } else { net_code(item.net()) };
         let via = (kind == DummyKind::Via && compatible()).then(|| self.placed_via(item));
         Some(RuleItem::Dummy(DummyUpdate { kind, index, layer, net, start: item.anchor(0), end, width: None, via }))
+    }
+
+    fn track_question(&self, a: ItemRef<'_>, b: ItemRef<'_>, epsilon: bool) -> Option<(ItemId, TrackQuestion)> {
+        let (head, other, obstacle) = head_and_obstacle(a, b).filter(|_| self.rules.knows_places())?;
+        let first = a.id.is_none();
+        let index = usize::from(!first);
+        let (layer, width) = (head.layer(), self.rules.dummy_width(index));
+        let probe = Probe { start: head.anchor(0), end: head.anchor(1), layer, width };
+        let known = self.track_clearances.borrow().places(&probe);
+        let places = known.unwrap_or_else(|| {
+            let Some(RuleItem::Dummy(dummy)) = self.get_board_item(head, self.board_layer(layer), index) else { unreachable!("a segment has a dummy") };
+            let places = self.rules.places(dummy);
+            self.track_clearances.borrow_mut().keep_places(probe, places);
+            places
+        });
+        let question = TrackQuestion {
+            net: head.net(),
+            layer,
+            width,
+            places,
+            free_pad: head.is_free_pad(),
+            first,
+            epsilon,
+            other: other.board_item().map(|parent| parent.uuid),
+            other_net: other.net(),
+            other_layers: (other.layers().start(), other.layers().end()),
+            other_kind: other.kind(),
+            other_width: self.rules.dummy_width(1 - index),
+            other_free_pad: other.is_free_pad(),
+        };
+        Some((obstacle, question))
     }
 
     fn evaluate_line_segments(
@@ -302,6 +340,10 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
                 return rv;
             }
         }
+        let track = b.and_then(|b| self.track_question(a, b, use_clearance_epsilon));
+        if let Some(rv) = track.as_ref().and_then(|(obstacle, question)| self.track_clearances.borrow().get(*obstacle, question)) {
+            return rv;
+        }
 
         let mut constraint = Constraint::default();
         let mut rv = 0;
@@ -316,6 +358,8 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
 
         let same_net = b.is_some_and(|b| !a.net().is_null() && a.net() == b.net());
         let free_pad = b.is_some_and(|b| a.is_free_pad() || b.is_free_pad());
+
+        let physical = self.asks_physical(a) || b.is_some_and(|b| self.asks_physical(b));
 
         let mut query_max = |ty: ConstraintType, layer: i32, rv: &mut i32| {
             if self.query_constraint(ty, Some(a), b, layer, &mut constraint) && constraint.value.min() > *rv {
@@ -338,11 +382,13 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
                 query_max(ConstraintType::EdgeClearance, layer, &mut rv);
             }
 
-            if is_hole(Some(a)) || is_hole(b) {
+            if physical && (is_hole(Some(a)) || is_hole(b)) {
                 query_max(ConstraintType::PhysicalHoleClearance, layer, &mut rv);
             }
 
-            query_max(ConstraintType::PhysicalClearance, layer, &mut rv);
+            if physical {
+                query_max(ConstraintType::PhysicalClearance, layer, &mut rv);
+            }
         }
 
         if (same_net || free_pad) && rv == 0 {
@@ -357,6 +403,8 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
             self.clearance_cache.borrow_mut().insert(key, rv);
         } else if let Some(key) = temp_key {
             self.temp_clearance_cache.borrow_mut().insert(key, rv);
+        } else if let Some((obstacle, question)) = track {
+            self.track_clearances.borrow_mut().keep(obstacle, question, rv);
         }
 
         rv
@@ -567,18 +615,21 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
             return;
         }
         self.clearance_cache.borrow_mut().retain(|(a, b, _), _| !items.contains(a) && !items.contains(b));
+        self.track_clearances.borrow_mut().forget(items);
         self.hull_cache.borrow_mut().retain(|(item, ..), _| !items.contains(item));
     }
 
     fn clear_caches(&self) {
         self.clearance_cache.borrow_mut().clear();
         self.temp_clearance_cache.borrow_mut().clear();
+        self.track_clearances.borrow_mut().clear();
         self.hull_cache.borrow_mut().clear();
         self.has_user_physical_constraint.set(None);
     }
 
     fn clear_temporary_caches(&self) {
         self.temp_clearance_cache.borrow_mut().clear();
+        self.track_clearances.borrow_mut().clear();
     }
 
     fn clearance_epsilon(&self) -> i32 {

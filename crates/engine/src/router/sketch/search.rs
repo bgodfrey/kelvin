@@ -17,7 +17,7 @@ use crate::router::pns_via::Via;
 use super::corridor::Corridor;
 use super::field::{hole_options, own_copper_options, track, SketchField, State, ViaQuestion};
 use super::geometry::{approach_paths, diagonal, dir_length, direction_of, opposite, simplify_exact, step, turn_allowed, turn_steps, DIR_NONE};
-use super::queue::{OpenEntry, OpenQueue};
+use super::queue::{OpenEntry, OpenQueue, GOAL};
 use super::{SketchExit, SketchStats};
 
 const NONE: u32 = u32::MAX;
@@ -112,7 +112,23 @@ struct Rec {
     via: u8,
     layer: u8,
     dir: u8,
+}
+
+#[derive(Clone, Copy)]
+struct Slot {
+    g: f32,
+    parent: u32,
+    last_via: u32,
+    via: u8,
     closed: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Block {
+    ix: i32,
+    iy: i32,
+    layer: u8,
+    slots: [Slot; DIR_SLOTS],
 }
 
 struct Approach {
@@ -131,8 +147,7 @@ pub(super) struct GridSearch<'a> {
     ty: f64,
     hit_window_edge: bool,
     head: Vec<u32>,
-    blocks: Vec<u32>,
-    recs: Vec<Rec>,
+    blocks: Vec<Block>,
     edges: Vec<u8>,
     via_state: Vec<Option<State>>,
     kind_joins: Vec<Vec<usize>>,
@@ -178,7 +193,6 @@ impl<'a> GridSearch<'a> {
             hit_window_edge: false,
             head: vec![NONE; cells * p.layers.len()],
             blocks: Vec::new(),
-            recs: Vec::new(),
             edges: vec![0; cells * p.layers.len()],
             via_state: vec![None; cells * p.via_kinds.len()],
             kind_joins: p.via_kinds.iter().map(joins).collect(),
@@ -206,16 +220,17 @@ impl<'a> GridSearch<'a> {
         let mut found = false;
 
         while let Some(entry) = self.open.pop() {
-            let Some(at) = entry.rec else {
+            let at = entry.rec;
+            if at == GOAL {
                 found = true;
                 break;
-            };
-            let known = &mut self.recs[at as usize];
+            }
+            let known = self.slot(at);
             if known.closed || entry.g > known.g {
                 continue;
             }
             known.closed = true;
-            let cur = *known;
+            let cur = self.rec(at);
 
             expansions += 1;
             if expansions > self.p.max_expansions
@@ -243,7 +258,7 @@ impl<'a> GridSearch<'a> {
                     if total < best_goal {
                         best_goal = total;
                         best = Some((at, i));
-                        self.open.push(OpenEntry { f: total, g: total, rec: None });
+                        self.open.push(OpenEntry { f: total, g: total, rec: GOAL });
                     }
                 }
             }
@@ -417,29 +432,35 @@ impl<'a> GridSearch<'a> {
         (h * self.p.heuristic_weight) as f32
     }
 
-    fn rec(&mut self, ix: i32, iy: i32, layer: usize, dir: u8) -> u32 {
+    fn rec(&self, at: u32) -> Rec {
+        let (block, dir) = (&self.blocks[at as usize / DIR_SLOTS], at as usize % DIR_SLOTS);
+        let Slot { g, parent, last_via, via, .. } = block.slots[dir];
+        Rec { ix: block.ix, iy: block.iy, g, parent, last_via, via, layer: block.layer, dir: dir as u8 }
+    }
+
+    fn slot(&mut self, at: u32) -> &mut Slot {
+        &mut self.blocks[at as usize / DIR_SLOTS].slots[at as usize % DIR_SLOTS]
+    }
+
+    fn index(&mut self, ix: i32, iy: i32, layer: usize, dir: u8) -> u32 {
         let cell = self.cell_index(ix, iy) * self.p.layers.len() + layer;
         if self.head[cell] == NONE {
-            self.head[cell] = (self.blocks.len() / DIR_SLOTS) as u32;
-            self.blocks.resize(self.blocks.len() + DIR_SLOTS, NONE);
+            self.head[cell] = self.blocks.len() as u32;
+            let unknown = Slot { g: f32::MAX, parent: NONE, last_via: NONE, via: 0, closed: false };
+            self.blocks.push(Block { ix, iy, layer: layer as u8, slots: [unknown; DIR_SLOTS] });
         }
-        let slot = self.head[cell] as usize * DIR_SLOTS + dir as usize;
-        if self.blocks[slot] == NONE {
-            self.blocks[slot] = self.recs.len() as u32;
-            self.recs.push(Rec { ix, iy, g: f32::MAX, parent: NONE, last_via: NONE, via: 0, layer: layer as u8, dir, closed: false });
-        }
-        self.blocks[slot]
+        self.head[cell] * DIR_SLOTS as u32 + u32::from(dir)
     }
 
     fn relax(&mut self, at: (i32, i32), layer: usize, dir: u8, g: f32, parent: u32, last_via: u32, via: u8) {
-        let index = self.rec(at.0, at.1, layer, dir);
-        let known = &mut self.recs[index as usize];
+        let index = self.index(at.0, at.1, layer, dir);
+        let known = self.slot(index);
         if known.closed || g >= known.g {
             return;
         }
         (known.g, known.parent, known.last_via, known.via) = (g, parent, last_via, via);
         let f = g + self.heuristic(at.0, at.1, layer);
-        self.open.push(OpenEntry { f, g, rec: Some(index) });
+        self.open.push(OpenEntry { f, g, rec: index });
     }
 
     fn seed_start(&mut self, ctx: &mut Context<'_, '_>) {
@@ -653,13 +674,13 @@ impl<'a> GridSearch<'a> {
         let mut chain = Vec::new();
         let mut at = goal;
         while at != NONE {
-            let rec = self.recs[at as usize];
+            let rec = self.rec(at);
             chain.push(rec);
             at = rec.parent;
         }
         chain.reverse();
 
-        let last = self.recs[goal as usize];
+        let last = self.rec(goal);
         let approaches = self.goal_approaches(ctx, last.ix, last.iy, last.layer as usize);
         let approach = &approaches[approach].path;
 
