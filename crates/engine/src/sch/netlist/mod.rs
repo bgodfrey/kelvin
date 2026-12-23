@@ -4,6 +4,7 @@
 mod allegro;
 pub mod base;
 mod cadstar;
+mod footprint_pads;
 mod orcadpcb2;
 mod pads;
 pub mod spice;
@@ -14,6 +15,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use crate::jobs::SchNetlistFormat;
+use crate::library::tables::{add_common_settings, configured_rows};
+use crate::library::{LibraryKind, LibraryRow};
 use crate::project::library_table::{LibraryTable, LibraryTableType};
 use crate::sch::connectivity::design::Design;
 use crate::sch::connectivity::graph::ConnectionGraph;
@@ -21,6 +24,8 @@ use crate::sch::connectivity::items::{build_items, symbol_pins};
 use crate::sch::connectivity::netclass::{NetClasses, label_assignments};
 use crate::sch::connectivity::rule_area::{RuleArea, screen_rule_areas};
 use crate::sch::connectivity::xref::pin_nets;
+use crate::project::user_settings_dir;
+use crate::sch::erc::library::project_environment;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic};
 use crate::sch::field::FieldParent;
 use crate::project::env_paths::make_relative_path;
@@ -30,6 +35,7 @@ use crate::geom::rtree::RTree;
 use crate::geom::V2;
 use base::SymbolRef;
 
+use footprint_pads::FootprintPads;
 use xml::{GNL_ALL, GNL_OPT_BOM, GNL_OPT_KICAD, XmlExporter};
 use xnode::Syntax;
 
@@ -44,6 +50,8 @@ pub struct Netlist<'a> {
     pub graph: ConnectionGraph<'a>,
     pub date: String,
     lib_table: Option<LibraryTable>,
+    configured_symbols: Vec<LibraryRow>,
+    footprint_pads: Option<FootprintPads>,
     net_classes: NetClasses,
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
     pub item_orders: Vec<Vec<usize>>,
@@ -142,12 +150,15 @@ impl<'a> Netlist<'a> {
         let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), orders);
         crate::trace::mark("netlist: recalculate");
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
+        let compatible = crate::backplane::compatible();
+        let configured_symbols = if compatible { configured_symbol_rows(&loaded.project_dir) } else { Vec::new() };
+        let footprint_pads = compatible.then(|| FootprintPads::new(&loaded.project_dir));
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
         crate::trace::mark("netlist: pin_nets");
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees, load_exclusions }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, configured_symbols, footprint_pads, net_classes, rule_areas, item_orders: Vec::new(), trees, load_exclusions }
     }
 
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
@@ -275,12 +286,20 @@ impl<'a> Netlist<'a> {
     }
 
     pub fn library_uri(&self, nickname: &str) -> Option<String> {
-        self.lib_table.as_ref()?.row(nickname).map(|row| row.uri.clone())
+        let project = self.lib_table.as_ref().and_then(|table| table.row(nickname)).map(|row| row.uri.clone());
+        project.or_else(|| self.configured_symbols.iter().find(|row| row.nickname == nickname).map(|row| row.uri.clone()))
     }
 
     pub fn net_class(&self, net_name: &str) -> String {
         self.net_classes.effective_name(net_name)
     }
+}
+
+fn configured_symbol_rows(project_dir: &Path) -> Vec<LibraryRow> {
+    let settings_dir = user_settings_dir();
+    let mut environment = project_environment(project_dir);
+    add_common_settings(&mut environment, settings_dir.as_deref());
+    configured_rows(LibraryKind::Symbol, settings_dir.as_deref(), Some(project_dir), &environment)
 }
 
 pub fn bus_aliases(loaded: &LoadedSchematic) -> HashMap<String, Vec<String>> {

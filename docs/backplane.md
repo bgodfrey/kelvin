@@ -108,7 +108,13 @@ Schematics (`headless-sch`, `symbol-from-libid`, `api-field-fixes`), in `crates/
 | `SaveDocument` (every sheet of the hierarchy, and the project file with its sheet list, net classes set by directive labels and the title block's revision), `RevertDocument` | `sch/document.rs`, `core/board_save_as.rs` |
 | `Get`/`SetPageSettings`, `Get`/`SetTitleBlockInfo` of a sheet | `sch/document.rs` |
 
-ERC checks the annotation in every run, as bp.17.3 does, not only from the dialog. The pin of a power flag names no net.
+ERC checks the annotation in every run, as bp.17.3 does, not only from the dialog. The pin of a power flag names no net. A finding about a symbol's library
+names the sheet it is on, once for each sheet that uses the file; the sheet is also part of an accepted violation's key.
+
+Netlists list the symbol libraries of the user's table too, and give a pin no pad when its footprint has none with that number
+(`sch/netlist/footprint_pads.rs`, from `resolvePadNumbers`; pin maps are not read). Entries that compare equal come in the order GCC's
+`std::sort` leaves them (`sch/std_sort_gnu.rs`), as bp.17.3 runs on Linux; without the switch Kelvin sorts as KiCad on Windows.
+All netlist formats of the 7 projects with schematics are equal to bp.17.3 but for the rows in the table of open points.
 
 With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: the fork keeps its library tables there.
 
@@ -369,7 +375,7 @@ Schematic API, on the 7 projects with schematics:
   has; on the third (board F, where the added parts repeat references that exist) they differ in which of the
   repeated parts an ERC entry names, and by the loose power symbol below. The saved files are equal but for
   bp.17.3's extra copies of definitions.
-- ERC (by rule) and net names are equal on all 7, but for the no-connect pin of board G below, also with duplicate references.
+- ERC (by rule) and net names are equal on all 7, also with duplicate references.
 - Board and schematic open together (`phase0/sch_safety.py`): saving one leaves the other's files alone, a revert brings back the
   saved state, and a file changed outside is not written over.
 
@@ -420,8 +426,8 @@ Backplane learns a runtime's features from `manifest.json` in its root folder, n
 | DRC `silk_overlap`, one more in the fork | board F |
 | DRC `silk_over_copper`: two markers sit 0.2 and 0.4 mm further along the same pad | board G |
 | ODB++: everything in a folder named after the board, plus stackup, metadata, tenting and rout files | all boards |
-| S-expression netlist lists the symbol libraries | all with schematics |
-| Netlist leaves out a no-connect pin (J1 pin 3) | board G |
+| Netlist: the UUIDs of a multi-unit symbol come in another order, and so do the lines of a SPICE netlist. The fork keeps schematic items in a new search tree (`DYNAMIC_RTREE`), which is not ported. The first UUID is the symbol link that Update PCB gives a footprint, so either tool may relink such a footprint to another unit of the same symbol | boards F, G; SPICE: all |
+| Allegro netlist: a stacked pin is written as one name, and pins of a net come in another order | board G |
 | ERC `pin_not_connected` for a power symbol whose only connection is a loose wire: Kelvin reports it beside `wire_dangling`, as KiCad 10.0 does; bp.17.3 reports only the wire | board F, after deleting a part |
 
 Found with bp.13.5, on the demo projects and board A:

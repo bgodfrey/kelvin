@@ -680,13 +680,17 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 if reference.starts_with('#') {
                     continue;
                 }
+                let g = graph.item(node.0);
+                let pin = g.pin.as_ref().expect("a pin item has pin data");
+                let numbers = self.n.pad_numbers((g.screen, g.index, d.symbol(g.screen, g.index)), node.1, &pin.number);
+                if numbers.is_empty() {
+                    continue;
+                }
                 let net = xnet.get_or_insert_with(|| {
                     let mut net = XNode::new("net", "");
                     net.attr("code", &(i + 1).to_string()).attr("name", &record.name).attr("class", &record.class);
                     net
                 });
-                let pin = graph.item(node.0).pin.as_ref().expect("a pin item has pin data");
-                let numbers = expand_stacked_pin_notation(&pin.number).0;
                 let mut pin_type = pin_type_token(pin.electrical).to_string();
                 if record.has_no_connect && (record.nodes.len() == 1 || all_stacked) {
                     pin_type.push_str("+no_connect");

@@ -4,6 +4,10 @@
 const ISORT_MAX: usize = 32;
 
 pub fn sort_by<T>(v: &mut [T], less: impl Fn(&T, &T) -> bool) {
+    if crate::backplane::compatible() {
+        super::std_sort_gnu::sort_by(v, &less);
+        return;
+    }
     let len = v.len();
     sort_unchecked(v, 0, len, len as isize, &less);
 }

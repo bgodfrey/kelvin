@@ -46,6 +46,7 @@ pub mod screen;
 pub mod shape;
 pub mod sheet;
 pub mod std_sort;
+mod std_sort_gnu;
 pub mod symbol;
 pub mod symbol_editor;
 pub mod text;

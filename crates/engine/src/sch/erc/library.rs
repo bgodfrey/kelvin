@@ -134,6 +134,14 @@ impl Erc<'_, '_> {
                     markers.push((ErcItem::new(code).item(ItemRef::whole(screen, index)).message(message), symbol.position));
                 }
             }
+            if crate::backplane::compatible() {
+                for &sheet in self.netlist.loaded.hierarchy.iter().filter(|&&sheet| design.sheets[sheet].screen == screen) {
+                    for (item, position) in &markers {
+                        self.add_marker(item.clone().sheet_specific(sheet).sheets(sheet, None), *position, screen);
+                    }
+                }
+                continue;
+            }
             for (item, position) in markers {
                 self.add_marker(item, position, screen);
             }
