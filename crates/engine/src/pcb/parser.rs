@@ -78,6 +78,7 @@ pub struct Parser<'a> {
     pub board: Option<Board>,
     pub piece_nets: Option<usize>,
     pub unsure: bool,
+    pub widened: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -113,6 +114,7 @@ impl<'a> Parser<'a> {
             board: None,
             piece_nets: None,
             unsure: false,
+            widened: false,
         }
     }
 
@@ -224,7 +226,8 @@ impl<'a> Parser<'a> {
         if self.next()? == Tok::Right {
             return Ok(default);
         }
-        let value = if self.is("yes") || self.is("true") {
+        self.widened = self.is("widened");
+        let value = if self.widened || self.is("yes") || self.is("true") {
             true
         } else if self.is("no") || self.is("false") {
             false

@@ -236,10 +236,23 @@ fn progress_block(s: &State, c: &Colors) -> Option<El> {
     )
 }
 
+impl State {
+    fn checked_rules_note(&self) -> Option<&'static str> {
+        let design = self.engine.as_ref()?.design();
+        match self.checks.shown {
+            Checker::Electrical => design.schematic.as_ref()?.kicad11_rules_note(),
+            Checker::Design => kelvin_engine::kicad11::rules_note(&design.board.as_ref()?.1.kicad11),
+        }
+    }
+}
+
 fn status(s: &State, k: &Kit, c: &Colors, problem: Option<&Problem>) -> Vec<El> {
     let mut lines = Vec::new();
     lines.extend(problem.map(|problem| problem_card(k, c, problem)));
     lines.extend(progress_block(s, c));
+    if let Some(note) = s.checks.ran().then(|| s.checked_rules_note()).flatten() {
+        lines.push(text(note).key("checks-rules-note").font(ty::LABEL).color(c.ink_muted).wrap().px(step::S4).py(step::S1));
+    }
     if let Some(released) = &s.checks.released {
         lines.push(
             text(released.clone()).key("checks-released").font(ty::LABEL).color(c.ink).wrap().px(step::S4).py(step::S1).role("status").live_region(LiveRegion::Polite),

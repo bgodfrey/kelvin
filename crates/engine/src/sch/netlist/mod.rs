@@ -11,6 +11,7 @@ pub mod spice;
 pub mod xml;
 pub mod xnode;
 
+use crate::kicad11::{Output, refusal};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
@@ -64,6 +65,7 @@ pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<Loaded
     if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
         loaded.schematic.variants.set_current_variant(variant);
     }
+    refuse_unread_netlist(&loaded)?;
     Ok(loaded)
 }
 
@@ -91,8 +93,13 @@ pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Resu
     with_loaded(loaded, |netlist| netlist.write(format))
 }
 
+pub fn refuse_unread_netlist(loaded: &LoadedSchematic) -> Result<(), String> {
+    refusal(&loaded.schematic.kicad11_unseen(), Output::Netlist).map_or(Ok(()), Err)
+}
+
 pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
     let loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
+    refuse_unread_netlist(&loaded)?;
     with_loaded(&loaded, use_netlist)
 }
 

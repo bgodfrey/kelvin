@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use kelvin_engine::kicad11::{Output, refusal};
 use kelvin_engine::jobs::Job;
 use kelvin_engine::pcb::export::place_file_exporter::PlaceFileExporter;
 use kelvin_engine::pcb::export::{DateTime, Reporter};
@@ -50,6 +51,9 @@ pub fn run_place(args: &[String]) -> Outcome {
     let Some(board) = board else { return failure(PLACE_USAGE.into()) };
     let mut reporter = Reporter::default();
     let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("The board {board} could not be read: {}. Check the path.", crate::cli::common::board_read_error(&reporter))) };
+    if let Some(message) = refusal(&loaded.board.unread(), Output::PartsList) {
+        return failure(message);
+    }
     let [only_smd, exclude_th, exclude_dnp, exclude_bom, top, bottom, csv, aux_origin] = flags;
     let both = !top && !bottom;
     let mut exporter = PlaceFileExporter::new(&loaded.board, units_mm, only_smd, exclude_th, exclude_dnp, exclude_bom, top || both, bottom || both, csv, aux_origin, negate_bottom_x);

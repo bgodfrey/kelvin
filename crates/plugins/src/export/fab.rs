@@ -462,6 +462,7 @@ fn stage_schematic(engine: &Engine, folder: &Path) -> Result<(), Failure> {
 fn plain_exports(args: &FabArgs, snapshot: &Snapshot, staging: &Path, variant: &str) -> Result<(), Failure> {
     let board_path = snapshot.board.as_path();
     let board = kelvin_engine::fab::bundle::load(board_path).map_err(|error| Failure::new("the fab export failed", OP, error.to_string(), "save the design, then run the export again"))?;
+    kelvin_engine::fab::bundle::refuse_unread(&board).map_err(|error| Failure::new("the fab export failed", OP, error.to_string(), "export it from KiCad 11"))?;
     let layers = plain_layers(&board, &args.layers)?;
     for sub in ["gerbers", "drill", "pos", "bom"] {
         std::fs::create_dir_all(staging.join(sub)).map_err(|error| Failure::new("the fab export failed", OP, format!("{}: {error}", staging.join(sub).display()), "free space in the project folder, then run the export again"))?;

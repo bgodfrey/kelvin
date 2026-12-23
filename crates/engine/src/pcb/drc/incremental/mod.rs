@@ -3,6 +3,7 @@ mod fills;
 mod merge;
 mod outside;
 
+use crate::pcb::drc::report::note_unread;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -436,6 +437,7 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
     let use_run = use_run.take().expect("a check reports once");
     let mut violations: Vec<Violation> = noted.iter().map(|noted| noted.violation.clone()).collect();
     resolve_exclusions(&mut violations, &exclusions);
+    note_unread(expr.board, &mut violations);
     let context = ReportContext::new(&expr, wanted.units, board_uuid, BoardFile::new(source.path).full_name(), DateTime::now().iso8601());
     let result = use_run(&context, &checker, &violations);
     drop(context);

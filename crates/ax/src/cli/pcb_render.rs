@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kelvin_engine::kicad11::{Output, refused};
 use kelvin_engine::jobs::{Job, PcbRender, RenderBackground, RenderFormat, RenderQuality, RenderSide};
 use kelvin_engine::pcb::export::jobs::{ensure_path_exists, full_output_path, get_board, get_board_in, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
 use kelvin_engine::pcb::export::vrml::loaded_board_owned;
@@ -129,6 +130,9 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
         return ERR_ARGS;
     };
     let Some((mut board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    if refused(&board.unread(), Output::Model3d, reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     if !job.variant.is_empty() {
         board.current_variant = job.variant.clone();
     }

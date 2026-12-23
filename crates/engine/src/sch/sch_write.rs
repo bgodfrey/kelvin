@@ -66,6 +66,14 @@ pub fn write_schematic(screen: &Screen) -> String {
 }
 
 pub fn write_screen(screen: &Screen, ctx: &SaveContext) -> String {
+    let written = screen_text(screen, ctx);
+    match &screen.kicad11 {
+        Some(origin) => origin.save(written, FormatMode::Normal),
+        None => written,
+    }
+}
+
+fn screen_text(screen: &Screen, ctx: &SaveContext) -> String {
     let mut w = Writer::new();
     w.open("kicad_sch");
     w.open("version").sym(&crate::backplane::schematic_file_version().to_string()).close();

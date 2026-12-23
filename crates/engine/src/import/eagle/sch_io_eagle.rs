@@ -151,6 +151,7 @@ fn lib_name(project_name: &str) -> String {
 
 fn cache_library(cache: &SymbolCache) -> SymbolLib {
     SymbolLib {
+        kicad11: None,
         version: crate::backplane::symbol_lib_file_version(),
         generator_version: crate::backplane::generator_version().to_string(),
         symbols: cache.symbols.values().cloned().collect(),

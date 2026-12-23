@@ -129,7 +129,7 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
                 continue;
             }
         };
-        let library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new() };
+        let library = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: GENERATOR_VERSION.to_string(), symbols: Vec::new(), kicad11: None };
         let mut problems = Vec::new();
         crate::import_eagle::check_import(&imported.schematic, "easyeda_import", &library, &private, &mut problems);
         let mut ours = [0; 7];

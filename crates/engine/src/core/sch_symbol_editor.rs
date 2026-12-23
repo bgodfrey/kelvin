@@ -65,7 +65,7 @@ impl Engine {
             })
             .collect();
         let name = edited.name.clone();
-        let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: vec![edited] };
+        let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: vec![edited], kicad11: None };
         let index = self.design.set_schematic_copy(id, lib);
         self.modified.remove(&DocId::SymbolLib(index));
         Ok(name)

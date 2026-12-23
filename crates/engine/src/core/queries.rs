@@ -674,6 +674,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         "documents": documents,
         "sheets": sheets,
         "load_errors": engine.load_errors(),
+        "not_shown": engine.unread_notices(),
     }))
 }
 

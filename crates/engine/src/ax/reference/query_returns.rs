@@ -1,6 +1,6 @@
 pub(super) fn query_returns(name: &str) -> Option<&'static str> {
     Some(match name {
-        "summary" => r#"{project:string|null,directory:string,revision:number,undo:number,redo:number,documents:{document:string,kind:"board"|"drawing_sheet"|"footprint"|"schematic",items:number,counts:Record<string,number>,modified:boolean}[],sheets:{path:string,page:string,document:string}[],load_errors:string[]}"#,
+        "summary" => r#"{project:string|null,directory:string,revision:number,undo:number,redo:number,documents:{document:string,kind:"board"|"drawing_sheet"|"footprint"|"schematic",items:number,counts:Record<string,number>,modified:boolean}[],sheets:{path:string,page:string,document:string}[],load_errors:string[],not_shown:string[]}"#,
         "items" => r#"{document:string,total:number,offset:number,items:{id:string,kind:string,x?:number,y?:number,label?:string}[],next_offset?:number}"#,
         "item" => r#"{document:string,id:string,kind:string,label:string,text:string,x?:number,y?:number}"#,
         "item.properties" => r#"{document:string,id:string,kind:string,holder:string,properties:{name:string,group:string,type:"integer"|"number"|"boolean"|"string"|"enum"|"color"|"angle"|"integer or null"|"number or null",writable:boolean,unit?:string,choices?:{value:number,name:string}[]|string[],value?:number|boolean|string|{value:number,name?:string}|{r:number,g:number,b:number,a:number}|null,error?:string,incomplete?:string}[]}"#,

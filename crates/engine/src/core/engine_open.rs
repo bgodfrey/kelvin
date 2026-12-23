@@ -1,3 +1,4 @@
+use crate::kicad11::notice;
 use super::*;
 
 #[derive(Debug, Default)]
@@ -29,6 +30,12 @@ impl Engine {
     pub fn load_errors(&self) -> Vec<String> {
         let sheets = self.design.schematic.iter().flat_map(|schematic| schematic.errors.iter());
         sheets.chain(&self.load_errors).cloned().collect()
+    }
+
+    pub fn unread_notices(&self) -> Vec<String> {
+        let board = self.design.board.iter().filter_map(|(_, board)| notice(&board.unread()));
+        let schematic = self.design.schematic.iter().filter_map(|schematic| notice(&schematic.kicad11_unseen()));
+        board.chain(schematic).collect()
     }
 
     pub fn open(path: &Path) -> Result<Engine, OpenError> {

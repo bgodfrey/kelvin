@@ -20,7 +20,9 @@ use super::screen::{LegacySymbolInstance, PageInfo, PageType, SchItem, Screen, T
 use super::sheet::{Sheet, SheetInstance, SheetPin, SheetSide};
 use super::plot::{inverse_transform, transform_coordinate};
 use super::symbol::{SYM_MIRROR_X, SYM_MIRROR_Y, Symbol, SymbolInstance, SymbolPin, Transform, Variant};
-use super::SchError;
+use super::{SchError, write_schematic};
+use crate::kicad11::{Kind, View, header_version};
+use std::sync::Arc;
 
 pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
     match parse_root_sheet(source)? {
@@ -30,15 +32,33 @@ pub fn parse_schematic(source: &str) -> Result<Screen, SchError> {
 }
 
 pub(super) fn parse_root_sheet(source: &str) -> Result<(Screen, Option<SchError>), SchError> {
-    let tree = sexpr::parse(source).map_err(SchError::Syntax)?;
+    let view = view_of(source)?;
+    let tree = sexpr::parse(view.as_ref().map_or(source, |view| &view.text)).map_err(SchError::Syntax)?;
     let mut screen = Screen::new();
     let unread = read_into(&tree, None, None, true, &mut screen)?;
+    if let Some(view) = view {
+        keep_origin(&mut screen, view, source);
+    }
     Ok((screen, unread))
+}
+
+fn view_of(source: &str) -> Result<Option<View>, SchError> {
+    View::of(source, Kind::Schematic).map_err(|error| parse_err(0, error.to_string()))
+}
+
+fn keep_origin(screen: &mut Screen, view: View, source: &str) {
+    screen.version = header_version(source).unwrap_or(screen.version);
+    let base = write_schematic(screen);
+    screen.kicad11 = Some(Arc::new(view.origin(source, base)));
 }
 
 pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
     let mut screen = Screen::new();
-    let read = match sexpr::parse_partial(source) {
+    let view = match view_of(source) {
+        Ok(view) => view,
+        Err(error) => return (screen, Some(error)),
+    };
+    let read = match sexpr::parse_partial(view.as_ref().map_or(source, |view| &view.text)) {
         Ok(partial) => read_into(&partial.root, partial.unfinished.as_ref(), partial.error, false, &mut screen),
         Err(error) => Err(SchError::Syntax(error)),
     };
@@ -46,6 +66,11 @@ pub(super) fn parse_sub_sheet(source: &str) -> (Screen, Option<SchError>) {
         update_local_lib_symbol_links(&mut screen);
         Some(error)
     });
+    if let Some(view) = view
+        && error.is_none()
+    {
+        keep_origin(&mut screen, view, source);
+    }
     (screen, error)
 }
 

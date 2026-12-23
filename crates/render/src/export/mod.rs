@@ -13,6 +13,7 @@ mod sanitize;
 mod tests;
 mod textures;
 
+use kelvin_engine::kicad11::{Output, refusal};
 use std::path::Path;
 
 use kelvin_engine::pcb::board::Board;
@@ -95,7 +96,12 @@ pub fn model_cache(input: &Input) -> ModelCache {
     ModelCache::new(input.project, input.file.parent().unwrap_or(Path::new("."))).substituting_missing_wrl().with_installed_libraries()
 }
 
+fn refuse_unread(input: &Input) -> Result<(), ExportError> {
+    refusal(&input.board.unread(), Output::Model3d).map_or(Ok(()), |message| Err(ExportError::Files(message)))
+}
+
 pub fn glb(input: &Input, options: &Options, reporter: &mut Reporter) -> Result<(Vec<u8>, Summary), ExportError> {
+    refuse_unread(input)?;
     let adapter = board3d::adapter(&sanitize::without_placeholder_drills(input.board), input.project, options.include_dnp, reporter)?;
     let shape = board3d::shape(&adapter, reporter)?;
     let mut summary = Summary {

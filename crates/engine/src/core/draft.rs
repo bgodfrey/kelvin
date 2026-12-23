@@ -276,7 +276,7 @@ impl Engine {
         let targets: Vec<Kiid> = targets.iter().map(|&at| board.zones[at as usize].uuid).collect();
         let mut dirty = draft.dirty_zones.clone();
         dirty.retain(|zone| !targets.contains(zone));
-        self.pending_fill = Some(filled);
+        self.pending_fill = Some(Box::new(filled));
         self.extend_draft(draft, &[Call { command: "zone.merge_filled".to_string(), args: serde_json::json!({}) }])?;
         draft.dirty_zones = dirty;
         Ok(Refill { filled: changed, left_stale: Vec::new() })

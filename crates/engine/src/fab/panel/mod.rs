@@ -11,6 +11,7 @@ pub use build::{Panel, build};
 pub use check::{Added, Checked, Compared, compare_drc};
 pub use outline::Turn;
 
+use crate::kicad11::unplaceable;
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -228,6 +229,9 @@ fn rows(sources: &[Source], spec: &Spec) -> Vec<Vec<Cell>> {
 
 pub fn plan(sources: &[Source], spec: &Spec) -> Result<Plan, FabError> {
     checked(sources, spec)?;
+    if let Some(message) = sources.iter().find_map(|source| unplaceable(&source.board.unread(), "this board to a panel")) {
+        return Err(FabError::Invalid(message));
+    }
     let first = sources[0].board;
     let settings: Vec<BoardDesignSettings> = sources.iter().map(|source| BoardDesignSettings::load(source.project, source.board)).collect();
     let prepared: Vec<Prepared> = sources.iter().map(Prepared::of).collect::<Result<_, _>>()?;

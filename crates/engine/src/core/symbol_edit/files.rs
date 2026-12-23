@@ -145,7 +145,7 @@ pub(super) fn read_file(path: &Path) -> Result<String, CommandError> {
 }
 
 fn empty_library() -> SymbolLib {
-    SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() }
+    SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None }
 }
 
 fn merged_file(path: &Path, symbols: Vec<LibSymbol>) -> Result<String, CommandError> {

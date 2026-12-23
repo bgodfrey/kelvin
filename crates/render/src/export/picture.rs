@@ -30,6 +30,7 @@ impl Default for Shot {
 }
 
 pub fn studio_picture(input: &Input, shot: Shot, reporter: &mut Reporter) -> Result<((u32, u32), Vec<u8>), ExportError> {
+    super::refuse_unread(input)?;
     let mut adapter = board3d::viewer_adapter(&sanitize::without_placeholder_drills(input.board), input.project, false, reporter)?;
     let mut cache = model_cache(input);
     if let Ok((display, _)) = synth::with_stand_ins(&adapter.board, &mut cache) {

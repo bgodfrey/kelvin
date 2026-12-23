@@ -2,6 +2,7 @@
 // eeschema/sch_screen.cpp (SCH_SCREEN::UpdateSymbolLinks) and eeschema/sch_io/sch_io_lib_cache.cpp
 // (SCH_IO_LIB_CACHE::AddSymbol, removeSymbol).
 
+use crate::kicad11::unplaceable;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::kiid::Kiid;
@@ -42,6 +43,10 @@ fn key_of(id: &LibId) -> SymbolKey {
 }
 
 fn schematic_export_symbols(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let unread = commit.design().schematic.as_ref().map(|schematic| schematic.kicad11_unseen()).unwrap_or_default();
+    if let Some(message) = unplaceable(&unread, "the schematic symbols to a library") {
+        return Err(CommandError::Refused(message));
+    }
     let target = args.text("library");
     let target_doc = commit.open_library(target)?;
     let filter = if args.bool("include_power") { SymbolFilter::All } else { SymbolFilter::NonPower };

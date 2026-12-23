@@ -99,7 +99,7 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("kelvin api serve: no board is open. For schematic reads and edits use kelvin mcp. The board API needs a .kicad_pcb or its project.");
     }
     engine.set_keep_nets_on_commit(keep_nets);
-    for error in engine.load_errors() {
+    for error in engine.load_errors().into_iter().chain(engine.unread_notices()) {
         eprintln!("{error}");
     }
     let socket = match socket.map_or_else(default_socket_path, Ok) {

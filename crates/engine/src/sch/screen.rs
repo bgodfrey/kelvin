@@ -189,6 +189,7 @@ pub struct Screen {
     pub embedded_files: EmbeddedFiles,
     pub load_error: Option<LoadFailure>,
     pub removed_sheets: Vec<(usize, SchItem)>,
+    pub kicad11: Option<std::sync::Arc<crate::kicad11::Origin>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -224,6 +225,7 @@ impl Screen {
             embedded_files: EmbeddedFiles::default(),
             load_error: None,
             removed_sheets: Vec::new(),
+            kicad11: None,
         }
     }
 

@@ -17,9 +17,20 @@ use super::read::{
 };
 use super::shape::{Shape, ShapeKind, calc_arc_center_angle, to_i};
 use super::text::{Text, TextBox, TextBoxLayer};
-use super::SchError;
+use super::{SchError, write_symbol_lib};
+use crate::kicad11::{Kind, View, header_version};
+use std::sync::Arc;
 
 pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
+    let Some(view) = View::of(source, Kind::SymbolLib).map_err(|error| parse_err(0, error.to_string()))? else { return parse_lib_text(source) };
+    let mut lib = parse_lib_text(&view.text)?;
+    lib.version = header_version(source).unwrap_or(lib.version);
+    let base = write_symbol_lib(&lib);
+    lib.kicad11 = Some(Arc::new(view.origin(source, base)));
+    Ok(lib)
+}
+
+fn parse_lib_text(source: &str) -> Result<SymbolLib, SchError> {
     let root = sexpr::parse(source).map_err(SchError::Syntax)?;
     if root.name() != "kicad_symbol_lib" {
         return Err(parse_err(root.span.start, format!("Cannot parse '{}' as a header.", root.name())));
@@ -34,7 +45,7 @@ pub fn parse_symbol_lib(source: &str) -> Result<SymbolLib, SchError> {
         version_checked = true;
         Ok(())
     };
-    let mut lib = SymbolLib { version, generator_version: String::new(), symbols: Vec::new() };
+    let mut lib = SymbolLib { version, generator_version: String::new(), symbols: Vec::new(), kicad11: None };
     let mut slots: HashMap<String, usize> = HashMap::new();
     for node in items {
         let item = expect_list(node)?;

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/eeschema_jobs_handler.cpp (JobSymExportSvg, doSymExportSvg).
 
+use crate::kicad11::{Output, refusal};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -52,6 +53,7 @@ pub enum SymExportError {
 impl fmt::Display for SymExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            SymExportError::Load(message) if message.starts_with("Kelvin ") => f.write_str(message),
             SymExportError::Load(_) => f.write_str("Unable to load library"),
             SymExportError::NoSymbol => f.write_str("There is no symbol selected to save."),
             SymExportError::CreateDir { dir, .. } => write!(f, "Unable to create output directory '{}'.", dir.display()),
@@ -251,6 +253,9 @@ pub fn run_sym_export_svg(job: &SymExportSvg) -> Result<Vec<PathBuf>, SymExportE
     let path = std::path::absolute(&job.library_path).unwrap_or_else(|_| PathBuf::from(&job.library_path));
     let text = std::fs::read_to_string(&path).map_err(|error| SymExportError::Load(error.to_string()))?;
     let lib = parse_symbol_lib(&text).map_err(|error| SymExportError::Load(error.to_string()))?;
+    if let Some(message) = refusal(crate::kicad11::unseen(&lib.kicad11), Output::SchematicPlot) {
+        return Err(SymExportError::Load(message));
+    }
     let selected = match job.symbol.as_str() {
         "" => None,
         name => Some(lib.symbol(name).ok_or(SymExportError::NoSymbol)?),

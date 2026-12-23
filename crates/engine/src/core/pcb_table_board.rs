@@ -2,6 +2,7 @@
 // pcbnew/board_tables/board_stackup_table.cpp (Build_Board_Stackup_Table), pcbnew/pcb_table.cpp (Autosize) and
 // pcbnew/tools/pcb_control.cpp (PlaceCharacteristics and PlaceStackup, with the table's top left corner at the point).
 
+use crate::kicad11::{Output, refusal};
 use crate::geom::V2;
 use crate::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE};
 use crate::pcb::board::Board;
@@ -173,6 +174,9 @@ pub(super) fn build_board_characteristics(design: &Design, project: Option<&Proj
         .and_then(|project| project.file.net_settings().classes.into_iter().find(|class| class.name == "Default"))
         .and_then(|class| class.clearance)
         .unwrap_or(0.2);
+    if let Some(message) = refusal(&board.unread(), Output::Statistics) {
+        return Err(CommandError::Refused(message));
+    }
     let stats = compute_board_statistics(board, &BoardStatisticsOptions::default(), mm_to_iu(default_clearance));
     let first = b.cell("BOARD CHARACTERISTICS", 2.0, 0.4, HAlign::Left);
     b.table.cells[first].col_span = 4;

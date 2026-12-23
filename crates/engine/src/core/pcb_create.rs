@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/board_editor_control.cpp (PlaceFootprint), pcbnew/load_select_footprint.cpp
 // (loadFootprint) and pcbnew/footprint_library_adapter.cpp (LoadFootprint, LoadFootprintWithOptionalNickname).
 
+use crate::kicad11::unplaceable;
 use serde_json::json;
 
 use crate::geom::V2;
@@ -195,6 +196,9 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         _ => return Err(CommandError::argument("at", "give one of `at` and `near`".to_string())),
     };
     let footprint = load_footprint(design, &LibId::parse(args.text("footprint")))?;
+    if let Some(message) = unplaceable(&footprint.unread(), args.text("footprint")) {
+        return Err(CommandError::Refused(message));
+    }
     let context = FlipContext::new(design.pcb());
     let mut item = BoardItem::Footprint(footprint);
     reset_uuids(&mut item);

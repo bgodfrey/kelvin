@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::pcb::drc::report::note_unread;
 use crate::libeval::drc_rule::Severity;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
@@ -410,6 +411,7 @@ impl Examined {
         let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: every_error, test_footprints: false };
         let mut violations = run_tests(&engine, &expr, &self.board.state, options, None);
         resolve_exclusions(&mut violations, &exclusions);
+        note_unread(expr.board, &mut violations);
         violations
     }
 }

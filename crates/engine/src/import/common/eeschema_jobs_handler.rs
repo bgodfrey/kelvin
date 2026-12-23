@@ -115,6 +115,7 @@ pub(crate) fn convert_library(plugin: &SymbolLibraryPlugin, old_path: &Path, new
         }
     }
     let library = SymbolLib {
+        kicad11: None,
         version: crate::backplane::symbol_lib_file_version(),
         generator_version: crate::backplane::generator_version().to_string(),
         symbols: converted,

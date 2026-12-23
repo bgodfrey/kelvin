@@ -8,6 +8,7 @@ mod rules;
 mod sizes;
 mod sync;
 
+use crate::kicad11::blocks_route;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fmt;
@@ -46,12 +47,14 @@ pub use sizes::{DiffPairSize, SizeChoice, ViaSize};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KicadIfaceError {
     Unsupported { feature: &'static str, uuid: Kiid },
+    Unread(String),
 }
 
 impl fmt::Display for KicadIfaceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             KicadIfaceError::Unsupported { feature, uuid } => write!(f, "the router adapter does not support {feature} (item {uuid})"),
+            KicadIfaceError::Unread(message) => f.write_str(message),
         }
     }
 }
@@ -121,6 +124,9 @@ impl<'b> KicadIface<'b> {
         project: Option<&ProjectFile>,
         use_connected_track_width: bool,
     ) -> Result<KicadIface<'b>, KicadIfaceError> {
+        if let Some(message) = blocks_route(&board.unread()) {
+            return Err(KicadIfaceError::Unread(message));
+        }
         let net_class_names = board.nets.iter().map(|name| rules.net_settings().effective_net_class(name).name()).collect();
         let length_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsLength);
         let mut length = LengthDelayCalculation::new(length::length_board(board, rules.design()));

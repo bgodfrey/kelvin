@@ -2,6 +2,7 @@
 // plotOneSheetSVG, createPSFiles, plotOneSheetPS, createDXFFiles, plotOneSheetDXF, createPlotFileName) and eeschema/eeschema_jobs_handler.cpp (JobExportPlot,
 // InitRenderSettings).
 
+use crate::kicad11::{Output, refusal};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -61,6 +62,7 @@ const IU_PER_MILS: f64 = 254.0;
 pub enum SchPlotError {
     Load(LoadError),
     Project(String),
+    Unread(String),
     Write { file: PathBuf, error: std::io::Error },
 }
 
@@ -68,6 +70,7 @@ impl fmt::Display for SchPlotError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SchPlotError::Load(error) => write!(f, "{error}"),
+            SchPlotError::Unread(message) => write!(f, "{message}"),
             SchPlotError::Project(message) => f.write_str(message),
             SchPlotError::Write { file, error } => write!(f, "Failed to create file '{}': {error}", file.display()),
         }
@@ -129,6 +132,9 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
         None
     };
     let mut loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    if let Some(message) = refusal(&loaded.schematic.kicad11_unseen(), Output::SchematicPlot) {
+        return Err(SchPlotError::Unread(message));
+    }
     let mut parsed_symbols = loaded.parsed_symbols.take().unwrap_or_default();
     let list = remove_recursive_sheets(&mut loaded.schematic);
     loaded.hierarchy = loaded.hierarchy.iter().filter_map(|&entry| list.new_index[entry]).collect();

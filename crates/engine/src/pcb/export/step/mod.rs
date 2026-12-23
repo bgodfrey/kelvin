@@ -20,6 +20,7 @@ pub mod zplace;
 #[cfg(test)]
 mod tests;
 
+use crate::kicad11::{Output, refused};
 use crate::jobs::{Export3dFormat, ExportPcb3d};
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::model3d::cache::ModelCache;
@@ -47,6 +48,9 @@ fn default_extension(format: Export3dFormat) -> &'static str {
 pub fn job_export_occt(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let started = std::time::Instant::now();
     let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    if refused(&board.unread(), Output::Model3d, reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.{}", board_file.name(), default_extension(job.format));

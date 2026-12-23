@@ -11,6 +11,7 @@ mod search_names;
 mod session_help;
 pub mod shell;
 mod surface;
+mod xray;
 #[cfg(test)]
 pub(crate) mod tests;
 

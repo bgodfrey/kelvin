@@ -3,6 +3,7 @@
 // pcbnew/drc/drc_cache_generator.cpp, the schematic read of eeschema/eeschema.cpp (readSchematicFromFile) and the
 // messages of common/exceptions.cpp (PARSE_ERROR, FUTURE_FORMAT_ERROR).
 
+use crate::pcb::drc::report::note_unread;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -463,6 +464,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
     let options = RunOptions { units, report_all_track_errors: job.report_all_track_errors, test_footprints: check_parity };
     let mut violations = run_tests(&engine, &expr, &drc.state, options, None);
     resolve_exclusions(&mut violations, &exclusions);
+    note_unread(expr.board, &mut violations);
 
     let providers = Providers::new(&violations, &drc.design, job.rc.severity);
     reporter.report(format!("Found {} violations\n", providers.markers.len()), Severity::Info);

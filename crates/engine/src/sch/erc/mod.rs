@@ -23,6 +23,7 @@ mod tests;
 mod texts;
 mod units;
 
+use crate::kicad11::incomplete_check;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -123,6 +124,10 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
         report::exclusion_marker(netlist, serialized, settings)
     });
     report::resolve_exclusions(netlist, &mut markers, settings);
+    if let Some(message) = incomplete_check(&netlist.loaded.schematic.kicad11_unseen()) {
+        let item = ErcItem::new(ErcCode::GenericError).message(message);
+        markers.push(Marker { item, position: V2::default(), screen: 0, excluded: false, comment: String::new() });
+    }
     markers
 }
 

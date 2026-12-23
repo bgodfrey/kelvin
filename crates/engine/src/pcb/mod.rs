@@ -107,6 +107,9 @@ pub mod zone_fill;
 pub mod zone_utils;
 pub mod zone_layer_overrides;
 
+use std::sync::Arc;
+
+use crate::kicad11::{Kind, View, header_version};
 use crate::sexpr::FormatMode;
 
 use footprint::Footprint;
@@ -118,7 +121,16 @@ pub const LEGACY_ARC_FORMATTING: i32 = 20210925;
 pub const LEGACY_NET_TIES: i32 = 20220815;
 
 pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
-    read_footprint(&mut Parser::new(source))
+    let Some(view) = view_of(source, Kind::Footprint)? else { return read_footprint(&mut Parser::new(source)) };
+    let mut footprint = read_footprint(&mut Parser::new(&view.text))?;
+    footprint.file_format_version_at_load = header_version(source).unwrap_or(footprint.file_format_version_at_load);
+    let base = footprint_text(&footprint);
+    footprint.kicad11 = Some(Arc::new(view.origin(source, base)));
+    Ok(footprint)
+}
+
+fn view_of(source: &str, kind: Kind) -> Result<Option<View>, PcbError> {
+    View::of(source, kind).map_err(|error| PcbError { message: error.to_string(), line: 0, offset: 0 })
 }
 
 pub(crate) fn read_footprint(parser: &mut Parser<'_>) -> Result<Footprint, PcbError> {
@@ -161,6 +173,15 @@ pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Boar
 }
 
 pub(crate) fn parse_board_from(source: &str, board: board::Board, piece_bytes: usize) -> Result<board::Board, PcbError> {
+    let Some(view) = view_of(source, Kind::Board)? else { return parse_board_text(source, board, piece_bytes) };
+    let mut board = parse_board_text(&view.text, board, piece_bytes)?;
+    board.file_format_version_at_load = header_version(source).unwrap_or(board.file_format_version_at_load);
+    let base = board_text(&board, false);
+    board.kicad11 = Some(Arc::new(view.origin(source, base)));
+    Ok(board)
+}
+
+fn parse_board_text(source: &str, board: board::Board, piece_bytes: usize) -> Result<board::Board, PcbError> {
     let mut parser = Parser::new(source);
     parser.lx.read_comment_lines()?;
     match parser.lx.cur_tok() {
@@ -183,7 +204,23 @@ pub fn is_valid_board_header(source: &str) -> bool {
 }
 
 pub fn write_board(board: &board::Board) -> String {
-    board_text(board, false)
+    let written = board_text(board, false);
+    match &board.kicad11 {
+        Some(origin) => origin.save(written, FormatMode::Normal),
+        None => written,
+    }
+}
+
+impl board::Board {
+    pub fn unread(&self) -> std::borrow::Cow<'_, [crate::kicad11::Unseen]> {
+        crate::kicad11::unread(&self.kicad11, || write_board(self))
+    }
+}
+
+impl Footprint {
+    pub fn unread(&self) -> std::borrow::Cow<'_, [crate::kicad11::Unseen]> {
+        crate::kicad11::unread(&self.kicad11, || write_footprint(self))
+    }
 }
 
 pub fn board_matches_after_reload(open: &board::Board, saved: &board::Board) -> bool {
@@ -228,6 +265,14 @@ pub fn write_footprint(footprint: &Footprint) -> String {
     if crate::backplane::compatible() {
         return write_footprint_lib(footprint);
     }
+    let written = footprint_text(footprint);
+    match &footprint.kicad11 {
+        Some(origin) => origin.save(written, FormatMode::Normal),
+        None => written,
+    }
+}
+
+fn footprint_text(footprint: &Footprint) -> String {
     let mut out = Out::new(CTL_FOR_LIBRARY, None, &[]);
     out.format_footprint(footprint, None);
     out.w.finish(FormatMode::Normal)

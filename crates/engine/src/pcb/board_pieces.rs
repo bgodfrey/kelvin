@@ -252,6 +252,7 @@ impl<'a> Parser<'a> {
             board: Some(board),
             piece_nets: Some(known),
             unsure: false,
+            widened: false,
         };
         let mut properties = BTreeMap::new();
         let mut net_classes = BTreeSet::new();

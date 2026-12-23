@@ -4,6 +4,7 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::{LAYER_ANCHOR, LAYER_BOARD_OUTLINE_AREA, LAYER_DRAWINGSHEET, LAYER_PAD_NETNAMES, LAYER_POINTS, LAYER_RATSNEST, LAYER_VIA_NETNAMES, PCB_LAYER_ID_COUNT};
+use kelvin_engine::kicad11::{Output, refusal};
 use kelvin_render::pcb::{BoardScene, DisplayOptions, Inputs, Palette, ViewOptions, Visibility};
 use kelvin_render::{Camera, Headless};
 use serde::Deserialize;
@@ -73,6 +74,9 @@ pub(crate) fn layers(engine: &Engine, reach: &Reach, written: &mut Outputs, args
     let mut shown = Vec::new();
     for name in &args.layers {
         shown.push(layer_named(board, name).ok_or_else(|| refused(format!("no layer is named {name}"), "KiCad's names: F.Cu, B.Cu, In1.Cu, F.SilkS, F.Mask, Edge.Cuts"))?);
+    }
+    if let Some(message) = refusal(&board.unread(), Output::Plot(&shown)) {
+        return Err(refused(message, "draw these layers in KiCad 11"));
     }
     let file = if args.file.is_empty() { format!("layers/{}-{}.png", outputs::stem(&path), args.layers.join("-").replace('.', "_")) } else { args.file.clone() };
     let root = outputs::project_dir(engine, OP)?;

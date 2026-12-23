@@ -315,7 +315,7 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
         };
         project.path.with_file_name("sym-lib-table")
     };
-    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() };
+    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None };
     commit.new_library(&nickname, file, lib, Some(table));
     Ok(())
 }

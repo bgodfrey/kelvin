@@ -38,6 +38,8 @@ rustc-hash.workspace = true
 blake3 = { version = "1.8.7", features = ["rayon"] }
 ed25519-compact = { version = "2", default-features = false }
 sha2 = "0.10"
+faer = { version = "0.24", default-features = false, features = ["std", "sparse-linalg"] }
+spade = "2.15"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

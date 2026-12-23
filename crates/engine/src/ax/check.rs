@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use crate::kicad11::{incomplete_check, rules_note};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -146,6 +147,10 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unread: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub incomplete: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub took_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_from: Option<usize>,
@@ -158,7 +163,7 @@ pub struct Report {
 
 impl Report {
     pub(super) fn of_nothing(check: Checked) -> Report {
-        Report { check, scope: String::new(), coverage: None, revision: 0, errors: 0, warnings: 0, rules_changed: Vec::new(), rule_diff: None, project: None, not_checked: None, library_checks: None, unread: None, took_ms: Some(0), next_from: None, rules: Vec::new(), spots: Vec::new(), next: Vec::new() }
+        Report { check, scope: String::new(), coverage: None, revision: 0, errors: 0, warnings: 0, rules_changed: Vec::new(), rule_diff: None, project: None, not_checked: None, library_checks: None, unread: None, incomplete: None, note: None, took_ms: Some(0), next_from: None, rules: Vec::new(), spots: Vec::new(), next: Vec::new() }
     }
 }
 
@@ -282,6 +287,8 @@ pub(super) const GLOBAL_CODES: [DrcCode; 12] = [
 
 pub struct CheckJob {
     run: Run,
+    incomplete: Option<String>,
+    note: Option<&'static str>,
     per_rule: usize,
     from: Option<usize>,
     scope: String,
@@ -402,7 +409,13 @@ impl Ax<'_> {
         let identity = args.identities.then(|| super::saved::identity(self.engine));
         let saved = args.saved.then(|| SavedCheck::of(self.engine, args));
         let handles = self.engine.ax_cache.0.handles.get(self.engine.revision(), || super::handles::HandleIndex::build(self.engine));
-        Ok(CheckJob { saved, handles, library_checks: Some(library_checks), unmatched_parity, coverage, identity, run, per_rule, from: args.from, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting(), progress: self.engine.interrupt() })
+        let incomplete = self.engine.design().board.as_ref().filter(|_| !args.erc).and_then(|(_, board)| incomplete_check(&board.unread()));
+        let design = self.engine.design();
+        let note = match args.erc {
+            true => design.schematic.as_ref().and_then(|schematic| schematic.kicad11_rules_note()),
+            false => design.board.as_ref().and_then(|(_, board)| rules_note(&board.kicad11)),
+        };
+        Ok(CheckJob { incomplete, note, saved, handles, library_checks: Some(library_checks), unmatched_parity, coverage, identity, run, per_rule, from: args.from, scope: scope_text(&scope, args.erc), scope_args, revision: self.engine.revision(), names: self.names.clone(), slots: self.engine.ax_cache.0.clone(), drafted: self.engine.drafting(), progress: self.engine.interrupt() })
     }
 
     pub(super) fn scene_input(&self) -> Result<Input, AxError> {
@@ -503,7 +516,7 @@ impl CheckJob {
 
     fn evaluate(self, listing: bool) -> (Report, Option<Value>) {
         let started = Instant::now();
-        let CheckJob { run, per_rule, from, scope, scope_args, revision, names, slots, drafted, identity, handles, unmatched_parity, coverage, saved, library_checks, progress } = self;
+        let CheckJob { run, incomplete, note, per_rule, from, scope, scope_args, revision, names, slots, drafted, identity, handles, unmatched_parity, coverage, saved, library_checks, progress } = self;
         if let Some(saved) = saved {
             return (saved.report(), None);
         }
@@ -558,6 +571,8 @@ impl CheckJob {
         }
         let mut report = report(check, scope, revision, found, &capped, per_rule, from.map(|from| (from, per_rule)), &names, &handles, identity.is_some(), started);
         report.library_checks = library_checks;
+        report.incomplete = incomplete;
+        report.note = note;
         report.coverage = Some(coverage);
         let identities = identity.is_some();
         report.project = identity.flatten();
@@ -836,7 +851,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         let span = CAPPED_SPAN_MM;
         next.push(Hint::new("check", "KiCad stops a rule at 199 (499 for clearance and unconnected items); a box check counts past the limit, here around the first capped violation").arg("box", json!([x - span, y - span, x + span, y + span])));
     }
-    Report { check, scope, coverage: None, revision, errors, warnings, rules_changed: Vec::new(), rule_diff: None, project: None, not_checked: None, library_checks: None, unread: None, took_ms: Some(started.elapsed().as_millis() as u64), next_from, rules, spots, next }
+    Report { check, scope, coverage: None, revision, errors, warnings, rules_changed: Vec::new(), rule_diff: None, project: None, not_checked: None, library_checks: None, unread: None, incomplete: None, note: None, took_ms: Some(started.elapsed().as_millis() as u64), next_from, rules, spots, next }
 }
 
 fn about_libraries(code: &str) -> bool {

@@ -213,6 +213,7 @@ pub(super) fn duplicates_any(board: &Board, ids: &HashSet<Kiid>) -> bool {
 
 pub fn same_frame(a: &Board, b: &Board) -> bool {
     let Board {
+        kicad11: _,
         file_format_version_at_load,
         generator,
         legacy_teardrops,

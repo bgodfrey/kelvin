@@ -3,6 +3,8 @@
 // pcbnew/drc/drc_report.cpp, include/rc_json_schema.h, common/widgets/report_severity.cpp and the exclusion
 // functions of pcbnew/board.cpp (RecordDRCExclusions, ResolveDRCExclusions).
 
+use crate::pcb::board::Board;
+use crate::kicad11::{incomplete_check, rules_note};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -48,6 +50,14 @@ pub const NO_PROVIDER: u8 = u8::MAX;
 pub(crate) enum MeasuredBound {
     Min,
     Max,
+}
+
+pub(crate) fn note_unread(board: &Board, violations: &mut Vec<Violation>) {
+    if let Some(message) = incomplete_check(&board.unread()) {
+        let mut violation = Violation::new(DrcCode::GenericError, Vec::new(), V2::default(), MarkerLayer::Board(F_CU));
+        violation.message = message;
+        violations.push(violation);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -440,6 +450,9 @@ impl<'a> ReportContext<'a> {
         let _ = writeln!(out, "** Drc report for {} **", self.source);
         let _ = writeln!(out, "** Created on {} **", self.date);
         let _ = writeln!(out, "** Report includes: {} **", format_severities(severities));
+        if let Some(note) = rules_note(&self.board.board.kicad11) {
+            let _ = writeln!(out, "** Note: {note} **");
+        }
         let _ = writeln!(out, "\n** Found {} DRC violations **", providers.markers.len());
         for &i in &providers.markers {
             let violation = &violations[i];
@@ -547,6 +560,10 @@ impl<'a> ReportContext<'a> {
         out.close(']');
         out.key("kicad_version");
         out.string("10.0.8");
+        if let Some(note) = rules_note(&self.board.board.kicad11) {
+            out.key("note");
+            out.string(note);
+        }
         let section = |out: &mut Json, list: &[usize], marker_severity: bool| {
             out.open('[');
             for &i in list {

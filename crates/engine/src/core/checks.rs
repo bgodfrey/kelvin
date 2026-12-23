@@ -1,4 +1,5 @@
 use crate::core::ReadScope;
+use crate::pcb::drc::report::note_unread;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::PathBuf;
@@ -31,7 +32,7 @@ use crate::pcb::drc::inspection::Inspector;
 use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::layer::{F_CU, PcbLayerId};
 use crate::pcb::zone::Zone;
-use crate::pcb::zone_fill::{FillReport, refused_zone_warning};
+use crate::pcb::zone_fill::{FillReport, kept_zone_warning};
 use crate::pcb::drc::job::{BoardSettings, DrcBoard, board_drawing_sheet, schematic_netlist};
 use crate::pcb::drc::marker_list::{DrcLists, DrcMarkers, drc_lists};
 use crate::pcb::drc::phase::phase;
@@ -422,6 +423,7 @@ impl DrcInput {
         let exclusions = effective_exclusions(&expr);
         let mut violations = run_tests(&checker, &expr, &drc.state, options, progress);
         resolve_exclusions(&mut violations, &exclusions);
+        note_unread(expr.board, &mut violations);
         let context = ReportContext::new(&expr, options.units, drc.state.board_uuid, BoardFile::new(&path).full_name(), DateTime::now().iso8601());
         Ok(use_run(&context, &checker, &violations, options.test_footprints))
     }
@@ -747,7 +749,7 @@ fn zone_fill_json(filled: &Board, report: &FillReport) -> Value {
         "footprint_zones_as_filled": footprint_zones,
     });
     if !complete {
-        let mut warnings: Vec<String> = report.refused.iter().map(|&zone| refused_zone_warning(zone)).collect();
+        let mut warnings: Vec<String> = report.refused.iter().map(|&zone| kept_zone_warning(filled, zone)).collect();
         if !report.refill_converged {
             warnings.push("The zone refill did not converge: some fills may still be stale.".to_string());
         }

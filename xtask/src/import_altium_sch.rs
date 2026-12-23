@@ -148,6 +148,7 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
             }
         };
         let library = SymbolLib {
+            kicad11: None,
             version: SEXPR_SYMBOL_LIB_FILE_VERSION,
             generator_version: GENERATOR_VERSION.to_string(),
             symbols: Vec::new(),

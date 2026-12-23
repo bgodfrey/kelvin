@@ -63,6 +63,7 @@ pub struct Board {
     pub file_name: String,
     pub project: Option<super::text_vars::BoardProject>,
     pub zone_triangulations: super::connectivity::algo::ZoneTriangulations,
+    pub kicad11: Option<std::sync::Arc<crate::kicad11::Origin>>,
 }
 
 impl Default for Board {
@@ -115,6 +116,7 @@ impl Default for Board {
             file_name: String::new(),
             project: None,
             zone_triangulations: Default::default(),
+            kicad11: None,
         }
     }
 }

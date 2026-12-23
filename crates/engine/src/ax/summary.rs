@@ -34,6 +34,8 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub load_errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_shown: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub created: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub intent: Option<Intent>,
@@ -242,6 +244,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
         board,
         schematic,
         load_errors: engine.load_errors(),
+        not_shown: engine.unread_notices(),
         created: Vec::new(),
         intent: None,
         intent_problem: None,

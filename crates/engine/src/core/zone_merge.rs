@@ -45,15 +45,15 @@ pub(super) fn fill_zones(commit: &mut Commit, progress: crate::progress_reporter
     merge_filled(commit, &filled)?;
     let mut output = serde_json::json!({ "zones": zones, "refused": refused, "refill_converged": report.refill_converged });
     if !report.refused.is_empty() {
-        output["warnings"] = serde_json::json!(report.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect::<Vec<_>>());
+        output["warnings"] = serde_json::json!(report.refused.iter().map(|&zone| crate::pcb::zone_fill::kept_zone_warning(&filled, zone)).collect::<Vec<_>>());
     }
     commit.output(output);
     Ok(())
 }
 
-pub(super) fn report_refused(commit: &mut Commit, report: &crate::pcb::zone_fill::FillReport) {
+pub(super) fn report_refused(commit: &mut Commit, filled: &crate::pcb::board::Board, report: &crate::pcb::zone_fill::FillReport) {
     if !report.refused.is_empty() {
-        let warnings: Vec<String> = report.refused.iter().map(|&zone| crate::pcb::zone_fill::refused_zone_warning(zone)).collect();
+        let warnings: Vec<String> = report.refused.iter().map(|&zone| crate::pcb::zone_fill::kept_zone_warning(filled, zone)).collect();
         commit.output(serde_json::json!({ "warnings": warnings }));
     }
 }

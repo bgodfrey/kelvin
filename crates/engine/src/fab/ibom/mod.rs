@@ -17,7 +17,7 @@ use crate::pcb::board::Board;
 use crate::sch::items::base64_encode;
 
 use super::assembly::{parts, value_key, Part};
-use super::bundle::load;
+use super::bundle::{load, refuse_unread};
 use super::{write, FabError};
 
 const TEMPLATE: &str = include_str!("viewer.html");
@@ -153,6 +153,7 @@ fn escaped(text: &str) -> String {
 
 pub fn render(board_path: &Path, tracks: bool) -> Result<(String, Summary), FabError> {
     let board = load(board_path)?;
+    refuse_unread(&board)?;
     let (value, lines, parts) = data(&board, board_path, tracks)?;
     let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
     let packed = encoder.write_all(value.to_string().as_bytes()).and_then(|()| encoder.finish()).map_err(|error| FabError::Io(board_path.to_path_buf(), error))?;

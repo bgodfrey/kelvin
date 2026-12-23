@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp (PCB_CONTROL::AppendBoardFromFile, AppendBoard).
 
+use crate::kicad11::unplaceable;
 use crate::core::FileArg;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -28,6 +29,9 @@ fn append_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let file = args.text("file");
     let text = crate::richio::read_utf8_text(std::path::Path::new(file)).map_err(|error| CommandError::Refused(format!("The board '{file}' could not be loaded: {error}.")))?;
     let loaded = crate::pcb::parse_board(&text).map_err(|error| CommandError::Refused(format!("The board could not be loaded: {error}.")))?;
+    if let Some(message) = unplaceable(&loaded.unread(), file) {
+        return Err(CommandError::Refused(message));
+    }
     for item in appended_items(commit, &loaded)? {
         commit.add(DocId::Board, Item::Board(item))?;
     }

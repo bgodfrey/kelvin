@@ -523,6 +523,7 @@ pub struct SymbolLib {
     pub version: i32,
     pub generator_version: String,
     pub symbols: Vec<LibSymbol>,
+    pub kicad11: Option<std::sync::Arc<crate::kicad11::Origin>>,
 }
 
 impl SymbolLib {

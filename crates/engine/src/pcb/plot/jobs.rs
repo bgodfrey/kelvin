@@ -13,6 +13,7 @@ use crate::jobs::{
     PosSide, PsGenMode, SvgGenMode,
 };
 use crate::geom::V2;
+use crate::kicad11::{Output, refused};
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::board_cache::{BoardCache, parse_cached};
@@ -265,6 +266,9 @@ pub fn resolve_layer_refs(refs: &[LayerRef]) -> Vec<PcbLayerId> {
 fn job_export_pos_gerber(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
     let Some(loaded) = read_board(job.base.board_cache.as_ref(), &job.filename, reporter, true) else { return ERR_INVALID_INPUT_FILE };
     let loaded = DropLater::new(loaded);
+    if refused(&loaded.board.unread(), Output::PartsList, reporter) || job.gerber_board_edge && refused(&loaded.board.unread(), Output::BoardOutline, reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     let out_path = output_file_path(&job.base, &loaded.file, "gbr");
     if !ensure_path_exists(&out_path, true) {
         reporter.report("Failed to create output directory\n", Severity::Error);
@@ -350,6 +354,9 @@ fn plot_svg(job: &ExportPcbSvg, mut loaded: DropLater<LoadedBoard>, reporter: &m
     if layers.is_empty() {
         return no_layers(reporter);
     }
+    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Svg(job), &layers, &common_layers, reporter);
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
@@ -367,6 +374,9 @@ fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Re
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
+    }
+    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
     }
     let single = job.gen_mode == DxfGenMode::Single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "dxf", reporter);
@@ -404,6 +414,9 @@ fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Repor
     if layers.is_empty() {
         return no_layers(reporter);
     }
+    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     let output_is_single = plot_all_layers_one_file || job.pdf_single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, output_is_single, "pdf", reporter);
     let mut plot_opts = PlotParams::default();
@@ -435,6 +448,9 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
+    }
+    if refused(&loaded.board.unread(), Output::Plot(&[layers.as_slice(), &common_layers].concat()), reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
     }
     let single = job.gen_mode == PsGenMode::Single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "ps", reporter);
@@ -516,6 +532,9 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     };
     let verbatim_layers = verbatim_sequence.as_deref().unwrap_or(&[]);
     let plotted: Vec<PcbLayerId> = layers_to_plot.seq().into_iter().chain(verbatim_layers.iter().copied()).collect();
+    if refused(&loaded.board.unread(), Output::Plot(&[plotted.as_slice(), &plot_on_all_layers_sequence].concat()), reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     if job.create_jobs_file {
         loaded.connect();
     } else {
@@ -640,6 +659,9 @@ fn job_export_fp_svg(job: &FpExportSvg, reporter: &mut Reporter) -> i32 {
                 continue;
             }
             single_fp_plotted = true;
+        }
+        if refused(&footprint.unread(), Output::Plot(&layers), reporter) {
+            return ERR_INVALID_OUTPUT_CONFLICT;
         }
         if do_fp_export_svg(job, footprint, &out_path, &layers, reporter) != OK {
             break;

@@ -1,5 +1,5 @@
 use crate::shell::explain::{ErrorKind, Explained, explain};
-use kelvin_engine::core::CommandError;
+use kelvin_engine::core::{CommandError, Engine};
 use rune::{LiveRegion, Tx};
 
 use super::State;
@@ -192,6 +192,17 @@ impl State {
         let design = self.engine.as_ref()?.design();
         let project = design.schematic.as_ref().map_or("", |schematic| schematic.project_name.as_str());
         Some(identify(design.board.as_ref().map(|(path, _)| path.as_path()), &design.dir, project, self.engine_nonce))
+    }
+
+    pub(crate) fn say_partly_loaded(&mut self, engine: &Engine) {
+        let not_shown = engine.unread_notices();
+        if !not_shown.is_empty() {
+            self.say(Kind::LoadFailed, "Not everything in this file is shown", not_shown.join("\n"));
+        }
+        let incomplete: Vec<&str> = engine.design().schematic.iter().flat_map(|schematic| &schematic.screens).filter_map(|loaded| Some(loaded.screen.load_error.as_ref()?.error.as_str())).collect();
+        if !incomplete.is_empty() {
+            self.say(Kind::LoadFailed, "Sheet not loaded completely", incomplete.join("\n"));
+        }
     }
 
     pub(crate) fn say(&mut self, kind: Kind, title: impl Into<String>, detail: impl Into<String>) {

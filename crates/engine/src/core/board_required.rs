@@ -1,5 +1,24 @@
+use crate::kicad11::blocks_route;
 use super::CommandError;
 use super::design::Design;
+
+const ROUTING: &[&str] = &[
+    "board.autoroute",
+    "board.autoroute_selected",
+    "board.fanout",
+    "board.move_tuning_pattern",
+    "board.place_tuning_pattern",
+    "board.route",
+    "board.route_diff_pair",
+    "board.route_selected_anchors",
+    "board.stitch_vias",
+    "board.xray_widen",
+];
+
+fn readable_for_routing(design: &Design) -> Result<(), CommandError> {
+    let found = design.board.as_ref().and_then(|(_, board)| blocks_route(&board.unread()));
+    found.map_or(Ok(()), |message| Err(CommandError::Refused(message)))
+}
 
 const COMMANDS: &[&str] = &[
     "board.add_barcode",
@@ -125,9 +144,15 @@ const QUERIES: &[&str] = &["board.multichannel_areas", "board.netclass_assignmen
 
 pub(super) fn command(design: &Design, name: &str, args: &serde_json::Value) -> Result<(), CommandError> {
     let on_a_footprint = args.get("document").is_some_and(|document| !document.is_null());
+    if ROUTING.contains(&name) {
+        readable_for_routing(design)?;
+    }
     if COMMANDS.contains(&name) && !on_a_footprint { design.loaded_board().map(drop) } else { Ok(()) }
 }
 
 pub(super) fn query(design: &Design, name: &str) -> Result<(), CommandError> {
+    if ROUTING.contains(&name) {
+        readable_for_routing(design)?;
+    }
     if QUERIES.contains(&name) { design.loaded_board().map(drop) } else { Ok(()) }
 }

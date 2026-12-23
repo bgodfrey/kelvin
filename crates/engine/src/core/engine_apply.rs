@@ -282,7 +282,7 @@ impl Engine {
         if self.run_job.keeps_drafts() && calls.iter().any(|call| call.command == "board.autoroute") {
             super::pcb_route_auto::draft::begin(self, calls);
         }
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take()).with_route_tool(lent.take()).with_run_job(self.run_job.clone());
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take().map(|filled| *filled)).with_route_tool(lent.take()).with_run_job(self.run_job.clone());
         let can_resume = publish && calls.last().is_some_and(|call| call.command == "board.autoroute");
         if can_resume {
             commit.resume_at = Some((calls.len() - 1, stamp.revision));

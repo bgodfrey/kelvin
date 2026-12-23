@@ -1,4 +1,5 @@
 use std::fs;
+use crate::kicad11::{Output, refusal};
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -47,6 +48,11 @@ impl Bundle {
     pub fn failures(&self) -> usize {
         self.checks.iter().filter(|check| check.level == Level::Fail).count()
     }
+}
+
+pub fn refuse_unread(board: &Board) -> Result<(), FabError> {
+    let unread = &board.unread();
+    refusal(unread, Output::Fabrication).or_else(|| refusal(unread, Output::PartsList)).map_or(Ok(()), |message| Err(FabError::Export(message)))
 }
 
 pub fn load(path: &Path) -> Result<Board, FabError> {
@@ -180,6 +186,7 @@ pub fn build(options: &Options) -> Result<Bundle, FabError> {
     let house = options.house;
     let source = revision(&options.board)?;
     let board = load(&options.board)?;
+    refuse_unread(&board)?;
     let stem = options.board.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     directory(&options.out)?;
     let (files, design_rules) = rayon::join(|| export(&options, &board, &stem), || options.drc.then(|| design_rules(&options, &board)));

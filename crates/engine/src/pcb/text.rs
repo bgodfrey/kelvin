@@ -52,6 +52,7 @@ pub struct EdaText {
     pub v_align: VAlign,
     pub italic: bool,
     pub bold: bool,
+    pub widened: bool,
     pub mirrored: bool,
     pub multiline: bool,
     pub keep_upright: bool,
@@ -76,6 +77,7 @@ impl Default for EdaText {
             v_align: VAlign::Center,
             italic: false,
             bold: false,
+            widened: false,
             mirrored: false,
             multiline: true,
             keep_upright: false,
@@ -303,6 +305,7 @@ impl Parser<'_> {
                         self.need_right()?;
                     } else if self.is("bold") {
                         text.bold = self.parse_maybe_absent_bool(true)?;
+                        text.widened = std::mem::take(&mut self.widened);
                     } else if self.is("italic") {
                         text.italic = self.parse_maybe_absent_bool(true)?;
                     } else {

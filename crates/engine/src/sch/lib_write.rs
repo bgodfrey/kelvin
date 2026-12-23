@@ -15,6 +15,14 @@ use super::text::{Text, TextBox};
 use super::write::{format_bool, iu, write_effects, write_fill, write_shape, write_stroke, xy};
 
 pub fn write_symbol_lib(lib: &SymbolLib) -> String {
+    let written = lib_text(lib);
+    match &lib.kicad11 {
+        Some(origin) => origin.save(written, FormatMode::Normal),
+        None => written,
+    }
+}
+
+fn lib_text(lib: &SymbolLib) -> String {
     let mut w = Writer::new();
     w.open("kicad_symbol_lib");
     w.open("version").sym(&crate::backplane::symbol_lib_file_version().to_string()).close();

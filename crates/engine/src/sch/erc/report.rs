@@ -273,6 +273,8 @@ struct Report {
     ignored_checks: Vec<IgnoredCheck>,
     included_severities: Vec<&'static str>,
     kicad_version: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<&'static str>,
     sheets: Vec<JsonSheet>,
     source: String,
 }
@@ -334,6 +336,9 @@ pub fn text_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
     let map = item_map(netlist);
     let mut text = format!("ERC report ({}, Encoding UTF8)\n", netlist.date);
     text.push_str(&format!("Report includes: {}\n", format_severities(severities)));
+    if let Some(note) = netlist.loaded.schematic.kicad11_rules_note() {
+        text.push_str(&format!("Note: {note}\n"));
+    }
     let (mut total, mut errors, mut warnings) = (0, 0, 0);
     for &sheet in &hierarchy {
         text.push_str(&format!("\n***** Sheet {}\n", design.path_human_readable(sheet, false, false)));
@@ -441,6 +446,7 @@ pub fn json_report(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]
         ignored_checks,
         included_severities,
         kicad_version: "10.0.8",
+        note: netlist.loaded.schematic.kicad11_rules_note(),
         sheets,
         source: std::path::Path::new(&netlist.source_file()).file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()),
     };

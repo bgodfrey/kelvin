@@ -50,7 +50,7 @@ pub fn attributes(text: &EdaText, rotation: EdaAngle) -> TextAttributes {
         },
         angle: Angle::from_degrees(rotation.degrees()),
         line_spacing: text.line_spacing,
-        stroke_width: text.stroke_width,
+        stroke_width: if text.widened { crate::kicad11::base_width(text.stroke_width) } else { text.stroke_width },
         italic: text.italic,
         bold: text.bold,
         underlined: false,

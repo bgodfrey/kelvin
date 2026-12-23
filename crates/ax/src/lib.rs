@@ -23,5 +23,6 @@ mod strip;
 pub mod studio;
 pub mod self_update;
 pub mod update;
+pub mod xray;
 
 pub use kelvin_plugins::{publish_package, this_program_is_kelvin};

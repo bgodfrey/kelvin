@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/kicad_clipboard.cpp (CLIPBOARD_IO::SaveSelection, Parse) and pcbnew/tools/pcb_control.cpp (Paste, placeBoardItems, pruneItemLayers).
 
+use crate::kicad11::unplaceable;
 use std::collections::{BTreeSet, HashSet};
 
 use serde_json::json;
@@ -189,10 +190,10 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
 pub(super) fn parse(text: &str) -> Option<Board> {
     let trimmed = text.trim_start();
     if trimmed.starts_with("(kicad_pcb") {
-        return crate::pcb::parse_board(text).ok();
+        return crate::pcb::parse_board(text).ok().filter(|board| unplaceable(&board.unread(), "this").is_none());
     }
     if trimmed.starts_with("(footprint") || trimmed.starts_with("(module") {
-        let footprint = crate::pcb::parse_footprint(text).ok()?;
+        let footprint = crate::pcb::parse_footprint(text).ok().filter(|footprint| unplaceable(&footprint.unread(), "this").is_none())?;
         return Some(Board { footprints: vec![footprint.into()], ..Board::default() });
     }
     None

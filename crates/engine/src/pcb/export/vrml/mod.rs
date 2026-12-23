@@ -7,6 +7,7 @@ pub mod vrml_layer;
 #[cfg(test)]
 mod tests;
 
+use crate::kicad11::{Output, refused};
 use std::fs;
 use std::path::Path;
 
@@ -92,6 +93,9 @@ pub fn board_vrml_text(
 
 pub fn job_export_vrml(job: &ExportPcb3d, reporter: &mut Reporter) -> i32 {
     let Some((board, board_file)) = get_board_in(job.base.board_cache.as_ref(), &job.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    if refused(&board.unread(), Output::Model3d, reporter) {
+        return ERR_INVALID_OUTPUT_CONFLICT;
+    }
     let mut base = job.base.clone();
     if base.output_path.is_empty() {
         base.working_output_path = format!("{}.wrl", board_file.name());

@@ -228,6 +228,9 @@ mod pcb_multichannel_generate;
 mod pcb_multichannel_sheet;
 mod pcb_cleanup_tracks;
 mod zone_merge;
+mod xray_widen;
+#[cfg(test)]
+mod xray_widen_tests;
 mod pcb_optimize_tracks;
 mod pcb_associations;
 mod pcb_reannotate;
@@ -760,7 +763,7 @@ pub struct Engine {
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
-    pending_fill: Option<Board>,
+    pending_fill: Option<Box<Board>>,
     pending_autoroute: Option<Arc<Autorouted>>,
     autoroute_reports: pcb_route_contract::Reports,
     drafting: Option<BTreeSet<DocId>>,
@@ -879,7 +882,7 @@ impl Engine {
     pub fn hand_over_filled_board(&mut self, filled: Board, of: &Stamp) -> bool {
         let current = *of == self.stamp();
         if current {
-            self.pending_fill = Some(filled);
+            self.pending_fill = Some(Box::new(filled));
         }
         current
     }

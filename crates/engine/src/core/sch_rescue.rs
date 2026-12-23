@@ -180,7 +180,7 @@ fn rescue_library(commit: &mut Commit, nickname: &str, file: PathBuf) -> Result<
         return Err(CommandError::Refused("the rescue library goes into the project's library table; open a project".to_string()));
     };
     let table = project.path.with_file_name("sym-lib-table");
-    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() };
+    let lib = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None };
     Ok(commit.new_library(nickname, file, lib, Some(table)))
 }
 

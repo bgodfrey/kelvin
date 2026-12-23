@@ -51,6 +51,7 @@ pub(super) fn normalized_clone(board: &crate::pcb::board::Board, footprint: &Foo
 
 pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Footprint) -> Footprint {
     let mut fp = Footprint {
+        kicad11: None,
         drawings: Vec::new(),
         fpid: footprint.fpid.clone(),
         initial_comments: footprint.initial_comments.clone(),

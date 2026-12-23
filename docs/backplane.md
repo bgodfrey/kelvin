@@ -8,7 +8,7 @@ gates against `kicad-cli` 10.0 still apply.
 
 Reference build: `10.99.0-bp.17.3` (source commit `b4f6375116`, upstream KiCad `261e1b10f3`); until 21 December 2026 it was
 `10.99.0-bp.13.5` (`df21887f51`, `f4c75f2513`), which the port lines name. Branch base: upstream
-`a6b2551` (merged 21 December 2026). Rust 1.99.1.
+`b6403f9` (merged 23 December 2026). Rust 1.99.1.
 
 ## Why the schematic results differ
 
@@ -51,6 +51,11 @@ libraries up to 20261130.
 | Footprint `(transform (translate x y) (rotate a) (scale sx sy))` replaces `(at x y a)` | `T_transform` in `parseFOOTPRINT_unchecked` | `pcb/footprint_transform.rs`; a scale other than 1 1 is refused |
 | Footprint `point` positions are in the footprint's frame from 20260616 (`FIRST_FP_AFFINE_TRANSFORM`) | `T_point` in `parseFOOTPRINT_unchecked`, `PCB_POINT::recomputePosition` | `pcb/footprint_transform.rs`, `point_in_board_frame` |
 | Footprint files wrap the footprint in `(kicad_footprint_lib (version) (generator) (generator_version) (footprint …))` | `T_kicad_footprint_lib` in `ParseFootprintLib` | `pcb/footprint_transform.rs`, `parse_footprint_lib_header` |
+
+Upstream reads KiCad 11 files in its own way since 23 December 2026 (`crates/engine/src/kicad11/`): it shows a KiCad 10 view, merges edits
+back into the original text, and refuses outputs that an unread item would change. With the switch on that view is not made
+(`kicad11::View::of`), because this branch reads and writes the new format itself; its limits are those listed here. Without the switch
+upstream's way applies unchanged.
 
 ## Writing the fork's files
 

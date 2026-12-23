@@ -4,6 +4,7 @@
 // SCH_DRAWING_TOOLS::DrawSheet with SCH_EDIT_FRAME::ChangeSheetFile (eeschema/tools/sch_drawing_tools.cpp,
 // eeschema/sheet.cpp).
 
+use crate::kicad11::{unplaceable, unseen};
 use crate::core::FileArg;
 use crate::core::Effect;
 use std::collections::{BTreeMap, BTreeSet};
@@ -199,6 +200,9 @@ fn load_sheet_from_file(
 ) -> Result<Loaded, CommandError> {
     let screen =
         crate::sch::parse_schematic(text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))?;
+    if let Some(message) = unplaceable(unseen(&screen.kicad11), "these sheet contents").filter(|_| contents) {
+        return Err(CommandError::Refused(message));
+    }
     let symbols = || {
         screen.items.iter().filter_map(|item| match item {
             SchItem::Symbol(symbol) => Some(symbol),

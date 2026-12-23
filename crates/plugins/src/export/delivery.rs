@@ -211,6 +211,7 @@ fn not_published(readiness: Value, why: &str, problems: Value) -> Value {
 
 fn fitted_parts(engine: &Engine) -> Result<Vec<Part>, Failure> {
     let Some((board_path, board)) = engine.design().board.as_ref() else { return Err(failed("the saved project has no board")) };
+    kelvin_engine::fab::bundle::refuse_unread(board).map_err(|error| failed(error.to_string()))?;
     Ok(parts(board, board_path).into_iter().filter(|part| !part.dnp && !part.excluded_from_bom && part.has_pads).collect())
 }
 

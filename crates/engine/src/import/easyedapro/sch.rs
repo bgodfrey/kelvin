@@ -249,7 +249,7 @@ pub fn load_schematic_file(
     let root_path = KiidPath(vec![root_uuid]);
     let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root.into() }];
     let mut sheet_screens = vec![Vec::new()];
-    let empty_library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new() };
+    let empty_library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None };
     let finish = |screens: Vec<LoadedScreen>, sheet_screens: Vec<Vec<usize>>, root_name: String, library: SymbolLib| {
         let mut schematic = Schematic {
             screens,
@@ -355,6 +355,6 @@ pub fn load_schematic_file(
     for info in data.symbols.into_values() {
         insert_by_name(&mut symbols, info.lib_symbol);
     }
-    let library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols };
+    let library = SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols, kicad11: None };
     Ok(finish(screens, sheet_screens, root_name, library))
 }

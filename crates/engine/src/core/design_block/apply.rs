@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_control.cpp (PCB_CONTROL::ApplyDesignBlockLayout) and pcbnew/tools/multichannel_tool.cpp (MULTICHANNEL_TOOL::IsolateDesignBlockAutoNets).
 
+use crate::kicad11::unplaceable;
 use std::collections::{BTreeSet, HashSet};
 
 use serde_json::json;
@@ -143,6 +144,9 @@ fn plan_one(commit: &Commit, linked: &Linked) -> Result<Applied, String> {
     let load_failed = || "The design block's layout could not be loaded.".to_string();
     let text = crate::richio::read_utf8_text(&file).map_err(|_| load_failed())?;
     let loaded = crate::pcb::parse_board(&text).map_err(|_| load_failed())?;
+    if let Some(message) = unplaceable(&loaded.unread(), "this design block") {
+        return Err(message);
+    }
     let (mut items, nets) = parsed_appended(real, &loaded).map_err(|_| load_failed())?;
     let mut temp = real.clone();
     if let Some(nets) = nets {

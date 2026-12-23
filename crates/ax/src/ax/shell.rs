@@ -5,7 +5,7 @@ use kelvin_engine::core::Engine;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Format, Out, Reply, Syntax, Views, call, diff};
+use super::{Format, Out, Reply, Syntax, Views, call, diff, xray};
 
 macro_rules! say {
     ($($text:tt)*) => {{
@@ -22,7 +22,7 @@ macro_rules! complain {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Flag {
+pub(super) enum Flag {
     Object,
     Text,
     Number,
@@ -34,7 +34,7 @@ enum Flag {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Operand {
+pub(super) enum Operand {
     None,
     Name(&'static str),
     Versions,
@@ -43,12 +43,12 @@ enum Operand {
 pub(super) struct Command {
     pub(super) name: &'static str,
     pub(super) tool: &'static str,
-    operand: Operand,
-    flags: &'static [(&'static str, Flag)],
-    what: &'static str,
+    pub(super) operand: Operand,
+    pub(super) flags: &'static [(&'static str, Flag)],
+    pub(super) what: &'static str,
 }
 
-pub(super) const COMMANDS: [Command; 9] = [
+pub(super) const COMMANDS: [Command; 10] = [
     Command { name: "search", tool: "search", operand: Operand::Name("query"), flags: &[("detail", Flag::Switch), ("prose", Flag::Switch), ("limit", Flag::Integer), ("from", Flag::Integer)], what: "look up a task or semicolon-separated API names without opening a project" },
     Command { name: "query", tool: "query", operand: Operand::Name("name"), flags: &[("args", Flag::Object), ("limit", Flag::Integer), ("from", Flag::Integer)], what: "read design data, e.g. setup --args '{\"page\":\"constraints\"}'. Text shows active stackup layers. Use --limit or --json for raw pages." },
     Command { name: "summary", tool: "summary", operand: Operand::None, flags: &[], what: "board size, layers, counts, unrouted connections, DRC and ERC totals, sheets" },
@@ -103,6 +103,7 @@ pub(super) const COMMANDS: [Command; 9] = [
         flags: &[("view", Flag::Text), ("limit", Flag::Integer), ("out", Flag::Text), ("theme", Flag::Text), ("crops", Flag::Integer)],
         what: "what changed since HEAD, or between revisions or files: the items added, removed, moved and changed, and an annotated before/after PNG of each changed document",
     },
+    xray::COMMAND,
 ];
 
 const COMMON: &str = "--project PATH, --json";
@@ -153,6 +154,12 @@ pub fn run(argv: &[String]) -> i32 {
     parsed.json = json;
     if command.is_some_and(|command| command.operand == Operand::Versions) {
         return compare_versions(parsed, out);
+    }
+    if command.is_some_and(|command| command.name == xray::COMMAND.name) {
+        return match xray::answer(&parsed.args, parsed.project.as_deref(), out) {
+            Ok(text) => { say!("{text}"); 0 }
+            Err(error) => { complain!("{}", out.error(&error)); 1 }
+        };
     }
     let fail_on = match parsed.args.remove("fail_on") {
         None => "never".to_owned(),

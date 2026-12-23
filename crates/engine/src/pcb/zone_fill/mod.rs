@@ -67,6 +67,8 @@ pub(crate) use report::validate_rules;
 pub(crate) use teardrops::identify_t_fillets;
 pub use teardrops::{update_board_teardrops, update_board_teardrops_after_edit};
 pub use hatch::{is_refused_zone_warning, refused_zone_warning};
+pub use report::kept_zone_warning;
+use report::unread_reason;
 pub use zone_geom::higher_priority;
 
 const EXTRA_CLEARANCE: i32 = 500;
@@ -576,6 +578,9 @@ fn fill_traced(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
     let mut state = FillState { prototype_zone_fill: rules.prototype_zone_fill, ..FillState::default() };
     let mut as_before = Vec::new();
+    let (kept, zones): (Vec<u32>, Vec<u32>) = zones.iter().partition(|&&z| unread_reason(board, &board.zones[z as usize]).is_some());
+    refused.extend(kept.iter().map(|&z| &board.zones[z as usize]).filter(|zone| !zone.is_rule_area).map(|zone| zone.uuid));
+    let zones = zones.as_slice();
     for &z in zones {
         let zone = &mut board.zones[z as usize];
         if zone.is_rule_area || zone.total_vertices() <= 2 {

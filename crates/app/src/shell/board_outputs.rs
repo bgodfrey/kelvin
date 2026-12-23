@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use kelvin_engine::atomic_file;
 use kelvin_engine::core::{ArgDef, ArgKind, Engine};
+use kelvin_engine::kicad11::{Output, refusal};
 use kelvin_engine::jobs::{ExportPcbGencad, ExportPcbIpcd356, Job};
 use kelvin_engine::pcb::export::build_bom_from_board::gen_bom_file_from_board;
 use kelvin_engine::pcb::export::export_footprint_associations::recreate_cmp_file;
@@ -269,6 +270,7 @@ fn write_file(file: &Path, text: &str) -> Result<Written, String> {
 
 fn run_report(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
+    unread_parts(&board)?;
     let stem = board_path(engine).and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let units_mm = args["units"].as_str() != Some("in");
     let file = directory.join(format!("{stem}.rpt"));
@@ -280,6 +282,7 @@ fn run_report(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, S
 
 fn run_cmp(engine: &Engine, _: &Value, file: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
+    unread_parts(&board)?;
     let file = PathBuf::from(file);
     Ok(Box::new(move || {
         if let Some(directory) = file.parent() {
@@ -292,11 +295,16 @@ fn run_cmp(engine: &Engine, _: &Value, file: &Path) -> Result<Task, String> {
 
 fn run_bom(engine: &Engine, _: &Value, file: &Path) -> Result<Task, String> {
     let board = board_of(engine).ok_or("The project has no board.")?;
+    unread_parts(&board)?;
     let file = PathBuf::from(file);
     Ok(Box::new(move || {
         let text = gen_bom_file_from_board(&board).ok_or("Cannot export BOM: there are no footprints on the board.")?;
         write_file(&file, &text)
     }))
+}
+
+fn unread_parts(board: &kelvin_engine::pcb::board::Board) -> Result<(), String> {
+    refusal(&board.unread(), Output::PartsList).map_or(Ok(()), Err)
 }
 
 fn spec_of(action: Action) -> Option<&'static ExportSpec> {
