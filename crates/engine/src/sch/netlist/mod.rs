@@ -8,6 +8,7 @@ mod footprint_pads;
 mod orcadpcb2;
 mod pads;
 pub mod spice;
+pub mod spice_run;
 pub mod xml;
 pub mod xnode;
 

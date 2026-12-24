@@ -367,6 +367,15 @@ impl Engine {
         Ok(written.into_iter().next())
     }
 
+    pub fn save_simulation_settings(&mut self, workbook: &str, model_mode: usize) -> Result<(), SaveError> {
+        if let Some(project) = &mut self.project {
+            project.file.set("schematic.ngspice.workbook_filename", json!(workbook));
+            project.file.set("schematic.ngspice.model_mode", json!(model_mode));
+            self.project_modified = true;
+        }
+        self.save_project().map(|_| ())
+    }
+
     fn save_project_into(&mut self, mut later: Option<&mut LaterWrites>) -> Result<Vec<PathBuf>, SaveError> {
         self.save_allowed()?;
         if self.project_modified || self.empty_drawing_sheet_pending {

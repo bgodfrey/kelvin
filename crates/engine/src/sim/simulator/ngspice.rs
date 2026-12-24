@@ -13,6 +13,8 @@ use crate::sim::SimError;
 use super::SimType;
 use super::raw::{Data, RawPlot, Vector};
 
+pub mod drive;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompatibilityMode {
     UserConfig,
@@ -302,6 +304,10 @@ fn first_folder_with(base: &Path, folders: &[&str], file: &str) -> Option<PathBu
     folders.iter().map(|folder| base.join(folder)).find(|folder| folder.join(file).is_file())
 }
 
+fn code_model_folder(library: &Path) -> Option<PathBuf> {
+    first_folder_with(library.parent().unwrap_or(Path::new(".")), CODE_MODEL_FOLDERS, "spice2poly.cm")
+}
+
 fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
@@ -328,7 +334,7 @@ fn load(path: &Path) -> Result<Loaded, SimError> {
             *unsafe { library.get(concat!($name, "\0").as_bytes()) }.map_err(|_| SimError(LOAD_FAILED.to_string()))?
         };
     }
-    let init: unsafe extern "C" fn(Option<SendChar>, Option<SendChar>, Option<ControlledExit>, *mut c_void, *mut c_void, Option<BgThreadRunning>, *mut c_void) -> c_int = symbol!("ngSpice_Init");
+    let init: unsafe extern "C" fn(Option<SendChar>, Option<SendChar>, Option<ControlledExit>, Option<drive::SendData>, Option<drive::SendInitData>, Option<BgThreadRunning>, *mut c_void) -> c_int = symbol!("ngSpice_Init");
     let loaded = Loaded {
         command: symbol!("ngSpice_Command"),
         circ: symbol!("ngSpice_Circ"),
@@ -340,9 +346,11 @@ fn load(path: &Path) -> Result<Loaded, SimError> {
         running: symbol!("ngSpice_running"),
         _library: library,
     };
-    unsafe { init(Some(send_char), Some(send_stat), Some(controlled_exit), std::ptr::null_mut(), std::ptr::null_mut(), Some(background_thread_running), std::ptr::null_mut()) };
+    let counted = crate::backplane::compatible().then_some(drive::count_values as drive::SendData);
+    let begins = counted.map(|_| drive::plot_begins as drive::SendInitData);
+    unsafe { init(Some(send_char), Some(send_stat), Some(controlled_exit), counted, begins, Some(background_thread_running), std::ptr::null_mut()) };
     let base = path.parent().unwrap_or(Path::new("."));
-    let code_models = first_folder_with(base, CODE_MODEL_FOLDERS, "spice2poly.cm");
+    let code_models = code_model_folder(path);
     if let Some(folder) = &code_models {
         run_text(&loaded, &format!("set __CMPATH=\"{}\"", forward(folder)));
     }
@@ -394,7 +402,11 @@ impl Loaded {
     }
 
     fn vector(&self, plot: &str, name: &str) -> Option<Vector> {
-        let wanted = CString::new(format!("{plot}.{name}")).ok()?;
+        self.vector_at(&format!("{plot}.{name}"), name)
+    }
+
+    fn vector_at(&self, at: &str, name: &str) -> Option<Vector> {
+        let wanted = CString::new(at).ok()?;
         let info = unsafe { (self.vec_info)(wanted.as_ptr().cast_mut()).as_ref() }?;
         let length = usize::try_from(info.length).unwrap_or(0);
         let data = if !info.real.is_null() {

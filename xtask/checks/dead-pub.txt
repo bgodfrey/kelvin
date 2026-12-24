@@ -307,7 +307,6 @@ crates/engine/src/settings/toolbar_settings.rs::append_control	no caller outside
 crates/engine/src/settings/toolbar_settings.rs::append_group	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/settings/toolbar_settings.rs::append_spacer	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/sim/model.rs::SIM_REFERENCE_FIELD	no caller outside test code today; kept (the checks lane removes no code)
-crates/engine/src/sim/model.rs::create_with_base	unwired KiCad port: sim_lib_mgr.cpp:189
 crates/engine/src/sim/simulator/mod.rs::LOG_FREQUENCY	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/sim/simulator/mod.rs::X_AXIS_MASK	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/specctra/mod.rs::export_session	no caller outside test code today; kept (the checks lane removes no code)

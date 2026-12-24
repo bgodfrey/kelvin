@@ -303,7 +303,7 @@ pub(crate) fn packed_item(engine: &Engine, header: Option<&ct::ItemHeader>, id: 
 }
 
 impl SchHandler {
-    fn held<'a>(&'a self, engine: &'a Engine, connection: u64, client: &str) -> &'a Design {
+    pub(super) fn held<'a>(&'a self, engine: &'a Engine, connection: u64, client: &str) -> &'a Design {
         self.commits.draft(connection, client).map_or_else(|| engine.design(), |draft| draft.design())
     }
 
@@ -344,7 +344,7 @@ impl SchHandler {
             "kiapi.common.commands.SetPageSettings" => run(request, |client, request| document::set_page(engine, client, &request)),
             "kiapi.common.commands.GetTitleBlockInfo" => run(request, |_, request: cmd::GetTitleBlockInfo| document::get_title_block(engine, request.document.as_ref())),
             "kiapi.common.commands.SetTitleBlockInfo" => run(request, |client, request| document::set_title_block(engine, client, &request)),
-            _ => return None,
+            _ => return self.handle_simulation(type_name, request, engine, connection),
         })
     }
 

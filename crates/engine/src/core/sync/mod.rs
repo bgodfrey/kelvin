@@ -108,6 +108,15 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
     netlist_of_schematic(design, project)
 }
 
+pub fn annotation_errors(design: &Design) -> Vec<String> {
+    let mut references = design.schematic.as_ref().map(all_references).unwrap_or_default();
+    references.retain(|reference| !reference.reference.starts_with('#'));
+    if references.is_empty() {
+        return Vec::new();
+    }
+    annotate::check_annotation(&mut references, &design.annotation).into_iter().map(|error| error.message).collect()
+}
+
 pub(super) const KICAD_NETLIST: QueryDef = QueryDef {
     name: "schematic.kicad_netlist",
     effects: &[],
@@ -126,7 +135,7 @@ fn kicad_netlist(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "text": netlist_text(design, engine.project.as_ref())? }))
 }
 
-fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<LoadedSchematic, CommandError> {
+pub fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<LoadedSchematic, CommandError> {
     let Some(schematic) = design.schematic.clone() else {
         return Err(CommandError::Refused("the project has no schematic".to_string()));
     };

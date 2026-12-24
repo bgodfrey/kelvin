@@ -125,8 +125,7 @@ With the switch, `KICAD_CONFIG_HOME/10.99` is read when it exists, not `10.0`: t
 
 Not there yet: `OptimizeTracks` with `require_obtuse_angles` (refused), severities of DRC
 checks Kelvin does not have (left out of `GetBoardDesignRules`, and `SetBoardDesignRules` leaves the stored ones alone), the messages for custom properties, ellipses, line endings
-and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols, and the
-simulation API. Changing design variants or the file of an existing sheet through the
+and copper thieving, countersink sizes as `Distance`, sheet reference suffixes, pin maps and pass-through of symbols. Changing design variants or the file of an existing sheet through the
 schematic API is refused with a message.
 
 A rectangle in a footprint turned to an angle that is no multiple of 90 degrees becomes a polygon, as in KiCad 10.0; the fork
@@ -269,7 +268,19 @@ The simulator (`crates/app/src/simulator/host.rs`, capability `sim-frame`, also 
   save or discard for the simulator alone.
 - ngspice comes from `KELVIN_NGSPICE`, a file or a folder; a runtime for Backplane sets it to the library folder of its KiCad.
 - Tested with `phase0/embed/simulator.py` on Kelvin and bp.17.3 with two of KiCad's demo projects: same titles but for the name of a workbook
-  that does not exist yet, same `modified` and `Close` answers. Simulations run by agents (`sim-run`) are not there yet.
+  that does not exist yet, same `modified` and `Close` answers.
+
+Simulations by agents (`crates/api/src/sch/sim/`, `kiapi.backplane.sim`; capabilities `sim-run`, `sim-run-points-cap`, `sim-thin-minmax`):
+
+- All requests are answered: models, netlist, set-up, assigning models, run, result, stop. One run at a time, in the background; the design
+  can be read and edited meanwhile. The point budget needs both data callbacks of ngspice: without the second it never calls the first.
+- With the switch a SPICE netlist lists the symbols of a sheet by UUID, leaves out excluded units before a package is claimed, and
+  writes a sheet's own `GND` or `0` as ground.
+- Compared with bp.17.3 on 8 of KiCad's simulation demos, 47 requests each, both with the ngspice of the fork: equal but for runs that a
+  clock stops, noise sources, and answers in which bp.17.3 keeps something of the request before (a broken pin, a netlist).
+  Once ngspice has given up on a circuit, a failed measurement says "no value" where bp.17.3 gives ngspice's text.
+- Not there yet: `show`, which runs in the Simulator window (`shown` is false), an open Simulator window does not follow a changed
+  workbook, and `Sim.Decomposition`.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):

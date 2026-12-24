@@ -8,6 +8,7 @@ const PROTOS: &[&str] = &[
     "backplane/lifecycle.proto",
     "backplane/optimize_tracks.proto",
     "backplane/plan.proto",
+    "backplane/sim.proto",
     "backplane/sketch_route.proto",
     "common/envelope.proto",
     "common/types/base_types.proto",

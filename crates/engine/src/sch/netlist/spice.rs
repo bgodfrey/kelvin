@@ -23,6 +23,7 @@ use crate::sim::{Reporter, Severity, SimError};
 
 use super::Netlist;
 use super::base::SymbolRef;
+use super::spice_run::{RunCircuit, net_node_name};
 
 pub const OPTION_ADJUST_INCLUDE_PATHS: u32 = 0x0010;
 pub const OPTION_ADJUST_PASSIVE_VALS: u32 = 0x0020;
@@ -57,7 +58,7 @@ struct PortInfo {
 }
 
 pub struct SpiceExporter<'n, 'a> {
-    n: &'n Netlist<'a>,
+    pub(super) n: &'n Netlist<'a>,
     lib_mgr: SimLibMgr,
     items: Vec<(SpiceItem, SimModel)>,
     directives: Vec<String>,
@@ -67,6 +68,7 @@ pub struct SpiceExporter<'n, 'a> {
     ports: Option<BTreeMap<String, PortInfo>>,
     current_sheet: usize,
     sheet_root: Option<usize>,
+    pub(super) run: RunCircuit,
     pub reporter: Reporter,
 }
 
@@ -185,6 +187,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             ports: model.then(BTreeMap::new),
             current_sheet: 0,
             sheet_root: None,
+            run: RunCircuit::default(),
             reporter: Reporter::default(),
         }
     }
@@ -312,6 +315,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         self.nets.clear();
         self.items.clear();
         self.model_names.clear();
+        self.begin_run();
         let mut ref_names = HashSet::new();
         let mut nc_counter = 1;
         let mut references_found = HashSet::new();
@@ -319,7 +323,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             return;
         }
         for sheet in self.sheet_list() {
-            for s in self.n.sheet_symbols(sheet) {
+            for s in self.exported_symbols(sheet) {
                 let Some(lib) = self.n.find_next_symbol(&mut references_found, s, sheet) else { continue };
                 if self.n.resolve_excluded_from_sim(s.0, s.2, sheet) {
                     continue;
@@ -329,6 +333,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                 }
             }
         }
+        self.finish_run();
     }
 
     fn read_item(&mut self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize, ref_names: &mut HashSet<String>, nc_counter: &mut i32) -> Result<(), SimError> {
@@ -363,13 +368,16 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                 fields.push(SimField::new(&name, &text));
             }
         }
+        self.run.override_fields(&reference, &mut fields, &mut item);
+        let had_sim_fields = fields.iter().any(|field| field.name.starts_with("Sim.") && !field.text.is_empty());
         let current_sheet = 0;
         let (unit_pin_numbers, lib_pin_numbers) = model_pin_numbers(symbol, lib, d.unit_selection(symbol, current_sheet));
         let input = SymbolModelInput { fields, prefix: &symbol.prefix, unit_pin_numbers, lib_pin_numbers };
         let resolve = |text: &str, depth: i32| d.symbol_text(screen, symbol, &unescape_string(text), current_sheet, depth);
         let lib_model = self.lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut self.reporter)?;
         item.base_model_name = lib_model.name;
-        let model = lib_model.model;
+        let mut model = lib_model.model;
+        self.run.override_params(&reference, had_sim_fields, &mut model, &mut self.reporter);
         let generator = SpiceGenerator::new(&model);
         let model_name = generator.model_name(&item);
         item.model_name = if model.requires_spice_model_line(&item.base_model_name) { self.generate_name(&model_name) } else { model_name };
@@ -398,6 +406,10 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
         for pin in &pins {
             let net_name = self.generate_item_pin_net_name(&pin.net_name, nc_counter);
+            if !pin.net_name.is_empty() {
+                self.run.net_nodes.insert(unescape_string(&pin.net_name), net_name.clone());
+            }
+            let net_name = self.run.break_pin(&reference, &pin.num, net_name, &mut self.nets);
             self.nets.insert(net_name.clone());
             item.pin_net_names.push(net_name);
         }
@@ -457,7 +469,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
             Some(port) => port.name.as_str(),
             None => net_name,
         };
-        let name = convert_to_spice_markup(&unescape_string(net_name));
+        let name = net_node_name(net_name);
         if name.is_empty() {
             let name = format!("NC-{nc_counter}");
             *nc_counter += 1;
@@ -521,7 +533,13 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
         }
     }
 
-    fn write_directives(&self, out: &mut String, options: u32) {
+    fn write_directives(&self, out: &mut String, mut options: u32) {
+        for line in self.run.lines.iter().map(|line| line.trim()).filter(|line| !line.is_empty()) {
+            out.push_str(&format!("{line}\n"));
+        }
+        if self.run.saved_requested_only {
+            options &= !(OPTION_SAVE_ALL_VOLTAGES | OPTION_SAVE_ALL_CURRENTS);
+        }
         if options & OPTION_SAVE_ALL_VOLTAGES != 0 {
             out.push_str(".save all\n");
         }

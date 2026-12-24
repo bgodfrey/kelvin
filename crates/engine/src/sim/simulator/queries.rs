@@ -6,10 +6,10 @@ use serde_json::{Value, json};
 
 use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine};
 use crate::geom::V2;
-use crate::sch::common::unescape_string;
 use crate::sch::connectivity::items::{ItemType, test_segment_hit};
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
-use crate::sch::netlist::spice::{SpiceExporter, convert_to_spice_markup};
+use crate::sch::netlist::spice::SpiceExporter;
+use crate::sch::netlist::spice_run::net_node_name;
 use crate::sch::netlist::with_loaded;
 use crate::sim::generator::SpiceGenerator;
 
@@ -189,7 +189,7 @@ pub fn sim_probe(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let wire = items.iter().position(|item| {
             item.screen == screen && matches!(item.ty, ItemType::Wire | ItemType::Junction) && test_segment_hit(point, item.start, item.end, threshold + item.pen_width / 2)
         });
-        let net = wire.and_then(|id| netlist.graph.subgraph_for_item(id)).map(|sg| convert_to_spice_markup(&unescape_string(&netlist.graph.subgraph_net_name(sg))));
+        let net = wire.and_then(|id| netlist.graph.subgraph_for_item(id)).map(|sg| net_node_name(&netlist.graph.subgraph_net_name(sg)));
         let signal = net.filter(|net| net != "GND" && net != "0").map(|net| format!("V({net})"));
         Ok(json!({ "kind": "voltage", "signal": signal }))
     })

@@ -5,13 +5,12 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use crate::sch::common::unescape_string;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::Netlist;
 use crate::sch::netlist::spice::{
     OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter,
-    convert_to_spice_markup,
 };
+use crate::sch::netlist::spice_run::net_node_name;
 use crate::sch::std_sort;
 use crate::sim::SimError;
 use crate::sim::generator::SpiceGenerator;
@@ -171,7 +170,7 @@ fn net_names(exporter: &SpiceExporter, sim_type: SimType, options: u32) -> Vec<S
     exporter
         .nets()
         .iter()
-        .map(|net| convert_to_spice_markup(&unescape_string(net)))
+        .map(|net| net_node_name(net))
         .filter(|net_name| net_name != "GND" && net_name != "0" && !net_name.starts_with(&unconnected))
         .collect()
 }
