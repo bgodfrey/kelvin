@@ -233,7 +233,7 @@ pub(super) struct Found {
     pub(super) provider: u8,
 }
 
-pub(super) const MAINTAINED: [&str; 7] = ["annular_width", "hole_size", "via_diameter", "track_width", "track_segment_length", "text_dims", "text_mirroring"];
+pub(super) const MAINTAINED: [&str; 8] = ["annular_width", "hole_size", "via_diameter", "track_width", "track_segment_length", "text_dims", "text_mirroring", "line_width"];
 
 pub(super) fn is_maintained(provider: u8) -> bool {
     PROVIDERS.get(usize::from(provider)).is_some_and(|entry| MAINTAINED.contains(&entry.name))
