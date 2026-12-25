@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::discovery::{discover_child_module, on_board, pcb_geometry};
-use super::schematic::{BoardEntry, Module, Pin, Schematic, optional};
+use super::schematic::{BoardEntry, Module, Schematic, optional};
 use super::{GENERATOR, VERSION, child_flag, child_number, child_string, number, quoted, resolve_path, string_at, yes_no};
 use crate::sexpr::{self, List};
 
@@ -40,6 +40,7 @@ pub struct Mate {
     pub offset_mm: [f64; 2],
     pub flip: bool,
     pub rotate_deg: f64,
+    pub sideways: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,16 +86,18 @@ fn read_instance(list: &List<'_>) -> Instance {
 fn read_mate(list: &List<'_>) -> Mate {
     let end = |name: &str| list.child(name).map(|child| (string_at(child, 0), string_at(child, 1))).unwrap_or_default();
     let ((from_instance, from_connector), (to_instance, to_connector)) = (end("from"), end("to"));
+    let sideways = child_flag(list, "sideways", false);
     Mate {
         id: string_at(list, 0),
         from_instance,
         from_connector,
         to_instance,
         to_connector,
-        standoff_mm: child_number(list, "standoff", 0, 8.0),
+        standoff_mm: child_number(list, "standoff", 0, if sideways { 0.0 } else { 8.0 }),
         offset_mm: [0, 1].map(|index| child_number(list, "offset", index, 0.0)),
         flip: child_flag(list, "flip", true),
         rotate_deg: child_number(list, "rotate", 0, 0.0),
+        sideways,
     }
 }
 
@@ -148,7 +151,8 @@ impl Assembly {
             let _ = writeln!(out, "    (to {} {})", quoted(&mate.to_instance), quoted(&mate.to_connector));
             let _ = writeln!(out, "    (standoff {})", number(mate.standoff_mm));
             let _ = writeln!(out, "    (offset {})", mate.offset_mm.map(number).join(" "));
-            let _ = writeln!(out, "    (flip {})\n    (rotate {})\n  )", yes_no(mate.flip), number(mate.rotate_deg));
+            let _ = writeln!(out, "    (flip {})\n    (rotate {})", yes_no(mate.flip), number(mate.rotate_deg));
+            out.push_str(if mate.sideways { "    (sideways yes)\n  )\n" } else { "  )\n" });
         }
         out.push_str(")\n");
         out
@@ -212,6 +216,36 @@ fn mated(mate: &Mate, parent: &Transform, from: (&Module, &BoardEntry), to: (&Mo
     Transform { translation_mm: [0, 1, 2].map(|axis| target[axis] - turned[axis]), rotation_deg }
 }
 
+struct Facing {
+    face: [f64; 3],
+    toward: [f64; 3],
+    along: [f64; 3],
+    up: f64,
+}
+
+fn facing(module: &Module, entry: &BoardEntry) -> Option<Facing> {
+    let mating = entry.mating.as_ref()?;
+    let [x, y] = on_board(entry.at_mm, entry.rot_deg, mating.face_mm);
+    let [dx, dy] = on_board([0.0; 2], entry.rot_deg, mating.toward);
+    let (level, up) = if entry.is_bottom() { (0.0, -1.0) } else { (module.board_mm[2], 1.0) };
+    Some(Facing { face: [x, -y, level], toward: [dx, -dy, 0.0], along: [up * dy, up * dx, 0.0], up })
+}
+
+fn mated_sideways(mate: &Mate, parent: &Transform, from: (&Module, &BoardEntry), to: (&Module, &BoardEntry)) -> Result<Transform, String> {
+    let side = |instance: &str, (module, entry): (&Module, &BoardEntry)| {
+        facing(module, entry).ok_or_else(|| format!("Mate '{}' is sideways, but {instance}:{} does not look like a right-angle connector: its outline on the Fab layer should reach furthest from the pads on the mating side.", mate.id, entry.reference))
+    };
+    let (from, to) = (side(&mate.from_instance, from)?, side(&mate.to_instance, to)?);
+    let [across, height] = mate.offset_mm;
+    let anchor = [0, 1, 2].map(|axis| from.face[axis] + mate.standoff_mm * from.toward[axis] + across * from.along[axis] + if axis == 2 { height * from.up } else { 0.0 });
+    let target = transform_point(anchor, parent);
+    let (over, mirrored) = if mate.flip { (180.0, -1.0) } else { (0.0, 1.0) };
+    let angle = (-from.toward[1]).atan2(-from.toward[0]) - to.toward[1].atan2(mirrored * to.toward[0]);
+    let rotation_deg = compose_xyz(parent.rotation_deg, [0.0, over, angle.to_degrees() + mate.rotate_deg]);
+    let turned = rotate_xyz(to.face, rotation_deg);
+    Ok(Transform { translation_mm: [0, 1, 2].map(|axis| target[axis] - turned[axis]), rotation_deg })
+}
+
 pub fn resolve_connector_mates(assembly: &mut Assembly) -> Result<(), String> {
     let boards = assembly.boards();
     let find = |instance: &str, connector: &str| boards.get(instance).and_then(|board| Some((board, board.entry(connector)?)));
@@ -234,7 +268,7 @@ pub fn resolve_connector_mates(assembly: &mut Assembly) -> Result<(), String> {
                 let Mate { id, from_instance, from_connector, to_instance, to_connector, .. } = &mate;
                 return Err(format!("Mate '{id}' could not find connectors {from_instance}:{from_connector} / {to_instance}:{to_connector}."));
             };
-            let transform = mated(&mate, &parent, from, to);
+            let transform = if mate.sideways { mated_sideways(&mate, &parent, from, to)? } else { mated(&mate, &parent, from, to) };
             assembly.instances.iter_mut().filter(|instance| instance.id == mate.to_instance).for_each(|instance| instance.transform = transform);
             placed.insert(mate.to_instance);
         }
@@ -279,7 +313,12 @@ fn world_boxes(assembly: &Assembly) -> Result<Vec<WorldBox>, String> {
         boxes.push(WorldBox::new(instance, "BOARD", false, [board.min_mm[0], -board.max_mm[1], 0.0], [board.max_mm[0], -board.min_mm[1], top]));
         for part in &board.components {
             let (low, high) = if part.is_bottom { (-part.height_mm, 0.0) } else { (top, top + part.height_mm) };
-            let (min, max) = ([part.min_mm[0], -part.max_mm[1], low], [part.max_mm[0], -part.min_mm[1], high]);
+            let sideways = assembly.mates.iter().filter(|mate| mate.sideways).any(|mate| {
+                (&mate.from_instance, &mate.from_connector) == (&instance.id, &part.reference) || (&mate.to_instance, &mate.to_connector) == (&instance.id, &part.reference)
+            });
+            let body = part.body_mm.filter(|_| sideways).unwrap_or((part.min_mm, part.max_mm));
+            let (left, right) = ([0, 1].map(|axis| part.min_mm[axis].min(body.0[axis])), [0, 1].map(|axis| part.max_mm[axis].max(body.1[axis])));
+            let (min, max) = ([left[0], -right[1], low], [right[0], -left[1], high]);
             boxes.push(WorldBox::new(instance, &part.reference, part.is_connector, min, max));
         }
     }
@@ -308,9 +347,32 @@ pub fn assembly_interferences(assembly: &Assembly, min_clearance_mm: f64) -> Res
     Ok(collisions)
 }
 
-fn pad_world(module: &Module, entry: &BoardEntry, pin: &Pin, transform: &Transform) -> [f64; 3] {
-    let [x, y] = on_board(entry.at_mm, entry.rot_deg, pin.pad_mm);
-    transform_point([x, -y, if entry.is_bottom() { 0.0 } else { module.board_mm[2] }], transform)
+fn pads_world(module: &Module, entry: &BoardEntry, pin: &str, transform: &Transform) -> Vec<[f64; 3]> {
+    let level = if entry.is_bottom() { 0.0 } else { module.board_mm[2] };
+    let pads = entry.pads.iter().filter(|(number, _)| number == pin).map(|(_, at)| on_board(entry.at_mm, entry.rot_deg, *at));
+    pads.map(|[x, y]| transform_point([x, -y, level], transform)).collect()
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn sideways_errors(from: (&Transform, &Facing), to: (&Transform, &Facing), pads: &[([f64; 3], [f64; 3])]) -> Vec<(f64, f64)> {
+    let [toward, along] = [from.1.toward, from.1.along].map(|axis| rotate_xyz(axis, from.0.rotation_deg));
+    let back = rotate_xyz(to.1.toward, to.0.rotation_deg);
+    let level = |(transform, side): (&Transform, &Facing)| rotate_xyz([0.0, 0.0, side.up], transform.rotation_deg);
+    let same_side_up = dot(level(from), level(to)) > 0.0;
+    let row = |depths: Vec<f64>| {
+        let (low, high) = depths.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), depth| (low.min(*depth), high.max(*depth)));
+        depths.into_iter().map(|depth| depth - (low + high) * 0.5).collect::<Vec<_>>()
+    };
+    let (from_rows, to_rows) = (row(pads.iter().map(|(a, _)| dot(*a, toward)).collect()), row(pads.iter().map(|(_, b)| dot(*b, back)).collect()));
+    pads.iter().zip(from_rows.into_iter().zip(to_rows)).map(|((a, b), (from_row, to_row))| {
+        let to_row = if same_side_up { to_row } else { -to_row };
+        let other_row = from_row.abs().max(to_row.abs()) > ALIGNED_MM && from_row * to_row <= 0.0;
+        let gap = [0, 1, 2].map(|axis| b[axis] - a[axis]);
+        (dot(gap, along).hypot(if other_row { from_row - to_row } else { 0.0 }), dot(gap, toward).abs())
+    }).collect()
 }
 
 pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Alignment> {
@@ -331,19 +393,36 @@ pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Al
             Some(connection) => connection.pin_mappings.iter().map(|map| (map.from_pin.as_str(), map.to_pin.as_str())).collect(),
             None => from_entry.pins.iter().map(|pin| (pin.number.as_str(), pin.number.as_str())).collect(),
         };
-        for (from_pin, to_pin) in pairs {
-            let (Some(from_pad), Some(to_pad)) = (from_entry.pin(from_pin), to_entry.pin(to_pin)) else { continue };
-            let (a, b) = (pad_world(from_board, from_entry, from_pad, &from.transform), pad_world(to_board, to_entry, to_pad, &to.transform));
-            let lateral_error_mm = (a[0] - b[0]).hypot(a[1] - b[1]);
-            found.push(Alignment {
+        let (mut pins, mut pads) = (Vec::new(), Vec::new());
+        for pair in pairs {
+            let (from_pads, to_pads) = (pads_world(from_board, from_entry, pair.0, &from.transform), pads_world(to_board, to_entry, pair.1, &to.transform));
+            let meeting = from_pads.iter().flat_map(|a| to_pads.iter().map(move |b| (*a, *b)));
+            pads.extend(meeting);
+            pins.resize(pads.len(), pair);
+        }
+        let sides = facing(from_board, from_entry).zip(facing(to_board, to_entry)).filter(|_| mate.sideways);
+        let errors = match &sides {
+            Some((from_side, to_side)) => sideways_errors((&from.transform, from_side), (&to.transform, to_side), &pads),
+            None => pads.iter().map(|(a, b)| ((a[0] - b[0]).hypot(a[1] - b[1]), (b[2] - a[2]).abs())).collect(),
+        };
+        let mut nearest: Vec<Alignment> = Vec::new();
+        for ((from_pin, to_pin), (lateral_error_mm, z_gap_mm)) in pins.into_iter().zip(errors) {
+            let same = nearest.last().filter(|known| known.from_pin == from_pin && known.to_pin == to_pin);
+            match same.map(|known| lateral_error_mm < known.lateral_error_mm) {
+                Some(false) => continue,
+                Some(true) => drop(nearest.pop()),
+                None => {}
+            }
+            nearest.push(Alignment {
                 mate_id: mate.id.clone(),
                 from_pin: from_pin.to_owned(),
                 to_pin: to_pin.to_owned(),
                 lateral_error_mm,
-                z_gap_mm: (b[2] - a[2]).abs(),
+                z_gap_mm,
                 aligned: lateral_error_mm <= ALIGNED_MM,
             });
         }
+        found.extend(nearest);
     }
     found
 }

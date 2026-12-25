@@ -44,6 +44,12 @@ pub struct Pin {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct Mating {
+    pub face_mm: [f64; 2],
+    pub toward: [f64; 2],
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct BoardEntry {
     pub reference: String,
     pub value: String,
@@ -52,6 +58,8 @@ pub struct BoardEntry {
     pub at_mm: [f64; 2],
     pub rot_deg: f64,
     pub height_mm: f64,
+    pub mating: Option<Mating>,
+    pub pads: Vec<(String, [f64; 2])>,
     pub pins: Vec<Pin>,
 }
 
@@ -176,6 +184,8 @@ fn read_entry(list: &List<'_>) -> BoardEntry {
         at_mm: [child_number(list, "pcb_at", 0, 0.0), child_number(list, "pcb_at", 1, 0.0)],
         rot_deg: child_number(list, "pcb_at", 2, 0.0),
         height_mm: child_number(list, "pcb_at", 3, 6.0),
+        mating: None,
+        pads: Vec::new(),
         pins: pins.collect(),
     }
 }

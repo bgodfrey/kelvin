@@ -3,13 +3,16 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use super::schematic::{BoardEntry, Module, Pin, PinMapping};
+use super::schematic::{BoardEntry, Mating, Module, Pin, PinMapping};
 use super::{child_number, child_string, classify_net, number_at, string_at, weakly_canonical};
 use crate::project::env_paths::make_relative_path;
 use crate::sexpr::{self, List};
 
 const CONNECTOR_WORDS: [&str; 6] = ["CONNECTOR", "PINHEADER", "PINSOCKET", "HEADER", "MEZZ", "CONN_"];
 const PAD_MM: f64 = 1.5;
+const OVERHANG_MM: f64 = 2.0;
+
+type Extent = ([f64; 2], [f64; 2]);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Component {
@@ -19,6 +22,7 @@ pub struct Component {
     pub is_bottom: bool,
     pub min_mm: [f64; 2],
     pub max_mm: [f64; 2],
+    pub body_mm: Option<Extent>,
     pub height_mm: f64,
     pub is_connector: bool,
 }
@@ -81,26 +85,64 @@ pub(super) fn on_board(at: [f64; 2], rot_deg: f64, [x, y]: [f64; 2]) -> [f64; 2]
     [at[0] + cos * x + sin * y, at[1] + cos * y - sin * x]
 }
 
+fn pad_at(pad: &List<'_>) -> [f64; 2] {
+    [0, 1].map(|axis| child_number(pad, "at", axis, 0.0))
+}
+
+fn extent(points: impl Iterator<Item = [f64; 2]>) -> Option<Extent> {
+    points.fold(None, |known, point| {
+        let (min, max) = known.unwrap_or((point, point));
+        Some(([0, 1].map(|axis| point[axis].min(min[axis])), [0, 1].map(|axis| point[axis].max(max[axis]))))
+    })
+}
+
+fn body(footprint: &List<'_>) -> Option<Extent> {
+    let drawn = |suffix: &str| {
+        let shapes = footprint.children().filter(|child| matches!(child.name(), "fp_line" | "fp_rect" | "fp_poly" | "fp_arc") && child_string(child, "layer").ends_with(suffix));
+        let corners = shapes.flat_map(|shape| {
+            let ends = ["start", "mid", "end"].into_iter().filter_map(|name| shape.child(name));
+            ends.chain(shape.child("pts").into_iter().flat_map(List::children).filter(|child| child.name() == "xy"))
+        });
+        extent(corners.map(|corner| [0, 1].map(|axis| number_at(corner, axis, 0.0))))
+    };
+    drawn(".Fab").or_else(|| drawn(".CrtYd"))
+}
+
+fn mating(footprint: &List<'_>) -> Option<Mating> {
+    let (min, max) = body(footprint)?;
+    let pads = footprint.children().filter(|child| child.name() == "pad").map(pad_at);
+    let (low, high) = extent(pads)?;
+    let middle = [0, 1].map(|axis| (min[axis] + max[axis]) * 0.5);
+    let sides = [
+        (min[0] - low[0], high[0] - max[0], Mating { face_mm: [min[0], middle[1]], toward: [-1.0, 0.0] }),
+        (high[0] - max[0], min[0] - low[0], Mating { face_mm: [max[0], middle[1]], toward: [1.0, 0.0] }),
+        (min[1] - low[1], high[1] - max[1], Mating { face_mm: [middle[0], min[1]], toward: [0.0, -1.0] }),
+        (high[1] - max[1], min[1] - low[1], Mating { face_mm: [middle[0], max[1]], toward: [0.0, 1.0] }),
+    ];
+    let (reach, behind, found) = sides.into_iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
+    (reach + OVERHANG_MM < behind.min(0.0)).then_some(found)
+}
+
 fn component(footprint: &List<'_>) -> Component {
     let Names { reference, value, marked } = names(footprint);
     let name = string_at(footprint, 0);
     let is_connector = is_connector(&reference, &value, &name, marked);
-    let mut extent: Option<([f64; 2], [f64; 2])> = None;
+    let mut pads: Option<Extent> = None;
     for pad in footprint.children().filter(|child| child.name() == "pad") {
         let (at, size) = ([0, 1].map(|axis| child_number(pad, "at", axis, 0.0)), [0, 1].map(|axis| child_number(pad, "size", axis, PAD_MM)));
         let (low, high) = ([0, 1].map(|axis| at[axis] - size[axis] * 0.5), [0, 1].map(|axis| at[axis] + size[axis] * 0.5));
-        extent = Some(match extent {
+        pads = Some(match pads {
             Some((min, max)) => ([0, 1].map(|axis| low[axis].min(min[axis])), [0, 1].map(|axis| high[axis].max(max[axis]))),
             None => (low, high),
         });
     }
-    let (min, max) = extent.map_or(([-2.0; 2], [2.0; 2]), |(min, max)| {
+    let (min, max) = pads.map_or(([-2.0; 2], [2.0; 2]), |(min, max)| {
         let margin = [0, 1].map(|axis| ((2.5 - max[axis] + min[axis]) * 0.5).max(1.0));
         ([0, 1].map(|axis| min[axis] - margin[axis]), [0, 1].map(|axis| max[axis] + margin[axis]))
     });
     let (at, rot_deg) = placement(footprint);
-    let corners = [min, [min[0], max[1]], [max[0], min[1]], max].map(|corner| on_board(at, rot_deg, corner));
-    let bound = |pick: fn(f64, f64) -> f64| [0, 1].map(|axis| corners.iter().map(|corner| corner[axis]).reduce(pick).unwrap_or(at[axis]));
+    let turned = |(min, max): Extent| extent([min, [min[0], max[1]], [max[0], min[1]], max].into_iter().map(|corner| on_board(at, rot_deg, corner)));
+    let (min_mm, max_mm) = turned((min, max)).unwrap_or((at, at));
     let height_mm = match reference.to_ascii_uppercase().bytes().next() {
         _ if is_connector => 7.5,
         Some(b'U') => 2.8,
@@ -112,8 +154,9 @@ fn component(footprint: &List<'_>) -> Component {
         value,
         footprint: name,
         is_bottom: child_string(footprint, "layer") == "B.Cu",
-        min_mm: bound(f64::min),
-        max_mm: bound(f64::max),
+        min_mm,
+        max_mm,
+        body_mm: body(footprint).filter(|_| is_connector).and_then(turned),
         height_mm,
         is_connector,
     }
@@ -172,7 +215,7 @@ fn entry(footprint: &List<'_>, table: &HashMap<i64, String>) -> Option<BoardEntr
         let pin = Pin {
             name: pad.child("pinfunction").map_or_else(|| format!("Pin_{number}"), |function| string_at(function, 0)),
             electrical_type: classify_net(&net_name),
-            pad_mm: [0, 1].map(|axis| child_number(pad, "at", axis, 0.0)),
+            pad_mm: pad_at(pad),
             number: number.clone(),
             net_name,
         };
@@ -190,6 +233,8 @@ fn entry(footprint: &List<'_>, table: &HashMap<i64, String>) -> Option<BoardEntr
         at_mm,
         rot_deg,
         height_mm: 6.0,
+        mating: mating(footprint),
+        pads: footprint.children().filter(|child| child.name() == "pad").map(|pad| (string_at(pad, 0), pad_at(pad))).collect(),
         pins,
     })
 }

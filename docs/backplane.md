@@ -322,6 +322,16 @@ Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pc
   the footprint's origin and never turned.
 - `accept` (`EditMultiBoard`, kind `connection`) is only in Kelvin: the net names of a pin pair are meant to differ. It is kept as the system net
   `A = B`, so it ends when either name changes, and a supply on ground is always reported.
+- `(sideways yes)` in a `connector_mate` is only in Kelvin: two right-angle connectors that plug together along the boards instead of on top of
+  each other. It is only written when set, so other files stay as they were; the fork reads such a file but places the board as stacked and drops
+  the line when it saves. The mating side is the one where the connector's outline (Fab layer, else courtyard) reaches furthest from its pads; a
+  connector without such a side is refused. `standoff` is then the gap between the two faces (0 if left out, negative when one goes into the
+  other), `offset` is along the connector and up from the board, `flip` still means that the second board is upside down.
+- For such a pair the pins are compared along the connector, and the rows by their order from the mating face: the row nearer the face has to meet
+  the row nearer the face when both connectors stand the same way up, the other one if not. The height of the contacts is not in the footprint, so
+  it is not checked. The boxes of these connectors include the outline, which reaches over the board's edge.
+  Boxes stay parallel to the axes, as in the fork: a first board turned by other than 90 degrees makes them too large and gives false hits.
+- A pin with several pads, such as a connector's shell, meets when any two of its pads do. The fork only looks at the first pad.
 - Not there yet: the collision check on solid bodies (`min_clearance_mm` 0), the STEP file of all boards, `kicad-cli multiboard`, both windows.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,

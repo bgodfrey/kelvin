@@ -25,6 +25,8 @@ message EditMultiBoard {
 message Edit {
   // create, update, delete, discover, auto_map, reverse, swap, resolve; Kelvin also has accept (connection): the two net names of each pin
   // pair are meant to differ. record: the from-pins, separated by spaces; empty for all. It holds until one of the names changes.
+  // A mate's record in Kelvin may have (sideways yes): right-angle connectors that plug together along the boards. Then standoff is the gap
+  // between the two faces (default 0, negative when one goes into the other) and offset is along the connector and up from the board.
   string action = 1;
   string kind = 2; // module, entry, pin, connection, instance, mate
   string id = 3;
