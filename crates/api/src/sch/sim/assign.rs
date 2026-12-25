@@ -6,6 +6,7 @@ use std::path::Path;
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::core::sch_typed::{SchEdit, SchematicDraft};
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::field::{Field, FieldId};
 use kelvin_engine::sch::netlist::Netlist;
@@ -168,7 +169,7 @@ fn differs(part: &Part, fields: &[SimField]) -> bool {
     old != new
 }
 
-fn write_fields(symbol: &mut Symbol, fields: &[SimField]) {
+fn write_fields(symbol: &mut Symbol, fields: &[SimField], text_size: i32) {
     symbol.fields.retain(|field| !is_sim_field(&field.display_name()) || fields.iter().any(|kept| kept.name == field.display_name()));
     for field in fields.iter().filter(|field| field.name.starts_with("Sim.") || field.name == VALUE) {
         if let Some(existing) = symbol.fields.iter_mut().find(|existing| existing.display_name() == field.name) {
@@ -180,6 +181,7 @@ fn write_fields(symbol: &mut Symbol, fields: &[SimField]) {
         let ordinal = symbol.fields.iter().map(|field| field.ordinal()).max().unwrap_or_default() + 1;
         let mut added = Field::new(FieldId::User, &field.name, ordinal);
         added.set_text(&field.text);
+        added.text.size = V2::new(text_size, text_size);
         added.text.visible = false;
         added.text.pos = symbol.position;
         symbol.fields.push(added);
@@ -193,7 +195,7 @@ fn apply(draft: &mut SchematicDraft, plans: &[Plan], exclude: Option<bool>) -> A
             let Some(SchItem::Symbol(symbol)) = items.iter().find(|item| item.uuid() == id) else { continue };
             let mut symbol = symbol.clone();
             if let Some(fields) = &plan.fields {
-                write_fields(&mut symbol, fields);
+                write_fields(&mut symbol, fields, draft.design().drawing.default_text_size);
             }
             symbol.excluded_from_sim = exclude.unwrap_or(symbol.excluded_from_sim);
             draft.apply(SchEdit::Replace { screen, item: SchItem::Symbol(symbol), lib: None }).map_err(|error| bad_request(error.to_string()))?;

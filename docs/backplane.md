@@ -279,6 +279,9 @@ Simulations by agents (`crates/api/src/sch/sim/`, `kiapi.backplane.sim`; capabil
 - Compared with bp.17.3 on 8 of KiCad's simulation demos, 47 requests each, both with the ngspice of the fork: equal but for runs that a
   clock stops, noise sources, and answers in which bp.17.3 keeps something of the request before (a broken pin, a netlist).
   Once ngspice has given up on a circuit, a failed measurement says "no value" where bp.17.3 gives ngspice's text.
+- Through the hub's own agent tool `kicad_sim` (0.17.3): Backplane's end-to-end test (`test/kipc_bench/sim_e2e.py`: rc, div, rlc, fail,
+  loop, big) passes with Kelvin as with bp.17.3, 89 of 89 checks, and 17 calls on two of KiCad's demos answer the same (runs, sweeps, tunes,
+  imports, sources, probes, a saved analysis); the saved schematics and workbooks are equal, the project files but for default settings.
 - Not there yet: `show`, which runs in the Simulator window (`shown` is false), an open Simulator window does not follow a changed
   workbook, and `Sim.Decomposition`.
 
