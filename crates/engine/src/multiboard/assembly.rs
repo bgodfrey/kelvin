@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::discovery::{discover_child_module, on_board, pcb_geometry};
+use super::discovery::{Component, PcbGeometry, discover_child_module, on_board, pcb_geometry};
 use super::schematic::{BoardEntry, Module, Schematic, optional};
 use super::{GENERATOR, VERSION, child_flag, child_number, child_string, number, quoted, resolve_path, string_at, yes_no};
+use crate::geom::xyz::dot;
 use crate::sexpr::{self, List};
 
 const ALIGNED_MM: f64 = 0.25;
@@ -58,6 +59,7 @@ pub struct Collision {
     pub first: (String, String),
     pub second: (String, String),
     pub clearance_mm: f64,
+    pub from_box: bool,
 }
 
 pub struct Alignment {
@@ -180,16 +182,21 @@ impl Assembly {
     }
 }
 
-fn rotate_xyz(point: [f64; 3], degrees: [f64; 3]) -> [f64; 3] {
+pub(super) fn rotate_xyz(point: [f64; 3], degrees: [f64; 3]) -> [f64; 3] {
     let [(sx, cx), (sy, cy), (sz, cz)] = degrees.map(|angle| (angle * (std::f64::consts::PI / 180.0)).sin_cos());
     let x = [point[0], cx * point[1] - sx * point[2], sx * point[1] + cx * point[2]];
     let y = [cy * x[0] + sy * x[2], x[1], -sy * x[0] + cy * x[2]];
     [cz * y[0] - sz * y[1], sz * y[0] + cz * y[1], y[2]]
 }
 
-fn transform_point(point: [f64; 3], transform: &Transform) -> [f64; 3] {
+pub(super) fn transform_point(point: [f64; 3], transform: &Transform) -> [f64; 3] {
     let turned = rotate_xyz(point, transform.rotation_deg);
     [0, 1, 2].map(|axis| turned[axis] + transform.translation_mm[axis])
+}
+
+pub(super) fn seen_from(point: [f64; 3], transform: &Transform) -> [f64; 3] {
+    let moved = [0, 1, 2].map(|axis| point[axis] - transform.translation_mm[axis]);
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(|axis| dot(rotate_xyz(axis, transform.rotation_deg), moved))
 }
 
 fn compose_xyz(parent: [f64; 3], child: [f64; 3]) -> [f64; 3] {
@@ -305,6 +312,23 @@ impl WorldBox {
     }
 }
 
+pub(super) fn part_box(assembly: &Assembly, instance: &str, board: &PcbGeometry, part: &Component) -> ([f64; 3], [f64; 3]) {
+    let top = board.thickness_mm;
+    let (low, high) = if part.is_bottom { (-part.height_mm, 0.0) } else { (top, top + part.height_mm) };
+    let own = (instance, part.reference.as_str());
+    let sideways = assembly.mates.iter().filter(|mate| mate.sideways).any(|mate| (mate.from_instance.as_str(), mate.from_connector.as_str()) == own || (mate.to_instance.as_str(), mate.to_connector.as_str()) == own);
+    let body = part.body_mm.filter(|_| sideways).unwrap_or((part.min_mm, part.max_mm));
+    let (left, right) = ([0, 1].map(|axis| part.min_mm[axis].min(body.0[axis])), [0, 1].map(|axis| part.max_mm[axis].max(body.1[axis])));
+    ([left[0], -right[1], low], [right[0], -left[1], high])
+}
+
+pub(super) fn engaged(assembly: &Assembly, a: (&str, &str), b: (&str, &str)) -> bool {
+    assembly.mates.iter().any(|mate| {
+        let (from, to) = ((mate.from_instance.as_str(), mate.from_connector.as_str()), (mate.to_instance.as_str(), mate.to_connector.as_str()));
+        (a == from && b == to) || (b == from && a == to)
+    })
+}
+
 fn world_boxes(assembly: &Assembly) -> Result<Vec<WorldBox>, String> {
     let mut boxes = Vec::new();
     for instance in &assembly.instances {
@@ -312,13 +336,7 @@ fn world_boxes(assembly: &Assembly) -> Result<Vec<WorldBox>, String> {
         let top = board.thickness_mm;
         boxes.push(WorldBox::new(instance, "BOARD", false, [board.min_mm[0], -board.max_mm[1], 0.0], [board.max_mm[0], -board.min_mm[1], top]));
         for part in &board.components {
-            let (low, high) = if part.is_bottom { (-part.height_mm, 0.0) } else { (top, top + part.height_mm) };
-            let sideways = assembly.mates.iter().filter(|mate| mate.sideways).any(|mate| {
-                (&mate.from_instance, &mate.from_connector) == (&instance.id, &part.reference) || (&mate.to_instance, &mate.to_connector) == (&instance.id, &part.reference)
-            });
-            let body = part.body_mm.filter(|_| sideways).unwrap_or((part.min_mm, part.max_mm));
-            let (left, right) = ([0, 1].map(|axis| part.min_mm[axis].min(body.0[axis])), [0, 1].map(|axis| part.max_mm[axis].max(body.1[axis])));
-            let (min, max) = ([left[0], -right[1], low], [right[0], -left[1], high]);
+            let (min, max) = part_box(assembly, &instance.id, &board, part);
             boxes.push(WorldBox::new(instance, &part.reference, part.is_connector, min, max));
         }
     }
@@ -327,20 +345,13 @@ fn world_boxes(assembly: &Assembly) -> Result<Vec<WorldBox>, String> {
 
 pub fn assembly_interferences(assembly: &Assembly, min_clearance_mm: f64) -> Result<Vec<Collision>, String> {
     let boxes = world_boxes(assembly)?;
-    let engaged = |a: &WorldBox, b: &WorldBox| {
-        assembly.mates.iter().any(|mate| {
-            let from = |known: &WorldBox| known.instance == mate.from_instance && known.component == mate.from_connector;
-            let to = |known: &WorldBox| known.instance == mate.to_instance && known.component == mate.to_connector;
-            (from(a) && to(b)) || (from(b) && to(a))
-        })
-    };
     let mut collisions = Vec::new();
     for (index, first) in boxes.iter().enumerate() {
         for second in boxes[index + 1..].iter().filter(|second| second.instance != first.instance) {
             let clearance_mm = first.clearance(second);
-            if clearance_mm < min_clearance_mm - 1e-4 && !(first.is_connector && second.is_connector && engaged(first, second)) {
+            if clearance_mm < min_clearance_mm - 1e-4 && !(first.is_connector && second.is_connector && engaged(assembly, (&first.instance, &first.component), (&second.instance, &second.component))) {
                 let name = |known: &WorldBox| (known.instance.clone(), known.component.clone());
-                collisions.push(Collision { first: name(first), second: name(second), clearance_mm });
+                collisions.push(Collision { first: name(first), second: name(second), clearance_mm, from_box: true });
             }
         }
     }
@@ -351,10 +362,6 @@ fn pads_world(module: &Module, entry: &BoardEntry, pin: &str, transform: &Transf
     let level = if entry.is_bottom() { 0.0 } else { module.board_mm[2] };
     let pads = entry.pads.iter().filter(|(number, _)| number == pin).map(|(_, at)| on_board(entry.at_mm, entry.rot_deg, *at));
     pads.map(|[x, y]| transform_point([x, -y, level], transform)).collect()
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
 fn sideways_errors(from: (&Transform, &Facing), to: (&Transform, &Facing), pads: &[([f64; 3], [f64; 3])]) -> Vec<(f64, f64)> {
@@ -403,7 +410,7 @@ pub fn mated_pin_alignment(schematic: &Schematic, assembly: &Assembly) -> Vec<Al
         let sides = facing(from_board, from_entry).zip(facing(to_board, to_entry)).filter(|_| mate.sideways);
         let errors = match &sides {
             Some((from_side, to_side)) => sideways_errors((&from.transform, from_side), (&to.transform, to_side), &pads),
-            None => pads.iter().map(|(a, b)| ((a[0] - b[0]).hypot(a[1] - b[1]), (b[2] - a[2]).abs())).collect(),
+            None => pads.iter().map(|(a, b)| (seen_from(*a, &from.transform), seen_from(*b, &from.transform))).map(|(a, b)| ((a[0] - b[0]).hypot(a[1] - b[1]), (b[2] - a[2]).abs())).collect(),
         };
         let mut nearest: Vec<Alignment> = Vec::new();
         for ((from_pin, to_pin), (lateral_error_mm, z_gap_mm)) in pins.into_iter().zip(errors) {

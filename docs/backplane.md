@@ -332,7 +332,17 @@ Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pc
   it is not checked. The boxes of these connectors include the outline, which reaches over the board's edge.
   Boxes stay parallel to the axes, as in the fork: a first board turned by other than 90 degrees makes them too large and gives false hits.
 - A pin with several pads, such as a connector's shell, meets when any two of its pads do. The fork only looks at the first pad.
-- Not there yet: the collision check on solid bodies (`min_clearance_mm` 0), the STEP file of all boards, `kicad-cli multiboard`, both windows.
+- `min_clearance_mm` 0 compares the real shapes (`multiboard/solids.rs`): the board with its outline and holes, and every 3D model of a part as in
+  the STEP export; above 0 it compares boxes, as the fork does. A fitted part without a model is a box, and its hits carry `from_box`; parts not
+  to be placed and fiducials without a model are left out. `clearance_mm` is the overlap of the two bodies along the first board's axes, so it does
+  not depend on how the system lies. The bodies of the boards leave out copper and mask, up to 0.1 mm. At 13 spacings of the fork's demo the hits
+  are those of the fork (`phase0/multiboard/solids_api.py`).
+- `kicad-cli multiboard erc|export-netlist|export-bom|eco|export-step` as in the fork, checked with `phase0/multiboard/cli_compare.py`.
+  `export-step` writes the boards as sub-assemblies; gmsh finds the fork's solids at the same places. `--check-collisions` uses the real shapes,
+  where the fork's command compares boxes with assumed heights. `eco --direction push --apply` is refused: the fork's own way writes boards that
+  cannot be read; use `ApplyMultiBoardEco` on the open board.
+- The pins of stacked boards are compared along the first board, not along the axes of the system, so a tilted system gives the same answer.
+- Not there yet: both windows.
 
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):

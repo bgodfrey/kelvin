@@ -40,6 +40,7 @@ pub fn answer(args: &[String]) -> Option<String> {
         ["pcb", "plot", ..] => plot::USAGE.to_owned(),
         ["pcb", "update", ..] => update::USAGE.to_owned(),
         ["update", ..] => kelvin_ax::self_update::USAGE.to_owned(),
+        ["multiboard", ..] if kelvin_engine::backplane::compatible() => kelvin_ax::multiboard::USAGE.to_owned(),
         _ => from_tree(&words),
     };
     Some(text.trim_end().to_owned())

@@ -109,7 +109,7 @@ fn format_name(format: Export3dFormat) -> &'static str {
     }
 }
 
-const GENERATOR: &str = "KiCad 10.0.8-kelvin";
+pub(crate) const GENERATOR: &str = "KiCad 10.0.8-kelvin";
 
 fn write_format(format: Export3dFormat, bodies: &[model::Body], pad_points: &[model::PadPoint], origin: crate::geom::V2, name: &mesh_formats::OutputName<'_>) -> Result<Vec<u8>, String> {
     match format {

@@ -148,6 +148,7 @@ fn main() {
         ["pcb", "xray", ..] => kelvin_ax::xray::run(&argv[3..]),
         ["pcb", "update", ..] => kelvin_ax::update::run(&argv[3..]),
         ["update", ..] => kelvin_ax::self_update::run(&argv[2..]),
+        ["multiboard", ..] if kelvin_engine::backplane::compatible() => kelvin_ax::multiboard::run(&argv[2..]),
         _ => kelvin_ax::cli::execute(&argv),
     };
     let _ = std::io::stdout().write_all(help::relabel(&argv[1..], &outcome.stdout).as_bytes());

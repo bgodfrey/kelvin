@@ -25,6 +25,7 @@ pub struct Component {
     pub body_mm: Option<Extent>,
     pub height_mm: f64,
     pub is_connector: bool,
+    pub is_fitted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +124,13 @@ fn mating(footprint: &List<'_>) -> Option<Mating> {
     (reach + OVERHANG_MM < behind.min(0.0)).then_some(found)
 }
 
+fn is_fitted(footprint: &List<'_>, is_connector: bool) -> bool {
+    let attributes: Vec<String> = footprint.child("attr").map(|list| (0..).map_while(|index| list.atom(index)).map(|atom| atom.text().into_owned()).collect()).unwrap_or_default();
+    let has = |name: &str| attributes.iter().any(|attribute| attribute == name);
+    let listed = !(has("exclude_from_bom") && has("exclude_from_pos_files"));
+    !has("dnp") && (is_connector || (listed && (has("smd") || has("through_hole"))))
+}
+
 fn component(footprint: &List<'_>) -> Component {
     let Names { reference, value, marked } = names(footprint);
     let name = string_at(footprint, 0);
@@ -159,6 +167,7 @@ fn component(footprint: &List<'_>) -> Component {
         body_mm: body(footprint).filter(|_| is_connector).and_then(turned),
         height_mm,
         is_connector,
+        is_fitted: is_fitted(footprint, is_connector),
     }
 }
 

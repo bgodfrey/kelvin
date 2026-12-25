@@ -5,6 +5,7 @@ pub mod discovery;
 pub mod eco;
 pub mod erc;
 pub mod schematic;
+pub mod solids;
 
 use std::path::{Path, PathBuf};
 

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::atomic_file;
 use kelvin_engine::core::Engine;
 use kelvin_engine::multiboard::assembly::{assembly_interferences, mated_pin_alignment, resolve_connector_mates, Assembly};
+use kelvin_engine::multiboard::solids::solid_collisions;
 use kelvin_engine::multiboard::discovery::{auto_map_entry_pins, discover_child_module};
 use kelvin_engine::multiboard::eco::{actions_json, apply_import, import_eco, push_eco, EcoAction};
 use kelvin_engine::multiboard::erc::{accept_net_names, cross_board_erc, reverse_connection_pinout, swap_connection_pins, system_bom, system_netlist};
@@ -199,14 +200,14 @@ impl Document for Assembly {
 
     fn validate(&mut self, min_clearance_mm: f64, out: &mut mb::MultiBoardResponse) -> Checked<()> {
         check(min_clearance_mm.is_finite() && min_clearance_mm >= 0.0, "Invalid clearance")?;
-        check(min_clearance_mm > 0.0, "Checking the solid bodies is not available yet: set min_clearance_mm above 0 to compare the parts' boxes")?;
-        let hits = assembly_interferences(self, min_clearance_mm)?;
+        let hits = if min_clearance_mm > 0.0 { assembly_interferences(self, min_clearance_mm)? } else { solid_collisions(self)? };
         out.collisions = hits.into_iter().map(|hit| mb::Collision {
             first_instance: hit.first.0,
             first_component: hit.first.1,
             second_instance: hit.second.0,
             second_component: hit.second.1,
             clearance_mm: hit.clearance_mm,
+            from_box: hit.from_box,
         }).collect();
         if self.schematic_path.is_empty() {
             return Ok(());

@@ -200,7 +200,29 @@ fn style(writer: &mut Writer, material: Material, item: usize) -> usize {
     writer.add(&format!("STYLED_ITEM('',(#{assignment}),#{item})"))
 }
 
+pub struct StepBoard {
+    pub name: String,
+    pub bodies: Vec<Body>,
+    pub pose: Affine,
+}
+
 pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator: &str) -> Vec<u8> {
+    write_all(&[(names.product_name, bodies, None)], origin, names, generator)
+}
+
+pub fn write_step_assembly(boards: &[StepBoard], origin: V2, names: &StepNames<'_>, generator: &str) -> Vec<u8> {
+    let placed: Vec<_> = boards.iter().map(|board| (board.name.as_str(), board.bodies.as_slice(), Some(board.pose))).collect();
+    write_all(&placed, origin, names, generator)
+}
+
+fn placement_of(writer: &mut Writer, m: &Affine) -> usize {
+    let location = writer.triple("CARTESIAN_POINT", m.map(|row| row[3]));
+    let z = writer.triple("DIRECTION", m.map(|row| row[2]));
+    let x = writer.triple("DIRECTION", m.map(|row| row[0]));
+    writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{z},#{x})"))
+}
+
+fn write_all(boards: &[(&str, &[Body], Option<Affine>)], origin: V2, names: &StepNames<'_>, generator: &str) -> Vec<u8> {
     let mut writer = Writer { text: String::new(), next: 1 };
     let application = writer.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
     writer.add(&format!("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{application})"));
@@ -298,38 +320,41 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
     };
 
     let mut shared: HashMap<&str, Product> = HashMap::new();
-    let mut children: Vec<(&str, Product, Option<Affine>)> = Vec::new();
-    for body in bodies {
-        let key = body.instance.as_ref().map(|instance| instance.key.as_str());
-        let made = match key.and_then(|key| shared.get(key)) {
-            Some(made) => *made,
-            None => {
-                let exact = body.instance.as_ref().and_then(|instance| instance.exact.as_deref());
-                let built = match exact {
-                    Some(exact) => Some(build_exact(&mut writer, body, exact)),
-                    None => build(&mut writer, body),
-                };
-                let Some(made) = built else { continue };
-                if let Some(key) = key {
-                    shared.insert(key, made);
+    let mut placed: Vec<(&str, Product, Affine)> = Vec::new();
+    for (board, bodies, pose) in boards {
+        let mut children: Vec<(&str, Product, Option<Affine>)> = Vec::new();
+        for body in *bodies {
+            let key = body.instance.as_ref().map(|instance| instance.key.as_str());
+            let made = match key.and_then(|key| shared.get(key)) {
+                Some(made) => *made,
+                None => {
+                    let exact = body.instance.as_ref().and_then(|instance| instance.exact.as_deref());
+                    let built = match exact {
+                        Some(exact) => Some(build_exact(&mut writer, body, exact)),
+                        None => build(&mut writer, body),
+                    };
+                    let Some(made) = built else { continue };
+                    if let Some(key) = key {
+                        shared.insert(key, made);
+                    }
+                    made
                 }
-                made
-            }
-        };
-        children.push((body.name.as_str(), made, body.instance.as_ref().map(|instance| instance.matrix)));
+            };
+            children.push((body.name.as_str(), made, body.instance.as_ref().map(|instance| instance.matrix)));
+        }
+        let root = product(&mut writer, &if pose.is_some() { (*board).to_owned() } else { format!("{board} 1") }, Vec::new(), false);
+        for (index, (name, child, matrix)) in children.iter().enumerate() {
+            let placement = matrix.as_ref().map_or(identity, |matrix| placement_of(&mut writer, matrix));
+            occurrence(&mut writer, index + 1, name, root, *child, placement);
+        }
+        placed.extend(pose.map(|pose| (*board, root, pose)));
     }
-    let root = product(&mut writer, &format!("{} 1", names.product_name), Vec::new(), false);
-    for (index, (name, child, matrix)) in children.iter().enumerate() {
-        let placement = match matrix {
-            None => identity,
-            Some(m) => {
-                let location = writer.triple("CARTESIAN_POINT", m.map(|row| row[3]));
-                let z = writer.triple("DIRECTION", m.map(|row| row[2]));
-                let x = writer.triple("DIRECTION", m.map(|row| row[0]));
-                writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{z},#{x})"))
-            }
-        };
-        occurrence(&mut writer, index + 1, name, root, *child, placement);
+    if !placed.is_empty() {
+        let root = product(&mut writer, names.product_name, Vec::new(), false);
+        for (index, (name, board, pose)) in placed.iter().enumerate() {
+            let placement = placement_of(&mut writer, pose);
+            occurrence(&mut writer, index + 1, name, root, *board, placement);
+        }
     }
     let header = format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('KiCad electronic assembly'),'2;1');\nFILE_NAME('{}','{}',('Pcbnew'),('Kicad'),'{}','KiCad to STEP converter','Unknown');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));\nENDSEC;\nDATA;\n",

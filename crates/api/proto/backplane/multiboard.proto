@@ -40,7 +40,7 @@ message ValidateMultiBoard {
   kiapi.common.types.DocumentSpecifier board = 1;
   string path = 2;
   string source = 3;
-  double min_clearance_mm = 4;
+  double min_clearance_mm = 4; // 0 compares the real 3D models, above 0 the boxes of the parts
 }
 // Apply only actions from the exact validation preview. Import returns staged
 // source. Push changes the open child PCB in one commit. Neither writes files.
@@ -69,6 +69,7 @@ message Collision {
   string second_instance = 3;
   string second_component = 4;
   double clearance_mm = 5;
+  bool from_box = 6; // Kelvin: a box stands in for at least one of the two
 }
 message Alignment {
   string mate_id = 1;
