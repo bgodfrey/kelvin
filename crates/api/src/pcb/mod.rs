@@ -11,6 +11,7 @@ pub(crate) mod info;
 mod item_settings;
 pub(crate) mod items;
 mod move_items;
+mod multiboard;
 mod openems;
 mod optimize_tracks;
 mod plan;

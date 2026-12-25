@@ -31,6 +31,9 @@ pub mod kiapi {
         pub mod coedit {
             include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.coedit.rs"));
         }
+        pub mod assembly {
+            include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.assembly.rs"));
+        }
         pub mod openems {
             include!(concat!(env!("OUT_DIR"), "/kiapi.backplane.openems.rs"));
         }

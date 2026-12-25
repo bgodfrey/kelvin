@@ -306,6 +306,21 @@ fork):
   refuses when the open board's pads, tracks, vias or zones are no longer the same, or a locked track would go. `keep_zones` leaves the zones alone.
 - `contrib/backplane-routers` uses it: an MCP server that gives agents SketchRoute and KiCadRoutingTools on a copy, with a design rule check.
 
+Several boards as one system (`crates/engine/src/multiboard`, `crates/api/src/pcb/multiboard.rs`, `kiapi.backplane.assembly.*`; capability
+`kelvin-multiboard`):
+
+- `.kicad_mbsch` lists the boards, their connectors and which pins meet; `.kicad_mbasm` places the boards by their mated connectors. Reading,
+  editing, the check across boards, the system's netlist and parts list, the differences to the boards on disk and passing net names to the open
+  board are there.
+- Tested with `phase0/multiboard/compare_mb.py`: 49 answers on the fork's demo system, equal but for the boxes named below.
+- The fork's faults that are not copied. Its reader only knows the older board format: with `(net "GND")` it takes every pin as unconnected and
+  finds nothing, and with `(transform ...)` it takes every part as placed at 0, 0. Kelvin reads both. The pads of a connector turned by 90 degrees
+  were turned the wrong way, a board mated face to face with such a connector came out half a turn off, and the boxes of the parts were centred on
+  the footprint's origin and never turned.
+- `accept` (`EditMultiBoard`, kind `connection`) is only in Kelvin: the net names of a pin pair are meant to differ. It is kept as the system net
+  `A = B`, so it ends when either name changes, and a supply on ground is always reported.
+- Not there yet: the collision check on solid bodies (`min_clearance_mm` 0), the STEP file of all boards, `kicad-cli multiboard`, both windows.
+
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):
 

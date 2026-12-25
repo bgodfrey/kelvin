@@ -34,6 +34,7 @@ pub mod kprobe;
 pub mod lemon;
 pub mod libeval;
 pub mod library;
+pub mod multiboard;
 pub mod oauth;
 pub mod offline;
 pub mod parts;
