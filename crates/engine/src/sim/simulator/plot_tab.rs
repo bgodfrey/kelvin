@@ -148,7 +148,7 @@ impl PlotTab {
             SimType::Noise => {
                 if !self.x_axis {
                     self.x_axis = true;
-                    let axis = if new_trace_type & trace::CURRENT == 0 { 0 } else { 1 };
+                    let axis = usize::from(new_trace_type & trace::CURRENT != 0);
                     self.y_axes[axis] = true;
                 }
             }

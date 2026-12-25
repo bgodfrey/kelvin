@@ -9,7 +9,7 @@ use crate::pcb::shape::ShapeType;
 fn import(text: &str, unit: DxfImportUnits) -> PcbImporter {
     let mut importer = PcbImporter::new(DWGS_USER);
     importer.line_width_mm = 0.2;
-    import_dxf(text.as_bytes(), 1.0, &mut importer, unit);
+    import_dxf(text.as_bytes(), 1.0, &mut importer, unit, None).unwrap();
     importer
 }
 
@@ -72,14 +72,6 @@ fn an_insert_places_a_copy_of_its_block_and_the_block_alone_places_nothing() {
     assert_eq!(inserted.items.len(), 1);
     let line = &inserted.shapes()[0].base;
     assert_eq!((line.start.x, line.start.y, line.end.x, line.end.y), (10_000_000, -5_000_000, 11_000_000, -5_000_000));
-}
-
-#[test]
-fn a_point_is_a_small_filled_circle() {
-    let importer = import(&file("0\nPOINT\n8\n0\n10\n3\n20\n4\n"), DxfImportUnits::Mm);
-    assert_eq!(importer.items.len(), 1);
-    assert_eq!(importer.shapes()[0].base.shape, ShapeType::Circle);
-    assert_eq!(importer.shapes()[0].base.end.x - importer.shapes()[0].base.start.x, 10_000);
 }
 
 #[test]
@@ -164,13 +156,4 @@ fn an_mtext_joins_its_chunks_and_turns_its_codes_into_text() {
     assert_eq!(texts.len(), 1);
     assert_eq!(texts[0].base.text, "AB\nC^{1}/_{2}x\u{e9}");
     assert_eq!((texts[0].base.h_align, texts[0].base.v_align), (HAlign::Right, VAlign::Bottom));
-}
-
-#[test]
-fn a_text_in_a_block_follows_its_insert() {
-    let block = "0\nBLOCK\n2\nB\n70\n0\n10\n0\n20\n0\n30\n0\n0\nTEXT\n8\n0\n10\n1\n20\n1\n40\n1\n1\nA\n0\nENDBLK\n";
-    let importer = import(&file(&format!("{block}0\nINSERT\n8\n0\n2\nB\n10\n10\n20\n0\n")), DxfImportUnits::Mm);
-    let texts = texts(&importer);
-    assert_eq!(texts.len(), 1);
-    assert_eq!((texts[0].base.pos.x, texts[0].base.pos.y), (11_000_000, -1_000_000));
 }

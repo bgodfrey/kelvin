@@ -35,7 +35,7 @@ pub fn run(args: &[String]) -> Outcome {
         }
         match FLAGS.iter().find(|(flag, _, _)| flag == arg) {
             Some(&(_, option, value)) => {
-                options.insert(option.to_string(), Value::Bool(value));
+                options.insert(option.to_owned(), Value::Bool(value));
             }
             None if arg.starts_with('-') || board.is_some() => return Outcome::failed(1, format!("unknown argument {arg}\n{USAGE}")),
             None => board = Some(arg),
@@ -47,7 +47,7 @@ pub fn run(args: &[String]) -> Outcome {
         Ok(opened) => opened,
         Err(outcome) => return outcome,
     };
-    let call = Call { command: "board.update_from_schematic".to_string(), args: Value::Object(options) };
+    let call = Call { command: "board.update_from_schematic".to_owned(), args: Value::Object(options) };
     let report = match gate::board_edit(&mut engine, call) {
         Ok(report) => report,
         Err(error) => return Outcome::failed(1, error),
@@ -63,7 +63,7 @@ pub fn run(args: &[String]) -> Outcome {
         }
     }
     if !dry_run && engine.modified().contains(&DocId::Board) {
-        let held = if errors { Some("the report has errors".to_string()) } else { gate::holds(&mut engine).err() };
+        let held = if errors { Some("the report has errors".to_owned()) } else { gate::holds(&mut engine).err() };
         if let Some(why) = &held {
             if !force {
                 return Outcome { code: 1, stdout, stderr: format!("nothing was written: {why}\n--force saves it anyway\n"), ..Outcome::default() };
@@ -94,14 +94,20 @@ mod tests {
 
     #[test]
     fn contract_update_with_a_missing_footprint_writes_the_board_only_when_forced() {
-        let project = crate::ax::tests::copied("pic_programmer", "update-missing", |board| board.replacen("(property \"Value\" \"", "(property \"Value\" \"999-", 1));
-        for sheet in std::fs::read_dir(project.parent().unwrap()).unwrap().map(|entry| entry.unwrap().path()) {
-            if sheet.extension().is_some_and(|extension| extension == "kicad_sch") {
-                let text = std::fs::read_to_string(&sheet).unwrap();
-                std::fs::write(&sheet, text.replace("(property \"Footprint\" \"", "(property \"Footprint\" \"No_Such_")).unwrap();
-            }
-        }
+        let dir = crate::ax::tests::scratch("ax-update-missing");
+        let symbol = |n: u32| {
+            format!("(symbol (lib_id \"Lib:R\") (at 50.8 {n}0 0) (unit 1) (in_bom yes) (on_board yes) (uuid \"aaaaaaaa-0000-4000-8000-00000000000{n}\") (property \"Reference\" \"R{n}\" (at 50.8 {n}0 0)) (property \"Value\" \"10k\" (at 50.8 {n}0 0)) (property \"Footprint\" \"No_Such_Lib:R\" (at 50.8 {n}0 0)) (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (reference \"R{n}\") (unit 1)))))")
+        };
+        let footprint = |n: u32| {
+            format!("(footprint \"Old_Lib:R\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-00000000000{n}\") (at {n}0 10) (property \"Reference\" \"R{n}\" (at 0 0 0) (layer \"F.SilkS\")) (property \"Value\" \"999-10k\" (at 0 0 0) (layer \"F.SilkS\")) (path \"/aaaaaaaa-0000-4000-8000-00000000000{n}\"))")
+        };
+        let schematic = format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols (symbol \"Lib:R\" (property \"Reference\" \"R\" (at 0 0 0)) (property \"Value\" \"R\" (at 0 0 0)))) {} {})", symbol(1), symbol(2));
+        let layout = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user)) {} {})", footprint(1), footprint(2));
+        let project = dir.join("t.kicad_pro");
+        std::fs::write(&project, "{}").unwrap();
+        std::fs::write(dir.join("t.kicad_sch"), schematic).unwrap();
         let board = project.with_extension("kicad_pcb");
+        std::fs::write(&board, layout).unwrap();
         let before = std::fs::read(&board).unwrap();
         let mut args = vec![project.to_str().unwrap().to_string()];
         let refused = super::run(&args);

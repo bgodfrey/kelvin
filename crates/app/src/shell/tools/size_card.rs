@@ -86,7 +86,7 @@ pub fn open(s: &mut State) {
     let class = settings.effective_net_class(net.map_or("", |code| board.net_name(code)));
     let sizes = engine.route_sizes();
     let units = s.doc.cursor.units;
-    let shown = |nm: i32| TextEdit::new(&field_length(i64::from(nm), units));
+    let shown = |nm: i32| TextEdit::new(field_length(i64::from(nm), units));
     let nm = meter.map_or_else(|| sizes.current_track_width(&class), |m| m.width);
     let mut width = shown(nm);
     width.set_selection(0, width.text.len());
@@ -198,7 +198,7 @@ fn apply(s: &mut State) {
         Ok(()) => close(s),
         Err(CommandError::Argument { name, reason }) => {
             if let Some(card) = s.tools.sizes.as_mut() {
-                card.error = Field::ALL.into_iter().find(|f| f.arg() == name).map(|field| (field, reason));
+                card.error = Field::ALL.into_iter().find(|f| f.arg() == name).map(|field| (field, reason.into_owned()));
             }
         }
         Err(error) => s.say_refusal("Track and via sizes", "route.set_sizes", &error),
@@ -262,7 +262,7 @@ pub(super) fn menu_row(s: &State, key: String, label: String, on: bool, press: i
 
 pub(super) fn heading(s: &State, label: &str) -> El {
     let c = &s.theme.c;
-    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted))
+    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted))
 }
 
 fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
@@ -340,7 +340,7 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
     let height = (s.ui.window_size[1] - crate::shell::frame::CANVAS_TOP - crate::shell::frame::ABOVE_PALETTE - 272.0).clamp(space::ROW_H, space::ROW_H * VISIBLE_ROWS);
     let list = chrome::glide(List::RouteSizes, chrome::hovered(s, List::RouteSizes), space::ROW_H, card.entries.len(), rows, c);
     let list = chrome::scrolled(col().child(list).shrink().min_h(0.0).max_h(height));
-    let error = card.error.as_ref().map(|(_, message)| col().px(space::ROW_PAD).child(text(message.clone()).font(ty::LABEL).color(c.error).w_full().wrap()));
+    let error = card.error.as_ref().map(|(_, message)| col().px(space::ROW_PAD).child(text(message).font(ty::LABEL).color(c.error).w_full().wrap()));
     let custom = col()
         .gap(2.0)
         .child(heading(s, if card.custom { "Custom values (in use)" } else { "Custom values" }))

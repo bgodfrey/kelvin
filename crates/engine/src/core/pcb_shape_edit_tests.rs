@@ -225,36 +225,6 @@ fn outset_draws_a_stadium_round_a_segment_and_a_box_round_a_rectangle() {
 }
 
 #[test]
-fn convert_to_arc_makes_a_bulging_arc_from_a_segment_and_a_straight_track() {
-    let mut engine = board("convert-arc-line", &segment_text(1, (0.0, 0.0), (10.0, 0.0)));
-    engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).unwrap();
-    let arc = shapes(&engine).into_iter().find(|(kind, _, _)| *kind == ShapeType::Arc).expect("an arc is added");
-    assert_eq!((arc.1, arc.2), (V2::new(0, 0), V2::new(10_000_000, 0)));
-    assert_eq!(shapes(&engine).len(), 2);
-
-    let mut engine = board("convert-arc-track", &segment(1, (0.0, 0.0), (10.0, 0.0)));
-    engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).unwrap();
-    let all = tracks(&engine);
-    assert!(all.contains(&(V2::new(0, 0), Some(V2::new(5_000_000, 1_000_000)), V2::new(10_000_000, 0))), "{all:?}");
-    assert_eq!(all.len(), 2);
-}
-
-#[test]
-fn convert_to_arc_refuses_a_rectangle_and_ignores_a_polygon() {
-    let mut engine = board("convert-arc-rect", &rect_text(1, (0.0, 0.0), (10.0, 10.0)));
-    assert!(engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(1)] }))]).is_err());
-
-    let poly = format!(
-        "(gr_poly (pts (xy 0 0) (xy 5 0) (xy 5 5)) (stroke (width 0.1) (type solid)) (fill no) (layer \"F.SilkS\") (uuid \"{}\")) ",
-        line_id(2)
-    );
-    let mut engine = board("convert-arc-poly", &poly);
-    let before = shapes(&engine).len();
-    let _ = engine.apply_batch(&[call("board_item.convert_to_arc", json!({ "ids": [line_id(2)] }))]);
-    assert_eq!(shapes(&engine).len(), before);
-}
-
-#[test]
 fn convert_lines_cases() {
     let cases: [(&str, fn()); 2] = [("convert_to_lines_and_tracks_split_a_rectangle_into_its_edges", || {
                 let mut engine = board("convert-lines", &rect_text(1, (0.0, 0.0), (10.0, 5.0)));

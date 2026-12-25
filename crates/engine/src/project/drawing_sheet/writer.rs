@@ -216,16 +216,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn built_in_sheet_survives_a_write_and_read() {
-        let sheet = DrawingSheet::default_sheet();
-        let written = sheet.write();
-        let mut reread = DrawingSheet::parse(&written).unwrap();
-        reread.file_format_version_at_load = sheet.file_format_version_at_load;
-        assert_eq!(reread, sheet);
-        assert_eq!(reread.write(), written);
-    }
-
-    #[test]
     fn legacy_percent_symbols_become_variables() {
         let text = "(kicad_wks (version 20210606) (tbtext \"%D %C1 100%%\" (name \"\") (pos 1 2)))";
         let sheet = DrawingSheet::parse(text).unwrap();

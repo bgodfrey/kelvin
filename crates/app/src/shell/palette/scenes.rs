@@ -134,7 +134,7 @@ pub fn context_footprint(s: &mut State) {
 
 fn footprint_editor_pad(s: &mut State) {
     crate::shell::scene_table::open_footprint(s, "footprints:TO-92");
-    let Some(document) = s.footprint_editor.open.clone() else { return };
+    let Some(document) = &s.footprint_editor.open else { return };
     let pad = s.engine.as_ref().and_then(|engine| {
         let doc = engine.design().document(&document).ok()?;
         engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)

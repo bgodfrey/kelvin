@@ -154,7 +154,7 @@ pub fn find_for(cx: &Cx, item: &ItemRef, name: &str) -> Option<Listed> {
     find_in(cx, item, &named(item.kind(), name))
 }
 
-fn find_in(cx: &Cx, item: &ItemRef, named: &[Listed]) -> Option<Listed> {
+pub fn find_in(cx: &Cx, item: &ItemRef, named: &[Listed]) -> Option<Listed> {
     let class = class_of(item.kind())?;
     named.iter().copied().find(|l| core::is_available(class, l, cx, item)).or_else(|| named.first().copied())
 }
@@ -205,13 +205,17 @@ pub fn set_named(cx: &Cx, item: &mut ItemMut, name: &str, named: &[Listed], valu
     set(cx, item, value)
 }
 
-pub fn net_class_names(nets: &[String], settings: &crate::project::project_file::NetSettings) -> Vec<String> {
+fn net_classes(settings: &crate::project::project_file::NetSettings) -> crate::sch::connectivity::netclass::NetClasses {
     let assignments = settings
         .netclass_assignments
         .iter()
         .map(|(net, names)| (net.clone(), names.iter().cloned().collect::<std::collections::BTreeSet<String>>()))
         .collect();
-    let classes = crate::sch::connectivity::netclass::NetClasses::new(settings, assignments);
+    crate::sch::connectivity::netclass::NetClasses::new(settings, assignments)
+}
+
+pub fn net_class_names(nets: &[String], settings: &crate::project::project_file::NetSettings) -> Vec<String> {
+    let classes = net_classes(settings);
     nets.iter().map(|net| classes.effective_name(net)).collect()
 }
 

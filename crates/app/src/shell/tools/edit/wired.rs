@@ -51,7 +51,7 @@ pub(super) fn preview_drag(s: &mut State) {
     let kept = m.preview.take();
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let (dx, dy) = offset(s, m);
-    let ids = m.ids.clone();
+    let ids = &m.ids;
     let ends = if m.pin_wiring() { ids.clone() } else { Vec::new() };
     let Some(mut preview) = kept.or_else(|| open(s, &ids, &ends)) else { return };
     let shown = show(s, &mut preview, dx, dy);

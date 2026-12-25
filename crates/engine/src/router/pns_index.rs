@@ -75,15 +75,15 @@ impl Index {
         index: i32,
         shape: &ShapeRef<'_>,
         min_distance: i32,
-        visitor: &mut impl FnMut(ItemId, i32) -> bool,
+        visitor: &mut impl FnMut(ItemId, i32, i64) -> bool,
     ) -> i32 {
         if index < 0 || index as usize >= self.sub_indices.len() {
             return 0;
         }
-        self.sub_indices[index as usize].query(shape, min_distance, |id| visitor(id, index))
+        self.sub_indices[index as usize].query(shape, min_distance, |id, gap| visitor(id, index, gap))
     }
 
-    pub fn query_item(&self, item: &ItemRef<'_>, min_distance: i32, visitor: &mut impl FnMut(ItemId, i32) -> bool) -> i32 {
+    pub fn query_item(&self, item: &ItemRef<'_>, min_distance: i32, visitor: &mut impl FnMut(ItemId, i32, i64) -> bool) -> i32 {
         if item.kind() == INVALID_T {
             return 0;
         }
@@ -97,7 +97,7 @@ impl Index {
         total
     }
 
-    pub fn query_shape(&self, shape: &ShapeRef<'_>, min_distance: i32, visitor: &mut impl FnMut(ItemId, i32) -> bool) -> i32 {
+    pub fn query_shape(&self, shape: &ShapeRef<'_>, min_distance: i32, visitor: &mut impl FnMut(ItemId, i32, i64) -> bool) -> i32 {
         let mut total = 0;
         for i in 0..self.sub_indices.len() {
             total += self.query_single(i as i32, shape, min_distance, visitor);
@@ -108,7 +108,7 @@ impl Index {
     pub fn query_layer(&self, layer: i32, area: &Box2I, distance: i32, visitor: &mut impl FnMut(ItemId)) {
         if let Some(index) = usize::try_from(layer).ok().and_then(|layer| self.sub_indices.get(layer)) {
             let rect = ShapeRect::from_pos_size(area.origin(), area.width() as i32, area.height() as i32);
-            index.query(&ShapeRef::Rect(&rect), distance, |id| {
+            index.query(&ShapeRef::Rect(&rect), distance, |id, _| {
                 visitor(id);
                 true
             });

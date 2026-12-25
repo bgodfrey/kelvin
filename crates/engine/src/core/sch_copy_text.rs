@@ -73,7 +73,7 @@ fn copy_as_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             }
             joined(texts.into_iter())
         }
-        _ => return Err(CommandError::argument("symbol", "library and symbol go together".to_string())),
+        _ => return Err(CommandError::bad_argument("symbol", "library and symbol go together")),
     };
     Ok(json!({ "text": text }))
 }

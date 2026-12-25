@@ -1,0 +1,302 @@
+use std::collections::{BTreeMap, HashSet};
+
+use serde_json::{Value, json};
+
+use crate::geom::V2;
+use crate::kiid::Kiid;
+use crate::sch::connectivity::items::test_segment_hit;
+use crate::sch::field::FieldId;
+use crate::sch::items::{LineLayer, NoConnect};
+use crate::sch::label::{Label, LabelKind, SpinStyle, set_spin_style};
+use crate::sch::lib_symbol::{LibSymbol, PowerKind};
+use crate::sch::screen::SchItem;
+use crate::sch::symbol::{Symbol, Transform};
+use crate::sch::wires;
+
+use super::CommandError;
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::sch_create::{PinAt, find_pins, new_symbol, orientation, pin_outward, set_reference_on_paths, sheet_paths, spin_for};
+
+pub(super) const PIN_CONNECT: CommandDef = CommandDef {
+    name: "pin.connect",
+    effects: &[],
+    title: "Connect pins to nets",
+    description: "Moves symbol pins to named nets in one step. Each pin first loses its present connection: the wires, labels, power symbols and no-connect flags that serve only this pin go, and wires that also serve other pins are cut at the first branch. Then it gets the power symbol of the net when the schematic has one, else a label. A net name that no label or power symbol carries starts a new net. null leaves the pin unconnected with a no-connect flag.",
+    args: &[ArgDef::new("pins", ArgKind::Json, "An object from pin to net: {\"J2.1\": \"GND\", \"U1.EN\": \"+3V3\", \"U1.7\": null}. A net can also be another pin, such as \"R4.2\". {net, keep: true} names the net that the pin is on and leaves its wires; global: true asks for a global label.").required()],
+    kicad_actions: &[],
+    run: pin_connect,
+};
+
+#[derive(Clone)]
+enum Goal {
+    Net { name: String, keep: bool, global: bool },
+    Open,
+}
+
+struct Pin {
+    name: String,
+    at: PinAt,
+    goal: Goal,
+}
+
+fn is_power(symbol: &Symbol, libs: &BTreeMap<String, LibSymbol>) -> bool {
+    libs.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power != PowerKind::Normal)
+}
+
+fn is_wire(item: &SchItem) -> Option<(V2, V2)> {
+    match item {
+        SchItem::Line(line) if line.layer == LineLayer::Wire => Some((line.start, line.end)),
+        _ => None,
+    }
+}
+
+fn on(point: V2, (start, end): (V2, V2)) -> bool {
+    test_segment_hit(point, start, end, 0)
+}
+
+struct Island {
+    items: HashSet<Kiid>,
+    shared: bool,
+    crowd: usize,
+}
+
+fn island(commit: &Commit, doc: DocId, from: V2) -> Island {
+    let screen = commit.design().screen(doc);
+    let mut island = Island { items: HashSet::new(), shared: false, crowd: 0 };
+    let mut points = vec![from];
+    let mut seen = HashSet::from([(from.x, from.y)]);
+    while let Some(point) = points.pop() {
+        for item in &screen.items {
+            let mut reach = Vec::new();
+            if let Some(ends) = is_wire(item) {
+                if on(point, ends) && island.items.insert(item.uuid()) {
+                    reach.extend([ends.0, ends.1]);
+                    reach.extend(screen.items.iter().filter(|other| !matches!(other, SchItem::Line(_))).flat_map(|other| wires::connection_points(other, &screen.lib_symbols)).filter(|point| on(*point, ends)));
+                    reach.extend(screen.items.iter().filter_map(is_wire).flat_map(|(a, b)| [a, b]).filter(|point| on(*point, ends)));
+                }
+            } else if wires::connection_points(item, &screen.lib_symbols).contains(&point) {
+                match item {
+                    SchItem::Label(_) | SchItem::Junction(_) | SchItem::NoConnect(_) => {
+                        island.items.insert(item.uuid());
+                    }
+                    SchItem::Symbol(symbol) if is_power(symbol, &screen.lib_symbols) => {
+                        island.items.insert(item.uuid());
+                    }
+                    _ if point == from => island.crowd += 1,
+                    _ => island.shared = true,
+                }
+            }
+            points.extend(reach.into_iter().filter(|point| seen.insert((point.x, point.y))));
+        }
+    }
+    island
+}
+
+fn cut(commit: &mut Commit, doc: DocId, pin: &Pin) -> Result<usize, CommandError> {
+    let mut removed = 0;
+    let mut here = pin.at.position;
+    loop {
+        let screen = commit.design().screen(doc);
+        let touching: Vec<&SchItem> = screen.items.iter().filter(|item| is_wire(item).map_or_else(|| wires::connection_points(item, &screen.lib_symbols).contains(&here), |ends| on(here, ends))).collect();
+        let lines: Vec<&SchItem> = touching.iter().copied().filter(|item| is_wire(item).is_some()).collect();
+        let first = here == pin.at.position;
+        if first {
+            let loose: Vec<Kiid> = touching.iter().filter(|item| matches!(item, SchItem::Label(_) | SchItem::Junction(_) | SchItem::NoConnect(_)) || matches!(item, SchItem::Symbol(symbol) if is_power(symbol, &screen.lib_symbols))).map(|item| item.uuid()).collect();
+            let lines: Vec<Kiid> = lines.iter().map(|item| item.uuid()).collect();
+            if lines.len() > 1 {
+                return Err(CommandError::argument("pins", format!("{} is where {} wires meet; delete the wire that should go, then connect the pin", pin.name, lines.len())));
+            }
+            for id in loose {
+                commit.remove(doc, id)?;
+                removed += 1;
+            }
+        } else if lines.len() != 1 || touching.len() != 1 {
+            return Ok(removed);
+        }
+        let screen = commit.design().screen(doc);
+        let Some((id, ends)) = screen.items.iter().find_map(|item| is_wire(item).filter(|ends| on(here, *ends)).map(|ends| (item.uuid(), ends))) else { return Ok(removed) };
+        let far = if ends.0 == here { ends.1 } else { ends.0 };
+        let span = |point: V2| (i64::from(point.x - here.x).abs()) + i64::from(point.y - here.y).abs();
+        let stop = screen
+            .items
+            .iter()
+            .filter(|item| item.uuid() != id)
+            .flat_map(|item| if let Some((a, b)) = is_wire(item) { vec![a, b] } else { wires::connection_points(item, &screen.lib_symbols) })
+            .filter(|point| *point != here && *point != far && on(*point, ends))
+            .min_by_key(|point| span(*point));
+        removed += 1;
+        match stop {
+            Some(stop) => {
+                commit.modify(doc, id, |item| {
+                    if let Item::Sch(SchItem::Line(line)) = item {
+                        if line.start == here { line.start = stop } else { line.end = stop }
+                    }
+                })?;
+                return Ok(removed);
+            }
+            None => commit.remove(doc, id)?,
+        }
+        here = far;
+    }
+}
+
+fn detach(commit: &mut Commit, pin: &Pin) -> Result<usize, CommandError> {
+    let found = island(commit, pin.at.doc, pin.at.position);
+    if found.crowd > 1 {
+        return Err(CommandError::argument("pins", format!("{} touches another part's pin directly; move one of the parts apart first", pin.name)));
+    }
+    if found.shared {
+        return cut(commit, pin.at.doc, pin);
+    }
+    for id in &found.items {
+        commit.remove(pin.at.doc, *id)?;
+    }
+    Ok(found.items.len())
+}
+
+fn power_symbol(commit: &Commit, name: &str) -> Option<(Symbol, LibSymbol)> {
+    let design = commit.design();
+    design.documents().into_iter().filter(|doc| *doc != DocId::Board).find_map(|doc| {
+        let screen = design.screen(doc);
+        screen.items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if is_power(symbol, &screen.lib_symbols) && symbol.fields.iter().any(|field| field.id == FieldId::Value && field.text.text == name) => {
+                Some((symbol.clone(), screen.lib_symbols.get(&symbol.sch_symbol_library_name())?.clone()))
+            }
+            _ => None,
+        })
+    })
+}
+
+fn labels(commit: &Commit) -> Vec<(DocId, LabelKind, String)> {
+    let design = commit.design();
+    design.documents().into_iter().filter(|doc| *doc != DocId::Board).flat_map(|doc| design.screen(doc).items.iter().filter_map(move |item| match item {
+        SchItem::Label(label) if label.kind != LabelKind::Directive => Some((doc, label.kind, label.text.text.clone())),
+        _ => None,
+    })).collect()
+}
+
+pub(super) fn put_label(commit: &mut Commit, at: &PinAt, kind: LabelKind, name: &str) -> Result<(), CommandError> {
+    let mut label = Label::new(kind);
+    label.uuid = Kiid::random();
+    label.text.pos = at.position;
+    let size = commit.design().drawing.default_text_size;
+    label.text.size = V2::new(size, size);
+    label.text.text = name.to_owned();
+    let show = commit.design().drawing.intersheets_ref_show;
+    for field in label.fields.iter_mut().filter(|field| field.id == FieldId::IntersheetRefs) {
+        field.text.visible = show;
+    }
+    let spin = if at.outward == V2::ZERO { SpinStyle::Right } else { spin_for(at.outward) };
+    let centers = label.centers_vertically();
+    set_spin_style(&mut label.text, spin, centers);
+    super::sch_edit::autoplace_placed_label(commit.design(), at.doc, &mut label);
+    commit.add(at.doc, Item::Sch(SchItem::Label(label)))
+}
+
+fn put_power(commit: &mut Commit, at: &PinAt, name: &str, held: &Symbol, lib: LibSymbol) -> Result<(), CommandError> {
+    let mut symbol = new_symbol(&lib, &held.lib_id, at.position, 1, 1);
+    for angle in [0, 90, 180, 270] {
+        symbol.transform.set_orientation(orientation(angle, ""));
+        if symbol.pins.first().is_none_or(|pin| pin_outward(&symbol, Some(&lib), pin.uuid) == V2::ZERO - at.outward) {
+            break;
+        }
+    }
+    add_power(commit, at.doc, at.position, name, held, lib, symbol.transform)
+}
+
+pub(super) fn power_template(held: &Symbol, lib: &LibSymbol, position: V2, name: &str) -> Symbol {
+    let mut symbol = new_symbol(lib, &held.lib_id, position, 1, 1);
+    symbol.field_mut(FieldId::Value).set_text(name);
+    symbol
+}
+
+pub(super) fn add_power(commit: &mut Commit, doc: DocId, position: V2, name: &str, held: &Symbol, lib: LibSymbol, transform: Transform) -> Result<(), CommandError> {
+    let mut symbol = power_template(held, &lib, position, name);
+    let lib = super::sch_change_symbols::append_lib_symbol(commit, doc, &mut symbol, lib)?;
+    symbol.uuid = Kiid::random();
+    symbol.transform = transform;
+    let paths = sheet_paths(commit.design(), doc);
+    let project = commit.design().schematic().project_name.clone();
+    let reference = format!("{}?", symbol.prefix);
+    set_reference_on_paths(&mut symbol, &paths, &reference, &project);
+    let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
+    commit.set_refdes_tracker(tracker);
+    super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))
+}
+
+fn places_of(commit: &Commit, name: &str) -> Result<Vec<PinAt>, CommandError> {
+    let (symbol, number) = name.split_once('.').filter(|(symbol, number)| !symbol.is_empty() && !number.is_empty()).ok_or_else(|| CommandError::argument("pins", format!("{name:?} is not a pin such as \"J2.1\"")))?;
+    find_pins(commit.design(), None, symbol, number)
+}
+
+fn pin_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let given = args.opt_json("pins").and_then(Value::as_object).filter(|pins| !pins.is_empty()).cloned().ok_or_else(|| CommandError::argument("pins", "give an object such as {\"J2.1\": \"GND\"}".to_owned()))?;
+    let mut pins = Vec::new();
+    for (name, net) in given {
+        let goal = match net {
+            Value::Null => Goal::Open,
+            Value::String(net) if !net.trim().is_empty() => Goal::Net { name: net.trim().to_owned(), keep: false, global: false },
+            Value::Object(wish) if wish.get("net").and_then(Value::as_str).is_some_and(|net| !net.trim().is_empty()) && wish.iter().all(|(key, value)| key == "net" || (matches!(key.as_str(), "keep" | "global") && value.is_boolean())) => {
+                let flag = |key: &str| wish.get(key).and_then(Value::as_bool).unwrap_or(false);
+                Goal::Net { name: wish["net"].as_str().unwrap_or_default().trim().to_owned(), keep: flag("keep"), global: flag("global") }
+            }
+            other => return Err(CommandError::argument("pins", format!("{name} is set to {other}; give a net name or null"))),
+        };
+        pins.extend(places_of(commit, &name)?.into_iter().map(|at| Pin { name: name.clone(), at, goal: goal.clone() }));
+    }
+    let known = labels(commit);
+    let mut removed = 0;
+    let powers: Vec<Option<(Symbol, LibSymbol)>> = pins.iter().map(|pin| match &pin.goal { Goal::Net { name, .. } => power_symbol(commit, name), Goal::Open => None }).collect();
+    for pin in &pins {
+        if !matches!(pin.goal, Goal::Net { keep: true, .. }) {
+            removed += detach(commit, pin)?;
+        }
+    }
+    let mut rows = Vec::new();
+    for (pin, power) in pins.iter().zip(powers) {
+        let Goal::Net { name: net, global: wide, .. } = &pin.goal else {
+            commit.add(pin.at.doc, Item::Sch(SchItem::NoConnect(NoConnect { position: pin.at.position, uuid: Kiid::random() })))?;
+            rows.push(json!({ "pin": pin.name, "net": null, "by": "no-connect flag" }));
+            continue;
+        };
+        if let Some((held, lib)) = power {
+            put_power(commit, &pin.at, net, &held, lib)?;
+            rows.push(json!({ "pin": pin.name, "net": net, "by": "power symbol" }));
+            continue;
+        }
+        let bare = net.rsplit('/').next().unwrap_or(net);
+        if let Some(other) = pins_named(commit, net) {
+            let global = other.doc != pin.at.doc;
+            let name = net.replace('.', "_");
+            let kind = if global { LabelKind::Global } else { LabelKind::Local };
+            put_label(commit, &other, kind, &name)?;
+            put_label(commit, &pin.at, kind, &name)?;
+            rows.push(json!({ "pin": pin.name, "net": name, "by": "label at both pins" }));
+            continue;
+        }
+        let carried = |kind: LabelKind| known.iter().any(|(_, held, text)| *held == kind && text == bare);
+        let here = known.iter().any(|(doc, _, text)| *doc == pin.at.doc && text == bare);
+        let kind = if *wide || carried(LabelKind::Global) {
+            LabelKind::Global
+        } else if here || !known.iter().any(|(_, _, text)| text == bare) {
+            LabelKind::Local
+        } else {
+            return Err(CommandError::argument("pins", format!("{net} is a local label on another sheet than {}; turn it into a global label with label.convert first", pin.name)));
+        };
+        put_label(commit, &pin.at, kind, bare)?;
+        rows.push(json!({ "pin": pin.name, "net": net, "by": if kind == LabelKind::Global { "global label" } else { "label" } }));
+    }
+    rows.dedup();
+    commit.output(json!({ "connected": rows, "removed": removed }));
+    Ok(())
+}
+
+fn pins_named(commit: &Commit, net: &str) -> Option<PinAt> {
+    let (symbol, _) = net.split_once('.')?;
+    let referenced = symbol.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    (!symbol.is_empty() && referenced.len() < symbol.len() && !referenced.is_empty() && referenced.chars().all(|c| c.is_ascii_digit())).then(|| places_of(commit, net).ok()?.into_iter().next()).flatten()
+}

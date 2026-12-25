@@ -56,16 +56,16 @@ impl ImageSize {
     pub fn set_output_size_from_initial_image_size(&mut self) {
         self.original_dpi = self.original_dpi.max(1);
         self.output_size = match self.unit {
-            SizeUnit::Mm => self.original_size_pixels as f64 / self.original_dpi as f64 * 25.4,
-            SizeUnit::Inch => self.original_size_pixels as f64 / self.original_dpi as f64,
-            SizeUnit::Unscaled => self.original_dpi as f64,
+            SizeUnit::Mm => f64::from(self.original_size_pixels) / f64::from(self.original_dpi) * 25.4,
+            SizeUnit::Inch => f64::from(self.original_size_pixels) / f64::from(self.original_dpi),
+            SizeUnit::Unscaled => f64::from(self.original_dpi),
         };
     }
 
     pub fn output_dpi(&self) -> i32 {
         let dpi = match self.unit {
-            SizeUnit::Mm => (self.original_size_pixels as f64 / (self.output_size / 25.4)) as i32,
-            SizeUnit::Inch => (self.original_size_pixels as f64 / self.output_size) as i32,
+            SizeUnit::Mm => (f64::from(self.original_size_pixels) / (self.output_size / 25.4)) as i32,
+            SizeUnit::Inch => (f64::from(self.original_size_pixels) / self.output_size) as i32,
             SizeUnit::Unscaled => ki_round(self.output_size),
         };
         dpi.max(1)
@@ -80,7 +80,7 @@ impl ImageSize {
             SizeUnit::Inch => self.output_size * 25.4,
             SizeUnit::Unscaled => {
                 if self.output_size != 0.0 {
-                    self.original_size_pixels as f64 / self.output_size * 25.4
+                    f64::from(self.original_size_pixels) / self.output_size * 25.4
                 } else {
                     0.0
                 }
@@ -91,7 +91,7 @@ impl ImageSize {
             SizeUnit::Inch => size_mm / 25.4,
             SizeUnit::Unscaled => {
                 if size_mm != 0.0 {
-                    self.original_size_pixels as f64 / size_mm * 25.4
+                    f64::from(self.original_size_pixels) / size_mm * 25.4
                 } else {
                     0.0
                 }
@@ -145,8 +145,8 @@ fn jpeg_density(data: &[u8]) -> Option<(i32, i32, i32)> {
         let length = u16::from_be_bytes([data[at + 2], data[at + 3]]) as usize;
         let body = data.get(at + 4..at + 2 + length)?;
         if marker == 0xe0 && body.len() >= 12 && &body[..5] == b"JFIF\0" {
-            let density = |offset: usize| u16::from_be_bytes([body[offset], body[offset + 1]]) as i32;
-            return Some((body[7] as i32, density(8), density(10)));
+            let density = |offset: usize| i32::from(u16::from_be_bytes([body[offset], body[offset + 1]]));
+            return Some((i32::from(body[7]), density(8), density(10)));
         }
         at += 2 + length;
     }
@@ -172,7 +172,7 @@ pub fn stated_density(data: &[u8]) -> (i32, i32) {
         (x, y, per_cm) = (density_x, density_y, true);
     }
     if x > 1 && y > 1 {
-        if per_cm { (ki_round(x as f64 * 2.54), ki_round(y as f64 * 2.54)) } else { (x, y) }
+        if per_cm { (ki_round(f64::from(x) * 2.54), ki_round(f64::from(y) * 2.54)) } else { (x, y) }
     } else {
         (DEFAULT_DPI, DEFAULT_DPI)
     }
@@ -184,8 +184,8 @@ impl SourceImage {
         let (mut dpi_x, mut dpi_y) = (DEFAULT_DPI, DEFAULT_DPI);
         if let Some(resolution) = image.resolution && resolution.x > 1 && resolution.y > 1 {
             if resolution.per_cm {
-                dpi_x = ki_round(resolution.x as f64 * 2.54);
-                dpi_y = ki_round(resolution.y as f64 * 2.54);
+                dpi_x = ki_round(f64::from(resolution.x) * 2.54);
+                dpi_y = ki_round(f64::from(resolution.y) * 2.54);
             } else {
                 dpi_x = resolution.x as i32;
                 dpi_y = resolution.y as i32;
@@ -209,13 +209,13 @@ impl SourceImage {
 
     pub fn greyscale_at(&self, x: i32, y: i32, negative: bool) -> u8 {
         let [r, g, b, _] = self.pixel_rgba(x, y);
-        let grey = (0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64 + 0.5) as u8;
+        let grey = (0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b) + 0.5) as u8;
         if negative { !grey } else { grey }
     }
 
     pub fn black_and_white(&self, threshold_percent: i32, negative: bool) -> Bitmap {
-        let threshold = (threshold_percent as f64 / 100.0 * 255.0) as u8;
-        let alpha_thresh = (0.7 * threshold as f64) as u8;
+        let threshold = (f64::from(threshold_percent) / 100.0 * 255.0) as u8;
+        let alpha_thresh = (0.7 * f64::from(threshold)) as u8;
         let mut bitmap = Bitmap::new(self.width, self.height);
         for y in 0..self.height {
             for x in 0..self.width {

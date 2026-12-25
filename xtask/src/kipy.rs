@@ -60,7 +60,7 @@ impl Server {
         let mut value = |name: &str| -> Result<String, String> {
             let mut line = String::new();
             stdout.read_line(&mut line).map_err(|error| error.to_string())?;
-            line.trim().strip_prefix(&format!("{name}=")).map(str::to_string).ok_or_else(|| format!("kelvin api serve did not print {name}: {line:?}"))
+            line.trim().strip_prefix(&format!("{name}=")).map(str::to_owned).ok_or_else(|| format!("kelvin api serve did not print {name}: {line:?}"))
         };
         let (socket, token) = match (value("KICAD_API_SOCKET"), value("KICAD_API_TOKEN")) {
             (Ok(socket), Ok(token)) => (socket, token),
@@ -188,7 +188,7 @@ fn run_board(kelvin: &Path, interpreter: &Path, work: &Path, source: &Path, tall
             }
             println!("{stem}: {rest}");
         } else if let Some(names) = line.strip_prefix("SENT ") {
-            tally.sent.extend(names.split_whitespace().map(str::to_string));
+            tally.sent.extend(names.split_whitespace().map(str::to_owned));
         } else if !line.starts_with("PASS ") {
             println!("{stem}: {line}");
         }
@@ -247,7 +247,7 @@ fn plugin_round_trip(kelvin: &Path, interpreter: &Path, work: &Path) -> Result<S
     let handle = manager
         .invoke_action(PLUGIN_ACTION, &server.socket, &server.token, Arc::new(move |message| sink.lock().expect("the lock is free").push(message)))
         .ok_or("the manager did not start the action")?;
-    handle.join().map_err(|_| "the watcher of the action panicked".to_string())?;
+    handle.join().map_err(|_| "the watcher of the action panicked")?;
     let written = fs::read_to_string(&result).map_err(|error| format!("the plugin wrote no result ({error}); messages {:?}", reported.lock().expect("the lock is free")))?;
     let board_name = board.file_name().expect("a board has a name").to_string_lossy().into_owned();
     if !written.trim().starts_with(&format!("board={board_name} pads=")) || written.trim().ends_with("pads=0") {

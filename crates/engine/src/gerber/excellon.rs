@@ -391,6 +391,9 @@ impl Parser {
             self.message(format!("Tool {} not defined", self.current_tool));
             return false;
         };
+        if !self.may_repeat(u64::from(count.unsigned_abs())) {
+            return false;
+        }
         for _ in 0..count {
             self.current_pos = V2::new(self.current_pos.x.wrapping_add(step.x), self.current_pos.y.wrapping_add(step.y));
             self.flash_tool(&tool);

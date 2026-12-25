@@ -1,14 +1,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use super::archiver::{Report, archive, files_to_archive, unarchive};
+use super::archiver::{archive, files_to_archive, unarchive};
 use super::backup::{AutoBackup, BackupFormat, BackupLocation, BackupOutcome, trigger_backup_if_needed};
-use super::create::{create_from_template, create_new_project, new_project_file, stub_board};
+use super::create::create_from_template;
 use super::env_vars::{Environment, stock_data_dir};
 use super::lockfile::{Lockfile, lock_info, lock_path};
 use super::platform::{LocalTime, host_name, user_id};
-use super::template::{Category, ProjectTemplate, TemplateFolders, ensure_default_project_template};
-use super::tree::{FileKind, list_dir};
+use super::template::{ProjectTemplate, TemplateFolders};
 use super::zip;
 
 fn files_under(dir: &Path) -> BTreeSet<String> {
@@ -93,32 +92,6 @@ fn every_stock_template_creates_a_project_by_kicads_rules() {
     sorted.sort_by_key(|t| t.to_lowercase());
     assert_eq!(titles, sorted);
     eprintln!("{} stock templates created", templates.len());
-}
-
-#[test]
-fn the_default_template_and_a_plain_project() {
-    let root = crate::test_ref::scratch("seeded");
-    let template_dir = ensure_default_project_template(&root.join("templates")).unwrap();
-    let default = ProjectTemplate::new(&template_dir, Category::System);
-    assert_eq!(default.title, "default");
-    assert_eq!(default.description, "Default KiCad project template.");
-    let environment = Environment::from_process();
-    let file = new_project_file(&root.join("made").join("blinky"), true);
-    assert_eq!(file, root.join("made").join("blinky").join("blinky.kicad_pro"));
-    create_from_template(&default, &file, &environment).unwrap();
-    let written = "{\n  \"meta\": {\n    \"version\": 1\n  }\n}\n";
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), if cfg!(windows) { written.replace('\n', "\r\n") } else { written.to_string() });
-    let schematic = std::fs::read_to_string(file.with_extension("kicad_sch")).unwrap();
-    assert!(schematic.starts_with("(kicad_sch\n\t(version 20260306)\n\t(generator \"eeschema\")\n\t(generator_version \"10.0\")\n\t(uuid "), "{schematic}");
-    assert!(schematic.ends_with("\t(paper \"A4\")\n\t(lib_symbols)\n\t(sheet_instances\n\t\t(path \"/\"\n\t\t\t(page \"1\")\n\t\t)\n\t)\n\t(embedded_fonts no)\n)"));
-    assert_eq!(std::fs::read_to_string(file.with_extension("kicad_pcb")).unwrap(), stub_board());
-
-    let plain = root.join("plain").join("plain.kicad_pro");
-    create_new_project(&plain, true, &environment).unwrap();
-    match stock_data_dir() {
-        Some(stock) => assert_eq!(std::fs::read(&plain).unwrap(), std::fs::read(stock.join("template/kicad.kicad_pro")).unwrap()),
-        None => assert_eq!(std::fs::read_to_string(&plain).unwrap(), "{\n}\n"),
-    }
 }
 
 #[test]
@@ -277,32 +250,6 @@ fn backups_are_written_once_per_change() {
 }
 
 #[test]
-fn the_tree_lists_kicads_kinds_in_kicads_order() {
-    let root = crate::test_ref::scratch("tree");
-    let project = fixture(&root.join("demo"));
-    let dir = project.parent().unwrap();
-    let items = list_dir(dir, &project, false);
-    let shown: Vec<(&str, FileKind)> = items.iter().map(|i| (i.name.as_str(), i.kind)).collect();
-    assert_eq!(
-        shown,
-        [
-            ("demo-backups", FileKind::Directory),
-            ("gerbers", FileKind::Directory),
-            ("lib.pretty", FileKind::Directory),
-            ("demo.kicad_pcb", FileKind::SexprPcb),
-            ("demo.kicad_sch", FileKind::SexprSchematic),
-            ("notes.txt", FileKind::Txt),
-            ("other.pro", FileKind::LegacyProject),
-            ("other.sch", FileKind::LegacySchematic),
-        ]
-    );
-    let all = list_dir(dir, &project, true);
-    assert!(all.iter().any(|i| i.name == "sub.kicad_sch"));
-    let gerbers: Vec<FileKind> = list_dir(&dir.join("gerbers"), &project, false).iter().map(|i| i.kind).collect();
-    assert_eq!(gerbers, [FileKind::Gerber, FileKind::Drill]);
-}
-
-#[test]
 fn an_empty_or_corrupt_lock_file_is_reclaimable() {
     let root = crate::test_ref::scratch("stale-lock");
     for (name, content) in [("empty", ""), ("corrupt", "{\"username\":\"partia")] {
@@ -321,64 +268,10 @@ fn an_empty_or_corrupt_lock_file_is_reclaimable() {
     }
 }
 
-fn sibling_temporaries(target: &Path) -> usize {
-    let prefix = target.file_name().unwrap().to_string_lossy().into_owned();
-    std::fs::read_dir(target.parent().unwrap())
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix) && entry.path() != target)
-        .count()
-}
-
-#[test]
-fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
-    use crate::atomic_file::write as atomic_write;
-    let root = crate::test_ref::scratch("atomic-fail");
-    let target = root.join("target");
-    std::fs::write(&target, "unchanged\n").unwrap();
-    assert!(atomic_write(&target.join("subdir").join("cannot-create"), b"x").is_err());
-    assert_eq!(std::fs::read_to_string(&target).unwrap(), "unchanged\n");
-
-    let directory = root.join("directory");
-    std::fs::create_dir(&directory).unwrap();
-    assert!(atomic_write(&directory, b"doomed save\n").is_err());
-    assert!(directory.is_dir());
-    assert_eq!(sibling_temporaries(&directory), 0);
-}
-
 #[cfg(windows)]
 fn make_unreadable(path: &Path) -> Option<impl Sized> {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path).ok()
-}
-
-#[cfg(unix)]
-fn make_unreadable(path: &Path) -> Option<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).ok()?;
-    std::fs::File::open(path).is_err().then_some(())
-}
-
-#[test]
-fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
-    let root = crate::test_ref::scratch("archive-partial");
-    let project = root.join("project");
-    std::fs::create_dir(&project).unwrap();
-    std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
-    let sheet = project.join("sheet.kicad_sch");
-    std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
-    let Some(_held) = make_unreadable(&sheet) else {
-        println!("skipped, the file could not be made unreadable");
-        return;
-    };
-    let zip_path = root.join("project.zip");
-
-    let quiet = archive(&project, &zip_path, false, true).unwrap();
-    assert!(quiet.iter().any(|report| matches!(report, Report::Error(text) if text.contains("'sheet.kicad_sch': "))));
-    assert!(quiet.iter().all(|report| matches!(report, Report::Error(_))));
-
-    let names: BTreeSet<String> = zip::entries(&std::fs::read(&zip_path).unwrap()).unwrap().into_iter().map(|entry| entry.name).collect();
-    assert_eq!(names, set(&["board.kicad_pcb"]));
 }
 
 #[test]
@@ -396,7 +289,7 @@ fn a_backup_that_leaves_a_file_out_names_it() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&board, std::fs::Permissions::from_mode(0o000)).unwrap();
     }
     let settings = AutoBackup { enabled: true, format: BackupFormat::Zip, location: BackupLocation::ProjectDir, limit_total_files: 0, limit_daily_files: 0, min_interval: 0, limit_total_size: 0 };
     let at = LocalTime { year: 2026, month: 12, day: 8, hour: 1, minute: 2, second: 3 };

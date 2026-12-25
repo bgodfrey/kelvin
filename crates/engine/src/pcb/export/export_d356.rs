@@ -71,7 +71,7 @@ fn compute_pad_access_code(pcb: &Board, layer_mask: Lset) -> i32 {
 }
 
 fn iu_to_d356(iu: i32, clamp: i32) -> i32 {
-    ki_round(iu as f64 / (IU_PER_MILS / 10.0)).clamp(-clamp, clamp)
+    ki_round(f64::from(iu) / (IU_PER_MILS / 10.0)).clamp(-clamp, clamp)
 }
 
 fn via_access_code(pcb: &Board, top_layer: PcbLayerId, bottom_layer: PcbLayerId) -> i32 {
@@ -131,7 +131,7 @@ fn sanitize_d356_name(netname: &str, upper: bool) -> String {
     netname
         .encode_utf16()
         .map(|unit| match unit {
-            0x21..=0x7e if upper && (b'a' as u16..=b'z' as u16).contains(&unit) => (unit as u8 - b'a' + b'A') as char,
+            0x21..=0x7e if upper && (u16::from(b'a')..=u16::from(b'z')).contains(&unit) => (unit as u8 - b'a' + b'A') as char,
             0x21..=0x7e => unit as u8 as char,
             _ => '?',
         })
@@ -234,14 +234,14 @@ impl<'a> Ipc356dWriter<'a> {
         for candidate in canon_count.keys() {
             d356_net_set.insert(candidate.clone());
         }
-        for (netname, canon) in d356_net_map.iter_mut() {
+        for (netname, canon) in &mut d356_net_map {
             let candidate = sanitize_d356_name(netname, true);
             if candidate.encode_utf16().count() <= 14 && candidate != nc && canon_count[&candidate] == 1 {
                 *canon = candidate;
             }
         }
         let mut alias_index = 0;
-        for (netname, canon) in d356_net_map.iter_mut() {
+        for (netname, canon) in &mut d356_net_map {
             if !canon.is_empty() {
                 continue;
             }
@@ -343,6 +343,6 @@ impl<'a> Ipc356dWriter<'a> {
         write_record(&mut out, "P  IMAGE PRIMARY");
         self.write_d356_records(&mut records, &mut out);
         write_record(&mut out, "999");
-        crate::richio::write_text(filename.as_ref(), &out).is_ok()
+        crate::richio::write_text(filename, &out).is_ok()
     }
 }

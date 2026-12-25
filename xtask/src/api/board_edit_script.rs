@@ -95,11 +95,11 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     );
     send(
         "SetBoardOrigin (other board)",
-        request(token, &bc::SetBoardOrigin { board: Some(other.clone()), r#type: bc::BoardOriginType::BotGrid as i32, origin: point(1, 1) }),
+        request(token, &bc::SetBoardOrigin { board: Some(other), r#type: bc::BoardOriginType::BotGrid as i32, origin: point(1, 1) }),
         error(token, ApiStatusCode::AsBadRequest, missing_document),
     );
-    send("SetBoardOrigin (restore grid)", request(token, &set_origin(bc::BoardOriginType::BotGrid, point(grid.x as i64, grid.y as i64))), ok(token, &()));
-    send("SetBoardOrigin (restore drill)", request(token, &set_origin(bc::BoardOriginType::BotDrill, point(drill.x as i64, drill.y as i64))), ok(token, &()));
+    send("SetBoardOrigin (restore grid)", request(token, &set_origin(bc::BoardOriginType::BotGrid, point(i64::from(grid.x), i64::from(grid.y)))), ok(token, &()));
+    send("SetBoardOrigin (restore drill)", request(token, &set_origin(bc::BoardOriginType::BotDrill, point(i64::from(drill.x), i64::from(drill.y)))), ok(token, &()));
     let now = origins(shared);
     checks.push(("SetBoardOrigin (restored)", now.0 == grid && now.1 == drill, format!("grid {:?}, drill {:?}", now.0, now.1)));
     for (label, passed, detail) in checks {
@@ -182,7 +182,7 @@ fn flip_items(
             checks.push(("FlipItems (stored track)", same_but_net(&BoardTrack::Track(flipped.clone()), &stored), format!("stored {stored:?}, expected {flipped:?}")));
             let BoardTrack::Track(stored_segment) = stored else { continue };
             let ctx = BoardCtx::new(&board, board_uuid);
-            let mut back = stored_segment.clone();
+            let mut back = stored_segment;
             back.layer = before.layer;
             if direction == bc::BoardFlipDirection::BfdLeftRight {
                 back.end.x = before.end.x;

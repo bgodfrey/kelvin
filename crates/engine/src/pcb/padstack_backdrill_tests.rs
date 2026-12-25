@@ -1,12 +1,8 @@
 use crate::geom::V2;
 
-use super::board::Board;
-use super::footprint::Footprint;
-use super::layer::{B_CU, B_MASK, F_CU, F_MASK, IN1_CU, Lset, PcbLayerId, UNDEFINED_LAYER};
-use super::pad::{Pad, PadAttrib};
-use super::padstack::{DrillProps, DrillShape, PadShape, Padstack};
+use super::layer::{B_CU, F_CU, IN1_CU, PcbLayerId, UNDEFINED_LAYER};
+use super::padstack::{DrillProps, DrillShape, Padstack};
 use super::padstack_backdrill::BackdrillMode;
-use super::track::{BoardTrack, Via};
 use super::units::mm_to_iu;
 
 const IN2_CU: PcbLayerId = PcbLayerId(6);
@@ -130,69 +126,4 @@ fn backdrill_editing_cases() {
         }),
     ];
     crate::test_ref::run_cases(&cases);
-}
-
-fn pad(attribute: PadAttrib, mask: Lset, mm: f64, drill_mm: f64, at: V2) -> Pad {
-    let mut pad = Pad::new(V2::default(), 2);
-    pad.set_attribute(attribute);
-    pad.padstack.layer_set = mask;
-    pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
-    pad.padstack.set_size(square(mm), F_CU);
-    pad.padstack.drill.size = square(drill_mm);
-    pad.pos = at;
-    pad
-}
-
-fn written_after(board: &Board, token: &str) -> String {
-    let text = crate::pcb::write_board(board);
-    let start = text.find(token).expect("the item is written");
-    text[start..].to_string()
-}
-
-fn board_with_pad(pad: Pad) -> Board {
-    let mut board = Board::default();
-    let mut footprint = Footprint::new();
-    footprint.pads.push(pad);
-    board.footprints.push(footprint.into());
-    board
-}
-
-#[test]
-fn tenting_write_cases() {
-    let cases: [(&str, fn()); 5] = [
-        ("a_through_hole_pad_without_explicit_tenting_has_no_tenting_block_in_the_footprint", || {
-            let plated = pad(PadAttrib::Pth, Pad::pth_mask(), 1.5, 0.8, V2::default());
-            assert!(plated.padstack.front_mask.is_none() && plated.padstack.back_mask.is_none());
-            assert!(!written_after(&board_with_pad(plated), "(footprint").contains("(tenting"));
-        }),
-        ("a_through_hole_pad_with_explicit_tenting_writes_the_tenting_block", || {
-            let mut plated = pad(PadAttrib::Pth, Pad::pth_mask(), 1.5, 0.8, V2::default());
-            plated.padstack.front_mask = Some(true);
-            assert!(written_after(&board_with_pad(plated), "(footprint").contains("(tenting"));
-        }),
-        ("a_not_plated_pad_without_explicit_tenting_has_no_tenting_block", || {
-            let unplated = pad(PadAttrib::Npth, Lset::of(&[F_CU, B_CU, F_MASK, B_MASK]), 1.0, 1.0, V2 { x: mm_to_iu(5.0), y: 0 });
-            assert!(unplated.padstack.front_mask.is_none() && unplated.padstack.back_mask.is_none());
-            assert!(!written_after(&board_with_pad(unplated), "(footprint").contains("(tenting"));
-        }),
-        ("a_via_without_explicit_tenting_has_no_tenting_block", || {
-            assert!(!written_after(&board_with_via(None, None), "(via").contains("(tenting"));
-        }),
-        ("a_via_with_explicit_tenting_writes_the_tenting_block", || {
-            assert!(written_after(&board_with_via(Some(false), Some(false)), "(via").contains("(tenting"));
-        }),
-    ];
-    crate::test_ref::run_cases(&cases);
-}
-
-fn board_with_via(front: Option<bool>, back: Option<bool>) -> Board {
-    let mut board = Board::default();
-    let mut via = Via::new();
-    via.padstack.copper_layer_mut(F_CU).shape.size = square(0.8);
-    via.padstack.drill.size = square(0.4);
-    assert!(via.padstack.front_mask.is_none() && via.padstack.back_mask.is_none());
-    via.padstack.front_mask = front;
-    via.padstack.back_mask = back;
-    board.tracks.push(BoardTrack::Via(via));
-    board
 }

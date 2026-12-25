@@ -59,7 +59,7 @@ fn done(command: &str, rest: &[String]) -> Result<String, String> {
             text
         }
         ("allow", []) => {
-            let folder = engine.design().dir.clone();
+            let folder = &engine.design().dir;
             sheets::allow_downloads(&folder).map_err(|error| error.to_string())?;
             let asked = sheets::sites(&folder);
             let asked = if asked.is_empty() { "none yet".to_owned() } else { asked.join(", ") };
@@ -71,7 +71,7 @@ fn done(command: &str, rest: &[String]) -> Result<String, String> {
             format!("Finding {id} is dismissed.\n")
         }
         ("clear", []) => {
-            let folder = engine.design().dir.clone();
+            let folder = &engine.design().dir;
             let bytes = sheets::size(&folder);
             sheets::clear(&folder).map_err(|error| error.to_string())?;
             format!("Deleted {} MB of datasheets. Findings are kept.\n", bytes.div_ceil(1_000_000))

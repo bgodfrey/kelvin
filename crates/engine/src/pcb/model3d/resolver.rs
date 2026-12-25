@@ -5,14 +5,41 @@ use std::path::{Path, PathBuf};
 
 use std::sync::OnceLock;
 
+use crate::pcb::board::Board;
+use crate::pcb::embedded::EmbeddedFile;
+use crate::pcb::footprint::Footprint;
+use crate::project::embedded_sheet::embedded_file_path;
 use crate::project::env_vars::{versioned_env_var_name, Environment};
 use crate::project::project_file::ProjectFile;
+use crate::project::EMBED_PREFIX;
 
 use super::substitution::{is_wrl_extension, StepCatalog};
 
 struct SearchPath {
     alias: String,
     path_exp: String,
+}
+
+#[derive(Default)]
+pub struct ModelOrigin<'a> {
+    pub folder: String,
+    pub owner: Option<(&'a Board, &'a Footprint)>,
+}
+
+impl<'a> ModelOrigin<'a> {
+    pub fn of(board: &'a Board, footprint: &'a Footprint, libraries: &[(String, PathBuf)]) -> ModelOrigin<'a> {
+        let library = libraries.iter().find(|(nickname, _)| *nickname == footprint.fpid.library);
+        ModelOrigin { folder: library.map(|(_, path)| path.to_string_lossy().into_owned()).unwrap_or_default(), owner: Some((board, footprint)) }
+    }
+}
+
+fn embedded_file<'a>(board: &'a Board, footprint: &'a Footprint, link: &str) -> Option<&'a EmbeddedFile> {
+    let name = link.strip_prefix(EMBED_PREFIX)?;
+    footprint.embedded_files.get(name).or_else(|| board.embedded_files.get(name))
+}
+
+pub fn model_key<'a>(board: &'a Board, footprint: &'a Footprint, file_name: &'a str) -> &'a str {
+    embedded_file(board, footprint, file_name).map_or(file_name, |file| &file.data_hash)
 }
 
 pub struct FilenameResolver {
@@ -59,13 +86,14 @@ impl FilenameResolver {
         self.environment.expand(text, false)
     }
 
-    pub fn resolve_path(&self, file_name: &str, working_path: &str) -> Option<PathBuf> {
+    pub fn resolve_path(&self, file_name: &str, origin: &ModelOrigin) -> Option<PathBuf> {
         if file_name.is_empty() {
             return None;
         }
         let tname = self.expand(file_name);
-        if tname.starts_with("kicad-embed://") {
-            return None;
+        if tname.starts_with(EMBED_PREFIX) {
+            let (board, footprint) = origin.owner?;
+            return embedded_file_path(embedded_file(board, footprint, &tname)?);
         }
         if Path::new(&tname).is_file() {
             return Some(normalize(Path::new(&tname)));
@@ -83,8 +111,8 @@ impl FilenameResolver {
                 return Some(normalize(Path::new(&full)));
             }
         }
-        if !working_path.is_empty() && !tname.starts_with(':') {
-            let full = Path::new(working_path).join(&tname);
+        if !origin.folder.is_empty() && !tname.starts_with(':') {
+            let full = Path::new(&origin.folder).join(&tname);
             if full.is_file() {
                 return Some(normalize(&full));
             }
@@ -103,8 +131,8 @@ impl FilenameResolver {
         self.expand(file_name)
     }
 
-    pub fn resolve_for_load(&self, file_name: &str, working_path: &str) -> Option<PathBuf> {
-        self.resolve_path(file_name, working_path).or_else(|| {
+    pub fn resolve_for_load(&self, file_name: &str, origin: &ModelOrigin) -> Option<PathBuf> {
+        self.resolve_path(file_name, origin).or_else(|| {
             if !self.substitute_missing_wrl || !is_wrl_extension(file_name) {
                 return None;
             }

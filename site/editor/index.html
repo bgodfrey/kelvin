@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PCB editor with schematic, board and 3D in one window | Kelvin</title>
+    <meta name="description" content="Kelvin is a free PCB editor with six views in one window, a command palette and a GPU-rendered canvas. It opens and saves KiCad 10 projects." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>Six PCB editors. One window.</h1>
+      <p class="doc-lead">KiCad gives the schematic, board, 3D, Gerber, footprint and symbol editors a window each. Kelvin puts all six in one, on a GPU canvas, and used <strong>59% less memory</strong> with a Jetson AGX Thor board open. It’s free and opens your KiCad 10 projects as they are.</p>
+      <figure class="shot doc-hero">
+        <div class="shot-frame"><img src="/shots/board-1280.webp" width="1280" height="800" alt="Kelvin’s board editor with the Board, Schematic and 3D switch at the top, layers on the left and editing tools along the bottom" fetchpriority="high" /></div>
+        <figcaption>The PIC programmer demo in the Board view. Schematic and 3D are one click away in the title bar.</figcaption>
+      </figure>
+
+      <h2 id="split">Can I see the schematic beside the board?</h2>
+      <p>Yes. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>\</kbd> to split the window, then pick the schematic, board or 3D view for the other side. Turn on <strong>Link Selection</strong> and a part you select in the schematic is selected on the board too.</p>
+
+      <h2 id="palette">Does it have a command palette?</h2>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>K</kbd>, or <kbd>Cmd</kbd>+<kbd>K</kbd> on a Mac. One search covers commands, parts, nets and check findings. Type <code>@U3</code> to jump to a part, <code>#GND</code> for a net or <code>&gt;</code> for commands only. <a href="/manual/window/#search-and-the-command-palette">See every prefix</a>.</p>
+
+      <h2 id="gpu">Is the 2D canvas drawn on the GPU?</h2>
+      <p>Yes. The board, schematic and 3D views are drawn through <code>wgpu</code>, and the editor is written in Rust. With the Jetson AGX Thor board open and idle, Kelvin used 242 MiB of memory and KiCad 10.0.8 used 587 MiB. <a href="/speed/">Compare timings and memory by board</a>.</p>
+
+      <h2 id="switch">Will my KiCad projects still work?</h2>
+      <p>Kelvin reads and saves the same project, schematic and board files, and it keeps its settings apart from KiCad’s. You can go back to KiCad at any time. <a href="/kicad/">See what’s different</a>, including where KiCad is still the better choice.</p>
+      <p>Kelvin is an early beta, so start with a copy of your project. <a href="/#download">Download it</a> for macOS on Apple silicon, Windows or Linux.</p>
+    </main>
+  </body>
+</html>

@@ -125,7 +125,7 @@ pub(crate) fn field_name(key: String, label: &str, c: &Colors) -> El {
         .role("button")
         .label(format!("Edit field {label}"))
         .motion(motion::FAST)
-        .child(Cut::Tail.text(label.to_owned()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))
+        .child(Cut::Tail.text(label).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))
 }
 
 pub(crate) struct AddField<'a> {
@@ -161,6 +161,6 @@ pub(crate) fn add_field(k: &Kit, of: AddField, c: &Colors) -> El {
         .on_press_tx(add)
         .build(k)
         .key(format!("{}-add", of.key));
-    let error = of.error.map(|message| text(message.to_owned()).font(ty::LABEL).color(c.error).wrap().w_full());
+    let error = of.error.map(|message| text(message).font(ty::LABEL).color(c.error).wrap().w_full());
     col().px(space::ROW_PAD).py(8.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(button)).children(error)
 }

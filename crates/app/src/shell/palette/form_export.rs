@@ -262,7 +262,7 @@ fn follow_suffix(form: &mut Form, values: &Value) {
     }
     let path = export.path.text.trim();
     if !path.is_empty() {
-        export.path = TextEdit::new(&Path::new(path).with_extension(suffix).to_string_lossy().into_owned());
+        export.path = TextEdit::new(Path::new(path).with_extension(suffix).to_string_lossy().into_owned());
         export.replace = false;
     }
 }
@@ -588,6 +588,9 @@ pub fn poll(s: &mut State) -> bool {
 }
 
 fn settle(s: &mut State, running: Running, result: Result<Written, String>) {
+    if result.as_ref().is_ok_and(|(files, _)| !files.is_empty()) {
+        crate::usage::counted(s, crate::usage::Counter::Exports);
+    }
     if let Some(then) = running.then {
         return then(s, result);
     }
@@ -810,6 +813,6 @@ pub fn output_field(form: &Form, c: &Colors) -> Option<El> {
             .child(head)
             .child(boxed)
             .children((!note.is_empty()).then(|| text(note).font(ty::LABEL).color(c.ink_muted).wrap()))
-            .children(export.notice.as_ref().map(|notice| text(notice.clone()).font(ty::LABEL).color(c.warning).wrap())),
+            .children(export.notice.as_ref().map(|notice| text(notice).font(ty::LABEL).color(c.warning).wrap())),
     )
 }

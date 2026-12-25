@@ -89,8 +89,8 @@ impl Circle {
 
     pub fn contains(&self, p: V2) -> bool {
         let distance = (p.to_v2l() - self.center.to_v2l()).euclidean_norm();
-        distance <= self.radius as i64 + MIN_PRECISION_IU as i64
-            && distance >= self.radius as i64 - MIN_PRECISION_IU as i64
+        distance <= i64::from(self.radius) + i64::from(MIN_PRECISION_IU)
+            && distance >= i64::from(self.radius) - i64::from(MIN_PRECISION_IU)
     }
 
     pub fn contains_mut(&mut self, p: V2) -> bool {
@@ -110,7 +110,7 @@ impl Circle {
         if vec.x == 0.0 && vec.y == 0.0 {
             vec.x = 1.0;
         }
-        vec.resize(self.radius as f64) + self.center.to_v2d()
+        vec.resize(f64::from(self.radius)) + self.center.to_v2d()
     }
 
     pub fn furthest_point(&self, p: V2) -> V2 {
@@ -125,8 +125,8 @@ impl Circle {
         let mut retval = Vec::new();
         let vec_c_to_c = circle.center.to_v2l() - self.center.to_v2l();
         let d = vec_c_to_c.euclidean_norm();
-        let r1 = self.radius as i64;
-        let r2 = circle.radius as i64;
+        let r1 = i64::from(self.radius);
+        let r2 = i64::from(circle.radius);
         if d > r1 + r2 || d < (r1 - r2).abs() {
             return retval;
         }
@@ -138,7 +138,7 @@ impl Circle {
         if r1sq_minus_xsq < 0 {
             return retval;
         }
-        let y = ki_round((r1sq_minus_xsq as f64).sqrt()) as i64;
+        let y = i64::from(ki_round((r1sq_minus_xsq as f64).sqrt()));
         let rot_angle = EdaAngle::from_vector_d(vec_c_to_c.to_v2d());
         let mut solution1 = V2::new(x as i32, y as i32);
         rotate_point(&mut solution1, -rot_angle);
@@ -161,8 +161,8 @@ impl Circle {
         let mut retval = Vec::new();
         let m = line.line_project(self.center);
         let om_dist = (m.to_v2l() - V2L::from(self.center)).euclidean_norm();
-        let r = self.radius as i64;
-        let prec = MIN_PRECISION_IU as i64;
+        let r = i64::from(self.radius);
+        let prec = i64::from(MIN_PRECISION_IU);
         if om_dist > r + prec {
             return retval;
         } else if om_dist <= r + prec && om_dist >= r - prec {

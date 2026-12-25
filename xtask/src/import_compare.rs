@@ -172,7 +172,7 @@ fn cli_args(format: &str, kind: Kind, input: &Path, out: &Path) -> Vec<String> {
     let mut args: Vec<String> = match kind {
         Kind::Board => ["pcb", "import", "--format", format, "--report-format", "json", "--report-file"]
             .into_iter()
-            .map(str::to_string)
+            .map(str::to_owned)
             .chain([path(&out.join(REPORT)), "-o".to_string()])
             .collect(),
         Kind::Library => vec!["fp".into(), "upgrade".into(), "--output".into()],
@@ -435,7 +435,7 @@ fn render_cache(list: &List) -> RenderCache {
     for polygon in list.children().filter(|c| c.name() == "polygon") {
         let mut points = Vec::new();
         for xy in polygon.children().filter(|c| c.name() == "pts").flat_map(List::children) {
-            if let (Some(x), Some(y)) = (xy.atom(0).and_then(|a| a.f64()), xy.atom(1).and_then(|a| a.f64())) {
+            if let (Some(x), Some(y)) = (xy.atom(0).and_then(kelvin_engine::sexpr::Atom::f64), xy.atom(1).and_then(kelvin_engine::sexpr::Atom::f64)) {
                 points.push((x, y));
             }
         }

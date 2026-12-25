@@ -156,7 +156,7 @@ mod tests {
         }
     }),
         ];
-        crate::test_ref::run_cases(&cases);
+        crate::test_ref::run_cases(cases);
     }
 
 }

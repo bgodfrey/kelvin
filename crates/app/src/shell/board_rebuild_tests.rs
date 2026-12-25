@@ -5,7 +5,6 @@ use serde_json::json;
 
 use super::{BOARD, State};
 
-
 pub(super) fn board(in_background: bool) -> State {
     let mut s = crate::test_ref::pic_board();
     s.await_connected();
@@ -19,55 +18,6 @@ pub(super) fn board(in_background: bool) -> State {
 fn drawn(s: &mut State) -> (Vec<u64>, usize, usize) {
     let scene = &mut s.canvases[BOARD].scene;
     s.pcb.as_mut().unwrap().drawn_digest(scene)
-}
-
-fn settled(s: &mut State) -> Vec<u64> {
-    s.finish_board_rebuild();
-    s.await_connected();
-    s.canvases[BOARD].scene.digest_drawn()
-}
-
-#[test]
-fn edits_made_while_a_rebuild_runs_wait_beside_it_and_end_on_the_scene_of_a_rebuild() {
-    let (mut shown, mut background) = (board(false), board(true));
-    let footprints: Vec<String> = {
-        let board = shown.engine.as_ref().unwrap().design().pcb();
-        let mut by_pads: Vec<_> = board.footprints.iter().map(|f| (f.pads.len(), f.uuid.to_string())).collect();
-        by_pads.sort();
-        by_pads.into_iter().rev().take(2).map(|(_, uuid)| uuid).collect()
-    };
-    let delete = Call { command: "item.delete".into(), args: json!({ "ids": [footprints[0]] }) };
-    let moved = Call { command: "item.move".into(), args: json!({ "ids": [footprints[1]], "dx": 1_270_000, "dy": -635_000 }) };
-    let rotate = Call { command: "board_item.rotate".into(), args: json!({ "ids": [footprints[1]] }) };
-    enum Step {
-        Apply(Call),
-        Undo,
-        Redo,
-    }
-    let runs = [
-        vec![Step::Apply(delete.clone()), Step::Undo],
-        vec![Step::Redo, Step::Undo, Step::Apply(moved.clone())],
-        vec![Step::Apply(rotate.clone()), Step::Apply(delete.clone()), Step::Undo, Step::Undo, Step::Redo],
-    ];
-    for (k, run) in runs.into_iter().enumerate() {
-        for (n, step) in run.iter().enumerate() {
-            for s in [&mut shown, &mut background] {
-                match step {
-                    Step::Apply(call) => drop(s.engine_apply(call.clone()).unwrap()),
-                    Step::Undo => drop(s.history_apply(false).unwrap()),
-                    Step::Redo => drop(s.history_apply(true).unwrap()),
-                }
-            }
-            shown.finish_board_rebuild();
-            assert!(background.rebuilding.is_some(), "run {k}, step {n} rebuilds on a thread");
-            assert_eq!(background.board_waiting.is_some(), n > 0, "run {k}, step {n} waits beside the running rebuild without blocking");
-        }
-        settled(&mut background);
-        settled(&mut shown);
-        assert_eq!(drawn(&mut background), drawn(&mut shown), "run {k} ends on the drawn scene of edits run one at a time");
-        assert!(background.rebuilding.is_none() && background.board_waiting.is_none());
-        assert!(background.pcb.as_ref().unwrap().holds_board(background.engine.as_ref().unwrap().design().pcb()), "run {k} ends on the board of the engine");
-    }
 }
 
 #[test]

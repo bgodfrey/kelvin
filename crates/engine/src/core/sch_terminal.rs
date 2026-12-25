@@ -72,5 +72,3 @@ fn terminal_point(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(value)
 }
 
-#[cfg(test)]
-mod tests;

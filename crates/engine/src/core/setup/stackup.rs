@@ -200,7 +200,7 @@ fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), C
         && name != item.type_name
     {
         if item.item_type != StackupItemType::Dielectric {
-            return Err(CommandError::argument(arg, "only a dielectric layer has a type to choose".to_string()));
+            return Err(CommandError::bad_argument(arg, "only a dielectric layer has a type to choose"));
         }
         if name != "core" && name != "prepreg" {
             return Err(CommandError::argument(arg, format!("a dielectric type is core or prepreg, not {name:?}")));
@@ -209,10 +209,10 @@ fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), C
     }
     let Some(sublayers) = entry.get("sublayers") else { return Ok(()) };
     let Value::Array(sublayers) = sublayers else {
-        return Err(CommandError::argument(arg, "sublayers is a list".to_string()));
+        return Err(CommandError::bad_argument(arg, "sublayers is a list"));
     };
     if sublayers.is_empty() || (item.item_type != StackupItemType::Dielectric && sublayers.len() > 1) {
-        return Err(CommandError::argument(arg, "a dielectric has one or more sublayers, another item has one".to_string()));
+        return Err(CommandError::bad_argument(arg, "a dielectric has one or more sublayers, another item has one"));
     }
     let previous = std::mem::take(&mut item.sublayers);
     for (index, given) in sublayers.iter().enumerate() {
@@ -231,7 +231,7 @@ fn apply_entry(item: &mut StackupItem, entry: &Value, arg: &str) -> Result<(), C
             && let Some(thickness) = number(&given, "thickness", &at)?
         {
             if thickness.fract() != 0.0 || thickness.abs() > f64::from(i32::MAX) {
-                return Err(CommandError::argument(&format!("{at}.thickness"), "a thickness is a whole number of nanometres; thickness_mm takes millimetres".to_string()));
+                return Err(CommandError::bad_argument(&format!("{at}.thickness"), "a thickness is a whole number of nanometres; thickness_mm takes millimetres"));
             }
             prms.thickness = thickness as i32;
         }
@@ -287,7 +287,7 @@ fn check_items(items: &[StackupItem]) -> Result<(), CommandError> {
 fn copper_count(board: &Board, args: &Args) -> Result<i32, CommandError> {
     match args.opt_int("copper_layers") {
         Some(n) if (2..=32).contains(&n) && n % 2 == 0 => Ok(n as i32),
-        Some(_) => Err(CommandError::argument("copper_layers", "the value is an even number from 2 to 32".to_string())),
+        Some(_) => Err(CommandError::bad_argument("copper_layers", "the value is an even number from 2 to 32")),
         None => Ok(board.copper_layer_count),
     }
 }
@@ -301,7 +301,7 @@ fn chosen_items(board: &Board, args: &Args, count: i32) -> Result<(Lset, Vec<Sta
     let mut items = panel_items(board);
     if let Some(given) = args.opt_json("items") {
         let Value::Array(given) = given else {
-            return Err(CommandError::argument("items", "the value is a list".to_string()));
+            return Err(CommandError::bad_argument("items", "the value is a list"));
         };
         for (index, entry) in given.iter().enumerate() {
             let arg = format!("items[{index}]");
@@ -313,7 +313,7 @@ fn chosen_items(board: &Board, args: &Args, count: i32) -> Result<(Lset, Vec<Sta
                 (None, Some(id)) => items.iter_mut().find(|item| item.layer == UNDEFINED_LAYER && i64::from(item.dielectric_layer_id) == id),
                 (None, None) => None,
             };
-            let target = target.ok_or_else(|| CommandError::argument(&arg, "the entry names no stackup item".to_string()))?;
+            let target = target.ok_or_else(|| CommandError::bad_argument(&arg, "the entry names no stackup item"))?;
             apply_entry(target, entry, &arg)?;
         }
     }
@@ -339,7 +339,7 @@ fn stackup_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(items_on_removed(&removed));
     }
     let thickness = chosen.iter().filter(|item| item.is_thickness_editable()).flat_map(|item| &item.sublayers).try_fold(0i32, |total, prms| total.checked_add(prms.thickness))
-        .ok_or_else(|| CommandError::argument("items", "total board thickness exceeds 2147.483647 mm".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("items", "total board thickness exceeds 2147.483647 mm"))?;
     let layers_changed = enabled != board.enabled_layers;
     let source = board_stackup(board);
     commit.edit_board_settings(|settings| {
@@ -421,7 +421,7 @@ fn finish_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if let Some(name) = args.opt_text("edge_connector") {
-        let index = EDGE_CONNECTORS.iter().position(|e| *e == name).ok_or_else(|| CommandError::argument("edge_connector", "the value is none, yes, or bevelled".to_string()))?;
+        let index = EDGE_CONNECTORS.iter().position(|e| *e == name).ok_or_else(|| CommandError::bad_argument("edge_connector", "the value is none, yes, or bevelled"))?;
         stackup.edge_connector_constraints = index as i32;
     }
     set_if_given(&mut stackup.edge_plating, args.opt_bool("edge_plating"));

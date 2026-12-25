@@ -64,6 +64,7 @@ pub mod vector2d;
 pub mod vector3;
 pub mod vector_utils;
 pub mod vertex_set;
+pub mod xyz;
 
 pub use vector2d::{V2, V2D, V2L};
 

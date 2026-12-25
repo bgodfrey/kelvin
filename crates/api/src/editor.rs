@@ -54,7 +54,7 @@ pub struct Commits {
 }
 
 fn commit_key(connection: u64, client: &str) -> (u64, String) {
-    (connection, client.to_string())
+    (connection, client.to_owned())
 }
 
 impl Commits {
@@ -136,14 +136,14 @@ impl Commits {
                 return Err(bad_request("the board is not open"));
             };
             fill_footprint_render_caches(board, &mut footprint);
-            calls.push(Call { command: REPLACE_TYPED.to_string(), args: serde_json::json!({ "index": typed.len() }) });
+            calls.push(Call { command: REPLACE_TYPED.to_owned(), args: serde_json::json!({ "index": typed.len() }) });
             typed.push(BoardItem::Footprint(footprint));
         }
         if calls.is_empty() {
             return Ok(());
         }
         let label = if message.is_empty() { DEFAULT_COMMIT_MESSAGE } else { message };
-        as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label: label.to_string(), author, calls }, Typed { nets: Some(nets), items: typed, ..Typed::default() }))
+        as_client(engine, client, |engine, author| engine.apply_typed(Transaction { label: label.to_owned(), author, calls }, Typed { nets: Some(nets), items: typed, ..Typed::default() }))
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
     }
@@ -203,7 +203,7 @@ fn as_client<T>(engine: &mut Engine, client: &str, edit: impl FnOnce(&mut Engine
     let name = if client.is_empty() { "API client" } else { client };
     let run = engine.agent_run();
     engine.set_agent_run(None);
-    let edited = edit(engine, Author::Agent { name: name.to_string() });
+    let edited = edit(engine, Author::Agent { name: name.to_owned() });
     engine.set_agent_run(run);
     edited
 }

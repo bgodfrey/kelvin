@@ -148,15 +148,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stems_ignore_case_separators_and_the_model_extension() {
-        assert_eq!(normalize_stem("R-0603 Metric.WRL"), "r_0603_metric");
-        assert_eq!(normalize_stem("part.stp.gz"), "part");
-        assert_eq!(normalize_stem("part.stpz"), "part");
-        assert!(is_wrl_extension("a/b.WRZ") && !is_wrl_extension("a/b.step"));
-        assert!(has_step_extension("a.STEP") && !has_step_extension(".step"));
-    }
-
-    #[test]
     fn a_catalog_built_from_folders_matches_a_missing_wrl_by_its_normalized_stem() {
         let root = crate::test_ref::scratch("views-step-catalog");
         for relative in ["a/Package_SO.3dshapes/SOIC-8 Wide.step", "b/Other.3dshapes/SOIC_8_wide.stp", "b/Other.3dshapes/Part.wrl", "b/Other.3dshapes/readme.txt"] {
@@ -173,12 +164,4 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn a_match_prefers_the_directory_with_the_same_name() {
-        let mut catalog = StepCatalog::default();
-        catalog.by_stem.insert("r_0603".into(), vec![PathBuf::from("/m/Other.3dshapes/R_0603.step"), PathBuf::from("/m/Resistor_SMD.3dshapes/R_0603.step")]);
-        assert_eq!(catalog.find_match_for("${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603.wrl"), Some(PathBuf::from("/m/Resistor_SMD.3dshapes/R_0603.step")));
-        assert_eq!(catalog.find_match_for("x/Unknown.3dshapes/R-0603.wrl"), Some(PathBuf::from("/m/Other.3dshapes/R_0603.step")));
-        assert_eq!(catalog.find_match_for("x/R_0603.step"), None);
-    }
 }

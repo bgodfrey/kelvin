@@ -95,7 +95,7 @@ impl Form {
         self.flags.insert("plot.dotted".to_owned(), look.dotted);
         self.choices.insert("options.compat".to_owned(), simulator.compat.to_string());
         for (side, value) in MARGIN_SIDES.into_iter().zip([look.margins.top, look.margins.right, look.margins.bottom, look.margins.left]) {
-            self.texts.insert(format!("plot.margin_{side}"), TextEdit::new(&format!("{}", value.round())));
+            self.texts.insert(format!("plot.margin_{side}"), TextEdit::new(format!("{}", value.round())));
         }
         if self.new_tab {
             return;
@@ -109,8 +109,8 @@ impl Form {
             let shown = |value: Option<f64>| value.map_or_else(String::new, |value| SpiceValue::new(value, PFX_NONE).to_spice_string());
             self.axes.push((slot, run.titles.y[slot].split(" (").next().unwrap_or_default().to_owned()));
             self.flags.insert(format!("plot.lock{slot}"), fixed.is_some());
-            self.texts.insert(format!("plot.min{slot}"), TextEdit::new(&shown(fixed.map(|range| range.0))));
-            self.texts.insert(format!("plot.max{slot}"), TextEdit::new(&shown(fixed.map(|range| range.1))));
+            self.texts.insert(format!("plot.min{slot}"), TextEdit::new(shown(fixed.map(|range| range.0))));
+            self.texts.insert(format!("plot.max{slot}"), TextEdit::new(shown(fixed.map(|range| range.1))));
         }
     }
 
@@ -258,7 +258,7 @@ impl State {
         match reply {
             Err(error) => {
                 let message = match error {
-                    kelvin_engine::core::CommandError::Argument { reason, .. } => reason,
+                    kelvin_engine::core::CommandError::Argument { reason, .. } => reason.into_owned(),
                     other => other.to_string(),
                 };
                 if let Some(form) = self.analysis_mut() {

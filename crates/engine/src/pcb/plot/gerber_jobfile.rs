@@ -55,7 +55,7 @@ impl<'a> GerberJobfileWriter<'a> {
         json.set("MaterialStackup", self.json_material_stackup());
         let mut text = json.dump(2);
         text.push('\n');
-        crate::richio::write_text(full_filename.as_ref(), text.as_bytes()).is_ok()
+        crate::richio::write_text(full_filename, text.as_bytes()).is_ok()
     }
 
     fn json_header(&self, date: &DateTime) -> Json {
@@ -87,8 +87,8 @@ impl<'a> GerberJobfileWriter<'a> {
         let mut specs = Json::object();
         specs.set("ProjectId", project_id);
         specs.set("Size", size);
-        specs.set("LayerNumber", Json::Int(board.copper_layer_count as i64));
-        specs.set("BoardThickness", Json::Num(map_value(board.design.board_thickness as f64)));
+        specs.set("LayerNumber", Json::Int(i64::from(board.copper_layer_count)));
+        specs.set("BoardThickness", Json::Num(map_value(f64::from(board.design.board_thickness))));
         let stackup = board_stackup(board);
         if !stackup.finish_type.is_empty() {
             specs.set("Finish", Json::str(&stackup.finish_type));
@@ -185,9 +185,9 @@ impl<'a> GerberJobfileWriter<'a> {
         let minclearance_track2track = minclearance_outer;
         let mut min_pad_clearance_outer = default_clearance;
         let mut min_pad_clearance_inner = default_clearance;
-        for (fp_index, footprint) in board.footprints.iter().enumerate() {
-            for (pad_index, pad) in footprint.pads.iter().enumerate() {
-                let item = ItemId::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
+        for (fp_index, footprint) in (0..).zip(board.footprints.iter()) {
+            for (pad_index, pad) in (0..).zip(footprint.pads.iter()) {
+                let item = ItemId::Pad { footprint: fp_index, pad: pad_index };
                 for layer in pad.padstack.layer_set.seq() {
                     let pad_clearance = engine.cached_own_clearance(&expr, item, layer);
                     if layer == B_CU || layer == F_CU {
@@ -200,9 +200,9 @@ impl<'a> GerberJobfileWriter<'a> {
         }
         let mut outer = Json::object();
         outer.set("Layers", Json::str("Outer"));
-        outer.set("PadToPad", Json::Num(map_value(min_pad_clearance_outer as f64)));
-        outer.set("PadToTrack", Json::Num(map_value(min_pad_clearance_outer as f64)));
-        outer.set("TrackToTrack", Json::Num(map_value(minclearance_track2track as f64)));
+        outer.set("PadToPad", Json::Num(map_value(f64::from(min_pad_clearance_outer))));
+        outer.set("PadToTrack", Json::Num(map_value(f64::from(min_pad_clearance_outer))));
+        outer.set("TrackToTrack", Json::Num(map_value(f64::from(minclearance_track2track))));
         let mut mintrack_width_outer = i32::MAX;
         let mut mintrack_width_inner = i32::MAX;
         for track in &board.tracks {
@@ -214,16 +214,16 @@ impl<'a> GerberJobfileWriter<'a> {
             }
         }
         if mintrack_width_outer != i32::MAX {
-            outer.set("MinLineWidth", Json::Num(map_value(mintrack_width_outer as f64)));
+            outer.set("MinLineWidth", Json::Num(map_value(f64::from(mintrack_width_outer))));
         }
         let mut minclearance_outer = i32::MAX;
         let mut minclearance_inner = i32::MAX;
-        for (zone_index, zone) in board.zones.iter().enumerate() {
+        for (zone_index, zone) in (0..).zip(board.zones.iter()) {
             if zone.is_rule_area || !zone.is_on_copper_layer() {
                 continue;
             }
             for layer in zone.layers.seq() {
-                let zone_clearance = engine.cached_own_clearance(&expr, ItemId::Zone(zone_index as u32), layer);
+                let zone_clearance = engine.cached_own_clearance(&expr, ItemId::Zone(zone_index), layer);
                 if layer == B_CU || layer == F_CU {
                     minclearance_outer = minclearance_outer.min(zone_clearance);
                 } else {
@@ -232,23 +232,23 @@ impl<'a> GerberJobfileWriter<'a> {
             }
         }
         if minclearance_outer != i32::MAX {
-            outer.set("TrackToRegion", Json::Num(map_value(minclearance_outer as f64)));
-            outer.set("RegionToRegion", Json::Num(map_value(minclearance_outer as f64)));
+            outer.set("TrackToRegion", Json::Num(map_value(f64::from(minclearance_outer))));
+            outer.set("RegionToRegion", Json::Num(map_value(f64::from(minclearance_outer))));
         }
         let mut design_rules = Json::array();
         design_rules.push(outer);
         if has_inner_layers {
             let mut inner = Json::object();
             inner.set("Layers", Json::str("Inner"));
-            inner.set("PadToPad", Json::Num(map_value(min_pad_clearance_inner as f64)));
-            inner.set("PadToTrack", Json::Num(map_value(min_pad_clearance_inner as f64)));
-            inner.set("TrackToTrack", Json::Num(map_value(minclearance_track2track as f64)));
+            inner.set("PadToPad", Json::Num(map_value(f64::from(min_pad_clearance_inner))));
+            inner.set("PadToTrack", Json::Num(map_value(f64::from(min_pad_clearance_inner))));
+            inner.set("TrackToTrack", Json::Num(map_value(f64::from(minclearance_track2track))));
             if mintrack_width_inner != i32::MAX {
-                inner.set("MinLineWidth", Json::Num(map_value(mintrack_width_inner as f64)));
+                inner.set("MinLineWidth", Json::Num(map_value(f64::from(mintrack_width_inner))));
             }
             if minclearance_inner != i32::MAX {
-                inner.set("TrackToRegion", Json::Num(map_value(minclearance_inner as f64)));
-                inner.set("RegionToRegion", Json::Num(map_value(minclearance_inner as f64)));
+                inner.set("TrackToRegion", Json::Num(map_value(f64::from(minclearance_inner))));
+                inner.set("RegionToRegion", Json::Num(map_value(f64::from(minclearance_inner))));
             }
             design_rules.push(inner);
         }
@@ -265,7 +265,7 @@ impl<'a> GerberJobfileWriter<'a> {
             let sub_layer_count = if item.item_type == StackupItemType::Dielectric { item.sublayers.len() } else { 1 };
             for sub_idx in 0..sub_layer_count {
                 let prms = &item.sublayers[sub_idx];
-                let thickness = map_value(prms.thickness as f64);
+                let thickness = map_value(f64::from(prms.thickness));
                 let (layer_type, layer_name) = match item.item_type {
                     StackupItemType::Copper => {
                         last_copper_layer = item.layer;
@@ -364,7 +364,7 @@ fn gbrjob_color_name(color_name: &str, item_type: StackupItemType) -> String {
             if is_color_name_normalized(name) {
                 return name.to_string();
             }
-            let component = |value: u8| ((value as f64 / 255.0) * 255.0) as i32;
+            let component = |value: u8| ((f64::from(value) / 255.0) * 255.0) as i32;
             return format!("R{}G{}B{}", component(r), component(g), component(b));
         }
     }

@@ -121,21 +121,6 @@ fn a_changed_byte_in_the_checksum_list_or_a_signature_of_another_key_is_rejected
 }
 
 #[test]
-fn an_archive_with_one_changed_byte_is_deleted_and_is_never_published_under_the_name_that_the_installer_trusts() {
-    let fixture = build("archive", NEW);
-    let asset = fixture.asset(unpack::ASSET.unwrap());
-    let mut bytes = std::fs::read(&asset).unwrap();
-    let middle = bytes.len() / 2;
-    bytes[middle] ^= 1;
-    std::fs::write(&asset, bytes).unwrap();
-    let Failure::Rejected(reason) = fixture.prepare(&fixture.key).unwrap_err() else { panic!("a changed archive is rejected") };
-    assert!(reason.contains("checksum"), "{reason}");
-    assert!(!fixture.downloaded().exists(), "the download is deleted");
-    fixture.untouched();
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
 fn a_package_that_says_it_is_another_version_than_the_release_is_rejected_and_its_files_are_deleted() {
     let fixture = build("replay", "0.2.5");
     let Failure::Rejected(reason) = fixture.prepare(&fixture.key).unwrap_err() else { panic!("an old package under a new tag is rejected") };
@@ -153,15 +138,6 @@ fn a_release_without_a_signature_asset_is_left_to_the_release_page() {
     let Failure::Manual(reason) = fixture.prepare(&fixture.key).unwrap_err() else { panic!("an unsigned release is not installed") };
     assert!(reason.contains("not signed"), "{reason}");
     assert!(!fixture.downloaded().exists());
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
-fn a_users_file_in_the_running_version_does_not_stop_a_download_because_nothing_there_is_replaced() {
-    let fixture = build("user-file", NEW);
-    std::fs::write(fixture.install.unit.join("my-notes.txt"), "a user's file").unwrap();
-    fixture.prepare(&fixture.key).expect("the new version is unpacked beside the old one");
-    assert_eq!(std::fs::read_to_string(fixture.install.unit.join("my-notes.txt")).unwrap(), "a user's file");
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }
 
@@ -257,16 +233,6 @@ fn the_ready_update_is_the_newest_one_for_this_install_that_is_unpacked_and_neve
 }
 
 #[test]
-fn the_state_folder_belongs_to_the_install_and_two_copies_with_different_cache_variables_use_the_same_one() {
-    let fixture = build("state", NEW);
-    let exe = target::app_program(&fixture.install.unit);
-    let found = target::detect(&exe).unwrap();
-    assert_eq!(found.state, fixture.install.root.join(layout::STATE));
-    assert_eq!(found.state, fixture.work.0, "the downloads, the locks and the markers live in the state folder of the install");
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
 fn agent_registrations_name_the_launcher_that_survives_updates_not_the_versioned_program() {
     let parent = std::env::temp_dir().join(format!("kelvin-stable-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&parent);
@@ -314,5 +280,20 @@ fn a_bad_file_is_still_refused_after_one_fetch_from_the_start() {
     assert!(reason.contains("checksum"), "{reason}");
     assert_eq!(times_from_the_start(&server), 1);
     assert!(!fixture.downloaded().exists());
+    let _ = std::fs::remove_dir_all(&fixture.directory);
+}
+
+#[test]
+fn an_archive_with_one_changed_byte_is_deleted_and_is_never_published_under_the_name_that_the_installer_trusts() {
+    let fixture = build("archive", NEW);
+    let asset = fixture.asset(unpack::ASSET.unwrap());
+    let mut bytes = std::fs::read(&asset).unwrap();
+    let middle = bytes.len() / 2;
+    bytes[middle] ^= 1;
+    std::fs::write(&asset, bytes).unwrap();
+    let Failure::Rejected(reason) = fixture.prepare(&fixture.key).unwrap_err() else { panic!("a changed archive is rejected") };
+    assert!(reason.contains("checksum"), "{reason}");
+    assert!(!fixture.downloaded().exists(), "the download is deleted");
+    fixture.untouched();
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }

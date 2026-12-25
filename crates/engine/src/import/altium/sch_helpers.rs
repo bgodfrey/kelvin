@@ -3,12 +3,9 @@
 // SetLibShapeFillAndColor, SetTextPositioning, AdjustFieldForSymbolOrientation, AdjustTextForSymbolOrientation),
 // fixupSymbolPinNameNumbers, and eeschema/lib_symbol.cpp LIB_SYMBOL::FixupDrawItems.
 
-use crate::font::bezier::flatten;
-use crate::font::V2D;
 use crate::geom::bezier_curves::{transform_ellipse_to_beziers, Bezier};
 use crate::geom::eda_angle::{EdaAngle, ANGLE_0};
 use crate::geom::ellipse::Ellipse;
-use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D as GeomV2D;
 use crate::geom::V2;
 use crate::sch::bounding_box::{lib_pin_bbox, shape_bbox, text_bbox, text_box_bbox};
@@ -255,9 +252,4 @@ pub fn ellipse_to_beziers(center: V2, major: i32, minor: i32, start: EdaAngle, e
     transform_ellipse_to_beziers(&ellipse, &mut beziers);
     let to_int = |p: GeomV2D| V2::new(p.x as i32, p.y as i32);
     beziers.into_iter().map(|b| [to_int(b.start), to_int(b.c1), to_int(b.c2), to_int(b.end)]).collect()
-}
-
-pub fn bezier_poly(points: &[V2]) -> Vec<V2> {
-    let control: Vec<V2D> = points.iter().map(|p| V2D::new(f64::from(p.x), f64::from(p.y))).collect();
-    flatten(control, 10.0).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
 }

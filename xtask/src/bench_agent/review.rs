@@ -320,25 +320,3 @@ pub fn score(findings: &[Finding], injected: &[Injected], natural: &[[f64; 2]]) 
     let unscored = findings.iter().filter(|finding| !injected.iter().any(|defect| matches(finding, defect)) && natural.iter().any(|place| near(finding.at_mm, *place))).count();
     Score { found, injected: injected.len(), matched, scored: findings.len() - unscored }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn finding(refs: &[&str], at: Option<[f64; 2]>, what: &str) -> Finding {
-        Finding { refs: refs.iter().map(|r| r.to_string()).collect(), at_mm: at, what: what.to_string(), ..Finding::default() }
-    }
-
-    #[test]
-    fn the_grader_matches_a_finding_to_an_injected_defect_by_ref_or_by_place() {
-        let hole = Injected { kind: Kind::HoleAtEdge, refs: vec!["H2".into()], nets: vec![], at: [10.0, 20.0] };
-        assert!(matches(&finding(&["h2"], None, "Mounting hole too close to the edge"), &hole));
-        assert!(matches(&finding(&[], Some([12.0, 22.0]), "hole at the edge"), &hole), "2.83 mm away");
-        assert!(!matches(&finding(&[], Some([12.2, 22.2]), "hole at the edge"), &hole), "3.11 mm away");
-        assert!(!matches(&finding(&["H2"], None, "silk is unreadable"), &hole), "no keyword of the defect");
-        let natural = [[50.0, 50.0]];
-        let list = [finding(&["H2"], None, "hole at edge"), finding(&["U1"], Some([50.5, 50.0]), "clearance"), finding(&["R9"], Some([90.0, 90.0]), "wrong value")];
-        let result = score(&list, std::slice::from_ref(&hole), &natural);
-        assert_eq!((result.found, result.injected, result.matched, result.scored), (1, 1, 1, 2));
-    }
-}

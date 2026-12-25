@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::wx_log::WxLog;
@@ -15,7 +16,6 @@ use crate::pcb::footprint::Footprint;
 use super::binary_parser::{format_path, latin1_cstr, AltiumBinaryParser};
 use super::pcb::{AltiumPcb, AltiumPcbDir};
 use super::pcb_compound_file::AltiumPcbCompoundFile;
-use super::AltiumError;
 
 pub fn designer_mapping() -> BTreeMap<AltiumPcbDir, &'static str> {
     BTreeMap::from([
@@ -52,7 +52,7 @@ pub fn load_board_with(
     schematics: &[PathBuf],
     layer_mapping: &mut LayerMapping,
     reporter: &mut Reporter,
-) -> Result<Board, AltiumError> {
+) -> Result<Board, IoError> {
     let mut board = Board::default();
     let mut file = AltiumPcbCompoundFile::open(path)?;
     let mut pcb = AltiumPcb::new(&mut board, true, "", "");
@@ -69,7 +69,7 @@ pub fn load_board_with(
     Ok(board)
 }
 
-pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, AltiumError> {
+pub fn load_board(path: &Path, reporter: &mut Reporter) -> Result<Board, IoError> {
     load_board_with(path, &designer_mapping(), true, &[], &mut LayerMapping::default(), reporter)
 }
 
@@ -94,20 +94,20 @@ pub fn load_board_for_job_with(
     has_reporter: bool,
     schematics: &[PathBuf],
     layer_mapping: &mut LayerMapping,
-) -> Result<Board, String> {
+) -> Result<Board, IoError> {
     let mut reporter = Reporter::default();
     let result = load_board_with(path, mapping, has_reporter, schematics, layer_mapping, &mut reporter);
     for (severity, message) in &reporter.messages {
         log.report(message, *severity);
     }
-    result.map_err(|error| error.0)
+    result
 }
 
-pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     load_board_for_job_with(path, log, &designer_mapping(), true, &[], &mut LayerMapping::default())
 }
 
-pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, IoError> {
     load_board_for_job_with(path, log, &designer_mapping(), true, schematics, layer_mapping)
 }
 
@@ -115,7 +115,7 @@ pub fn can_read_library(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ["pcblib", "intlib"].iter().any(|known| ext.eq_ignore_ascii_case(known))) && check_file_header(path)
 }
 
-fn load_altium_library(path: &Path) -> Result<Vec<AltiumPcbCompoundFile>, AltiumError> {
+fn load_altium_library(path: &Path) -> Result<Vec<AltiumPcbCompoundFile>, IoError> {
     let lower = path.to_string_lossy().to_lowercase();
     let mut files = Vec::new();
     if lower.ends_with(".pcblib") {
@@ -131,13 +131,13 @@ fn load_altium_library(path: &Path) -> Result<Vec<AltiumPcbCompoundFile>, Altium
     Ok(files)
 }
 
-pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, AltiumError> {
+pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, IoError> {
     let mut names = Vec::new();
     for library_file in &mut load_altium_library(path)? {
         let mut pattern_map = library_file.list_lib_footprints()?;
         let stream_name = ["Library", "Data"];
         let Some(library_data) = library_file.file.find_stream(&stream_name)? else {
-            return Err(AltiumError(format!("File not found: '{}'.", format_path(&stream_name))));
+            return Err(IoError::new(format!("File not found: '{}'.", format_path(&stream_name))));
         };
         let mut parser = AltiumBinaryParser::from_stream(&library_file.file, &library_data)?;
         let _properties = parser.read_properties();
@@ -152,22 +152,22 @@ pub fn footprint_enumerate(path: &Path) -> Result<Vec<String>, AltiumError> {
             let pattern = latin1_cstr(&parser.read_char_buffer());
             match pattern_map.get(&pattern) {
                 Some((_, unicode_name)) => names.push(unicode_name.clone()),
-                None => return Err(AltiumError(format!("Component name not found: '{pattern}'"))),
+                None => return Err(IoError::new(format!("Component name not found: '{pattern}'"))),
             }
             parser.skip_subrecord();
         }
         if parser.has_parsing_error() {
-            return Err(AltiumError(format!("{} stream was not parsed correctly", format_path(&stream_name))));
+            return Err(IoError::new(format!("{} stream was not parsed correctly", format_path(&stream_name))));
         }
         if footprint_list_not_truncated && parser.get_remaining_bytes() != 0 {
-            return Err(AltiumError(format!("{} stream is not fully parsed", format_path(&stream_name))));
+            return Err(IoError::new(format!("{} stream is not fully parsed", format_path(&stream_name))));
         }
         pattern_map.clear();
     }
     Ok(names)
 }
 
-pub fn footprint_load(path: &Path, footprint_name: &str, log: &mut WxLog) -> Result<Option<Footprint>, AltiumError> {
+pub fn footprint_load(path: &Path, footprint_name: &str, log: &mut WxLog) -> Result<Option<Footprint>, IoError> {
     for library_file in &mut load_altium_library(path)? {
         library_file.cache_lib_models()?;
         if library_file.find_lib_footprint_dir_name(footprint_name)?.is_none() {
@@ -181,5 +181,5 @@ pub fn footprint_load(path: &Path, footprint_name: &str, log: &mut WxLog) -> Res
         }
         return result.map(Some);
     }
-    Err(AltiumError(format!("Footprint '{footprint_name}' not found in '{}'.", path.display())))
+    Err(IoError::new(format!("Footprint '{footprint_name}' not found in '{}'.", path.display())))
 }

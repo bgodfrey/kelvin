@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+use crate::io_error::IoError;
 use crate::drawing_sheet::TitleBlock;
 use crate::geom::V2;
 use crate::import::common::wx_log::WxLog;
@@ -21,9 +22,8 @@ use super::parser_sch::{
 };
 use super::props_utils::Props;
 use super::sch_helpers::get_relative_position;
-use super::AltiumError;
 
-pub type Result<T> = std::result::Result<T, AltiumError>;
+pub type Result<T> = std::result::Result<T, IoError>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sev {
@@ -254,7 +254,7 @@ impl<'a> SchLoader<'a> {
         let record_id = read_record(props);
         let mut no_symbols: Vec<LibSymbol> = Vec::new();
         match record_id {
-            record::HEADER => return Err(AltiumError("Header already parsed".to_string())),
+            record::HEADER => return Err(IoError::new("Header already parsed")),
             record::COMPONENT => self.parse_component(index, props),
             record::PIN => self.parse_pin(props, &mut no_symbols),
             record::IEEE_SYMBOL => self.message("Record 'IEEE_SYMBOL' not handled.", Sev::Info),

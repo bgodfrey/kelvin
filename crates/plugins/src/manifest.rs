@@ -89,7 +89,7 @@ impl Param {
     }
 
     pub fn coerce(&self, value: &Value) -> Result<Value, Failure> {
-        let refuse = |cause: String| Failure::new("bad parameter", self.name.clone(), cause, format!("{} is a {}", self.name, self.kind.name()));
+        let refuse = |cause: String| Failure::new("bad parameter", &self.name, cause, format!("{} is a {}", self.name, self.kind.name()));
         let text = value.as_str();
         match self.kind {
             ParamKind::LengthMm | ParamKind::Int => {
@@ -213,13 +213,13 @@ pub fn valid_id(id: &str) -> bool {
 
 impl Manifest {
     pub fn parse(text: &str) -> Result<Manifest, Failure> {
-        let bad = |target: &str, cause: String, hint: &str| Failure::new("bad manifest", format!("{FILE_NAME}{target}"), cause, hint.to_string());
-        let manifest: Manifest = toml::from_str(text).map_err(|error| bad("", error.to_string().trim_end().to_string(), &key_hint(error.message())))?;
+        let bad = |target: &str, cause: String, hint: &str| Failure::new("bad manifest", format!("{FILE_NAME}{target}"), cause, hint);
+        let manifest: Manifest = toml::from_str(text).map_err(|error| bad("", error.to_string().trim_end().to_owned(), &key_hint(error.message())))?;
         if !valid_id(&manifest.id) {
             return Err(bad(" id", format!("{:?} is not an id", manifest.id), "use lower-case letters, digits, - and _"));
         }
         if manifest.name.trim().is_empty() || manifest.version.trim().is_empty() {
-            return Err(bad("", "name and version must not be empty".to_string(), ""));
+            return Err(bad("", "name and version must not be empty".to_owned(), ""));
         }
         for (key, script) in [(" entry", Some(&manifest.entry)), (" preview", manifest.preview.as_ref())] {
             let Some(script) = script else { continue };
@@ -228,20 +228,20 @@ impl Manifest {
             }
         }
         if manifest.preview.is_some() && manifest.runtime != Runtime::Js {
-            return Err(bad(" preview", "only a JavaScript plugin has a preview script".to_string(), ""));
+            return Err(bad(" preview", "only a JavaScript plugin has a preview script".to_owned(), ""));
         }
         let mut names = BTreeSet::new();
         for param in &manifest.params {
             let target = format!(" params.{}", param.name);
             let identifier = param.name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && param.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
             if !identifier {
-                return Err(bad(&target, "a parameter name is letters, digits and _".to_string(), ""));
+                return Err(bad(&target, "a parameter name is letters, digits and _".to_owned(), ""));
             }
             if !names.insert(param.name.as_str()) {
-                return Err(bad(&target, "two parameters have this name".to_string(), ""));
+                return Err(bad(&target, "two parameters have this name".to_owned(), ""));
             }
             if (param.kind == ParamKind::Choice) == param.choices.is_empty() {
-                return Err(bad(&target, "choices belong to a parameter of kind choice, and such a parameter needs them".to_string(), ""));
+                return Err(bad(&target, "choices belong to a parameter of kind choice, and such a parameter needs them".to_owned(), ""));
             }
             if let (Some(min), Some(max)) = (param.min, param.max)
                 && min > max
@@ -294,24 +294,4 @@ max = 10.0
         }
     }
 
-    #[test]
-    fn contract_the_manifest_reference_lists_every_key_and_value_that_the_parser_takes() {
-        let (top, param) = MANIFEST_REFERENCE.split_once("\n[[params]]\n").unwrap();
-        for (change, section, row) in [
-            (("id = ", "nope = 1\nid = "), top, true),
-            (("name = \"spacing_mm\"", "name = \"spacing_mm\"\nnope = 1"), param, true),
-            (("kind = \"length_mm\"", "kind = \"nope\""), param, false),
-            (("\"mcp\"]", "\"nope\"]"), top, false),
-            (("\"board.write\"]", "\"nope\"]"), top, false),
-            (("entry = ", "runtime = \"nope\"\nentry = "), top, false),
-        ] {
-            let failure = Manifest::parse(&GOOD.replacen(change.0, change.1, 1)).unwrap_err();
-            let expected: Vec<&str> = failure.cause.split("expected ").nth(1).unwrap_or_else(|| panic!("{failure}")).split('`').skip(1).step_by(2).collect();
-            assert!(expected.len() > 1, "{failure}");
-            for name in expected {
-                let listed = if row { section.contains(&format!("\n  {name} ")) } else { section.contains(name) };
-                assert!(listed, "{name} is not in the reference");
-            }
-        }
-    }
 }

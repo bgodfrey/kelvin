@@ -80,7 +80,7 @@ impl Draft {
                 .focusable(true)
                 .role("row")
                 .checked(on)
-                .label(name.clone())
+                .label(&name)
                 .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
                 .on_press(move |s: &mut State| draft(s).selected = Some(chosen.clone()))
                 .child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))
@@ -88,7 +88,7 @@ impl Draft {
         });
         let empty = none.then(|| text("No files are embedded. Add a file with Add File\u{2026}").font(ty::LABEL).color(c.ink_muted).px(12.0).py(6.0));
         let list = crate::shell::chrome::scrolled(col().key("setup-embedded-files").w(LIST_W).max_h(LIST_H).radius(radius::ROW).fill(c.well).border(0.5, c.edge).role("list").label("Embedded Files")).children(rows).children(empty);
-        let button = |label: &str| Button::new(label.to_owned()).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular);
+        let button = |label: &str| Button::new(label).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular);
         let none_selected = self.selected.is_none();
         let add = button("Add File…").variant(if none { ButtonVariant::Submit } else { ButtonVariant::Neutral })
             .on_press_tx(move |s: &mut State, tx: &mut Tx| add_file(s, tx, kind)).build(k).key("setup-embedded-add");
@@ -150,7 +150,7 @@ impl State {
     }
 
     pub fn setup_embedded_extract(&mut self, path: &std::path::Path) {
-        let Some(name) = draft_ref(self).selected.clone() else { return };
+        let Some(name) = &draft_ref(self).selected else { return };
         let Some(kind) = self.setup.as_ref().map(|d| d.kind) else { return };
         let status = self.engine.as_ref().map(|engine| extract_status(engine, &target(kind), &draft_ref(self).ops, &name, path));
         draft(self).status = status;

@@ -16,7 +16,7 @@ const RECENT_H: f32 = 44.0;
 const MAX_W: f32 = 1120.0;
 
 fn action_row(s: &State, action: Action, glyph: &'static Icon, c: &Colors) -> El {
-    let name = s.keymap.binding(action).name.trim_end_matches("...").to_owned();
+    let name = s.keymap.binding(action).name.trim_end_matches("...");
     row().key(format!("action-{action:?}"))
         .h(space::ROW_H + 4.0)
         .px(space::ROW_PAD)
@@ -28,7 +28,7 @@ fn action_row(s: &State, action: Action, glyph: &'static Icon, c: &Colors) -> El
         .press(c.pressed)
         .motion(motion::FAST)
         .role("button")
-        .label(name.clone())
+        .label(name)
         .on_press(move |s: &mut State| s.run(action))
         .child(icon(glyph, 16.0).color(c.ink_muted))
         .child(text(name).font(ty::LABEL_STRONG).color(c.ink))
@@ -240,8 +240,8 @@ fn name_card(title: &str, words: String, boxed: El, error: Option<El>, buttons: 
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
         .role("alertdialog")
-        .label(title.to_owned())
-        .child(text(title.to_owned()).font(ty::BODY_STRONG).color(c.ink))
+        .label(title)
+        .child(text(title).font(ty::BODY_STRONG).color(c.ink))
         .child(text(words).font(ty::BODY).color(c.ink_muted).wrap())
         .child(boxed)
         .children(error)
@@ -284,7 +284,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
         }
         Prompt::Missing { file } => {
             let path = std::path::Path::new(file);
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| file.clone());
+            let name = path.file_name().map_or_else(|| file.clone(), |n| n.to_string_lossy().into_owned());
             let folder = path.parent().map(shown);
             let folder_line = folder.as_ref().filter(|line| !line.is_empty()).map_or_else(String::new, |line| format!("\nLast seen in {line}"));
             (
@@ -371,7 +371,7 @@ fn prompt_card(s: &State, p: &Prompt) -> El {
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
         .role("alertdialog")
-        .label(title.clone())
+        .label(&title)
         .child(text(title).font(ty::BODY_STRONG).color(c.ink))
         .child(text(body).font(ty::BODY).color(c.ink_muted).wrap())
         .child(row().mt(8.0).gap(8.0).justify_end().children(buttons));
@@ -393,7 +393,7 @@ fn scrim(card: El, c: &Colors) -> El {
 
 pub fn view(s: &State, window: [f32; 2]) -> El {
     let e = space::EDGE;
-    let top = frame::BAR_H;
+    let top = frame::BAR_H + crate::shell::workspace::tab_strip::height(s);
     let height = (window[1] - top - space::STATUS_H - e * 2.0).clamp(360.0, 720.0);
     let mut layer = Vec::new();
     let body = row().w_full().max_w(MAX_W).gap(12.0).items_start().child(side(s, height)).child(main_pane(s, height, &mut layer));

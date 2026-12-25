@@ -89,7 +89,7 @@ impl ColorSettings {
 }
 
 fn name_spec() -> Param<String> {
-    Param::new("meta.name", "KiCad Default".to_string())
+    Param::text("meta.name", "KiCad Default")
 }
 
 fn override_spec() -> Param<bool> {

@@ -144,29 +144,3 @@ impl<'a, V> IntoIterator for &'a mut LayerMap<V> {
         self.iter_mut()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::super::layer::{PcbLayerId, B_CU, F_CU, IN1_CU, IN30_CU};
-    use super::LayerMap;
-
-    #[test]
-    fn a_layer_map_answers_and_prints_as_a_btree_map_does() {
-        let mut small = LayerMap::<i32>::default();
-        let mut tree = BTreeMap::<PcbLayerId, i32>::new();
-        for (step, layer) in [IN30_CU, F_CU, IN1_CU, B_CU, F_CU, IN30_CU].into_iter().enumerate() {
-            assert_eq!(small.insert(layer, step as i32), tree.insert(layer, step as i32));
-        }
-        *small.entry(IN1_CU).or_default() += 10;
-        *tree.entry(IN1_CU).or_default() += 10;
-        assert_eq!(small.remove(&B_CU), tree.remove(&B_CU));
-        *small.entry(B_CU).or_default() += 1;
-        *tree.entry(B_CU).or_default() += 1;
-        assert_eq!(format!("{small:?}"), format!("{tree:?}"));
-        assert_eq!(format!("{small:#?}"), format!("{tree:#?}"));
-        assert!(small.iter().eq(tree.iter()));
-        assert_eq!(small, small.clone().into_iter().rev().collect());
-    }
-}

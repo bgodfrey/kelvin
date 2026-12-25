@@ -103,6 +103,7 @@ pub(crate) struct Owner {
     run: Option<String>,
     held: Mutex<Held>,
     pub(super) entered: Mutex<Option<(PathBuf, Access)>>,
+    news: Mutex<Vec<String>>,
 }
 
 fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -110,6 +111,15 @@ fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Owner {
+    pub(super) fn tell(&self, news: String) {
+        locked(&self.news).push(news);
+    }
+
+    pub(super) fn news(&self) -> Option<String> {
+        let told = std::mem::take(&mut *locked(&self.news));
+        (!told.is_empty()).then(|| told.join("\n"))
+    }
+
     pub(super) fn begin(&self) -> Result<Arc<Ending>, End> {
         let mut held = locked(&self.held);
         if let Some(refusal) = held.refusal {
@@ -154,7 +164,7 @@ impl Owners {
             return Err(why);
         }
         let refusal = run.as_ref().filter(|run| door.stopped_runs.contains(run)).map(|_| End::Stopped);
-        let owner = Arc::new(Owner { session, asked, run, held: Mutex::new(Held { refusal, call: Arc::default() }), entered: Mutex::default() });
+        let owner = Arc::new(Owner { session, asked, run, held: Mutex::new(Held { refusal, call: Arc::default() }), entered: Mutex::default(), news: Mutex::default() });
         door.owners.push(owner.clone());
         Ok(owner)
     }

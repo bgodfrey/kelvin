@@ -13,7 +13,7 @@ pub struct BaseConstraintData {
     pub layers: Vec<PcbLayerId>,
     pub layer_source: String,
     pub rule_condition: String,
-    pub constraint_code: String,
+    pub constraint_code: &'static str,
     pub generated_rule: String,
     pub original_rule_text: String,
     pub was_edited: bool,
@@ -31,7 +31,7 @@ impl Default for BaseConstraintData {
             layers: Vec::new(),
             layer_source: String::new(),
             rule_condition: String::new(),
-            constraint_code: String::new(),
+            constraint_code: "",
             generated_rule: String::new(),
             original_rule_text: String::new(),
             was_edited: false,
@@ -366,7 +366,7 @@ impl ConstraintData {
     }
 
     pub fn constraint_clauses(&self) -> Vec<String> {
-        let code = self.base.constraint_code.as_str();
+        let code = self.base.constraint_code;
         let mm = |value: f64| format!("{}mm", format_double(value));
         match &self.kind {
             ConstraintKind::NumericInput(numeric) => {

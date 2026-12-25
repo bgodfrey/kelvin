@@ -8,10 +8,12 @@ use super::super::spheres_gizmo::SpheresGizmo;
 use super::instances::Instances;
 use super::renderer::{ModelArrays, Studio, View, OUTPUT_FORMAT};
 use super::scene::StudioScene;
+use super::still::{Pose, Rest, STILL_SAMPLES};
 use super::util::{texture, TextureSpec};
 
 pub struct StudioCanvas {
     studio: Studio,
+    rest: Option<Rest>,
     navigator: Renderer3d,
     empty: SceneLists,
     state: GlState,
@@ -23,14 +25,16 @@ impl StudioCanvas {
         let empty = SceneLists::new(&OpenglScene { grids: vec![Vec::new(); 4], ..OpenglScene::default() });
         let mut navigator = Renderer3d::new(device, queue, OUTPUT_FORMAT, 1);
         navigator.upload(device, queue, &empty);
-        StudioCanvas { studio: Studio::new(device, queue), navigator, empty, state: GlState::default(), depth: None }
+        StudioCanvas { studio: Studio::new(device, queue), rest: None, navigator, empty, state: GlState::default(), depth: None }
     }
 
     pub fn reset_scene(&mut self) {
+        self.rest = None;
         self.studio.unload();
     }
 
     pub fn release_targets(&mut self) {
+        self.rest = None;
         self.studio.release_targets();
         self.depth = None;
     }
@@ -58,9 +62,24 @@ impl StudioCanvas {
         navigator: &SpheresGizmo,
         size: (u32, u32),
         output: &wgpu::TextureView,
-    ) {
-        self.studio.render(device, queue, encoder, scene, view, make, size, output);
+        moving: bool,
+    ) -> bool {
+        let pose = Pose::of(view, size);
+        let refine = if let Some(rest) = &mut self.rest && !moving && rest.pose == pose {
+            if rest.count < STILL_SAMPLES {
+                let camera = rest.next(device, view.camera);
+                let sampled = View { camera: &camera, key: view.key.clone(), ..*view };
+                self.studio.render_sample(device, queue, encoder, scene, &sampled, make, size, rest.sum.as_ref().unwrap(), rest.count);
+            }
+            self.studio.resolve(device, encoder, rest.sum.as_ref().unwrap(), output);
+            rest.count < STILL_SAMPLES
+        } else {
+            self.studio.render(device, queue, encoder, scene, view, make, size, output);
+            self.rest = (!moving).then_some(Rest { pose, sum: None, count: 0 });
+            !moving
+        };
         self.draw_navigator(device, queue, encoder, adapter, view.camera, navigator, size, output);
+        refine
     }
 
     #[allow(clippy::too_many_arguments)]

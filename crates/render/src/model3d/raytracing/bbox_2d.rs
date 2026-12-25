@@ -34,10 +34,10 @@ impl BoundingBox2d {
         BoundingBox2d { min: point, max: point }
     }
 
-    pub fn new(point_min: [f32; 2], point_max: [f32; 2]) -> BoundingBox2d {
+    pub fn new([point_min_x, point_min_y]: [f32; 2], [point_max_x, point_max_y]: [f32; 2]) -> BoundingBox2d {
         BoundingBox2d {
-            min: [point_min[0].min(point_max[0]), point_min[1].min(point_max[1])],
-            max: [point_min[0].max(point_max[0]), point_min[1].max(point_max[1])],
+            min: [point_min_x.min(point_max_x), point_min_y.min(point_max_y)],
+            max: [point_min_x.max(point_max_x), point_min_y.max(point_max_y)],
         }
     }
 
@@ -68,13 +68,13 @@ impl BoundingBox2d {
     }
 
     pub fn max_dimension(&self) -> usize {
-        let extent = self.extent();
-        usize::from(extent[1] > extent[0])
+        let [extent_x, extent_y] = self.extent();
+        usize::from(extent_y > extent_x)
     }
 
     pub fn perimeter(&self) -> f32 {
-        let extent = self.extent();
-        2.0 * (extent[0] + extent[1])
+        let [extent_x, extent_y] = self.extent();
+        2.0 * (extent_x + extent_y)
     }
 
     pub fn scale(&mut self, factor: f32) {
@@ -110,8 +110,8 @@ impl BoundingBox2d {
         x && y
     }
 
-    pub fn inside_point(&self, point: [f32; 2]) -> bool {
-        point[0] >= self.min[0] && point[0] <= self.max[0] && point[1] >= self.min[1] && point[1] <= self.max[1]
+    pub fn inside_point(&self, [point_x, point_y]: [f32; 2]) -> bool {
+        point_x >= self.min[0] && point_x <= self.max[0] && point_y >= self.min[1] && point_y <= self.max[1]
     }
 
     pub fn inside(&self, other: &BoundingBox2d) -> bool {
@@ -119,17 +119,17 @@ impl BoundingBox2d {
     }
 
     pub fn area(&self) -> f32 {
-        let extent = self.extent();
-        extent[0] * extent[1]
+        let [extent_x, extent_y] = self.extent();
+        extent_x * extent_y
     }
 
-    fn slab(&self, origin: [f32; 2], inv_dir: [f32; 2]) -> (f32, f32) {
-        let tx1 = (self.min[0] - origin[0]) * inv_dir[0];
-        let tx2 = (self.max[0] - origin[0]) * inv_dir[0];
+    fn slab(&self, [origin_x, origin_y]: [f32; 2], [inv_dir_x, inv_dir_y]: [f32; 2]) -> (f32, f32) {
+        let tx1 = (self.min[0] - origin_x) * inv_dir_x;
+        let tx2 = (self.max[0] - origin_x) * inv_dir_x;
         let mut tmin = glm_min(tx1, tx2);
         let mut tmax = glm_max(tx1, tx2);
-        let ty1 = (self.min[1] - origin[1]) * inv_dir[1];
-        let ty2 = (self.max[1] - origin[1]) * inv_dir[1];
+        let ty1 = (self.min[1] - origin_y) * inv_dir_y;
+        let ty2 = (self.max[1] - origin_y) * inv_dir_y;
         tmin = glm_max(tmin, glm_min(ty1, ty2));
         tmax = glm_min(tmax, glm_max(ty1, ty2));
         (tmin, tmax)

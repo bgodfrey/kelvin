@@ -14,7 +14,7 @@ use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, PCB_LAYER_ID_COUNT, RESCUE, UNDEFINED_LAYER};
 use kelvin_engine::pcb::net_settings::NetSettings;
-use kelvin_engine::pcb::text_vars::{board_resolve, set_project};
+use kelvin_engine::pcb::text_vars::{board_resolve, set_project_from};
 use kelvin_engine::sch::connectivity::graph::wx_cmp;
 use prost_types::Any;
 
@@ -152,7 +152,7 @@ impl PcbHandler {
         let nets = nets_by_name(board)
             .into_iter()
             .filter(|(_, name)| settings.as_ref().is_none_or(|settings| in_net_classes(settings, name, &filter)))
-            .map(|(code, name)| bt::Net { code: Some(bt::NetCode { value: code }), name: name.to_string() })
+            .map(|(code, name)| bt::Net { code: Some(bt::NetCode { value: code }), name: name.to_owned() })
             .collect();
         Ok(bc::NetsResponse { nets })
     }
@@ -324,7 +324,7 @@ impl PcbHandler {
         validate_document(engine, request.document.as_ref())?;
         let (path, board) = board(engine)?;
         let mut board = board.clone();
-        set_project(&mut board, path);
+        set_project_from(&mut board, path, engine.project.as_ref().map(|project| &project.file));
         let vars = board.project.as_ref().map(|project| project.vars.clone()).unwrap_or_default();
         let clock = Clock::now();
         let text = request
@@ -341,7 +341,7 @@ impl PcbHandler {
     pub(super) fn handle_set_title_block_info(&self, engine: &mut Engine, client: &str, request: &cmd::SetTitleBlockInfo) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.document.as_ref())?;
         let args = title_block_arguments(request)?;
-        apply_as(engine, client, &[Call { command: "board.set_title_block".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+        apply_as(engine, client, &[Call { command: "board.set_title_block".to_owned(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
     pub(super) fn handle_kelvin_command(&self, engine: &mut Engine, client: &str, request: &bc::KelvinCommand) -> Result<(), ApiResponseStatus> {
@@ -359,7 +359,7 @@ impl PcbHandler {
         };
         let origin = unpack_vector2(request.origin.as_ref(), "origin")?;
         let args = serde_json::json!({ "type": kind, "point": [origin.x, origin.y] });
-        apply_as(engine, client, &[Call { command: "board.set_origin".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+        apply_as(engine, client, &[Call { command: "board.set_origin".to_owned(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
     pub(super) fn handle_save_document(&self, engine: &mut Engine, request: &cmd::SaveDocument) -> Result<(), ApiResponseStatus> {

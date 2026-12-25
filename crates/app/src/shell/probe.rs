@@ -28,8 +28,8 @@ impl CrossProbe {
             return None;
         }
         let grow = if self.float_margin { (width as f32 * 0.2).round() as i32 } else { (f64::from(width) * 0.2).round() as i32 };
-        let bb = [f64::from(width + 2 * grow), f64::from(hi.y - lo.y + 2 * grow)];
-        let comp_ratio = bb[1] / self.text_size;
+        let [bb_x, bb_y] = [f64::from(width + 2 * grow), f64::from(hi.y - lo.y + 2 * grow)];
+        let comp_ratio = bb_y / self.text_size;
         let lut = self.lut;
         let mut bent = if comp_ratio >= lut[0].0 {
             lut.windows(2)
@@ -38,10 +38,10 @@ impl CrossProbe {
         } else {
             lut[0].1
         };
-        let screen = [screen[0].max(10.0), screen[1].max(10.0)];
-        let mut ratio = (bb[1] / screen[1]).abs().max(-1.0);
-        if bb[0] > screen[0] * ratio * bent {
-            ratio = (bb[0] / screen[0]).abs().max((bb[1] / screen[1]).abs());
+        let [screen_x, screen_y] = [screen[0].max(10.0), screen[1].max(10.0)];
+        let mut ratio = (bb_y / screen_y).abs().max(-1.0);
+        if bb_x > screen_x * ratio * bent {
+            ratio = (bb_x / screen_x).abs().max((bb_y / screen_y).abs());
             bent = 1.0;
         }
         ratio *= bent;

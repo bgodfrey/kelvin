@@ -182,17 +182,17 @@ impl Ray2d {
     }
 }
 
-pub fn intersect_segment(start_a: [f32; 2], end_minus_start_a: [f32; 2], start_b: [f32; 2], end_minus_start_b: [f32; 2]) -> bool {
-    let rxs = end_minus_start_a[0] * end_minus_start_b[1] - end_minus_start_a[1] * end_minus_start_b[0];
+pub fn intersect_segment([start_a_x, start_a_y]: [f32; 2], [end_minus_start_a_x, end_minus_start_a_y]: [f32; 2], [start_b_x, start_b_y]: [f32; 2], [end_minus_start_b_x, end_minus_start_b_y]: [f32; 2]) -> bool {
+    let rxs = end_minus_start_a_x * end_minus_start_b_y - end_minus_start_a_y * end_minus_start_b_x;
     if rxs.abs() <= f32::EPSILON {
         return false;
     }
     let inv_rxs = 1.0 / rxs;
-    let pq = [start_b[0] - start_a[0], start_b[1] - start_a[1]];
-    let t = (pq[0] * end_minus_start_b[1] - pq[1] * end_minus_start_b[0]) * inv_rxs;
+    let [pq_x, pq_y] = [start_b_x - start_a_x, start_b_y - start_a_y];
+    let t = (pq_x * end_minus_start_b_y - pq_y * end_minus_start_b_x) * inv_rxs;
     if !(0.0..=1.0).contains(&t) {
         return false;
     }
-    let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
+    let u = (pq_x * end_minus_start_a_y - pq_y * end_minus_start_a_x) * inv_rxs;
     (0.0..=1.0).contains(&u)
 }

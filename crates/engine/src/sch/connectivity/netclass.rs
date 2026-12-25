@@ -54,7 +54,7 @@ impl Class {
     }
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Matcher {
     pub pattern: String,
     regex: Option<Regex>,
@@ -143,6 +143,7 @@ pub fn for_each_bus_member(pattern: &str, function: &mut dyn FnMut(&str)) {
     }
 }
 
+#[derive(Debug)]
 pub struct NetClasses {
     default: Class,
     classes: BTreeMap<String, Class>,

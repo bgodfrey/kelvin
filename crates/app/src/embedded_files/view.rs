@@ -45,7 +45,7 @@ fn file_row(s: &State, c: &Colors, index: usize, name: String, kind: &'static st
         .focusable(true)
         .role("row")
         .checked(on)
-        .label(name.clone())
+        .label(&name)
         .fill(crate::shell::chrome::stripe(s, index, if on { c.accent_wash } else { rune::Color::TRANSPARENT }))
         .on_press(move |s: &mut State| s.embedded_files_select(&chosen))
         .child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))

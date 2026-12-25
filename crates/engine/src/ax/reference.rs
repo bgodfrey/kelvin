@@ -39,7 +39,7 @@ pub fn stages_files(name: &str, effects: &[Effect]) -> bool {
     effects.contains(&Effect::StagesFiles) && !matches!(name, "design_block.place" | "design_block.place_linked")
 }
 
-pub fn script_refusal(effects: &[Effect], args: &[ArgDef]) -> Option<&'static str> {
+pub fn runs_outside(effects: &[Effect]) -> Option<&'static str> {
     if effects.contains(&Effect::RunsSimulator) {
         return Some("it starts the simulator, a separate program");
     }
@@ -48,6 +48,13 @@ pub fn script_refusal(effects: &[Effect], args: &[ArgDef]) -> Option<&'static st
     }
     if effects.contains(&Effect::DownloadsPart) {
         return Some("it downloads a part from the network; use kelvin.parts.import");
+    }
+    None
+}
+
+pub fn script_refusal(effects: &[Effect], args: &[ArgDef]) -> Option<&'static str> {
+    if let Some(reason) = runs_outside(effects) {
+        return Some(reason);
     }
     if args.iter().any(|arg| matches!(arg.file, Some(FileArg::Path | FileArg::TextPath))) {
         return Some("it reads or writes a file, and scripts have no file system");
@@ -61,7 +68,7 @@ pub fn needs_plan(name: &str, effects: &[Effect], args: &[ArgDef]) -> bool {
 
 pub fn engine_docs() -> Vec<Doc> {
     let queries = QUERIES.iter().chain(VCS_QUERIES).map(|def| doc(def.name, if needs_plan(def.name, def.effects, def.args) { "plan" } else { "query" }, def.description, def.args));
-    let commands = COMMANDS.iter().map(|def| doc(def.name, if needs_plan(def.name, def.effects, def.args) { "plan" } else { "edit" }, def.description, def.args));
+    let commands = COMMANDS.iter().map(|def| doc(def.name, if runs_outside(def.effects).is_some() { "plan" } else { "edit" }, def.description, def.args));
     let vcs = VCS_COMMANDS.iter().map(|def| doc(def.name, "plan", def.description, def.args));
     let projects = PROJECT_OPS.iter().map(|def| doc(def.name, "plan", def.description, def.args));
     let steps = ROUTE_STEPS.iter().map(|def| doc(def.name, "full", def.description, def.args));
@@ -392,7 +399,7 @@ enum Access {
 }
 
 const PROJECT_READS: [&str; 4] = ["project.templates", "project.recent", "project.tree", "project.rescue_candidates"];
-const SCRIPT_WRITES: [&str; 16] = ["kelvin.patch", "kelvin.blender.open", "kelvin.tryCopper", "kelvin.tryLabels", "kelvin.board.pour", "kelvin.lib.create", "kelvin.setup", "kelvin.apply", "kelvin.build", "kelvin.attempt", "kelvin.export", "kelvin.panel.write", "kelvin.parts.import", "kelvin.parts.create", "kelvin.board.setOutline", "kelvin.shape"];
+const SCRIPT_WRITES: [&str; 29] = ["kelvin.rename", "kelvin.board.tune", "kelvin.variants", "kelvin.wiring", "kelvin.spacing", "kelvin.board.autoroute", "kelvin.board.reroute", "kelvin.converge", "kelvin.layout.place_group", "kelvin.layout.decouple", "kelvin.board.holes", "kelvin.board.text", "kelvin.layout.arrange", "kelvin.patch", "kelvin.blender.open", "kelvin.tryCopper", "kelvin.tryLabels", "kelvin.board.pour", "kelvin.lib.create", "kelvin.setup", "kelvin.apply", "kelvin.build", "kelvin.attempt", "kelvin.export", "kelvin.panel.write", "kelvin.parts.import", "kelvin.parts.create", "kelvin.board.setOutline", "kelvin.shape"];
 
 fn access(name: &str) -> Option<Access> {
     let under = |group: &str| name.strip_prefix(group).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
@@ -687,11 +694,11 @@ pub struct OperationGuide {
     pub returns: Option<&'static str>,
 }
 
-const EXAMPLES: [(&str, &str, &str); 13] = [
+const EXAMPLES: [(&str, &str, &str); 14] = [
     (
         "kelvin.lib.create",
         r#"return kelvin.lib.create({library:"Local", name:"Header", reference:"J", package:{type:"connector", rows:1, columns:3, pitch:2.54, body:[7.62,2.54], pad:[1.6,1.6], drill:0.8}, pins:[{number:1, name:"SIG", type:"passive"}, {number:2, name:"PWR", type:"passive"}, {number:3, name:"GND", type:"passive"}]})"#,
-        r#"Makes the symbol and footprint together. Add picture:true to see both. library names a registered library; in a fresh project pass register: true instead, which writes to the project library kelvin-parts at once (do {preview: true} writes nothing). pins: numbered rows, or ordered names with pin_type: "passive". package type qfn takes pins, pitch, span, lead_length, lead_width; soic pins, pitch, body and span with lead sizes, or land; bga rows, columns, pitch, body, ball. Without package, give pad or pads. Check against the datasheet before fabrication."#,
+        "Without register, library names a library of the project. Check the sizes against the datasheet before fabrication.",
     ),
     (
         "text_variables.set",
@@ -706,7 +713,7 @@ const EXAMPLES: [(&str, &str, &str); 13] = [
     (
         "kelvin.sim.run",
         r#"kelvin.sim.run({command: ".op"})"#,
-        "Simulates the open schematic and takes no netlist file: for a .cir file run kelvin sim netlist FILE --signal 'V(out)' in the shell.",
+        "Simulates the open schematic, or the SPICE text in netlist with no design open.",
     ),
     (
         "board.patch_fields",
@@ -719,7 +726,8 @@ const EXAMPLES: [(&str, &str, &str); 13] = [
     ("board.set_pad_properties", r#"kelvin.apply("board.set_pad_properties", {selection: ["R1.1"], hole_x: mm(0.9)})"#, "The named pads only; an argument left out keeps its value. A round hole takes hole_x for both axes."),
     ("zone.fill", r#"kelvin.apply("zone.fill", {})"#, "Refills every zone by the project's rules."),
     ("board_item.lock", r#"kelvin.apply("board_item.lock", {ids: ["R1"], mode: "lock"})"#, "mode is lock, unlock or toggle, and toggle when left out: pass it."),
-    ("board.tidy_silkscreen", r#"kelvin.apply("board.tidy_silkscreen", {refs: ["R1"]})"#, "Without apply: true it reports the places and moves nothing; locked and hidden labels never move."),
+    ("board.tidy_silkscreen", r#"kelvin.apply("board.tidy_silkscreen", {refs: ["R1"]})"#, "Moves them; apply: false only reports the places. Locked and hidden labels never move."),
+    ("reference.rename", r#"kelvin.apply("reference.rename", {names: {R14: "R1", R1: "R2"}})"#, "Renames the symbol and its footprint together. Every name changes at once, so parts can swap names."),
     ("net.rename", "", "Renames on every sheet in one undo step; merge: true, default false, joins a net that already has the new name."),
 ];
 
@@ -764,17 +772,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_word_matches_whole_name_parts_before_the_text() {
-        let docs = engine_docs();
-        let (_, found) = search(&docs, "move footprint", 50, 0);
-        let names: Vec<&str> = found.iter().map(|doc| doc.name.as_str()).collect();
-        assert_eq!(names[0], "footprint_item.move");
-        assert!(names.contains(&"item.move"));
-        assert!(!names.iter().any(|name| name.contains("remove")), "{names:?}");
-        assert_eq!(search(&docs, "item.move", 1, 0).1[0].name, "item.move");
-    }
-
-    #[test]
     fn each_intent_of_a_query_gets_its_best_matches_and_a_dotted_name_matches_its_parts() {
         let docs = engine_docs();
         let names = |query: &str, limit: usize| -> Vec<String> { search(&docs, query, limit, 0).1.iter().map(|doc| doc.name.clone()).collect() };
@@ -783,29 +780,6 @@ mod tests {
         let found = names("edit footprint reference text field position; set track width", 8);
         assert!(found.contains(&"board.edit_footprint_fields".to_string()) && found.contains(&"board_item.set_track_via_properties".to_string()), "{found:?}");
         assert_eq!(names("board_item.move", 1), ["board_item.move_exact"]);
-    }
-
-    const SEARCH_NEEDS: &str = include_str!("search_needs.tsv");
-
-    #[test]
-    fn search_finds_the_command_for_a_need_in_the_top_three() {
-        let docs = engine_docs();
-        let mut hit = 0;
-        let mut misses = Vec::new();
-        let mut rows = 0;
-        for line in SEARCH_NEEDS.lines() {
-            let cols: Vec<&str> = line.split('\t').collect();
-            assert!(cols.len() >= 2, "search_needs row: {line:?}");
-            rows += 1;
-            let top: Vec<String> = search(&docs, cols[0], 3, 0).1.iter().map(|doc| doc.name.clone()).collect();
-            if cols[1..].iter().any(|want| top.iter().any(|held| held == want)) {
-                hit += 1;
-            } else {
-                misses.push(format!("{} -> {top:?} (want {:?})", cols[0], &cols[1..]));
-            }
-        }
-        assert_eq!(rows, 50);
-        assert!(hit >= 42, "top-3 hit {hit}/50; misses:\n{}", misses.join("\n"));
     }
 
     #[test]

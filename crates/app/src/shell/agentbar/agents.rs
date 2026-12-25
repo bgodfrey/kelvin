@@ -24,16 +24,18 @@ pub enum Like {
     Claude,
     Codex,
     Droid,
+    OpenCode,
 }
 
 impl Like {
-    pub const ALL: [Like; 3] = [Like::Claude, Like::Codex, Like::Droid];
+    pub const ALL: [Like; 4] = [Like::Claude, Like::Codex, Like::Droid, Like::OpenCode];
 
     fn program(self) -> &'static str {
         match self {
             Like::Claude => "claude",
             Like::Codex => "codex",
             Like::Droid => "droid",
+            Like::OpenCode => "opencode",
         }
     }
 
@@ -42,14 +44,16 @@ impl Like {
             Like::Claude => "Claude",
             Like::Codex => "Codex",
             Like::Droid => "Droid",
+            Like::OpenCode => "OpenCode",
         }
     }
 
-    fn config_home(self) -> Option<&'static str> {
+    fn own_variables(self) -> &'static [&'static str] {
         match self {
-            Like::Claude => Some("CLAUDE_CONFIG_DIR"),
-            Like::Codex => Some("CODEX_HOME"),
-            Like::Droid => None,
+            Like::Claude => &["CLAUDE_CONFIG_DIR"],
+            Like::Codex => &["CODEX_HOME"],
+            Like::Droid => &[],
+            Like::OpenCode => &["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "OPENCODE_CONFIG"],
         }
     }
 }
@@ -95,7 +99,7 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             ConfigError::Unreadable { file, cause } => write!(f, "{}: {cause}", file.display()),
-            ConfigError::Malformed { file, cause } => write!(f, "{}: {cause}; each agent needs name, like (claude, codex or droid) and program", file.display()),
+            ConfigError::Malformed { file, cause } => write!(f, "{}: {cause}; each agent needs name, like (claude, codex, droid or opencode) and program", file.display()),
             ConfigError::NoProgram { file, agent, program } => write!(f, "{}: agent {agent} names the program {program}, which is not on this computer", file.display()),
             ConfigError::UnsetVariable { file, agent, key, from } => write!(f, "{}: agent {agent} takes {key} from ${from}, which is not set; write $${from} for a literal $", file.display()),
             ConfigError::SameName { file, agent } => write!(f, "{}: two agents are named {agent}; give each its own name", file.display()),
@@ -165,7 +169,7 @@ pub fn configured(file: &Path, dirs: &[PathBuf], lookup: impl Fn(&str) -> Option
         if agents.iter().any(|known| known.name == agent.name) {
             return Err(ConfigError::SameName { file: file.to_path_buf(), agent: agent.name });
         }
-        let program = find_program(&agent.program, dirs).ok_or_else(|| ConfigError::NoProgram { file: file.to_path_buf(), agent: agent.name.clone(), program: agent.program.clone() })?;
+        let program = find_program(&agent.program, dirs).ok_or_else(|| ConfigError::NoProgram { file: file.to_path_buf(), agent: agent.name.clone(), program: agent.program })?;
         let env = agent.env.into_iter().map(|(key, value)| value_of(file, &agent.name, key, value, &lookup)).collect::<Result<_, _>>()?;
         agents.push(Agent { name: agent.name, like: agent.like, program, env, configured: true });
     }
@@ -192,8 +196,8 @@ pub fn session_id_ok(id: &str) -> bool {
 }
 
 pub fn passed_env(like: Like, vars: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-    let own = like.config_home();
-    vars.into_iter().filter(|(key, _)| key.starts_with(PASSED_PREFIX) || PASSED_ENV.iter().chain(own.as_ref()).any(|name| name.eq_ignore_ascii_case(key))).collect()
+    let own = like.own_variables();
+    vars.into_iter().filter(|(key, _)| key.starts_with(PASSED_PREFIX) || PASSED_ENV.iter().chain(own).any(|name| name.eq_ignore_ascii_case(key))).collect()
 }
 
 fn toml_string(text: &str) -> String {
@@ -241,13 +245,31 @@ impl Agent {
         ]
     }
 
-    pub fn launch_text(&self, prompt: &str, work: &Path, vars: Vec<(String, String)>) -> Option<Launch> {
+    fn opencode_launch(&self, kelvin: &Path, port: &str, search: bool, run: &str, rest: &[String]) -> (PathBuf, Vec<String>) {
+        let mut args = words(&[kelvin_ax::opencode::RUN, &self.program.to_string_lossy(), port, if search { "1" } else { "0" }, run, "--"]);
+        args.extend_from_slice(rest);
+        (kelvin.to_path_buf(), args)
+    }
+
+    pub fn models_launch(&self, kelvin: &Path, vars: Vec<(String, String)>) -> Launch {
+        let mut env = passed_env(self.like, vars);
+        env.retain(|(key, _)| !self.env.iter().any(|(own, _)| own == key));
+        env.extend(self.env.iter().cloned());
+        let (program, args) = self.opencode_launch(kelvin, kelvin_ax::opencode::NO_TOOLS, false, "models", &words(&["models", "--verbose"]));
+        Launch { program, args, env, stdin: String::new(), files: Vec::new(), keep: None }
+    }
+
+    pub fn launch_text(&self, prompt: &str, work: &Path, kelvin: Option<&Path>, vars: Vec<(String, String)>) -> Option<Launch> {
         if self.configured {
             return None;
         }
         let work = work.to_string_lossy().into_owned();
         let home = vars.iter().find(|(key, _)| key == "HOME" || key == "USERPROFILE").map(|(_, value)| PathBuf::from(value));
         let env = passed_env(self.like, vars);
+        if self.like == Like::OpenCode {
+            let (program, args) = self.opencode_launch(kelvin?, kelvin_ax::opencode::NO_TOOLS, false, "report", &words(&["run", "--format", "json", "--title", "Kelvin report"]));
+            return Some(Launch { program, args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None });
+        }
         let args = match self.like {
             Like::Claude => words(&["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "", "--settings", "{\"disableAllHooks\":true}", "--strict-mcp-config", "--tools", "", "--no-session-persistence"]),
             Like::Codex => {
@@ -259,7 +281,7 @@ impl Agent {
                 args.push("-".to_owned());
                 args
             }
-            Like::Droid => return None,
+            Like::Droid | Like::OpenCode => return None,
         };
         Some(Launch { program: self.program.clone(), args, env, stdin: prompt.to_owned(), files: Vec::new(), keep: None })
     }
@@ -280,6 +302,7 @@ impl Agent {
         let mcp_config = json!({ "mcpServers": { "kelvin": { "type": "stdio", "command": kelvin, "args": ["mcp", "--attach", port], "env": server_env } } }).to_string();
         let mut files = Vec::new();
         let mut stdin = ask.prompt.to_owned();
+        let mut program = self.program.clone();
         let args = match self.like {
             Like::Claude => {
                 stdin = user_line(ask.prompt);
@@ -313,14 +336,24 @@ impl Agent {
                 args
             }
             Like::Droid => {
-                files.push((ask.work.join(".factory").join("mcp.json"), mcp_config.clone()));
+                files.push((ask.work.join(".factory").join("mcp.json"), mcp_config));
                 let mut args = words(&["exec", "-o", "stream-json", "--cwd", &work, "--only-tools", if ask.search { "MCP:kelvin,WebSearch" } else { "MCP:kelvin" }, "--auto", "high", "--append-system-prompt", BRIEF]);
                 if let Some(session) = session {
                     args.extend(words(&["-s", session]));
                 }
                 args
             }
+            Like::OpenCode => {
+                let mut rest = words(&["run", "--format", "json", "--title", "Kelvin", "--print-logs", "--log-level", "ERROR"]);
+                ask.choice.append(self.like, &mut rest);
+                if let Some(session) = session {
+                    rest.extend(words(&["-s", session]));
+                }
+                let (kelvin, args) = self.opencode_launch(ask.kelvin, &port, ask.search, ask.run, &rest);
+                program = kelvin;
+                args
+            }
         };
-        Launch { program: self.program.clone(), args, env, stdin, files, keep: (self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
+        Launch { program, args, env, stdin, files, keep: (self.like == Like::Claude && !ask.search).then_some(super::run::WARM_FOR) }
     }
 }

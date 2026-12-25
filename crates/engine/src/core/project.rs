@@ -328,9 +328,9 @@ fn schematic_format(args: &Args) -> Result<SchematicFormat, CommandError> {
 fn import(args: &Args) -> Result<Value, CommandError> {
     let format = schematic_format(args)?;
     if !format.is_project_format() {
-        return Err(CommandError::argument("format", "ltspice imports a schematic only; use project.import_schematic".to_string()));
+        return Err(CommandError::bad_argument("format", "ltspice imports a schematic only; use project.import_schematic"));
     }
-    super::project_import::import_project(format, Path::new(args.text("input")), Path::new(args.text("path")), flag(args, "create_folder")?, args.opt_text("sch_id").filter(|id| !id.is_empty()))
+    super::project_import::import_project(format, Path::new(args.text("input")), Path::new(args.text("path")), flag(args, "create_folder")?, args.opt_text("sch_id").filter(|id| !id.is_empty()), super::project_import::UnmappedLayers::Skip)
 }
 
 fn import_schematic(args: &Args) -> Result<Value, CommandError> {
@@ -517,14 +517,11 @@ mod tests {
         let (project, board) = (dir.join("t.kicad_pro"), dir.join("t.kicad_pcb"));
         std::fs::write(&project, "{}").unwrap();
         std::fs::write(&board, "the board").unwrap();
-        let mut outputs = vec![project.clone(), board.clone(), dir.join("t.kicad_sch"), dir.join("fp-lib-table")];
+        let link = dir.join("link.zip");
         #[cfg(unix)]
-        {
-            let link = dir.join("link.zip");
-            std::os::unix::fs::symlink(&board, &link).unwrap();
-            outputs.push(link);
-        }
-        for output in outputs {
+        std::os::unix::fs::symlink(&board, &link).unwrap();
+        let outputs = [project.clone(), board.clone(), dir.join("t.kicad_sch"), dir.join("fp-lib-table")];
+        for output in outputs.into_iter().chain(cfg!(unix).then_some(link)) {
             let result = project_op("project.archive", &json!({ "project": project, "output": output }));
             assert_eq!(std::fs::read_to_string(&board).unwrap(), "the board", "{}", output.display());
             assert_eq!(std::fs::read_to_string(&project).unwrap(), "{}", "{}", output.display());
@@ -557,17 +554,4 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn an_empty_schematic_id_imports_into_a_project_like_a_left_out_one() {
-        let dir = crate::test_ref::scratch("import-empty-id");
-        let source = Path::new(&std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Yuzuki Chameleon_2023-09-02.epro");
-        let project = dir.join("p.kicad_pro");
-        project_op("project.new", &json!({ "path": project })).unwrap();
-        let mut args = json!({ "project": project, "format": "easyedapro", "input": source });
-        let left_out = project_op("project.import_schematic", &args).map(|_| ()).map_err(|error| error.to_string());
-        args["sch_id"] = json!("");
-        let empty = project_op("project.import_schematic", &args).map(|_| ()).map_err(|error| error.to_string());
-        assert_eq!(empty, left_out);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
 }

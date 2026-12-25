@@ -545,15 +545,15 @@ fn align(point: V2, grid: V2, origin: V2, aux_axis: Option<V2>) -> V2 {
 fn to_v2(point: [i64; 2], name: &str) -> Result<V2, CommandError> {
     match (i32::try_from(point[0]), i32::try_from(point[1])) {
         (Ok(x), Ok(y)) => Ok(V2::new(x, y)),
-        _ => Err(CommandError::argument(name, "a coordinate is out of range".to_string())),
+        _ => Err(CommandError::bad_argument(name, "a coordinate is out of range")),
     }
 }
 
 fn layers_arg(board: &Board, args: &Args) -> Result<Lset, CommandError> {
-    let names = args.json("layers").as_array().ok_or_else(|| CommandError::argument("layers", "a list of layer names".to_string()))?;
+    let names = args.json("layers").as_array().ok_or_else(|| CommandError::bad_argument("layers", "a list of layer names"))?;
     let mut layers = Lset::EMPTY;
     for name in names {
-        let name = name.as_str().ok_or_else(|| CommandError::argument("layers", "a list of layer names".to_string()))?;
+        let name = name.as_str().ok_or_else(|| CommandError::bad_argument("layers", "a list of layer names"))?;
         layers.set(layer_by_name(board, name).ok_or_else(|| CommandError::argument("layers", format!("no layer {name}")))?);
     }
     Ok(layers)
@@ -593,11 +593,11 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
     let cursor = to_v2(args.point("point"), "point")?;
     let grid = to_v2(args.point("grid"), "grid")?;
     if grid.x <= 0 || grid.y <= 0 {
-        return Err(CommandError::argument("grid", "a grid size is positive".to_string()));
+        return Err(CommandError::bad_argument("grid", "a grid size is positive"));
     }
     let pixel = args.number("pixel");
     if !(pixel > 0.0) {
-        return Err(CommandError::argument("pixel", "a pixel size is positive".to_string()));
+        return Err(CommandError::bad_argument("pixel", "a pixel size is positive"));
     }
     let origin = args.opt_point("grid_origin").map(|point| to_v2(point, "grid_origin")).transpose()?.unwrap_or(board.design.grid_origin);
     let aux_axis = args.opt_point("aux_axis").map(|point| to_v2(point, "aux_axis")).transpose()?;
@@ -702,7 +702,6 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
     let mut untested = std::mem::take(&mut snapper.untested);
     untested.sort_unstable();
     untested.dedup();
-    let untested: Vec<String> = untested.iter().map(Kiid::to_string).collect();
     let answer = |point: V2, how: &str, items: Vec<String>, types: i32| {
         json!({ "point": [point.x, point.y], "snapped": how, "items": items, "types": type_names(types), "untested": untested })
     };

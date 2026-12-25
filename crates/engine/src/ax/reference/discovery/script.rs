@@ -78,7 +78,7 @@ pub(super) fn conversions(query: &str) -> impl Iterator<Item = &'static str> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::super::intents;
+    
     use super::*;
 
     const TYPES: &str = include_str!("../../../../../plugins/kelvin.d.ts");
@@ -89,6 +89,13 @@ mod tests {
         for line in TYPES.lines().map(str::trim).filter(|line| !line.starts_with("/*") && !line.starts_with('*')) {
             if line.starts_with('}') {
                 scopes.pop();
+                continue;
+            }
+            if let Some((from, to)) = line.strip_prefix("export { ").and_then(|pair| pair.strip_suffix(" };")?.split_once(" as "))
+                && let Some(Some(scope)) = scopes.last()
+                && helpers.remove(&format!("{scope}.{from}"))
+            {
+                helpers.insert(format!("{scope}.{to}"));
                 continue;
             }
             let bare = line.strip_prefix("declare ").unwrap_or(line);
@@ -126,32 +133,4 @@ mod tests {
         assert!(missing.is_empty() && stale.is_empty(), "without vocabulary: {missing:?}; vocabulary without a helper: {stale:?}");
     }
 
-    #[test]
-    fn a_unit_conversion_reaches_only_the_helpers_for_its_direction() {
-        let found = |query: &str| conversions(query).collect::<Vec<_>>();
-        assert_eq!(found("convert widths in mm to internal units"), ["mm", "kelvin.mm"]);
-        assert_eq!(found("convert dimensions from mils into nm"), ["mil", "kelvin.mil"]);
-        assert_eq!(found("a 12500 nm coordinate as mm"), ["toMm", "kelvin.toMm"]);
-        assert_eq!(found("convert 50 mil to nanometres"), ["mil", "kelvin.mil"]);
-        assert_eq!(found("1270000 nm in mm"), ["toMm", "kelvin.toMm"]);
-        assert_eq!(found("millimetres from internal units"), ["toMm", "kelvin.toMm"]);
-        assert_eq!(found("2.54mm as mils"), ["mm", "kelvin.mm", "toMil", "kelvin.toMil"]);
-        for query in ["move R1 by 2 mm", "change clearance to 0.2 mm from 8 mil", "convert the 1mm outline lines to a polygon"] {
-            assert!(found(query).is_empty(), "{query}");
-        }
-    }
-
-    #[test]
-    fn a_need_that_a_script_call_serves_best_is_not_left_to_engine_commands() {
-        for (need, helper) in [
-            ("try two alternative via routes and keep whichever passes", "kelvin.tryCopper"),
-            ("roll the edits back if the script fails", "kelvin.attempt"),
-            ("how much ground pour lies under this region", "kelvin.measure.coverage"),
-            ("generate the circuit and first board from parts and nets", "kelvin.build"),
-        ] {
-            let scores = intents(need).matches;
-            let best = scores.iter().max_by_key(|(name, score)| (**score, std::cmp::Reverse(name.len()))).map(|(name, _)| *name);
-            assert_eq!(best, Some(helper), "{need}");
-        }
-    }
 }

@@ -5,6 +5,7 @@ impl State {
         if !crate::ai_switch::visible(self, a) || self.tour_refuses(a) {
             return;
         }
+        crate::usage::in_use(self);
         let before = self.ui.common.input_hotkey_feedback.then(|| status_flash::shown(self));
         self.ui.feedback.command = keymap::action_id(a); self.run_unflashed(a);
         if let Some(before) = before {
@@ -94,7 +95,7 @@ impl State {
             Action::NextMarker => self.step_marker(true),
             Action::ExcludeMarker => checks::edit::exclude_selected(self),
             Action::HighlightNet => self.highlight_net_under_pointer(),
-            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(),
+            Action::ClearHighlight => self.clear_highlight(), Action::Focus(lens) => self.set_lens(lens), Action::ToggleXray => self.toggle_xray(), Action::Crosstalk => self.show_crosstalk(),
             Action::HighlightNetSelection => self.highlight_net_selection(),
             Action::ToggleNetHighlight => self.toggle_net_highlight(),
             Action::ToggleLastNetHighlight => self.toggle_last_net_highlight(),
@@ -471,9 +472,9 @@ impl State {
                 tools::arrow_key(self, dx, dy, fast);
                 let step = self.grid() as f64 / tools::editor(self).nm_per_iu() * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
-                let point = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
+                let [point_x, point_y] = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
                 let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
-                let from = self.canvases[view].world_at([f64::from(point[0]), f64::from(point[1])]);
+                let from = self.canvases[view].world_at([f64::from(point_x), f64::from(point_y)]);
                 let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
                 self.ui.pointer = Some(tools::screen(self, moved));
                 let to = tools::pointer_snapped(self).unwrap_or(moved);

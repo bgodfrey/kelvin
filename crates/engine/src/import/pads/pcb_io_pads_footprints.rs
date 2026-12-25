@@ -81,8 +81,8 @@ impl PcbIoPads<'_> {
         let props = &mut pad.padstack.copper_layer_mut(kicad_layer).shape;
         if layer_def.corner_radius > 0.0 {
             let min_dim = size.x.min(size.y);
-            let radius = self.decal_scaler(decal_scale, layer_def.corner_radius) as f64;
-            let ratio = if min_dim > 0 { (radius / min_dim as f64).min(0.5) } else { 0.25 };
+            let radius = f64::from(self.decal_scaler(decal_scale, layer_def.corner_radius));
+            let ratio = if min_dim > 0 { (radius / f64::from(min_dim)).min(0.5) } else { 0.25 };
 
             if layer_def.chamfered {
                 props.shape = PadShape::ChamferedRect;
@@ -216,7 +216,7 @@ impl PcbIoPads<'_> {
             }
 
             if has_explicit_layers {
-                let shape_key = |layer_def: &pads::PadStackLayer| format!("{}|{:.6}|{}", layer_def.shape, layer_def.corner_radius, layer_def.chamfered as i32);
+                let shape_key = |layer_def: &pads::PadStackLayer| format!("{}|{:.6}|{}", layer_def.shape, layer_def.corner_radius, i32::from(layer_def.chamfered));
 
                 let mut front_shape = String::new();
                 let mut back_shape = String::new();
@@ -421,12 +421,11 @@ impl PcbIoPads<'_> {
         scaler: &dyn Fn(f64) -> i32,
     ) {
         for attr in attrs {
-            let index;
 
-            if attr.name == "Ref.Des." {
-                index = field_index(footprint, FieldId::Reference);
+            let index = if attr.name == "Ref.Des." {
+                field_index(footprint, FieldId::Reference)
             } else if attr.name == "Part Type" || attr.name == "VALUE" {
-                index = field_index(footprint, FieldId::Value);
+                field_index(footprint, FieldId::Value)
             } else {
                 let mut attr_value = String::new();
 
@@ -453,12 +452,12 @@ impl PcbIoPads<'_> {
                 let new_index = add_user_field(footprint, &from_utf8(&attr.name), &from_utf8(&attr_value));
                 footprint.fields[new_index].text.layer = field_layer;
                 footprint.fields[new_index].text.base.visible = true;
-                index = new_index;
-            }
+                new_index
+            };
 
             let scaled_size = scaler(attr.height);
-            let char_height = (scaled_size as f64 * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
-            let char_width = (scaled_size as f64 * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
+            let char_height = (f64::from(scaled_size) * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
+            let char_width = (f64::from(scaled_size) * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
             let fp_pos = footprint.pos;
             let text = &mut footprint.fields[index].text;
             text.base.set_text_size(V2 { x: char_width, y: char_height });
@@ -472,7 +471,7 @@ impl PcbIoPads<'_> {
 
             let text_angle = EdaAngle(attr.orientation) + part_orient;
             let text_shift = rotate_point(V2 { x: -PADS_TEXT_ANCHOR_OFFSET_NM, y: 0 }, text_angle);
-            offset = offset + text_shift;
+            offset += text_shift;
 
             text.base.pos = fp_pos + offset;
             text.base.set_text_angle(text_angle);
@@ -570,7 +569,7 @@ impl PcbIoPads<'_> {
                     res_nm = -res_nm;
                 }
 
-                res_nm.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+                res_nm.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
             };
 
             let new_pos = V2 { x: part_coord_scaler(pads_part.location.x, true), y: part_coord_scaler(pads_part.location.y, false) };

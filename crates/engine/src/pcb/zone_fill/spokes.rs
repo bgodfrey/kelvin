@@ -48,7 +48,7 @@ fn pad_spokes_box(pad: &Pad, layer: PcbLayerId, max_error: i32) -> Box2I {
 
 fn via_spokes_box(via: &Via, layer: PcbLayerId) -> Box2I {
     let radius = (via.width(layer) + 1) / 2;
-    Box2I::new(V2::new(-radius, -radius), V2L::new(2 * radius as i64 + 1, 2 * radius as i64 + 1))
+    Box2I::new(V2::new(-radius, -radius), V2L::new(2 * i64::from(radius) + 1, 2 * i64::from(radius) + 1))
 }
 
 fn build_spokes_from_origin(spokes: &mut Vec<ShapeLineChain>, spokes_box: &Box2I, angle: EdaAngle, spoke_half_w: i32) {
@@ -58,16 +58,16 @@ fn build_spokes_from_origin(spokes: &mut Vec<ShapeLineChain>, spokes_box: &Box2I
         let dx = spoke_angle.cos();
         let dy = spoke_angle.sin();
         if dx == 0.0 {
-            return (V2::new(spoke_half_w, 0), ki_round_v(0.0, dy * half_size.y as f64));
+            return (V2::new(spoke_half_w, 0), ki_round_v(0.0, dy * f64::from(half_size.y)));
         } else if dy == 0.0 {
-            return (V2::new(0, spoke_half_w), ki_round_v(dx * half_size.x as f64, 0.0));
+            return (V2::new(0, spoke_half_w), ki_round_v(dx * f64::from(half_size.x), 0.0));
         }
-        let dist_x = half_size.x as f64 / dx.abs();
-        let dist_y = half_size.y as f64 / dy.abs();
+        let dist_x = f64::from(half_size.x) / dx.abs();
+        let dist_y = f64::from(half_size.y) / dy.abs();
         if dist_x < dist_y {
-            (ki_round_v(0.0, spoke_half_w as f64 / (ANGLE_90 - spoke_angle).sin()), ki_round_v(dx * dist_x, dy * dist_x))
+            (ki_round_v(0.0, f64::from(spoke_half_w) / (ANGLE_90 - spoke_angle).sin()), ki_round_v(dx * dist_x, dy * dist_x))
         } else {
-            (ki_round_v(spoke_half_w as f64 / spoke_angle.sin(), 0.0), ki_round_v(dx * dist_y, dy * dist_y))
+            (ki_round_v(f64::from(spoke_half_w) / spoke_angle.sin(), 0.0), ki_round_v(dx * dist_y, dy * dist_y))
         }
     };
     for base in [0.0, 90.0, 180.0, 270.0] {

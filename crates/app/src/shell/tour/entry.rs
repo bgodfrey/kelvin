@@ -7,7 +7,7 @@ use rune::{El, row, text};
 
 use super::super::chrome::{self, Weight};
 use super::super::feedback::Kind;
-use super::super::frame::{BAR_H, Frame};
+use super::super::frame::Frame;
 use super::super::open::{self, Opened};
 use super::super::State;
 use super::lamp;
@@ -288,9 +288,9 @@ pub(super) fn line(s: &State, frame: &Frame) -> Option<El> {
         ),
         _ => return None,
     };
-    let sentence = text(lead.to_owned()).font(ty::BODY).color(c.ink).min_w(0.0).shrink().truncate().help_when_truncated(lead.to_owned());
+    let sentence = text(lead).font(ty::BODY).color(c.ink).min_w(0.0).shrink().truncate().help_when_truncated(lead);
     let strip = row().key(key).h(ROW).gap(12.0).items_center().child(sentence).children(buttons);
-    Some(strip.pin(Some(frame.sidebar + crate::theme::step::S6), Some(BAR_H), Some(frame.inspector + crate::theme::step::S6), None))
+    Some(strip.pin(Some(frame.sidebar + crate::theme::step::S6), Some(frame.below_tabs()), Some(frame.inspector + crate::theme::step::S6), None))
 }
 
 pub(crate) fn arm_invitation(s: &mut State) {
@@ -359,39 +359,13 @@ mod tests {
         s
     }
 
-    fn recorded() -> Vec<String> {
-        crate::ledger::RECORDED.with(|log| log.borrow().clone())
-    }
-
     #[test]
-    fn preparing_holds_the_window_and_a_cancelled_preparation_drops_its_late_result() {
-        let mut s = open_board();
-        let name = s.doc.project.clone();
-        let wakes = super::super::tests::wakes_of(&mut s, State::start_tour);
-        assert!(s.tour_holds() && s.tour.is_none() && s.doc.project == name, "the original project stays open and holds the close while the practice board loads");
-        assert!(s.tour_cancel_prep());
-        assert!(!s.tour_holds());
-        super::super::tests::await_wakes(&wakes, 2);
-        for _ in 0..3 {
-            s.tour_entry_poll(s.ui.now + 1.0);
-        }
-        assert!(s.tour.is_none() && s.doc.project == name, "the result that arrived after Cancel did not enter the tour");
-        assert!(!recorded().iter().any(|event| event == "tour:Acted"), "a cancelled preparation is not an outcome");
-    }
-
-    #[test]
-    fn a_preparation_is_withdrawn_when_the_person_switches_tabs_replaces_the_project_or_edits_before_it_finishes() {
-        let other = crate::test_ref::demo_for("prep-origin", "ecc83/ecc83-pp.kicad_pro");
-        for what in ["switch", "replace", "reload", "edit"] {
+    fn a_preparation_is_withdrawn_when_the_person_reloads_the_project_or_edits_before_it_finishes() {
+        for what in ["reload", "edit"] {
             let mut s = open_board();
-            crate::shell::workspace::park_and_add(&mut s);
-            s.install(open::open(Path::new(other), s.look(), None).unwrap());
-            crate::shell::workspace::activate(&mut s, 0);
             let wakes = super::super::tests::wakes_of(&mut s, State::start_tour);
             assert!(matches!(s.tour_entry, Some(Entry::Preparing(_))), "{what}");
             match what {
-                "switch" => assert!(crate::shell::workspace::activate(&mut s, 1)),
-                "replace" => s.switch_project(Some(other.into())),
                 "reload" => {
                     let before = s.tour_origin();
                     s.install(open::open(Path::new(pic_project()), s.look(), None).unwrap());

@@ -82,11 +82,11 @@ fn referenced(items: &str) -> String {
 
 #[test]
 fn every_open_connection_is_routed_failed_skipped_or_not_tried_once() {
-    let boards = (1..=4).map(fuzz_board).chain([a_pad_outside_a_poured_zone()]);
-    let mut skipped_seen = 0;
-    for (index, items) in boards.enumerate() {
+    let boards = [(fuzz_board(1), ""), (a_pad_outside_a_poured_zone(), ""), (walls("thru_hole circle (drill 0.5)", "*.Cu"), WIDE_TRACK)];
+    let (mut skipped_seen, mut failed_seen) = (0, 0);
+    for (index, (items, rules)) in boards.into_iter().enumerate() {
         for limit in [None, Some(Duration::ZERO)] {
-            let (mut engine, _) = on_disk(&format!("report-count-{index}-{}", limit.is_some()), &referenced(&items), "", "{}");
+            let (mut engine, _) = on_disk(&format!("report-count-{index}-{}", limit.is_some()), &referenced(&items), rules, "{}");
             engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
             let open = ConnectivityData::build(&mut engine.design().pcb().clone()).unconnected_edges().len();
             let job = limit.map_or_else(Job::default, Job::with_limit);
@@ -96,9 +96,10 @@ fn every_open_connection_is_routed_failed_skipped_or_not_tried_once() {
             assert_eq!(names.len(), listed.len(), "{output}");
             assert_eq!(output["routed"].as_u64().unwrap() as usize + listed.len(), open, "{output}");
             skipped_seen += output["skipped"].as_array().unwrap().len();
+            failed_seen += output["failed"].as_array().unwrap().len();
         }
     }
-    assert!(skipped_seen > 0);
+    assert!(skipped_seen > 0 && failed_seen > 0, "{skipped_seen} skipped, {failed_seen} failed");
 }
 
 fn segment(from: (i32, i32), to: (i32, i32)) -> BoardTrack {

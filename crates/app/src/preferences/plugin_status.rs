@@ -131,7 +131,7 @@ impl State {
         let page = preferences.page;
         let file = PAGES[page].file;
         let Some(row) = PAGES[page].rows.iter().position(|row| matches!(row, Row::Text(_, PATH))) else { return };
-        preferences.edits[page][row] = rune::TextEdit::new(found.clone());
+        preferences.edits[page][row] = rune::TextEdit::new(&found);
         preferences.put(file, PATH, Value::String(found));
     }
 }

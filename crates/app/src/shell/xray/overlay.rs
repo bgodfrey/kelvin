@@ -21,8 +21,8 @@ const MARKS_APART_IU: f64 = 4e6;
 const OTHERS_APART_IU: f64 = 2e6;
 const MOST_OTHERS: usize = 2;
 
-fn apart(a: [i32; 2], b: [i32; 2]) -> f64 {
-    (f64::from(a[0]) - f64::from(b[0])).hypot(f64::from(a[1]) - f64::from(b[1]))
+fn apart([ax, ay]: [i32; 2], [bx, by]: [i32; 2]) -> f64 {
+    (f64::from(ax) - f64::from(bx)).hypot(f64::from(ay) - f64::from(by))
 }
 
 fn total_of(base: &Base, index: usize) -> f64 {
@@ -32,9 +32,9 @@ fn total_of(base: &Base, index: usize) -> f64 {
 
 fn on_screen(s: &State, at: [f64; 2]) -> Option<[f32; 2]> {
     let canvas = &s.canvases[BOARD];
-    let viewport = canvas.viewport();
+    let [width, height] = canvas.viewport();
     let [x, y] = canvas.screen_at(at);
-    (x >= 0.0 && y >= 0.0 && x <= viewport[0] && y <= viewport[1] - f64::from(crate::shell::frame::ABOVE_PALETTE)).then_some([x as f32, y as f32])
+    (x >= 0.0 && y >= 0.0 && x <= width && y <= height - f64::from(crate::shell::frame::ABOVE_PALETTE)).then_some([x as f32, y as f32])
 }
 
 struct Tag {
@@ -56,8 +56,8 @@ fn choice(s: &State, index: usize, candidate: &Candidate, chosen: bool) -> Optio
 
 fn drawn(s: &State, tags: Vec<Tag>) -> Vec<El> {
     let c = &s.theme.c;
-    let viewport = s.canvases[BOARD].viewport();
-    let room = [viewport[0] as f32, viewport[1] as f32 - crate::shell::frame::ABOVE_PALETTE];
+    let [width, height] = s.canvases[BOARD].viewport();
+    let room = [width as f32, height as f32 - crate::shell::frame::ABOVE_PALETTE];
     let wants: Vec<Want> = tags.iter().map(|tag| Want { at: tag.at, size: [tag.label.chars().count() as f32 * LETTER_W + 2.0 * step::S2, space::FIELD_H], below: tag.below }).collect();
     let areas = place(&wants, MARK, step::S1, room);
     let mut out: Vec<El> = tags
@@ -65,7 +65,7 @@ fn drawn(s: &State, tags: Vec<Tag>) -> Vec<El> {
         .map(|tag| el().key(format!("{}-ring", tag.key)).pin(Some(tag.at[0] - MARK / 2.0), Some(tag.at[1] - MARK / 2.0), None, None).size(MARK, MARK).radius(MARK / 2.0).border(step::HALF, c.ink))
         .collect();
     for (tag, area) in tags.into_iter().zip(areas) {
-        let body = row().h(space::FIELD_H).px(step::S2).items_center().radius(radius::TIP).fill(c.ink).child(text(tag.label.clone()).font(ty::FIGURE).color(c.ground));
+        let body = row().h(space::FIELD_H).px(step::S2).items_center().radius(radius::TIP).fill(c.ink).child(text(&tag.label).font(ty::FIGURE).color(c.ground));
         let middle = (area[0] + area[2]) / 2.0;
         let holder = row().key(tag.key).pin(Some(middle - TAG_W / 2.0), Some(area[1]), None, None).w(TAG_W).justify_center().label(tag.label).child(body);
         out.push(match tag.choose {
@@ -99,7 +99,7 @@ fn readout(s: &State) -> Option<El> {
         .radius(radius::TIP)
         .fill(c.ink)
         .child(el().size(step::S2, step::S2).radius(radius::MARK).fill(swatch))
-        .child(text(said.clone()).font(ty::FIGURE).color(c.ground));
+        .child(text(&said).font(ty::FIGURE).color(c.ground));
     let [x, y] = point.map(|v| v as f32);
     let left = (x - TAG_W / 2.0).clamp(0.0, (canvas.viewport()[0] as f32 - TAG_W).max(0.0));
     Some(col().key("xray-readout").pin(Some(left), Some((y - READ_LIFT).max(0.0)), None, None).w(TAG_W).items_center().label(said).child(body))

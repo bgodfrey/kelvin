@@ -173,8 +173,8 @@ pub(super) fn dashed(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     let mut pieces = Vec::new();
     let mut current: Vec<[f32; 2]> = points.first().copied().into_iter().collect();
     let (mut drawing, mut left) = (true, on);
-    for pair in points.windows(2) {
-        let (a, b) = (pair[0], pair[1]);
+    for &[from, to] in points.array_windows() {
+        let (a, b) = (from, to);
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let length = (dx * dx + dy * dy).sqrt();
         let mut at = 0.0;
@@ -225,16 +225,16 @@ fn clip_segment(from: [f32; 2], to: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
 fn clipped(points: &[[f32; 2]]) -> Vec<Vec<[f32; 2]>> {
     let mut pieces: Vec<Vec<[f32; 2]>> = Vec::new();
     let mut open = false;
-    for pair in points.windows(2) {
-        let Some((a, b)) = clip_segment(pair[0], pair[1]) else {
+    for &[from, to] in points.array_windows() {
+        let Some((a, b)) = clip_segment(from, to) else {
             open = false;
             continue;
         };
-        match pieces.last_mut().filter(|_| open && a == pair[0]) {
+        match pieces.last_mut().filter(|_| open && a == from) {
             Some(piece) => piece.push(b),
             None => pieces.push(vec![a, b]),
         }
-        open = b == pair[1];
+        open = b == to;
     }
     pieces
 }

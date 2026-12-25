@@ -81,8 +81,7 @@ fn are_equivalent(a: &Shape, b: &Shape) -> bool {
 
 impl Cleaner {
     fn report(&mut self, message: &str, items: &[Kiid]) {
-        let ids: Vec<String> = items.iter().map(ToString::to_string).collect();
-        self.rows.push(json!({ "severity": "action", "message": message, "items": ids }));
+        self.rows.push(json!({ "severity": "action", "message": message, "items": items }));
     }
 
     fn cleanup_shapes(&mut self, max_error: i32) {
@@ -175,7 +174,7 @@ impl Cleaner {
 pub(super) fn tolerance_of(args: &Args) -> Result<i32, CommandError> {
     match args.opt_int("tolerance") {
         None => Ok(mm_to_iu(2.0)),
-        Some(value) => i32::try_from(value).ok().filter(|value| *value >= 0).ok_or_else(|| CommandError::argument("tolerance", "The tolerance is a length that is not negative.".to_string())),
+        Some(value) => i32::try_from(value).ok().filter(|value| *value >= 0).ok_or_else(|| CommandError::bad_argument("tolerance", "The tolerance is a length that is not negative.")),
     }
 }
 

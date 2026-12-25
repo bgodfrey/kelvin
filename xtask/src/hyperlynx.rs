@@ -37,7 +37,7 @@ fn expected(board: &Board) -> Expected {
             *counts.entry(kind).or_default() += 1;
         }
     }
-    Expected { copper_names: copper.iter().map(|layer| board.layer_name(*layer)).collect(), signals: copper.len(), counts }
+    Expected { copper_names: copper.clone().map(|layer| board.layer_name(layer)).collect(), signals: copper.len(), counts }
 }
 
 fn fields(line: &str) -> BTreeMap<String, String> {
@@ -74,7 +74,7 @@ fn close(a: (f64, f64), b: (f64, f64)) -> bool {
 }
 
 fn copper_layer(fields: &BTreeMap<String, String>, expected: &Expected) -> Result<(), String> {
-    let layer = fields.get("L").map(String::as_str).unwrap_or("");
+    let layer = fields.get("L").map_or("", String::as_str);
     if expected.copper_names.contains(layer) { Ok(()) } else { Err(format!("{layer} is not a copper layer of the board")) }
 }
 

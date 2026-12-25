@@ -1,7 +1,7 @@
 // Port of the parts of wxWidgets 3.2 src/xml/xml.cpp that KiCad 10.0.8 pcbnew/pcb_io/ipc2581/pcb_io_ipc2581.cpp
 // uses: element nodes with attributes, child insertion and removal, and wxXmlDocument::Save with an indent step of 2.
 
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 
 const NONE: u32 = u32::MAX;
 const PAGE_BITS: u32 = 16;
@@ -95,7 +95,7 @@ pub struct XmlDoc {
     values: Vec<String>,
     runs: Vec<PointRun>,
     names: Vec<String>,
-    name_index: HashMap<String, u32>,
+    name_index: FxHashMap<String, u32>,
 }
 
 impl XmlDoc {
@@ -313,11 +313,11 @@ impl XmlDoc {
             out.buf.push(' ');
             out.buf.push_str(x_name);
             out.buf.push_str("=\"");
-            super::write_float_val(&mut out.buf, run.scale * x as f64, run.sigfig);
+            super::write_float_val(&mut out.buf, run.scale * f64::from(x), run.sigfig);
             out.buf.push_str("\" ");
             out.buf.push_str(y_name);
             out.buf.push_str("=\"");
-            super::write_float_val(&mut out.buf, -run.scale * y as f64, run.sigfig);
+            super::write_float_val(&mut out.buf, -run.scale * f64::from(y), run.sigfig);
             out.buf.push_str("\"/>");
             out.flush_if_full();
         }

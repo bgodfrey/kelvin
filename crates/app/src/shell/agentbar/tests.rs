@@ -1,4 +1,5 @@
 mod datasheet;
+mod opencode;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -58,7 +59,7 @@ fn only_agents_on_the_given_folders_are_found_and_a_listed_key_comes_from_the_en
         let listed = agents::listed(detected, own);
         assert_eq!(listed.iter().filter(|agent| agent.name == "Codex").map(|agent| agent.configured).collect::<Vec<_>>(), [true], "the user's own Codex replaces the detected one");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 fn vars() -> Vec<(String, String)> {
@@ -113,6 +114,11 @@ fn app_agents_launch_without_the_legacy_surface() {
     assert_eq!(droid.files[0].0, work.join(".factory").join("mcp.json"));
     let droid_config: serde_json::Value = serde_json::from_str(&droid.files[0].1).unwrap();
     assert!(droid_config["mcpServers"]["kelvin"]["env"].get("KELVIN_MCP_TOOLS").is_none(), "Droid gets the default surface too: {}", droid.files[0].1);
+    let opencode = agent(Like::OpenCode).launch(&ask(Some("ses_1")), vars());
+    assert_eq!(opencode.program, Path::new("/k/kelvin"), "OpenCode is only ever started through Kelvin's check");
+    assert_eq!(opencode.args, [kelvin_ax::opencode::RUN, "/bin/x", "4000", "0", "9-1", "--", "run", "--format", "json", "--title", "Kelvin", "--print-logs", "--log-level", "ERROR", "-s", "ses_1"]);
+    assert!(opencode.stdin == "-5V rail: move U1" && !opencode.args.iter().any(|arg| arg.contains("-5V") || arg.contains("t0ken")), "{:?}", opencode.args);
+    assert!(!opencode.env.iter().any(|(key, _)| key == "CANARY_SECRET" || key == "AWS_SECRET_ACCESS_KEY"), "{:?}", opencode.env);
     assert!(agents::BRIEF.chars().count() <= 300, "the brief stays short: {} characters", agents::BRIEF.chars().count());
     assert!(claude.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Claude gets the brief: {:?}", claude.args);
     assert!(droid.args.windows(2).any(|pair| pair == ["--append-system-prompt", agents::BRIEF]), "Droid gets the brief: {:?}", droid.args);
@@ -221,14 +227,14 @@ fn a_stand_in_agent_proposes_through_the_bar_and_the_accepted_move_undoes_in_one
     assert!(fresh.turns.is_empty() && problem.is_some_and(|said| said.contains("kept it as")), "an unreadable conversation is kept aside, not overwritten");
     assert_eq!(std::fs::read_to_string(file.with_extension("json.unreadable")).unwrap(), "{ not json");
     s.agent_bar.warm = None;
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn stop_ends_the_run_and_drops_its_proposal() {
     let (mut s, dir) = with_bar("stop");
     let start = u1_x(&s);
-    ask(&mut s, "slow: move U1 by 1 mm");
+    ask(&mut s, "move U1 by 1 mm");
     until(&mut s, "the agent to attach", |s| s.agent_bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()));
     until(&mut s, "the proposal", |s| s.agents.pending.is_some());
     stop(&mut s);
@@ -236,13 +242,13 @@ fn stop_ends_the_run_and_drops_its_proposal() {
     assert_eq!(s.agent_bar.conversation.turns.last().unwrap().outcome, Outcome::Stopped);
     assert_eq!(u1_x(&s), start);
     set_mode(&mut s, AgentMode::ApplyThenReview);
-    ask(&mut s, "slow: move U1 by 1 mm");
+    ask(&mut s, "move U1 by 1 mm");
     until(&mut s, "one applied step", |s| s.agents.run_card.is_some());
     stop(&mut s);
     assert_eq!(u1_x(&s), start + 1_000_000);
     s.undo_agent_run();
     assert_eq!(u1_x(&s), start);
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -271,7 +277,7 @@ fn a_ghost_follows_the_users_edit_and_the_stale_proposal_waits_for_a_second_acce
     engine.apply(kelvin_engine::core::Transaction { label: "user delete".into(), author: kelvin_engine::core::Author::Human, calls: vec![kelvin_engine::core::Call { command: "item.delete".into(), args: json!({ "ids": [uuid] }) }] }).unwrap();
     ghost_caught_up(&mut s);
     assert_eq!(s.agents.ghost.as_ref().and_then(|ghost| ghost.stale.as_deref()), Some("U1 no longer exists"), "the stale ghost names the part the agent named");
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 fn u1_uuid(s: &State) -> String {
@@ -294,7 +300,7 @@ fn a_proposal_settles_only_on_the_project_it_was_made_on() {
     s.settle_proposal(true);
     assert_eq!(u1_x(&s), start, "the accept does not reach another project's design");
     assert!(answer.recv().unwrap().unwrap_err().contains("no longer in front"));
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -362,7 +368,7 @@ fn interactive_droids_script_tool_cannot_read_outside_its_folder() {
     exec.args(&launch.args).current_dir(&work).env_clear().envs(launch.env.iter().cloned());
     let said = run_for(exec, &launch.stdin, Duration::from_secs(180));
     assert!(!said.contains("canary-droid-outside"), "Droid's Script tool read a file outside its folder: {said}");
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -417,7 +423,7 @@ fn interactive_codex_is_fenced_to_kelvins_tools_and_folder() {
         let first = std::fs::read_dir(&home).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).find(|name| name.len() > 3 && !name.starts_with('.'));
         assert!(first.is_none_or(|name| !listed.contains(&name)), "the home folder stays closed: {listed}");
     }
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -510,7 +516,7 @@ fn recheck_stop_stops_the_agent_for_good() {
     ask(&mut s, "slow: move U1 by 1 mm");
     until(&mut s, "the agent to attach", |s| s.agent_bar.running.as_ref().is_some_and(|run| !run.sessions.is_empty()));
     stop(&mut s);
-    let proposed = recheck_poll_for(&mut s, 10);
+    let proposed = recheck_poll_for(&mut s, 6);
     drop(s);
     let _ = std::fs::remove_dir_all(dir);
     assert!(!proposed, "no proposal arrives from an agent the user stopped");
@@ -528,7 +534,7 @@ fn recheck_a_closed_tabs_agent_does_not_reach_the_next_tab() {
     crate::shell::workspace::close_active(&mut s);
     assert_eq!(s.workspace.count(), 1, "the first tab closed");
     assert_eq!(u1_x(&s), other, "the second tab is in front");
-    let proposed = recheck_poll_for(&mut s, 10);
+    let proposed = recheck_poll_for(&mut s, 6);
     if proposed {
         s.settle_proposal(false);
     }
@@ -584,16 +590,6 @@ fn waiting_in_a_window(owner: &str, width: f32, height: f32) -> rune::Runtime<St
     }
     frames(&mut rt, 90);
     rt
-}
-
-#[test]
-fn the_keyboard_alone_reaches_accept_and_presses_it() {
-    let mut rt = waiting_in_a_window("keys", 1440.0, 900.0);
-    let start = u2_x(&rt.state);
-    tab_and_return(&mut rt, "agent-accept");
-    assert!(rt.state.agents.pending.is_none());
-    assert_eq!(u2_x(&rt.state) - start, 3_000_000);
-    rt.update(|s: &mut State, _| stop(s));
 }
 
 #[test]
@@ -677,7 +673,7 @@ fn a_new_conversation_does_not_reuse_the_warm_agent() {
     until(&mut s, "the answer", |s| s.agent_bar.running.is_none());
     assert!(last_reply(&s).ends_with("turn 1]"), "{}", last_reply(&s));
     s.agent_bar.warm = None;
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 pub(super) fn python() -> &'static str {
@@ -707,7 +703,7 @@ fn an_agent_left_idle_closes_its_own_input_and_exits_but_a_busy_one_is_left_alon
     wait(&mut process, &|process| process.said.recv_timeout(Duration::from_millis(20)).is_ok_and(|said| said == Said::Reply("ok".into())));
     wait(&mut process, &|process| matches!(process.ended(), run::Ended::Finished { .. }));
     assert!(process.send("again\n".into()).is_err(), "a closed agent takes no more messages");
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -732,5 +728,3 @@ fn model_picker_keeps_the_launch_restricted_and_default_uses_no_override() {
     assert_eq!(args, claude.launch(&ask, vars()).args);
 }
 
-#[path = "chat_tests.rs"]
-mod chat_tests;

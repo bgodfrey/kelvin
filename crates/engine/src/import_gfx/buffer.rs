@@ -236,7 +236,7 @@ impl Buffer {
                 ImportedShape::Circle { center, radius, stroke, filled, fill_color } => importer.add_circle(*center, *radius, *stroke, *filled, *fill_color),
                 ImportedShape::Arc { center, start, angle, stroke } => importer.add_arc(*center, *start, *angle, *stroke),
                 ImportedShape::Text { origin, text, height, width, thickness, orientation, h_justify, v_justify } => {
-                    importer.add_text(*origin, text, *height, *width, *thickness, *orientation, *h_justify, *v_justify)
+                    importer.add_text(*origin, text, *height, *width, *thickness, *orientation, *h_justify, *v_justify);
                 }
                 ImportedShape::Polygon(polygon) => importer.add_polygon(&polygon.vertices, polygon.stroke, polygon.filled, polygon.fill_color),
                 ImportedShape::Spline { start, control1, control2, end, stroke } => importer.add_spline(*start, *control1, *control2, *end, *stroke),

@@ -211,7 +211,7 @@ pub(super) fn card(s: &State, simulator: &Simulator, failure: Failure, copy: Str
     if can_netlist {
         buttons = buttons.child(chrome::button(k, "sim-failure-netlist", "Show netlist", Weight::Secondary).on_press(|s: &mut State| s.simulator_show_netlist()));
     }
-    buttons = buttons.child(chrome::button(k, "sim-failure-copy", "Copy error", Weight::Secondary).on_press_tx(move |_: &mut State, tx| tx.copy(copy.clone())));
+    buttons = buttons.child(chrome::button(k, "sim-failure-copy", "Copy error", Weight::Secondary).on_press_tx(move |_: &mut State, tx| tx.copy(&copy)));
     let body = col()
         .key("sim-failure")
         .w(w)
@@ -219,7 +219,7 @@ pub(super) fn card(s: &State, simulator: &Simulator, failure: Failure, copy: Str
         .py(20.0)
         .gap(8.0)
         .role("status")
-        .label(failure.title.clone())
+        .label(&failure.title)
         .child(row().gap(8.0).items_center().child(mark(c)).child(text(failure.title).font(ty::BODY_STRONG).color(c.ink).wrap().max_w(wrap).min_w(0.0).shrink()))
         .children(failure.subject.map(|(label, value)| subject_row(c, label, value).max_w(wrap)))
         .child(text(failure.cause).font(ty::LABEL).color(c.ink_muted).wrap().max_w(wrap))

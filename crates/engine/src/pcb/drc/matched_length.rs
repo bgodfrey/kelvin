@@ -61,7 +61,7 @@ fn file_order(item: &ItemId) -> (u8, u32, u32) {
 
 fn length_pad(board: &ExprBoard, footprint: u32, pad: u32) -> LengthPad {
     let pcb = board.board;
-    let fp = &pcb.footprints[footprint as usize];
+    let fp = pcb.footprint(footprint);
     let data = &fp.pads[pad as usize];
     let item = ItemId::Pad { footprint, pad };
     let copper = pcb.enabled_layers.cu_stack();
@@ -163,10 +163,10 @@ fn check_lengths(run: &mut DrcRun, constraint: &Constraint, connections: &[Conne
     let name = constraint.name(run.engine);
     for ent in connections {
         let actual = ent.measure(constraint);
-        let (bound, detail) = if value.has_min() && actual < value.min() as f64 {
-            (MeasuredBound::Min, run.format_msg_typed("(%s min length %s; actual %s)", &name, value.min() as f64, actual, data_type(constraint)))
-        } else if value.has_max() && actual > value.max() as f64 {
-            (MeasuredBound::Max, run.format_msg_typed("(%s max length %s; actual %s)", &name, value.max() as f64, actual, data_type(constraint)))
+        let (bound, detail) = if value.has_min() && actual < f64::from(value.min()) {
+            (MeasuredBound::Min, run.format_msg_typed("(%s min length %s; actual %s)", &name, f64::from(value.min()), actual, data_type(constraint)))
+        } else if value.has_max() && actual > f64::from(value.max()) {
+            (MeasuredBound::Max, run.format_msg_typed("(%s max length %s; actual %s)", &name, f64::from(value.max()), actual, data_type(constraint)))
         } else {
             continue;
         };
@@ -199,8 +199,8 @@ fn check_skews_impl(run: &mut DrcRun, constraint: &Constraint, connections: &[Co
         };
         let detail = format!(
             "({name} {kind} skew {}; actual {}; target net length {} (from {max_netname}); actual {})",
-            run.message_text_of(limit as f64, data_type(constraint)),
-            run.message_text_of(skew as f64, data_type(constraint)),
+            run.message_text_of(f64::from(limit), data_type(constraint)),
+            run.message_text_of(f64::from(skew), data_type(constraint)),
             run.message_text_of(max_length, data_type(constraint)),
             run.message_text_of(actual, data_type(constraint))
         );
@@ -281,7 +281,7 @@ pub(crate) fn connection(board: &ExprBoard, calc: &LengthDelayCalculation, tunin
         LengthDelayLayerOpt::NoLayerDetail,
         LengthDelayDomainOpt::WithDelayDetail,
     );
-    let total = details.track_length as f64 + details.via_length as f64 + details.pad_to_die_length as f64;
+    let total = details.track_length as f64 + f64::from(details.via_length) + f64::from(details.pad_to_die_length);
     let total_delay = details.track_delay as f64 + details.via_delay as f64 + details.pad_to_die_delay as f64;
     Connection { netcode, netname: pcb.net_name(netcode).to_string(), items: net_items, via_count: details.num_vias, total, total_delay }
 }

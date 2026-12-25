@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use super::base::to_c_double;
-use super::IoError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DocType {
@@ -49,7 +49,7 @@ fn wx_to_int(text: &str) -> Option<i64> {
 }
 
 fn type_error(what: &str) -> IoError {
-    IoError(format!("[json.exception.type_error.302] type must be {what}"))
+    IoError::new(format!("[json.exception.type_error.302] type must be {what}"))
 }
 
 pub fn json_string(json: &Value) -> Result<String, IoError> {

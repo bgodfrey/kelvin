@@ -23,8 +23,8 @@ fn fixtures() -> Vec<(&'static str, PathBuf)> {
     std::fs::write(minimal.join("boardonly.kicad_pcb"), MINIMAL_BOARD).unwrap();
     std::fs::write(minimal.join("boardonly.kicad_pro"), r#"{"meta":{"filename":"boardonly.kicad_pro","version":3}}"#).unwrap();
     let real = crate::test_ref::scratch("board-only-app-real");
-    std::fs::copy(crate::test_ref::reference("kicad/demos/pic_programmer/pic_programmer.kicad_pcb"), real.join("pic_programmer.kicad_pcb")).unwrap();
-    vec![("issue 9 project", minimal.join("boardonly.kicad_pro")), ("pic_programmer board alone", real.join("pic_programmer.kicad_pcb"))]
+    std::fs::copy(crate::test_ref::reference("kicad/demos/ecc83/ecc83-pp.kicad_pcb"), real.join("ecc83-pp.kicad_pcb")).unwrap();
+    vec![("issue 9 project", minimal.join("boardonly.kicad_pro")), ("ecc83 board alone", real.join("ecc83-pp.kicad_pcb"))]
 }
 
 fn describe(panic: &(dyn std::any::Any + Send)) -> String {
@@ -68,16 +68,17 @@ fn actions_of(s: &State) -> Vec<Action> {
 #[test]
 fn no_view_split_search_or_action_panics_on_a_project_without_a_schematic_issue_9() {
     let mut found = BTreeSet::new();
-    for (name, file) in fixtures() {
+    let fixtures = fixtures();
+    for (name, file) in &fixtures {
         for view in VIEWS {
-            let mut rt = fresh(&file);
+            let mut rt = fresh(file);
             attempt(&format!("{name}: show {view:?}"), &mut found, || {
                 rt.update(move |s: &mut State, _| s.set_view(view));
-                frames(&mut rt, 6);
+                frames(&mut rt, 2);
             });
         }
         for view in [View::Board, View::Schematic] {
-            let mut rt = fresh(&file);
+            let mut rt = fresh(file);
             for query in ["", ">", "/", "@", "#", "!", "u1", "net", "annotate", "erc", "bom", "netlist", "sheet", "symbol", "update"] {
                 attempt(&format!("{name}: {view:?} palette search {query:?}"), &mut found, || {
                     rt.update(move |s: &mut State, _| {
@@ -91,16 +92,16 @@ fn no_view_split_search_or_action_panics_on_a_project_without_a_schematic_issue_
             }
         }
         for partner in [View::Schematic, View::Board3d, View::Board] {
-            let mut rt = fresh(&file);
+            let mut rt = fresh(file);
             attempt(&format!("{name}: split with {partner:?}"), &mut found, || {
                 rt.update(move |s: &mut State, _| split::split_with(s, partner));
-                frames(&mut rt, 6);
+                frames(&mut rt, 2);
             });
         }
     }
-    let (name, file) = fixtures().remove(0);
+    let (name, file) = &fixtures[0];
     for view in [View::Board, View::Schematic] {
-        let mut rt = fresh(&file);
+        let mut rt = fresh(file);
         let mut listed = Vec::new();
         rt.update(move |s: &mut State, _| s.set_view(view));
         frames(&mut rt, 3);
@@ -119,7 +120,7 @@ fn no_view_split_search_or_action_panics_on_a_project_without_a_schematic_issue_
             }
         });
         let mut done = BTreeSet::new();
-        let mut rt = fresh(&file);
+        let mut rt = fresh(file);
         for action in listed {
             if !done.insert(format!("{action:?}")) {
                 continue;
@@ -129,11 +130,11 @@ fn no_view_split_search_or_action_panics_on_a_project_without_a_schematic_issue_
                     s.set_view(view);
                     crate::shell::dock::run_by_key(s, false, action);
                 });
-                frames(&mut rt, 3);
+                frames(&mut rt, 2);
             }));
             if let Err(panic) = outcome {
                 found.insert(format!("{name}: {view:?}: {action:?}: {}", describe(panic.as_ref())));
-                rt = fresh(&file);
+                rt = fresh(file);
             }
         }
     }

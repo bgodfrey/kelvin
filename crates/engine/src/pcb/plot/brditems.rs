@@ -132,7 +132,7 @@ impl<'a> BrdItemsPlotter<'a> {
         let pad_bbox = pad.build_effective_shapes(self.board.design.max_error).bbox;
         let mut position = pad_bbox.centre();
         let size = pad_bbox.size();
-        let mut padsize = V2::new(size.x as i32, size.y as i32);
+        let mut padsize = size.to_v2();
         if pad.shape(F_CU) == PadShape::Custom {
             let primitive = pad.padstack.copper_layer(F_CU).custom_shapes.iter().find(|p| p.proxy && p.shape.base.shape == ShapeType::Rectangle);
             if let Some(primitive) = primitive {
@@ -143,13 +143,13 @@ impl<'a> BrdItemsPlotter<'a> {
         }
         if pad.shape(F_CU) != PadShape::Custom {
             let pad_size = pad.size(F_CU);
-            let limit = ki_round(pad_size.x.min(pad_size.y) as f64 * 1.1);
+            let limit = ki_round(f64::from(pad_size.x.min(pad_size.y)) * 1.1);
             if padsize.x > limit && padsize.y > limit {
                 padsize = V2::new(limit, limit);
             }
         }
         let mut attrs = TextAttributes { mirrored: self.out.p().base().plot_mirror, ..TextAttributes::default() };
-        if (padsize.x as f64) < padsize.y as f64 * 0.95 {
+        if f64::from(padsize.x) < f64::from(padsize.y) * 0.95 {
             attrs.angle = Angle::from_degrees(90.0);
             padsize = V2::new(padsize.y, padsize.x);
         }
@@ -157,7 +157,7 @@ impl<'a> BrdItemsPlotter<'a> {
         tsize = tsize.min(padsize.y);
         tsize = tsize.min(mm_to_iu(5.0));
         attrs.size = V2::new(tsize, tsize);
-        attrs.stroke_width = ki_round(tsize as f64 / 12.0);
+        attrs.stroke_width = ki_round(f64::from(tsize) / 12.0);
         self.out.p().plot_text(position, color, &pad_number, &attrs, None, &Metrics::DEFAULT, None);
     }
 
@@ -252,7 +252,7 @@ impl<'a> BrdItemsPlotter<'a> {
             PadShape::Oval => self.out.p().flash_pad_oval(shape_pos, size, orient, data),
             PadShape::Rectangle => self.out.p().flash_pad_rect(shape_pos, size, orient, data),
             PadShape::RoundRect => {
-                self.out.p().flash_pad_round_rect(shape_pos, size, pad.padstack.round_rect_radius(layer), orient, data)
+                self.out.p().flash_pad_round_rect(shape_pos, size, pad.padstack.round_rect_radius(layer), orient, data);
             }
             PadShape::Trapezoid => {
                 let half_size = V2::new(size.x / 2, size.y / 2);

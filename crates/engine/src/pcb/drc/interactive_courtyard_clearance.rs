@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_interactive_courtyard_clearance.cpp.
 
+use crate::pcb::board::indices;
 use std::collections::BTreeSet;
 
 use crate::geom::box2::Box2I;
@@ -14,7 +15,7 @@ use super::engine::DrcEngine;
 use super::item_props::has_hole;
 
 pub fn interactive_courtyard_conflicts(engine: &DrcEngine, board: &ExprBoard, moving: &[usize]) -> BTreeSet<ItemId> {
-    let all_bboxes: Vec<Box2I> = (0..board.board.footprints.len()).map(|index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let all_bboxes: Vec<Box2I> = indices(&board.board.footprints).map(|index| board.bounding_box(ItemId::Footprint(index))).collect();
     courtyard_conflicts_of(board, moving, worst_courtyard_clearance(engine), &all_bboxes)
 }
 
@@ -88,11 +89,11 @@ pub fn courtyard_conflicts_of(board: &ExprBoard, moving: &[usize], largest: i32,
             }
         }
     }
-    for (index, zone) in pcb.zones.iter().enumerate() {
+    for (index, zone) in (0..).zip(pcb.zones.iter()) {
         if !zone.is_rule_area || !zone.has_keepout_parameters_set() || !zone.do_not_allow_footprints {
             continue;
         }
-        let outline = board.zone_outline(ItemId::Zone(index as u32));
+        let outline = board.zone_outline(ItemId::Zone(index));
         let disallow_front = zone.layers.and(Lset::front_mask()).any();
         let disallow_back = zone.layers.and(Lset::back_mask()).any();
         for &footprint in moving {
@@ -102,7 +103,7 @@ pub fn courtyard_conflicts_of(board: &ExprBoard, moving: &[usize], largest: i32,
             });
             if in_conflict {
                 conflicts.insert(ItemId::Footprint(footprint as u32));
-                conflicts.insert(ItemId::Zone(index as u32));
+                conflicts.insert(ItemId::Zone(index));
                 break;
             }
         }

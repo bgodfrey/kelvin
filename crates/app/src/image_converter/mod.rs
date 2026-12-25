@@ -276,7 +276,7 @@ impl State {
         if !crate::dialogs::session_only() {
             let config = crate::dialogs::app_settings(new_bitmap2cmp_settings);
             self.image_converter_settings = Settings::from_config(&config);
-            self.image_converter_history = config.base.params.system_file_history.clone();
+            self.image_converter_history = config.base.params.system_file_history;
         }
         let mut sx = ImageSize::new();
         sx.set_unit(self.image_converter_settings.unit);
@@ -352,7 +352,7 @@ impl State {
 
     pub fn image_converter_load_image(&mut self, path: &Path, image: SourceImage) {
         let converter = panel(self);
-        converter.aspect_ratio = image.width as f64 / image.height as f64;
+        converter.aspect_ratio = f64::from(image.width) / f64::from(image.height);
         converter.sx.set_original_dpi(image.dpi_x);
         converter.sx.set_original_size_pixels(image.width);
         converter.sy.set_original_dpi(image.dpi_y);

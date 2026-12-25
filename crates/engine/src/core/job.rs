@@ -313,6 +313,10 @@ impl Job {
         self.total.store(total, Ordering::Relaxed);
     }
 
+    pub(super) fn reach(&self, done: usize) {
+        self.done.store(done, Ordering::Relaxed);
+    }
+
     pub fn step(&self) {
         self.done.fetch_add(1, Ordering::Relaxed);
     }

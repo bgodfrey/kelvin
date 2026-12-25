@@ -261,13 +261,13 @@ impl Gerbers {
         for (file, width) in previous.map(|(file, _)| (file, 0)).into_iter().chain(next) {
             let runs = &self.images[file].runs;
             for run in runs {
-                let prims = &mut scene.layers[run.layer.0 as usize].prims;
+                let prims = &mut scene.layers[run.layer.index()].prims;
                 for prim in std::sync::Arc::make_mut(&mut prims.items) {
                     debug_assert!(matches!(prim.kind & !ARC_WIDE, KIND_SEGMENT | KIND_ARC));
                     prim.i0 = width;
                 }
             }
-            scene.mark_whole(runs.iter().map(|run| run.layer.0 as usize));
+            scene.mark_whole(runs.iter().map(|run| run.layer.index()));
         }
         self.sketch_stroke = next;
         true
@@ -303,7 +303,7 @@ impl Gerbers {
     }
 
     pub fn owner(&self, handle: Handle) -> Option<(usize, usize)> {
-        self.owners.get(handle.0 as usize).map(|&(image, item)| (image as usize, item as usize))
+        self.owners.get(handle.index()).map(|&(image, item)| (image as usize, item as usize))
     }
 
     pub fn handles(&self, image: usize, item: usize) -> impl Iterator<Item = Handle> + '_ {

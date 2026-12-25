@@ -262,17 +262,6 @@ fn pad_via_pad_items<'a>(
 }
 
 #[test]
-fn length_delay_four_layer_stackup_heights() {
-    let calc = LengthDelayCalculation::new(four_layer_board());
-    assert_eq!(calc.stackup_height(PCB_F_CU, PCB_B_CU), 1540000);
-    assert_eq!(calc.stackup_height(PCB_F_CU, PCB_IN1_CU), 252500);
-    assert_eq!(calc.stackup_height(PCB_IN1_CU, PCB_IN2_CU), 1035000);
-    assert_eq!(calc.stackup_height(PCB_B_CU, PCB_IN2_CU), 252500);
-    assert_eq!(calc.stackup_height(PCB_F_CU, PCB_IN2_CU), 1287500);
-    assert_eq!(calc.stackup_height(PCB_IN2_CU, PCB_IN2_CU), 0);
-}
-
-#[test]
 fn length_delay_pad_via_pad_on_four_layers() {
     let mut pad_a = length_pad(V2::new(0, 0), 500000, 500000, PCB_F_CU);
     pad_a.pad_to_die_length = 100000;

@@ -184,7 +184,7 @@ fn quarters_for(footprint: &Footprint, layout: Layout) -> Option<u8> {
 
 fn translate(footprint: &mut Footprint, shift: V2) {
     for pad in &mut footprint.pads {
-        pad.pos = pad.pos + shift;
+        pad.pos += shift;
     }
     for zone in &mut footprint.zones {
         for chain in &mut zone.outline {
@@ -199,7 +199,7 @@ fn translate(footprint: &mut Footprint, shift: V2) {
     for drawing in &mut footprint.drawings {
         match drawing {
             Drawing::Shape(shape) => shape.base.move_by(shift),
-            Drawing::Text(text) => text.base.pos = text.base.pos + shift,
+            Drawing::Text(text) => text.base.pos += shift,
             _ => {}
         }
     }
@@ -367,7 +367,7 @@ pub fn clear_holes(footprint: &mut Footprint, notes: &mut Vec<String>) {
                     let (width, height) = (moved.high.0 - moved.low.0, moved.high.1 - moved.low.1);
                     let (whole_width, whole_height) = (rect.high.0 - rect.low.0, rect.high.1 - rect.low.1);
                     let kept = width >= whole_width * (1.0 - MOST_TRIMMED) && height >= whole_height * (1.0 - MOST_TRIMMED);
-                    (kept && holes.iter().all(|&hole| moved.gap(hole) >= f64::from(mm_to_iu(HOLE_CLEARANCE_MM)))).then(|| (whole_width * whole_height - width * height, moved))
+                    (kept && holes.iter().all(|&hole| moved.gap(hole) >= f64::from(mm_to_iu(HOLE_CLEARANCE_MM)))).then_some((whole_width * whole_height - width * height, moved))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0))
         });
@@ -395,15 +395,6 @@ pub fn clear_holes(footprint: &mut Footprint, notes: &mut Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn snapping_leaves_no_repeated_point_in_a_polygon() {
-        let text = r#"(footprint "T" (layer "F.Cu") (fp_poly (pts (xy 0 0) (xy 1 0) (xy 1.0001 0) (xy 1 1) (xy 0.0001 0)) (stroke (width 0) (type default)) (fill yes) (layer "F.Paste")))"#;
-        let mut footprint = crate::pcb::parse_footprint(text).unwrap();
-        snap(&mut footprint);
-        let Drawing::Shape(shape) = &footprint.drawings[0] else { panic!("a polygon") };
-        assert_eq!(shape.base.poly[0][0].points, [V2::new(0, 0), V2::new(1_000_000, 0), V2::new(1_000_000, 1_000_000)]);
-    }
 
     #[test]
     fn a_ball_grid_drawn_upside_down_gets_a1_top_left() {

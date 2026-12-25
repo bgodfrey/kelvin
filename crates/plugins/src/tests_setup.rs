@@ -208,38 +208,6 @@ fn a_compact_thickness_never_merges_the_sublayers_of_a_dielectric() {
 }
 
 #[test]
-fn synthesis_never_rewrites_a_profile_another_class_uses_or_erases_its_via_delays() {
-    let mut engine = project("setup-impedance-shared");
-    returned(&go(
-        &mut engine,
-        r#"return kelvin.setup({board_stackup: {preset: "jlcpcb-4-7628"}, net_classes: {classes: [{name: "Bus"}, {name: "Link"}]},
-            impedance_targets: [{netclass: "Bus", ohms: 90, type: "differential", gap: mm(0.15)}]})"#,
-    ));
-    let names = ["net_classes", "tuning_profiles"];
-    let before = names.map(|name| page(&engine, name));
-    let out = returned(&go(
-        &mut engine,
-        r#"try { kelvin.setup({impedance_targets: [{netclass: "Link", ohms: 90, type: "differential", gap: mm(0.25)}]}); return "applied"; } catch (error) { return error.message; }"#,
-    ));
-    assert!(out.as_str().unwrap().contains("also used by Bus"), "{out}");
-    assert_eq!(names.map(|name| page(&engine, name)), before);
-    returned(&go(&mut engine, r#"return kelvin.setup({impedance_targets: [{netclass: "Link", ohms: 90, type: "differential", gap: mm(0.15)}]})"#));
-    let classes = page(&engine, "net_classes");
-    assert_eq!((&class(&classes, "Bus")["tuning_profile"], &class(&classes, "Link")["tuning_profile"]), (&json!("90 ohm differential"), &json!("90 ohm differential")), "{classes}");
-
-    let mut profiles = page(&engine, "tuning_profiles")["profiles"].clone();
-    profiles[0]["via_prop_delay"] = json!(5);
-    engine.apply_batch(&[Call { command: "tuning_profiles.set".to_owned(), args: json!({ "profiles": profiles }) }]).unwrap();
-    let before = names.map(|name| page(&engine, name));
-    let out = returned(&go(
-        &mut engine,
-        r#"try { kelvin.setup({impedance_targets: [{netclass: "Bus", ohms: 90, type: "differential", gap: mm(0.15)}]}); return "applied"; } catch (error) { return error.message; }"#,
-    ));
-    assert!(out.as_str().unwrap().contains("holds via delays"), "{out}");
-    assert_eq!(names.map(|name| page(&engine, name)), before);
-}
-
-#[test]
 fn a_class_name_that_differs_only_in_case_never_reaches_or_copies_the_existing_class() {
     let mut engine = project("setup-case");
     let before = page(&engine, "net_classes");

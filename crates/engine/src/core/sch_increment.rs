@@ -50,7 +50,7 @@ fn incrementable(item: &SchItem) -> Option<Incrementable> {
 }
 
 fn text_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let delta = i32::try_from(args.int("delta")).map_err(|_| CommandError::argument("delta", "the step is too large".to_string()))?;
+    let delta = i32::try_from(args.int("delta")).map_err(|_| CommandError::bad_argument("delta", "the step is too large"))?;
     let index = usize::from(args.text("part") == "secondary");
     let mut selection = Vec::new();
     for &id in args.ids("ids") {

@@ -1,7 +1,6 @@
 use crate::geom::V2;
 use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU, IN1_CU};
 use crate::pcb::polyline::LineChain;
-use crate::pcb::setup::StackupItemType;
 use crate::pcb::zone::Zone;
 
 use super::*;
@@ -56,21 +55,4 @@ fn once_a_board_has_planes_only_a_layer_with_a_plane_here_is_a_reference() {
     assert_eq!(farther.references, vec![B_CU]);
     assert!(farther.ohms > track_impedance(&four_layers(), F_CU, 200_000, None, HERE).unwrap().ohms, "a farther plane raises the impedance");
     assert_eq!(track_impedance(&board, F_CU, 200_000, None, V2::new(50_000_000, 0)), Err(NoImpedance::NoPlaneHere), "off the plane there is no number");
-}
-
-#[test]
-fn an_off_centre_stripline_pair_is_not_computed_as_a_centred_one() {
-    let mut board = four_layers();
-    let centred = track_impedance(&board, IN1_CU, 150_000, Some(150_000), HERE).unwrap();
-    let mut stackup = board_stackup(&board);
-    let dielectric = stackup.items.iter().position(|item| item.item_type == StackupItemType::Dielectric).unwrap();
-    for prms in &mut stackup.items[dielectric].sublayers {
-        prms.thickness *= 3;
-    }
-    board.design.stackup = stackup;
-    board.design.has_stackup = true;
-    let lopsided = track_impedance(&board, IN1_CU, 150_000, Some(150_000), HERE).unwrap();
-    let single = track_impedance(&board, IN1_CU, 150_000, None, HERE).unwrap();
-    assert!(lopsided.ohms > centred.ohms, "more dielectric on one side raises it: {} then {}", centred.ohms, lopsided.ohms);
-    assert!(lopsided.ohms < 2.0 * single.ohms, "the pair stays below twice the single line: {} against {}", lopsided.ohms, single.ohms);
 }

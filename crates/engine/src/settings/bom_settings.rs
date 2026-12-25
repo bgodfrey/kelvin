@@ -259,24 +259,3 @@ impl BomFmtPreset {
         vec![BomFmtPreset::csv(), BomFmtPreset::tsv(), BomFmtPreset::semicolons()]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn presets_round_trip_through_json() {
-        for preset in BomPreset::built_in_presets() {
-            let read = BomPreset::from_json(&preset.to_json()).unwrap();
-            assert_eq!(read.name, preset.name);
-            assert_eq!(read.fields_ordered, preset.fields_ordered);
-            assert_eq!(read.include_excluded_from_bom, preset.include_excluded_from_bom);
-        }
-        for preset in BomFmtPreset::built_in_presets() {
-            let read = BomFmtPreset::from_json(&preset.to_json()).unwrap();
-            assert_eq!(read.field_delimiter, preset.field_delimiter);
-            assert_eq!(read.string_delimiter, preset.string_delimiter);
-        }
-    }
-
-}

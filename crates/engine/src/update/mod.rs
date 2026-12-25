@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::update_check::{self, Asset, Release};
 use journal::Work;
 
-pub use target::{BUNDLE_ID, MARKER as PACKAGE_MARKER, foreign as unlisted_entries, write_inventory};
+pub use target::{BUNDLE_ID, INVENTORY as PACKAGE_INVENTORY, MARKER as PACKAGE_MARKER, foreign as unlisted_entries, write_inventory};
 pub use trust::sign_sums;
 pub(crate) use kelvin_launcher::version::valid_version;
 
@@ -47,6 +47,9 @@ impl std::fmt::Display for Failure {
 pub fn stable_cli(program: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         return program.to_path_buf();
+    }
+    if let Some(image) = target::appimage_of(program) {
+        return image;
     }
     target::detect(program).map_or_else(|_| program.to_path_buf(), |install| kelvin_launcher::layout::cli_launcher(&install.root))
 }
@@ -206,6 +209,9 @@ fn prepare_in(release: &Release, context: &Context) -> Result<Ready, Failure> {
 
 pub fn prepare(release: &Release, stop: &AtomicBool) -> Result<Ready, Failure> {
     let exe = std::env::current_exe().map_err(|error| Failure::Manual(error.to_string()))?;
+    if target::appimage_of(&exe).is_some() {
+        return Err(Failure::Manual("it runs from an AppImage. Download the new AppImage from the release page and use it in place of this one".to_owned()));
+    }
     let install = target::detect(&exe).map_err(Failure::Manual)?;
     target::writable(&install).map_err(Failure::Manual)?;
     let work = Work(install.state.clone());

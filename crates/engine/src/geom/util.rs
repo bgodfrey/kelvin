@@ -9,7 +9,7 @@ pub fn llround(v: f64) -> i64 {
 }
 
 pub fn ki_round(v: f64) -> i32 {
-    llround(v).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    llround(v).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 pub fn ki_round_l(v: f64) -> i64 {
@@ -17,12 +17,12 @@ pub fn ki_round_l(v: f64) -> i64 {
 }
 
 pub fn ki_checked_cast(v: i64) -> i32 {
-    v.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 pub fn rescale(numerator: i32, value: i32, denominator: i32) -> i32 {
-    let numerator = numerator as i64 * value as i64;
-    let denominator = denominator as i64;
+    let numerator = i64::from(numerator) * i64::from(value);
+    let denominator = i64::from(denominator);
     let r = if (numerator < 0) ^ (denominator < 0) {
         (numerator - denominator / 2) / denominator
     } else {
@@ -32,8 +32,8 @@ pub fn rescale(numerator: i32, value: i32, denominator: i32) -> i32 {
 }
 
 pub fn rescale_l(numerator: i64, value: i64, denominator: i64) -> i64 {
-    let numerator = numerator as i128 * value as i128;
-    let denominator = denominator as i128;
+    let numerator = i128::from(numerator) * i128::from(value);
+    let denominator = i128::from(denominator);
     let r = if (numerator < 0) ^ (denominator < 0) {
         (numerator - denominator / 2) / denominator
     } else {
@@ -43,7 +43,7 @@ pub fn rescale_l(numerator: i64, value: i64, denominator: i64) -> i64 {
 }
 
 pub fn sign<T: PartialOrd + Default>(val: T) -> i32 {
-    (T::default() < val) as i32 - (val < T::default()) as i32
+    i32::from(T::default() < val) - i32::from(val < T::default())
 }
 
 pub fn equals_eps(first: f64, second: f64, epsilon: f64) -> bool {

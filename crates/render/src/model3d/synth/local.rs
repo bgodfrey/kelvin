@@ -34,8 +34,8 @@ impl Rect {
         rect
     }
 
-    pub fn holds(&self, p: V2f) -> bool {
-        p[0] >= self.min[0] && p[0] <= self.max[0] && p[1] >= self.min[1] && p[1] <= self.max[1]
+    pub fn holds(&self, [px, py]: V2f) -> bool {
+        px >= self.min[0] && px <= self.max[0] && py >= self.min[1] && py <= self.max[1]
     }
 
     pub fn union(self, other: Rect) -> Rect {
@@ -120,8 +120,8 @@ impl Local {
         };
         let mut size = [length; 2];
         size[across] = width;
-        let centre = pads.center();
-        self.fab = Some(Rect { min: [centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0], max: [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0] });
+        let [centre_x, centre_y] = pads.center();
+        self.fab = Some(Rect { min: [centre_x - size[0] / 2.0, centre_y - size[1] / 2.0], max: [centre_x + size[0] / 2.0, centre_y + size[1] / 2.0] });
     }
 
     pub fn body(&self) -> Option<Rect> {
@@ -180,8 +180,8 @@ fn local_pad(pad: &Pad, transform: &Transform, flipped: bool) -> Option<LocalPad
     let at = transform.point(pad.pos);
     let area = Rect::around(transform.points(&polygon))?;
     let drill = through_hole.then(|| {
-        let size = [pad.padstack.drill.size.x as f32 / 1e6, pad.padstack.drill.size.y as f32 / 1e6];
-        [size[0].min(size[1]), size[0].max(size[1])]
+        let [width, height] = [pad.padstack.drill.size.x as f32 / 1e6, pad.padstack.drill.size.y as f32 / 1e6];
+        [width.min(height), width.max(height)]
     });
     let plated = pad.attribute != PadAttrib::Npth && (pad.is_on_layer(F_CU) || pad.is_on_layer(B_CU));
     Some(LocalPad { number: pad.number.clone(), at, area, drill, through_hole, plated })
@@ -217,8 +217,8 @@ pub fn analyze(board: &Board, footprint: &Footprint, board_thickness: f32) -> Lo
         courtyard,
         library: footprint.fpid.library.clone(),
         item: footprint.fpid.item.clone(),
-        value: footprint.value().to_string(),
-        reference: footprint.reference().to_string(),
+        value: footprint.value().to_owned(),
+        reference: footprint.reference().to_owned(),
         board_thickness,
     }
 }

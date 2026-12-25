@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::polyline::seg_distance;
 
 use super::common::{Color, EdaText, KiidPath};
 use super::field::{Field, FieldId};
@@ -147,7 +148,7 @@ impl Sheet {
         let mut nearest = 0;
         let mut min_distance = i64::from(i32::MAX);
         for segment in 0..4 {
-            let distance = segment_distance(corners[segment], corners[segment + 1], position);
+            let distance = seg_distance(corners[segment], corners[segment + 1], position);
             if distance < min_distance {
                 min_distance = distance;
                 nearest = segment;
@@ -182,38 +183,4 @@ impl Default for Sheet {
 fn clamp_edge(value: i32, low: i32, high: i32) -> i32 {
     let value = if value < low { low } else { value };
     if value > high { high } else { value }
-}
-
-fn segment_distance(a: V2, b: V2, p: V2) -> i64 {
-    let ab = (i64::from(b.x) - i64::from(a.x), i64::from(b.y) - i64::from(a.y));
-    let ap = (i64::from(p.x) - i64::from(a.x), i64::from(p.y) - i64::from(a.y));
-    let e = ap.0 * ab.0 + ap.1 * ab.1;
-    let squared = if e <= 0 {
-        ap.0 * ap.0 + ap.1 * ap.1
-    } else {
-        let f = ab.0 * ab.0 + ab.1 * ab.1;
-        if e >= f {
-            let bp = (i64::from(p.x) - i64::from(b.x), i64::from(p.y) - i64::from(b.y));
-            bp.0 * bp.0 + bp.1 * bp.1
-        } else {
-            let g = (ap.0 * ap.0 + ap.1 * ap.1) as f64 - (e as f64 * e as f64) / f as f64;
-            if g < 0.0 || g > i64::MAX as f64 { 0 } else { g.round() as i64 }
-        }
-    };
-    isqrt(squared)
-}
-
-fn isqrt(x: i64) -> i64 {
-    const SQRT_MAX: i64 = 3_037_000_499;
-    if x < 0 {
-        return SQRT_MAX;
-    }
-    let mut r = (x as f64).sqrt() as i64;
-    while r < SQRT_MAX && r * r < x {
-        r += 1;
-    }
-    while r > SQRT_MAX || r * r > x {
-        r -= 1;
-    }
-    r
 }

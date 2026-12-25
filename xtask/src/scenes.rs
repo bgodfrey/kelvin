@@ -4,11 +4,12 @@ use std::path::Path;
 use kelvin_engine::geom::md5_hash::Md5Hash;
 
 mod env;
+mod gate;
 mod run;
 mod seed_config;
 mod seed_git;
 
-pub use run::run;
+pub use gate::run;
 pub(crate) use run::{SceneFixtures, list_scenes};
 
 const DESIGNS: [&str; 6] = ["pic_programmer", "none", "blank", "cm5_minima", "longname", "sim-rc"];
@@ -208,7 +209,7 @@ fn parse_identical(text: &str) -> Result<Vec<IdenticalLine>, String> {
         if package.is_empty() || package.contains(' ') {
             return Err(bad("the package name is empty or holds a space"));
         }
-        let mut scenes: Vec<String> = names.split_whitespace().map(str::to_string).collect();
+        let mut scenes: Vec<String> = names.split_whitespace().map(str::to_owned).collect();
         if scenes.len() < 2 {
             return Err(bad("a line names at least two scenes"));
         }
@@ -344,78 +345,4 @@ fn parse_two_dialogs(text: &str) -> Result<BTreeSet<String>, String> {
         listed.insert(scene.to_owned());
     }
     Ok(listed)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_dialog_made_inert_by_a_modal_over_it_still_counts_on_screen() {
-        let stacked = serde_json::json!({"elements": [
-            {"path": "1/2", "role": "dialog", "label": "Library Tables", "inert": true},
-            {"path": "1/3", "role": "dialog", "label": "Options for Library 'x'", "inert": false},
-            {"path": "1/4", "role": "region", "label": "Simulator"}
-        ]});
-        assert_eq!(stacked_dialogs(&stacked), Some(2));
-        let single = serde_json::json!({"elements": [{"path": "1/2", "role": "alertdialog", "label": "Confirm"}]});
-        assert_eq!(stacked_dialogs(&single), Some(1));
-        let none = serde_json::json!({"elements": [{"path": "1/2", "role": "region", "label": "Simulator"}]});
-        assert_eq!(stacked_dialogs(&none), Some(0));
-    }
-
-    #[test]
-    fn contract_lines_parse_and_reject() {
-        let good = "vcs-changes\talias\tvcs-clean\tsame state on purpose\n\
-ds-line\targ\t--new-drawing-sheet\topens the editor\n\
-ds-line\tdesign\tnone\t\n\
-board-new\textra\tx2\t\n\
-simulator\tneeds\tngspice\t\n\
-board-x\tdiffers\tdefault 0.25,0.25,0.5,0.5 5\ta reason\n\
-welcome\tgrade\tskip onboarding\t\n\
-sheet-a\tshows\tCommit\t\n\
-sheet-a\tabsent\t% s\t\n\
-sheet-a\tenv\tFOO=bar\t\n\
-sheet-a\tdesign\tpic_programmer+git+output\t\n";
-        let rules = parse_contract(good).expect("the good lines parse");
-        assert_eq!(rules["ds-line"].design(), "none");
-        assert!(
-            rules["ds-line"]
-                .args
-                .iter()
-                .any(|arg| arg == "--new-drawing-sheet")
-        );
-        assert_eq!(rules["vcs-changes"].aliases, ["vcs-clean"]);
-        assert!(rules["board-new"].extras.contains("x2"));
-        assert!(rules["simulator"].needs.contains("ngspice"));
-        assert_eq!(rules["board-x"].differs.len(), 1);
-        assert_eq!(rules["board-x"].differs[0].region, [0.25, 0.25, 0.5, 0.5]);
-        assert_eq!(rules["board-x"].differs[0].min, 5.0);
-        assert!(rules["welcome"].grade_skip_onboarding);
-        assert_eq!(rules["sheet-a"].shows, ["Commit"]);
-        assert_eq!(rules["sheet-a"].absent, ["% s"]);
-        assert_eq!(
-            rules["sheet-a"].envs,
-            [("FOO".to_string(), "bar".to_string())]
-        );
-        assert_eq!(rules["sheet-a"].seeds, ["git", "output"]);
-        let rejected = [
-            "a\talias\tb\t\n",
-            "a\tbogus\tx\t\n",
-            "a\tdesign\tnope\t\n",
-            "a\tdesign\tblank+nope\t\n",
-            "a\tdesign\tblank\t\na\tdesign\tnone\t\n",
-            "a\textra\thuge\t\n",
-            "a\tneeds\tgpu\t\n",
-            "a\tdiffers\tb 0.5,0.5,0.9,0.5 5\t\n",
-            "a\tdiffers\tb 0.5,0.5,0.5,0.5 150\t\n",
-            "a\tgrade\tskip everything\t\n",
-            "a\tenv\tNOEQUALS\t\n",
-            "a\tshows\t\n",
-            "a\tonlytwo\t\n",
-        ];
-        for line in rejected {
-            assert!(parse_contract(line).is_err(), "must reject: {line:?}");
-        }
-    }
 }

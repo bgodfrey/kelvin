@@ -139,6 +139,20 @@ fn is_rectangle(outline: &ShapePolySet, bbox: &Box2I) -> bool {
         && corner(bbox.right(), bbox.bottom())
 }
 
+fn with_quarters(center: V2, radius: i32, max_error: i32) -> ShapePolySet {
+    let mut chain = ShapeLineChain::new();
+    let diagonal = (f64::from(radius) * std::f64::consts::FRAC_1_SQRT_2).round() as i32;
+    let ends = [V2::new(radius, 0), V2::new(0, radius), V2::new(-radius, 0), V2::new(0, -radius), V2::new(radius, 0)];
+    for quarter in ends.windows(2) {
+        let middle = V2::new((quarter[0].x + quarter[1].x).signum() * diagonal, (quarter[0].y + quarter[1].y).signum() * diagonal);
+        chain.append_arc_with_error(&ShapeArc::new(center + quarter[0], center + middle, center + quarter[1], 0), max_error);
+    }
+    chain.set_closed(true);
+    let mut outline = ShapePolySet::new();
+    outline.add_outline(&chain);
+    outline
+}
+
 fn with_arcs(board: &Board, faceted: ShapePolySet) -> ShapePolySet {
     if faceted.outline_count() != 1 || faceted.hole_count(0) != 0 || board.footprints.iter().any(|footprint| footprint.drawings.iter().any(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.layer == EDGE_CUTS))) {
         return faceted;
@@ -151,6 +165,11 @@ fn with_arcs(board: &Board, faceted: ShapePolySet) -> ShapePolySet {
             _ => None,
         })
         .collect();
+    if let [circle] = shapes[..]
+        && circle.shape == ShapeType::Circle
+    {
+        return with_quarters(circle.start, circle.radius(), board.design.max_error);
+    }
     if shapes.iter().any(|shape| !matches!(shape.shape, ShapeType::Segment | ShapeType::Arc)) || shapes.iter().all(|shape| shape.shape != ShapeType::Arc) {
         return faceted;
     }
@@ -200,7 +219,7 @@ impl Prepared {
         let rectangular = is_rectangle(&outline, &bbox);
         let max_error = board.design.max_error;
         let mut obstacles = Vec::new();
-        for track in board.tracks.iter() {
+        for track in &board.tracks {
             let net = |code: i32| board.net_name(code).to_string();
             let (segment, drill, label) = match track {
                 BoardTrack::Track(track) => (track.mid.is_none().then_some((track.start, track.end, track.width / 2)), None, format!("a track of {}", net(track.net))),

@@ -99,10 +99,16 @@ pub struct Info {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum Offer {
+    Pull,
+    Replace(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub ok: bool,
     pub text: String,
-    pub force_push: bool,
+    pub offer: Option<Offer>,
     details: Option<String>,
 }
 
@@ -430,7 +436,7 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
 
 fn git_failure(raw: &str) -> Outcome {
     let issue = explain(ErrorKind::Network, raw, None);
-    Outcome { ok: false, text: issue.cause, force_push: false, details: Some(issue.details) }
+    Outcome { ok: false, text: issue.cause, offer: None, details: Some(issue.details) }
 }
 
 fn report(name: &str, result: &Value) -> Outcome {
@@ -452,15 +458,16 @@ fn report(name: &str, result: &Value) -> Outcome {
         "vcs.history_snapshot" => "Snapshot taken.".to_owned(),
         _ => "Done.".to_owned(),
     };
-    Outcome { ok, text, force_push: false, details: None }
+    Outcome { ok, text, offer: None, details: None }
 }
 
-fn diverged(upstream: &str) -> Outcome {
+fn diverged(upstream: &str, replaceable: Option<&str>) -> Outcome {
     let upstream = if upstream.is_empty() { "the remote" } else { upstream };
-    let text = format!(
-        "Push rejected: your local branch and {upstream} have diverged. This usually happens after amending or rewriting a commit that was already pushed. Force push to overwrite the remote? Anyone who already pulled the previous version will need to reset their copy."
-    );
-    Outcome { ok: false, text, force_push: true, details: None }
+    let (text, offer) = match replaceable {
+        Some(tip) => (format!("Push refused: {upstream} still has the old version of commits you rewrote. Force push replaces it. Anyone who pulled the old version will need to reset their copy."), Offer::Replace(tip.to_owned())),
+        None => (format!("Push refused: {upstream} has commits that you do not have. Pull first brings them in and keeps yours. Then push again."), Offer::Pull),
+    };
+    Outcome { ok: false, text, offer: Some(offer), details: None }
 }
 
 impl State {
@@ -507,11 +514,10 @@ impl State {
             return;
         }
         self.vcs.outcome = None;
-        let forced = args["force"] == true;
         self.vcs_spawn(Some(busy.into()), move |project| match call(project, name, args) {
             Ok(result) => {
                 let outcome = match name {
-                    "vcs.push" if !forced && result["result"] == "non_fast_forward" => diverged(&text(&result, "upstream")),
+                    "vcs.push" if result["result"] == "non_fast_forward" => diverged(&text(&result, "upstream"), result["replaceable"].as_str()),
                     _ => report(name, &result),
                 };
                 let after = match (outcome.ok, name) {
@@ -532,7 +538,7 @@ impl State {
             Ok(done) => done,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
-                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into(), force_push: false, details: None }), info: Err(String::new()), after: After::Nothing }
+                Done { outcome: Some(Outcome { ok: false, text: "The version control thread stopped.".into(), offer: None, details: None }), info: Err(String::new()), after: After::Nothing }
             }
         };
         self.vcs.job = None;
@@ -596,7 +602,7 @@ impl State {
                 s.vcs_check_key();
             }
             Ok(None) => {}
-            Err(error) => s.vcs.outcome = Some(Outcome { ok: false, text: format!("No file dialog: {error}. Type the path of the key."), force_push: false, details: None }),
+            Err(error) => s.vcs.outcome = Some(Outcome { ok: false, text: format!("No file dialog: {error}. Type the path of the key."), offer: None, details: None }),
         });
     }
 
@@ -609,7 +615,7 @@ impl State {
     pub fn vcs_prepare_remote(&mut self) {
         let info = self.vcs.info.clone().unwrap_or_default();
         self.vcs.remote_url = TextEdit::new(kelvin_engine::vcs::address_without_user(&info.remote_url));
-        self.vcs.remote_user = TextEdit::new(info.remote_user.clone());
+        self.vcs.remote_user = TextEdit::new(info.remote_user);
         self.vcs.remote_kind = None;
         self.vcs.remote_password = TextEdit::new("");
         self.vcs.remote_key_password = TextEdit::new("");
@@ -679,7 +685,7 @@ impl State {
                 true
             }
             Err(error) => {
-                self.vcs.outcome = Some(Outcome { ok: false, text: format!("The repositories were not saved: {error}"), force_push: false, details: None });
+                self.vcs.outcome = Some(Outcome { ok: false, text: format!("The repositories were not saved: {error}"), offer: None, details: None });
                 false
             }
         }
@@ -745,7 +751,7 @@ impl State {
                 self.vcs.prefs = next;
                 self.vcs_refresh();
             }
-            Err(error) => self.vcs.outcome = Some(Outcome { ok: false, text: format!("The Git preferences were not saved: {error}"), force_push: false, details: None }),
+            Err(error) => self.vcs.outcome = Some(Outcome { ok: false, text: format!("The Git preferences were not saved: {error}"), offer: None, details: None }),
         }
     }
 
@@ -801,7 +807,7 @@ impl State {
         let Some(project) = self.vcs_project() else { return };
         let disabled = integration_disabled(&project.dir, &project.name);
         if let Err(error) = set_integration_disabled(&project.dir, &project.name, !disabled) {
-            self.vcs.outcome = Some(Outcome { ok: false, text: error, force_push: false, details: None });
+            self.vcs.outcome = Some(Outcome { ok: false, text: error, offer: None, details: None });
         }
         self.vcs_refresh();
     }

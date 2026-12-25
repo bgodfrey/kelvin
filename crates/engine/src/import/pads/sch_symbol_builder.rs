@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::kiid::Kiid;
 use crate::sch::common::{FillType, Stroke};
 use crate::sch::format::mils_to_iu;
@@ -30,7 +30,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
     }
 
     fn to_kicad_units(&self, pads_value: f64) -> i32 {
-        mils_to_iu(pads_value as i32 as f64)
+        mils_to_iu(f64::from(pads_value as i32))
     }
 
     pub fn build_symbol(&self, symbol_def: &SymbolDef) -> LibSymbol {
@@ -68,7 +68,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
 
         for (gi, gate) in part_type.gates.iter().enumerate() {
             let unit = gi as i32 + 1;
-            let decal_name = gate.decal_names.first().map(String::as_str).unwrap_or("");
+            let decal_name = gate.decal_names.first().map_or("", String::as_str);
             let Some(sym_def) = sym_def_by_name.get(decal_name) else { continue };
 
             self.add_graphics(&mut lib_symbol, sym_def, Some(unit));
@@ -250,8 +250,8 @@ impl<'a> PadsSchSymbolBuilder<'a> {
 
             if text.size > 0.0 {
                 let scaled_size = self.to_kicad_units(text.size);
-                let char_height = (scaled_size as f64 * PADS_SCH_TEXT_HEIGHT_SCALE) as i32;
-                let char_width = (scaled_size as f64 * PADS_SCH_TEXT_WIDTH_SCALE) as i32;
+                let char_height = (f64::from(scaled_size) * PADS_SCH_TEXT_HEIGHT_SCALE) as i32;
+                let char_width = (f64::from(scaled_size) * PADS_SCH_TEXT_WIDTH_SCALE) as i32;
                 sch_text.text.set_text_size(V2::new(char_width, char_height), true);
             }
             if text.rotation != 0.0 {
@@ -309,11 +309,11 @@ impl<'a> PadsSchSymbolBuilder<'a> {
             GraphicType::Arc => {
                 let mut shape = Shape::new(ShapeKind::Arc, Kiid::random());
                 let center = self.point(graphic.center.x, graphic.center.y);
-                let radius = self.to_kicad_units(graphic.radius) as f64;
+                let radius = f64::from(self.to_kicad_units(graphic.radius));
                 let start_angle = graphic.start_angle * std::f64::consts::PI / 180.0;
                 let end_angle = graphic.end_angle * std::f64::consts::PI / 180.0;
-                shape.start = V2::new((center.x as f64 + radius * start_angle.cos()) as i32, (center.y as f64 - radius * start_angle.sin()) as i32);
-                shape.end = V2::new((center.x as f64 + radius * end_angle.cos()) as i32, (center.y as f64 - radius * end_angle.sin()) as i32);
+                shape.start = V2D::new(f64::from(center.x) + radius * start_angle.cos(), f64::from(center.y) - radius * start_angle.sin()).to_v2();
+                shape.end = V2D::new(f64::from(center.x) + radius * end_angle.cos(), f64::from(center.y) - radius * end_angle.sin()).to_v2();
                 shape.arc_center = center;
                 shape
             }
@@ -335,8 +335,7 @@ impl<'a> PadsSchSymbolBuilder<'a> {
         let line_style = pads_line_style_to_kicad(graphic.line_style);
         let mut result = Vec::new();
 
-        for pair in graphic.points.windows(2) {
-            let (cur, next) = (&pair[0], &pair[1]);
+        for [cur, next] in graphic.points.array_windows() {
             let start_pt = self.point(cur.coord.x, cur.coord.y);
             let end_pt = self.point(next.coord.x, next.coord.y);
 
@@ -345,10 +344,10 @@ impl<'a> PadsSchSymbolBuilder<'a> {
                 let cy = (ad.bbox_y1 + ad.bbox_y2) / 2.0;
                 let center = self.point(cx, cy);
 
-                let sx = (start_pt.x - center.x) as f64;
-                let sy = (start_pt.y - center.y) as f64;
-                let ex = (end_pt.x - center.x) as f64;
-                let ey = (end_pt.y - center.y) as f64;
+                let sx = f64::from(start_pt.x - center.x);
+                let sy = f64::from(start_pt.y - center.y);
+                let ex = f64::from(end_pt.x - center.x);
+                let ey = f64::from(end_pt.y - center.y);
                 let radius = (sx * sx + sy * sy).sqrt();
 
                 let mx = sx + ex;

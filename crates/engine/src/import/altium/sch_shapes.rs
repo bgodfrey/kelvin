@@ -3,8 +3,9 @@
 
 use crate::geom::eda_angle::{EdaAngle, ANGLE_360};
 use crate::geom::util::ki_round;
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::kiid::Kiid;
+use crate::font::bezier::{cubic_poly, quad_poly};
 use crate::sch::common::{FillType, LineStyle, Stroke};
 use crate::sch::items::{Line, LineLayer};
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
@@ -17,7 +18,7 @@ use super::parser_sch::{
 };
 use super::props_utils::Props;
 use super::sch_helpers::{
-    bezier_poly, color_of, ellipse_to_beziers, get_color_from_int, get_plot_dash_type, set_lib_shape_fill_and_color, set_lib_shape_line,
+    color_of, ellipse_to_beziers, get_color_from_int, get_plot_dash_type, set_lib_shape_fill_and_color, set_lib_shape_line,
     set_sch_shape_fill_and_color, set_sch_shape_line,
 };
 use super::sch_loader::{LibTarget, SchLoader, Sev};
@@ -25,6 +26,8 @@ use super::sch_loader::{LibTarget, SchLoader, Sev};
 fn solid(width: i32) -> Stroke {
     Stroke::new(width, LineStyle::Solid)
 }
+
+const BEZIER_MAX_ERROR: f64 = 10.0;
 
 fn note_line(start: V2, end: V2, stroke: Stroke) -> SchItem {
     SchItem::Line(Line { layer: LineLayer::Notes, start, end, stroke, uuid: Kiid::random() })
@@ -110,42 +113,32 @@ impl SchLoader<'_> {
         let width = elem.border.line_width;
         if self.on_sheet(symbols, elem.owner.ownerindex) {
             let offset = self.sheet_offset;
-            let mut i = 0;
-            while i + 1 < count {
-                if i + 2 == count {
-                    self.append(note_line(elem.points[i] + offset, elem.points[i + 1] + offset, solid(width)));
-                } else {
-                    let control: Vec<V2> = elem.points[i..count.min(i + 4)].to_vec();
-                    let polygon = bezier_poly(&control);
-                    for pair in polygon.windows(2) {
-                        self.append(note_line(pair[0] + offset, pair[1] + offset, solid(width)));
-                    }
+            let mut rest = elem.points.as_slice();
+            while let &[start, next, ref more @ ..] = rest {
+                let polygon = match *more {
+                    [] => vec![start, next],
+                    [end] => quad_poly([start, next, end].map(V2D::from), BEZIER_MAX_ERROR).into_iter().map(V2D::round).collect(),
+                    [control2, end, ..] => cubic_poly([start, next, control2, end].map(V2D::from), BEZIER_MAX_ERROR).into_iter().map(V2D::round).collect(),
+                };
+                for &[from, to] in polygon.array_windows() {
+                    self.append(note_line(from + offset, to + offset, solid(width)));
                 }
-                i += 3;
+                rest = more.get(1..).unwrap_or_default();
             }
             return;
         }
 
         let Some(target) = self.shape_target(symbols, &elem.owner, "Bezier") else { return };
-        let mut i = 0;
-        while i + 1 < count {
-            if i + 2 == count || i + 3 == count {
-                let mut line = poly(Vec::new());
-                for j in i..count.min(i + 2) {
-                    line.points.push(self.lib_position(&target, elem.points[j]));
-                }
-                line.stroke = solid(width);
-                self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, line);
+        let mut rest = elem.points.as_slice();
+        while let &[start, next, ref more @ ..] = rest {
+            let mut shape = if let &[control2, end, ..] = more {
+                bezier([start, next, control2, end].map(|point| self.lib_position(&target, point)))
             } else {
-                let mut control = [V2::ZERO; 4];
-                for j in i..count.min(i + 4) {
-                    control[j - i] = self.lib_position(&target, elem.points[j]);
-                }
-                let mut shape = bezier(control);
-                shape.stroke = solid(width);
-                self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, shape);
-            }
-            i += 3;
+                poly([start, next].map(|point| self.lib_position(&target, point)).to_vec())
+            };
+            shape.stroke = solid(width);
+            self.add_lib_shape(symbols, &target, elem.owner.ownerpartid, shape);
+            rest = more.get(1..).unwrap_or_default();
         }
     }
 
@@ -176,10 +169,11 @@ impl SchLoader<'_> {
 
     pub fn parse_polygon(&mut self, props: &Props, symbols: &mut [LibSymbol]) {
         let elem = AschPolygon::new(props);
+        let Some(&first) = elem.points.first() else { return };
         if self.on_sheet(symbols, elem.owner.ownerindex) {
             let offset = self.sheet_offset;
             let mut shape = poly(elem.points.iter().map(|&point| point + offset).collect());
-            shape.points.push(elem.points[0] + offset);
+            shape.points.push(first + offset);
             set_sch_shape_line(&elem.border, &mut shape);
             set_sch_shape_fill_and_color(&elem.fill, &mut shape);
             self.append(SchItem::Shape(shape));
@@ -188,7 +182,7 @@ impl SchLoader<'_> {
 
         let Some(target) = self.shape_target(symbols, &elem.owner, "Polygon") else { return };
         let mut points: Vec<V2> = elem.points.iter().map(|&point| self.lib_position(&target, point)).collect();
-        points.push(self.lib_position(&target, elem.points[0]));
+        points.push(self.lib_position(&target, first));
         let mut line = poly(points);
         set_lib_shape_line(&elem.border, &mut line, record::POLYGON);
         set_lib_shape_fill_and_color(&elem.fill, &mut line, record::POLYGON, elem.border.color);
@@ -343,9 +337,9 @@ impl SchLoader<'_> {
             }
             if fill_kind != FillType::None {
                 let mut points = poly_points.clone();
-                points.push(poly_points[0]);
+                points.extend(poly_points.first());
                 let mut shape = poly(points);
-                shape.fill.color = color_of(fill_color.clone());
+                shape.fill.color = color_of(fill_color);
                 shape.fill.kind = fill_kind;
                 shape.stroke.width = -1;
                 self.append(SchItem::Shape(shape));
@@ -365,7 +359,7 @@ impl SchLoader<'_> {
         }
         if elem.fill.is_solid {
             let mut points = poly_points.clone();
-            points.push(poly_points[0]);
+            points.extend(poly_points.first());
             let mut line = poly(points);
             line.stroke.width = -1;
             set_lib_shape_fill_and_color(&elem.fill, &mut line, record::ELLIPSE, elem.border.color);

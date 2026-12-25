@@ -19,7 +19,7 @@ pub fn button(c: &Colors, key: &str, label: impl Into<String>, weight: Weight, e
         Weight::Quiet => (rune::Color::TRANSPARENT, c.ink_muted, c.hover, c.pressed),
     };
     let face = row()
-        .key(key.to_owned())
+        .key(key)
         .h(CONTROL_H)
         .px(step::S4)
         .gap(step::S2)
@@ -28,7 +28,7 @@ pub fn button(c: &Colors, key: &str, label: impl Into<String>, weight: Weight, e
         .radius(radius::CONTROL)
         .fill(fill)
         .role("button")
-        .label(label.clone())
+        .label(&label)
         .focus_ring(2.0, 2.0, c.accent)
         .child(text(label).font(ty::BODY_MEDIUM).color(ink));
     let face = if weight == Weight::Secondary { face.border(0.5, c.edge).shadow(1.0, 2.0, c.shadow.alpha(0.07)) } else { face };

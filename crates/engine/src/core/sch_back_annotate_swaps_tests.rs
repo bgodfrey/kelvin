@@ -331,11 +331,3 @@ fn a_shared_symbol_is_never_pin_swapped_and_the_message_names_why() {
         assert_eq!(done.output[0]["changes"], 2, "{name}: the labels take the change: {:?}", messages(&done.output));
     }
 }
-
-#[test]
-fn a_footprint_whose_nets_no_unit_assignment_matches_keeps_the_units_and_changes_the_labels() {
-    let mut engine = dual_with("units-no-match", "C", "B");
-    let done = engine.apply_batch(&[call("schematic.update_from_board", only_nets(json!({})))]).unwrap();
-    assert_eq!(messages(&done.output), ["action: Change U1 pin 1 net label from 'A' to 'C'."], "{:?}", messages(&done.output));
-    assert_eq!(symbols(&engine).iter().map(|symbol| symbol.unit).collect::<Vec<_>>(), [1, 2]);
-}

@@ -17,7 +17,7 @@ pub struct Entry<K> {
 
 pub fn stackup_top_to_bottom(set: Lset, selected: PcbLayerId) -> Vec<PcbLayerId> {
     let mut seq = set.seq_of(&[EDGE_CUTS, MARGIN, DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER]);
-    seq.extend(set.seq().into_iter().filter(|layer| !layer.is_copper() && layer.0 >= USER_1.0));
+    seq.extend(set.seq().filter(|layer| !layer.is_copper() && layer.0 >= USER_1.0));
     seq.extend(set.seq_of(&[F_FAB, F_SILKS, F_PASTE, F_ADHES, F_MASK, F_CRTYD]));
     seq.extend(set.cu_stack());
     seq.extend(set.seq_of(&[B_CRTYD, B_MASK, B_ADHES, B_PASTE, B_SILKS, B_FAB]));

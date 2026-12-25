@@ -24,7 +24,7 @@ pub(super) const BODY: &str = "whats-new-body";
 const SECTION: &str = "whats_new";
 const SEEN: &str = "seen";
 
-const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml")];
+const RELEASES: &[&str] = &[include_str!("../../../../../docs/release/whats-new/0.2.1.toml"), include_str!("../../../../../docs/release/whats-new/0.2.2.toml"), include_str!("../../../../../docs/release/whats-new/0.2.3.toml"), include_str!("../../../../../docs/release/whats-new/0.2.4.toml"), include_str!("../../../../../docs/release/whats-new/0.2.5.toml"), include_str!("../../../../../docs/release/whats-new/0.2.6.toml")];
 
 #[derive(Debug, Deserialize)]
 pub struct Item {

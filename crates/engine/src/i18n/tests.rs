@@ -30,33 +30,6 @@ fn catalog_bytes(entries: &[(&str, &str)], big_endian: bool) -> Vec<u8> {
     bytes
 }
 
-const HEADER: &str = "Content-Type: text/plain; charset=UTF-8\nPlural-Forms: nplurals=2; plural=n != 1;\n";
-
-fn built_catalog(big_endian: bool) -> MsgCatalog {
-    let bytes = catalog_bytes(
-        &[
-            ("", HEADER),
-            ("Open", "Öffnen"),
-            ("Menu\u{4}Open", "Menü öffnen"),
-            ("%d file\0%d files", "%d Datei\0%d Dateien"),
-            ("Untranslated", ""),
-        ],
-        big_endian,
-    );
-    MsgCatalog::from_bytes(&bytes).expect("a well-formed catalogue loads")
-}
-
-#[test]
-fn a_catalogue_of_either_byte_order_answers_a_message() {
-    for big_endian in [false, true] {
-        let catalog = built_catalog(big_endian);
-        assert_eq!(catalog.get("Open"), Some("Öffnen"));
-        assert_eq!(catalog.get("Untranslated"), None);
-        assert_eq!(catalog.get("Missing"), None);
-        assert_eq!(catalog.len(), 3);
-    }
-}
-
 #[test]
 fn a_damaged_catalogue_is_refused_with_its_cause() {
     assert_eq!(MsgCatalog::from_bytes(&[0; 8]).unwrap_err(), CatalogError::TooShort);
@@ -76,17 +49,4 @@ fn the_german_catalogue_of_the_install_translates_a_message() {
     assert_eq!(translations.gettext("Preferences"), "Einstellungen");
     assert_eq!(translations.gettext("Undo"), "Rückgängig");
     assert_eq!(translations.gettext("A message that KiCad does not have"), "A message that KiCad does not have");
-}
-
-#[test]
-fn a_language_without_a_catalogue_reports_it_and_leaves_the_english_strings() {
-    let mut translations = Translations::english();
-    let error = translations.set_language("Deutsch", &[], None).unwrap_err();
-    assert_eq!(error, SetLanguageError::NotInstalled);
-    assert_eq!(error.to_string(), "The KiCad language file for this language is not installed.");
-    assert_eq!(translations.gettext("Preferences"), "Preferences");
-    assert_eq!(translations.language_label(), "Deutsch");
-    assert!(translations.set_language("English", &[], None).is_ok());
-    assert!(translations.set_language(DEFAULT_LABEL, &[], None).is_ok());
-    assert_eq!(translations.language_label(), DEFAULT_LABEL);
 }

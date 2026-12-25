@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
+use kelvin_engine::ax::{about_libraries, toon};
 use kelvin_engine::core::{Diff, ItemChange, autoroute_digest};
 use serde_json::{Map, Value, json};
 
@@ -56,7 +57,8 @@ fn measure(value: &Value, keep: usize) -> (usize, Vec<u8>) {
 }
 
 fn fits(value: &Value, limit: usize) -> bool {
-    serde_json::to_writer(Measured { head: Vec::new(), keep: 0, bytes: 0, limit }, value).is_ok()
+    let room = 4 * limit;
+    serde_json::to_writer(Measured { head: Vec::new(), keep: 0, bytes: 0, limit: room }, value).is_ok() && toon::to_string(value).len() <= limit
 }
 
 enum Step {
@@ -181,6 +183,57 @@ fn fold_briefs(value: &mut Value) -> bool {
     }
 }
 
+fn is_review(map: &Map<String, Value>) -> bool {
+    ["errors", "warnings", "rules", "violations", "unconnected", "parity"].iter().all(|key| map.contains_key(*key))
+}
+
+fn review_row(violation: &Value) -> Value {
+    let on: Vec<&str> = violation["items"].as_array().into_iter().flatten().filter_map(|item| item["text"].as_str()).collect();
+    let mut row = json!({"rule": violation["rule"], "severity": violation["severity"], "at": violation["at"], "on": on.join(" | "), "text": violation["text"]});
+    row.as_object_mut().expect("a row is an object").retain(|_, value| !value.is_null() && *value != "");
+    row
+}
+
+fn is_property(row: &Value) -> bool {
+    ["name", "type", "value", "writable"].iter().all(|key| row.get(key).is_some())
+}
+
+fn slim_reviews(value: &mut Value) {
+    match value {
+        Value::Object(map) if is_review(map) => {
+            for key in ["coverage", "ignored_rules"] {
+                map.remove(key);
+            }
+            for key in ["violations", "unconnected", "parity"] {
+                if let Some(Value::Array(rows)) = map.get_mut(key) {
+                    rows.retain(|row| row["severity"] == "error" || !row["rule"].as_str().is_some_and(about_libraries));
+                    *rows = rows.iter().map(review_row).collect();
+                }
+            }
+            map.retain(|_, value| *value != json!([]) && *value != json!(0) || value.is_null());
+            for key in ["errors", "warnings"] {
+                map.entry(key).or_insert(json!(0));
+            }
+        }
+        Value::Object(map) if map.contains_key("rule") && map.contains_key("severity") && map.get("items").is_some_and(Value::is_array) => *value = review_row(value),
+        Value::Object(map) => {
+            if let Some(Value::Object(verification)) = map.get_mut("verification") {
+                verification.retain(|_, value| *value != json!([]));
+                if map.contains_key("symbol_id") {
+                    map.remove("written");
+                }
+            }
+            map.values_mut().for_each(slim_reviews);
+        }
+        Value::Array(items) if !items.is_empty() && items.iter().all(is_property) => {
+            let named = |row: &Value| (row["name"].as_str().unwrap_or_default().to_owned(), row["value"].get("name").unwrap_or(&row["value"]).clone());
+            *value = Value::Object(items.iter().map(named).collect());
+        }
+        Value::Array(items) => items.iter_mut().for_each(slim_reviews),
+        _ => {}
+    }
+}
+
 fn compacted(value: &Value, routes: &[&Value], outcome: &Outcome, out: &mut Map<String, Value>) {
     if is_brief(value) {
         let (bytes, _) = measure(&value["details"], 0);
@@ -199,8 +252,9 @@ fn compacted(value: &Value, routes: &[&Value], outcome: &Outcome, out: &mut Map<
     }
     let (bytes, _) = measure(value, 0);
     let mut slim = value.clone();
+    slim_reviews(&mut slim);
     let nested = fold_briefs(&mut slim);
-    if !nested && bytes <= REPLY_RESULT_BYTES {
+    if !nested && fits(&slim, REPLY_RESULT_BYTES) {
         out.insert("result".into(), slim);
         return;
     }
@@ -220,7 +274,7 @@ fn compacted(value: &Value, routes: &[&Value], outcome: &Outcome, out: &mut Map<
     let pointed = !summed.is_empty() && point_at(&mut slim, &summed, (!outcome.diff.is_empty()).then(|| json!(outcome.diff)).as_ref(), kept);
     let cut = !fits(&slim, REPLY_RESULT_BYTES);
     let rows = slim.is_array() || slim.as_object().is_some_and(|fields| fields.values().any(Value::is_array));
-    let preview = if kept && cut && rows && !nested && !pointed { cut_to(&slim, REPLY_RESULT_BYTES / 3) } else { None };
+    let preview = if kept && cut && rows && !nested && !pointed { cut_to(&slim, REPLY_RESULT_BYTES / 5) } else { None };
     match preview.or_else(|| cut_to(&slim, REPLY_RESULT_BYTES)) {
         Some(shorter) => {
             out.insert("result".into(), shorter);
@@ -287,7 +341,7 @@ pub fn changes(diff: &Diff) -> Value {
     let mut out = Map::new();
     for (name, list) in [("added", &diff.added), ("modified", &diff.modified), ("removed", &diff.removed)] {
         if !list.is_empty() {
-            out.insert(name.to_string(), json!(count(list)));
+            out.insert(name.to_owned(), json!(count(list)));
         }
     }
     Value::Object(out)
@@ -304,11 +358,11 @@ pub fn reply(outcome: &Outcome) -> Value {
 
 fn brief_route(digest: &Value) -> Value {
     let (Some(id), Some(rows)) = (digest["run_id"].as_str(), digest["failed"].as_array()) else { return digest.clone() };
-    let mut out: Map<String, Value> = REPLY_ROUTE_FIELDS.iter().filter_map(|&key| Some((key.to_string(), digest.get(key)?.clone()))).collect();
+    let mut out: Map<String, Value> = REPLY_ROUTE_FIELDS.iter().filter_map(|&key| Some((key.to_owned(), digest.get(key)?.clone()))).collect();
     let shown: Vec<Value> = rows
         .iter()
         .take(REPLY_ROUTE_ROWS)
-        .map(|row| Value::Object(REPLY_ROW_FIELDS.iter().filter_map(|&key| Some((key.to_string(), row.get(key)?.clone()))).collect()))
+        .map(|row| Value::Object(REPLY_ROW_FIELDS.iter().filter_map(|&key| Some((key.to_owned(), row.get(key)?.clone()))).collect()))
         .collect();
     let more = digest["failed_total"].as_u64().is_some_and(|total| total > shown.len() as u64);
     let cursor = more.then(|| format!("f_{}", shown.len()));
@@ -325,7 +379,7 @@ fn brief_route(digest: &Value) -> Value {
             .filter_map(|&key| {
                 let value = digest[group].get(key)?;
                 let empty = value.is_null() || value.as_u64() == Some(0) || value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(Map::is_empty);
-                (!empty).then(|| (key.to_string(), value.clone()))
+                (!empty).then(|| (key.to_owned(), value.clone()))
             })
             .collect();
         if !said.is_empty() {
@@ -404,6 +458,12 @@ fn reported(outcome: &Outcome, shown: impl Fn(&Value, &mut Map<String, Value>), 
     }
     if !outcome.diff.is_empty() {
         out.insert("changes".into(), changes(&outcome.diff));
+        if outcome.outputs.old_fills {
+            out.insert("old_fills".into(), json!(true));
+        }
+        if outcome.outputs.only_rules {
+            out.insert("only_rules".into(), json!(true));
+        }
     } else if let Some(note) = &outcome.outputs.unchanged_edit {
         out.insert("changes".into(), json!("none"));
         out.insert("undo".into(), json!(note));
@@ -429,8 +489,8 @@ fn reported(outcome: &Outcome, shown: impl Fn(&Value, &mut Map<String, Value>), 
             }
         }
     }
-    if !autoroute.is_empty() {
-        let autoroute = if autoroute.len() == 1 { autoroute.remove(0) } else { json!(autoroute) };
+    if let Some(last) = autoroute.pop() {
+        let autoroute = if autoroute.is_empty() { last } else { json!({"passes": autoroute.len() + 1, "last": last}) };
         out.insert("autoroute".into(), autoroute);
     }
     let repeated = |report: &Report| {
@@ -453,7 +513,7 @@ fn reported(outcome: &Outcome, shown: impl Fn(&Value, &mut Map<String, Value>), 
             .flat_map(|report| {
                 left_entries(report).into_iter().map(|entry| {
                     let mut entry = entry.as_object().cloned().unwrap_or_default();
-                    entry.insert("command".to_string(), json!(report.command));
+                    entry.insert("command".to_owned(), json!(report.command));
                     Value::Object(entry)
                 })
             })
@@ -497,6 +557,9 @@ fn reported(outcome: &Outcome, shown: impl Fn(&Value, &mut Map<String, Value>), 
     }
     if !outcome.outputs.files.is_empty() {
         out.insert("files".into(), json!(outcome.outputs.files));
+    }
+    if !outcome.outputs.writes.is_empty() {
+        out.insert("writes".into(), json!(outcome.outputs.writes));
     }
     let ms = |spent: std::time::Duration| (spent.as_secs_f64() * 10_000.0).round() / 10.0;
     out.insert("ms".into(), json!({ "script": ms(outcome.timing.script), "engine": ms(outcome.timing.engine) }));
@@ -651,15 +714,15 @@ mod tests {
 
     #[test]
     fn a_large_result_is_compacted_to_the_reply_budget_and_says_its_size() {
-        let parts: Vec<_> = (0..400).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
-        let result = json!({ "count": 400, "parts": parts });
+        let parts: Vec<_> = (0..900).map(|n| json!({ "ref": format!("R{n}"), "at": [n as f64 * 1.27, 2.54] })).collect();
+        let result = json!({ "count": 900, "parts": parts });
         let report = reply(&returned(result.clone()));
         assert!(bytes_of(&report["result"]) <= REPLY_RESULT_BYTES, "{report}");
         assert_eq!(report["result_bytes"], json!(bytes_of(&result)));
-        assert_eq!(report["result"]["count"], json!(400));
+        assert_eq!(report["result"]["count"], json!(900));
         let shown = report["result"]["parts"].as_array().unwrap();
         assert_eq!(shown[0], json!({ "ref": "R0", "at": [0.0, 2.54] }));
-        assert_eq!(shown.last().unwrap(), &json!(format!("+{} more of 400", 400 - (shown.len() - 1))));
+        assert_eq!(shown.last().unwrap(), &json!(format!("+{} more of 900", 900 - (shown.len() - 1))));
         let small = json!({ "count": 3, "refs": ["R1", "R2", "R3"] });
         let report = reply(&returned(small.clone()));
         assert_eq!(report["result"], small);
@@ -668,7 +731,7 @@ mod tests {
 
     #[test]
     fn a_cut_result_keeps_the_full_value_for_the_session_and_a_huge_one_does_not() {
-        let parts: Vec<_> = (0..800).map(|n| json!({ "ref": format!("R{n}") })).collect();
+        let parts: Vec<_> = (0..450).map(|n| json!({ "ref": format!("R{n:040}") })).collect();
         let result = json!({ "parts": parts });
         assert!(bytes_of(&result) > REPLY_RESULT_BYTES && bytes_of(&result) <= RESULT_LIMIT, "{}", bytes_of(&result));
         let report = reply(&returned(result.clone()));

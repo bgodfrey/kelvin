@@ -131,7 +131,7 @@ pub fn view(s: &State) -> El {
                 hover(toast, inside, now);
             }
         })
-        .child(row().gap(8.0).items_start().child(text(t.title.clone()).font(ty::LABEL_STRONG).color(c.ink).max_lines(2).min_w(0.0).shrink()).child(spacer()).children(t.undo.then(|| {
+        .child(row().gap(8.0).items_start().child(text(&t.title).font(ty::LABEL_STRONG).color(c.ink).max_lines(2).min_w(0.0).shrink()).child(spacer()).children(t.undo.then(|| {
             row().key(format!("toast-undo{id}")).gap(6.0).items_center().child(text("Undo").font(ty::LABEL).color(c.ink_muted)).child(caps(c, &s.keymap.caps(Action::Undo)))
         })));
     if t.sticky {
@@ -145,7 +145,7 @@ pub fn view(s: &State) -> El {
             }
         });
     }
-    card = card.child(text(t.detail.clone()).font(ty::LABEL).color(c.ink_muted).wrap())
+    card = card.child(text(&t.detail).font(ty::LABEL).color(c.ink_muted).wrap())
         .children(t.details.as_deref().map(|raw| super::explain::details(raw, c)));
     if t.sticky {
         card = card.child(

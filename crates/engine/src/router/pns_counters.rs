@@ -9,7 +9,6 @@ pub enum Counter {
     BranchItemsCopied,
     CollisionPairs,
     ShoveIterations,
-    JointScans,
     RulesBuilds,
     TuningItemsBuilt,
     NsBoardClone,
@@ -33,6 +32,7 @@ pub enum Counter {
     NsWalkaround,
     NsShove,
     NsOptimizer,
+    PlaceRuleChecks,
 }
 
 const NAMES: [(&str, Counter); 30] = [
@@ -42,7 +42,6 @@ const NAMES: [(&str, Counter); 30] = [
     ("branch_items_copied", Counter::BranchItemsCopied),
     ("collision_pairs", Counter::CollisionPairs),
     ("shove_iterations", Counter::ShoveIterations),
-    ("joint_scans", Counter::JointScans),
     ("rules_builds", Counter::RulesBuilds),
     ("tuning_items_built", Counter::TuningItemsBuilt),
     ("ns_board_clone", Counter::NsBoardClone),
@@ -66,6 +65,7 @@ const NAMES: [(&str, Counter); 30] = [
     ("ns_walkaround", Counter::NsWalkaround),
     ("ns_shove", Counter::NsShove),
     ("ns_optimizer", Counter::NsOptimizer),
+    ("place_rule_checks", Counter::PlaceRuleChecks),
 ];
 
 thread_local! {

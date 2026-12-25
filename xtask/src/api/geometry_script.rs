@@ -169,14 +169,14 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
         request(token, &hit(Kiid::random(), V2::new(0, 0), 0)),
         error(token, ApiStatusCode::AsBadRequest, "the requested item ID is not present in the given document"),
     ));
-    let elsewhere = cmd::HitTest { header: Some(ct::ItemHeader { document: Some(other.clone()), container: None, field_mask: None }), ..hit(Kiid::random(), V2::new(0, 0), 0) };
+    let elsewhere = cmd::HitTest { header: Some(ct::ItemHeader { document: Some(other), container: None, field_mask: None }), ..hit(Kiid::random(), V2::new(0, 0), 0) };
     out.push(("HitTest (other board)".to_string(), request(token, &elsewhere), error(token, ApiStatusCode::AsUnhandled, "no handler available for request of type kiapi.common.commands.HitTest")));
 
     let layers = [F_CU, IN1_CU, B_CU, F_MASK];
     let mut entry_items: Vec<Kiid> = pad_ids.iter().copied().take(100).collect();
     entry_items.extend(board.tracks.iter().filter(|track| matches!(track, BoardTrack::Via(_)) && !shared.contains(&track.uuid())).map(BoardTrack::uuid).take(100));
     let presence_request = bc::CheckPadstackPresenceOnLayers {
-        board: Some(document.clone()),
+        board: Some(document),
         items: entry_items.iter().map(|uuid| uuid_of(*uuid)).collect(),
         layers: layers.iter().map(|layer| layer_to_proto(*layer)).collect(),
     };

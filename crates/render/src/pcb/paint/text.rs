@@ -59,7 +59,7 @@ fn layer_name(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId) -> St
 pub fn corners_in_sequence(shape: &EdaShape, angle: EdaAngle) -> Vec<V2> {
     let a = angle.0.rem_euclid(360.0);
     let pts: Vec<V2> = match shape.shape {
-        ShapeType::Poly => shape.poly.iter().flat_map(|p| p.first()).flat_map(|c| c.points.iter().copied()).collect(),
+        ShapeType::Poly => shape.poly.iter().filter_map(|p| p.first()).flat_map(|c| c.points.iter().copied()).collect(),
         _ => vec![shape.start, shape.end],
     };
     let (x0, x1) = (pts.iter().map(|p| p.x).min().unwrap_or(0), pts.iter().map(|p| p.x).max().unwrap_or(0));
@@ -194,7 +194,7 @@ fn is_side_specific(board: &kelvin_engine::pcb::board::Board, layer: PcbLayerId)
 impl Painter<'_> {
     pub fn shown_text(&self, text: &str, layer: PcbLayerId, fp: Option<&Footprint>) -> String {
         if !text.contains("${") && !text.contains("@{") {
-            return text.to_string();
+            return text.to_owned();
         }
         let board = self.st.board;
         let resolver = |token: &mut String| -> bool {
@@ -224,7 +224,7 @@ impl Painter<'_> {
             "FOOTPRINT_LIBRARY" => *token = fp.fpid.library.clone(),
             "FOOTPRINT_NAME" => *token = fp.fpid.item.clone(),
             t if ["SHORT_NET_NAME(", "NET_NAME(", "NET_CLASS(", "PIN_NAME("].iter().any(|p| t.starts_with(p)) => {
-                let number = t.split_once('(').map(|(_, r)| r).unwrap_or("");
+                let number = t.split_once('(').map_or("", |(_, r)| r);
                 let number = number.rsplit_once(')').map_or(number, |(l, _)| l);
                 let Some(pad) = fp.pads.iter().find(|p| p.number == number) else { return self.board_text_var(token) };
                 let name = self.net_name(pad.net);
@@ -256,7 +256,7 @@ impl Painter<'_> {
                 fp.uuid.to_string() == reference
                     || fp.fields.iter().any(|f| f.id == FieldId::Reference && f.text.base.text.eq_ignore_ascii_case(reference))
             }) {
-                let mut r = remainder.to_string();
+                let mut r = remainder.to_owned();
                 *token = if self.footprint_text_var(fp, &mut r) { r } else { format!("<Unresolved: {reference}:{remainder}>") };
             } else {
                 *token = format!("<Unknown reference: {reference}>");
@@ -279,7 +279,7 @@ impl Painter<'_> {
             *token = v;
             return *token != format!("${{{original}}}");
         }
-        if let Some(v) = board.properties.get(token.as_str()) {
+        if let Some(v) = board.properties.get(token.as_str()).or_else(|| board.project.as_ref().and_then(|project| project.vars.text_vars.get(token.as_str()))) {
             *token = v.clone();
             return true;
         }
@@ -476,8 +476,8 @@ impl Painter<'_> {
                     match glyph {
                         Glyph::Stroke(g) => {
                             for stroke in &g.strokes {
-                                for w in stroke.windows(2) {
-                                    let (a, b) = (super::gal::v(w[0].x, w[0].y), super::gal::v(w[1].x, w[1].y));
+                                for &[from, to] in stroke.array_windows() {
+                                    let (a, b) = (super::gal::v(from.x, from.y), super::gal::v(to.x, to.y));
                                     transform_oval_to_polygon(&mut shape, a, b, pen, self.max_error, ErrorLoc::Inside, 0);
                                 }
                             }
@@ -616,7 +616,7 @@ impl Painter<'_> {
 
     fn textbox_corners(tb: &TextBox) -> Vec<V2> {
         match tb.shape.shape {
-            ShapeType::Poly => tb.shape.poly.iter().flat_map(|p| p.first()).flat_map(|c| c.points.iter().copied()).collect(),
+            ShapeType::Poly => tb.shape.poly.iter().filter_map(|p| p.first()).flat_map(|c| c.points.iter().copied()).collect(),
             _ => super::shape::rect_corners(&tb.shape).to_vec(),
         }
     }

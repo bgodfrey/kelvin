@@ -7,16 +7,16 @@ use super::get_font;
 use crate::geom::{box2, V2};
 
 pub fn pen_size_for_bold(text_size: i32) -> i32 {
-    ki_round(text_size as f64 / 5.0)
+    ki_round(f64::from(text_size) / 5.0)
 }
 
 pub fn pen_size_for_normal(text_size: i32) -> i32 {
-    ki_round(text_size as f64 / 8.0)
+    ki_round(f64::from(text_size) / 8.0)
 }
 
 pub fn clamp_text_pen_size(pen_size: i32, size: V2) -> i32 {
     let size = size.x.abs().min(size.y.abs());
-    pen_size.min(ki_round(size as f64 * 0.25))
+    pen_size.min(ki_round(f64::from(size) * 0.25))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,15 +33,12 @@ pub struct Segment {
 }
 
 impl Glyph {
-    pub fn stroke_segments(&self) -> Vec<Segment> {
-        let Glyph::Stroke(glyph) = self else {
-            return Vec::new();
+    pub fn stroke_segments(&self) -> impl Iterator<Item = Segment> + '_ {
+        let strokes = match self {
+            Glyph::Stroke(glyph) => glyph.strokes.as_slice(),
+            Glyph::Outline(_) => &[],
         };
-        glyph
-            .strokes
-            .iter()
-            .flat_map(|stroke| stroke.windows(2).map(|pair| Segment { start: pair[0].to_v2(), end: pair[1].to_v2() }))
-            .collect()
+        strokes.iter().flat_map(|stroke| stroke.array_windows().map(|[start, end]| Segment { start: start.to_v2(), end: end.to_v2() }))
     }
 }
 
@@ -73,7 +70,7 @@ impl TextItem {
 
     pub fn interline(&self, metrics: &Metrics) -> i32 {
         let font = get_font(&self.attributes.font_name, self.attributes.bold, self.attributes.italic, &[]);
-        ki_round(font.interline(self.attributes.size.y as f64, metrics))
+        ki_round(font.interline(f64::from(self.attributes.size.y), metrics))
     }
 
     pub fn text_box(&self, line: i32, metrics: &Metrics) -> Box2I {
@@ -90,12 +87,12 @@ impl TextItem {
         let mut overbar_offset = 0;
         let mut text_size = extents;
         let mut pos = self.draw_pos;
-        let fudge_factor = ki_round(extents.y as f64 * 0.17);
+        let fudge_factor = ki_round(f64::from(extents.y) * 0.17);
         if font.is_stroke() {
             text_size.y += fudge_factor;
         }
         if attributes.multiline && line > 0 && (line as usize) < strings.len() {
-            pos.y -= ki_round(line as f64 * font.interline(font_size.y as f64, metrics));
+            pos.y -= ki_round(f64::from(line) * font.interline(f64::from(font_size.y), metrics));
         }
         if text.contains("~{") {
             overbar_offset = extents.y / 6;
@@ -107,12 +104,12 @@ impl TextItem {
                 let extents = font.string_boundary_limits(string, font_size, thickness, attributes.bold, attributes.italic, metrics);
                 text_size.x = text_size.x.max(extents.x);
             }
-            text_size.y += ki_round((strings.len() - 1) as f64 * font.interline(font_size.y as f64, metrics));
+            text_size.y += ki_round((strings.len() - 1) as f64 * font.interline(f64::from(font_size.y), metrics));
         }
         text_size.y += overbar_offset;
         bbox.set_size(text_size.to_v2l());
-        let italic_offset = if attributes.italic { ki_round(font_size.y as f64 * ITALIC_TILT) } else { 0 };
-        let shift = (bbox.width() - italic_offset as i64) as i32;
+        let italic_offset = if attributes.italic { ki_round(f64::from(font_size.y) * ITALIC_TILT) } else { 0 };
+        let shift = (bbox.width() - i64::from(italic_offset)) as i32;
         match attributes.halign {
             HAlign::Left => {
                 if attributes.mirrored {
@@ -153,7 +150,7 @@ impl TextItem {
         let mut positions = Vec::with_capacity(line_count.max(0) as usize);
         for _ in 0..line_count {
             positions.push(pos);
-            pos = pos + offset;
+            pos += offset;
         }
         positions
     }

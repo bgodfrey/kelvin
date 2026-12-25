@@ -14,6 +14,7 @@ mod pin_types;
 mod step_marks;
 mod stock;
 mod symbol;
+mod text;
 #[cfg(test)]
 mod tests;
 
@@ -25,7 +26,8 @@ pub use fetch::Fetcher;
 pub use import::{ImportOptions, ImportReport, PlannedImport, Prepared, Supply, commit_import, import_part, plan_import, prepare_import};
 pub use jlc::{PartData, SearchResult, search};
 pub use library::{FileWrite, PartLibrary, write_all};
-pub use named::{NamedReport, NamedSpec, PlannedNamed, plan_named};
+pub use text::{LibraryText, footprint_text, symbols_text};
+pub use named::{NamedReport, NamedSpec, OwnParts, PlannedNamed, plan_named};
 
 pub const LIBRARY_NICKNAME: &str = "kelvin-parts";
 

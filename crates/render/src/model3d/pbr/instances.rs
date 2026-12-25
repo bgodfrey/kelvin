@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::footprint::{Footprint, Model3d};
+use kelvin_engine::pcb::model3d::resolver::model_key;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 
 use super::super::glm::{self, Mat4};
@@ -46,10 +47,10 @@ fn footprint_matrix(adapter: &BoardAdapter, footprint: &Footprint) -> Mat4 {
     glm::scale_matrix(&matrix, [unit; 3])
 }
 
-fn grow(min: &mut [f32; 3], max: &mut [f32; 3], world: &Mat4, low: [f32; 3], high: [f32; 3]) {
+fn grow(min: &mut [f32; 3], max: &mut [f32; 3], world: &Mat4, [low_x, low_y, low_z]: [f32; 3], [high_x, high_y, high_z]: [f32; 3]) {
     for corner in 0..8 {
-        let p = [if corner & 1 == 0 { low[0] } else { high[0] }, if corner & 2 == 0 { low[1] } else { high[1] }, if corner & 4 == 0 { low[2] } else { high[2] }];
-        let w = glm::mul_vec4(world, [p[0], p[1], p[2], 1.0]);
+        let [px, py, pz] = [if corner & 1 == 0 { low_x } else { high_x }, if corner & 2 == 0 { low_y } else { high_y }, if corner & 4 == 0 { low_z } else { high_z }];
+        let w = glm::mul_vec4(world, [px, py, pz, 1.0]);
         for axis in 0..3 {
             min[axis] = min[axis].min(w[axis]);
             max[axis] = max[axis].max(w[axis]);
@@ -71,13 +72,13 @@ pub fn model_bounds(adapter: &BoardAdapter, scene: &StudioScene) -> Option<([f32
     let mut min = [f32::INFINITY; 3];
     let mut max = [f32::NEG_INFINITY; 3];
     let mut any = false;
-    for footprint in adapter.board.footprints.iter() {
+    for footprint in &adapter.board.footprints {
         if footprint.models.is_empty() || !adapter.is_footprint_shown(footprint) {
             continue;
         }
         let fp_matrix = footprint_matrix(adapter, footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            let Some(&mesh) = scene.mesh_of.get(&model.filename) else { continue };
+            let Some(&mesh) = scene.mesh_of.get(model_key(&adapter.board, footprint, &model.filename)) else { continue };
             if model.opacity <= f64::from(f32::EPSILON) {
                 continue;
             }
@@ -102,7 +103,7 @@ pub fn instances(adapter: &BoardAdapter, scene: &StudioScene, highlighted: &[usi
         let fp_matrix = footprint_matrix(adapter, footprint);
         let selected = adapter.is_board_view && highlighted.contains(&index);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            let Some(&mesh) = scene.mesh_of.get(&model.filename) else { continue };
+            let Some(&mesh) = scene.mesh_of.get(model_key(&adapter.board, footprint, &model.filename)) else { continue };
             if model.opacity <= f64::from(f32::EPSILON) {
                 continue;
             }
@@ -112,7 +113,7 @@ pub fn instances(adapter: &BoardAdapter, scene: &StudioScene, highlighted: &[usi
                 grow(&mut bounds_min, &mut bounds_max, &world, info.bbox_min, info.bbox_max);
             }
             let opacity = model.opacity.min(1.0) as f32;
-            let instance = Instance { world, normal: glm::inverse_transpose3(&world), params: [if selected { 1.0 } else { 0.0 }, opacity, 0.0, 0.0] };
+            let instance = Instance { world, normal: glm::inverse_transpose3(&world), params: [if selected { 1.0 } else { 0.0 }, opacity, index as f32, 0.0] };
             per_mesh[mesh][usize::from(opacity < 1.0)].push(instance);
         }
     }

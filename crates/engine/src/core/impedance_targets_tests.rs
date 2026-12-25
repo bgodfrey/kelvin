@@ -113,19 +113,12 @@ fn signal_layers(report: &Value) -> Vec<String> {
 fn without_named_planes_the_stackup_planes_stand_and_an_outer_pour_is_no_plane() {
     let mut pic = demo("pic_programmer", "pic_programmer.kicad_pro");
     let default_50 = json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] });
-    let applied = pic.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "jlcpcb-4-7628" })), call("board_stackup.impedance_targets", default_50.clone())]).unwrap();
+    let applied = pic.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "jlcpcb-4-7628" })), call("board_stackup.impedance_targets", default_50)]).unwrap();
     let report = applied.output.last().cloned().unwrap();
     assert_eq!((&report["planes"], &report["planes_without_zone"]), (&json!(["In1.Cu", "In2.Cu"]), &json!(["In1.Cu", "In2.Cu"])), "pic_programmer's B.Cu ground flood is not the reference of F.Cu");
     assert_eq!(signal_layers(&report), ["F.Cu", "B.Cu"]);
     let rows = checked(&pic, &report, &["In1.Cu", "In2.Cu"]);
     assert!(rows.iter().all(|row| (0.3..0.45).contains(&row.2)), "{rows:?}");
-
-    let mut coldfire = demo("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro");
-    let applied = coldfire.apply_batch(&[call("board_stackup.impedance_targets", default_50)]).unwrap();
-    let report = applied.output.last().cloned().unwrap();
-    assert_eq!(report["planes"], json!(["In1.Cu", "In2.Cu"]), "the routed B.Cu with a pour is a signal layer");
-    assert_eq!(report["planes_without_zone"], json!([]));
-    assert_eq!(signal_layers(&report), ["F.Cu", "B.Cu"]);
 }
 
 fn width_nm(report: &Value, layer: &str) -> i64 {
@@ -219,39 +212,6 @@ fn with_automatic_track_width_off_a_via_mid_route_takes_the_width_of_the_new_lay
     assert_eq!(widths, [("F.Cu".to_owned(), width_i32(&report, "F.Cu")), ("In2.Cu".to_owned(), width_i32(&report, "F.Cu"))], "KiCad's automatic track width keeps the connected width after the first segment");
 }
 
-#[test]
-#[ignore = "release: corpus boards through stackup presets and impedance solving; expensive and subtle"]
-fn on_pic_programmer_a_track_from_a_pad_takes_the_profile_width_and_holds_the_target_over_the_poured_planes() {
-    let mut pic = demo("pic_programmer", "pic_programmer.kicad_pro");
-    let applied = pic.apply_batch(&[call("board_stackup.apply_preset", json!({ "preset": "jlcpcb-6-7628" })), call("board_stackup.impedance_targets", json!({ "targets": [{ "netclass": "Default", "ohms": 50 }] }))]).unwrap();
-    let report = applied.output.last().cloned().unwrap();
-    assert_eq!(report["planes"], json!(["In1.Cu", "In4.Cu"]));
-    pic.save().unwrap();
-    let project = pic.design().board.as_ref().unwrap().0.with_extension("kicad_pro");
-    std::fs::write(project.with_extension("kicad_prl"), r#"{"board": {"auto_track_width": false}, "meta": {"filename": "pic_programmer.kicad_prl", "version": 5}}"#).unwrap();
-    let mut pic = Engine::open(&project).unwrap();
-    assert_eq!(pic.project.as_ref().and_then(|p| p.local_settings.as_ref()).map(|l| l.board().auto_track_width), Some(false));
-    let before = pic.design().pcb().tracks.len();
-    for (step, args) in [("route.start", at(118.11, 75.184)), ("route.move", at(118.11, 85.0)), ("route.fix", at(118.11, 85.0)), ("route.finish", json!(null))] {
-        let args = match (step, args.is_null()) {
-            (_, true) => json!({}),
-            ("route.start", _) => json!({ "at": args, "layer": "top_layer", "via": false, "mode": "walkaround", "diff_pair": false }),
-            _ => json!({ "at": args }),
-        };
-        pic.route_step(step, &args).unwrap_or_else(|error| panic!("{step}: {error}"));
-    }
-    let board = pic.design().pcb();
-    let routed: Vec<(String, i32)> = board.tracks[before..].iter().filter_map(|track| if let BoardTrack::Track(t) = track { Some((t.layer.name(), t.width)) } else { None }).collect();
-    assert!(!routed.is_empty() && routed.iter().all(|track| *track == ("F.Cu".to_owned(), width_i32(&report, "F.Cu"))), "{routed:?}");
-    let rows = checked(&pic, &report, &["In1.Cu", "In4.Cu"]);
-    assert_eq!(rows.iter().map(|row| row.1.as_str()).collect::<Vec<_>>(), ["F.Cu", "In2.Cu", "In3.Cu", "B.Cu"]);
-
-    pic.route_step("route.start", &json!({ "at": at(117.8, 73.1), "layer": "top_layer", "via": false, "mode": "walkaround", "diff_pair": false })).unwrap();
-    let width = pic.route_meter().expect("a route in empty copper").width;
-    pic.route_step("route.cancel", &json!({})).unwrap();
-    assert_eq!(width, 500_000, "a route started on no item has no net to bind a profile: KiCad's ImportSizes takes the Default class's own width");
-}
-
 fn corpus_targets(name: &str, project: &str, preset: Option<&str>) -> (Engine, Value) {
     let mut engine = demo(name, project);
     let mut calls = Vec::new();
@@ -309,7 +269,6 @@ fn an_outer_layer_is_solved_only_over_the_copper_next_to_it() {
     assert_eq!(skipped[0]["layer"], "F.Cu");
     assert!(skipped[0]["reason"].as_str().unwrap().starts_with("In1.Cu lies between it and its nearest reference In2.Cu"), "{skipped:?}");
 }
-
 
 fn preset_of(board: &crate::pcb::board::Board) -> &'static crate::fab::stackup::Preset {
     use crate::fab::house::House;

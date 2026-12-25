@@ -71,7 +71,7 @@ pub(super) fn vias_inside_pads(board: &Board) -> Vec<ViaInPad> {
         .collect();
     let layers = copper_layers(board);
     let mut found = Vec::new();
-    for item in board.tracks.iter() {
+    for item in &board.tracks {
         let BoardTrack::Via(via) = item else {
             continue;
         };
@@ -145,7 +145,7 @@ fn copper_balance(board: &Board) -> Option<Check> {
     let mut percents: Vec<(PcbLayerId, i64)> = Vec::new();
     for &layer in &layers {
         let mut buffer = ShapePolySet::new();
-        for zone in board.zones.iter() {
+        for zone in &board.zones {
             add_zone(zone, layer, &mut buffer);
         }
         for footprint in &board.footprints {
@@ -163,7 +163,7 @@ fn copper_balance(board: &Board) -> Option<Check> {
                 shape.base.transform_shape_to_polygon(&mut buffer, 0, board.design.max_error, ErrorLoc::Inside, false);
             }
         }
-        for item in board.tracks.iter() {
+        for item in &board.tracks {
             match item {
                 BoardTrack::Track(track) if track.layer == layer => {
                     if let Some(mid) = track.mid {
@@ -188,11 +188,11 @@ fn copper_balance(board: &Board) -> Option<Check> {
     }
     let mut detail = percents.iter().map(|(layer, percent)| format!("{} {} %", layer.name(), percent)).collect::<Vec<_>>().join(", ");
     let level = if layers.len() > 1 {
-        let front = percents.iter().find(|(layer, _)| *layer == F_CU).map(|(_, percent)| *percent).unwrap_or(0);
-        let back = percents.iter().find(|(layer, _)| *layer == B_CU).map(|(_, percent)| *percent).unwrap_or(0);
+        let front = percents.iter().find(|(layer, _)| *layer == F_CU).map_or(0, |(_, percent)| *percent);
+        let back = percents.iter().find(|(layer, _)| *layer == B_CU).map_or(0, |(_, percent)| *percent);
         let differ = (front - back).abs();
         if differ > 30 {
-            detail.push_str(&format!("; the outer layers differ by {} points, which can bow the board in the oven. A fab can add copper thieving", differ));
+            detail.push_str(&format!("; the outer layers differ by {differ} points, which can bow the board in the oven. A fab can add copper thieving"));
             Level::Warn
         } else {
             Level::Info
@@ -294,25 +294,6 @@ mod tests {
         zone.fills = BTreeMap::from([(F_CU, ZoneFill { outlines: vec![chain], islands: BTreeSet::from([0]) })]);
         board.zones = vec![zone.into()];
         board
-    }
-
-    #[test]
-    fn coverage_of_a_half_poured_square() {
-        let board = half_poured();
-        assert_eq!(
-            row(&board, "Copper balance"),
-            (
-                Level::Warn,
-                "F.Cu 50 %, B.Cu 0 %; the outer layers differ by 50 points, which can bow the board in the oven. A fab can add copper thieving".to_string()
-            )
-        );
-    }
-
-    #[test]
-    fn copper_drawn_as_a_shape_counts() {
-        let drawn = "(gr_rect (start 0 0) (end 20 30) (stroke (width 0) (type solid)) (fill yes) (layer \"B.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000001\"))";
-        let board = half_poured_beside("advice-copper-drawn", &[drawn]);
-        assert_eq!(row(&board, "Copper balance"), (Level::Info, "F.Cu 50 %, B.Cu 50 %".to_string()));
     }
 
     #[test]

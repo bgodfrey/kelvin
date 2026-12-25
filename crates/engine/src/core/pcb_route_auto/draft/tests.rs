@@ -8,8 +8,11 @@ use crate::core::Engine;
 use crate::core::job::{Job, Stop};
 use crate::core::pcb_tests::call;
 use crate::core::route_critic_tests::on_disk;
-use crate::core::route_run_tests::fuzz_board;
 use crate::vcs::{HistoryConfig, LocalHistory};
+
+const TWO_PADS: &str = r#"(gr_rect (start 96 96) (end 112 104) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts") (uuid "eeeeeeee-0000-4000-8000-000000000501"))
+    (footprint "P" (layer "F.Cu") (uuid "eeeeeeee-0000-4000-8000-000000000502") (at 100 100) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "N1") (uuid "eeeeeeee-0000-4000-8000-000000000503")))
+    (footprint "P" (layer "F.Cu") (uuid "eeeeeeee-0000-4000-8000-000000000504") (at 106 100) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net "N1") (uuid "eeeeeeee-0000-4000-8000-000000000505")))"#;
 
 fn history_of(file: &Path) -> LocalHistory {
     LocalHistory::with_config(file.parent().unwrap(), HistoryConfig::load())
@@ -30,7 +33,7 @@ fn offered(file: &Path) -> bool {
 
 #[test]
 fn a_checked_route_survives_the_process_without_touching_the_board_and_a_discard_drops_it() {
-    let (mut engine, file) = on_disk("draft-kept", &fuzz_board(1), "", "{}");
+    let (mut engine, file) = on_disk("draft-kept", TWO_PADS, "", "{}");
     let disk = std::fs::read(&file).unwrap();
     let (job, output) = routed(&mut engine, json!({}));
     assert!(output["routed"].as_u64() > Some(0), "{output}");
@@ -51,7 +54,7 @@ fn a_checked_route_survives_the_process_without_touching_the_board_and_a_discard
 
 #[test]
 fn a_route_over_a_board_that_changed_on_disk_stores_no_draft() {
-    let (mut engine, file) = on_disk("draft-moved", &fuzz_board(1), "", "{}");
+    let (mut engine, file) = on_disk("draft-moved", TWO_PADS, "", "{}");
     let mut outside = std::fs::read(&file).unwrap();
     outside.push(b'\n');
     std::fs::write(&file, &outside).unwrap();
@@ -65,7 +68,7 @@ fn a_route_over_a_board_that_changed_on_disk_stores_no_draft() {
 #[test]
 fn a_dry_run_and_a_preview_store_no_draft() {
     for (name, args, preview) in [("draft-dry", json!({ "dry_run": true }), false), ("draft-preview", json!({}), true)] {
-        let (mut engine, file) = on_disk(name, &fuzz_board(1), "", "{}");
+        let (mut engine, file) = on_disk(name, TWO_PADS, "", "{}");
         crate::project::protect_user_settings();
         let job = Arc::new(Job::default());
         job.keep_drafts();

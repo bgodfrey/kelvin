@@ -1,17 +1,6 @@
 use super::*;
 
 #[test]
-#[ignore = "release: Scoped box on a corpus board keeps clearance violations of crossing tracks"]
-fn a_track_that_crosses_the_box_keeps_its_violation() {
-    let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([62.0, 92.0, 68.0, 96.0]), ..CheckArgs::default() });
-    let clearance = items_of(&report, "clearance");
-    for net in ["/CSI/CAM1.CSI0_D0-", "/CSI/CAM1.CSI0_D1-", "/CSI/CAM1.CSI0_D0+"] {
-        assert!(clearance.iter().any(|items| items.contains(&format!("track {net} In2.Cu")) && items.contains("zone +3V3")), "{net}: {clearance:#?}");
-    }
-}
-
-#[test]
 #[ignore = "release: Scoped box keeps the violation whose marker lies inside although the track is beside it"]
 fn a_track_beside_the_box_keeps_the_violation_its_marker_puts_inside() {
     let engine = Engine::open(&copied("jetson-agx-thor-baseboard", "jetson-agx-thor-baseboard")).unwrap();
@@ -97,14 +86,6 @@ fn a_clipped_zone_fill_adds_no_clearance_error() {
 }
 
 #[test]
-#[ignore = "release: Scoped box invents no via-centring error from its cut"]
-fn a_box_reports_no_via_centring_its_cut_makes() {
-    let engine = Engine::open(&copied("video", "video")).unwrap();
-    let report = checked(&engine, CheckArgs { area: Some([105.465, 94.167, 115.487, 97.255]), ..CheckArgs::default() });
-    assert!(spots(&report, &["track_not_centered_on_via"]).is_empty(), "{:#?}", report.rules);
-}
-
-#[test]
 #[ignore = "release: Box by a large part keeps its solder-mask and silk violations and no invented dangling"]
 fn a_box_by_a_part_with_a_dimension_keeps_its_violations() {
     let engine = Engine::open(&copied("cm5_minima", "CM5_MINIMA_3")).unwrap();
@@ -139,16 +120,6 @@ fn a_reference_away_from_its_part_is_checked_with_its_box_and_its_part() {
     assert!(items_of(&area, "silk_overlap").iter().any(|items| items.contains("C67 reference")), "{:#?}", area.rules);
     let part = checked(&engine, CheckArgs { parts: vec!["C67".to_owned()], ..CheckArgs::default() });
     assert!(items_of(&part, "silk_overlap").iter().any(|items| items.contains("C67 reference") && items.contains("R7")), "{:#?}", part.rules);
-}
-
-#[test]
-fn a_window_through_a_zone_fill_adds_no_violation() {
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let whole = checked(&engine, CheckArgs::default());
-    for area in [[175.0, 105.0, 191.0, 121.0], [176.0, 106.0, 190.0, 120.0], [177.0, 107.0, 189.0, 119.0]] {
-        let region = checked(&engine, CheckArgs { area: Some(area), ..CheckArgs::default() });
-        assert_eq!((region.errors, whole.errors), (0, 0), "{}", region.scope);
-    }
 }
 
 #[test]

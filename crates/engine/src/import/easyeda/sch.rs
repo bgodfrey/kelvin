@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::import::common::imported_schematic::imported_schematic;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
@@ -23,7 +24,7 @@ use super::base::{convert, wx_split};
 use super::pcb::strip_bom;
 use super::sch_parser::{lib_params, SchParser};
 use super::structs::{document_schematics, document_sym_c_para, DocType, Document};
-use super::{zip, IoError};
+use super::zip;
 
 pub struct SchFile {
     pub json: Value,
@@ -57,7 +58,7 @@ fn read_sch_file(path: &Path) -> Result<Option<SchFile>, IoError> {
 }
 
 fn find_or_fail(path: &Path) -> Result<SchFile, IoError> {
-    read_sch_file(path)?.ok_or_else(|| IoError(format!("Unable to find a valid schematic file in '{}'", path.display())))
+    read_sch_file(path)?.ok_or_else(|| IoError::new(format!("Unable to find a valid schematic file in '{}'", path.display())))
 }
 
 pub fn can_read_schematic_file(path: &Path) -> bool {
@@ -68,7 +69,7 @@ pub fn can_read_schematic_file(path: &Path) -> bool {
 }
 
 fn wrap_json_error(error: IoError, wrap: impl FnOnce(&str) -> String) -> IoError {
-    if error.0.starts_with("[json.exception") { IoError(wrap(&error.0)) } else { error }
+    if error.message().starts_with("[json.exception") { IoError::new(wrap(error.message())) } else { error }
 }
 
 fn sheet_documents(json: &Value) -> Result<Vec<(Document, Document)>, IoError> {
@@ -218,7 +219,7 @@ pub fn new_sub_sheet(title: &str, file_name: &str, page_number: usize) -> Sheet 
     let delta = position - sheet.position;
     sheet.position = position;
     for field in &mut sheet.fields {
-        field.text.pos = field.text.pos + delta;
+        field.text.pos += delta;
         match field.id {
             FieldId::SheetName => field.set_text(title),
             FieldId::SheetFilename => field.set_text(file_name),

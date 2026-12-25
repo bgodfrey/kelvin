@@ -32,7 +32,7 @@ pub const VIEWPORTS_3D: CommandDef = CommandDef {
 };
 
 fn viewports_3d_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let refused = || CommandError::argument("viewports", "is a list of objects with a name and the elements of a view matrix".to_string());
+    let refused = || CommandError::bad_argument("viewports", "is a list of objects with a name and the elements of a view matrix");
     let Some(Value::Array(items)) = args.opt_json("viewports") else { return Err(refused()) };
     let mut viewports: Vec<Viewport3d> = Vec::new();
     for (row, item) in items.iter().enumerate() {

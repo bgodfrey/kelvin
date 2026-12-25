@@ -146,9 +146,9 @@ pub struct SchematicSettings {
 }
 
 fn scaled_mils(value: Option<f64>, default_mils: i32, min_mils: i32, max_mils: i32) -> i32 {
-    let mils = value.unwrap_or(default_mils as f64);
-    let mils = if mils > max_mils as f64 || mils < min_mils as f64 { default_mils as f64 } else { mils };
-    crate::geom::util::ki_round(mils * MILS as f64)
+    let mils = value.unwrap_or(f64::from(default_mils));
+    let mils = if mils > f64::from(max_mils) || mils < f64::from(min_mils) { f64::from(default_mils) } else { mils };
+    crate::geom::util::ki_round(mils * f64::from(MILS))
 }
 
 fn ranged(value: Option<f64>, default: f64, min: f64, max: f64) -> f64 {
@@ -166,8 +166,8 @@ impl SchematicSettings {
             label_size_ratio: ranged(drawing.label_size_ratio, DEFAULT_LABEL_SIZE_RATIO, 0.0, 2.0),
             text_offset_ratio: ranged(drawing.text_offset_ratio, DEFAULT_TEXT_OFFSET_RATIO, 0.0, 2.0),
             pin_symbol_size: scaled_mils(drawing.pin_symbol_size, app.pin_symbol_size, 0, 1000),
-            junction_size_choice: drawing.junction_size_choice.unwrap_or(app.junction_size_choice as i64).clamp(0, 5) as usize,
-            hop_over_size_choice: drawing.hop_over_size_choice.unwrap_or(app.hop_over_size_choice as i64).clamp(0, 5) as usize,
+            junction_size_choice: drawing.junction_size_choice.unwrap_or(i64::from(app.junction_size_choice)).clamp(0, 5) as usize,
+            hop_over_size_choice: drawing.hop_over_size_choice.unwrap_or(i64::from(app.hop_over_size_choice)).clamp(0, 5) as usize,
             intersheet_refs_show: drawing.intersheets_ref_show.unwrap_or(false),
             intersheet_refs_list_own_page: drawing.intersheets_ref_own_page.unwrap_or(false),
             intersheet_refs_format_short: drawing.intersheets_ref_short.unwrap_or(false),
@@ -185,7 +185,7 @@ impl SchematicSettings {
 
     pub fn junction_size(&self, default_netclass: &NetClassStyle) -> i32 {
         let multiplier = JUNCTION_SIZE_MULT_LIST[self.junction_size_choice];
-        crate::geom::util::ki_round(default_netclass.wire_width as f64 * multiplier).max(1)
+        crate::geom::util::ki_round(f64::from(default_netclass.wire_width) * multiplier).max(1)
     }
 
     pub fn hop_over_scale(&self) -> f64 {
@@ -266,8 +266,8 @@ pub struct NetClassStyle {
 
 impl NetClassStyle {
     pub fn from_net_class(net_class: &NetClass) -> NetClassStyle {
-        let color = net_class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
-        let width = |mils: Option<f64>| mils.map_or(-1, |mils| crate::geom::util::ki_round(mils * MILS as f64));
+        let color = net_class.schematic_color.as_deref().map_or(Color4d::UNSPECIFIED, Color4d::from_string);
+        let width = |mils: Option<f64>| mils.map_or(-1, |mils| crate::geom::util::ki_round(mils * f64::from(MILS)));
         NetClassStyle {
             wire_width: width(net_class.wire_width),
             bus_width: width(net_class.bus_width),

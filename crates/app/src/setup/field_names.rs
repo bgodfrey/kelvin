@@ -172,7 +172,7 @@ fn answer(s: &mut State, remove: bool) {
     if let Some(at) = d.asking.take() {
         let row = &mut d.rows[at];
         if remove {
-            row.name = TextEdit::new(trimmed(&row.name.text).to_owned());
+            row.name = TextEdit::new(trimmed(&row.name.text));
         } else {
             row.kept = true;
         }

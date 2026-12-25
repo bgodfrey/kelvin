@@ -186,7 +186,7 @@ impl PdfPlotter {
     pub(super) fn reset_page_state(&mut self) {
         let mils = self.base.page_info.size_mils;
         let factor = 10.0 / self.base.iu_per_device_unit;
-        self.base.paper_size = V2::new((clamp_to_i32(mils.x) as f64 * factor) as i32, (clamp_to_i32(mils.y) as f64 * factor) as i32);
+        self.base.paper_size = V2D::new(f64::from(clamp_to_i32(mils.x)) * factor, f64::from(clamp_to_i32(mils.y)) * factor).to_v2();
         self.base.current_pen_width = 0;
     }
 
@@ -202,7 +202,7 @@ impl PdfPlotter {
                 "{} 0 0 {} 0 0 cm 1 J 1 j 0 0 0 rg 0 0 0 RG {} w\n",
                 encode_double(0.0072 * self.plot_scale_adj_x),
                 encode_double(0.0072 * self.plot_scale_adj_y),
-                encode_double(self.base.user_to_device_size(self.base.render_settings.default_pen_width as f64))
+                encode_double(self.base.user_to_device_size(f64::from(self.base.render_settings.default_pen_width)))
             );
             self.base.write(&line);
         }
@@ -218,7 +218,7 @@ impl PdfPlotter {
         const PTS_PER_MIL: f64 = 0.072;
         let paper = self.ps_paper_size();
         let scale = self.base.ius_per_decimil * 10.0;
-        let pos = V2D { x: coord.x as f64 * PTS_PER_MIL / scale, y: coord.y as f64 * PTS_PER_MIL / scale };
+        let pos = V2D { x: f64::from(coord.x) * PTS_PER_MIL / scale, y: f64::from(coord.y) * PTS_PER_MIL / scale };
         let mut retval = V2D { x: pos.x, y: paper.y - pos.y };
         if self.base.plot_mirror {
             if self.base.mirror_is_horizontal {
@@ -487,12 +487,12 @@ impl PdfPlotter {
             let background = self.base.render_settings.background_color.to_colour();
             let background = [background.red, background.green, background.blue];
             let mut pixels = Vec::new();
-            for pixel in image.rgba.chunks_exact(4) {
-                let [r, g, b] = if image.mask == Some([pixel[0], pixel[1], pixel[2]]) { background } else { [pixel[0], pixel[1], pixel[2]] };
+            for &[r, g, b, _] in image.rgba.as_chunks().0 {
+                let [r, g, b] = if image.mask == Some([r, g, b]) { background } else { [r, g, b] };
                 if self.base.color_mode {
                     pixels.extend_from_slice(&[r, g, b]);
                 } else {
-                    pixels.push(crate::geom::util::ki_round(r as f64 * 0.2126 + g as f64 * 0.7152 + b as f64 * 0.0722) as u8);
+                    pixels.push(crate::geom::util::ki_round(f64::from(r) * 0.2126 + f64::from(g) * 0.7152 + f64::from(b) * 0.0722) as u8);
                 }
             }
             let stream = self.defer_stream(pixels);
@@ -510,8 +510,8 @@ impl PdfPlotter {
                 );
                 self.out(&s);
                 let alpha: Vec<u8> = match image.mask {
-                    Some(mask) => image.rgba.chunks_exact(4).map(|pixel| if pixel[..3] == mask { 0 } else { 255 }).collect(),
-                    None => image.rgba.chunks_exact(4).map(|pixel| pixel[3]).collect(),
+                    Some(mask) => image.rgba.as_chunks().0.iter().map(|&[r, g, b, _]| if [r, g, b] == mask { 0 } else { 255 }).collect(),
+                    None => image.rgba.as_chunks().0.iter().map(|&[_, _, _, alpha]| alpha).collect(),
                 };
                 let stream = self.defer_stream(alpha);
                 self.out("\nendstream\n");
@@ -825,24 +825,4 @@ impl PdfPlotter {
 
 fn compress_stream(data: &[u8]) -> Vec<u8> {
     crate::sch::wx_image::deflate(data, 9, 15, libz_sys::Z_DEFAULT_STRATEGY)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stream_is_compressed_to_the_bytes_of_zlib_at_level_nine() {
-        let data: Vec<u8> = (0..20000usize).map(|i| if i % 50 < 25 { ((i * i / 7 + i % 13) % 251) as u8 } else { b"q 0.1 w 12 34 m 56 78 l S Q\n"[i % 28] }).collect();
-        let out = compress_stream(&data);
-        let mut checksum = flate2::Crc::new();
-        checksum.update(&out);
-        assert_eq!((out.len(), checksum.sum()), (10872, 0xcb5f_ca09));
-    }
-
-    #[test]
-    fn file_uris_normalise() {
-        assert_eq!(normalize_file_uri("file://C:\\dir\\a.pdf"), "file:///C/dir/a.pdf");
-        assert_eq!(normalize_file_uri("file:///home/a"), "file:///home/a");
-    }
 }

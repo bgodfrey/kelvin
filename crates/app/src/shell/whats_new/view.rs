@@ -4,7 +4,7 @@ use rune_kit::glyphs;
 use super::{BODY, Item, Notice, ROW, Resolved, close, open_list, resolve, settle};
 use crate::shell::chrome::{self, Weight, caps, icon_button, surface};
 use crate::shell::feedback::Kind;
-use crate::shell::frame::{ABOVE_PALETTE, BAR_H, Frame};
+use crate::shell::frame::{ABOVE_PALETTE, Frame};
 use crate::shell::{View, icons};
 use crate::shell::keymap::{Action, Scope, command_scope};
 use crate::shell::palette::{self, Target};
@@ -32,7 +32,7 @@ pub(in crate::shell) fn line(s: &State, frame: &Frame) -> Option<El> {
         settle(s, Notice::Idle, Some(tx));
     });
     let strip = row().key("whats-new-row").role("status").h(ROW).px(MARGIN_LEFT).gap(12.0).items_center().fill(canvas_ground(s)).child(sentence).child(see).child(dismiss);
-    Some(strip.pin(Some(frame.sidebar), Some(BAR_H), Some(frame.inspector), None))
+    Some(strip.pin(Some(frame.sidebar), Some(frame.below_tabs()), Some(frame.inspector), None))
 }
 
 fn canvas_ground(s: &State) -> Color {
@@ -105,7 +105,7 @@ fn try_it(s: &mut State, item: &'static Item, tx: &mut Tx) {
     }
     if let Some(key) = &item.focus {
         let by_keys = tx.by_keys();
-        tx.focus_when_shown(key.clone(), by_keys);
+        tx.focus_when_shown(key, by_keys);
     }
 }
 
@@ -161,6 +161,16 @@ fn item_row(s: &State, item: &'static Item, width: f32) -> El {
         "chip-check" => &icons::CHECKS,
         "kicad-11" => &icons::SHEETS,
         "agent-simulation" => &icons::BEZIER,
+        "whole-board-router" => &icons::ROUTE,
+        "ribbon-routing" => &icons::BUS,
+        "drag-parts" => &icons::PART,
+        "opencode" => &icons::SIDEBAR,
+        "work-together" => &icons::POINTER,
+        "studio-stills" => &icons::CAMERA,
+        "close-project" => &icons::CROSS_SMALL,
+        "crosstalk" => &icons::BEZIER,
+        "footprint-3d" => &icons::PART,
+        "net-navigator" => &icons::ROUTE,
         _ => &icons::MARK,
     };
     let title = row().gap(step::S2).items_center().flex_wrap()

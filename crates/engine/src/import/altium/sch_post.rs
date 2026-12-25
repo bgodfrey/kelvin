@@ -381,7 +381,7 @@ pub fn normalize_repeated_sheet_instances(schematic: &mut Schematic) {
             continue;
         }
         let position_of = |schematic: &Schematic, path: &SheetPath| {
-            locate_sheet(schematic, &path.path).map(|location| sheet_ref(schematic, location).position).unwrap_or(V2::ZERO)
+            locate_sheet(schematic, &path.path).map_or(V2::ZERO, |location| sheet_ref(schematic, location).position)
         };
         sheet_paths.sort_by(|first, second| {
             let (first_pos, second_pos) = (position_of(schematic, first), position_of(schematic, second));

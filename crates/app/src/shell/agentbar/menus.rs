@@ -78,7 +78,8 @@ pub(super) fn provider(s: &State, width: f32) -> El {
     if !running && super::line::of(s) == super::Line::Ask && bar.agent().is_some_and(|agent| agent.like != super::agents::Like::Droid) {
         menu = menu.child(rule(c));
         let choice = bar.choice();
-        for (field, key, title) in [(Menu::Model, "agent-menu-model", "Model"), (Menu::Effort, "agent-menu-effort", "Reasoning effort")] {
+        let effort = bar.agent().is_some_and(|agent| agent.like != super::agents::Like::OpenCode || !bar.catalog().efforts(agent.like, &choice.model).is_empty());
+        for (field, key, title) in [(Menu::Model, "agent-menu-model", "Model"), (Menu::Effort, "agent-menu-effort", "Reasoning effort")].into_iter().take(if effort { 2 } else { 1 }) {
             let value = choice.title(field);
             let entry = super::view::soft(c, key, format!("{title}. {value}")).px(space::ROW_PAD).gap(crate::theme::step::S1H).radius(radius::ROW)
                 .child(text(title).font(ty::LABEL_STRONG).color(c.ink))
@@ -148,9 +149,9 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
     let Some(agent) = bar.agent() else { return el() };
     let choice = bar.choice();
     let (title, selected, entries) = if field == Menu::Model {
-        ("Model", &choice.model, bar.catalog.names(agent.like))
+        ("Model", &choice.model, bar.catalog().names(agent.like))
     } else {
-        ("Reasoning effort", &choice.effort, bar.catalog.efforts(agent.like, &choice.model))
+        ("Reasoning effort", &choice.effort, bar.catalog().efforts(agent.like, &choice.model))
     };
     let mut menu = super::super::chrome::scrolled(card(c, "agent-options", width).max_h(room))
         .child(note(c, format!("{} · {title}", agent.name)));
@@ -160,7 +161,11 @@ pub(super) fn options(s: &State, field: Menu, width: f32, room: f32) -> El {
             .on_press(move |s: &mut State| super::select_option(s, field, &value)));
     }
     if entries.is_empty() && field == Menu::Model {
-        menu = menu.child(note(c, "No local model list. Run Codex once and reopen this menu.".to_owned()));
+        let why = match agent.like {
+            super::agents::Like::OpenCode => bar.model_list_problem().unwrap_or("Reading OpenCode's models\u{2026}"),
+            _ => "No local model list. Run Codex once and reopen this menu.",
+        };
+        menu = menu.child(note(c, why.to_owned()));
     }
     if bar.conversation.sessions.contains_key(&agent.name) {
         menu = menu.child(rule(c)).child(note(c, "Changing this starts a fresh session. Earlier messages stay in History.".to_owned()));

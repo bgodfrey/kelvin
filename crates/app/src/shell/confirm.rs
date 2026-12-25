@@ -622,7 +622,7 @@ fn list_view(s: &State, list: &List) -> El {
     let cells = |cells: &[String], strong: bool| {
         row().gap(8.0).children(cells.iter().take(list.headers.len().clamp(1, 2)).enumerate().map(|(column, cell)| {
             let font = if strong { ty::LABEL_STRONG } else { ty::LABEL };
-            let width = el().min_w(0.0).child(Cut::Middle.text(cell.clone()).font(font).color(if strong { c.ink_muted } else { c.ink }));
+            let width = el().min_w(0.0).child(Cut::Middle.text(cell).font(font).color(if strong { c.ink_muted } else { c.ink }));
             if !second { width.grow(1.0) } else if column == 0 { width.w(COLUMN_W) } else { width.grow(1.0) }
         }))
     };
@@ -657,7 +657,7 @@ fn list_view(s: &State, list: &List) -> El {
     let body = if count > LIST_ROWS { crate::shell::chrome::scrolled(body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32)) } else { body };
     let tools = marks.map(|marks| {
         let selected = marks.iter().filter(|marked| **marked).count();
-        let pill = |key: &'static str, label: &'static str, on: bool| Button::new(s.tr(label).to_owned()).variant(ButtonVariant::Ghost).on_press(move |s: &mut State| mark_rows(s, None, on)).build(&kit).key(key);
+        let pill = |key: &'static str, label: &'static str, on: bool| Button::new(s.tr(label)).variant(ButtonVariant::Ghost).on_press(move |s: &mut State| mark_rows(s, None, on)).build(&kit).key(key);
         row().gap(8.0).items_center().child(pill("confirm-mark-all", "Select All", true)).child(pill("confirm-mark-none", "Select None", false)).child(spacer()).child(text(format!("{selected} selected")).font(ty::LABEL).color(c.ink))
     });
     col().gap(8.0).w_full().children(list.filter_shown.then_some(filter)).children(tools).child(if marks.is_some() || list.headers.is_empty() { el() } else { header }).child(body)
@@ -698,11 +698,11 @@ fn reorder_view(s: &State, lists: &Reorderable) -> El {
                         }
                     }
                 })
-                .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(item.clone()).font(ty::LABEL).color(c.ink)))
+                .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(item).font(ty::LABEL).color(c.ink)))
         });
         let body = col().gap(2.0).children(rows);
         let body = if items.len() > LIST_ROWS { crate::shell::chrome::scrolled(body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32)) } else { body };
-        col().grow(1.0).min_w(0.0).gap(6.0).child(text(s.tr(title).to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted)).child(body.min_h(space::ROW_H * 6.0))
+        col().grow(1.0).min_w(0.0).gap(6.0).child(text(s.tr(title)).font(ty::LABEL_STRONG).color(c.ink_muted)).child(body.min_h(space::ROW_H * 6.0))
     };
     let button = |label: &'static str, on: bool, press: fn(&mut State)| {
         Button::new(label).variant(ButtonVariant::Ghost).disabled(!on).on_press(press).build(k).key(format!("confirm-reorder-{label}"))
@@ -774,7 +774,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
         match &dialog.details {
             Some(details) => {
                 let chevron = icon(if details.open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
-                let toggle = row().key("confirm-details").h(space::ROW_H).gap(6.0).items_center().cursor(Cursor::Pointer).focusable(true).role("button").label(details.label).expanded(details.open).on_press(|s: &mut State| toggle_details(s)).child(chevron).child(text(s.tr(details.label).to_owned()).font(ty::LABEL_STRONG).color(c.ink));
+                let toggle = row().key("confirm-details").h(space::ROW_H).gap(6.0).items_center().cursor(Cursor::Pointer).focusable(true).role("button").label(details.label).expanded(details.open).on_press(|s: &mut State| toggle_details(s)).child(chevron).child(text(s.tr(details.label)).font(ty::LABEL_STRONG).color(c.ink));
                 body = body.child(toggle);
                 if details.open {
                     body = body.child(list_view(s, list));
@@ -788,7 +788,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
     }
     if let Some(entry) = &dialog.entry {
         if !entry.label.is_empty() {
-            body = body.child(text(s.tr(&entry.label).to_owned()).font(ty::LABEL).color(c.ink_muted));
+            body = body.child(text(s.tr(&entry.label)).font(ty::LABEL).color(c.ink_muted));
         }
         let width = if entry.wide { ENTRY_W_WIDE } else { ENTRY_W };
         body = body.child(row().w(width).h(space::CONTROL).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(
@@ -815,7 +815,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
     if !dialog.options.is_empty() {
         let mut group = RadioGroup::new();
         for (index, option) in dialog.options.iter().enumerate() {
-            group = group.item(RadioItem::new(option.clone(), index == dialog.selected).on_select(move |s: &mut State| {
+            group = group.item(RadioItem::new(option, index == dialog.selected).on_select(move |s: &mut State| {
                 if let Some(dialog) = s.confirm.open.as_mut() {
                     dialog.selected = index;
                 }
@@ -859,7 +859,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<rune::El> {
         }
         .to_owned()
     } else {
-        shown.title.clone()
+        shown.title
     };
     let width = if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 || dialog.list.is_some() || dialog.reorder.is_some() { CARD_W_MANY_BUTTONS } else { CARD_W };
     let spec = Spec {

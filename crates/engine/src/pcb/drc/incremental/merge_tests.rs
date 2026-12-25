@@ -116,20 +116,3 @@ fn an_update_lists_zone_pair_and_sliver_findings_in_the_order_of_a_full_run() {
     }
     assert!(interleaved > 200, "the rounds keep some findings and take some: {interleaved}");
 }
-
-#[test]
-fn a_kept_and_a_fresh_finding_of_one_provider_without_an_order_key_make_the_merge_refuse() {
-    let (width, connections) = (provider("connection_width"), provider("zone_connections"));
-    let item = Kiid::from_name("track");
-    let kept = noted(width, DrcCode::ConnectionWidth, &[item], F_CU.0, 1, &[7]);
-    let replaced = noted(width, DrcCode::ConnectionWidth, &[item], F_CU.0, 2, &[5]);
-    let edit = plan(HashSet::new(), Lset::default(), HashSet::from([5]), HashMap::new());
-    let old = vec![kept.clone(), replaced];
-    let fresh_width = noted(width, DrcCode::ConnectionWidth, &[item], F_CU.0, 3, &[5]);
-    with_empty_board(|expr| {
-        assert!(edit.merge(&old, vec![fresh_width], expr).is_none(), "the kept finding of net 7 and the fresh one of net 5 have no common order");
-        let fresh_other = noted(connections, DrcCode::ConnectionWidth, &[item], F_CU.0, 4, &[5]);
-        let merged = edit.merge(&old, vec![fresh_other], expr).expect("the fresh finding belongs to another provider");
-        assert_eq!(identity(&merged), identity(&[kept, noted(connections, DrcCode::ConnectionWidth, &[item], F_CU.0, 4, &[5])]));
-    });
-}

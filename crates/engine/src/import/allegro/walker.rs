@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/allegro_builder.cpp: GetPrimaryNext, PadGetNextInFootprint and LL_WALKER.
 
+use crate::io_error::IoError;
 use super::block_types::{Block, RawBoard};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -8,15 +9,15 @@ pub enum WalkNext {
     PadInFootprint,
 }
 
-fn next_of(block: &Block, next: WalkNext) -> Result<u32, String> {
+fn next_of(block: &Block, next: WalkNext) -> Result<u32, IoError> {
     match next {
         WalkNext::Primary => Ok(block.primary_next()),
         WalkNext::PadInFootprint => {
             if block.block_type != 0x32 {
-                return Err(format!(
+                return Err(IoError::new(format!(
                     "Unexpected next item in 0x32 pad list: block type {:#04x}, offset {:#x}, key {:#010x}",
                     block.block_type, block.offset, block.key
-                ));
+                )));
             }
             match &block.data {
                 super::block_types::Data::PlacedPad(pad) => Ok(pad.next_in_fp),
@@ -26,7 +27,7 @@ fn next_of(block: &Block, next: WalkNext) -> Result<u32, String> {
     }
 }
 
-pub fn walk<'a>(db: &'a RawBoard, head: u32, tail: u32, next: WalkNext) -> Result<Vec<&'a Block>, String> {
+pub fn walk(db: &RawBoard, head: u32, tail: u32, next: WalkNext) -> Result<Vec<&Block>, IoError> {
     let mut blocks = Vec::new();
     let Some(mut block) = db.object_by_key(head) else { return Ok(blocks) };
     let mut current = head;

@@ -21,7 +21,7 @@ Use `--stage A` to check or record stage A.
 
 Options of the three run commands: `--row NAME` (one row of the table in `xtask/src/router_bench/rows.rs`), `--board SUBSTRING`, `--repeat N`, `--timeout SECONDS`, `--args JSON` (merged over the row's router arguments), `--cancel-after S`, `--discard-after S`, `--determinism` (at least two fresh runs, compared), `--threads N` (with `--determinism`, the second run uses N threads), `--keep DIR` (keeps the routed and the designer's board), `--out-dir DIR`, `--no-kicad-drc`, `--require-release`.
 
-Records go to `run.jsonl` and `summary.tsv` in the output folder (default: `router-bench` in the temporary folder). The runs need `KELVIN_REF`, `KICAD_CLI` and `KELVIN_KICAD_CONFIG`, as every `xtask` run does. A published number comes from an optimised build:
+Records go to `run.jsonl` and `summary.tsv` in the output folder (default: `router-bench` in the temporary folder). The runs need `KELVIN_REF`, `KICAD_CLI` and `KELVIN_KICAD_CONFIG`, as every `xtask` run does; `router-arena` also needs `KELVIN_ARENA`, a folder for its boards, prepared inputs and runs. A published number comes from an optimised build:
 
 ```
 cargo run -q --profile perf --bin xtask -- route-bench whole --set small --set medium --repeat 3 --require-release
@@ -37,7 +37,7 @@ Run the full suite at baseline, stage A sign-off and stage B sign-off. Between t
 | --- | --- | --- | --- | --- |
 | Baseline | the lead, once at the start | the Windows PC, `perf` build, clean tree | `whole` on small and medium with `--repeat 3`, large with `--repeat 1`, `xl` once in the background | the "today" column every later column is read against |
 | Lane run | the lane, before it reports its package done | the PC seat (`seat-router`); debug build for tests, release only for timing rows the package names, and those are indicative | `cargo test -p xtask router_`; `whole`, `partial` or `synthetic` restricted with `--row` or `--board` to the claimed rows; `--determinism` where the package names it | no red claimed row that was green, determinism of `ecc83` and `sonde`, the package's unit tests |
-| Sign-off run | the orchestrator, once per stage on the stage's last merge, with the owner for the human part | the authoritative machine (below), `perf` build, clean tree, quiet machine, `--require-release` | all sets including `large` and `xl`, `--repeat 3`, cross-machine determinism, `router-vs-freerouting`, `router-review-pack` for the stage, then human judgement | the whole ledger for the stage, the head-to-head table, the blind review |
+| Sign-off run | the orchestrator, once per stage on the stage's last merge, with the owner for the human part | the authoritative machine (below), `perf` build, clean tree, quiet machine, `--require-release` | all sets including `large` and `xl`, `--repeat 3`, cross-machine determinism, `router-arena` on `core` and `open` with both routers, `router-arena blind`, then human judgement | the whole ledger for the stage, the head-to-head table, the blind review |
 
 Each row has a 900 s time limit. The `xl` rows have 3,600 s. A timed-out row can still have a checked partial result. An absent `kicad.open_after` means there is no measured completion.
 

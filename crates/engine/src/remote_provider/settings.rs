@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use crate::io_error::IoError;
 use crate::project::backup::sha256_hex;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -27,11 +28,11 @@ fn normalize_provider_url(url: &str) -> String {
     trimmed.strip_suffix('/').unwrap_or(trimmed).to_lowercase()
 }
 
-fn text(json: &Value, key: &str) -> Result<Option<String>, String> {
+fn text(json: &Value, key: &str) -> Result<Option<String>, IoError> {
     match json.get(key) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(other) => Err(format!("type must be string, but is {other}")),
+        Some(other) => Err(IoError::new(format!("type must be string, but is {other}"))),
     }
 }
 
@@ -46,7 +47,7 @@ impl RemoteProviderEntry {
         })
     }
 
-    pub fn from_json(json: &Value) -> Result<RemoteProviderEntry, String> {
+    pub fn from_json(json: &Value) -> Result<RemoteProviderEntry, IoError> {
         let mut entry = RemoteProviderEntry::default();
         entry.provider_id = text(json, "provider_id")?.unwrap_or_default();
         entry.metadata_url = text(json, "metadata_url")?.unwrap_or_default();
@@ -122,7 +123,7 @@ impl RemoteProviderSettings {
         })
     }
 
-    pub fn from_json(json: &Value) -> Result<RemoteProviderSettings, String> {
+    pub fn from_json(json: &Value) -> Result<RemoteProviderSettings, IoError> {
         let mut settings = RemoteProviderSettings::default();
         if let Some(providers) = json.get("providers") {
             settings.providers = providers.as_array().ok_or("type must be array")?.iter().map(RemoteProviderEntry::from_json).collect::<Result<_, _>>()?;
@@ -137,7 +138,7 @@ impl RemoteProviderSettings {
             settings.library_prefix = value;
         }
         if let Some(value) = json.get("add_to_global_table") {
-            settings.add_to_global_table = value.as_bool().ok_or_else(|| format!("type must be boolean, but is {value}"))?;
+            settings.add_to_global_table = value.as_bool().ok_or_else(|| IoError::new(format!("type must be boolean, but is {value}")))?;
         }
         Ok(settings)
     }

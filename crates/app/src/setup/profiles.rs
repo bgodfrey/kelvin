@@ -126,7 +126,7 @@ impl Draft {
                 synced: name.clone(),
                 name: TextEdit::new(&name),
                 differential: profile["type"] == "differential",
-                impedance: TextEdit::new(&format_g(profile["target_impedance"].as_f64().unwrap_or(0.0), 6)),
+                impedance: TextEdit::new(format_g(profile["target_impedance"].as_f64().unwrap_or(0.0), 6)),
                 time_domain: profile["enable_time_domain_tuning"].as_bool().unwrap_or(false),
                 via_delay: Length::of(Some(profile["via_prop_delay"].as_i64().unwrap_or(0)), delay_units(units), EdaDataType::LengthDelay),
                 tracks,
@@ -222,7 +222,7 @@ impl Draft {
                 .hover(if on { c.active } else { c.hover }).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("tab")
-                .label(label.clone())
+                .label(&label)
                 .on_press_tx(move |s: &mut State, tx| {
                     tx.instant();
                     dialog(s).menu = None;
@@ -260,7 +260,7 @@ impl Draft {
         let label = |t: &'static str| text(t).font(ty::LABEL).color(c.ink);
         let type_key = format!("tuning-{p}-type");
         let toggle = type_key.clone();
-        let kind = Select::new(type_key.clone(), &TYPES)
+        let kind = Select::new(&type_key, &TYPES)
             .width(120.0)
             .current(Some(TYPES[usize::from(profile.differential)]))
             .label("Type")
@@ -316,7 +316,7 @@ impl Draft {
         let mut options: Vec<String> = if none { vec![NONE.to_owned()] } else { Vec::new() };
         options.extend(self.layers.iter().map(|(_, name)| name.clone()));
         let toggle = key.clone();
-        let select = Select::new(key.clone(), &options)
+        let select = Select::new(&key, &options)
             .width(LAYER_W)
             .current(Some(current.as_str()))
             .label(label)

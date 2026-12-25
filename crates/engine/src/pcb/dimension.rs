@@ -64,7 +64,7 @@ const TEXT_POSITION_MANUAL: i32 = 2;
 impl Dimension {
     pub fn new(kind: DimensionKind) -> Dimension {
         let arrow_length = mils_to_iu(50.0);
-        let extension_height = (arrow_length as f64 * EdaAngle(ARROW_ANGLE_DEGREES).sin()) as i32;
+        let extension_height = (f64::from(arrow_length) * EdaAngle(ARROW_ANGLE_DEGREES).sin()) as i32;
         let kind = match kind {
             DimensionKind::Aligned { height, .. } => DimensionKind::Aligned { height, extension_height },
             DimensionKind::Orthogonal { height, vertical, .. } => DimensionKind::Orthogonal { height, extension_height, vertical },
@@ -145,8 +145,8 @@ impl Dimension {
         let DimensionKind::Aligned { height, .. } = &mut self.kind else {
             return;
         };
-        let (hx, hy) = ((crossbar_start.x - self.start.x) as f64, (crossbar_start.y - self.start.y) as f64);
-        let (cx, cy) = ((crossbar_end.x - crossbar_start.x) as f64, (crossbar_end.y - crossbar_start.y) as f64);
+        let (hx, hy) = (f64::from(crossbar_start.x - self.start.x), f64::from(crossbar_start.y - self.start.y));
+        let (cx, cy) = (f64::from(crossbar_end.x - crossbar_start.x), f64::from(crossbar_end.y - crossbar_start.y));
         let norm = euclidean_norm(hx, hy);
         *height = (if hx * cy - hy * cx > 0.0 { -norm } else { norm }) as i32;
     }
@@ -225,11 +225,11 @@ impl Dimension {
                 if self.keep_text_aligned {
                     let knee = self.knee().expect("a radial dimension has a knee");
                     let line = self.text.base.pos - knee;
-                    let mut angle = (ANGLE_360 - EdaAngle::from_vector(line.x as f64, line.y as f64)).normalized();
+                    let mut angle = (ANGLE_360 - EdaAngle::from_vector(f64::from(line.x), f64::from(line.y))).normalized();
                     if angle > ANGLE_90 && angle <= ANGLE_270 {
                         angle = angle - ANGLE_180;
                     }
-                    self.set_text_angle(EdaAngle(ki_round(angle.degrees()) as f64));
+                    self.set_text_angle(EdaAngle(f64::from(ki_round(angle.degrees()))));
                 }
                 self.update_base_text(measured);
             }
@@ -286,11 +286,11 @@ impl Dimension {
 
     fn update_aligned_text(&mut self, crossbar_start: V2, crossbar_end: V2, measured: i32) {
         let delta = crossbar_end - crossbar_start;
-        let center = V2 { x: ki_round(delta.x as f64 / 2.0), y: ki_round(delta.y as f64 / 2.0) };
+        let center = V2 { x: ki_round(f64::from(delta.x) / 2.0), y: ki_round(f64::from(delta.y) / 2.0) };
         if self.text_position == TEXT_POSITION_OUTSIDE {
             let distance = self.text.base.effective_pen_width() + self.text.base.size.y;
             let rotation = if center.x == 0 {
-                EdaAngle(90.0 * (-center.y).signum() as f64)
+                EdaAngle(90.0 * f64::from((-center.y).signum()))
             } else if center.x < 0 {
                 EdaAngle(-90.0)
             } else {
@@ -302,7 +302,7 @@ impl Dimension {
             self.text.base.pos = crossbar_start + center;
         }
         if self.keep_text_aligned {
-            let mut angle = (ANGLE_360 - EdaAngle::from_vector(center.x as f64, center.y as f64)).normalized();
+            let mut angle = (ANGLE_360 - EdaAngle::from_vector(f64::from(center.x), f64::from(center.y))).normalized();
             if angle > ANGLE_90 && angle <= ANGLE_270 {
                 angle = angle - ANGLE_180;
             }
@@ -355,9 +355,9 @@ impl Dimension {
             };
         }
         let value = match self.units {
-            DimUnits::Mm => measured as f64 / IU_PER_MM,
-            DimUnits::Mils => measured as f64 / IU_PER_MILS,
-            DimUnits::Inch => measured as f64 / IU_PER_MILS / 1000.0,
+            DimUnits::Mm => f64::from(measured) / IU_PER_MM,
+            DimUnits::Mils => f64::from(measured) / IU_PER_MILS,
+            DimUnits::Inch => f64::from(measured) / IU_PER_MILS / 1000.0,
         };
         let mut text = format!("{value:.0$}", precision.max(0) as usize);
         if self.suppress_zeroes {
@@ -387,7 +387,7 @@ fn fetch_units_from_string(text: &str) -> std::result::Result<(DimUnits, bool), 
 }
 
 pub(super) fn vector_norm(v: V2) -> i32 {
-    ki_round(euclidean_norm(v.x as f64, v.y as f64))
+    ki_round(euclidean_norm(f64::from(v.x), f64::from(v.y)))
 }
 
 pub(super) fn scale(v: V2, factor: i32) -> V2 {
@@ -395,10 +395,10 @@ pub(super) fn scale(v: V2, factor: i32) -> V2 {
 }
 
 fn rescale(numerator: i64, value: i64, denominator: i64) -> i64 {
-    let product = numerator as i128 * value as i128;
-    let half = denominator as i128 / 2;
+    let product = i128::from(numerator) * i128::from(value);
+    let half = i128::from(denominator) / 2;
     let rounding = if (product < 0) ^ (denominator < 0) { -half } else { half };
-    ((product + rounding) / denominator as i128) as i64
+    ((product + rounding) / i128::from(denominator)) as i64
 }
 
 pub(super) fn resize(v: V2, length: i32) -> V2 {
@@ -406,11 +406,11 @@ pub(super) fn resize(v: V2, length: i32) -> V2 {
         return V2::default();
     }
     let (new_x, new_y) = if v.x.abs() == v.y.abs() {
-        let side = length.abs() as f64 * std::f64::consts::FRAC_1_SQRT_2;
+        let side = f64::from(length.abs()) * std::f64::consts::FRAC_1_SQRT_2;
         (side, side)
     } else {
-        let (x_sq, y_sq) = (v.x as i64 * v.x as i64, v.y as i64 * v.y as i64);
-        let length_sq = length as i64 * length as i64;
+        let (x_sq, y_sq) = (i64::from(v.x) * i64::from(v.x), i64::from(v.y) * i64::from(v.y));
+        let length_sq = i64::from(length) * i64::from(length);
         let l_sq = x_sq + y_sq;
         ((rescale(length_sq, x_sq, l_sq) as f64).sqrt(), (rescale(length_sq, y_sq, l_sq) as f64).sqrt())
     };
@@ -679,7 +679,7 @@ impl Out<'_> {
             self.print(&format!("(leader_length {})", iu(leader_length)));
         }
         if let DimensionKind::Orthogonal { vertical, .. } = dim.kind {
-            self.print(&format!("(orientation {})", vertical as i32));
+            self.print(&format!("(orientation {})", i32::from(vertical)));
         }
         let is_center = dim.kind == DimensionKind::Center;
         if !is_center {

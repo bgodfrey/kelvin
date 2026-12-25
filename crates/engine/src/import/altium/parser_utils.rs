@@ -52,7 +52,7 @@ pub fn wx_trim(text: &str) -> &str {
 }
 
 pub fn wx_trim_end(text: &str) -> &str {
-    text.trim_end_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
+    text.trim_end_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c'])
 }
 
 fn find_from(chars: &[char], needle: char, start: usize) -> Option<usize> {

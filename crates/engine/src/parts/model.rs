@@ -21,10 +21,10 @@ impl Placement {
             2 => (-x, -y),
             _ => (y, -x),
         };
-        let shift = [f64::from(motion.shift.x) / 1e6, -f64::from(motion.shift.y) / 1e6];
+        let (shift_x, shift_y) = (f64::from(motion.shift.x) / 1e6, -f64::from(motion.shift.y) / 1e6);
         let [rx, ry, rz] = self.rotation;
         let rz = (rz - motion.degrees()).rem_euclid(360.0);
-        Placement { offset: [rounded(x + shift[0]), rounded(y + shift[1]), z], rotation: [rx, ry, rounded(if rz > 180.0 { rz - 360.0 } else { rz })] }
+        Placement { offset: [rounded(x + shift_x), rounded(y + shift_y), z], rotation: [rx, ry, rounded(if rz > 180.0 { rz - 360.0 } else { rz })] }
     }
 }
 
@@ -34,17 +34,26 @@ pub struct Extent {
     pub high: [f64; 3],
 }
 
+impl Extent {
+    fn of(point: [f64; 3]) -> Extent {
+        Extent { low: point, high: point }
+    }
+
+    fn include(&mut self, point: [f64; 3]) {
+        for ((low, high), value) in self.low.iter_mut().zip(&mut self.high).zip(point) {
+            *low = low.min(value);
+            *high = high.max(value);
+        }
+    }
+}
+
 pub fn extent_of(step: &Path) -> Option<Extent> {
     let model = load_step(step).ok()?.get_model()?;
     let mut found: Option<Extent> = None;
     for mesh in &model.meshes {
         for position in &mesh.positions {
             let point = position.map(f64::from);
-            let extent = found.get_or_insert(Extent { low: point, high: point });
-            for axis in 0..3 {
-                extent.low[axis] = extent.low[axis].min(point[axis]);
-                extent.high[axis] = extent.high[axis].max(point[axis]);
-            }
+            found.get_or_insert(Extent::of(point)).include(point);
         }
     }
     found
@@ -67,12 +76,8 @@ fn turned(extent: Extent, degrees: [f64; 3]) -> Extent {
         let pick = |axis: usize| if index & (1 << axis) == 0 { extent.low[axis] } else { extent.high[axis] };
         turn([pick(0), pick(1), pick(2)], degrees)
     };
-    let first = corner(0);
-    (1..8).map(corner).fold(Extent { low: first, high: first }, |mut found, point| {
-        for axis in 0..3 {
-            found.low[axis] = found.low[axis].min(point[axis]);
-            found.high[axis] = found.high[axis].max(point[axis]);
-        }
+    (1..8).map(corner).fold(Extent::of(corner(0)), |mut found, point| {
+        found.include(point);
         found
     })
 }
@@ -82,21 +87,21 @@ fn rounded(value: f64) -> f64 {
     if value == 0.0 { 0.0 } else { value }
 }
 
-pub fn place(model: &ModelRef, sheet: &Sheet, extent: Extent, pads: ([f64; 2], [f64; 2]), notes: &mut Vec<String>) -> Placement {
+pub fn place(model: &ModelRef, sheet: &Sheet, extent: Extent, ([left, top], [right, bottom]): ([f64; 2], [f64; 2]), notes: &mut Vec<String>) -> Placement {
     let turned = turned(extent, model.rotation);
-    let pad_centre = [(pads.0[0] + pads.1[0]) / 2.0, (pads.0[1] + pads.1[1]) / 2.0];
-    let reach = ((pads.1[0] - pads.0[0]).powi(2) + (pads.1[1] - pads.0[1]).powi(2)).sqrt() / 2.0 + FAR_FROM_PADS_MM;
+    let [pads_x, pads_y] = [(left + right) / 2.0, (top + bottom) / 2.0];
+    let reach = ((right - left).powi(2) + (bottom - top).powi(2)).sqrt() / 2.0 + FAR_FROM_PADS_MM;
     let named = model.origin.map(|origin| [(origin.x - sheet.origin.x) * UNIT_MM, -(origin.y - sheet.origin.y) * UNIT_MM]);
-    let target = match named {
-        Some(point) if ((point[0] - pad_centre[0]).powi(2) + (point[1] - pad_centre[1]).powi(2)).sqrt() <= reach => point,
+    let [x, y] = match named {
+        Some([x, y]) if ((x - pads_x).powi(2) + (y - pads_y).powi(2)).sqrt() <= reach => [x, y],
         _ => {
             notes.push("the source places the 3D model far from the pads; it is centred on the pads instead".to_string());
-            pad_centre
+            [pads_x, pads_y]
         }
     };
     let centre = |axis: usize| (turned.low[axis] + turned.high[axis]) / 2.0;
     Placement {
-        offset: [rounded(target[0] - centre(0)), rounded(target[1] - centre(1)), rounded(model.z * UNIT_MM - turned.low[2])],
+        offset: [rounded(x - centre(0)), rounded(y - centre(1)), rounded(model.z * UNIT_MM - turned.low[2])],
         rotation: model.rotation.map(|angle| rounded(-angle)),
     }
 }

@@ -14,7 +14,7 @@ const LABEL_W: f32 = 120.0;
 const WIDTH: f32 = 520.0;
 
 fn line(c: &Colors, label: &str, control: El) -> El {
-    row().min_h(ROW_H + 8.0).px(space::ROW_PAD).gap(8.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control)
+    row().min_h(ROW_H + 8.0).px(space::ROW_PAD).gap(8.0).items_center().child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control)
 }
 
 fn check(p: &CheckJob, label: &'static str, key: &'static str, on: bool, toggle: fn(&mut CheckJob)) -> El {

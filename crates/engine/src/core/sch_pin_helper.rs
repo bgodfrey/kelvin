@@ -147,6 +147,6 @@ fn pin_helper(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if kind == "wire" && (dx, dy) != (0, 0) {
         drag_end_points(commit, &added, dx, dy)?;
     }
-    commit.output(serde_json::json!({ "added": added.iter().map(ToString::to_string).collect::<Vec<_>>() }));
+    commit.output(serde_json::json!({ "added": added }));
     Ok(())
 }

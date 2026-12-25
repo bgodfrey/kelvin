@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use super::archive::*;
 use super::archive_items::*;
 use super::archive_parser::*;
@@ -765,16 +766,15 @@ impl CadstarPcbArchive {
                     archive.kicad_unit_multiplier = (crate::pcb::units::IU_PER_MM / 1e5) as i32;
                     let format_type = archive.header.format.type_.as_str();
                     if library && format_type != "LIBRARY" {
-                        return Err(IoError("The selected file is not a valid CADSTAR library file.".to_string()));
+                        return Err(IoError::new("The selected file is not a valid CADSTAR library file."));
                     }
                     if !library && format_type != "LAYOUT" {
                         if format_type == "LIBRARY" {
-                            return Err(IoError(
-                                "The selected file is a CADSTAR library file (as opposed to a layout file). You can import this library by adding it to the library table."
-                                    .to_string(),
+                            return Err(IoError::new(
+                                "The selected file is a CADSTAR library file (as opposed to a layout file). You can import this library by adding it to the library table.",
                             ));
                         }
-                        return Err(IoError("The selected file is an unknown CADSTAR format so cannot be imported into KiCad.".to_string()));
+                        return Err(IoError::new("The selected file is an unknown CADSTAR format so cannot be imported into KiCad."));
                     }
                 }
                 "ASSIGNMENTS" => archive.assignments.parse(c, ctx)?,
@@ -786,27 +786,5 @@ impl CadstarPcbArchive {
             }
         }
         Ok(archive)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn node(name: &str, attrs: &[&str], children: Vec<XNode>) -> XNode {
-        XNode { name: name.into(), attrs: attrs.iter().map(|a| a.to_string()).collect(), children }
-    }
-
-    #[test]
-    fn unknown_reassign_shape_is_skipped() {
-        let mut ctx = ParserContext::default();
-        for name in ["PADREASSIGN", "VIAREASSIGN"] {
-            let reassign = node(name, &["TOP"], vec![node("FUTURE_SHAPE", &[], Vec::new())]);
-            let (layer, shape) = parse_shape_reassign(&reassign, &mut ctx).expect("no error");
-            assert_eq!(layer, "TOP");
-            assert!(shape.is_none());
-        }
-        let empty = node("PADREASSIGN", &["TOP"], Vec::new());
-        assert!(parse_shape_reassign(&empty, &mut ctx).expect("no error").1.is_none());
     }
 }

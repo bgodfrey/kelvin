@@ -1,10 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::check::{Verification, verify};
-use super::create::{PinSpec, explicit_land, linked_symbol, number_pads_by_pins, package_land};
+use super::create::{KeepoutArea, Outline, PinSpec, explicit_land, keepout_zone, linked_symbol, number_pads_by_pins, package_land};
 use super::{FileWrite, LIBRARY_NICKNAME, NAME_BYTES, PartError, PartLibrary, cleaned};
 use crate::core::Design;
 use crate::libeval::drc_rule::Severity;
@@ -17,6 +18,7 @@ use crate::pcb::footprint_editor::checker::run_checks;
 use crate::pcb::{parse_footprint, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
+use crate::sch::screen::SchItem;
 use crate::sch::symbol_editor::{dialog_symbol_name, symbol_name_in_use};
 use crate::sch::{parse_symbol_lib, write_symbol_lib};
 
@@ -36,6 +38,12 @@ pub struct NamedSpec {
     pub package: Option<Value>,
     pub pads: Option<Value>,
     pub pin1_mark_mm: Option<Value>,
+    pub body_mm: Option<[f64; 2]>,
+    pub courtyard_mm: Option<f64>,
+    #[serde(default)]
+    pub keepouts: Vec<KeepoutArea>,
+    pub symbol_file: Option<String>,
+    pub footprint_folder: Option<String>,
     pub pins: Vec<PinSpec>,
 }
 
@@ -49,10 +57,19 @@ pub struct NamedReport {
     pub footprint_folder: String,
     pub library_created: bool,
     pub units: i32,
+    pub drawn: String,
     pub verification: Verification,
     pub notes: Vec<String>,
     pub written: Vec<PathBuf>,
 }
+
+#[derive(Debug, Clone)]
+pub struct OwnPart {
+    symbol: LibSymbol,
+    footprint: Vec<u8>,
+}
+
+pub type OwnParts = BTreeMap<(String, String), OwnPart>;
 
 pub struct PlannedNamed {
     pub report: NamedReport,
@@ -63,6 +80,13 @@ pub struct PlannedNamed {
 }
 
 impl PlannedNamed {
+    pub fn own_part(&self) -> Option<((String, String), OwnPart)> {
+        let [footprint, symbols, ..] = &self.writes[..] else { return None };
+        let library = parse_symbol_lib(std::str::from_utf8(&symbols.bytes).ok()?).ok()?;
+        let symbol = library.symbols.into_iter().find(|symbol| symbol.name == self.report.name)?;
+        Some(((self.report.library.clone(), self.report.name.clone()), OwnPart { symbol, footprint: footprint.bytes.clone() }))
+    }
+
     pub fn stage_in(&self, manager: &mut LibraryManager) -> Result<(), PartError> {
         let text = |extension: &str| {
             let write = self.writes.iter().find(|write| write.path.extension().is_some_and(|found| found == extension));
@@ -74,7 +98,7 @@ impl PlannedNamed {
     }
 }
 
-fn staged_rows(project: &Path, library: &str, symbol_uri: &str, folder_uri: &str) -> [LibraryRow; 2] {
+fn staged_rows(project: &Path, library: &str, [symbol, folder]: [(&str, &Path); 2]) -> [LibraryRow; 2] {
     let row = |kind: LibraryKind, uri: &str, path: PathBuf| LibraryRow {
         nickname: library.to_string(),
         library_type: "KiCad".to_string(),
@@ -88,8 +112,8 @@ fn staged_rows(project: &Path, library: &str, symbol_uri: &str, folder_uri: &str
         table: project.join(kind.table_file()),
     };
     [
-        row(LibraryKind::Symbol, symbol_uri, project.join("libs").join(format!("{library}.kicad_sym"))),
-        row(LibraryKind::Footprint, folder_uri, project.join("libs").join(format!("{library}.pretty"))),
+        row(LibraryKind::Symbol, symbol.0, symbol.1.to_path_buf()),
+        row(LibraryKind::Footprint, folder.0, folder.1.to_path_buf()),
     ]
 }
 
@@ -113,6 +137,17 @@ fn check_file_name(what: &str, name: &str) -> Result<(), PartError> {
         return Err(bad(format!("{what} {name:?} must be 1 to {NAME_BYTES} letters, digits or _ - . + , ( ), with no dot at either end and no device name such as CON")));
     }
     Ok(())
+}
+
+fn library_place(what: &str, given: Option<&str>, library: &str, extension: &str, loose: bool) -> Result<String, PartError> {
+    let Some(given) = given else { return Ok(format!("{}{library}.{extension}", if loose { "" } else { "libs/" })) };
+    let plain = given.replace('\\', "/");
+    let parts: Vec<&str> = plain.split('/').collect();
+    let safe = parts.iter().all(|part| !part.is_empty() && !part.starts_with('.') && cleaned(part) == *part);
+    if !safe || Path::new(&plain).extension().is_none_or(|found| found != extension) {
+        return Err(bad(format!("{what} {given:?} must be a path inside the project that ends in .{extension}, such as parts/{library}.{extension}")));
+    }
+    Ok(plain)
 }
 
 fn table_state(project: &Path, file: &str, kind: LibraryTableType, library: &str, uri: &str) -> Result<(LibraryTable, bool), PartError> {
@@ -151,7 +186,7 @@ fn table_write(project: &Path, file: &str, mut table: LibraryTable, library: &st
     FileWrite { path: project.join(file), bytes: table.write().into_bytes() }
 }
 
-fn footprint_errors(design: &Design, footprint: &Footprint) -> Vec<String> {
+pub(super) fn footprint_errors(design: &Design, footprint: &Footprint) -> Vec<String> {
     let issues = run_checks(footprint, None, &design.footprint_editor.settings);
     if issues.is_empty() {
         return Vec::new();
@@ -181,10 +216,20 @@ fn existing_symbols(file: &Path) -> Result<SymbolLib, PartError> {
     Ok(SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_string(), symbols: Vec::new(), kicad11: None })
 }
 
-pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, PartError> {
+fn on_the_design(design: &Design, library: &str, symbol: &str, footprint: &str) -> bool {
+    design.board.as_ref().is_some_and(|(_, board)| board.footprints.iter().any(|placed| placed.fpid.library == library && placed.fpid.item == footprint))
+        || design.schematic.as_ref().is_some_and(|schematic| {
+            schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).any(|item| matches!(item, SchItem::Symbol(placed) if placed.lib_id.lib_nickname == library && placed.lib_id.item_name == symbol))
+        })
+}
+
+pub fn plan_named(design: &Design, own: &OwnParts, spec: &NamedSpec, loose_in: Option<&Path>) -> Result<PlannedNamed, PartError> {
     let library = spec.library.as_str();
     check_nickname(library)?;
-    let project = PartLibrary::open(&design.dir)?.project_dir;
+    let project = match loose_in {
+        Some(folder) => std::path::absolute(folder).map_err(|error| bad(format!("{}: {error}", folder.display())))?,
+        None => PartLibrary::open(&design.dir)?.project_dir,
+    };
     let name = spec.name.as_str();
     if name.is_empty() || dialog_symbol_name(name) != name {
         return Err(bad(format!("name {name:?} must not be empty or hold spaces or library separators")));
@@ -197,12 +242,15 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         (Some(_), Some(_)) => return Err(bad("give package or pads, not both")),
         (Some(_), None) if spec.pin1_mark_mm.is_some() => return Err(bad("pin1_mark_mm goes with pads; a package draws its own pin 1 mark")),
         (Some(package), None) => package_land(footprint_name, package, &spec.description)?,
-        (None, Some(pads)) => explicit_land(footprint_name, pads, &spec.description, spec.pin1_mark_mm.as_ref())?,
+        (None, Some(pads)) => explicit_land(footprint_name, pads, &spec.description, &Outline { pin1_mark_mm: spec.pin1_mark_mm.as_ref(), body_mm: spec.body_mm, courtyard_mm: spec.courtyard_mm })?,
         (None, None) => return Err(bad("give pads, each placed in mm, or a package of datasheet sizes")),
     };
     if spec.package.is_some() {
         let pin_numbers: Vec<String> = spec.pins.iter().map(|pin| pin.number.clone()).collect();
         number_pads_by_pins(&mut footprint, &pin_numbers)?;
+    }
+    for area in &spec.keepouts {
+        footprint.zones.push(keepout_zone(area)?);
     }
     footprint.fpid = LibId { library: library.to_string(), item: footprint_name.to_string() };
     let errors = footprint_errors(design, &footprint);
@@ -211,19 +259,26 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
     }
     let symbol = linked_symbol(library, name, reference, &spec.description, &spec.pins, &footprint)?;
 
-    let libs = project.join("libs");
-    let symbol_file = libs.join(format!("{library}.kicad_sym"));
-    let folder = libs.join(format!("{library}.pretty"));
-    let symbol_uri = format!("${{KIPRJMOD}}/libs/{library}.kicad_sym");
-    let folder_uri = format!("${{KIPRJMOD}}/libs/{library}.pretty");
-    let (symbol_table, symbol_registered) = table_state(&project, "sym-lib-table", LibraryTableType::Symbol, library, &symbol_uri)?;
-    let (folder_table, folder_registered) = table_state(&project, "fp-lib-table", LibraryTableType::Footprint, library, &folder_uri)?;
-    if symbol_registered != folder_registered {
-        let (names, lacks) = if symbol_registered { ("sym-lib-table", "fp-lib-table") } else { ("fp-lib-table", "sym-lib-table") };
-        return Err(bad(format!("{names} registers the library {library} and {lacks} does not; complete or remove that registration first, or name another library")));
-    }
+    let symbol_place = library_place("symbol_file", spec.symbol_file.as_deref(), library, "kicad_sym", loose_in.is_some())?;
+    let folder_place = library_place("footprint_folder", spec.footprint_folder.as_deref(), library, "pretty", loose_in.is_some())?;
+    let symbol_file = project.join(&symbol_place);
+    let folder = project.join(&folder_place);
+    let symbol_uri = format!("${{KIPRJMOD}}/{symbol_place}");
+    let folder_uri = format!("${{KIPRJMOD}}/{folder_place}");
+    let tables = match loose_in {
+        Some(_) => None,
+        None => {
+            let (symbols, symbol_registered) = table_state(&project, "sym-lib-table", LibraryTableType::Symbol, library, &symbol_uri)?;
+            let (footprints, folder_registered) = table_state(&project, "fp-lib-table", LibraryTableType::Footprint, library, &folder_uri)?;
+            if symbol_registered != folder_registered {
+                let (names, lacks) = if symbol_registered { ("sym-lib-table", "fp-lib-table") } else { ("fp-lib-table", "sym-lib-table") };
+                return Err(bad(format!("{names} registers the library {library} and {lacks} does not; complete or remove that registration first, or name another library")));
+            }
+            Some((symbols, footprints, symbol_registered))
+        }
+    };
     let staged = design.library_manager.staged(library);
-    let registered = symbol_registered || staged.is_some();
+    let registered = tables.as_ref().is_none_or(|(_, _, registered)| *registered) || staged.is_some();
     if !registered {
         for kind in [LibraryKind::Symbol, LibraryKind::Footprint] {
             if design.library_manager.row(kind, library).is_ok() {
@@ -239,25 +294,30 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         Some((held, _)) => held.clone(),
         None => existing_symbols(&symbol_file)?,
     };
-    if symbol_name_in_use(&symbols, name) {
+    let own = own.get(&(spec.library.clone(), spec.name.clone())).filter(|_| !on_the_design(design, library, name, footprint_name));
+    let replaced = own.and_then(|own| symbols.symbols.iter().position(|held| *held == own.symbol));
+    if replaced.is_none() && symbol_name_in_use(&symbols, name) {
         return Err(bad(format!("{library}:{name} already exists, and this call never replaces a symbol; choose another name")));
     }
     let footprint_file = format!("{footprint_name}.kicad_mod");
     let staged_taken = staged.is_some_and(|(_, held)| held.holds(footprint_name));
     let taken = staged_taken || std::fs::read_dir(&folder).is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().to_lowercase() == footprint_file.to_lowercase()));
-    if taken {
+    if taken && !own.is_some_and(|own| std::fs::read(folder.join(&footprint_file)).is_ok_and(|held| held == own.footprint)) {
         return Err(bad(format!("{library}:{footprint_name} already exists, and this call never replaces a footprint; choose another footprint_name")));
     }
 
-    symbols.symbols.push(symbol.clone());
+    match replaced {
+        Some(at) => symbols.symbols[at] = symbol.clone(),
+        None => symbols.symbols.push(symbol.clone()),
+    }
     let mut named = footprint.clone();
     named.fpid = LibId { library: String::new(), item: footprint_name.to_string() };
     let mut writes = vec![
         FileWrite { path: folder.join(&footprint_file), bytes: write_footprint(&named).into_bytes() },
-        FileWrite { path: symbol_file, bytes: write_symbol_lib(&symbols).into_bytes() },
+        FileWrite { path: symbol_file.clone(), bytes: write_symbol_lib(&symbols).into_bytes() },
     ];
-    let rows = (!registered).then(|| staged_rows(&project, library, &symbol_uri, &folder_uri));
-    if !registered {
+    let rows = (!registered).then(|| staged_rows(&project, library, [(&symbol_uri, &symbol_file), (&folder_uri, &folder)]));
+    if let Some((symbol_table, folder_table, _)) = tables.filter(|_| !registered) {
         writes.push(table_write(&project, "sym-lib-table", symbol_table, library, symbol_uri));
         writes.push(table_write(&project, "fp-lib-table", folder_table, library, folder_uri));
     }
@@ -266,12 +326,17 @@ pub fn plan_named(design: &Design, spec: &NamedSpec) -> Result<PlannedNamed, Par
         library: library.to_string(),
         symbol_id: format!("{library}:{name}"),
         footprint_id: format!("{library}:{footprint_name}"),
-        symbol_file: format!("libs/{library}.kicad_sym"),
-        footprint_folder: format!("libs/{library}.pretty"),
+        symbol_file: symbol_place,
+        footprint_folder: folder_place,
         library_created: !registered,
         units: symbol.unit_count,
+        drawn: super::text::land_line(&footprint),
         verification: verify(Some(&symbol), Some(&footprint)),
-        notes: vec![if registered {
+        notes: vec![if loose_in.is_some() {
+            "no project is in this folder, so no library table names the library; a project that uses it adds it to its tables".to_string()
+        } else if replaced.is_some() {
+            format!("replaced the {name} that this session created and nothing uses")
+        } else if registered {
             format!("added to the library {library}, which the project already registers; nothing else in it changed")
         } else {
             format!("created the library {library} and registered it in sym-lib-table and fp-lib-table")

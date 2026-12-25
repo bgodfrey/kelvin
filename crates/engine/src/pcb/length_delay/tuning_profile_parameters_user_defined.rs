@@ -90,7 +90,7 @@ impl TuningProfileParametersUserDefined {
                 let delay_unit = delay_profile
                     .track_propagation_entries_map
                     .get(&item.get_start_layer())
-                    .map_or(0.0, |entry| entry.get_delay(false) as f64);
+                    .map_or(0.0, |entry| f64::from(entry.get_delay(false)));
                 (delay_unit * (item.get_line().length() as f64 / PCB_IU_PER_MM)) as i64
             }
             ItemType::Via => {
@@ -107,7 +107,7 @@ impl TuningProfileParametersUserDefined {
                     delay_profile,
                 )
             }
-            ItemType::Pad => item.get_pad().pad_to_die_delay as i64,
+            ItemType::Pad => i64::from(item.get_pad().pad_to_die_delay),
             ItemType::Unknown => 0,
         }
     }
@@ -156,8 +156,8 @@ impl TuningProfileParametersUserDefined {
             return *delay;
         }
 
-        let distance = stackup_height(board, signal_start_layer, signal_end_layer) as f64;
-        (tuning_profile.via_propagation_delay as f64 * (distance / PCB_IU_PER_MM)) as i64
+        let distance = f64::from(stackup_height(board, signal_start_layer, signal_end_layer));
+        (f64::from(tuning_profile.via_propagation_delay) * (distance / PCB_IU_PER_MM)) as i64
     }
 
     pub fn get_tuning_profile(&self, delay_profile_name: &str) -> Option<&TuningProfile> {
@@ -171,7 +171,7 @@ impl TuningProfileParametersUserDefined {
         let Some(profile) = self.get_tuning_profile(tuning_profile_name(Some(net_class))) else {
             return 0.0;
         };
-        profile.track_propagation_entries_map.get(&context.layer).map_or(0.0, |entry| entry.get_delay(false) as f64)
+        profile.track_propagation_entries_map.get(&context.layer).map_or(0.0, |entry| f64::from(entry.get_delay(false)))
     }
 
     pub fn can_calculate_length_for_delay(&self, context: &TuningProfileGeometryContext<'_>) -> bool {
@@ -211,7 +211,7 @@ impl TuningProfileParametersUserDefined {
                         via_start: via_override.via_layer_from,
                         via_end: via_override.via_layer_to,
                     },
-                    via_override.delay as i64,
+                    i64::from(via_override.delay),
                 );
             }
         }

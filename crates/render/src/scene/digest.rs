@@ -41,7 +41,7 @@ impl Scene {
             (slot.layer, &slot.prims, &slot.tris, self.slot_bounds(id)).hash(&mut h);
         }
         self.emphasis.items.hash(&mut h);
-        let looks: Vec<Look> = self.look_of.items.iter().map(|&k| self.looks.items[k as usize]).collect();
+        let looks: Vec<Look> = self.look_of.items.iter().map(|&k| self.looks[k]).collect();
         looks.iter().for_each(|l| floats(&mut h, &l.lod));
         looks.iter().map(|l| l.tint).collect::<Vec<u32>>().hash(&mut h);
         let looked = merge_dirty(self.look_of.dirty.clone());
@@ -63,7 +63,7 @@ impl Scene {
         drawn.digest()
     }
 
-    pub(crate) fn slot_contents(&self) -> Vec<Option<(u32, u64)>> {
+    pub(crate) fn slot_contents(&self) -> Vec<Option<(LayerId, u64)>> {
         let free: HashSet<u32> = self.free_slots.iter().copied().collect();
         (0..self.slots.len() as u32)
             .into_par_iter()
@@ -79,8 +79,8 @@ impl Scene {
                 let look = self.look_at(id);
                 look.lod.map(f32::to_bits).hash(&mut h);
                 look.tint.hash(&mut h);
-                ((self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & 0xFF).hash(&mut h);
-                let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id);
+                EmphasisByte::of(id).read(&self.emphasis.items).hash(&mut h);
+                let image = self.layers[layer.index()].images.iter().find(|placed| placed.handle == id);
                 image.map(|placed| (placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba)).hash(&mut h);
                 Some((layer, h.finish()))
             })
@@ -108,7 +108,8 @@ impl Scene {
 fn record_bytes(prims: &[GpuPrim]) -> Vec<u8> {
     let record = |p: &GpuPrim| {
         let (center, turn) = if p.kind & 0xFF == KIND_RECT { ([0, 0], p.p2) } else { (p.p2, [0, 0]) };
-        [p.p0[0], p.p0[1], p.p1[0], p.p1[1], center[0], center[1], p.i0, p.i1, turn[0], turn[1], p.kind as i32, p.shape as i32]
+        let ([x0, y0], [x1, y1], [cx, cy], [cos, sin]) = (p.p0, p.p1, center, turn);
+        [x0, y0, x1, y1, cx, cy, p.i0, p.i1, cos, sin, p.kind as i32, p.shape as i32]
     };
     prims.iter().flat_map(|p| record(p).into_iter().flat_map(i32::to_ne_bytes)).collect()
 }

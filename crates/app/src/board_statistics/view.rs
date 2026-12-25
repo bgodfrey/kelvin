@@ -40,7 +40,7 @@ fn line_key(_s: &State, i: usize) -> Cow<'_, str> {
 fn line(s: &State, i: usize) -> El {
     let Some(p) = s.board_statistics.as_ref() else { return el() };
     let line = p.report.lines().nth(i).unwrap_or_default();
-    row().h(LINE_H).px(12.0).items_center().child(Cut::Tail.text(line.to_owned()).font(ty::MONO).color(s.theme.c.ink).grow(1.0).min_w(0.0))
+    row().h(LINE_H).px(12.0).items_center().child(Cut::Tail.text(line).font(ty::MONO).color(s.theme.c.ink).grow(1.0).min_w(0.0))
 }
 
 fn body(p: &BoardStatistics, c: &Colors) -> El {

@@ -29,7 +29,7 @@ pub struct Material {
 impl Material {
     pub fn solid(name: &str, srgb: [f32; 3], metallic: f32, roughness: f32) -> Material {
         let [r, g, b] = srgb.map(linear);
-        Material { name: name.to_string(), base_color: [r, g, b, 1.0], metallic, roughness, double_sided: false, textures: None, clearcoat: None }
+        Material { name: name.to_owned(), base_color: [r, g, b, 1.0], metallic, roughness, double_sided: false, textures: None, clearcoat: None }
     }
 }
 
@@ -45,7 +45,7 @@ pub struct Materials {
 
 impl Materials {
     pub fn add(&mut self, material: Material) -> usize {
-        let same = |existing: &Material| Material { name: String::new(), ..existing.clone() } == Material { name: String::new(), ..material.clone() };
+        let same = |existing: &Material| Material { name: String::new(), ..existing.clone() } == Material { name: String::new(), ..material };
         if let Some(index) = self.list.iter().position(same) {
             return index;
         }

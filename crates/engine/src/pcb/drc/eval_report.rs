@@ -19,7 +19,7 @@ pub fn print_zone_connection(connection: ZoneConnection) -> &'static str {
 }
 
 pub fn message_text(value: i32) -> String {
-    message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, value as f64, true, EdaDataType::Distance)
+    message_text_from_value(&PCB_IU_SCALE, EdaUnits::Mm, f64::from(value), true, EdaDataType::Distance)
 }
 
 
@@ -52,7 +52,7 @@ impl DrcEngine {
             MinResolvedSpokes => {
                 format!(
                     "Checking {name} min spoke count: {}.",
-                    message_text_from_value(&PCB_IU_SCALE, EdaUnits::Unscaled, value.min() as f64, true, EdaDataType::Distance)
+                    message_text_from_value(&PCB_IU_SCALE, EdaUnits::Unscaled, f64::from(value.min()), true, EdaDataType::Distance)
                 )
             }
             MicroviaStackDepth => {

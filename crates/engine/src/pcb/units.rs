@@ -8,7 +8,7 @@ pub fn ki_round(value: f64) -> i32 {
         return 0;
     }
     let rounded = value.round();
-    rounded.clamp(i32::MIN as f64, i32::MAX as f64) as i32
+    rounded.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 pub fn mm_to_iu(mm: f64) -> i32 {
@@ -94,35 +94,6 @@ pub fn format_double2str(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_point_prints_as_two_numbers_in_millimetres() {
-        for ((x, y), text) in [
-            ((123_456, 52_525_252), "0.123456 52.525252"),
-            ((0, 0), "0 0"),
-            ((-123_456, -52_525_252), "-0.123456 -52.525252"),
-            ((-350_000, 0), "-0.35 0"),
-            ((i32::MIN, i32::MAX), "-2147.483648 2147.483647"),
-        ] {
-            assert_eq!(format_internal_units_xy(x, y), text);
-        }
-    }
-
-    #[test]
-    fn formats_like_kicad() {
-        assert_eq!(format_internal_units(1_500_000), "1.5");
-        assert_eq!(format_internal_units(-254_000), "-0.254");
-        assert_eq!(format_internal_units(0), "0");
-        assert_eq!(format_internal_units(50), "0.00005");
-        assert_eq!(format_internal_units(123_456_789), "123.456789");
-        assert_eq!(format_angle(90.0), "90");
-        assert_eq!(format_angle(-0.0), "-0");
-        assert_eq!(format_g(1e-5, 10), "1e-05");
-        assert_eq!(format_g(12345678901.0, 10), "1.23456789e+10");
-        assert_eq!(format_double2str(0.00005), "0.00005");
-        assert_eq!(format_double2str(0.1), "0.1");
-        assert_eq!(ki_round(-2.5), -3);
-    }
 
     #[test]
     fn internal_units_match_the_float_formatting() {

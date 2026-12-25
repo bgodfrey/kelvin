@@ -11,7 +11,7 @@
   <body>
     <main id="doc" class="doc">
       <h1>Kelvin vs KiCad 10</h1>
-      <p class="doc-lead">Kelvin is a free, open-source KiCad alternative <a href="#rust">written in Rust</a>. It opens and saves KiCad 10 projects, so you can switch editors without converting your board or schematic.</p>
+      <p class="doc-lead">Same KiCad 10 files, <strong>9.3× faster</strong> commands and <strong>81% less peak memory</strong> at the median. Kelvin is a free, open-source KiCad alternative <a href="#rust">written in Rust</a>, with an autorouter and AI agents built in. Switch without converting a board.</p>
       <div class="guide-figure">
         <div class="file-name">pic_programmer.kicad_pcb</div>
         <div class="round-trip">
@@ -35,9 +35,9 @@
         <div><dt>KiCad settings touched</dt><dd>None</dd></div>
       </dl>
 
-      <p>Copy the PIC programmer demo to a writable folder. On Linux, you’ll find it in <code>Kelvin/app-0.2.3/share/kicad/demos/pic_programmer</code>. Run these commands in the copy because <code>upgrade --force</code> rewrites the board in place. See <a href="/mcp/#binary">where to find the Kelvin executable</a>.</p>
+      <p>Copy the PIC programmer demo to a writable folder. On Linux, you’ll find it in <code>Kelvin/app-0.2.5/share/kicad/demos/pic_programmer</code>. Run these commands in the copy because <code>upgrade --force</code> rewrites the board in place. See <a href="/mcp/#binary">where to find the Kelvin executable</a>.</p>
       <div class="term doc-hero" data-name="round trip">
-        <div class="term-head"><span>PIC programmer demo, Kelvin 0.2.3</span></div>
+        <div class="term-head"><span>PIC programmer demo, Kelvin 0.2.5</span></div>
         <pre><code><span class="p">$ </span><span class="cmd">shasum -a 256 &lt; pic_programmer.kicad_pcb</span>
 <span class="k">1ca70b620506818eb0227e2863bbd573d1fec1672072dc43d0dbe8475e69c8fb</span><span class="o">  -</span>
 <span class="p">$ </span><span class="cmd">kelvin pcb upgrade --force pic_programmer.kicad_pcb</span>
@@ -53,9 +53,9 @@
           <thead><tr><th scope="col">Area</th><th scope="col">KiCad 10.0.8</th><th scope="col">Kelvin %VITE_KELVIN_VERSION% beta</th></tr></thead>
           <tbody>
             <tr><th scope="row">Language and renderer</th><td>C++, wxWidgets, OpenGL or Cairo</td><td>Rust with a native <code>wgpu</code> canvas</td></tr>
-            <tr><th scope="row">Windows</th><td>Separate windows for Board, Schematic, 3D, Gerber, Footprint and Symbol</td><td>All six editors as tabs in one GPU window, with split view</td></tr>
+            <tr><th scope="row">Windows</th><td>Separate windows for Board, Schematic, 3D, Gerber, Footprint and Symbol</td><td><a href="/editor/">All six editors in one GPU window</a>, with split view and a command palette</td></tr>
             <tr><th scope="row">File format</th><td>KiCad 10 S-expression files</td><td>The same files; 767 corpus files re-save byte-identical</td></tr>
-            <tr><th scope="row">Routing</th><td>Push-and-shove; autorouting through external tools such as Freerouting</td><td>Ported push-and-shove, plus a <a href="/manual/board/#autoroute">built-in autorouter</a> for 2-layer boards and selected nets</td></tr>
+            <tr><th scope="row">Routing</th><td>Push-and-shove; autorouting through external tools such as Freerouting</td><td>Ported push-and-shove, plus a <a href="/autorouter/">built-in autorouter</a> for the whole board or selected nets</td></tr>
             <tr><th scope="row">CLI and CI</th><td><code>kicad-cli</code></td><td>Takes <code>kicad-cli</code> commands (<code>pcb</code>, <code>sch</code>, <code>fp</code>, <code>sym</code>, <code>jobset</code>), plus <code>fab</code> and <code>diff</code></td></tr>
             <tr><th scope="row">CLI speed and RAM</th><td>Baseline</td><td>Across 106 full commands, the median speedup was 9.3× and median peak memory fell by 81%. With the Jetson board open and idle, Kelvin used 242 MiB and KiCad used 587 MiB. <a href="/speed/#method">How we measured</a></td></tr>
             <tr><th scope="row">Importers</th><td>Built-in importers</td><td><a href="/manual/from-kicad-and-altium/#import-a-board-or-schematic">Boards and schematics from 14 tools</a>, including Altium Designer, EAGLE, EasyEDA and LTspice</td></tr>
@@ -67,7 +67,7 @@
 
       <h2 id="rust">Is Kelvin a Rust port of KiCad?</h2>
       <p>Yes. Kelvin ports KiCad 10.0.8 to Rust. Its <a href="https://github.com/hridaya423/kelvin/tree/main/crates/engine">design engine</a> reads KiCad files directly. The editor uses <code>wgpu</code> to draw the board, and the <a href="/mcp/">MCP server</a> can work on the same project without launching KiCad.</p>
-      <p>Kelvin keeps KiCad’s push-and-shove router for manual routing. To try the <a href="/manual/board/#autoroute">built-in Rust autorouter</a>, select a few nets on a two-layer board and press <kbd>Shift</kbd>+<kbd>F</kbd>. Review the proposed tracks, keep the ones you want, refill zones and run a <a href="/manual/checks/">design rule check</a>.</p>
+      <p>Kelvin keeps KiCad’s push-and-shove router for manual routing. To try the <a href="/autorouter/">built-in Rust autorouter</a>, press <kbd>Shift</kbd>+<kbd>F</kbd> and route the whole board or a few nets. Review the proposed tracks, keep the ones you want, refill zones and run a <a href="/manual/checks/">design rule check</a>.</p>
       <p>Kelvin has its own releases. If your team depends on a particular KiCad behaviour, check the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/deviations.md">documented differences</a> and try one board before switching.</p>
 
       <h2 id="roundtrip">What round-trips byte-identical</h2>
@@ -80,7 +80,6 @@
         <li><strong>Signed packages.</strong> Kelvin's Windows and Linux packages are unsigned, and there are no distro packages yet. The macOS app is signed and notarized.</li>
         <li><strong>3D models.</strong> Kelvin's downloads leave out KiCad's multi-gigabyte 3D model packs to stay small.</li>
         <li><strong>Ecosystem.</strong> KiCad's Plugin and Content Manager, tutorials and forums are far larger.</li>
-        <li><strong>Dense BGA escapes.</strong> Kelvin's autorouter targets 2-layer boards and selected nets. For dense multilayer fanout, use push-and-shove, in Kelvin or KiCad.</li>
       </ul>
 
       <h2 id="back">Moving a project back to KiCad</h2>

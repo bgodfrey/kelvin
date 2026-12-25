@@ -66,9 +66,9 @@ fn arc_points(center: V2, radius: f64, from: f64, sweep: f64, s: &State) -> Vec<
 }
 
 fn cross(s: &State, at: V2, color: Color, shape: Shape) -> Shape {
-    let p = screen(s, board::mirror(s, at));
-    let shape = shape.line([p[0] - 5.0, p[1]], [p[0] + 5.0, p[1]], 1.0, LineCap::Butt, color);
-    shape.line([p[0], p[1] - 5.0], [p[0], p[1] + 5.0], 1.0, LineCap::Butt, color)
+    let [px, py] = screen(s, board::mirror(s, at));
+    let shape = shape.line([px - 5.0, py], [px + 5.0, py], 1.0, LineCap::Butt, color);
+    shape.line([px, py - 5.0], [px, py + 5.0], 1.0, LineCap::Butt, color)
 }
 
 struct Geometry {

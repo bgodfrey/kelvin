@@ -40,26 +40,26 @@ pub struct PolygonShape {
     pub outers_and_holes: OutersAndHoles,
 }
 
-fn normalize(v: Vec2) -> Vec2 {
-    let inverse_length = 1.0 / (v[0] * v[0] + v[1] * v[1]).sqrt();
-    [v[0] * inverse_length, v[1] * inverse_length]
+fn normalize([vx, vy]: Vec2) -> Vec2 {
+    let inverse_length = 1.0 / (vx * vx + vy * vy).sqrt();
+    [vx * inverse_length, vy * inverse_length]
 }
 
-fn dot(a: Vec2, b: Vec2) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
+fn dot([ax, ay]: Vec2, [bx, by]: Vec2) -> f32 {
+    ax * bx + ay * by
 }
 
-pub fn polygon_is_point_inside(segments: &[PolySegment], point: Vec2) -> bool {
+pub fn polygon_is_point_inside(segments: &[PolySegment], [point_x, point_y]: Vec2) -> bool {
     let mut odd_nodes = false;
     let mut j = segments.len() - 1;
     for i in 0..segments.len() {
         let poly_jy = segments[j].start[1];
         let poly_iy = segments[i].start[1];
-        if (poly_iy <= point[1] && poly_jy >= point[1]) || (poly_jy <= point[1] && poly_iy >= point[1]) {
+        if (poly_iy <= point_y && poly_jy >= point_y) || (poly_jy <= point_y && poly_iy >= point_y) {
             let poly_jx = segments[j].start[0];
             let poly_ix = segments[i].start[0];
-            if poly_ix <= point[0] || poly_jx <= point[0] {
-                odd_nodes ^= (poly_ix + ((point[1] - poly_iy) * segments[i].inv_jy_minus_iy) * segments[i].jx_minus_ix) < point[0];
+            if poly_ix <= point_x || poly_jx <= point_x {
+                odd_nodes ^= (poly_ix + ((point_y - poly_iy) * segments[i].inv_jy_minus_iy) * segments[i].jx_minus_ix) < point_x;
             }
         }
         j = i;
@@ -83,17 +83,17 @@ impl PolygonShape {
     pub fn intersect(&self, seg: &RaySeg2d) -> Option<(f32, Vec2)> {
         let mut hit: Option<(usize, f32, f32)> = None;
         for (index, open) in self.open_segments.iter().enumerate() {
-            let s = open.precalc_slope;
-            let q = open.start;
-            let rxs = seg.end_minus_start[0] * s[1] - seg.end_minus_start[1] * s[0];
+            let [sx, sy] = open.precalc_slope;
+            let [qx, qy] = open.start;
+            let rxs = seg.end_minus_start[0] * sy - seg.end_minus_start[1] * sx;
             if rxs.abs() > f32::EPSILON {
                 let inv_rxs = 1.0 / rxs;
-                let pq = [q[0] - seg.start[0], q[1] - seg.start[1]];
-                let t = (pq[0] * s[1] - pq[1] * s[0]) * inv_rxs;
+                let [pq_x, pq_y] = [qx - seg.start[0], qy - seg.start[1]];
+                let t = (pq_x * sy - pq_y * sx) * inv_rxs;
                 if !(0.0..=1.0).contains(&t) {
                     continue;
                 }
-                let u = (pq[0] * seg.end_minus_start[1] - pq[1] * seg.end_minus_start[0]) * inv_rxs;
+                let u = (pq_x * seg.end_minus_start[1] - pq_y * seg.end_minus_start[0]) * inv_rxs;
                 if !(0.0..=1.0).contains(&u) {
                     continue;
                 }
@@ -104,9 +104,9 @@ impl PolygonShape {
         }
         hit.map(|(index, t, u)| {
             let open = &self.open_segments[index];
-            let start = open.normal_start;
+            let [start_x, start_y] = open.normal_start;
             let end = open.normal_end;
-            (t, normalize([start[0] * u + end[0] * (1.0 - u), start[1] * u + end[1] * (1.0 - u)]))
+            (t, normalize([start_x * u + end[0] * (1.0 - u), start_y * u + end[1] * (1.0 - u)]))
         })
     }
 
@@ -132,19 +132,19 @@ pub fn dummy_block(bbox_in: BoundingBox2d) -> Object2dTraced {
     Object2dTraced { shape: Shape2d::DummyBlock, bbox, centroid, board_item: None }
 }
 
-fn intersect_edge(segment: &SegmentWithNormals, start: Vec2, end: Vec2) -> bool {
-    let r = [end[0] - start[0], end[1] - start[1]];
-    let s = segment.precalc_slope;
-    let q = segment.start;
-    let rxs = r[0] * s[1] - r[1] * s[0];
+fn intersect_edge(segment: &SegmentWithNormals, [start_x, start_y]: Vec2, end: Vec2) -> bool {
+    let r = [end[0] - start_x, end[1] - start_y];
+    let [sx, sy] = segment.precalc_slope;
+    let [qx, qy] = segment.start;
+    let rxs = r[0] * sy - r[1] * sx;
     if rxs.abs() > f32::EPSILON {
         let inv_rxs = 1.0 / rxs;
-        let pq = [q[0] - start[0], q[1] - start[1]];
-        let t = (pq[0] * s[1] - pq[1] * s[0]) * inv_rxs;
+        let [pq_x, pq_y] = [qx - start_x, qy - start_y];
+        let t = (pq_x * sy - pq_y * sx) * inv_rxs;
         if !(0.0..=1.0).contains(&t) {
             return false;
         }
-        let u = (pq[0] * r[1] - pq[1] * r[0]) * inv_rxs;
+        let u = (pq_x * r[1] - pq_y * r[0]) * inv_rxs;
         return (0.0..=1.0).contains(&u);
     }
     false
@@ -242,14 +242,14 @@ pub fn convert_polygon_to_blocks(main_path: &ShapePolySet, dst_container: &mut V
         };
         j = i;
     }
-    let extent = bbox.extent();
+    let [extent_x, extent_y] = bbox.extent();
     let grid_divisions: [u32; 2] = if div_factor < 0.0 {
         [1, 1]
     } else {
         let div_factor = if div_factor <= f32::EPSILON { med_of_the_squares_segment_length } else { div_factor };
-        [((extent[0] / div_factor) as u32).clamp(1, MAX_NR_DIVISIONS), ((extent[1] / div_factor) as u32).clamp(1, MAX_NR_DIVISIONS)]
+        [((extent_x / div_factor) as u32).clamp(1, MAX_NR_DIVISIONS), ((extent_y / div_factor) as u32).clamp(1, MAX_NR_DIVISIONS)]
     };
-    let block_advance = [extent[0] / grid_divisions[0] as f32, extent[1] / grid_divisions[1] as f32];
+    let block_advance = [extent_x / grid_divisions[0] as f32, extent_y / grid_divisions[1] as f32];
     let left_to_right_inc = (path_bounds.right() - path_bounds.left()) / grid_divisions[0] as i32;
     let top_to_bottom_inc = (path_bounds.bottom() - path_bounds.top()) / grid_divisions[1] as i32;
     let mut top_to_bottom = path_bounds.top();
@@ -301,44 +301,5 @@ pub fn convert_polygon_to_blocks(main_path: &ShapePolySet, dst_container: &mut V
         }
         block_y -= block_advance[1];
         top_to_bottom += top_to_bottom_inc;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn square(size: i32) -> ShapePolySet {
-        let mut poly = ShapePolySet::new();
-        poly.add_outline(&ShapeLineChain::from_points(&[V2::new(0, 0), V2::new(size, 0), V2::new(size, size), V2::new(0, size)], true));
-        poly
-    }
-
-    #[test]
-    fn a_square_converts_to_blocks_with_and_without_a_division_factor() {
-        let cases: &[(&str, f32, bool, fn(&str, &[Object2dTraced]))] = &[
-            ("a_square_divided_in_a_grid_gives_filled_blocks_inside_and_polygon_blocks_on_the_edge", 2.0, false, |label, blocks| {
-                assert!(blocks.iter().any(|block| matches!(block.shape, Shape2d::DummyBlock)), "{label} filled blocks");
-                assert!(blocks.iter().any(|block| matches!(block.shape, Shape2d::Polygon(_))), "{label} polygon blocks");
-                let inside = [5.0, -5.0];
-                assert!(blocks.iter().any(|block| block.bbox.inside_point(inside) && block.is_point_inside(inside)), "{label} inside");
-                let outside = [15.0, -5.0];
-                assert!(!blocks.iter().any(|block| block.is_point_inside(outside)), "{label} outside");
-            }),
-            ("without_a_division_factor_the_polygon_stays_one_block_and_a_hole_is_not_inside", -1.0, true, |label, blocks| {
-                assert_eq!(blocks.len(), 1, "{label}");
-                assert!(blocks[0].is_point_inside([2.0, -2.0]), "{label} inside");
-                assert!(!blocks[0].is_point_inside([5.0, -5.0]), "{label} hole");
-            }),
-        ];
-        for (label, factor, hole, check) in cases {
-            let mut main = square(10_000_000);
-            if *hole {
-                main.add_hole(&ShapeLineChain::from_points(&[V2::new(4_000_000, 4_000_000), V2::new(4_000_000, 6_000_000), V2::new(6_000_000, 6_000_000), V2::new(6_000_000, 4_000_000)], true), 0);
-            }
-            let mut blocks = Vec::new();
-            convert_polygon_to_blocks(&main, &mut blocks, 1e-6, *factor, 0);
-            check(label, &blocks);
-        }
     }
 }

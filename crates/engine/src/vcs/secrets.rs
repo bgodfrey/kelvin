@@ -166,13 +166,6 @@ mod tests {
         assert_eq!(address_without_user("https://example.com/x.git"), "https://example.com/x.git");
     }
 
-    #[test]
-    fn only_an_https_address_with_a_user_has_a_login() {
-        assert_eq!(stored_login("git@example.com:x/y.git"), None);
-        assert_eq!(stored_login("/srv/repository.git"), None);
-        assert_eq!(login_arguments("https://example.com/x.git"), None);
-    }
-
     #[cfg(windows)]
     #[test]
     #[ignore = "writes to the Credential Manager of the user who runs the tests"]

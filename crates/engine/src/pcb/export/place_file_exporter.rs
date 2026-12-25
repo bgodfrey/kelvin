@@ -186,8 +186,8 @@ impl<'a> PlaceFileExporter<'a> {
                     item.reference,
                     item.value,
                     item.footprint.fpid.item,
-                    pos.x as f64 * conv_unit,
-                    -pos.y as f64 * conv_unit,
+                    f64::from(pos.x) * conv_unit,
+                    f64::from(-pos.y) * conv_unit,
                     item.footprint.orient.degrees(),
                     side_name(item.layer)
                 );
@@ -225,8 +225,8 @@ impl<'a> PlaceFileExporter<'a> {
                     left(&item.reference.replace(' ', "_"), len_ref_text),
                     left(&item.value.replace(' ', "_"), len_val_text),
                     left(&item.footprint.fpid.item.replace(' ', "_"), len_pkg_text),
-                    pos.x as f64 * conv_unit,
-                    -pos.y as f64 * conv_unit,
+                    f64::from(pos.x) * conv_unit,
+                    f64::from(-pos.y) * conv_unit,
                     item.footprint.orient.degrees(),
                     side_name(item.layer)
                 );
@@ -245,7 +245,7 @@ impl<'a> PlaceFileExporter<'a> {
         buffer.push_str("\n$BeginDESCRIPTION\n");
         let bbbox = compute_bounding_box(self.board, visibility, false, true);
         buffer.push_str("\n$BOARD\n");
-        let _ = writeln!(buffer, "upper_left_corner {:9.6} {:9.6}", bbbox.x() as f64 * conv_unit, bbbox.y() as f64 * conv_unit);
+        let _ = writeln!(buffer, "upper_left_corner {:9.6} {:9.6}", f64::from(bbbox.x()) * conv_unit, f64::from(bbbox.y()) * conv_unit);
         buffer.push_str("$EndBOARD\n\n");
         let mut sorted_footprints: Vec<&Footprint> = self.board.footprints.iter().map(|footprint| &**footprint).collect();
         stl_sort::sort_by(&mut sorted_footprints, |a, b| str_num_cmp_ignore_case(a.reference(), b.reference()).is_lt());
@@ -270,8 +270,8 @@ impl<'a> PlaceFileExporter<'a> {
             let _ = writeln!(
                 buffer,
                 "position {:9.6} {:9.6}  orientation {:.2}",
-                footprint.pos.x as f64 * conv_unit,
-                footprint.pos.y as f64 * conv_unit,
+                f64::from(footprint.pos.x) * conv_unit,
+                f64::from(footprint.pos.y) * conv_unit,
                 footprint.orient.degrees()
             );
             buffer.push_str(match footprint.layer {
@@ -292,14 +292,14 @@ impl<'a> PlaceFileExporter<'a> {
                 let _ = writeln!(
                     buffer,
                     "position {:9.6} {:9.6} size {:9.6} {:9.6} orientation {:.2}",
-                    pad_pos.x as f64 * conv_unit,
-                    pad_pos.y as f64 * conv_unit,
-                    shape.size.x as f64 * conv_unit,
-                    shape.size.y as f64 * conv_unit,
+                    f64::from(pad_pos.x) * conv_unit,
+                    f64::from(pad_pos.y) * conv_unit,
+                    f64::from(shape.size.x) * conv_unit,
+                    f64::from(shape.size.y) * conv_unit,
                     pad.padstack.orientation.degrees()
                 );
-                let _ = writeln!(buffer, "drill {:9.6}", pad.padstack.drill.size.x as f64 * conv_unit);
-                let _ = writeln!(buffer, "shape_offset {:9.6} {:9.6}", shape.offset.x as f64 * conv_unit, shape.offset.y as f64 * conv_unit);
+                let _ = writeln!(buffer, "drill {:9.6}", f64::from(pad.padstack.drill.size.x) * conv_unit);
+                let _ = writeln!(buffer, "shape_offset {:9.6} {:9.6}", f64::from(shape.offset.x) * conv_unit, f64::from(shape.offset.y) * conv_unit);
                 buffer.push_str("$EndPAD\n");
             }
             let _ = writeln!(buffer, "$EndMODULE {reference}\n");

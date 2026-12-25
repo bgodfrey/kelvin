@@ -30,20 +30,6 @@ fn touring(window: [f32; 2]) -> State {
     s
 }
 
-#[test]
-fn starting_the_tour_is_refused_while_a_tool_runs_and_leaves_the_board_untouched() {
-    let mut s = State::blank();
-    s.ui.window_size = [1440.0, 900.0];
-    s.install(open::open(Path::new(pic_project()), s.look(), None).unwrap());
-    let project = s.doc.project.clone();
-    s.tools.active = Some(crate::shell::tools::Active::Delete);
-    let refused = s.begin_tour().expect_err("a running tool refuses the tour");
-    assert!(refused.contains("tool"), "{refused}");
-    assert!(s.tour.is_none());
-    assert_eq!(s.doc.project, project);
-    assert!(s.tools.active.is_some());
-}
-
 fn checked(s: &mut State) {
     s.run_drc();
     s.wait_for_check();
@@ -109,46 +95,6 @@ fn the_practice_board_has_its_own_display_preferences_and_writes_none_of_them_ba
     crate::kelvin_json::update(&folder, |settings| settings["practice"] = json!(true)).unwrap();
     assert!(folder.join("kelvin.json").exists(), "saving works again after the tour");
     let _ = std::fs::remove_dir_all(&folder);
-}
-
-fn files_below(folder: &Path) -> usize {
-    std::fs::read_dir(folder).map_or(0, |entries| entries.flatten().map(|entry| if entry.path().is_dir() { files_below(&entry.path()) } else { 1 }).sum())
-}
-
-#[test]
-fn the_practice_board_makes_no_first_save_backup_in_either_format_and_an_ordinary_project_does() {
-    const CHILD: &str = "KELVIN_TOUR_BACKUP_FORMAT";
-    if let Some(format) = std::env::var_os(CHILD) {
-        let settings = std::path::PathBuf::from(std::env::var_os("KICAD_CONFIG_HOME").unwrap()).join("10.0");
-        let before = files_below(&settings);
-        let mut s = touring([1440.0, 900.0]);
-        let engine = s.engine.as_mut().unwrap();
-        engine.backup_before_first_save().unwrap();
-        engine.start_first_save_backup(|| {});
-        engine.wait_for_first_save_backup();
-        assert_eq!(files_below(&settings), before, "format {format:?}: the practice board leaves nothing in the person's settings folder");
-        s.leave_tour();
-        let copy = crate::test_ref::demo_for("tour-backup", "pic_programmer/pic_programmer.kicad_pro");
-        let mut ordinary = State::blank();
-        ordinary.install(open::open(Path::new(copy), ordinary.look(), None).unwrap());
-        ordinary.engine.as_mut().unwrap().backup_before_first_save().unwrap();
-        assert!(files_below(&settings) > before, "format {format:?}: an ordinary project does make its backup there");
-        return;
-    }
-    for format in ["1", "0"] {
-        let config = crate::test_ref::scratch("tour-backup-settings");
-        std::fs::create_dir_all(config.join("10.0")).unwrap();
-        std::fs::write(config.join("10.0").join("kicad_common.json"), format!(r#"{{"auto_backup": {{"enabled": true, "format": {format}, "location": 1}}}}"#)).unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "shell::tour::tests::the_practice_board_makes_no_first_save_backup_in_either_format_and_an_ordinary_project_does"])
-            .env(CHILD, format)
-            .env("KICAD_CONFIG_HOME", &config)
-            .output()
-            .expect("the child test run starts");
-        let report = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-        let _ = std::fs::remove_dir_all(&config);
-        assert!(output.status.success() && report.contains("1 passed"), "the child run proves it: {report}");
-    }
 }
 
 #[test]

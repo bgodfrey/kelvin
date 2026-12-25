@@ -6,6 +6,13 @@ pub fn bounding_boxes(s: &mut State, view: View) {
     s.run(Action::ToggleBoundingBoxes);
 }
 
+pub fn footprint_models(s: &mut State) {
+    inspector::scene(s, "footprint", false);
+    s.item_action(model::ItemAction::FootprintProperties);
+    let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
+    s.open_footprint_models(&ids);
+}
+
 pub fn pad(s: &mut State, state: &str) {
     footprint_editor::scene(s, "open");
     tools::pad_scene(s, state);
@@ -432,7 +439,7 @@ pub fn move_track_ratsnest_scene(s: &mut State) {
 
 pub fn propose_move(s: &mut State) {
     let current = s.sheets.as_ref().map_or(0, |x| x.current);
-    let Some((reference, id)) = s.doc.components.iter().find_map(|c| c.symbols.iter().find(|r| r.sheet == current).map(|r| (c.reference.clone(), r.id))) else { return };
+    let Some((reference, id)) = s.doc.components.iter().find_map(|c| c.symbols.iter().find(|r| r.sheet == current).map(|r| (&c.reference, r.id))) else { return };
     s.agents.seat(1, "Agent");
     let (reply, _) = std::sync::mpsc::channel();
     let asked = Call { command: "item.move".into(), args: json!({ "ids": [reference], "dx": 2.54 }) };

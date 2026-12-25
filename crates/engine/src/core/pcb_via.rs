@@ -79,16 +79,16 @@ fn custom_via_size(args: &Args) -> Result<Option<(i32, i32)>, CommandError> {
     };
     let (diameter, drill) = (value("diameter")?, value("drill")?);
     if diameter.is_some_and(|diameter| diameter < GEOMETRY_MIN_SIZE) {
-        return Err(CommandError::argument("diameter", "Via diameter is too small.".to_string()));
+        return Err(CommandError::bad_argument("diameter", "Via diameter is too small."));
     }
     if drill.is_some_and(|drill| drill < GEOMETRY_MIN_SIZE) {
-        return Err(CommandError::argument("drill", "Via drill is too small.".to_string()));
+        return Err(CommandError::bad_argument("drill", "Via drill is too small."));
     }
     match (diameter, drill) {
-        (Some(_), None) => Err(CommandError::argument("drill", "No via hole size defined.".to_string())),
-        (None, Some(_)) => Err(CommandError::argument("diameter", "No via diameter defined.".to_string())),
+        (Some(_), None) => Err(CommandError::bad_argument("drill", "No via hole size defined.")),
+        (None, Some(_)) => Err(CommandError::bad_argument("diameter", "No via diameter defined.")),
         (Some(diameter), Some(drill)) if diameter <= drill => {
-            Err(CommandError::argument("drill", "Via hole size must be smaller than via diameter.".to_string()))
+            Err(CommandError::bad_argument("drill", "Via hole size must be smaller than via diameter."))
         }
         (Some(diameter), Some(drill)) => Ok(Some((diameter, drill))),
         (None, None) => Ok(None),
@@ -219,7 +219,7 @@ fn graphic_snap(helper: &GridHelper, via: &Via, item: &Shape, mouse: V2) -> Opti
 fn stitched_zone_nets(board: &Board, via: &Via, lset: Lset) -> BTreeSet<i32> {
     let mut nets = BTreeSet::new();
     for zone in board.zones.iter().filter(|zone| !zone.is_rule_area) {
-        if lset.seq().into_iter().any(|layer| zone.layers.contains(layer) && zone.hit_test_filled_area(layer, via.pos, 0)) {
+        if lset.seq().any(|layer| zone.layers.contains(layer) && zone.hit_test_filled_area(layer, via.pos, 0)) {
             nets.insert(zone.net.max(0));
         }
     }
@@ -278,7 +278,7 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             asked = nets.len() > 1;
             via.net = match nets.first() {
                 None => match args.opt_text("net") {
-                    Some(name) => board.find_net_by_name(name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?,
+                    Some(name) => super::pcb_net_query::named_net(board, name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?,
                     None => 0,
                 },
                 Some(&net) if !asked => net,

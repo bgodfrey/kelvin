@@ -2,7 +2,7 @@ use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {
     let output = Command::new("git").args(args).output().ok().filter(|output| output.status.success())?;
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 fn main() {
@@ -11,6 +11,9 @@ fn main() {
     println!("cargo:rerun-if-env-changed=KELVIN_COMMIT_HASH");
     if let Some(hash) = std::env::var("KELVIN_COMMIT_HASH").ok().filter(|hash| !hash.is_empty()) {
         println!("cargo:rustc-env=KELVIN_COMMIT_HASH={hash}");
+        return;
+    }
+    if std::env::var("PROFILE").as_deref() == Ok("debug") {
         return;
     }
     if let Some(hash) = git(&["rev-parse", "HEAD"]) {

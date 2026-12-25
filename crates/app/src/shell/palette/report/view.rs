@@ -34,7 +34,7 @@ fn body_edit(s: &mut State) -> &mut TextEdit {
 }
 
 fn label(c: &Colors, words: &str) -> El {
-    text(words.to_owned()).font(ty::LABEL_STRONG).color(c.ink)
+    text(words).font(ty::LABEL_STRONG).color(c.ink)
 }
 
 fn hint(c: &Colors, words: impl Into<String>) -> El {
@@ -50,7 +50,7 @@ fn well(c: &Colors) -> El {
 }
 
 fn fact(c: &Colors, name: &str, value: &str) -> El {
-    row().w_full().gap(step::S3).items_start().child(text(name.to_owned()).font(ty::LABEL).color(c.ink_muted).w(LABEL_W)).child(col().grow(1.0).min_w(0.0).child(text(value.to_owned()).font(ty::MONO).color(c.ink).wrap_anywhere()))
+    row().w_full().gap(step::S3).items_start().child(text(name).font(ty::LABEL).color(c.ink_muted).w(LABEL_W)).child(col().grow(1.0).min_w(0.0).child(text(value).font(ty::MONO).color(c.ink).wrap_anywhere()))
 }
 
 fn problem_row(s: &State, index: usize, id: u64, shown: String, editable: bool) -> El {
@@ -115,7 +115,7 @@ fn drafting(s: &State, report: &Report) -> El {
     col()
         .w_full()
         .gap(step::S4)
-        .child(col().w_full().gap(step::S1).child(label(c, "Your description")).child(text(report.line.text.trim().to_owned()).font(ty::BODY).color(c.ink).wrap()))
+        .child(col().w_full().gap(step::S1).child(label(c, "Your description")).child(text(report.line.text.trim()).font(ty::BODY).color(c.ink).wrap()))
         .child(text(format!("{name} is writing the report from your description and the facts below.")).role("status").font(ty::BODY).color(c.ink).wrap())
         .child(facts(s, report, false))
 }
@@ -172,7 +172,7 @@ fn confirm_card(s: &State, report: &Report) -> El {
 
 fn settled(s: &State, words: String, url: Option<&str>, error: bool) -> El {
     let c = &s.theme.c;
-    col().w_full().gap(step::S2).child(text(words).role(if error { "alert" } else { "status" }).font(ty::BODY).color(if error { c.error } else { c.ink }).wrap()).children(url.map(|url| text(url.to_owned()).key("report-url").font(ty::MONO).color(c.ink).wrap_anywhere()))
+    col().w_full().gap(step::S2).child(text(words).role(if error { "alert" } else { "status" }).font(ty::BODY).color(if error { c.error } else { c.ink }).wrap()).children(url.map(|url| text(url).key("report-url").font(ty::MONO).color(c.ink).wrap_anywhere()))
 }
 
 fn body(s: &State, report: &Report) -> El {

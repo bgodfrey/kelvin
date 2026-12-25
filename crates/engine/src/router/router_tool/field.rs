@@ -33,13 +33,13 @@ impl RouterTool {
     }
 
     pub fn visit_obstacles(&mut self, net: NetHandle, partner: Option<NetHandle>, own_gap: Option<i32>, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32)) {
-        self.visit_obstacle_items(net, partner, own_gap, probe, centre, radius, &mut |shape, reach, net, _| visit(shape, reach, net));
+        self.visit_obstacle_items(net, partner, None, own_gap, probe, centre, radius, &mut |shape, reach, net, _| visit(shape, reach, net));
     }
 
-    pub(crate) fn visit_obstacle_items(&mut self, net: NetHandle, partner: Option<NetHandle>, own_gap: Option<i32>, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32, Option<crate::kiid::Kiid>)) {
+    pub(crate) fn visit_obstacle_items(&mut self, net: NetHandle, partner: Option<NetHandle>, only: Option<NetHandle>, own_gap: Option<i32>, probe: FieldProbe, centre: V2, radius: i32, visit: &mut dyn FnMut(ShapeRef<'_>, i32, i32, Option<crate::kiid::Kiid>)) {
         self.with(|iface, router, _| {
             let world = router.get_world();
-            let foreign = |item: ItemRef<'_>| partner != Some(item.net());
+            let foreign = |item: ItemRef<'_>| partner != Some(item.net()) && only.is_none_or(|only| only == item.net());
             let own = |item: ItemRef<'_>| item.net() == net && matches!(item.kind(), SEGMENT_T | ARC_T | VIA_T);
             let options = match own_gap {
                 None => CollisionSearchOptions { filter: Some(&foreign), ..CollisionSearchOptions::default() },

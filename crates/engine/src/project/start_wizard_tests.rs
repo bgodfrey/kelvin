@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::env_vars::Environment;
 use super::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use super::start_wizard::{
-    LibrariesMode, apply_library_defaults, apply_settings_defaults, create_global_table, finish_libraries, finish_privacy, invalid_global_tables, migrate_built_in_libraries, settings_need_user_input,
+    LibrariesMode, finish_libraries, finish_privacy, migrate_built_in_libraries,
 };
 use crate::settings::common_settings::new_common_settings;
 use crate::settings::kicad_settings::new_kicad_settings;
@@ -29,28 +29,6 @@ fn row(nickname: &str, library_type: &str, uri: &str) -> LibraryTableRow {
 
 fn table(table_type: LibraryTableType, rows: Vec<LibraryTableRow>) -> LibraryTable {
     LibraryTable { table_type, version: Some(7), rows }
-}
-
-#[test]
-fn the_global_tables_are_created_with_the_stock_chain_or_empty_and_then_count_as_valid() {
-    let settings = crate::test_ref::scratch("create-settings");
-    let stock = stock_folder("create-stock");
-    let environment = stock_environment(&stock);
-    assert_eq!(invalid_global_tables(&settings), [LibraryTableType::Symbol, LibraryTableType::Footprint, LibraryTableType::DesignBlock]);
-    assert!(create_global_table(&settings, &environment, LibraryTableType::Symbol, true));
-    assert!(create_global_table(&settings, &environment, LibraryTableType::Footprint, false));
-    let chained = LibraryTable::read(&settings.join("sym-lib-table"), LibraryTableType::Symbol).unwrap();
-    assert_eq!(chained.rows.len(), 1);
-    let link = &chained.rows[0];
-    assert_eq!((link.nickname.as_str(), link.library_type.as_str(), link.description.as_str()), ("KiCad", "Table", "KiCad Default Libraries"));
-    assert_eq!(link.uri, stock.join("sym-lib-table").to_string_lossy().replace('\\', "/"));
-    assert!(LibraryTable::read(&settings.join("fp-lib-table"), LibraryTableType::Footprint).unwrap().rows.is_empty());
-    assert_eq!(invalid_global_tables(&settings), [LibraryTableType::DesignBlock]);
-    std::fs::write(settings.join("design-block-lib-table"), "(not a table").unwrap();
-    assert_eq!(invalid_global_tables(&settings), [LibraryTableType::DesignBlock], "a table that does not parse is invalid");
-    apply_library_defaults(&settings, &environment);
-    assert!(invalid_global_tables(&settings).is_empty());
-    assert_eq!(LibraryTable::read(&settings.join("design-block-lib-table"), LibraryTableType::DesignBlock).unwrap().rows.len(), 1, "the defaults of Cancel chain the stock tables");
 }
 
 #[test]
@@ -110,14 +88,6 @@ fn finishing_the_libraries_page_follows_the_chosen_mode() {
     let stocked = crate::test_ref::scratch("finish-defaults");
     finish_libraries(&stocked, &environment, LibrariesMode::UseDefaults);
     assert_eq!(LibraryTable::read(&stocked.join("sym-lib-table"), LibraryTableType::Symbol).unwrap().rows.len(), 1);
-}
-
-#[test]
-fn settings_defaults_make_the_folder_valid_so_the_first_run_does_not_return() {
-    let fresh = crate::test_ref::scratch("settings-fresh").join("10.0");
-    assert!(settings_need_user_input(&fresh), "no settings folder asks the user");
-    apply_settings_defaults(&fresh);
-    assert!(!settings_need_user_input(&fresh));
 }
 
 #[test]

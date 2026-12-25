@@ -188,7 +188,7 @@ fn entry_row(entry: &Entry, at: usize, c: &Colors) -> El {
     let base = row().key(format!("symbol-checker-line-{at}")).min_h(LINE_H).px(12.0).gap(8.0).items_center().child(mark_cell).child(message);
     match entry.pin {
         Some(pin) => {
-            let plain = entry.plain.clone();
+            let plain = &entry.plain;
             base.radius(radius::ROW).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).role("button").label(format!("Select the pin and close: {plain}")).on_press(move |s: &mut State| {
                 s.set_selection([pin].into_iter().collect());
                 s.close_symbol_checker();

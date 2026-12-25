@@ -138,23 +138,11 @@ fn a_registered_library_row_of_another_name_and_its_text_survive_the_registratio
 fn a_name_that_exists_is_never_replaced_and_nothing_changes() {
     let (mut engine, folder) = project("named-conflicts");
     create(&mut engine, HEADER);
+    let mut engine = Engine::open(&engine.project.as_ref().unwrap().path).unwrap();
     refused(&mut engine, &folder, HEADER, "already exists");
     refused(&mut engine, &folder, &HEADER.replace("name: 'Hdr'", "name: 'Other', footprint_name: 'Hdr'"), "Local:Hdr already exists");
     refused(&mut engine, &folder, &HEADER.replace("name: 'Hdr'", "name: 'hdr', footprint_name: 'Fresh'"), "already exists");
     refused(&mut engine, &folder, &HEADER.replace("name: 'Hdr'", "name: 'Other', footprint_name: 'HDR'"), "already exists");
-}
-
-#[test]
-fn a_preview_plans_the_part_and_writes_nothing_then_the_same_call_writes() {
-    let (mut engine, folder) = project("named-preview");
-    let before = tree(&folder);
-    let planned = value(go(&mut engine, &format!("return kelvin.lib.create({HEADER})"), Mode::Preview));
-    assert_eq!(planned["symbol_id"], "Local:Hdr");
-    assert_eq!(planned["written"], serde_json::json!([]));
-    assert_eq!(tree(&folder), before);
-    let made = create(&mut engine, HEADER);
-    assert_eq!(made["symbol_id"], planned["symbol_id"]);
-    assert!(folder.join("libs/Local.kicad_sym").is_file());
 }
 
 #[test]

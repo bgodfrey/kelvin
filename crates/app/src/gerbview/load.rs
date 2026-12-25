@@ -70,10 +70,17 @@ fn excellon_defaults() -> ExcellonDefaults {
     }
 }
 
-fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Loaded {
+fn read(name: String, bytes: &[u8], excellon: bool, reports: &mut Vec<Report>) -> Option<Loaded> {
     let image = if excellon { gerber::read_excellon(bytes, excellon_defaults()) } else { gerber::read_gerber(bytes) };
+    let image = match image {
+        Ok(image) => image,
+        Err(error) => {
+            reports.push(Report::Failure(explain(ErrorKind::CannotRead, &format!("{name}: {error}"), None)));
+            return None;
+        }
+    };
     reports.extend(image_report(&name, &image, excellon));
-    Loaded { name, image: Arc::new(image), excellon, visible: true }
+    Some(Loaded { name, image: Arc::new(image), excellon, visible: true })
 }
 
 fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loaded> {
@@ -111,7 +118,7 @@ fn read_list(entries: &[(PathBuf, Kind)], room: &mut usize, reports: &mut Vec<Re
             }
         };
         *room -= 1;
-        files.push(read(path.display().to_string(), &bytes, excellon, reports));
+        files.extend(read(path.display().to_string(), &bytes, excellon, reports));
     }
     if !problems.is_empty() {
         reports.push(Report::Messages { title: "Errors".into(), lines: problems });
@@ -131,6 +138,7 @@ fn read_zip(path: &Path, room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loa
     let mut files = Vec::new();
     let mut reported_full = false;
     for entry in entries {
+        messages.extend(entry.warning.map(|warning| format!("Warning: {warning}.")));
         if extension(Path::new(&entry.name)) == "gbrjob" {
             messages.push(format!("Skipped file '{}' (gerber job file).", entry.name));
             continue;
@@ -155,7 +163,7 @@ fn read_zip(path: &Path, room: &mut usize, reports: &mut Vec<Report>) -> Vec<Loa
             }
         }
         *room -= 1;
-        files.push(read(entry.name.clone(), &entry.data, order == Order::Drill, reports));
+        files.extend(read(entry.name.clone(), &entry.data, order == Order::Drill, reports));
     }
     if !messages.is_empty() {
         reports.push(Report::Messages { title: "Messages".into(), lines: messages });

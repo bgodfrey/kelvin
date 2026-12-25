@@ -108,9 +108,9 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         let d = self.n.design;
         let (mut value, mut footprint, mut datasheet, mut description) = (String::new(), String::new(), String::new(), String::new());
         let mut fields: Vec<(String, String)> = Vec::new();
-        let set_field = |fields: &mut Vec<(String, String)>, name: String, text: String| match fields.iter_mut().find(|(n, _)| *n == name) {
+        let set_field = |fields: &mut Vec<(String, String)>, name: &str, text: String| match fields.iter_mut().find(|(n, _)| *n == name) {
             Some(entry) => entry.1 = text,
-            None => fields.push((name, text)),
+            None => fields.push((name.to_owned(), text)),
         };
         let user_fields = |symbol: &'a Symbol| symbol.fields.iter().filter(|f| !f.id.is_mandatory() && !f.private).collect::<Vec<&Field>>();
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
@@ -139,7 +139,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     let name = field.display_name();
                     let present = fields.iter().any(|(n, _)| *n == name);
                     if unit < min_unit || !present {
-                        set_field(&mut fields, name, self.shown(s2, &field.text.text, sheet));
+                        set_field(&mut fields, &name, self.shown(s2, &field.text.text, sheet));
                     }
                 }
                 min_unit = min_unit.min(unit);
@@ -151,7 +151,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             datasheet = self.shown(s, field_text(symbol, FieldId::Datasheet), sheet);
             description = self.shown(s, field_text(symbol, FieldId::Description), sheet);
             for field in user_fields(symbol) {
-                set_field(&mut fields, field.display_name(), self.shown(s, &field.text.text, sheet));
+                set_field(&mut fields, &field.display_name(), self.shown(s, &field.text.text, sheet));
             }
         }
         set_field(&mut fields, FieldId::Footprint.canonical_name(), footprint.clone());
@@ -218,7 +218,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                 libsource.attr("description", &lib_description);
                 for field in symbol.fields.iter().filter(|f| !f.id.is_mandatory() && !f.private) {
                     comp.add(XNode::new("property", ""))
-                        .attr("name", &field.canonical_name(FieldParent::Symbol))
+                        .attr("name", field.canonical_name(FieldParent::Symbol))
                         .attr("value", &self.shown(s, &field.text.text, sheet));
                 }
                 for (name, value) in self.n.sheet_fields(sheet) {
@@ -236,7 +236,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
                     }
                 }
                 if !variant_names.is_empty() {
-                    self.add_symbol_variants(comp, s, sheet, &variant_names);
+                    self.add_symbol_variants(comp, s, sheet, variant_names);
                 }
                 if let Some(lib) = lib {
                     if !lib.keywords.is_empty() {
@@ -590,7 +590,7 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
             }
             let xfields = part.add(XNode::new("fields", ""));
             for field in lib.ordered_fields() {
-                xfields.add(XNode::new("field", &field.text.text)).attr("name", &field.canonical_name(FieldParent::LibSymbol));
+                xfields.add(XNode::new("field", &field.text.text)).attr("name", field.canonical_name(FieldParent::LibSymbol));
             }
             let mut pins: Vec<&Pin> = lib_pins(lib, 0);
             std_sort::sort_by(&mut pins, |a, b| str_num_cmp_ignore_case(&a.number, &b.number).is_lt());

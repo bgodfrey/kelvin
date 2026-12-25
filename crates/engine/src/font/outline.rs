@@ -29,11 +29,11 @@ const FONT_ERROR_SIZE: f64 = 2.0;
 const TAB_WIDTH: f64 = 4.0 * 0.6;
 
 fn face_size() -> i32 {
-    (FACE_SIZE_UNITS as f64 * CHAR_SIZE_SCALER as f64 * SIZE_COMPENSATION) as i32
+    (f64::from(FACE_SIZE_UNITS) * f64::from(CHAR_SIZE_SCALER) * SIZE_COMPENSATION) as i32
 }
 
 fn subscript_size() -> i32 {
-    ki_round(face_size() as f64 * SUPER_SUB_SIZE)
+    ki_round(f64::from(face_size()) * SUPER_SUB_SIZE)
 }
 
 pub(super) fn ft_mul_fix(a: i64, b: i64) -> i64 {
@@ -123,8 +123,8 @@ fn winding(points: &[V2D]) -> i32 {
         return 0;
     }
     let mut sum = 0.0;
-    for pair in points.windows(2) {
-        sum += (pair[1].x - pair[0].x) * (pair[1].y + pair[0].y);
+    for [a, b] in points.array_windows() {
+        sum += (b.x - a.x) * (b.y + a.y);
     }
     let (first, last) = (points[0], points[points.len() - 1]);
     sum += (first.x - last.x) * (first.y + last.y);
@@ -157,14 +157,14 @@ fn decompose(contours: &[RawContour], orientation: Option<Orientation>) -> Vec<C
                 }
                 Segment::Quad(c, p) => {
                     let end = to_vector(*p);
-                    for point in bezier::flatten(vec![last, to_vector(*c), end], FONT_ERROR_SIZE) {
+                    for point in bezier::quad_poly([last, to_vector(*c), end], FONT_ERROR_SIZE) {
                         add(point);
                     }
                     last = end;
                 }
                 Segment::Cubic(c1, c2, p) => {
                     let end = to_vector(*p);
-                    for point in bezier::flatten(vec![last, to_vector(*c1), to_vector(*c2), end], FONT_ERROR_SIZE) {
+                    for point in bezier::cubic_poly([last, to_vector(*c1), to_vector(*c2), end], FONT_ERROR_SIZE) {
                         add(point);
                     }
                     last = end;
@@ -187,8 +187,8 @@ fn contour_is_filled(contour: &Contour) -> bool {
 }
 
 fn rescale(numerator: i32, value: i32, denominator: i32) -> i32 {
-    let product = numerator as i64 * value as i64;
-    let denominator = denominator as i64;
+    let product = i64::from(numerator) * i64::from(value);
+    let denominator = i64::from(denominator);
     let rounded = if (product < 0) ^ (denominator < 0) { (product - denominator / 2) / denominator } else { (product + denominator / 2) / denominator };
     rounded as i32
 }
@@ -254,7 +254,7 @@ impl OutlineFont {
             let variations: Vec<_> = font.axes().iter().zip(instance.user_coords()).map(|(axis, value)| rustybuzz::Variation { tag: Tag::from_bytes(&axis.tag().to_be_bytes()), value }).collect();
             face.set_variations(&variations);
         }
-        let units_per_em = face.units_per_em() as i64;
+        let units_per_em = i64::from(face.units_per_em());
         Some(OutlineFont {
             face,
             outlines,
@@ -350,8 +350,8 @@ impl OutlineFont {
             return (scaled, font_units);
         }
         for subtable in kern.subtables.into_iter().filter(|subtable| !subtable.variable && subtable.horizontal && !subtable.has_state_machine && !subtable.has_cross_stream) {
-            for (index, pair) in infos.windows(2).enumerate() {
-                let kerning = subtable.glyphs_kerning(GlyphId(pair[0].glyph_id as u16), GlyphId(pair[1].glyph_id as u16)).map_or(0, i64::from);
+            for (index, [left, right]) in infos.array_windows().enumerate() {
+                let kerning = subtable.glyphs_kerning(GlyphId(left.glyph_id as u16), GlyphId(right.glyph_id as u16)).map_or(0, i64::from);
                 if kerning == 0 {
                     continue;
                 }
@@ -375,11 +375,11 @@ impl OutlineFont {
     }
 
     fn scales(&self, char_size: i32) -> Scales {
-        let scaled = (char_size as i64 * GLYPH_RESOLUTION + 36) / 72;
+        let scaled = (i64::from(char_size) * GLYPH_RESOLUTION + 36) / 72;
         let advance = ft_div_fix(scaled, self.units_per_em);
         let (ascent, descent) = self.vertical_metrics();
-        let ascender = (ft_mul_fix(ascent as i64, advance) + 63) & !63;
-        let descender = ft_mul_fix(descent as i64, advance) & !63;
+        let ascender = (ft_mul_fix(i64::from(ascent), advance) + 63) & !63;
+        let descender = ft_mul_fix(i64::from(descent), advance) & !63;
         Scales { char_size, pixels: scaled, advance, ascender: ascender as i32, descender: descender as i32 }
     }
 
@@ -391,7 +391,7 @@ impl OutlineFont {
 
     fn glyph_contours(&self, glyph_id: u16, scales: &Scales) -> Vec<Contour> {
         let mut collector = Collector { contours: Vec::new() };
-        let (Some(glyph), Some(hinting)) = (self.outlines.get(skrifa::GlyphId::new(glyph_id as u32)), self.hinting(scales)) else {
+        let (Some(glyph), Some(hinting)) = (self.outlines.get(skrifa::GlyphId::new(u32::from(glyph_id))), self.hinting(scales)) else {
             return Vec::new();
         };
         let settings = if !hinting.is_enabled() && self.face.raw_face().table(Tag::from_bytes(b"head"))
@@ -415,7 +415,7 @@ impl OutlineFont {
         };
         let mut outline = flagged.unwrap_or_else(|| Outline::from_path(&collector.contours));
         if self.fake_italic {
-            let angle = (-std::f64::consts::PI * 12.0f32 as f64 / 180.0) as f32 as f64;
+            let angle = (-std::f64::consts::PI * f64::from(12.0f32) / 180.0) as f32 as f64;
             outline.shear((angle.cos() * 65536.0) as i64, (-angle.sin() * 65536.0) as i64);
         }
         if self.fake_bold {
@@ -437,7 +437,7 @@ impl OutlineFont {
                     position = self.shape_run(glyphs.as_deref_mut(), &mut bounding_box, &run, size, position, angle, mirror, origin, style);
                     run.clear();
                 }
-                let tab_width = ki_round(size.x as f64 * TAB_WIDTH);
+                let tab_width = ki_round(f64::from(size.x) * TAB_WIDTH);
                 let current_intrusion = (position.x - origin.x) % tab_width;
                 position.x += tab_width - current_intrusion;
             } else {
@@ -445,7 +445,7 @@ impl OutlineFont {
             }
         }
         if !run.is_empty() {
-            position = self.shape_run(glyphs.as_deref_mut(), &mut bounding_box, &run, size, position, angle, mirror, origin, style);
+            position = self.shape_run(glyphs, &mut bounding_box, &run, size, position, angle, mirror, origin, style);
         }
         TextRun { next: position, bounding_box: bounding_box.into() }
     }
@@ -464,13 +464,13 @@ impl OutlineFont {
         let em_mult = |value: i64| (value * hb_multiplier + 32768) >> 16;
         let (kern_scaled, kern_font) = self.kern_table_adjustments(shaped.glyph_infos(), &em_mult);
         let advance_of = |index: usize, info: &rustybuzz::GlyphInfo, position: &rustybuzz::GlyphPosition| {
-            let base = self.face.glyph_hor_advance(GlyphId(info.glyph_id as u16)).unwrap_or(0) as i64;
-            ft_mul_fix(base, scales.advance) + kern_scaled[index] + em_mult(position.x_advance as i64 - base - kern_font[index])
+            let base = i64::from(self.face.glyph_hor_advance(GlyphId(info.glyph_id as u16)).unwrap_or(0));
+            ft_mul_fix(base, scales.advance) + kern_scaled[index] + em_mult(i64::from(position.x_advance) - base - kern_font[index])
         };
-        let scale_factor = V2D::new(size.x as f64 / face_size() as f64 * SIZE_COMPENSATION, -(size.y as f64) / face_size() as f64 * SIZE_COMPENSATION);
+        let scale_factor = V2D::new(f64::from(size.x) / f64::from(face_size()) * SIZE_COMPENSATION, -f64::from(size.y) / f64::from(face_size()) * SIZE_COMPENSATION);
         let mut draw_origin = V2D::from(position);
         if supersub {
-            draw_origin.y += size.y as f64 * SUPER_SUB_SIZE * self.super_sub_baseline_offset(style);
+            draw_origin.y += f64::from(size.y) * SUPER_SUB_SIZE * self.super_sub_baseline_offset(style);
         }
         let mut cursor = V2::ZERO;
         let mut sink = glyphs;
@@ -478,14 +478,14 @@ impl OutlineFont {
             if let Some(sink) = sink.as_deref_mut() {
                 sink.push(Glyph::Outline(self.build_glyph(info.glyph_id as u16, &scales, cursor, scale_factor, draw_origin, angle, mirror, origin)));
             }
-            cursor.x = (cursor.x as f64 + advance_of(index, info, glyph_position) as f64 * GLYPH_SIZE_SCALER) as i32;
-            cursor.y = (cursor.y as f64 + glyph_position.y_advance as f64 * GLYPH_SIZE_SCALER) as i32;
+            cursor.x = (f64::from(cursor.x) + advance_of(index, info, glyph_position) as f64 * GLYPH_SIZE_SCALER) as i32;
+            cursor.y = (f64::from(cursor.y) + f64::from(glyph_position.y_advance) * GLYPH_SIZE_SCALER) as i32;
         }
-        let ascender = (scales.ascender as f64 * GLYPH_SIZE_SCALER).abs() as i32;
-        let descender = (scales.descender as f64 * GLYPH_SIZE_SCALER).abs() as i32;
-        bounding_box.merge_point(position - V2::new(0, (ascender as f64 * scale_factor.y.abs()) as i32));
-        bounding_box.merge_point(position + V2::new((cursor.x as f64 * scale_factor.x) as i32, (descender as f64 * scale_factor.y.abs()) as i32));
-        V2::new((position.x as f64 + cursor.x as f64 * scale_factor.x) as i32, (position.y as f64 - cursor.y as f64 * scale_factor.y) as i32)
+        let ascender = (f64::from(scales.ascender) * GLYPH_SIZE_SCALER).abs() as i32;
+        let descender = (f64::from(scales.descender) * GLYPH_SIZE_SCALER).abs() as i32;
+        bounding_box.merge_point(position - V2::new(0, (f64::from(ascender) * scale_factor.y.abs()) as i32));
+        bounding_box.merge_point(position + V2D::new(f64::from(cursor.x) * scale_factor.x, f64::from(descender) * scale_factor.y.abs()).to_v2());
+        V2D::new(f64::from(position.x) + f64::from(cursor.x) * scale_factor.x, f64::from(position.y) - f64::from(cursor.y) * scale_factor.y).to_v2()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -496,7 +496,7 @@ impl OutlineFont {
         for contour in self.glyph_contours(glyph_id, scales) {
             let mut shape: Vec<V2> = Vec::with_capacity(contour.points.len());
             for point in &contour.points {
-                let mut pt = V2D::new((point.x + cursor.x as f64) * scale_factor.x + draw_origin.x, (point.y + cursor.y as f64) * scale_factor.y + draw_origin.y);
+                let mut pt = V2D::new((point.x + f64::from(cursor.x)) * scale_factor.x + draw_origin.x, (point.y + f64::from(cursor.y)) * scale_factor.y + draw_origin.y);
                 if mirror {
                     pt.x = origin_d.x - (pt.x - origin_d.x);
                 }

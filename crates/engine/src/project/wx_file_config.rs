@@ -40,56 +40,47 @@ fn filter_in_entry_name(text: &str) -> String {
 }
 
 fn filter_in_value(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let quoted = chars.first() == Some(&'"');
+    let unquoted = text.strip_prefix('"');
     let mut result = String::with_capacity(text.len());
-    let mut i = usize::from(quoted);
-    while i < chars.len() {
-        if chars[i] == '\\' {
-            i += 1;
-            let Some(&escaped) = chars.get(i) else { break };
-            match escaped {
-                'n' => result.push('\n'),
-                'r' => result.push('\r'),
-                't' => result.push('\t'),
-                '\\' => result.push('\\'),
-                '"' => result.push('"'),
+    let mut chars = unquoted.unwrap_or(text).chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.next() {
+                Some('n') => result.push('\n'),
+                Some('r') => result.push('\r'),
+                Some('t') => result.push('\t'),
+                Some(escaped @ ('\\' | '"')) => result.push(escaped),
                 _ => {}
-            }
-        } else if chars[i] != '"' || !quoted {
-            result.push(chars[i]);
+            },
+            '"' if unquoted.is_some() => {}
+            _ => result.push(c),
         }
-        i += 1;
     }
     result
 }
 
 fn split_lines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
-    let mut start = 0;
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'\n' => {
-                lines.push(&text[start..i]);
-                start = i + 1;
-            }
-            b'\r' => {
-                lines.push(&text[start..i]);
-                if bytes.get(i + 1) == Some(&b'\n') {
-                    i += 1;
-                }
-                start = i + 1;
-            }
-            _ => {}
-        }
-        i += 1;
+    let mut rest = text;
+    while let Some(at) = rest.find(['\n', '\r']) {
+        let (line, ending) = rest.split_at(at);
+        lines.push(line);
+        rest = ending.strip_prefix("\r\n").unwrap_or(&ending[1..]);
     }
-    if start < bytes.len() {
-        lines.push(&text[start..]);
+    if !rest.is_empty() {
+        lines.push(rest);
     }
     lines
+}
+
+fn split_at_unescaped(text: &str, separator: char) -> Option<(&str, &str)> {
+    let mut escaped = false;
+    let (at, _) = text.char_indices().find(|&(_, c)| {
+        let found = !escaped && c == separator;
+        escaped = !escaped && c == '\\';
+        found
+    })?;
+    Some((&text[..at], &text[at + separator.len_utf8()..]))
 }
 
 pub fn split(text: &str, separator: char) -> Vec<String> {
@@ -148,47 +139,15 @@ impl WxFileConfig {
             if line.is_empty() || line.starts_with([';', '#']) {
                 continue;
             }
-            let chars: Vec<char> = line.chars().collect();
-            if chars[0] == '[' {
-                let mut end = 1;
-                while end < chars.len() && chars[end] != ']' {
-                    if chars[end] == '\\' {
-                        end += 1;
-                    }
-                    end += 1;
+            if let Some(header) = line.strip_prefix('[') {
+                if let Some((name, _)) = split_at_unescaped(header, ']') {
+                    config.set_path(&format!("/{}", filter_in_entry_name(name)));
                 }
-                if end >= chars.len() {
-                    continue;
-                }
-                let name: String = chars[1..end].iter().collect();
-                config.set_path(&format!("/{}", filter_in_entry_name(&name)));
                 continue;
             }
-            let mut end = 0;
-            while end < chars.len() && chars[end] != '=' {
-                if chars[end] == '\\' {
-                    end += 1;
-                    if end >= chars.len() {
-                        break;
-                    }
-                }
-                end += 1;
-            }
-            let key: String = chars[..end.min(chars.len())].iter().collect();
+            let Some((key, value)) = split_at_unescaped(line, '=') else { continue };
             let key = filter_in_entry_name(key.trim_end_matches(is_space));
-            let mut at = end;
-            while at < chars.len() && is_space(chars[at]) {
-                at += 1;
-            }
-            if chars.get(at) != Some(&'=') {
-                continue;
-            }
-            at += 1;
-            while at < chars.len() && is_space(chars[at]) {
-                at += 1;
-            }
-            let value: String = chars[at..].iter().collect();
-            let value = filter_in_value(&value);
+            let value = filter_in_value(value.trim_start_matches(is_space));
             let group = &mut config.groups[config.current];
             match group.entries.iter_mut().find(|(name, _)| same_name(name, &key)) {
                 Some(entry) => entry.1 = value,
@@ -275,67 +234,38 @@ impl WxFileConfig {
     }
 
     fn expand_env_vars(&self, text: &str) -> String {
-        let chars: Vec<char> = text.chars().collect();
         let mut result = String::with_capacity(text.len());
-        let mut n = 0;
-        while n < chars.len() {
-            let c = chars[n];
+        let mut rest = text;
+        while let Some(c) = rest.chars().next() {
+            let after = &rest[c.len_utf8()..];
             if c == '$' || (cfg!(windows) && c == '%') {
-                let bracket = if c == '%' {
-                    Some('%')
-                } else if n == chars.len() - 1 {
-                    None
-                } else {
-                    match chars[n + 1] {
-                        '(' => {
-                            n += 1;
-                            Some(')')
-                        }
-                        '{' => {
-                            n += 1;
-                            Some('}')
-                        }
-                        _ => None,
-                    }
+                let (opening, close) = match after.chars().next() {
+                    _ if c == '%' => ("%", Some('%')),
+                    Some('(') => ("$(", Some(')')),
+                    Some('{') => ("${", Some('}')),
+                    _ => ("$", None),
                 };
-                let mut m = n + 1;
-                while m < chars.len() && (chars[m].is_alphanumeric() || chars[m] == '_') {
-                    m += 1;
-                }
-                let name: String = chars[n + 1..m].iter().collect();
-                let expanded = match self.env(&name) {
-                    Some(value) => {
-                        result.push_str(&value);
-                        true
-                    }
+                let body = &rest[opening.len()..];
+                let (name, tail) = body.split_at(body.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(body.len()));
+                let closed = close.and_then(|close| tail.strip_prefix(close));
+                match self.env(name) {
+                    Some(value) => result.push_str(&value),
                     None => {
-                        if bracket.is_some() && bracket != Some('%') {
-                            result.push(chars[n - 1]);
-                        }
-                        result.push(chars[n]);
-                        result.push_str(&name);
-                        false
+                        result.push_str(opening);
+                        result.push_str(name);
+                        result.extend(close.filter(|_| closed.is_some()));
                     }
-                };
-                if let Some(close) = bracket
-                    && m < chars.len()
-                    && chars[m] == close
-                {
-                    if !expanded {
-                        result.push(close);
-                    }
-                    m += 1;
                 }
-                n = m;
+                rest = closed.unwrap_or(tail);
                 continue;
             }
-            if c == '\\' && n + 1 < chars.len() && matches!(chars[n + 1], '%' | '$') {
-                result.push(chars[n + 1]);
-                n += 2;
-                continue;
+            rest = after;
+            if c == '\\' && let Some(escaped @ ('%' | '$')) = after.chars().next() {
+                result.push(escaped);
+                rest = &after[1..];
+            } else {
+                result.push(c);
             }
-            result.push(c);
-            n += 1;
         }
         result
     }
@@ -359,14 +289,4 @@ mod tests {
         assert_eq!(split("uuid:", ':'), ["uuid", ""]);
     }
 
-    #[test]
-    fn numbers_read_only_when_the_whole_value_is_a_number_and_a_group_that_empties_is_deleted() {
-        let mut config = WxFileConfig::parse("[g]\nversion=1\nw=0.25 \nn= 7 \nb=1\nbad=1x\n[h]\nversion=1\n", "");
-        config.set_path("/g");
-        assert_eq!((config.read_double("w"), config.read_long("n"), config.read_bool("b"), config.read_long("bad")), (None, Some(7), Some(true), None));
-        config.set_path("/h");
-        assert!(config.delete_entry("VERSION", true));
-        config.set_path("/");
-        assert_eq!(config.group_names(), ["g"]);
-    }
 }

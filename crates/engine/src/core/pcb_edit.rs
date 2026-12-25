@@ -164,7 +164,7 @@ fn centre(commit: &Commit, args: &Args, named: &[Kiid], inside: &[children::Chil
     if let Some(at) = args.opt_v2("center") {
         return Ok(at);
     }
-    let needs = || CommandError::argument("center", "several items, a group or a generator need a center".to_string());
+    let needs = || CommandError::bad_argument("center", "several items, a group or a generator need a center");
     if let ([], [child]) = (named, inside) {
         return children::position(commit, *child).ok_or_else(needs);
     }

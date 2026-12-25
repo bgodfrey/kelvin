@@ -132,7 +132,7 @@ fn opened(s: &mut State, name: &str, installed: bool) {
     s.open_pcm_with(setup);
 }
 
-pub(super) fn icon_png(body: [u8; 3]) -> Vec<u8> {
+pub(super) fn icon_png([body_x, body_y, body_z]: [u8; 3]) -> Vec<u8> {
     let mut data = Vec::new();
     let mut encoder = png::Encoder::new(&mut data, 48, 48);
     encoder.set_color(png::ColorType::Rgba);
@@ -143,7 +143,7 @@ pub(super) fn icon_png(body: [u8; 3]) -> Vec<u8> {
         for x in 0..48 {
             let inside = (6..42).contains(&x) && (6..42).contains(&y);
             let ring = inside && !(14..34).contains(&x) || inside && !(14..34).contains(&y);
-            pixels.extend_from_slice(&if !inside { [0, 0, 0, 0] } else if ring { [body[0], body[1], body[2], 255] } else { [255, 255, 255, 235] });
+            pixels.extend_from_slice(&if !inside { [0, 0, 0, 0] } else if ring { [body_x, body_y, body_z, 255] } else { [255, 255, 255, 235] });
         }
     }
     writer.write_image_data(&pixels).expect("the pixels write");

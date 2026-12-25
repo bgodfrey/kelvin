@@ -119,6 +119,7 @@ pub(super) struct Updater<'a> {
     pub(super) rows: Vec<ReportRow>,
     pub(super) warning_count: i32,
     pub(super) error_count: i32,
+    pub(super) only: Option<BTreeSet<String>>,
     text_style: &'a dyn Fn(crate::pcb::layer::PcbLayerId) -> crate::core::pcb_text::TextDefaults,
 }
 
@@ -164,6 +165,7 @@ impl<'a> Updater<'a> {
             rows: Vec::new(),
             warning_count: 0,
             error_count: 0,
+            only: None,
             text_style,
         }
     }
@@ -459,7 +461,7 @@ impl<'a> Updater<'a> {
             self.schematic_net_names.extend(component.nets.iter().map(|net| net.net_name.clone()));
         }
         for (index, component) in netlist.components.iter().enumerate() {
-            if component.properties.contains_key("exclude_from_board") {
+            if component.properties.contains_key("exclude_from_board") || self.only.as_ref().is_some_and(|only| !only.contains(&component.reference)) {
                 continue;
             }
             let message = format!("Processing symbol '{}:{}'.", component.reference, component.fpid.format());
@@ -476,20 +478,24 @@ impl<'a> Updater<'a> {
                 self.report(ReportRow::new(Severity::Warning, "legacy_footprint_id", message));
             }
 
-            let matching: Vec<Fp> = (0..self.board.footprints.len())
-                .filter(|&i| {
+            let same_reference = |i: &usize| self.board.footprints[*i].reference().to_lowercase() == component.reference.to_lowercase();
+            let mut matching: Vec<Fp> = (0..self.board.footprints.len())
+                .filter(|i| {
                     if self.options.lookup_by_timestamp {
                         component.kiids.iter().any(|&uuid| {
                             let mut base = component.path.clone();
                             base.0.push(uuid);
-                            self.paths[i] == base
+                            self.paths[*i] == base
                         })
                     } else {
-                        self.board.footprints[i].reference().to_lowercase() == component.reference.to_lowercase()
+                        same_reference(i)
                     }
                 })
                 .map(Fp::Board)
                 .collect();
+            if matching.is_empty() && self.only.is_some() {
+                matching = (0..self.board.footprints.len()).filter(|i| self.paths[*i].0.is_empty() && same_reference(i)).map(Fp::Board).collect();
+            }
 
             let mut expected: Vec<LibId> = Vec::new();
             let mut add_expected = |id: LibId| {
@@ -558,6 +564,9 @@ impl<'a> Updater<'a> {
             }
         }
 
+        if self.only.is_some() {
+            return if self.dry_run { Vec::new() } else { self.push() };
+        }
         self.update_copper_zone_nets(netlist);
         self.update_groups(netlist);
 

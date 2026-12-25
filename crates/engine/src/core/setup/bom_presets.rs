@@ -60,10 +60,10 @@ pub const BOM_PRESETS: CommandDef = CommandDef {
 fn check_preset(entry: &Value, at: &str) -> Result<(), CommandError> {
     refuse_unknown(entry, &PRESET_FIELDS, at)?;
     if entry.get("include_excluded_from_bom").is_some_and(|value| !value.is_boolean()) {
-        return Err(CommandError::argument(at, "include_excluded_from_bom is true or false".to_string()));
+        return Err(CommandError::bad_argument(at, "include_excluded_from_bom is true or false"));
     }
     let Some(columns) = entry.get("fields_ordered").and_then(Value::as_array).filter(|columns| !columns.is_empty()) else {
-        return Err(CommandError::argument(&format!("{at}.fields_ordered"), "the list holds at least one column; KiCad cannot load a preset that it saved without columns".to_string()));
+        return Err(CommandError::bad_argument(&format!("{at}.fields_ordered"), "the list holds at least one column; KiCad cannot load a preset that it saved without columns"));
     };
     columns.iter().enumerate().try_for_each(|(row, column)| refuse_unknown(column, &COLUMN_FIELDS, &format!("{at}.fields_ordered[{row}]")))
 }
@@ -76,7 +76,7 @@ type Check = fn(&Value, &str) -> Result<(), CommandError>;
 
 fn given_list<T: ParamValue>(args: &Args, arg: &str, check: Check) -> Result<Option<Value>, CommandError> {
     let Some(value) = args.opt_json(arg) else { return Ok(None) };
-    let refused = || CommandError::argument(arg, "the list holds presets in the form that the setup query returns".to_string());
+    let refused = || CommandError::bad_argument(arg, "the list holds presets in the form that the setup query returns");
     let entries = value.as_array().ok_or_else(refused)?;
     let presets = Vec::<T>::from_json(value).ok_or_else(refused)?;
     for (row, entry) in entries.iter().enumerate() {

@@ -1,10 +1,11 @@
 use serde::Serialize;
 
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, Shape};
 use crate::geom::shape_arc::ShapeArc;
+use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
@@ -22,6 +23,8 @@ use super::error::{AxError, Fault};
 use super::find::Place;
 use super::names::item_name;
 use super::{Ax, mm, nm};
+
+const ARC_ERROR_NM: i32 = 500;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Named {
@@ -187,27 +190,29 @@ fn resolve(ax: &Ax, place: &Place) -> Result<Target, AxError> {
     }
 }
 
-fn side_layers(board: &Board, target: &Target) -> Option<Vec<PcbLayerId>> {
+fn side_layers(board: &Board, target: &Target) -> Option<Lset> {
     let mut set = Lset::EMPTY;
     match target {
         Target::Items(items) => items.iter().for_each(|item| set = set.or(item.layer_set(board))),
         Target::Net(code) => net_items(board, *code).iter().for_each(|item| set = set.or(item.layer_set(board))),
         Target::Outline | Target::Point(_) | Target::Courtyard(_) => return None,
     }
-    Some(set.copper_only().seq())
+    Some(set.copper_only())
 }
 
 fn common_layers(board: &Board, a: &Target, b: &Target, only: Option<PcbLayerId>) -> Vec<PcbLayerId> {
     if let Some(layer) = only {
-        let fits = |target: &Target| side_layers(board, target).is_none_or(|layers| layers.contains(&layer));
+        let fits = |target: &Target| side_layers(board, target).is_none_or(|layers| layers.contains(layer));
         return if fits(a) && fits(b) { vec![layer] } else { Vec::new() };
     }
     match (side_layers(board, a), side_layers(board, b)) {
-        (Some(x), Some(y)) => x.into_iter().filter(|layer| y.contains(layer)).collect(),
+        (Some(x), Some(y)) => x.and(y),
         (Some(x), None) => x,
         (None, Some(y)) => y,
-        (None, None) => board.enabled_layers.copper_only().seq(),
+        (None, None) => board.enabled_layers.copper_only(),
     }
+    .seq()
+    .collect()
 }
 
 fn cloned_item(expr: &ExprBoard, orig: &Board, item: ItemId) -> Option<ItemId> {
@@ -315,8 +320,8 @@ fn penetration(a: &Shape, b: &Shape) -> i64 {
 fn point_seg(at: V2, seg: &Seg) -> f64 {
     let delta = seg.b - seg.a;
     let span = delta.squared_euclidean_norm() as f64;
-    let t = if span <= 0.0 { 0.0 } else { (((at - seg.a).x as f64 * delta.x as f64 + (at - seg.a).y as f64 * delta.y as f64) / span).clamp(0.0, 1.0) };
-    let near = V2::new((seg.a.x as f64 + t * delta.x as f64) as i32, (seg.a.y as f64 + t * delta.y as f64) as i32);
+    let t = if span <= 0.0 { 0.0 } else { ((f64::from((at - seg.a).x) * f64::from(delta.x) + f64::from((at - seg.a).y) * f64::from(delta.y)) / span).clamp(0.0, 1.0) };
+    let near = V2D::new(f64::from(seg.a.x) + t * f64::from(delta.x), f64::from(seg.a.y) + t * f64::from(delta.y)).to_v2();
     (at - near).squared_euclidean_norm() as f64
 }
 
@@ -326,15 +331,15 @@ fn primitive_gap(a: &Shape, b: &Shape) -> Option<i64> {
     match (a.as_ref(), b.as_ref()) {
         (ShapeRef::Segment(x), ShapeRef::Segment(y)) => {
             let (sx, sy) = (x.get_seg(), y.get_seg());
-            let dist_sq = if sx.intersect(&sy, false, false).is_some() {
+            let dist_sq = if sx.intersect(sy, false, false).is_some() {
                 0.0
             } else {
-                [point_seg(sx.a, &sy), point_seg(sx.b, &sy), point_seg(sy.a, &sx), point_seg(sy.b, &sx)].into_iter().fold(f64::INFINITY, f64::min)
+                [point_seg(sx.a, sy), point_seg(sx.b, sy), point_seg(sy.a, sx), point_seg(sy.b, sx)].into_iter().fold(f64::INFINITY, f64::min)
             };
             Some(signed(dist_sq, i64::from(x.width() / 2 + y.width() / 2)))
         }
-        (ShapeRef::Circle(x), ShapeRef::Segment(y)) => Some(signed(point_seg(x.center(), &y.get_seg()), i64::from(x.radius() + y.width() / 2))),
-        (ShapeRef::Segment(x), ShapeRef::Circle(y)) => Some(signed(point_seg(y.center(), &x.get_seg()), i64::from(y.radius() + x.width() / 2))),
+        (ShapeRef::Circle(x), ShapeRef::Segment(y)) => Some(signed(point_seg(x.center(), y.get_seg()), i64::from(x.radius() + y.width() / 2))),
+        (ShapeRef::Segment(x), ShapeRef::Circle(y)) => Some(signed(point_seg(y.center(), x.get_seg()), i64::from(y.radius() + x.width() / 2))),
         (ShapeRef::Circle(x), ShapeRef::Circle(y)) => {
             let dist_sq = (x.center() - y.center()).squared_euclidean_norm() as f64;
             Some(signed(dist_sq, i64::from(x.radius() + y.radius())))
@@ -343,8 +348,27 @@ fn primitive_gap(a: &Shape, b: &Shape) -> Option<i64> {
     }
 }
 
+fn without_arcs(shape: &Shape) -> Option<Shape> {
+    let pieces = match shape {
+        Shape::Arc(arc) => {
+            let line = arc.convert_to_polyline(ARC_ERROR_NM, None);
+            line.cpoints().windows(2).map(|pair| Shape::Segment(ShapeSegment::new(pair[0], pair[1], arc.width()))).collect()
+        }
+        Shape::Compound(compound) if compound.shapes().iter().any(|shape| matches!(shape, Shape::Arc(_))) => {
+            let split = |shape: &Shape| match without_arcs(shape) {
+                Some(Shape::Compound(pieces)) => pieces.shapes().to_vec(),
+                _ => vec![shape.clone()],
+            };
+            compound.shapes().iter().flat_map(split).collect()
+        }
+        _ => return None,
+    };
+    Some(Shape::Compound(ShapeCompound::from_shapes(pieces)))
+}
+
 fn shape_gap(a: &Shape, b: &Shape) -> (i64, V2, V2) {
-    let (ra, rb) = (a.as_ref(), b.as_ref());
+    let (split_a, split_b) = (without_arcs(a), without_arcs(b));
+    let (ra, rb) = (split_a.as_ref().unwrap_or(a).as_ref(), split_b.as_ref().unwrap_or(b).as_ref());
     let (ba, bb) = (ra.bbox(0), rb.bbox(0));
     let delta = ba.centre() - bb.centre();
     let bound = (((delta.squared_euclidean_norm() as f64).sqrt() as i64) + ba.width() + ba.height() + bb.width() + bb.height()).clamp(1, i64::from(i32::MAX) / 4) as i32;
@@ -446,12 +470,13 @@ fn offer(best: &mut Option<(i64, V2, PcbLayerId, Kiid)>, width: i64, at: V2, lay
     }
 }
 
-impl<'e> Ax<'e> {
+impl Ax<'_> {
     fn drc_board(&self, path: &std::path::Path, orig: &Board) -> DrcBoard {
         let mut board = orig.clone();
-        crate::pcb::text_vars::set_project(&mut board, path);
+        let project = self.engine.project.as_ref().map(|project| &project.file);
+        crate::pcb::text_vars::set_project_from(&mut board, path, project);
         board.synchronize_properties();
-        DrcBoard::new(path, board, self.engine.project.as_ref().map(|project| project.file.clone()))
+        DrcBoard::new(path, board, project.cloned())
     }
 
     pub fn measure(&self, a: &Place, b: &Place, layer: Option<&str>) -> Result<Gap, AxError> {
@@ -552,7 +577,7 @@ impl<'e> Ax<'e> {
         let mut widths: Vec<i64> = Vec::new();
         let mut length: i64 = 0;
         let mut vias = 0usize;
-        for track in orig.tracks.iter() {
+        for track in &orig.tracks {
             match track {
                 BoardTrack::Track(segment) => {
                     if segment.net != code || only.is_some_and(|wanted| wanted != segment.layer) {
@@ -697,7 +722,7 @@ mod tests {
     use crate::core::Engine;
     use crate::kiid::Kiid;
     use crate::pcb::board::Board;
-    use crate::pcb::layer::{F_CU, Lset};
+    use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::polyline::LineChain;
     use crate::pcb::track::Track;
     use crate::pcb::zone::{Zone, ZoneFill};
@@ -709,7 +734,7 @@ mod tests {
     }
 
     fn at(x: f64, y: f64) -> V2 {
-        V2::new((x * 1e6).round() as i32, (y * 1e6).round() as i32)
+        V2D::new((x * 1e6).round(), (y * 1e6).round()).to_v2()
     }
 
     fn track(net: i32, start: [f64; 2], end: [f64; 2], width_mm: f64, n: u32) -> BoardTrack {
@@ -814,6 +839,11 @@ mod tests {
             let x = 10.0 + next() * 2.0;
             rows_b.push(([x, y], [x + 20.0, y]));
             tracks.push(track(2, [x, y], [x + 20.0, y], 0.25, 300 + i));
+        }
+        for (net, x, n) in [(1, 200.0, 500), (2, 15.0, 501)] {
+            let BoardTrack::Track(mut under) = track(net, [x, 0.0], [x, 140.0], 0.25, n) else { unreachable!() };
+            under.layer = B_CU;
+            tracks.push(BoardTrack::Track(under));
         }
         *board.tracks = tracks;
         let (engine, _dir) = opened("measure-nets", board);
@@ -933,9 +963,14 @@ mod tests {
                 (property "Reference" "C1" (at 0 -3 0) (layer "F.SilkS") (uuid "00000051-0000-4000-8000-000000000051") (effects (font (size 1 1))))
                 (pad "1" smd oval (at 0 0 45) (size 2 1) (layers "F.Cu") (net "NETA") (uuid "00000052-0000-4000-8000-000000000052"))
                 (pad "2" smd circle (at 0.9 0.8) (size 1.2 1.2) (layers "F.Cu") (net "NETB") (uuid "00000053-0000-4000-8000-000000000053")))
-            (segment (start 9.91 11.18) (end 12.61 9.03) (width 0.25) (layer "F.Cu") (net "NETB") (uuid "00000044-0000-4000-8000-000000000044")))"#).expect("the board text");
+            (segment (start 9.91 11.18) (end 12.61 9.03) (width 0.25) (layer "F.Cu") (net "NETB") (uuid "00000044-0000-4000-8000-000000000044"))
+            (segment (start 39 23) (end 41 23) (width 0.2) (layer "F.Cu") (net "NETA") (uuid "00000045-0000-4000-8000-000000000045"))
+            (arc (start 52 10) (mid 51.414214 11.414214) (end 50 12) (width 0.2) (layer "F.Cu") (net "NETA") (uuid "00000046-0000-4000-8000-000000000046"))
+            (segment (start 51.873832 11.873832) (end 54.873832 14.873832) (width 0.2) (layer "F.Cu") (net "NETB") (uuid "00000047-0000-4000-8000-000000000047"))
+            (gr_rect (start 0 0) (end 60 40) (stroke (width 0.001) (type default)) (fill no) (layer "Edge.Cuts") (uuid "00000060-0000-4000-8000-000000000060"))
+            (gr_circle (center 40 20) (end 40 22) (stroke (width 0.001) (type default)) (fill no) (layer "Edge.Cuts") (uuid "00000061-0000-4000-8000-000000000061")))"#).expect("the board text");
         let (engine, _dir) = opened("measure-kicad", board);
-        let actual_of_kicad_10 = [("R1.1", "00000044-0000-4000-8000-000000000044", 0.1335), ("C1.1", "C1.2", 0.1021)];
+        let actual_of_kicad_10 = [("R1.1", "00000044-0000-4000-8000-000000000044", 0.1335), ("C1.1", "C1.2", 0.1021), ("00000045-0000-4000-8000-000000000045", "outline", 0.9), ("00000046-0000-4000-8000-000000000046", "00000047-0000-4000-8000-000000000047", 0.45)];
         for (a, b, actual) in actual_of_kicad_10 {
             let gap = engine.ax().measure(&Place::Name(a.to_owned()), &Place::Name(b.to_owned()), None).unwrap();
             assert!((gap.gap_mm - actual).abs() < 0.0006, "{a} to {b}: kicad prints {actual}, measured {gap:?}");

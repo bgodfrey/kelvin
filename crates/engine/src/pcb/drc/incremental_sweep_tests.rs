@@ -16,7 +16,7 @@ use crate::pcb::track::BoardTrack;
 
 use super::incremental::{Checked, Fallback, Taken, Wanted};
 use super::incremental_formal_tests::{deletes, differs, moves, sets};
-use super::incremental_tests::{Run, apply, corpus, incremental, listed, reference};
+use super::incremental_tests::{Run, apply, corpus, corpus_with_schematic, incremental, input, listed, reference};
 use super::marker_list::DrcMarkers;
 
 const FAR: i32 = 25_000_000;
@@ -28,6 +28,7 @@ struct Tally {
     updated: usize,
     full: BTreeMap<String, usize>,
     mismatches: Vec<String>,
+    skipped: usize,
 }
 
 fn mm(value: i32) -> String {
@@ -122,10 +123,9 @@ fn deletes_of(uuid: Kiid) -> Value {
 }
 
 fn probed(engine: &Engine, wanted: Wanted, base: &Checked, anchor: Kiid, probe: Kiid, layer: PcbLayerId) -> (Run, i32, Checked, Taken) {
-    let outcome = DrcInput::new(engine)
-        .unwrap()
+    let outcome = input(engine, wanted)
         .check_after_edit(Some(base), wanted, None, |context, checker, violations| {
-            let run = listed(context, &DrcMarkers::new(context, checker, violations, false));
+            let run = listed(context, &DrcMarkers::new(context, checker, violations, wanted.parity));
             let clearance = match (context.board.item_by_uuid(&anchor), context.board.item_by_uuid(&probe)) {
                 (Some(a), Some(b)) => checker.eval_rules(context.board, DrcConstraintType::Clearance, Some(a), Some(b), layer).value.min(),
                 _ => 0,
@@ -320,9 +320,11 @@ fn every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_pr
     let max_bytes = env_number("KELVIN_SWEEP_MAX_KB", 6_000) * 1000;
     let setting = env_number("KELVIN_SWEEP_SETTING", 0);
     let wanted = match setting {
-        0 => Wanted { units: EdaUnits::Mm, report_all_track_errors: false, refill: true },
-        1 => Wanted { units: EdaUnits::Mm, report_all_track_errors: true, refill: true },
-        _ => Wanted { units: EdaUnits::Mm, report_all_track_errors: false, refill: false },
+        0 => Wanted { units: EdaUnits::Mm, report_all_track_errors: false, refill: true, parity: false, every: false },
+        1 => Wanted { units: EdaUnits::Mm, report_all_track_errors: true, refill: true, parity: false, every: false },
+        2 => Wanted { units: EdaUnits::Mm, report_all_track_errors: false, refill: false, parity: false, every: false },
+        3 => Wanted { units: EdaUnits::Mm, report_all_track_errors: true, refill: false, parity: true, every: false },
+        _ => Wanted { units: EdaUnits::Mm, report_all_track_errors: false, refill: false, parity: false, every: true },
     };
     let (cap, anchors) = (env_number("KELVIN_SWEEP_CAP", 12) as usize, env_number("KELVIN_SWEEP_ANCHORS", 3) as usize);
     let seconds = env_number("KELVIN_SWEEP_SECONDS", 60);
@@ -333,7 +335,7 @@ fn every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_pr
     let mut total = Tally::default();
     for (index, (folder, stem)) in boards.iter().enumerate().skip(from).take(to.saturating_sub(from)) {
         let started = Instant::now();
-        let path: PathBuf = corpus(folder, stem);
+        let path: PathBuf = if wanted.parity { corpus_with_schematic(folder, stem) } else { corpus(folder, stem) };
         let about = format!("{folder}/{stem} setting {setting}");
         let until = started + std::time::Duration::from_secs(seconds);
         let mut tally = Tally::default();
@@ -344,6 +346,14 @@ fn every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_pr
         if engine.design().board.is_none() {
             continue;
         }
+        let wanted = match wanted.parity && DrcInput::new(&engine).unwrap().use_open_schematic(&engine).is_err() {
+            true => {
+                say(&format!("{about}: no netlist, checked without parity as the agent's check is"));
+                total.skipped += 1;
+                Wanted { parity: false, ..wanted }
+            }
+            false => wanted,
+        };
         let (first, base, _) = incremental(&engine, wanted, None);
         single_edits(&mut engine, wanted, &base, &about, cap, until, &mut tally);
         let in_findings: Vec<Kiid> = {
@@ -380,6 +390,6 @@ fn every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_pr
             *total.full.entry(kind).or_default() += count;
         }
     }
-    say(&format!("TOTAL setting {setting}: {} edits, {} mismatches, {} updated, full {:?}", total.edits, total.mismatches.len(), total.updated, total.full));
+    say(&format!("TOTAL setting {setting}: {} edits, {} mismatches, {} updated, full {:?}, {} boards without a netlist, checked without parity", total.edits, total.mismatches.len(), total.updated, total.full, total.skipped));
     assert!(total.mismatches.is_empty(), "{} of {} edits differ from the full check", total.mismatches.len(), total.edits);
 }

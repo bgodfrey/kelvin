@@ -48,35 +48,34 @@ pub fn build_kicad_power_symbol(kicad_name: &str) -> LibSymbol {
     let is_vee = matches!(upper.as_str(), "VEE" | "VSS");
     let is_earth = matches!(upper.as_str(), "EARTH" | "CHASSIS");
 
-    let orientation;
-    if is_ground {
+    let orientation = if is_ground {
         sym.items.push(poly(&[(0.0, 0.0), (0.0, -1.27), (1.27, -1.27), (0.0, -2.54), (-1.27, -1.27), (0.0, -1.27)], false));
-        orientation = PinOrientation::Down;
+        PinOrientation::Down
     } else if is_gndd || is_pwr_bar {
         sym.items.push(bar((-1.27, -1.524), (1.27, -2.032)));
         sym.items.push(poly(&[(0.0, 0.0), (0.0, -1.524)], false));
-        orientation = PinOrientation::Down;
+        PinOrientation::Down
     } else if is_pwr_triangle {
         sym.items.push(poly(&[(0.762, 1.27), (-0.762, 1.27), (0.0, 2.54), (0.762, 1.27)], true));
         sym.items.push(poly(&[(0.0, 0.0), (0.0, 1.27)], false));
-        orientation = PinOrientation::Up;
+        PinOrientation::Up
     } else if is_vee {
         sym.items.push(poly(&[(-0.762, -1.27), (0.0, -2.54)], false));
         sym.items.push(poly(&[(0.0, -2.54), (0.762, -1.27)], false));
         sym.items.push(poly(&[(0.0, 0.0), (0.0, -2.54)], false));
-        orientation = PinOrientation::Down;
+        PinOrientation::Down
     } else if is_earth {
         sym.items.push(poly(&[(-1.27, -1.27), (1.27, -1.27)], false));
         sym.items.push(poly(&[(-0.762, -1.778), (0.762, -1.778)], false));
         sym.items.push(poly(&[(-0.254, -2.286), (0.254, -2.286)], false));
         sym.items.push(poly(&[(0.0, 0.0), (0.0, -1.27)], false));
-        orientation = PinOrientation::Down;
+        PinOrientation::Down
     } else {
         sym.items.push(poly(&[(-0.762, 1.27), (0.0, 2.54)], false));
         sym.items.push(poly(&[(0.0, 2.54), (0.762, 1.27)], false));
         sym.items.push(poly(&[(0.0, 0.0), (0.0, 2.54)], false));
-        orientation = PinOrientation::Up;
-    }
+        PinOrientation::Up
+    };
     sym.sort_items();
 
     let mut pin = Pin::new();

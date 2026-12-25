@@ -78,8 +78,8 @@ pub fn run_menu(s: &mut State, action: MenuAction) {
         MenuAction::Pull => s.vcs_run("vcs.pull", json!({}), "Pulling"),
         MenuAction::CommitFile(path) => {
             open_on(s, Section::Changes);
-            let paths: Vec<String> = s.vcs.info.iter().flat_map(|info| &info.changes).map(|change| change.path.clone()).collect();
-            s.vcs.toggled = paths.into_iter().map(|p| (p.clone(), p == path)).collect();
+            let paths = s.vcs.info.iter().flat_map(|info| &info.changes).map(|change| change.path.clone());
+            s.vcs.toggled = paths.map(|p| (p.clone(), p == path)).collect();
         }
         MenuAction::SwitchTo(branch) => s.vcs_switch(branch),
         MenuAction::SwitchOther => open_on(s, Section::Branches),

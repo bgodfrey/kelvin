@@ -74,7 +74,7 @@ fn eda_text(text: &EdaText) -> Option<ct::Text> {
 
 pub(super) fn field(field: &Field) -> st::SchematicField {
     st::SchematicField {
-        name: if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() },
+        name: if field.id.is_mandatory() { field.id.canonical_name().to_owned() } else { field.name.clone() },
         text: eda_text(&field.text),
         visible: field.text.visible,
         show_name: field.show_name,

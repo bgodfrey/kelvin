@@ -61,17 +61,17 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let scope = scope_of(args.text("scope"));
     let current = match args.opt_text("document") {
         Some(name) => Some(super::sch_clipboard::current_sheet(design, screen_document(design, name)?, args.opt_text("page"))?.path),
-        None if scope != Scope::All => return Err(CommandError::argument("document", "the sheet scopes need a document".to_string())),
+        None if scope != Scope::All => return Err(CommandError::bad_argument("document", "the sheet scopes need a document")),
         None => None,
     };
     let variant = design.schematic().variants.get_current_variant().to_string();
     let project_preset = loaded.project.as_ref().and_then(|project| project.get("schematic.bom_settings")).and_then(BomPreset::from_json);
     let preset = match args.opt_json("preset") {
-        Some(given) => BomPreset::from_json(given).ok_or_else(|| CommandError::argument("preset", "is not a BOM preset".to_string()))?,
+        Some(given) => BomPreset::from_json(given).ok_or_else(|| CommandError::bad_argument("preset", "is not a BOM preset"))?,
         None => project_preset.unwrap_or_else(BomPreset::default_editing),
     };
     let format = match args.opt_json("format") {
-        Some(given) => Some(BomFmtPreset::from_json(given).ok_or_else(|| CommandError::argument("format", "is not a BOM format preset".to_string()))?),
+        Some(given) => Some(BomFmtPreset::from_json(given).ok_or_else(|| CommandError::bad_argument("format", "is not a BOM format preset"))?),
         None => None,
     };
     let template_names: Vec<String> =
@@ -100,7 +100,7 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         for symbol in model.symbols() {
             for field in &symbol.fields {
                 if !field.id.is_mandatory() && !field.private {
-                    user_field_names.insert(field.display_name());
+                    user_field_names.insert(field.display_name().into_owned());
                 }
             }
         }
@@ -138,5 +138,5 @@ fn symbol_fields_table(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         }
         Ok(answer)
     })
-    .map_err(CommandError::Refused)
+    .map_err(CommandError::from)
 }

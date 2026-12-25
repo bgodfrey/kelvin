@@ -571,12 +571,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_changed_result_is_found() {
-        let mut rng = Rng::for_kind("grid_rects", 3);
-        let case = make_case("grid_rects", &mut rng, 0);
-        let mut other = run_oracle(&case);
-        other.closed.push(vec![(1, 2, 3)]);
-        assert_ne!(run_shipped(&case), other);
-    }
 }

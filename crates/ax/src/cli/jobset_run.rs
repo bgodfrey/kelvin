@@ -133,7 +133,7 @@ impl Runner<'_> {
         let mut success = true;
         let mut jobs_log = Vec::new();
         let (mut fail_count, mut success_count) = (0, 0);
-        self.variables.insert(OUTPUT_TMP_PATH_VAR_NAME.to_string(), temp_path.clone());
+        self.variables.insert(OUTPUT_TMP_PATH_VAR_NAME.to_owned(), temp_path.clone());
         for (index, job) in jobs.iter().enumerate() {
             self.out.out(&format!(
                 "|--------------------------------\n| Running job {}: {}\n|--------------------------------\n",
@@ -186,7 +186,7 @@ impl Runner<'_> {
     fn run_job(&mut self, entry: &JobsetJob, temp_path: &str, paths_with_overwrite_disallowed: &mut Vec<PathBuf>) -> i32 {
         let mut job = entry.job.clone();
         if let Some(base) = job.base_mut() {
-            base.temp_output_directory = temp_path.to_string();
+            base.temp_output_directory = temp_path.to_owned();
             base.path_variables = self.variables.clone();
             base.board_cache = Some(self.board_cache.clone());
         }
@@ -264,7 +264,7 @@ impl Runner<'_> {
         let result = match process.output() {
             Ok(output) => {
                 let lines = |bytes: &[u8]| -> Vec<String> {
-                    String::from_utf8_lossy(bytes).split(['\r', '\n']).filter(|line| !line.is_empty()).map(str::to_string).collect()
+                    String::from_utf8_lossy(bytes).split(['\r', '\n']).filter(|line| !line.is_empty()).map(str::to_owned).collect()
                 };
                 for line in lines(&output.stdout) {
                     self.out.out(&line);

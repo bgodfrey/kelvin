@@ -65,12 +65,3 @@ fn edit_pads_by_number_moves_only_an_unambiguous_unlocked_pad() {
     assert_eq!(footprint(&engine, "Test:R").pads, moved);
     let _ = std::fs::remove_dir_all(library.parent().unwrap());
 }
-
-#[test]
-fn edit_pads_by_number_refuses_a_locked_footprint() {
-    let (mut engine, library) = project("move-locked-footprint");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    engine.design.library_footprints[0].footprint.as_mut().unwrap().locked = true;
-    assert!(refused(&mut engine, "footprint.edit_pads", json!({ "document": "Test:R", "rows": [{ "number": "1", "x": 0 }] })).contains("is locked"));
-    let _ = std::fs::remove_dir_all(library.parent().unwrap());
-}

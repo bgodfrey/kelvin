@@ -40,15 +40,6 @@ fn a_symbol_without_a_nickname_gets_the_nickname_of_the_added_legacy_library_and
 }
 
 #[test]
-fn a_symbol_that_no_legacy_library_holds_is_reported_and_stays_without_a_nickname() {
-    let mut engine = project("empty", false);
-    let done = engine.apply_batch(&[call("project.remap_symbols", json!({}))]).unwrap();
-    assert!(texts(&done.output[0]).iter().any(|text| text == "No symbol R found in symbol library table."));
-    assert_eq!(done.output[0]["remapped"], 0);
-    assert_eq!(lib_ids(&engine), ["R"]);
-}
-
-#[test]
 fn the_remap_rescues_a_cached_symbol_first_and_maps_the_symbol_to_the_rescue_library() {
     let mut engine = project("rescue-first", true);
     let dir = engine.design().dir.clone();

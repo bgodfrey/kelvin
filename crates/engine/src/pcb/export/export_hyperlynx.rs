@@ -369,7 +369,7 @@ impl<'a> HyperlynxExporter<'a> {
     fn write_nets(&mut self) {
         self.poly_id = 1;
         let board = self.board;
-        let mut nets: Vec<(i32, &str)> = board.nets.iter().enumerate().map(|(code, name)| (code as i32, name.as_str())).collect();
+        let mut nets: Vec<(i32, &str)> = (0..).zip(board.nets.iter()).map(|(code, name)| (code, name.as_str())).collect();
         nets.sort_by(|a, b| a.1.encode_utf16().cmp(b.1.encode_utf16()));
         for (netcode, name) in nets {
             if netcode <= 0 || name.is_empty() {

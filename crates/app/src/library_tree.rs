@@ -124,7 +124,7 @@ pub fn line(s: &State, tree: &'static Tree, at: usize, marks: Marks, failed: imp
             let menu_of = (nickname.clone(), name.clone());
             base.pl(28.0)
                 .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
-                .help(lib_id.clone())
+                .help(&lib_id)
                 .on_press(move |s: &mut State| (tree.open)(s, lib_id.clone()))
                 .on_secondary_press(move |s: &mut State, at, _| {
                     let file = (tree.file)(s, &menu_of.0, Some(&menu_of.1));
@@ -164,9 +164,9 @@ fn empty(s: &State, tree: &'static Tree, filter: &str) -> El {
     let c = &s.theme.c;
     let noun = tree.noun;
     let (title, detail) = if filter.is_empty() {
-        (format!("No {noun} libraries"), "The library tables of the project and the user list none.".to_owned())
+        (format!("No {noun} libraries"), "The library tables of the project and the user list none.")
     } else {
-        (format!("No {noun} matches \u{201c}{filter}\u{201d}"), "The filter reads names, descriptions and keywords.".to_owned())
+        (format!("No {noun} matches \u{201c}{filter}\u{201d}"), "The filter reads names, descriptions and keywords.")
     };
     let recover = if filter.is_empty() {
         button(&s.theme.kit, format!("{}-manage-libraries", tree.prefix), &format!("Manage {noun} libraries"), Weight::Secondary).on_press(move |s: &mut State| s.run(tree.manage))

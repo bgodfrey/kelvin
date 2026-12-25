@@ -282,7 +282,7 @@ fn entry_row(key: String, label: String, folder: bool, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .focusable(true)
         .motion(motion::FAST)
-        .child(cut(text(label.clone()).font(ty::LABEL).color(if folder { c.ink_muted } else { c.ink }), &label, Cut::Middle).grow(1.0).min_w(0.0))
+        .child(cut(text(&label).font(ty::LABEL).color(if folder { c.ink_muted } else { c.ink }), &label, Cut::Middle).grow(1.0).min_w(0.0))
 }
 
 fn browse_panel(form: &Form, dir: &Path, c: &Colors) -> El {
@@ -311,7 +311,7 @@ fn browse_panel(form: &Form, dir: &Path, c: &Colors) -> El {
     col().key("import-browse-panel")
         .w_full()
         .gap(4.0)
-        .child(cut(text(shown(dir)).font(ty::LABEL).color(c.ink_muted), &dir.display().to_string(), Cut::Middle))
+        .child(cut(text(shown(dir)).font(ty::LABEL).color(c.ink_muted), dir.display().to_string(), Cut::Middle))
         .child(crate::shell::chrome::scrolled(col().key("import-browse-list").w_full().h(LIST_H).px(4.0).py(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge)).children(rows))
 }
 
@@ -330,7 +330,7 @@ fn recent_chip(at: usize, file: &str, c: &Colors) -> El {
         .focusable(true)
         .role("button")
         .label(format!("Recent file {name}"))
-        .help(file.clone())
+        .help(&file)
         .fill(Color::TRANSPARENT)
         .motion(motion::FAST)
         .on_press(move |s: &mut State| choose(s, file.clone()))
@@ -348,7 +348,7 @@ pub fn file_row(form: &Form, index: usize, t: &crate::theme::Theme) -> Option<El
     let browse = button("import-browse", if draft.browse.is_some() { "Close" } else { "Browse\u{2026}" }, false, &t.kit).on_press(toggle_browse);
     let input = row().gap(8.0).items_center().w_full().child(text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0)).child(browse);
     let status = match (&field.error, readout(form)) {
-        (Some(error), _) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
+        (Some(error), _) => Some(text(error).font(ty::LABEL).color(c.error).wrap()),
         (None, Some(held)) => Some(text(held).font(ty::LABEL).color(c.ink_muted).wrap()),
         (None, None) => None,
     };
@@ -361,11 +361,11 @@ pub fn file_row(form: &Form, index: usize, t: &crate::theme::Theme) -> Option<El
         let head = row()
             .gap(crate::theme::step::S1H)
             .items_center()
-            .child(text(field.label.clone()).font(ty::LABEL_STRONG).color(c.ink))
+            .child(text(&field.label).font(ty::LABEL_STRONG).color(c.ink))
             .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
         return Some(col().key("field-file").gap(crate::theme::step::S1H).w_full().child(head).child(body));
     }
     let label_w = form.dialog.map_or(DIALOG_LABEL_W, |dialog| dialog_label_w(dialog, form));
-    let label = row().w(label_w).h(FIELD_H).items_center().help(field.def.description).child(text(field.label.clone()).font(ty::LABEL).color(c.ink).w_full().wrap());
+    let label = row().w(label_w).h(FIELD_H).items_center().help(field.def.description).child(text(&field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
     Some(col().key("field-file").w_full().child(row().gap(12.0).items_start().child(label).child(body)))
 }

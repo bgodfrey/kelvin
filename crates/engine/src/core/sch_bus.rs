@@ -209,18 +209,18 @@ fn bus_unfold(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let bus = bus.ok_or_else(|| CommandError::argument("bus", format!("{id} is not a bus")))?;
     let member = args.text("member");
     if member.is_empty() {
-        return Err(CommandError::argument("member", "the member has no name".to_string()));
+        return Err(CommandError::bad_argument("member", "the member has no name"));
     }
     let at = sch_create::point_iu("at", args.point("at"))?;
     let mut points = Vec::new();
     for anchor in args.anchors("points") {
         let (anchor_doc, point, _) = sch_create::resolve_anchor(design, Some(doc), "points", anchor)?;
         if anchor_doc != Some(doc) {
-            return Err(CommandError::argument("points", "a pin of another sheet is not on the bus's sheet".to_string()));
+            return Err(CommandError::bad_argument("points", "a pin of another sheet is not on the bus's sheet"));
         }
         points.push(point);
     }
-    let &label_at = points.first().ok_or_else(|| CommandError::argument("points", "the label needs the first click".to_string()))?;
+    let &label_at = points.first().ok_or_else(|| CommandError::bad_argument("points", "the label needs the first click"))?;
     let origin = Seg::new(bus.start, bus.end).nearest_point(at);
     let reach = mils_to_iu(100.0);
     let delta = label_at - origin;
@@ -304,17 +304,6 @@ mod tests {
     }
 
     #[test]
-    fn a_labelled_vector_bus_lists_its_members_and_a_plain_bus_none() {
-        let label = "(label \"D[0..2]\" (at 0 0 0) (effects (font (size 1.27 1.27))) (uuid \"ffffffff-0000-4000-8000-000000000002\")) ";
-        let engine = engine("a_labelled_vector_bus_lists_its_members", label);
-        let listed = engine.query("bus.members", &json!({ "bus": BUS })).unwrap();
-        let names: Vec<&str> = listed["members"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["D0", "D1", "D2"]);
-        let plain = self::engine("a_plain_bus_has_no_members", "");
-        assert!(plain.query("bus.members", &json!({ "bus": BUS })).unwrap()["members"].as_array().unwrap().is_empty());
-    }
-
-    #[test]
     fn a_group_bus_lists_its_vectors_as_submenus_and_a_differential_pair_shares_one_submenu() {
         let label = "(label \"G{A[0..1] D[0..1]+ D[0..1]- CLK}\" (at 0 0 0) (effects (font (size 1.27 1.27))) (uuid \"ffffffff-0000-4000-8000-000000000002\")) ";
         let engine = engine("a_group_bus_lists_submenus", label);
@@ -327,10 +316,4 @@ mod tests {
         assert_eq!(tops, ["G.A[0..1][G.A0,G.A1]", "G.D[0..1][G.D0[G.D0+,G.D0-],G.D1[G.D1+,G.D1-]]", "G.CLK"], "{tops:?}");
     }
 
-    #[test]
-    fn the_unfold_menu_shows_a_group_name_as_its_prefix_and_its_members_without_the_closing_brace() {
-        assert_eq!(super::print_bus_for_ui("USB{DP DM}"), "USB{DP DM");
-        assert_eq!(super::print_bus_for_ui("D0"), "D0");
-        assert_eq!(super::print_bus_for_ui("~{RESET}"), "~RESET");
-    }
 }

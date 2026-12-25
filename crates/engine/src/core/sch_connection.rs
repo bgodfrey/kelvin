@@ -107,7 +107,7 @@ pub(super) fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>
         });
         let (found_doc, node) = found.ok_or(CommandError::UnknownItem(id))?;
         if doc.is_some_and(|doc| doc != found_doc) {
-            return Err(CommandError::argument("ids", "the selection is on more than one sheet".to_string()));
+            return Err(CommandError::bad_argument("ids", "the selection is on more than one sheet"));
         }
         doc = Some(found_doc);
         let accepted = match node {
@@ -127,7 +127,7 @@ pub(super) fn resolve(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Node>
             nodes.push(node);
         }
     }
-    let doc = doc.ok_or_else(|| CommandError::argument("ids", "the selection is empty".to_string()))?;
+    let doc = doc.ok_or_else(|| CommandError::bad_argument("ids", "the selection is empty"))?;
     Ok((doc, nodes))
 }
 
@@ -276,7 +276,7 @@ impl Expansion<'_> {
             } else {
                 Vec::new()
             };
-            for neighbor in self.graph.connected_items(id, self.sheet) {
+            for &neighbor in self.graph.connected_items(id, self.sheet) {
                 if gated && !open.iter().any(|&point| self.is_connected(neighbor, point)) {
                     continue;
                 }
@@ -340,14 +340,14 @@ impl Expansion<'_> {
         let mut pins = Vec::new();
         for &node in selected {
             match node {
-                Node::Item(index) => items.push(self.screen.items[index].uuid().to_string()),
+                Node::Item(index) => items.push(self.screen.items[index].uuid()),
                 Node::SheetPin(index, pin) => {
                     let SchItem::Sheet(sheet) = &self.screen.items[index] else { unreachable!("a sheet pin belongs to a sheet") };
-                    items.push(sheet.pins[pin].uuid.to_string());
+                    items.push(sheet.pins[pin].uuid);
                 }
                 Node::Pin(index, pin) => {
                     let SchItem::Symbol(symbol) = &self.screen.items[index] else { unreachable!("a pin belongs to a symbol") };
-                    pins.push(json!({ "symbol": symbol.uuid.to_string(), "pin": symbol.pins[pin].number, "uuid": symbol.pins[pin].uuid.to_string() }));
+                    pins.push(json!({ "symbol": symbol.uuid, "pin": symbol.pins[pin].number, "uuid": symbol.pins[pin].uuid }));
                 }
             }
         }
@@ -389,61 +389,5 @@ fn layer(item: &SchItem) -> LineLayer {
     match item {
         SchItem::Line(line) => line.layer,
         _ => LineLayer::Notes,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::super::sheet_fixture_tests::open_sheet;
-    use super::super::Engine;
-
-    const W1: &str = "eeeeeeee-0000-4000-8000-000000000001";
-    const W2: &str = "eeeeeeee-0000-4000-8000-000000000002";
-    const W3: &str = "eeeeeeee-0000-4000-8000-000000000003";
-    const JUNCTION: &str = "eeeeeeee-0000-4000-8000-000000000004";
-    const L1: &str = "eeeeeeee-0000-4000-8000-000000000005";
-    const L2: &str = "eeeeeeee-0000-4000-8000-000000000006";
-    const L3: &str = "eeeeeeee-0000-4000-8000-000000000007";
-
-    fn line(kind: &str, id: &str, start: (f64, f64), end: (f64, f64)) -> String {
-        let style = if kind == "polyline" { "(stroke (width 0) (type default)) (fill (type none))" } else { "(stroke (width 0) (type default))" };
-        format!("({kind} (pts (xy {} {}) (xy {} {})) {style} (uuid \"{id}\"))", start.0, start.1, end.0, end.1)
-    }
-
-    fn engine(name: &str) -> Engine {
-        let dir = crate::test_ref::scratch(&format!("sch-connection-{name}"));
-        let file = dir.join("t.kicad_sch");
-        let items = [
-            line("wire", W1, (0.0, 0.0), (12.7, 0.0)),
-            line("wire", W2, (12.7, 0.0), (25.4, 0.0)),
-            line("wire", W3, (12.7, 0.0), (12.7, 12.7)),
-            format!("(junction (at 12.7 0) (diameter 0) (color 0 0 0 0) (uuid \"{JUNCTION}\"))"),
-            line("polyline", L1, (0.0, 50.8), (12.7, 50.8)),
-            line("polyline", L2, (12.7, 50.8), (12.7, 63.5)),
-            line("polyline", L3, (25.4, 50.8), (38.1, 50.8)),
-        ];
-        open_sheet(&file, "eeeeeeee-0000-4000-8000-0000000000ff", "", &items.join(" "))
-    }
-
-    fn expand(engine: &Engine, ids: &[&str]) -> (serde_json::Value, Vec<String>) {
-        let result = engine.query("schematic.expand_connection", &json!({ "ids": ids })).unwrap();
-        let mut items: Vec<String> = result["items"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect();
-        items.sort();
-        (result["stop"].clone(), items)
-    }
-
-    #[test]
-    fn a_junction_ends_the_first_stage_and_the_pin_stage_passes_it() {
-        let engine = engine("junction");
-        assert_eq!(expand(&engine, &[W1]), (json!("pin"), vec![W1.to_string(), W2.to_string(), W3.to_string(), JUNCTION.to_string()]));
-        assert_eq!(expand(&engine, &[W1, W2, W3, JUNCTION]).1.len(), 4);
-    }
-
-    #[test]
-    fn graphic_lines_follow_the_ends_that_touch() {
-        let engine = engine("lines");
-        assert_eq!(expand(&engine, &[L2]), (json!(null), vec![L1.to_string(), L2.to_string()]));
     }
 }

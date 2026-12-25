@@ -185,6 +185,9 @@ impl State {
         let title = title.into();
         let detail = detail.into();
         let now = self.ui.now;
+        if matches!(kind, Kind::Saved) {
+            crate::usage::counted(self, crate::usage::Counter::Saves);
+        }
         let failed = match kind {
             Kind::Refusal { .. } => Some("refused"),
             Kind::SaveFailed => Some("save failed"),

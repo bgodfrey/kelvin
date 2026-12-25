@@ -41,6 +41,7 @@ use kelvin_engine::pcb::export::vrml::loaded_board;
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::resolver::model_key;
 use kelvin_engine::pcb::model3d::stock;
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::net_settings::NetSettings;
@@ -104,6 +105,8 @@ pub struct Viewer3d {
     pub camera: TrackBall,
     pub built: Option<Built>,
     pub failed: Option<String>,
+    pub drawing_error: Option<crate::crash::Crash>,
+    stopped: Option<(u32, crate::crash::Crash)>,
     running: Option<Running>,
     pub(crate) stale: bool,
     pub generation: u64,
@@ -142,6 +145,13 @@ pub struct Viewer3d {
     pub parts: Parts,
     moving: Option<Moving>,
     pub look: studio::Look,
+    pending_shot: Option<kelvin_render::export::Composition>,
+    studio_reference: Option<String>,
+    studio_fill: u8,
+    studio_shot: kelvin_render::export::Composition,
+    macro_lens: bool,
+    dress_parts: bool,
+    effects: kelvin_render::model3d::pbr::Effects,
     capture: Option<studio::Capture>,
     pub studio_gpu: Option<studio::StudioGpu>,
     pub stock: stock_models::StockModels,
@@ -158,6 +168,8 @@ impl Default for Viewer3d {
             camera: TrackBall::new(2.0 * RANGE_SCALE_3D),
             built: None,
             failed: None,
+            drawing_error: None,
+            stopped: None,
             running: None,
             stale: true,
             generation: 0,
@@ -196,6 +208,13 @@ impl Default for Viewer3d {
             parts: parts::at_start(),
             moving: None,
             look: studio::at_start(),
+            pending_shot: None,
+            studio_reference: None,
+            studio_fill: kelvin_render::export::Composition::DEFAULT_FILL,
+            studio_shot: Default::default(),
+            macro_lens: false,
+            dress_parts: true,
+            effects: Default::default(),
             capture: None,
             studio_gpu: None,
             stock: stock_models::StockModels::default(),
@@ -243,7 +262,7 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
         None => Vec::new(),
     };
     scene.models = create_scene::load_3d_models(&adapter, &mut cache);
-    let missing = missing_models(&board, &cache);
+    let missing = missing_models(&adapter, &scene);
     let stock = if parts.fill_missing && !missing.is_empty() { stock::plan(&board, &cache, stock::stock_footprint_dir().as_deref()) } else { stock::Plan::default() };
     stage.store(3, Ordering::Relaxed);
     let studio = Arc::new(StudioScene::new(&adapter, &scene, as_made.as_ref()));
@@ -255,13 +274,15 @@ fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettin
     Ok(Built { adapter, lists, studio, raytrace, kicad_background, scene_engine, warning, seconds: started.elapsed().as_secs_f64(), missing, stand_ins, stock })
 }
 
-fn missing_models(board: &Board, cache: &ModelCache) -> Vec<(String, String)> {
+fn missing_models(adapter: &BoardAdapter, scene: &create_scene::OpenglScene) -> Vec<(String, String)> {
     let mut missing = Vec::new();
-    for footprint in &board.footprints {
-        let base_path = cache.footprint_library_path(footprint);
-        for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            if let Some(tried) = cache.not_found(&model.filename, &base_path) {
-                missing.push((footprint.reference().to_owned(), tried));
+    for footprint in &adapter.board.footprints {
+        if !adapter.is_footprint_shown(footprint) {
+            continue;
+        }
+        for model in &footprint.models {
+            if model.show && model.opacity > f64::from(f32::EPSILON) && !model.filename.is_empty() && !scene.models.contains_key(model_key(&adapter.board, footprint, &model.filename)) {
+                missing.push((footprint.reference().to_owned(), model.filename.clone()));
             }
         }
     }
@@ -340,10 +361,12 @@ impl Viewer3d {
         if self.moving.is_some() {
             return;
         }
+        self.pending_shot = None;
+        self.macro_lens = false;
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
         self.camera.set_t0_and_t1_current_t();
         self.camera.view_command_t1(view);
-        if matches!(view, View3dType::Top | View3dType::Bottom) {
+        if matches!(view, View3dType::Top | View3dType::Bottom) || (view != View3dType::Flip && self.camera.perspective_angle != 45.0) {
             self.fit_board_t1();
         }
         let speed = match view {
@@ -371,6 +394,8 @@ impl Viewer3d {
     }
 
     fn fit_screen(&mut self, animate: bool) {
+        self.macro_lens = false;
+        self.pending_shot = None;
         self.navigation.stop();
         self.moving = None;
         self.camera.interpolation_mode = CameraInterpolation::Bezier;
@@ -410,12 +435,12 @@ impl Viewer3d {
         self.start_move(DEFAULT_MOVING_SPEED);
     }
 
-    fn click_navigator(&mut self, native: [i32; 2]) -> bool {
+    fn click_navigator(&mut self, [native_x, native_y]: [i32; 2]) -> bool {
         if !self.cfg.render_show_navigator || self.cfg.render_engine != 0 {
             return false;
         }
         const VIEW_TABLE: [View3dType; 6] = [View3dType::Right, View3dType::Left, View3dType::Back, View3dType::Front, View3dType::Top, View3dType::Bottom];
-        self.gizmo.handle_mouse_input(native[0], self.camera.window_size[1] - native[1]);
+        self.gizmo.handle_mouse_input(native_x, self.camera.window_size[1] - native_y);
         self.gizmo.update_selection(&self.camera.get_rotation_matrix());
         let clicked = self.gizmo.selected_gizmo_sphere();
         if let Some(index) = clicked {
@@ -437,14 +462,14 @@ impl Viewer3d {
 
     fn aim_at_model(&mut self, reference: &str) -> bool {
         let [width, height] = self.camera.window_size;
-        let centre = [width / 2, height / 2];
+        let [centre_x, centre_y] = [width / 2, height / 2];
         let mut nearest: Option<(i64, [i32; 2])> = None;
         for row in 1..30 {
             for column in 1..40 {
                 let at = [width * column / 40, height * row / 30];
                 self.camera.set_cur_mouse_position(at);
                 if self.item_under_pointer().is_some_and(|item| self.is_footprint_of(item, reference)) {
-                    let distance = i64::from(at[0] - centre[0]).pow(2) + i64::from(at[1] - centre[1]).pow(2);
+                    let distance = i64::from(at[0] - centre_x).pow(2) + i64::from(at[1] - centre_y).pow(2);
                     if nearest.is_none_or(|(best, _)| distance < best) {
                         nearest = Some((distance, at));
                     }
@@ -457,7 +482,7 @@ impl Viewer3d {
     }
 
     pub fn scene_options(&mut self, change: impl Fn(&mut Eda3dViewerSettings), moving: bool) {
-        self.cfg = appearance::load_settings();
+        self.cfg = appearance::load_settings(self.look.studio);
         change(&mut self.cfg);
         self.settings_loaded = true;
         self.mouse_is_moving = moving;
@@ -482,6 +507,20 @@ impl Viewer3d {
     }
 }
 
+impl Viewer3d {
+    pub(crate) fn stop_drawing(&mut self, crash: crate::crash::Crash) {
+        self.running = None;
+        self.built = None;
+        self.studio_gpu = None;
+        self.capture = None;
+        self.export = None;
+        self.moving = None;
+        self.stale = true;
+        self.failed = Some("An error stopped it. The board and the schematic are not affected.".to_owned());
+        self.drawing_error = Some(crash);
+    }
+}
+
 impl State {
     pub fn start_3d_build(&mut self, force: bool) {
         let chrome = self.theme.c.ground.premul_srgb(1.0);
@@ -491,7 +530,7 @@ impl State {
             return;
         }
         if !viewer.settings_loaded {
-            viewer.cfg = appearance::load_settings();
+            viewer.cfg = appearance::load_settings(viewer.look.studio);
             viewer.settings_loaded = true;
         }
         let Some(engine) = &self.engine else { return };
@@ -529,6 +568,7 @@ impl State {
         }
         viewer.stale = false;
         viewer.failed = None;
+        viewer.drawing_error = None;
         viewer.running = Some(Running { result, stage });
     }
 
@@ -623,6 +663,16 @@ impl State {
         self.show_3d_status();
     }
 
+    pub fn take_3d_failure(&mut self) -> bool {
+        let Some((mark, crash)) = self.viewer3d.stopped.take() else { return false };
+        if mark == MARK {
+            self.viewer3d.stop_drawing(crash);
+        } else {
+            self.viewer3d.preview.stop_drawing();
+        }
+        true
+    }
+
     pub fn take_3d_build(&mut self, now: f64) -> bool {
         let viewer = &mut self.viewer3d;
         let Some(running) = &viewer.running else { return false };
@@ -687,6 +737,10 @@ impl State {
     }
 
     pub fn show_3d_view(&mut self) {
+        if self.ui.view == View::Footprint {
+            self.toggle_footprint_3d();
+            return;
+        }
         self.set_view(View::Board3d);
         self.start_3d_build(false);
     }

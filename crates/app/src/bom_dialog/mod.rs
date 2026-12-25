@@ -5,8 +5,6 @@ use crate::shell::feedback::Kind;
 
 mod help;
 pub mod scenes;
-#[cfg(test)]
-mod tests;
 mod view;
 
 use std::path::{Path, PathBuf};
@@ -206,7 +204,7 @@ impl State {
         }
         let mut generator = BomGenerator::new(&adding.path);
         if !generator.is_ok {
-            dialog.error = Some(generator.info.clone());
+            dialog.error = Some(generator.info);
             dialog.adding = Some(adding);
             return;
         }
@@ -321,9 +319,7 @@ fn generate(schematic: &Engine, command: &str, duplicates_accepted: bool) -> Gen
             let suffix = tail.split(['"', '\'', ' ', '\t']).next().unwrap_or_default();
             format!("{}{suffix}", base.file_name().unwrap_or_default().to_string_lossy())
         });
-        let cause = result.errors.iter().rev().find(|line| !line.trim().is_empty())
-            .map(|line| line.trim().trim_end_matches('.').to_owned())
-            .unwrap_or_else(|| format!("the generator exited with code {}", result.code));
+        let cause = result.errors.iter().rev().find(|line| !line.trim().is_empty()).map_or_else(|| format!("the generator exited with code {}", result.code), |line| line.trim().trim_end_matches('.').to_owned());
         let raw = format!("{line}\nExit code {}\n{}\n{}", result.code, result.output.join("\n"), result.errors.join("\n"));
         let mut issue = explain(ErrorKind::Plugin, &raw, None);
         issue.cause = format!("Could not create {name}: {cause}. Check the command line or choose another generator.");

@@ -188,7 +188,7 @@ fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules: &Rule
     expr.set_component_classes(classes);
     let (drc, _) = DrcEngine::with_rules_text(&expr, rules.text.as_deref(), &rules.name);
     let largest = worst_courtyard_clearance(&drc);
-    let footprint_bboxes = (0..board.footprints.len()).map(|index| expr.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let footprint_bboxes = crate::pcb::board::indices(&board.footprints).map(|index| expr.bounding_box(ItemId::Footprint(index))).collect();
     let state = Some(expr.into_state());
     let mut board = board;
     for footprint in &mut board.footprints {
@@ -291,12 +291,12 @@ fn answer(cached: &mut Cached, source: &Board, moving: Vec<usize>, items: &[Kiid
                         (0..courtyard.outline_count()).map(|outline| courtyard.coutline(outline).cpoints().to_vec()).collect::<Vec<_>>()
                     })
                     .collect();
-                conflicts.push(Conflict { item: cached.board.footprints[index as usize].uuid, kind: "footprint", outlines });
+                conflicts.push(Conflict { item: cached.board.footprint(index).uuid, kind: "footprint", outlines });
             }
             ItemId::Zone(index) => {
                 let outline = expr.zone_outline(item);
                 let outlines = if outline.outline_count() > 0 { vec![outline.coutline(0).cpoints().to_vec()] } else { Vec::new() };
-                conflicts.push(Conflict { item: cached.board.zones[index as usize].uuid, kind: "zone", outlines });
+                conflicts.push(Conflict { item: cached.board.zone(index).uuid, kind: "zone", outlines });
             }
             _ => {}
         }

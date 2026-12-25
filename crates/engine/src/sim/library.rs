@@ -4,9 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::io_error::IoError;
 use super::model::SimModel;
 use super::spice_grammar::{Rule, parse_source};
-use super::{Reporter, Severity, SimError, files};
+use super::{Reporter, Severity, files};
 
 pub const LIBRARY_FIELD: &str = "Sim.Library";
 pub const NAME_FIELD: &str = "Sim.Name";
@@ -28,7 +29,7 @@ pub struct SimLibrary {
 pub type PathResolver<'a> = &'a mut dyn FnMut(&str, &str, &mut Reporter) -> String;
 
 impl SimLibrary {
-    pub fn create(file_path: &str, reporter: &mut Reporter, resolver: PathResolver) -> Result<SimLibrary, SimError> {
+    pub fn create(file_path: &str, reporter: &mut Reporter, resolver: PathResolver) -> Result<SimLibrary, IoError> {
         let kind = if file_path.ends_with("ibs") { LibraryKind::Ibis } else { LibraryKind::Spice };
         let mut library = SimLibrary { kind, file_path: file_path.to_string(), model_names: Vec::new(), models: Vec::new() };
         match kind {
@@ -50,7 +51,7 @@ impl SimLibrary {
         self.models[index].as_ref()
     }
 
-    fn read_spice_file(&mut self, reporter: &mut Reporter, resolver: PathResolver) -> Result<(), SimError> {
+    fn read_spice_file(&mut self, reporter: &mut Reporter, resolver: PathResolver) -> Result<(), IoError> {
         let mut queue = Vec::new();
         parse_file(&self.file_path.clone(), reporter, resolver, &mut queue, &mut Vec::new());
         self.model_names = queue.iter().map(|(name, _)| name.clone()).collect();
@@ -67,11 +68,11 @@ impl SimLibrary {
     }
 }
 
-pub fn safe_read_file(file_path: &str) -> Result<String, SimError> {
+pub fn safe_read_file(file_path: &str) -> Result<String, IoError> {
     if !files::is_file(Path::new(file_path)) {
-        return Err(SimError(format!("File '{file_path}' does not exist.")));
+        return Err(IoError::new(format!("File '{file_path}' does not exist.")));
     }
-    let bytes = files::read(Path::new(file_path)).map_err(|_| SimError(format!("Cannot open file '{file_path}'.")))?;
+    let bytes = files::read(Path::new(file_path)).map_err(|_| IoError::new(format!("Cannot open file '{file_path}'.")))?;
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(if cfg!(windows) { text.replace("\r\n", "\n") } else { text })
 }
@@ -98,7 +99,7 @@ fn parse_file(file_path: &str, reporter: &mut Reporter, resolver: PathResolver, 
     let contents = match safe_read_file(file_path) {
         Ok(contents) => contents,
         Err(error) => {
-            reporter.report(&error.0, Severity::Error);
+            reporter.report(error.message(), Severity::Error);
             return;
         }
     };

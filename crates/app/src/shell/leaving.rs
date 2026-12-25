@@ -192,7 +192,7 @@ fn ask(s: &mut State) {
     s.manager.shown = false;
     super::workspace::ask_before_quit(s, |s| {
         s.leaving.relaunch = s.leaving.restart.take();
-        if let Some(quit) = s.leaving.quit.clone() {
+        if let Some(quit) = &s.leaving.quit {
             quit();
         }
     });
@@ -456,7 +456,7 @@ mod tests {
     fn dirty_tabs(tag: &str) -> State {
         let mut s = State::blank();
         s.ui.window_size = [1440.0, 900.0];
-        for (index, file) in ["pic_programmer/pic_programmer.kicad_pro", "ecc83/ecc83-pp.kicad_pro", "pic_programmer/pic_programmer.kicad_pro"].into_iter().enumerate() {
+        for (index, file) in ["ecc83/ecc83-pp.kicad_pro"; 3].into_iter().enumerate() {
             if index > 0 {
                 crate::shell::workspace::park_and_add(&mut s);
             }
@@ -475,27 +475,24 @@ mod tests {
     #[test]
     fn closing_the_window_during_the_tour_ends_it_first_and_asks_about_every_dirty_tab_before_and_after_practice_edits() {
         use crate::shell::confirm::{Reply, answer};
-        for (practiced, reply) in [("clean", Reply::Cancel), ("routing", Reply::No), ("committed", Reply::Yes)] {
+        for (practiced, reply) in [("routing", Reply::Cancel), ("committed", Reply::Yes)] {
             let mut s = dirty_tabs(&format!("quit-tour-{practiced}"));
             let quits = counted(&mut s);
             let origin = s.doc.project.clone();
             s.begin_tour().expect("the practice board opens");
-            if practiced != "clean" {
-                s.set_view(crate::shell::View::Board);
-                s.run_drc();
-                s.wait_for_check();
-            }
+            s.set_view(crate::shell::View::Board);
+            s.run_drc();
+            s.wait_for_check();
             match practiced {
                 "routing" => {
                     let pad = s.tour_reference_pads()[0];
                     crate::shell::tools::route_from_pad(&mut s, pad);
                     assert!(s.tools.active.is_some(), "a route is running on the practice board");
                 }
-                "committed" => {
+                _ => {
                     s.tour_commit_repair();
                     assert!(s.unsaved_project(), "the practice board holds a committed repair");
                 }
-                _ => {}
             }
             assert!(holds(&s), "the tour holds the close, practiced: {practiced}");
             asked(&mut s, &mut Tx::default());

@@ -72,6 +72,7 @@ pub struct Request {
     root: PathBuf,
     project: Option<String>,
     sheets: BTreeMap<PathBuf, String>,
+    pub strict: bool,
 }
 
 impl Request {
@@ -84,6 +85,10 @@ impl Request {
         let root = schematic.screens[schematic.top_levels[0].screen].file.clone();
         let project = engine.project.as_ref().filter(|project| project.path == root.with_extension("kicad_pro")).map(|project| project.file.write());
         let sheets = (0..schematic.screens.len()).map(|index| (schematic.screens[index].file.clone(), design.render(DocId::Screen(index)))).collect();
-        Ok(Request { name: name.to_string(), args, root, project, sheets })
+        Ok(Request { name: name.to_string(), args, root, project, sheets, strict: false })
+    }
+
+    pub fn without_schematic(engine: &Engine, name: &str, args: Value) -> Request {
+        Request { name: name.to_string(), args, root: engine.design().dir.clone(), project: None, sheets: BTreeMap::new(), strict: false }
     }
 }

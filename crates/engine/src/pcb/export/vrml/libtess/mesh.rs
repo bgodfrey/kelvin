@@ -4,6 +4,7 @@
 // Reserved. See the notice in mod.rs and http://oss.sgi.com/projects/FreeB/.
 
 use super::Data;
+use super::priorityq::Handle;
 
 pub type VId = u32;
 pub type FId = u32;
@@ -24,7 +25,7 @@ pub struct Vertex {
     pub coords: [f64; 3],
     pub s: f64,
     pub t: f64,
-    pub pq_handle: i64,
+    pub pq_handle: Handle,
 }
 
 #[derive(Debug, Clone)]
@@ -60,7 +61,7 @@ pub const fn sym(e: EId) -> EId {
 }
 
 fn blank_vertex() -> Vertex {
-    Vertex { next: NONE, prev: NONE, an_edge: NONE, data: None, coords: [0.0; 3], s: 0.0, t: 0.0, pq_handle: 0 }
+    Vertex { next: NONE, prev: NONE, an_edge: NONE, data: None, coords: [0.0; 3], s: 0.0, t: 0.0, pq_handle: Handle::Heap(0) }
 }
 
 fn blank_face() -> Face {

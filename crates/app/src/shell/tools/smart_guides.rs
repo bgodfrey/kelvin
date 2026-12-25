@@ -282,11 +282,6 @@ pub fn solve(s: &State, smart: &Smart, raw: V2, grid: V2, magnet: [bool; 2], alt
     guides::solve_slanted(&request, &Slanting { parts: &targets[..targets.len() - outlined], pins: smart.pins })
 }
 
-#[cfg(test)]
-pub fn pins(smart: &Smart) -> [Option<V2>; 2] {
-    smart.pins
-}
-
 pub fn unpin(smart: &mut Smart) {
     smart.pins = [None; 2];
 }
@@ -338,9 +333,9 @@ fn near(smart: &Smart, placed: Extent, window: Extent, ppn: f64) -> (Vec<Target>
     (targets, obstacles)
 }
 
-pub fn scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+pub fn scene(s: &mut State, [at_x, at_y]: [f64; 2], points_per_mm: f64) {
     s.set_view(View::Board);
-    s.canvases[BOARD].jump_to(([at[0] * 1e6, at[1] * 1e6], points_per_mm * 1e-6));
+    s.canvases[BOARD].jump_to(([at_x * 1e6, at_y * 1e6], points_per_mm * 1e-6));
 }
 
 pub fn alignment_scene(s: &mut State, at: [f64; 2], points_per_mm: f64) {
@@ -374,8 +369,8 @@ pub fn slant_scene(s: &mut State, points_per_mm: f64, pinned: bool) {
     super::edit::moved(s, screen(s, start), alt);
     if pinned {
         for pin in [a, b] {
-            let point = screen(s, pin);
-            super::edit::primary(s, &rune::Drag::at_point(rune::Phase::Up, point[0], point[1], 0.0, 0.0, 1), alt);
+            let [point_x, point_y] = screen(s, pin);
+            super::edit::primary(s, &rune::Drag::at_point(rune::Phase::Up, point_x, point_y, 0.0, 0.0, 1), alt);
         }
     }
     let point = screen(s, end);
@@ -417,9 +412,9 @@ pub fn overlay(s: &State, guided: &Guided) -> Vec<El> {
     let mut strokes: Vec<([f32; 2], [f32; 2])> = Vec::new();
     let mut ticked = |from: [f32; 2], to: [f32; 2], axis: usize| {
         strokes.push((from, to));
-        let side = if axis == 0 { [0.0, TICK] } else { [TICK, 0.0] };
+        let [side_x, side_y] = if axis == 0 { [0.0, TICK] } else { [TICK, 0.0] };
         for end in [from, to] {
-            strokes.push(([end[0] - side[0], end[1] - side[1]], [end[0] + side[0], end[1] + side[1]]));
+            strokes.push(([end[0] - side_x, end[1] - side_y], [end[0] + side_x, end[1] + side_y]));
         }
     };
     let mut labels = Vec::new();
@@ -483,20 +478,20 @@ fn length_pill(s: &State, key: String, at: [f32; 2], axis: usize, lines: Vec<Str
 fn centred_on(s: &State, [x, y]: [f32; 2], axis: usize, glyphs: usize, rows: usize) -> El {
     let [width, height] = view_of(s).viewport();
     let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
-    let room = [LABEL_ROOM[0], LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
-    let wide = (glyphs as f32 * 7.2 + 16.0).min(room[0]);
+    let [room_x, room_y] = [LABEL_ROOM[0], LABEL_ROOM[1] + (rows.max(1) - 1) as f32 * LABEL_LINE];
+    let wide = (glyphs as f32 * 7.2 + 16.0).min(room_x);
     let holder = row().key(format!("guide-gap-room-{axis}")).transition(motion::at_once()).instant_changes();
     if axis == 0 {
         let below = y + TICK + 4.0;
-        let top = if below + room[1] <= floor { below } else { y - TICK - 4.0 - room[1] };
-        holder.pin(Some((x - room[0] / 2.0).round()), Some(top.max(0.0).round()), None, None).w(room[0]).justify_center()
+        let top = if below + room_y <= floor { below } else { y - TICK - 4.0 - room_y };
+        holder.pin(Some((x - room_x / 2.0).round()), Some(top.max(0.0).round()), None, None).w(room_x).justify_center()
     } else {
-        let top = (y - room[1] / 2.0).min(floor - room[1]).max(0.0).round();
+        let top = (y - room_y / 2.0).min(floor - room_y).max(0.0).round();
         let right = x + TICK + 4.0;
         if right + wide <= width as f32 {
-            holder.pin(Some(right.round()), Some(top), None, None).h(room[1]).items_center()
+            holder.pin(Some(right.round()), Some(top), None, None).h(room_y).items_center()
         } else {
-            holder.pin(Some((x - TICK - 4.0 - room[0]).round()), Some(top), None, None).w(room[0]).h(room[1]).items_center().justify_end()
+            holder.pin(Some((x - TICK - 4.0 - room_x).round()), Some(top), None, None).w(room_x).h(room_y).items_center().justify_end()
         }
     }
 }
@@ -513,7 +508,3 @@ fn gap_ends(s: &State, gap: &Gap) -> ([f32; 2], [f32; 2]) {
     let at = |along: i32| screen(s, if gap.axis == 0 { V2::new(along, gap.cross) } else { V2::new(gap.cross, along) });
     (at(gap.from), at(gap.to))
 }
-
-#[cfg(test)]
-#[path = "smart_guides_tests.rs"]
-pub(super) mod tests;

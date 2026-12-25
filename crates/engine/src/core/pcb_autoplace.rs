@@ -154,12 +154,12 @@ pub(super) const PLACE_FOOTPRINTS: CommandDef = CommandDef {
 };
 
 fn place_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let list = args.json("placements").as_array().ok_or_else(|| CommandError::argument("placements", "a list is expected".to_string()))?;
+    let list = args.json("placements").as_array().ok_or_else(|| CommandError::bad_argument("placements", "a list is expected"))?;
     let mut placements = Vec::new();
     for entry in list {
-        let id = entry["id"].as_str().and_then(Kiid::parse).ok_or_else(|| CommandError::argument("placements", "each entry names a footprint id, for example {\"id\": \"<footprint id>\", \"at\": [x, y]}; a reference such as U1 is not an id".to_string()))?;
+        let id = entry["id"].as_str().and_then(Kiid::parse).ok_or_else(|| CommandError::bad_argument("placements", "each entry names a footprint id, for example {\"id\": \"<footprint id>\", \"at\": [x, y]}; a reference such as U1 is not an id"))?;
         let at = (entry["at"][0].as_i64(), entry["at"][1].as_i64());
-        let (Some(x), Some(y)) = at else { return Err(CommandError::argument("placements", "each entry has a position [x, y]".to_string())) };
+        let (Some(x), Some(y)) = at else { return Err(CommandError::bad_argument("placements", "each entry has a position [x, y]")) };
         let position = super::pcb_draw::checked_point("placements", [x, y])?;
         placements.push(Placement { footprint: id, position });
     }

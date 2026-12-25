@@ -3,7 +3,9 @@ use std::path::{Component, Path, PathBuf};
 use kelvin_engine::core::{Call, Engine};
 pub use kelvin_plugins::Level;
 pub use kelvin_plugins::project_needs;
+pub use kelvin_plugins::conflicts::note as conflict_note;
 use kelvin_plugins::{Failure, level_for, operation};
+use serde::Deserialize;
 use serde_json::Value;
 
 const PIN: &str = ".kelvin/agent-level";
@@ -41,10 +43,11 @@ impl Access {
         if let Some(root) = &self.root
             && !folder.starts_with(root)
         {
-            self.level.require(Level::All, &design.display().to_string())?;
+            self.level.require(Level::All, &design.display().to_string()).map_err(|failure| Failure { cause: format!("{} and works in {}", failure.cause, root.display()), ..failure })?;
         }
         let level = pinned(&folder)?.map_or(self.level, |pin| pin.min(self.level));
-        Ok(Access { level, root: Some(self.root.clone().unwrap_or(folder)) })
+        let root = self.root.clone().or_else(|| start_folder().filter(|start| folder.starts_with(start)));
+        Ok(Access { level, root: Some(root.unwrap_or(folder)) })
     }
 
     pub fn operation(&self, name: &str, args: &Value) -> Result<(), Failure> {
@@ -113,7 +116,7 @@ impl Access {
             "render" if args["save"].is_string() => self.level.require(Level::Project, "render save"),
             "edit" => {
                 let Some(engine) = engine else { return Ok(()) };
-                let Ok(mut calls) = serde_json::from_value::<Vec<Call>>(args["calls"].clone()) else { return Ok(()) };
+                let Ok(mut calls) = Vec::<Call>::deserialize(&args["calls"]) else { return Ok(()) };
                 self.calls(engine, &mut calls, args["preview"] == true)?;
                 args["calls"] = serde_json::to_value(&calls).expect("calls serialize");
                 Ok(())
@@ -140,6 +143,12 @@ impl Access {
     }
 }
 
+fn start_folder() -> Option<PathBuf> {
+    let start = std::fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let home = std::fs::canonicalize(std::env::home_dir()?).ok()?;
+    (!home.starts_with(&start)).then_some(start)
+}
+
 pub fn pinned_level(design: &Path) -> Option<Level> {
     pinned(&folder_of(design)).ok().flatten()
 }
@@ -155,7 +164,7 @@ fn pinned(folder: &Path) -> Result<Option<Level>, Failure> {
 }
 
 fn folder_of(design: &Path) -> PathBuf {
-    let folder = if design.is_dir() { design } else { design.parent().unwrap_or(Path::new("")) };
+    let folder = if design.is_dir() { design } else { design.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new(".")) };
     let absolute = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
     let existing = absolute.ancestors().find_map(|ancestor| Some((ancestor, std::fs::canonicalize(ancestor).ok()?)));
     let Some((ancestor, mut real)) = existing else { return absolute };
@@ -172,6 +181,8 @@ fn folder_of(design: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::{Access, Level};
 
     #[test]
@@ -187,5 +198,14 @@ mod tests {
         let refused = Access::new(Level::All).entering(&design).unwrap_err();
         assert!(refused.cause.contains("read, design, project and all"), "{refused}");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_bare_file_name_is_a_design_of_the_start_folder_and_holds_the_session_in_it() {
+        let session = Access::new(Level::Project).entering(Path::new("t.kicad_pro")).unwrap();
+        let elsewhere = std::env::temp_dir().join("t.kicad_pro");
+        assert_eq!(session.entering(&elsewhere).unwrap_err().error, "needs level all");
+        let below = session.entering(Path::new("draft/t.kicad_pro")).unwrap();
+        assert!(below.entering(Path::new("t.kicad_pro")).is_ok());
     }
 }

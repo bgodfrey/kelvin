@@ -10,6 +10,7 @@ use kelvin_engine::project::local_settings::{LocalSettings, Opacity, visible_ite
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_engine::settings::layer_settings_utils::VISIBILITY_LAYERS;
 use kelvin_render::pcb::{HighContrastMode, Opacities, ZoneDisplayMode};
+use serde::Deserialize;
 
 use super::super::State;
 use super::super::model::LayerRow;
@@ -119,7 +120,7 @@ impl Appearance {
             hidden: VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|layer| !visible.contains(layer)).collect(),
             hidden_nets: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().hidden_nets.into_iter().collect()).unwrap_or_default(),
             hidden_netclasses: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().hidden_netclasses.into_iter().collect()).unwrap_or_default(),
-            opacity: serde_json::from_value(layers["opacity"].clone()).unwrap_or_default(),
+            opacity: Deserialize::deserialize(&layers["opacity"]).unwrap_or_default(),
             high_contrast: mode_from_index(layers["high_contrast_mode"].as_i64().unwrap_or(0)),
             net_color_mode: engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| super::super::ratsnest::NetColorMode::from_index(local.board().net_color_mode)).unwrap_or_default(),
             ..Appearance::default()

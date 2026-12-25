@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::sim::simulator::ngspice::Ngspice;
 
 use super::spawn::{self, Child, Pipes};
@@ -140,9 +141,9 @@ fn exchange(pipes: Pipes, name: &str, request: &[u8], gate: &mut Gate) -> Result
 }
 
 impl Worker {
-    pub fn installed() -> Result<Worker, String> {
-        let here = std::env::current_exe().map_err(|error| error.to_string())?;
-        beside(&here).map(|program| Worker { program }).ok_or_else(|| format!("The program kelvin is not beside {}, so an agent cannot run a simulation. Install Kelvin again.", here.display()))
+    pub fn installed() -> Result<Worker, IoError> {
+        let here = std::env::current_exe()?;
+        beside(&here).map(|program| Worker { program }).ok_or_else(|| IoError::new(format!("The program kelvin is not beside {}, so an agent cannot run a simulation. Install Kelvin again.", here.display())))
     }
 
     pub fn run(&self, request: &Request, project: &Path, limits: Limits, cancelled: &dyn Fn() -> bool) -> Result<Value, Stop> {
@@ -152,7 +153,7 @@ impl Worker {
 
     pub fn run_with(&self, request: &Request, mut gate: Gate, variables: &[(String, String)], limits: Limits, cancelled: &dyn Fn() -> bool) -> Result<Value, Stop> {
         let body = serde_json::to_vec(request).map_err(broken)?;
-        let library = Ngspice::locate_with(None).map_err(|error| Stop::Broken(error.0))?;
+        let library = Ngspice::locate_with(None).map_err(|error| Stop::Broken(error.into()))?;
         if cancelled() {
             return Err(Stop::Cancelled);
         }

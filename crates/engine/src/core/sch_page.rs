@@ -78,7 +78,7 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     } else if let Some(portrait) = args.opt_bool("portrait") {
         page.set_portrait(portrait);
     }
-    let mut block = current.title_block.clone();
+    let mut block = current.title_block;
     super::pcb_page::patch_title(&mut block, args);
     commit.edit_screen_settings(index, |settings| {
         settings.page = page.clone();

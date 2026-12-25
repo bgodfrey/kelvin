@@ -2,6 +2,8 @@
 // each board item kind (pcbnew/pcb_track.h, pcbnew/pcb_track.cpp, pcbnew/pcb_dimension.h, pcbnew/zone.h,
 // pcbnew/pcb_group.cpp) and FilterCollectorForFreePads of pcbnew/tools/pcb_selection_tool.cpp.
 
+use std::collections::HashMap;
+
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
 use crate::geom::trigo::calc_arc_center;
@@ -38,7 +40,10 @@ pub(super) const SWAP: CommandDef = CommandDef {
 };
 
 pub(super) fn position(design: &Design, id: Kiid) -> Result<V2, CommandError> {
-    let items = top_items(design);
+    position_in(design, id, &top_items(design))
+}
+
+pub(super) fn position_in(design: &Design, id: Kiid, items: &HashMap<Kiid, BoardRef<'_>>) -> Result<V2, CommandError> {
     let item = items.get(&id).copied().ok_or(CommandError::UnknownItem(id))?;
     let position = match item {
         BoardRef::Track(BoardTrack::Track(track)) => Some(track.mid.map_or(track.start, |mid| calc_arc_center(track.start, mid, track.end))),
@@ -139,7 +144,7 @@ fn swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     ids.retain(|id| !matches!(items.get(id), Some(BoardRef::Track(BoardTrack::Track(track))) if track.mid.is_none()));
     refuse_locked(commit, &ids)?;
     if ids.len() < 2 {
-        return Err(CommandError::argument("ids", "a swap needs two items that are not straight tracks".to_string()));
+        return Err(CommandError::bad_argument("ids", "a swap needs two items that are not straight tracks"));
     }
     let context = FlipContext::new(commit.design().pcb());
     for pair in ids.windows(2) {

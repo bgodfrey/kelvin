@@ -129,7 +129,7 @@ fn option_row(s: &State, at: usize) -> El {
         .on_press_tx(move |s: &mut State, tx| s.fp_fields_choose(at, tx))
         .child(mark)
         .children(swatch)
-        .child(Cut::Middle.text(choice.label.clone()).font(ty::LABEL).color(c.ink))
+        .child(Cut::Middle.text(&choice.label).font(ty::LABEL).color(c.ink))
 }
 
 pub fn view(s: &State, t: &FpFields) -> Option<El> {

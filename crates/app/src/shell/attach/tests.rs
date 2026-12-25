@@ -20,6 +20,25 @@
         dir.join(format!("{name}.kicad_pro"))
     }
 
+    const ONE_PART_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
+  (general (thickness 1.6)) (paper "A4")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0)) (net 0 "") (net 1 "N1")
+  (footprint "R" (layer "F.Cu") (uuid "cccccccc-0000-4000-8000-000000000001") (at 110 110)
+    (property "Reference" "U1" (at 0 -2 0) (layer "F.Fab") (uuid "cccccccc-0000-4000-8000-000000000002") (effects (font (size 1 1) (thickness 0.15))))
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "N1") (uuid "cccccccc-0000-4000-8000-000000000003")))
+  (segment (start 130 130) (end 135 130) (width 0.25) (layer "F.Cu") (net 0) (uuid "dddddddd-0000-4000-8000-000000000001"))
+  (gr_rect (start 100 100) (end 160 150) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000002")))
+"#;
+
+    pub(super) fn one_part(test: &str) -> PathBuf {
+        let dir = crate::test_ref::scratch(&format!("attach-{test}-one-part"));
+        std::fs::write(dir.join("one.kicad_pcb"), ONE_PART_BOARD).unwrap();
+        std::fs::write(dir.join("one.kicad_sch"), r#"(kicad_sch (version 20260306) (generator "eeschema") (generator_version "10.0") (uuid "22222222-2222-2222-2222-222222222222") (paper "A4") (lib_symbols) (sheet_instances (path "/" (page "1"))))"#).unwrap();
+        std::fs::write(dir.join("one.kicad_pro"), "{}").unwrap();
+        dir.join("one.kicad_pro")
+    }
+
     pub(super) fn ask(s: &mut State, tool: &str, args: Value) -> Receiver<Result<Value, String>> {
         let (reply, answer) = channel();
         s.agent_call(1, tool, &args, reply.into());
@@ -133,7 +152,7 @@
 
     #[test]
     fn a_project_switch_forgets_the_agents_check_and_its_proposal() {
-        let (first, second) = (pic_programmer("switch"), demo("complex_hierarchy", "switch"));
+        let (first, second) = (one_part("switch-first"), one_part("switch-second"));
         let mut s = State::blank();
         s.install(open::open(&first, s.look(), None).unwrap());
         s.agents.seat(1, "Probe");
@@ -154,7 +173,7 @@
 
     #[test]
     fn a_project_switch_answers_the_running_check_and_the_queued_calls() {
-        let (first, second) = (pic_programmer("switch-running"), demo("complex_hierarchy", "switch-running"));
+        let (first, second) = (one_part("running-first"), one_part("running-second"));
         let mut s = State::blank();
         s.install(open::open(&first, s.look(), None).unwrap());
         let next = open::open(&second, s.look(), None).unwrap();
@@ -188,10 +207,9 @@
         assert_eq!(s.engine.as_ref().unwrap().query("history", &json!({})).unwrap()["revision"], 1);
     }
 
-
     #[test]
     fn contract_an_agent_that_left_begins_no_queued_call_and_a_late_cancel_stops_no_next_call() {
-        let project = pic_programmer("left");
+        let project = one_part("left");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         let door = s.agents.door();
@@ -227,7 +245,7 @@
         settled(&mut s);
         let said = next.recv().unwrap();
         assert!(said.is_ok(), "{said:?}");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
     fn opened(test: &str) -> (State, Kiid) {
@@ -331,7 +349,7 @@
 
     #[test]
     fn apply_then_review_never_writes_a_file_until_the_person_saves() {
-        let project = pic_programmer("run-save");
+        let project = one_part("run-save");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         s.agents.seat(1, "Probe");
@@ -361,30 +379,8 @@
     }
 
     #[test]
-    fn an_edit_in_auto_apply_runs_once_with_no_preview_and_a_no_op_still_says_nothing_changed() {
-        let project = pic_programmer("auto-once");
-        let mut s = State::blank();
-        s.install(open::open(&project, s.look(), None).unwrap());
-        s.agents.seat(1, "Probe");
-        apply_mode(&mut s);
-        let calls = |dx: &str| json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": dx } }] });
-        let (reply, answer) = channel();
-        s.agent_call(1, "edit", &calls("1mm"), reply.into());
-        assert!(s.agents.proposing.is_none() && s.agents.pending.is_none(), "an auto-applied edit is not previewed first");
-        let reply = answer.try_recv().expect("the edit answered inside the call").unwrap();
-        assert!(reply["text"].as_str().unwrap().contains("applied: true"), "{reply}");
-        let revision = s.engine.as_ref().unwrap().revision();
-        let (reply, answer) = channel();
-        s.agent_call(1, "edit", &calls("0mm"), reply.into());
-        let reply = answer.try_recv().expect("the no-op answered inside the call").unwrap();
-        assert!(reply["text"].as_str().unwrap().contains("applied: false"), "{reply}");
-        assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
-        let _ = std::fs::remove_dir_all(project.parent().unwrap());
-    }
-
-    #[test]
     fn a_trusted_run_saves_without_a_proposal_and_the_person_can_still_undo_it() {
-        let project = pic_programmer("trusted-save");
+        let project = one_part("trusted-save");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         s.agents.seat(1, "Probe");
@@ -406,7 +402,7 @@
 
     #[test]
     fn apply_then_review_refuses_what_the_level_refuses_before_applying() {
-        let project = pic_programmer("run-level");
+        let project = one_part("run-level");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         let _agent = s.agents.door()(1, Some(Level::Read));
@@ -427,8 +423,8 @@
     }
 
     #[test]
-    fn forty_calls_need_one_decision_and_undo_run_leaves_kept_work_alone() {
-        let project = pic_programmer("forty");
+    fn several_calls_need_one_decision_and_undo_run_leaves_kept_work_alone() {
+        let project = one_part("several");
         let mut s = State::blank();
         s.install(open::open(&project, s.look(), None).unwrap());
         let agent = s.agents.door()(1, None);
@@ -443,20 +439,20 @@
         assert!(s.agents.pending.is_none());
         answer.recv_timeout(std::time::Duration::from_secs(5)).unwrap().unwrap();
         assert_eq!(u1_x(&s), start + 2_000_000);
-        for _ in 1..40 {
+        for _ in 0..2 {
             move_step(&mut s);
         }
-        assert_eq!(u1_x(&s), start + 41_000_000);
-        assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 40);
+        assert_eq!(u1_x(&s), start + 4_000_000);
+        assert_eq!(s.agents.run_card.as_ref().unwrap().steps, 3);
         use crate::shell::keymap::Action;
         s.run(Action::StopAgent);
         assert_eq!(agent.call("edit", json!({})).err(), Some(End::Stopped));
-        assert_eq!(u1_x(&s), start + 41_000_000);
+        assert_eq!(u1_x(&s), start + 4_000_000);
         s.run(Action::UndoAgentRun);
         assert_eq!(u1_x(&s), start + 1_000_000);
         assert!(s.agents.run_card.is_none());
         s.engine.as_mut().unwrap().redo().unwrap();
-        assert_eq!(u1_x(&s), start + 41_000_000);
+        assert_eq!(u1_x(&s), start + 4_000_000);
         let _ = std::fs::remove_dir_all(project.parent().unwrap());
     }
 

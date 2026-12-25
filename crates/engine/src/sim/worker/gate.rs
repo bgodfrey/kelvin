@@ -142,7 +142,7 @@ mod open {
         let refused = |folder: &OwnedFd, name: &str, error: std::io::Error| {
             let mut about: libc::stat = unsafe { std::mem::zeroed() };
             let name = CString::new(name).expect("the gate refuses a nul");
-            let known = unsafe { libc::fstatat(folder.as_raw_fd(), name.as_ptr(), &mut about, libc::AT_SYMLINK_NOFOLLOW) } == 0;
+            let known = unsafe { libc::fstatat(folder.as_raw_fd(), name.as_ptr(), &raw mut about, libc::AT_SYMLINK_NOFOLLOW) } == 0;
             match (known, error.kind()) {
                 (true, _) if about.st_mode & libc::S_IFMT == libc::S_IFLNK => Err(LINK),
                 (_, std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),

@@ -146,16 +146,18 @@ impl Extent {
     pub(super) const EMPTY: Extent = Extent { lo: [f64::INFINITY; 2], hi: [f64::NEG_INFINITY; 2] };
 
     pub(super) fn join(self, other: Extent) -> Extent {
-        Extent { lo: [self.lo[0].min(other.lo[0]), self.lo[1].min(other.lo[1])], hi: [self.hi[0].max(other.hi[0]), self.hi[1].max(other.hi[1])] }
+        let ([ax0, ay0], [ax1, ay1], [bx0, by0], [bx1, by1]) = (self.lo, self.hi, other.lo, other.hi);
+        Extent { lo: [ax0.min(bx0), ay0.min(by0)], hi: [ax1.max(bx1), ay1.max(by1)] }
     }
 
     pub(super) fn add(self, p: [i32; 2]) -> Extent {
-        let p = [f64::from(p[0]), f64::from(p[1])];
-        Extent { lo: [self.lo[0].min(p[0]), self.lo[1].min(p[1])], hi: [self.hi[0].max(p[0]), self.hi[1].max(p[1])] }
+        let p = p.map(f64::from);
+        self.join(Extent { lo: p, hi: p })
     }
 
     pub(super) fn area(self) -> f64 {
-        (self.hi[0] - self.lo[0]).max(0.0) * (self.hi[1] - self.lo[1]).max(0.0)
+        let ([x0, y0], [x1, y1]) = (self.lo, self.hi);
+        (x1 - x0).max(0.0) * (y1 - y0).max(0.0)
     }
 }
 

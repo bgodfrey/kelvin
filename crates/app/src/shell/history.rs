@@ -170,9 +170,9 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
             .label(if on { format!("{}, current step", entry.label) } else if future { format!("{}, undone", entry.label) } else { entry.label.clone() })
             .on_press(move |s: &mut State| s.scrub_to(i + 1))
             .children(indent.then(|| el().w(16.0)))
-            .child(Cut::Tail.text(entry.label.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).min_w(0.0).shrink())
+            .child(Cut::Tail.text(&entry.label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).min_w(0.0).shrink())
             .child(el().grow(1.0))
-            .child(text(entry.author.clone()).font(ty::LABEL).color(ink))
+            .child(text(&entry.author).font(ty::LABEL).color(ink))
     };
     let mut rows: Vec<El> = Vec::new();
     let mut i = 0;
@@ -198,7 +198,7 @@ pub fn popover(s: &State, frame: &Frame) -> Option<El> {
         let help = entries[i..end].iter().map(|entry| entry.label.clone()).collect::<Vec<_>>().join(", ");
         let expanded = s.ui.feedback.history_expanded == Some(i);
         let row_el = history_row(format!("history-run{i}"), on, c)
-            .label(label.clone())
+            .label(&label)
             .help(help)
             .on_press(move |s: &mut State| {
                 if many {

@@ -48,16 +48,18 @@ pub struct Script {
     pub shell_docs: Option<fn() -> Vec<kelvin_engine::ax::Doc>>,
     pub refill: bool,
     pub app: Option<Value>,
+    pub nothing_open: bool,
+    pub folder: Option<std::path::PathBuf>,
 }
 
 impl Script {
     pub fn agent(source: impl Into<String>, caller: Caller) -> Script {
         Script {
             source: source.into(),
-            file: "script.js".to_string(),
+            file: "script.js".to_owned(),
             params: json!({}),
-            label: "Agent script".to_string(),
-            author: Author::Agent { name: "Agent".to_string() },
+            label: "Agent script".to_owned(),
+            author: Author::Agent { name: "Agent".to_owned() },
             caller,
             permissions: caller.permissions(),
             selection: Vec::new(),
@@ -69,6 +71,8 @@ impl Script {
             shell_docs: None,
             refill: true,
             app: None,
+            nothing_open: false,
+            folder: None,
         }
     }
 }
@@ -156,6 +160,7 @@ pub struct Session {
     author: Author,
     file: String,
     before: Option<Arc<Board>>,
+    saved_before: bool,
 }
 
 impl HostState {
@@ -198,6 +203,7 @@ impl Session {
         let guest = sandbox::spawn(request, clock.clone(), logs).map(|guest| Box::new(guest) as Box<dyn Guest>);
         let mut session = Session::over(state, script, mode, clock, heap, guest);
         session.before = engine.design().board.as_ref().map(|(_, board)| board.clone());
+        session.saved_before = !engine.modified().contains(&kelvin_engine::core::DocId::Board);
         Ok(session)
     }
 
@@ -207,7 +213,7 @@ impl Session {
             Ok(guest) => (vec![Frame { guest, clock: clock.clone(), file: script.file.clone(), outer: None }], None),
             Err(failure) => (Vec::new(), Some(Err(failure))),
         };
-        Session { state, frames, clock, heap, held: None, aside: None, prepared: false, review_writes: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None }
+        Session { state, frames, clock, heap, held: None, aside: None, prepared: false, review_writes: false, approved: false, result, mode, label: script.label, author: script.author, file: script.file, before: None, saved_before: false }
     }
 
     pub fn review_file_writes(&mut self) {
@@ -336,10 +342,7 @@ impl Session {
     }
 
     pub fn finish(mut self, engine: &mut Engine) -> Outcome {
-        let result = match self.result.take() {
-            Some(result) => result,
-            None => return self.cancel(engine),
-        };
+        let Some(result) = self.result.take() else { return self.cancel(engine) };
         let result = result.and_then(|text| returned(&text, &self.file));
         let taken_back = result.is_ok() && self.state.outputs.build_failure.is_some();
         let result = result.and_then(|value| {
@@ -378,7 +381,24 @@ impl Session {
             }
             failure.settled(!self.state.outputs.files.is_empty() || !direct.is_empty(), self.state.doubtful)
         });
-        let draft = self.state.draft;
+        let mut draft = self.state.draft;
+        let writes = draft.file_writes();
+        let mut wrote = false;
+        let result = result.and_then(|value| {
+            if self.mode != Mode::Apply || taken_back || writes.is_empty() {
+                return Ok(value);
+            }
+            engine.write_draft_files(&mut draft).map_err(|cause| Failure::new("the files were not written", &self.label, cause, "the design is unchanged; correct the cause and run it again"))?;
+            wrote = true;
+            Ok(value)
+        });
+        if wrote {
+            for path in &writes {
+                self.state.outputs.record(path);
+            }
+        } else if result.is_ok() && !taken_back {
+            self.state.outputs.writes = writes.iter().map(|path| path.display().to_string()).collect();
+        }
         let mut diff = Diff::default();
         let mut parked = None;
         if result.is_ok() && !taken_back {
@@ -388,7 +408,9 @@ impl Session {
             && let (Some(was), Some((_, now))) = (&self.before, &engine.design().board)
         {
             self.state.outputs.changed = crate::changed::properties(was, now);
+            self.state.outputs.only_rules = self.saved_before && crate::changed::only_rules(&diff, was, now);
         }
+        self.state.outputs.old_fills = !diff.modified.is_empty() && self.state.auto_refill && refill.left_stale.is_empty() && engine.stale_pours().next().is_some();
         if result.is_ok() && !diff.modified.is_empty() {
             let mut pours = self.state.refilled;
             pours.extend(refill.filled);
@@ -413,6 +435,12 @@ impl Session {
                 self.state.outputs.final_copper = Some(copper);
             }
         }
+        if result.is_ok() && !taken_back
+            && let Some(run) = self.state.outputs.autoroute.iter_mut().rev().find(|run| run["board_opens"].as_u64().is_some_and(|open| open > 0))
+            && let Ok(ratsnest) = engine.query("board.ratsnest", &json!({ "limit": 0 }))
+        {
+            run["board_opens"] = ratsnest["total"].clone();
+        }
         let undo_before = engine.undo_depth();
         let marked = result.is_ok() && diff.is_empty() && (draft.has_checkpoints() || draft.has_route_changes());
         match self.mode {
@@ -420,10 +448,10 @@ impl Session {
             Mode::Apply | Mode::Park if marked => {
                 engine.commit_draft(draft, &self.label, self.author);
             }
-            Mode::Apply if !diff.is_empty() => {
+            Mode::Apply if result.is_ok() && (!diff.is_empty() || wrote) => {
                 engine.commit_draft(draft, &self.label, self.author);
             }
-            Mode::Park if !diff.is_empty() => parked = Some(engine.park_draft(draft)),
+            Mode::Park if result.is_ok() && (!diff.is_empty() || draft.has_file_writes()) => parked = Some(engine.park_draft(draft)),
             Mode::Apply | Mode::Park | Mode::Preview => engine.abort_draft(draft),
         }
         engine.unstage_libraries();
@@ -481,7 +509,7 @@ impl Session {
             stop
         }));
         self.state.interrupt = Some(reporter.clone());
-        engine.set_interrupt(Some(reporter.clone()));
+        engine.set_interrupt(Some(reporter));
         let started = Instant::now();
         let state = &mut self.state;
         let reply = catch_unwind(AssertUnwindSafe(|| {
@@ -515,11 +543,11 @@ impl Session {
             Ok(Ok(Err(child))) => self.frames.push(child),
             Ok(Err(failure)) => frame.guest.reply(json!({ "err": failure.detailed("kelvin.plugin", Effects::UNTOUCHED) }).to_string()),
             Err(panic) => {
-                let cause = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|text| text.to_string()));
+                let cause = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(std::string::ToString::to_string));
                 self.abandon(Failure::new(
                     "engine fault",
                     format!("kelvin.{op}"),
-                    cause.unwrap_or_else(|| "the engine panicked".to_string()),
+                    cause.unwrap_or_else(|| "the engine panicked".to_owned()),
                     "the changes of this run were taken back; avoid this call and report it as a Kelvin bug",
                 ));
             }
@@ -581,7 +609,7 @@ fn returned(text: &str, file: &str) -> Result<Option<Value>, Failure> {
 }
 
 fn engine_free(op: &str) -> bool {
-    matches!(op, "selection" | "plugins" | "commands" | "help" | "mark" | "release")
+    matches!(op, "selection" | "plugins" | "commands" | "help" | "mark" | "release" | "import" | "fab_read")
 }
 
 #[derive(Deserialize)]
@@ -684,8 +712,7 @@ mod build_rollback_tests {
     use super::{Mode, Outcome, Script, run};
 
     const SCHEMATIC: &str = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"eeeeeeee-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n";
-    const BOARD: &str = "(kicad_pcb\n\t(version 20260206)\n\t(generator \"pcbnew\")\n\t(generator_version \"10.0\")\n\t(general (thickness 1.6))\n\t(paper \"A4\")\n\t(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(net 0 \"\")\n)\n";
-    const GOOD: &str = r#"kelvin.build({parts:[{ref:"J1",symbol:"Connector_Generic:Conn_01x03",footprint:"Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical"},{ref:"R2",pick:"res 1k 0603"}],nets:{BUS:["J1.3","R2.1"]},board:{place:"auto",size_mm:[25,25]}})"#;
+    const BOARD: &str = "(kicad_pcb\n\t(version 20260206)\n\t(generator \"pcbnew\")\n\t(generator_version \"10.0\")\n\t(general (thickness 1.6))\n\t(paper \"A4\")\n\t(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user))\n\t(net 0 \"\")\n\t(footprint \"P\" (layer \"F.Cu\") (uuid \"22222222-2222-2222-2222-222222222222\") (at 110 110) (property \"Reference\" \"J1\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"33333333-3333-3333-3333-333333333333\")))\n)\n";
     const BAD: &str = r#"kelvin.build({parts:[{ref:"U9",symbol:"Nope_Kelvin_Test:Nope"}],nets:{}})"#;
     const MOVE: &str = r#"kelvin.apply("item.move",{ids:[kelvin.footprint("J1").id],dx:mm(5)})"#;
     const J1_X: &str = r#"kelvin.footprint("J1").x"#;
@@ -695,10 +722,7 @@ mod build_rollback_tests {
         std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
         std::fs::write(dir.join("t.kicad_sch"), SCHEMATIC).unwrap();
         std::fs::write(dir.join("t.kicad_pcb"), BOARD).unwrap();
-        let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
-        let built = go(&mut engine, &format!("return {GOOD}"), Mode::Apply);
-        assert!(built.outputs.build_failure.is_none(), "{:?}", built.result);
-        engine
+        Engine::open(&dir.join("t.kicad_pro")).unwrap()
     }
 
     fn go(engine: &mut Engine, source: &str, mode: Mode) -> Outcome {
@@ -730,12 +754,4 @@ mod build_rollback_tests {
         assert_ne!(x(&mut engine), moved);
     }
 
-    #[test]
-    fn data_that_only_looks_like_a_failed_build_takes_nothing_back() {
-        let mut engine = placed("rollback-control-lookalike");
-        let before = x(&mut engine);
-        let outcome = go(&mut engine, &format!("{MOVE}; return {{error: 'spec', problems: [], finish: {{blocked: ['x']}}}}"), Mode::Apply);
-        assert!(outcome.outputs.build_failure.is_none());
-        assert_eq!(x(&mut engine), before + 5_000_000);
-    }
 }

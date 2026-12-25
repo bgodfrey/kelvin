@@ -659,7 +659,7 @@ fn parity_owners() -> std::collections::BTreeMap<String, String> {
 mod tests {
     use super::*;
     use crate::oracle_run::fakes;
-    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, ends, never_ends};
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, ends, never_ends};
 
     fn saved_board(name: &str) -> (PathBuf, PathBuf) {
         let folder = fakes::scratch(name);
@@ -672,7 +672,7 @@ mod tests {
     fn an_oracle_that_ends_early_fails_both_checks_of_a_saved_board_and_the_gate() {
         let (folder, board) = saved_board("pcb-edit");
         let engine = Engine::open(&board).unwrap();
-        for (oracle, reason) in [(ends(dies_with_code_7), "exit code 7"), (early(never_ends), "time limit")] {
+        for (oracle, reason) in [(ends(dies_with_code_7), "exit code 7"), (Oracle { command: never_ends, limit: Duration::from_millis(200) }, "time limit")] {
             let (unconnected, upgraded) = check_saved(&engine, &board, true, oracle);
             let drc = unconnected.expect("the drc check ran").unwrap_err();
             assert!(drc.contains(reason), "{drc}");

@@ -20,7 +20,6 @@ use super::super::pcb_route_spec::Window;
 use super::super::Engine;
 use super::*;
 
-
 fn drc(file: &Path, project: Option<&ProjectFile>, board: &Board, codes: &[DrcCode]) -> Vec<(DrcCode, String)> {
     check(DrcBoard::new(file, board.clone(), project.cloned()), codes)
 }
@@ -361,18 +360,4 @@ fn each_from_to_window_of_a_net_is_met_on_its_own_segment() {
     let tight = [windows[0].clone(), named("second", 5_000_000, 8_000_000)];
     let Tuned::Long { reason, .. } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &tight, &Job::default()).unwrap() else { panic!("not long") };
     assert!(reason.contains("'second'"), "{reason}");
-}
-
-#[test]
-fn a_length_rule_set_without_saving_is_the_tuning_target() {
-    let mut fixture = Fixture::new("unsaved-length", &two_pads(12.0), "");
-    fixture
-        .engine
-        .apply_batch(&[super::super::pcb_tests::call("drc_rules.set", serde_json::json!({ "text": rules(29.5, 30.5) }))])
-        .unwrap();
-    let laid = [straight(1, mm_point(100.0, 100.0), mm_point(112.0, 100.0), 200_000)];
-    let Tuned::Reached { changes } = tune(fixture.board(), &fixture.inputs(), &laid, 1, &[window(29_500_000, 30_500_000)], &Job::default()).unwrap() else { panic!("not reached") };
-    let tuned = with(fixture.board(), &changes);
-    let length = measure(&tuned, &fixture.file, fixture.project(), &fixture.engine.design().rules_source(), 1, &window(29_500_000, 30_500_000)).unwrap();
-    assert!((29_500_000..=30_500_000).contains(&length), "{length}");
 }

@@ -29,7 +29,7 @@ pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receive
             let inputs = Inputs::from_connectivity(board, &connectivity);
             let edges = connectivity.unconnected_edges();
             eprintln!("kelvin: connectivity {:.0} ms, {} ratsnest lines", started.elapsed().as_secs_f64() * 1000.0, edges.len());
-            let _ = send.send(Connected { board: snapshot.clone(), inputs, edges });
+            let _ = send.send(Connected { board: snapshot, inputs, edges });
             if let Some(waker) = waker {
                 waker();
             }

@@ -43,7 +43,7 @@ fn config_value(environment: &Path, key: &str) -> Option<String> {
     let text = String::from_utf8_lossy(&text);
     let lines: Vec<&str> = text.lines().collect();
     let examined = lines.len().saturating_sub(1);
-    lines[..examined].iter().map(|line| line.trim()).find(|line| line.starts_with(key)).map(|line| line.split_once('=').map_or("", |(_, value)| value).trim().to_string())
+    lines[..examined].iter().map(|line| line.trim()).find(|line| line.starts_with(key)).map(|line| line.split_once('=').map_or("", |(_, value)| value).trim().to_owned())
 }
 
 pub fn venv_interpreter(environment: &Path) -> Option<String> {

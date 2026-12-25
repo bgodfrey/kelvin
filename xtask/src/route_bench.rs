@@ -163,12 +163,12 @@ fn parse(args: &[&str]) -> Result<Options, String> {
     let mut options = Options { set: "small".into(), board: None, nets: 8, seed: 1, mode: "walkaround".into(), out: None, steps: false, drc: true, router: "today".into(), fresh: false, vias: true, shove: false, pairs: false, explain: false, field: true, variants: true, keep: None, via_cost: 30_000_000, kicad_drc: false };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
-        let mut value = |name: &str| iter.next().map(|v| v.to_string()).ok_or_else(|| format!("{name} needs a value"));
+        let mut value = |name: &str| iter.next().map(std::string::ToString::to_string).ok_or_else(|| format!("{name} needs a value"));
         match *arg {
             "--set" => options.set = value("--set")?,
             "--board" => options.board = Some(value("--board")?),
-            "--nets" => options.nets = value("--nets")?.parse().map_err(|_| "--nets is a number".to_string())?,
-            "--seed" => options.seed = value("--seed")?.parse().map_err(|_| "--seed is a number".to_string())?,
+            "--nets" => options.nets = value("--nets")?.parse().map_err(|_| "--nets is a number")?,
+            "--seed" => options.seed = value("--seed")?.parse().map_err(|_| "--seed is a number")?,
             "--mode" => options.mode = value("--mode")?,
             "--out" => options.out = Some(PathBuf::from(value("--out")?)),
             "--router" => options.router = value("--router")?,
@@ -179,7 +179,7 @@ fn parse(args: &[&str]) -> Result<Options, String> {
             "--no-vias" => options.vias = false,
             "--shove" => options.shove = true,
             "--no-field" => options.field = false,
-            "--via-cost" => options.via_cost = value("--via-cost")?.parse().map_err(|_| "--via-cost is a length in nanometres".to_string())?,
+            "--via-cost" => options.via_cost = value("--via-cost")?.parse().map_err(|_| "--via-cost is a length in nanometres")?,
             "--keep" => options.keep = Some(PathBuf::from(value("--keep")?)),
             "--no-variants" => options.variants = false,
             "--pairs" => options.pairs = true,
@@ -209,7 +209,7 @@ pub(crate) fn track_length(track: &BoardTrack) -> f64 {
             Some(mid) => ShapeArc::new(t.start, mid, t.end, t.width).length(),
             None => {
                 let d = t.end - t.start;
-                ((d.x as f64).powi(2) + (d.y as f64).powi(2)).sqrt()
+                (f64::from(d.x).powi(2) + f64::from(d.y).powi(2)).sqrt()
             }
         },
         BoardTrack::Via(_) => 0.0,
@@ -268,7 +268,7 @@ fn existing_changed(before: &Existing, after: &Existing, nets: &BTreeSet<i32>, b
             continue;
         }
         let mut normalized = old.clone();
-        normalized.zone_layer_overrides = new.zone_layer_overrides.clone();
+        normalized.zone_layer_overrides = new.zone_layer_overrides;
         if &normalized == new {
             overrides += 1;
             let flashed = Some(ZoneLayerOverride::ForceFlashed);
@@ -642,9 +642,9 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
     let mut steps = Vec::new();
     let mut step_counts: Vec<Value> = Vec::new();
     for k in 1..=count {
-        let t = k as f64 / count as f64;
-        let x = from.x as f64 + (to.x - from.x) as f64 * t;
-        let y = from.y as f64 + (to.y - from.y) as f64 * t + if k % 2 == 0 { 300_000.0 } else { -300_000.0 };
+        let t = f64::from(k) / f64::from(count);
+        let x = f64::from(from.x) + f64::from(to.x - from.x) * t;
+        let y = f64::from(from.y) + f64::from(to.y - from.y) * t + if k % 2 == 0 { 300_000.0 } else { -300_000.0 };
         let (seconds, counts, _) = timed(engine, "route.move", json!({ "at": [x as i64, y as i64] }))?;
         steps.push(seconds);
         if k == count / 2 {
@@ -658,7 +658,7 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
     let next = engine.design().connectivity().and_then(|c| c.unconnected_edges().into_iter().find(|e| e.source_pos != from && e.net != first.net));
     let after_commit = match next {
         Some(next) => {
-            let name = engine.design().pcb().nets[next.net as usize].clone();
+            let name = &engine.design().pcb().nets[next.net as usize];
             let started = timed(engine, "route.start", json!({ "at": at(next.source_pos), "net": name, "layer": "F.Cu", "mode": mode })).ok();
             let _ = timed(engine, "route.cancel", json!({}));
             started
@@ -676,9 +676,9 @@ fn step_record(engine: &mut Engine, edges: &[Edge], mode: &str) -> Result<Value,
         "start_again_counts": warm_counts,
         "cancel_ms": cancel * 1000.0,
         "finish_ms": finished.as_ref().map(|(seconds, ..)| seconds * 1000.0),
-        "finish_counts": finished.as_ref().map(|(_, counts, _)| counts.clone()),
+        "finish_counts": finished.as_ref().map(|(_, counts, _)| counts),
         "start_after_commit_ms": after_commit.as_ref().map(|(seconds, ..)| seconds * 1000.0),
-        "start_after_commit_counts": after_commit.as_ref().map(|(_, counts, _)| counts.clone()),
+        "start_after_commit_counts": after_commit.as_ref().map(|(_, counts, _)| counts),
         "step_ms": { "min": steps[0] * 1000.0, "median": percentile(&steps, 0.5) * 1000.0, "p95": percentile(&steps, 0.95) * 1000.0, "max": steps[steps.len() - 1] * 1000.0 },
         "step_counts_one_step": step_counts,
     }))

@@ -115,7 +115,7 @@ fn new_constraint_data(panel: ConstraintName, name: &str) -> ConstraintData {
         _ => ConstraintKind::BoolInput(false),
     };
     let mut data = ConstraintData::new(name, kind);
-    data.base.constraint_code = get_constraint_code(panel).to_string();
+    data.base.constraint_code = get_constraint_code(panel);
     data.base.is_new = true;
     data
 }
@@ -225,7 +225,7 @@ impl RuleTree {
         {
             base_name = &base_name[..last_space];
         }
-        let new_id = self.add_rule(source.panel_type, Some(&base_name.to_string()));
+        let new_id = self.add_rule(source.panel_type, Some(base_name));
         let rule = self.rule_mut(new_id).expect("the rule was just added");
         let (name, is_new) = (rule.data.base.rule_name.clone(), rule.data.base.is_new);
         rule.data = source.data;

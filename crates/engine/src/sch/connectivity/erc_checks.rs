@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
+use crate::sch::common::unescape_string;
 use crate::sch::erc::describe::shown_text;
 use crate::sch::erc::item::{ErcCode, ErcItem, ItemRef, Marker, Part};
 use crate::sch::erc::screens::{SCH_DIRECTIVE_LABEL_T, SCH_GLOBAL_LABEL_T, SCH_HIER_LABEL_T, SCH_SHEET_T, Screens};
@@ -12,10 +13,10 @@ use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::PinType;
 use crate::sch::screen::SchItem;
 
-use super::connection::escape_net_name;
+use super::connection::{ConnId, escape_net_name, is_bus_label};
 use super::dangling::Dangling;
-use super::graph::{ConnectionGraph, Priority, SgId};
-use super::items::{ItemId, ItemType};
+use super::graph::{ConnectionGraph, Priority, SgId, Subgraph};
+use super::items::{ItemId, ItemType, PinData};
 
 struct Run<'s> {
     settings: &'s ErcSettings,
@@ -39,12 +40,8 @@ impl ConnectionGraph<'_> {
         let mut run = Run { settings, dangling, screens, no_connect_nets: std::collections::HashMap::new() };
         let mut seen_drivers = BTreeSet::new();
         for sg in 0..self.subgraphs.len() {
-            if self.subgraphs[sg].absorbed {
-                continue;
-            }
-            if let Some(driver) = self.subgraphs[sg].driver
-                && !seen_drivers.insert(driver)
-            {
+            let subgraph = &self.subgraphs[sg];
+            if subgraph.absorbed || subgraph.driver.is_some_and(|driver| !seen_drivers.insert(driver)) {
                 continue;
             }
             if run.enabled(ErcCode::DriverConflict) {
@@ -85,7 +82,7 @@ impl ConnectionGraph<'_> {
     }
 
     pub fn item_ref(&self, id: ItemId) -> ItemRef {
-        let item = &self.table.items[id];
+        let item = self.item(id);
         let part = match item.ty {
             ItemType::Pin => Part::Pin(item.sub),
             ItemType::SheetPin => Part::SheetPin(item.sub),
@@ -106,17 +103,12 @@ impl ConnectionGraph<'_> {
     }
 
     fn erc_check_multiple_drivers(&mut self, sg: SgId, run: &mut Run) {
-        if !self.subgraphs[sg].multiple_drivers {
-            return;
-        }
-        let Some(primary) = self.subgraphs[sg].driver else { return };
-        let sheet = self.subgraphs[sg].sheet;
-        let drivers: Vec<ItemId> = self.subgraphs[sg].drivers.iter().copied().collect();
-        for driver in drivers {
+        let Subgraph { multiple_drivers: true, driver: Some(primary), sheet, .. } = self.subgraphs[sg] else { return };
+        for driver in self.subgraphs[sg].drivers.clone() {
             if driver == primary {
                 continue;
             }
-            let item = &self.table.items[driver];
+            let item = self.item(driver);
             let named = matches!(item.ty, ItemType::Label(LabelKind::Global | LabelKind::Hierarchical | LabelKind::Local))
                 || (item.ty == ItemType::Pin && item.pin.as_ref().is_some_and(|p| p.is_power()));
             if !named {
@@ -135,24 +127,24 @@ impl ConnectionGraph<'_> {
                 .sheet_specific(sheet)
                 .sheets(sheet, Some(sheet))
                 .message(message);
-            run.add(erc, self.table.items[driver].start, self.sheet_screen_index(sheet));
+            run.add(erc, self.item(driver).start, self.sheet_screen_index(sheet));
             return;
         }
     }
 
     fn erc_check_bus_to_net_conflicts(&self, sg: SgId, run: &mut Run) {
-        let sheet = self.subgraphs[sg].sheet;
+        let Subgraph { sheet, ref items, .. } = self.subgraphs[sg];
         let (mut net_item, mut bus_item) = (None, None);
-        for &id in &self.subgraphs[sg].items {
-            let item = &self.table.items[id];
+        for &id in items {
+            let item = self.item(id);
             let is_bus = match item.ty {
                 ItemType::Wire | ItemType::Bus | ItemType::Notes => item.ty == ItemType::Bus,
                 ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => {
-                    self.conns_is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, sheet)))
+                    is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, sheet)))
                 }
                 ItemType::SheetPin => {
                     let child = self.design.child_sheet(sheet, (item.screen, item.index)).unwrap_or(sheet);
-                    self.conns_is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, child)))
+                    is_bus_label(&escape_net_name(&shown_text(self.design, &item.text, child)))
                 }
                 _ => continue,
             };
@@ -164,21 +156,17 @@ impl ConnectionGraph<'_> {
         }
         if let (Some(net), Some(bus)) = (net_item, bus_item) {
             let erc = ErcItem::new(ErcCode::BusToNetConflict).sheet_specific(sheet).items(Some(self.item_ref(net)), Some(self.item_ref(bus)));
-            run.add(erc, self.table.items[net].start, self.sheet_screen_index(sheet));
+            run.add(erc, self.item(net).start, self.sheet_screen_index(sheet));
         }
     }
 
-    fn conns_is_bus_label(&self, name: &str) -> bool {
-        let name = crate::sch::common::unescape_string(name);
-        super::connection::parse_bus_vector(&name).is_some() || super::connection::parse_bus_group(&name).is_some()
-    }
 
     fn erc_check_bus_to_bus_conflicts(&self, sg: SgId, run: &mut Run) {
-        let sheet = self.subgraphs[sg].sheet;
+        let Subgraph { sheet, ref items, .. } = self.subgraphs[sg];
         let (mut label, mut port) = (None, None);
-        for &id in &self.subgraphs[sg].items {
+        for &id in items {
             let is_bus = || self.connection(id, sheet).is_some_and(|c| self.conns.is_bus(c));
-            match self.table.items[id].ty {
+            match self.item(id).ty {
                 ItemType::Label(LabelKind::Global) if label.is_none() && is_bus() => label = Some(id),
                 ItemType::SheetPin | ItemType::Label(LabelKind::Hierarchical) if port.is_none() && is_bus() => port = Some(id),
                 _ => {}
@@ -186,64 +174,45 @@ impl ConnectionGraph<'_> {
         }
         let (Some(label), Some(port)) = (label, port) else { return };
         let (Some(label_conn), Some(port_conn)) = (self.connection(label, sheet), self.connection(port, sheet)) else { return };
-        let port_members = self.conns.members(port_conn);
-        let matched = self.conns.members(label_conn).iter().any(|&member| {
+        let port_members = &self.conns.get(port_conn).members;
+        let matched = self.conns.get(label_conn).members.iter().any(|&member| {
             port_members.iter().any(|&test| test != member && self.conns.name(member, false) == self.conns.name(test, false))
         });
         if !matched {
             let erc = ErcItem::new(ErcCode::BusToBusConflict).sheet_specific(sheet).items(Some(self.item_ref(label)), Some(self.item_ref(port)));
-            run.add(erc, self.table.items[label].start, self.sheet_screen_index(sheet));
+            run.add(erc, self.item(label).start, self.sheet_screen_index(sheet));
         }
     }
 
     fn erc_check_bus_to_bus_entry_conflicts(&mut self, sg: SgId, run: &mut Run) {
-        let Some(driver_conn) = self.subgraphs[sg].driver_connection else { return };
-        let sheet = self.subgraphs[sg].sheet;
-        let bus_entry = self.subgraphs[sg].items.iter().copied().find(|&id| self.table.items[id].ty == ItemType::BusWireEntry);
-        let mut conflict = false;
-        let mut bus_wire = None;
-        let mut bus_name = String::new();
-        if let Some(entry) = bus_entry
-            && let Some(wire) = run.dangling.connected_bus_item[entry]
-        {
-            bus_wire = Some(wire);
-            if let (Some(entry_conn), Some(wire_conn)) = (self.connection(entry, sheet), self.connection(wire, sheet)) {
-                conflict = true;
-                bus_name = self.conns.name(wire_conn, false).to_string();
-                let mut test_names = BTreeSet::new();
-                test_names.insert(self.conns.full_local_name(entry_conn));
-                let base_name = self.design.path_human_readable(sheet, false, false);
-                let drivers: Vec<ItemId> = self.subgraphs[sg].drivers.iter().copied().collect();
-                for driver in drivers {
-                    test_names.insert(format!("{base_name}{}", self.name_for_driver(sg, driver)));
-                }
-                for member in self.conns.members(wire_conn) {
-                    if self.conns.is_bus(member) {
-                        if self.conns.members(member).iter().any(|&sub| test_names.contains(&self.conns.full_local_name(sub))) {
-                            conflict = false;
-                        }
-                    } else if test_names.contains(&self.conns.full_local_name(member)) {
-                        conflict = false;
-                    }
-                }
-            }
+        let subgraph = &self.subgraphs[sg];
+        let Some(driver_conn) = subgraph.driver_connection else { return };
+        let (sheet, driver) = (subgraph.sheet, subgraph.driver);
+        let Some(entry) = subgraph.items.iter().copied().find(|&id| self.item(id).ty == ItemType::BusWireEntry) else { return };
+        let Some(wire) = run.dangling.connected_bus_item[entry] else { return };
+        let (Some(entry_conn), Some(wire_conn)) = (self.connection(entry, sheet), self.connection(wire, sheet)) else { return };
+        let mut test_names = BTreeSet::from([self.conns.full_local_name(entry_conn)]);
+        let base_name = self.design.path_human_readable(sheet, false, false);
+        for driver in subgraph.drivers.clone() {
+            test_names.insert(format!("{base_name}{}", self.name_for_driver(sg, driver)));
         }
-        if conflict && self.driver_priority(self.subgraphs[sg].driver) >= Priority::GlobalPowerPin {
-            conflict = false;
+        let named = |member: ConnId| test_names.contains(&self.conns.full_local_name(member));
+        let is_member = self.conns.get(wire_conn).members.iter().any(|&member| {
+            if self.conns.is_bus(member) { self.conns.get(member).members.iter().any(|&sub| named(sub)) } else { named(member) }
+        });
+        if is_member || self.driver_priority(driver) >= Priority::GlobalPowerPin {
+            return;
         }
-        if conflict && let Some(entry) = bus_entry {
-            let net_name = self.conns.name(driver_conn, false).to_string();
-            let message = format!(
-                "Net {} is graphically connected to bus {} but is not a member of that bus",
-                crate::sch::common::unescape_string(&net_name),
-                crate::sch::common::unescape_string(&bus_name)
-            );
-            let erc = ErcItem::new(ErcCode::BusEntryConflict)
-                .sheet_specific(sheet)
-                .items(Some(self.item_ref(entry)), bus_wire.map(|w| self.item_ref(w)))
-                .message(message);
-            run.add(erc, self.table.items[entry].start, self.sheet_screen_index(sheet));
-        }
+        let message = format!(
+            "Net {} is graphically connected to bus {} but is not a member of that bus",
+            unescape_string(self.conns.name(driver_conn, false)),
+            unescape_string(self.conns.name(wire_conn, false))
+        );
+        let erc = ErcItem::new(ErcCode::BusEntryConflict)
+            .sheet_specific(sheet)
+            .items(Some(self.item_ref(entry)), Some(self.item_ref(wire)))
+            .message(message);
+        run.add(erc, self.item(entry).start, self.sheet_screen_index(sheet));
     }
 
     fn erc_check_no_connects(&self, sg: SgId, run: &mut Run) {
@@ -260,12 +229,12 @@ impl ConnectionGraph<'_> {
             let pin = if group.is_some_and(|subgraphs| !subgraphs.contains(&sg)) {
                 None
             } else {
-                subgraph.items.iter().rev().find(|&&id| self.table.items[id].ty == ItemType::Pin).copied()
+                subgraph.items.iter().rev().find(|&&id| self.item(id).ty == ItemType::Pin).copied()
             };
             if !subgraph.hier_pins.is_empty() || !subgraph.hier_ports.is_empty() {
                 let clean = subgraph.items.iter().all(|&id| {
                     !matches!(
-                        self.table.items[id].ty,
+                        self.item(id).ty,
                         ItemType::Pin | ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Directive)
                     )
                 });
@@ -274,7 +243,7 @@ impl ConnectionGraph<'_> {
                 }
             }
             let no_connect_pos = self.table.items[no_connect].start;
-            if subgraph.hier_pins.iter().chain(&subgraph.hier_ports).any(|&id| self.table.items[id].start == no_connect_pos) {
+            if subgraph.hier_pins.iter().chain(&subgraph.hier_ports).any(|&id| self.item(id).start == no_connect_pos) {
                 return;
             }
             if self.nc_pin_at(screen, sheet, no_connect_pos) {
@@ -283,7 +252,7 @@ impl ConnectionGraph<'_> {
             if unique_pins > 1 && run.enabled(ErcCode::NoconnectConnected) {
                 let erc = ErcItem::new(ErcCode::NoconnectConnected).sheet_specific(sheet).sheets(sheet, None);
                 let (erc, position) = match pin {
-                    Some(pin) => (erc.items(Some(self.item_ref(pin)), Some(self.item_ref(no_connect))), self.table.items[pin].start),
+                    Some(pin) => (erc.items(Some(self.item_ref(pin)), Some(self.item_ref(no_connect))), self.item(pin).start),
                     None => (erc.item(self.item_ref(no_connect)), no_connect_pos),
                 };
                 run.add(erc, position, screen);
@@ -297,9 +266,9 @@ impl ConnectionGraph<'_> {
         let mut has_other_connections = false;
         let mut pins: Vec<ItemId> = Vec::new();
         for &id in &subgraph.items {
-            let item = &self.table.items[id];
+            let item = self.item(id);
             if item.ty == ItemType::Pin {
-                let data = item.pin.as_ref().expect("a pin item has pin data");
+                let data = self.pin_data(id);
                 let parent_power = data.parent_global_power || data.parent_local_power;
                 if !has_other_connections && !pins.is_empty() && !parent_power && pins.iter().any(|&other| !self.is_stacked(id, other)) {
                     has_other_connections = true;
@@ -309,13 +278,9 @@ impl ConnectionGraph<'_> {
                 has_other_connections = true;
             }
         }
-        let pin_data = |id: ItemId| self.table.items[id].pin.as_ref().expect("a pin item has pin data");
-        let mut pin = pins.first().copied();
-        if let Some(&power) = pins.iter().find(|&&p| pin_data(p).electrical == PinType::PowerIn && !pin_data(p).is_power()) {
-            pin = Some(power);
-        }
-        if let Some(pin) = pin {
-            let data = pin_data(pin);
+        let unpowered = |&&p: &&ItemId| self.pin_data(p).electrical == PinType::PowerIn && !self.pin_data(p).is_power();
+        if let Some(&pin) = pins.iter().find(unpowered).or(pins.first()) {
+            let data = self.pin_data(pin);
             let lib_parent_power = data.lib_parent_global_power() || data.lib_parent_local_power();
             if !has_other_connections
                 && !data.is_power()
@@ -327,19 +292,23 @@ impl ConnectionGraph<'_> {
             }
             if !has_other_connections && !matches!(data.electrical, PinType::Nc | PinType::Nic) && run.enabled(ErcCode::PinNotConnected) {
                 let erc = ErcItem::new(ErcCode::PinNotConnected).sheet_specific(sheet).sheets(sheet, None).item(self.item_ref(pin));
-                run.add(erc, self.table.items[pin].start, screen);
+                run.add(erc, self.item(pin).start, screen);
             }
         }
         if pins.len() > 1 {
             for &test in &pins {
-                let data = pin_data(test);
+                let data = self.pin_data(test);
                 let lib_parent_power = data.lib_parent_global_power() || data.lib_parent_local_power();
                 if lib_parent_power && self.connected_items(test, sheet).is_empty() && run.enabled(ErcCode::PinNotConnected) {
                     let erc = ErcItem::new(ErcCode::PinNotConnected).sheet_specific(sheet).sheets(sheet, None).item(self.item_ref(test));
-                    run.add(erc, self.table.items[test].start, screen);
+                    run.add(erc, self.item(test).start, screen);
                 }
             }
         }
+    }
+
+    pub fn pin_data(&self, id: ItemId) -> &PinData {
+        self.item(id).pin.as_ref().expect("a pin item has pin data")
     }
 
     fn unique_pins_and_labels(&self, subgraphs: &[SgId]) -> (usize, usize) {
@@ -347,7 +316,7 @@ impl ConnectionGraph<'_> {
         let mut unique_labels = 0;
         for &graph in subgraphs {
             for &id in &self.subgraphs[graph].items {
-                match self.table.items[id].ty {
+                match self.item(id).ty {
                     ItemType::Pin => {
                         if !unique_pins.iter().any(|&other| self.is_stacked(id, other)) {
                             unique_pins.push(id);
@@ -362,8 +331,7 @@ impl ConnectionGraph<'_> {
     }
 
     pub fn is_stacked(&self, a: ItemId, b: ItemId) -> bool {
-        let (ia, ib) = (&self.table.items[a], &self.table.items[b]);
-        let (pa, pb) = (ia.pin.as_ref().expect("a pin item has pin data"), ib.pin.as_ref().expect("a pin item has pin data"));
+        let (ia, ib, pa, pb) = (self.item(a), self.item(b), self.pin_data(a), self.pin_data(b));
         let passive_or_nic = |t: PinType| matches!(t, PinType::Passive | PinType::Nic);
         (ia.screen, ia.index) == (ib.screen, ib.index)
             && ia.start == ib.start
@@ -377,19 +345,17 @@ impl ConnectionGraph<'_> {
             let Some(first) = self.table.first[screen][index] else { return false };
             let unit = self.design.unit_selection(symbol, sheet);
             (first..first + symbol.pins.len())
-                .find(|&id| {
-                    let pin = self.table.items[id].pin.as_ref().expect("a pin item has pin data");
-                    !(pin.unit > 0 && pin.unit != unit) && self.table.items[id].start == point
-                })
-                .is_some_and(|id| self.table.items[id].pin.as_ref().is_some_and(|p| p.electrical == PinType::Nc))
+                .map(|id| (self.item(id).start, self.pin_data(id)))
+                .find(|&(start, pin)| !(pin.unit > 0 && pin.unit != unit) && start == point)
+                .is_some_and(|(_, pin)| pin.electrical == PinType::Nc)
         })
     }
 
     fn erc_check_dangling_wire_endpoints(&self, sg: SgId, run: &mut Run) {
-        let sheet = self.subgraphs[sg].sheet;
+        let Subgraph { sheet, ref items, .. } = self.subgraphs[sg];
         let screen = self.sheet_screen_index(sheet);
-        for &id in &self.subgraphs[sg].items {
-            let item = &self.table.items[id];
+        for &id in items {
+            let item = self.item(id);
             let message = match item.ty {
                 ItemType::Wire => "Unconnected wire endpoint",
                 ItemType::BusWireEntry => "Unconnected wire to bus entry",
@@ -409,33 +375,33 @@ impl ConnectionGraph<'_> {
         if subgraph.driver.is_some() {
             return;
         }
-        let wires: Vec<ItemId> =
-            subgraph.items.iter().copied().filter(|&id| matches!(self.table.items[id].ty, ItemType::Wire | ItemType::BusWireEntry)).collect();
-        if let Some(&first) = wires.first() {
-            let erc = ErcItem::new(ErcCode::WireDangling).sheet_specific(subgraph.sheet).items(Some(self.item_ref(first)), wires.get(1).map(|&w| self.item_ref(w)));
-            run.add(erc, self.table.items[first].start, self.sheet_screen_index(subgraph.sheet));
+        let mut wires = subgraph.items.iter().copied().filter(|&id| matches!(self.item(id).ty, ItemType::Wire | ItemType::BusWireEntry));
+        if let Some(first) = wires.next() {
+            let erc = ErcItem::new(ErcCode::WireDangling).sheet_specific(subgraph.sheet).items(Some(self.item_ref(first)), wires.next().map(|w| self.item_ref(w)));
+            run.add(erc, self.item(first).start, self.sheet_screen_index(subgraph.sheet));
         }
     }
 
     fn erc_check_labels(&mut self, sg: SgId, run: &mut Run) {
-        let Some(driver_conn) = self.subgraphs[sg].driver_connection else { return };
+        let subgraph = &self.subgraphs[sg];
+        let Some(driver_conn) = subgraph.driver_connection else { return };
         if self.conns.is_bus(driver_conn) {
             return;
         }
-        let sheet = self.subgraphs[sg].sheet;
+        let sheet = subgraph.sheet;
         let screen = self.sheet_screen_index(sheet);
-        let mut has_nc = self.subgraphs[sg].no_connect.is_some();
-        let has_pins = |graph: &ConnectionGraph, s: SgId| graph.subgraphs[s].items.iter().filter(|&&id| graph.table.items[id].ty == ItemType::Pin).count();
+        let mut has_nc = subgraph.no_connect.is_some();
+        let count_pins = |graph: &ConnectionGraph, subgraph: &Subgraph| subgraph.items.iter().filter(|&&id| graph.item(id).ty == ItemType::Pin).count();
         let report = |run: &mut Run, graph: &ConnectionGraph, text: ItemId, code: ErcCode| {
             if run.enabled(code) {
                 let erc = ErcItem::new(code).sheet_specific(sheet).item(graph.item_ref(text));
-                run.add(erc, graph.table.items[text].start, screen);
+                run.add(erc, graph.item(text).start, screen);
             }
         };
-        let pin_count = has_pins(self, sg);
+        let pin_count = count_pins(self, subgraph);
         let mut label_map: BTreeMap<u8, Vec<ItemId>> = BTreeMap::new();
-        for &id in &self.subgraphs[sg].items {
-            let rank = match self.table.items[id].ty {
+        for &id in &subgraph.items {
+            let rank = match self.item(id).ty {
                 ItemType::Label(LabelKind::Local) => 0,
                 ItemType::Label(LabelKind::Global) => 1,
                 ItemType::Label(LabelKind::Hierarchical) => 2,
@@ -450,48 +416,28 @@ impl ConnectionGraph<'_> {
         if label_map.is_empty() {
             return;
         }
-        for (_, parents) in &self.subgraphs[sg].bus_parents {
-            for &parent in parents {
-                if self.subgraphs[parent].no_connect.is_some() {
-                    has_nc = true;
-                    break;
-                }
-                let mut hp = self.subgraphs[parent].hier_parent;
-                while let Some(h) = hp {
-                    if self.subgraphs[h].no_connect.is_some() {
-                        has_nc = true;
-                        break;
-                    }
-                    hp = self.subgraphs[h].hier_parent;
-                }
-            }
-        }
+        has_nc |= subgraph.bus_parents.iter().flat_map(|(_, parents)| parents).any(|&parent| {
+            let mut chain = std::iter::successors(Some(&self.subgraphs[parent]), |s| s.hier_parent.map(|h| &self.subgraphs[h]));
+            chain.any(|s| s.no_connect.is_some())
+        });
         let net_name = self.resolved_subgraph_name(sg);
         if pin_count > 1 {
             return;
         }
+        let in_hierarchy = |s: &Subgraph| !s.hier_pins.is_empty() || !s.hier_ports.is_empty();
         for (rank, labels) in label_map {
             for text in labels {
                 let (mut all_pins, mut local_pins) = (pin_count, pin_count);
                 let mut has_local_hierarchy = false;
-                if !self.subgraphs[sg].hier_pins.is_empty() || !self.subgraphs[sg].hier_ports.is_empty() {
-                    let ports: Vec<ItemId> = self.subgraphs[sg].hier_ports.iter().copied().collect();
-                    let mut port_names = BTreeSet::new();
-                    for port in ports {
-                        port_names.insert(self.name_for_driver(sg, port));
-                    }
-                    if self.subgraphs[sg].hier_pins.len() + port_names.len() > 1 {
-                        has_local_hierarchy = true;
-                    }
-                    'parents: for (_, parents) in &self.subgraphs[sg].bus_parents {
-                        for &parent in parents {
+                if in_hierarchy(&self.subgraphs[sg]) {
+                    let ports = self.subgraphs[sg].hier_ports.clone();
+                    let port_names: BTreeSet<String> = ports.into_iter().map(|port| self.name_for_driver(sg, port)).collect();
+                    let subgraph = &self.subgraphs[sg];
+                    has_local_hierarchy = subgraph.hier_pins.len() + port_names.len() > 1
+                        || subgraph.bus_parents.iter().flat_map(|(_, parents)| parents).any(|&parent| {
                             let p = &self.subgraphs[parent];
-                            if p.sheet == sheet && (!p.hier_pins.is_empty() || !p.hier_ports.is_empty()) {
-                                has_local_hierarchy = true;
-                                break 'parents;
-                            }
-                        }
-                    }
+                            p.sheet == sheet && in_hierarchy(p)
+                        });
                 }
                 if let Some(neighbors) = self.net_name_to_subgraphs.get(&net_name) {
                     for &neighbor in neighbors {
@@ -502,13 +448,11 @@ impl ConnectionGraph<'_> {
                         if n.no_connect.is_some() {
                             has_nc = true;
                         }
-                        let neighbor_pins = has_pins(self, neighbor);
+                        let neighbor_pins = count_pins(self, n);
                         all_pins += neighbor_pins;
                         if n.sheet == sheet {
                             local_pins += neighbor_pins;
-                            if !n.hier_pins.is_empty() || !n.hier_ports.is_empty() {
-                                has_local_hierarchy = true;
-                            }
+                            has_local_hierarchy |= in_hierarchy(n);
                         }
                     }
                 }
@@ -528,10 +472,10 @@ impl ConnectionGraph<'_> {
             let screen = self.sheet_screen_index(sheet);
             for index in run.screens.items_of_type(screen, SCH_GLOBAL_LABEL_T) {
                 let id = self.label_id(screen, index);
-                let name = escape_net_name(&shown_text(self.design, &self.table.items[id].text, sheet));
+                let name = escape_net_name(&shown_text(self.design, &self.item(id).text, sheet));
                 label_data
                     .entry(name)
-                    .and_modify(|entry| *entry = (entry.0 + 1, None, sheet))
+                    .and_modify(|(count, item, last_sheet)| (*count, *item, *last_sheet) = (*count + 1, None, sheet))
                     .or_insert((1, Some(id), sheet));
             }
         }
@@ -540,7 +484,7 @@ impl ConnectionGraph<'_> {
                 && let Some(item) = item
             {
                 let erc = ErcItem::new(ErcCode::SingleGlobalLabel).item(self.item_ref(item)).sheet_specific(sheet).sheets(sheet, None);
-                run.add(erc, self.table.items[item].start, self.sheet_screen_index(sheet));
+                run.add(erc, self.item(item).start, self.sheet_screen_index(sheet));
             }
         }
     }
@@ -557,7 +501,7 @@ impl ConnectionGraph<'_> {
                 let id = self.label_id(screen, index.expect("OfType gives no marker"));
                 if run.dangling.start[id] {
                     let erc = ErcItem::new(ErcCode::LabelNotConnected).sheet_specific(sheet).item(self.item_ref(id));
-                    run.add(erc, self.table.items[id].start, screen);
+                    run.add(erc, self.item(id).start, screen);
                 }
                 run.screens.advance(screen, &mut cursor);
             }
@@ -574,10 +518,10 @@ impl ConnectionGraph<'_> {
                     let id = self.label_id(screen, index.expect("OfType gives no marker"));
                     let message = format!(
                         "Hierarchical label '{}' in root sheet cannot be connected to non-existent parent sheet",
-                        shown_text(design, &self.table.items[id].text, sheet)
+                        shown_text(design, &self.item(id).text, sheet)
                     );
                     let erc = ErcItem::new(ErcCode::PinNotConnected).item(self.item_ref(id)).message(message);
-                    run.add(erc, self.table.items[id].start, screen);
+                    run.add(erc, self.item(id).start, screen);
                     run.screens.advance(screen, &mut cursor);
                 }
             }
@@ -605,7 +549,7 @@ impl ConnectionGraph<'_> {
             }
             if run.dangling.start[id] && run.enabled(ErcCode::PinNotConnected) {
                 let erc = ErcItem::new(ErcCode::PinNotConnected).item(self.item_ref(id)).sheet_specific(sheet).sheets(sheet, None);
-                run.add(erc, self.table.items[id].start, screen);
+                run.add(erc, self.item(id).start, screen);
             }
         }
         if !run.enabled(ErcCode::HierachicalLabel) {
@@ -614,12 +558,12 @@ impl ConnectionGraph<'_> {
         let mut labels: BTreeMap<String, ItemId> = BTreeMap::new();
         let mut matched = BTreeSet::new();
         let child_screen = self.design.schematic.sheet_screens[screen]
-            .get(items[..index].iter().filter(|i| matches!(i, SchItem::Sheet(_))).count())
+            .get(items.iter().take(index).filter(|i| matches!(i, SchItem::Sheet(_))).count())
             .copied();
         if let Some(child_screen) = child_screen {
             for index in run.screens.items_of_type(child_screen, SCH_HIER_LABEL_T) {
                 let id = self.label_id(child_screen, index);
-                let text = shown_text(design, &self.table.items[id].text, text_sheet);
+                let text = shown_text(design, &self.item(id).text, text_sheet);
                 if pins.contains_key(&text) {
                     matched.insert(text);
                 } else {
@@ -633,19 +577,19 @@ impl ConnectionGraph<'_> {
         for (name, pin) in pins {
             let message = format!(
                 "Sheet pin {} has no matching hierarchical label inside the sheet",
-                crate::sch::common::unescape_string(&name)
+                unescape_string(&name)
             );
             let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(pin)).message(message).sheet_specific(sheet).sheets(sheet, None);
-            run.add(erc, self.table.items[pin].start, screen);
+            run.add(erc, self.item(pin).start, screen);
         }
         let (Some(child), Some(child_screen)) = (child, child_screen) else { return };
         for (name, label) in labels {
             let message = format!(
                 "Hierarchical label {} has no matching sheet pin in the parent sheet",
-                crate::sch::common::unescape_string(&name)
+                unescape_string(&name)
             );
             let erc = ErcItem::new(ErcCode::HierachicalLabel).item(self.item_ref(label)).message(message).sheet_specific(child).sheets(child, None);
-            run.add(erc, self.table.items[label].start, child_screen);
+            run.add(erc, self.item(label).start, child_screen);
         }
     }
 }

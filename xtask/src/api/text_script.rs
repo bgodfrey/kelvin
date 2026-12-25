@@ -137,12 +137,12 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         let mut moved = message.clone();
         moved.position = pack_vector2(V2::new(0, 0));
         let width = 150_000;
-        let mut attributes = message.attributes.clone().unwrap_or_default();
+        let mut attributes = message.attributes.unwrap_or_default();
         attributes.stroke_width = Some(ct::Distance { value_nm: width });
         let textbox = ct::TextBox {
             top_left: pack_vector2(V2::new(-1_000_000, -500_000)),
             bottom_right: pack_vector2(V2::new(3_000_000, 700_000)),
-            attributes: Some(attributes.clone()),
+            attributes: Some(attributes),
             text: message.text.clone(),
             ..ct::TextBox::default()
         };

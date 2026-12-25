@@ -10,7 +10,7 @@ pub(super) struct Want {
     pub below: bool,
 }
 
-pub(super) fn place(wants: &[Want], mark: f32, gap: f32, room: [f32; 2]) -> Vec<Area> {
+pub(super) fn place(wants: &[Want], mark: f32, gap: f32, [room_x, room_y]: [f32; 2]) -> Vec<Area> {
     let half = mark / 2.0;
     let mut taken: Vec<Area> = wants.iter().map(|want| [want.at[0] - half, want.at[1] - half, want.at[0] + half, want.at[1] + half]).collect();
     wants
@@ -18,8 +18,8 @@ pub(super) fn place(wants: &[Want], mark: f32, gap: f32, room: [f32; 2]) -> Vec<
         .map(|want| {
             let ([x, y], [w, h]) = (want.at, want.size);
             let at = |left: f32, top: f32| {
-                let left = left.clamp(0.0, (room[0] - w).max(0.0));
-                let top = top.clamp(0.0, (room[1] - h).max(0.0));
+                let left = left.clamp(0.0, (room_x - w).max(0.0));
+                let top = top.clamp(0.0, (room_y - h).max(0.0));
                 [left, top, left + w, top + h]
             };
             let (below, above) = (y + half + gap, y - half - gap - h);

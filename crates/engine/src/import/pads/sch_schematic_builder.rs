@@ -183,8 +183,8 @@ impl<'a> PadsSchSchematicBuilder<'a> {
             }
 
             if attr.height > 0 {
-                let scaled_h = (mils(attr.height) as f64 * PADS_SCH_TEXT_HEIGHT_SCALE) as i32;
-                let scaled_w = (mils(attr.height) as f64 * PADS_SCH_TEXT_WIDTH_SCALE) as i32;
+                let scaled_h = (f64::from(mils(attr.height)) * PADS_SCH_TEXT_HEIGHT_SCALE) as i32;
+                let scaled_w = (f64::from(mils(attr.height)) * PADS_SCH_TEXT_WIDTH_SCALE) as i32;
                 field.text.set_text_size(V2::new(scaled_w, scaled_h), true);
             } else {
                 let field_text_size = mils(50);

@@ -30,7 +30,7 @@ fn inject_marker(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let [x, y] = args.point("point");
     let position = match (i32::try_from(x), i32::try_from(y)) {
         (Ok(x), Ok(y)) => V2::new(x, y),
-        _ => return Err(CommandError::argument("point", "a coordinate is out of range".to_string())),
+        _ => return Err(CommandError::bad_argument("point", "a coordinate is out of range")),
     };
     let warning = args.text("severity") == "warning";
     let marker = PcbMarker {
@@ -43,6 +43,6 @@ fn inject_marker(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let uuid = marker.uuid;
     commit.edit_board_markers(|markers| markers.push(marker))?;
-    commit.output(serde_json::json!({ "id": uuid.to_string() }));
+    commit.output(serde_json::json!({ "id": uuid }));
     Ok(())
 }

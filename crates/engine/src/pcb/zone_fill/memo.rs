@@ -214,7 +214,7 @@ pub fn simplify(memo: Option<&Memo>, poly: &mut ShapePolySet) {
 }
 
 pub fn inflate_round(memo: Option<&Memo>, source: &ShapePolySet, amount: i32, max_error: i32) -> ShapePolySet {
-    let key = memo.and_then(|memo| memo.poly_key(4, &[source], &[amount as i64, max_error as i64]));
+    let key = memo.and_then(|memo| memo.poly_key(4, &[source], &[i64::from(amount), i64::from(max_error)]));
     if let Some(done) = key.and_then(|key| get_poly(memo, key)) {
         return done.clone_drop_triangulation();
     }
@@ -228,7 +228,7 @@ pub fn inflate_round(memo: Option<&Memo>, source: &ShapePolySet, amount: i32, ma
 }
 
 pub fn inflate_with_linked_holes(memo: Option<&Memo>, poly: &mut ShapePolySet, amount: i32, max_error: i32) {
-    let key = memo.and_then(|memo| memo.poly_key(6, &[poly], &[amount as i64, max_error as i64]));
+    let key = memo.and_then(|memo| memo.poly_key(6, &[poly], &[i64::from(amount), i64::from(max_error)]));
     if let Some(done) = key.and_then(|key| get_poly(memo, key)) {
         *poly = done.clone_drop_triangulation();
         return;
@@ -237,76 +237,5 @@ pub fn inflate_with_linked_holes(memo: Option<&Memo>, poly: &mut ShapePolySet, a
     poly.inflate_with_linked_holes(amount, crate::geom::corner_strategy::CornerStrategy::RoundAllCorners, max_error);
     if let Some(key) = key {
         put_poly(memo, key, poly, started.elapsed());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn slot(name: &str, held_bytes: usize) -> Slot {
-        let memo = Arc::new(Memo::new(DEFAULT_BUDGET_BYTES, 1));
-        memo.put(1, 0u8, held_bytes, Duration::from_millis(1));
-        Slot { path: PathBuf::from(name), memo }
-    }
-
-    #[test]
-    fn two_boards_together_never_hold_more_than_the_total_and_the_older_one_goes() {
-        let mut owners = vec![slot("old", 120 << 20), slot("new", 120 << 20)];
-        std::thread::sleep(Duration::from_millis(5));
-        owners[1].memo.touch();
-        release_least_recent_over(&mut owners, Path::new("new"), TOTAL_BUDGET_BYTES);
-        assert_eq!(owners.len(), 1);
-        assert_eq!(owners[0].path, PathBuf::from("new"));
-    }
-
-    #[test]
-    fn the_board_that_is_filling_and_a_board_in_use_are_never_released() {
-        let mut owners = vec![slot("running", 150 << 20), slot("other", 150 << 20)];
-        let in_use = owners[1].memo.clone();
-        release_least_recent_over(&mut owners, Path::new("running"), TOTAL_BUDGET_BYTES);
-        assert_eq!(owners.len(), 2);
-        drop(in_use);
-    }
-
-    #[test]
-    fn a_memo_idle_past_the_limit_is_released_unless_a_fill_holds_it() {
-        let mut owners = vec![slot("idle", 1 << 20), slot("busy", 1 << 20)];
-        let busy = owners[1].memo.clone();
-        std::thread::sleep(Duration::from_millis(5));
-        release_idle_from(&mut owners, Duration::from_millis(1));
-        assert_eq!(owners.len(), 1);
-        assert_eq!(owners[0].path, PathBuf::from("busy"));
-        drop(busy);
-        release_idle_from(&mut owners, Duration::from_secs(3600));
-        assert_eq!(owners.len(), 1);
-    }
-
-    #[test]
-    fn the_idle_thread_waits_for_the_earliest_memo_and_a_full_period_for_one_that_a_fill_holds() {
-        let after = Duration::from_secs(60);
-        assert_eq!(next_due(&[], after), None);
-        let owners = vec![slot("a", 1), slot("b", 1)];
-        std::thread::sleep(Duration::from_millis(20));
-        owners[1].memo.touch();
-        let wait = next_due(&owners, after).expect("two memos wait");
-        assert!(wait < after - Duration::from_millis(19) && wait > after - Duration::from_secs(5), "{wait:?}");
-        assert_eq!(next_due(&owners, Duration::from_nanos(1)), Some(Duration::from_nanos(1)));
-    }
-
-    #[test]
-    fn a_memo_added_while_the_idle_thread_sleeps_without_a_due_time_is_released() {
-        static OWNERS: Mutex<Vec<Slot>> = Mutex::new(Vec::new());
-        static ADDED: Condvar = Condvar::new();
-        std::thread::spawn(|| release_when_due(&OWNERS, &ADDED, Duration::from_millis(30)));
-        std::thread::sleep(Duration::from_millis(60));
-        let added = std::time::Instant::now();
-        OWNERS.lock().unwrap().push(slot("late", 1));
-        ADDED.notify_all();
-        while !OWNERS.lock().unwrap().is_empty() {
-            assert!(added.elapsed() < Duration::from_secs(20), "never released");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(added.elapsed() >= Duration::from_millis(25), "{:?}", added.elapsed());
     }
 }

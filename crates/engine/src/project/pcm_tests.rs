@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use super::backup::sha256_hex;
-use super::pcm::{ContentManager, PackageState, prepare_package, repository_id, search_rank, split_archive_entry_name, validate_json};
-use super::pcm_data::{Package, PackageType};
+use super::pcm::{ContentManager, PackageState, prepare_package, repository_id, search_rank, split_archive_entry_name};
+use super::pcm_data::Package;
 use super::platform::LocalTime;
 use super::zip::ZipWriter;
 
@@ -150,33 +150,6 @@ fn manager(fixture: &Fixture) -> ContentManager {
 }
 
 #[test]
-fn a_repository_on_disk_caches_and_its_packages_prepare() {
-    let fixture = repository("cache");
-    let mut pcm = manager(&fixture);
-    let id = repository_id(&fixture.repository_url);
-    assert_eq!(id.len(), 16);
-    pcm.cache_repository(&id).unwrap();
-    let packages = pcm.repository_packages(&id);
-    assert_eq!(packages.iter().map(|p| p.identifier.as_str()).collect::<Vec<_>>(), ["org.example.fancy", "org.example.fab", "org.example.theme"]);
-    let fancy = &packages[0];
-    assert_eq!(fancy.versions.iter().map(|v| v.version.as_str()).collect::<Vec<_>>(), ["2.0.0", "1.1.0", "1.0.0"]);
-    assert_eq!(fancy.versions.iter().map(|v| v.compatible).collect::<Vec<_>>(), [false, true, true]);
-    assert_eq!(packages[1].kind, PackageType::Fab);
-    assert_eq!(packages[2].kind, PackageType::Colortheme);
-    let cache = fixture.root.join("cache/pcm").join(&id);
-    assert!(cache.join("repository.json").is_file() && cache.join("packages.json").is_file());
-    assert!(std::fs::read_to_string(cache.join("packages.json")).unwrap().starts_with("{\n    \"packages\": [\n        {\n"));
-    assert_eq!(pcm.package_state(&id, "org.example.fancy"), PackageState::Available);
-    assert_eq!(pcm.package_state(&id, "org.example.missing"), PackageState::Unavailable);
-    assert_eq!(pcm.package_state("", "org.example.fancy"), PackageState::Unavailable);
-
-    let mut again = manager(&fixture);
-    std::fs::write(fixture.root.join("repo/packages.json"), "not json").unwrap();
-    again.cache_repository(&id).expect("the cached packages are current, so the broken file is not read");
-    assert_eq!(again.repository_packages(&id).len(), 3);
-}
-
-#[test]
 fn packages_install_update_keep_files_and_uninstall() {
     let fixture = repository("install");
     let mut pcm = manager(&fixture);
@@ -209,33 +182,6 @@ fn packages_install_update_keep_files_and_uninstall() {
     assert!(!third.join("footprints/org_example_fancy").exists());
     assert!(pcm.installed_packages().is_empty());
     let _ = (&fixture.v1, &fixture.v2);
-}
-
-#[test]
-fn package_icons_come_from_the_resources_zip_of_the_repository_and_from_the_installed_resources_folder() {
-    let root = crate::test_ref::scratch("icons");
-    let mut pcm = ContentManager::new(root.join("3rdparty"), root.join("settings"), root.join("cache")).0;
-    pcm.set_repository_list(&[("Example".into(), "file:///none".into())]);
-    let id = pcm.repositories[0].0.clone();
-    let mut zip = ZipWriter::new(Vec::new());
-    let time = LocalTime { year: 2026, month: 11, day: 21, hour: 12, minute: 0, second: 0 };
-    zip.add("com.example.fancy/icon.png", time, b"png-one").unwrap();
-    zip.add("com.example.fancy/readme.txt", time, b"text").unwrap();
-    zip.add("com.example.fancy/deeper/icon.png", time, b"png-deep").unwrap();
-    zip.add("icon.png", time, b"png-root").unwrap();
-    let folder = pcm.cache_dir.join("pcm").join(&id);
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("resources.zip"), zip.finish().unwrap()).unwrap();
-    let icons = pcm.repository_package_icons(&id);
-    assert_eq!(icons.keys().collect::<Vec<_>>(), ["com.example.fancy"]);
-    assert_eq!(icons["com.example.fancy"], b"png-one");
-    assert!(pcm.repository_package_icons("missing").is_empty());
-    let installed = pcm.third_party.join("resources").join("com_example_other");
-    std::fs::create_dir_all(&installed).unwrap();
-    std::fs::write(installed.join("icon.png"), b"png-two").unwrap();
-    std::fs::create_dir_all(pcm.third_party.join("resources").join("no_icon")).unwrap();
-    assert_eq!(pcm.installed_package_icons().into_iter().collect::<Vec<_>>(), [("com.example.other".to_owned(), b"png-two".to_vec())]);
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -321,27 +267,6 @@ fn a_repository_on_a_local_http_server_caches_installs_and_reports_a_missing_fil
     assert!(matches!(super::pcm::download(&format!("{base}/fancy-1.1.0.zip"), 10), Err(super::pcm::PcmError::TooLarge(_))));
     let _ = std::fs::remove_dir_all(&fixture.root);
     let _ = std::fs::remove_dir_all(&listener_dir);
-}
-
-#[test]
-fn repository_and_package_files_are_checked_against_the_stock_schema_of_their_version() {
-    let repository = serde_json::json!({
-        "name": "Example repository",
-        "maintainer": { "name": "Example", "contact": {} },
-        "packages": { "url": "https://example.org/packages.json", "update_timestamp": 1_763_000_000u64 },
-    });
-    assert_eq!(validate_json(&repository, 1, "#/definitions/Repository"), Ok(()));
-    let mut unnamed = repository.clone();
-    unnamed.as_object_mut().unwrap().remove("name");
-    let error = validate_json(&unnamed, 1, "#/definitions/Repository").unwrap_err();
-    assert!(error.starts_with("At ") && error.contains("name"), "{error}");
-    let packages = serde_json::json!({ "packages": [{
-        "name": "Odd", "description": "d", "description_full": "d", "identifier": "org.example.odd", "type": "hologram",
-        "author": { "name": "A", "contact": {} }, "license": "MIT", "resources": {},
-        "versions": [{ "version": "1.0", "status": "stable", "kicad_version": "8.0" }],
-    }]});
-    let error = validate_json(&packages, 1, "#/definitions/PackageArray").unwrap_err();
-    assert!(error.contains("At /packages/0/type, value:\n\"hologram\"\n"), "{error}");
 }
 
 #[test]

@@ -25,19 +25,19 @@ pub struct ShapeArc {
 impl ShapeArc {
     pub fn new(start: V2, mid: V2, end: V2) -> ShapeArc {
         let center = calc_arc_center(start, mid, end);
-        let dx = start.x as f64 - center.x as f64;
-        let dy = start.y as f64 - center.y as f64;
+        let dx = f64::from(start.x) - f64::from(center.x);
+        let dy = f64::from(start.y) - f64::from(center.y);
         ShapeArc { start, mid, end, center, radius: (dx * dx + dy * dy).sqrt() }
     }
 
     pub fn is_ccw(&self) -> bool {
-        let v1 = (self.end.x as i64 - self.mid.x as i64, self.end.y as i64 - self.mid.y as i64);
-        let v2 = (self.start.x as i64 - self.mid.x as i64, self.start.y as i64 - self.mid.y as i64);
+        let v1 = (i64::from(self.end.x) - i64::from(self.mid.x), i64::from(self.end.y) - i64::from(self.mid.y));
+        let v2 = (i64::from(self.start.x) - i64::from(self.mid.x), i64::from(self.start.y) - i64::from(self.mid.y));
         v1.0 * v2.1 - v1.1 * v2.0 > 0
     }
 
     fn angle_to(&self, p: V2) -> EdaAngle {
-        EdaAngle::from_vector(p.x as f64 - self.center.x as f64, p.y as f64 - self.center.y as f64)
+        EdaAngle::from_vector(f64::from(p.x) - f64::from(self.center.x), f64::from(p.y) - f64::from(self.center.y))
     }
 
     pub fn start_angle(&self) -> EdaAngle {
@@ -84,7 +84,7 @@ impl ShapeArc {
         let sa = self.start_angle();
         let c = self.center;
         let ca = self.central_angle();
-        let half_max_error = (max_error as f64 / 2.0).max(1.0);
+        let half_max_error = (f64::from(max_error) / 2.0).max(1.0);
         let external_radius = r;
         let (mut n, effective_error);
         if external_radius < half_max_error || seg_distance(self.start, self.end, self.mid) < half_max_error as i64 {
@@ -92,8 +92,8 @@ impl ShapeArc {
             effective_error = external_radius;
         } else {
             n = arc_to_segment_count(external_radius as i32, max_error, ca);
-            let seg360 = (n as f64 * 360.0 / ca.degrees().abs()) as i32;
-            effective_error = circle_to_end_segment_delta_radius(external_radius as i32, seg360) as f64;
+            let seg360 = (f64::from(n) * 360.0 / ca.degrees().abs()) as i32;
+            effective_error = f64::from(circle_to_end_segment_delta_radius(external_radius as i32, seg360));
         }
         r += effective_error / 2.0;
         n *= 2;
@@ -105,8 +105,8 @@ impl ShapeArc {
         };
         let mut i = 1;
         while i < n {
-            let a = EdaAngle(sa.0 + ca.0 * i as f64 / n as f64);
-            push(V2 { x: ki_round(c.x as f64 + r * a.cos()), y: ki_round(c.y as f64 + r * a.sin()) });
+            let a = EdaAngle(sa.0 + ca.0 * f64::from(i) / f64::from(n));
+            push(V2 { x: ki_round(f64::from(c.x) + r * a.cos()), y: ki_round(f64::from(c.y) + r * a.sin()) });
             i += 2;
         }
         push(self.end);
@@ -114,27 +114,31 @@ impl ShapeArc {
     }
 }
 
-fn isqrt(value: i64) -> i64 {
-    let mut root = (value as f64).sqrt() as i64;
-    while root * root > value {
-        root -= 1;
+fn isqrt(x: i64) -> i64 {
+    const SQRT_MAX: i64 = 3_037_000_499;
+    if x < 0 {
+        return SQRT_MAX;
     }
-    while (root + 1) * (root + 1) <= value {
-        root += 1;
+    let mut r = (x as f64).sqrt() as i64;
+    while r < SQRT_MAX && r * r < x {
+        r += 1;
     }
-    root
+    while r > SQRT_MAX || r * r > x {
+        r -= 1;
+    }
+    r
 }
 
-fn seg_distance(a: V2, b: V2, p: V2) -> i64 {
-    let ab = (b.x as i64 - a.x as i64, b.y as i64 - a.y as i64);
-    let ap = (p.x as i64 - a.x as i64, p.y as i64 - a.y as i64);
+pub(crate) fn seg_distance(a: V2, b: V2, p: V2) -> i64 {
+    let ab = (i64::from(b.x) - i64::from(a.x), i64::from(b.y) - i64::from(a.y));
+    let ap = (i64::from(p.x) - i64::from(a.x), i64::from(p.y) - i64::from(a.y));
     let e = ap.0 * ab.0 + ap.1 * ab.1;
     let squared = if e <= 0 {
         ap.0 * ap.0 + ap.1 * ap.1
     } else {
         let f = ab.0 * ab.0 + ab.1 * ab.1;
         if e >= f {
-            let bp = (p.x as i64 - b.x as i64, p.y as i64 - b.y as i64);
+            let bp = (i64::from(p.x) - i64::from(b.x), i64::from(p.y) - i64::from(b.y));
             bp.0 * bp.0 + bp.1 * bp.1
         } else {
             let g = (ap.0 * ap.0 + ap.1 * ap.1) as f64 - (e as f64 * e as f64) / f as f64;
@@ -147,7 +151,7 @@ fn seg_distance(a: V2, b: V2, p: V2) -> i64 {
 pub fn arc_to_segment_count(radius: i32, error_max: i32, arc_angle: EdaAngle) -> i32 {
     let radius = radius.max(1);
     let error_max = error_max.max(1);
-    let rel_error = error_max as f64 / radius as f64;
+    let rel_error = f64::from(error_max) / f64::from(radius);
     let arc_increment = (180.0 / std::f64::consts::PI * (1.0 - rel_error).acos() * 2.0).min(360.0 / MIN_SEGCOUNT_FOR_CIRCLE);
     let seg_count = ki_round(arc_angle.degrees().abs() / arc_increment);
     seg_count.max(2)
@@ -155,8 +159,8 @@ pub fn arc_to_segment_count(radius: i32, error_max: i32, arc_angle: EdaAngle) ->
 
 pub fn circle_to_end_segment_delta_radius(radius: i32, seg_count: i32) -> i32 {
     let seg_count = if seg_count <= 2 { 3 } else { seg_count };
-    let alpha = std::f64::consts::PI / seg_count as f64;
-    ki_round((radius as f64 * (1.0 - 1.0 / alpha.cos())).abs())
+    let alpha = std::f64::consts::PI / f64::from(seg_count);
+    ki_round((f64::from(radius) * (1.0 - 1.0 / alpha.cos())).abs())
 }
 
 pub fn file_poly(set: &ShapePolySet) -> PolySet {

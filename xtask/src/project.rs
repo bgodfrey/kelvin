@@ -95,7 +95,7 @@ fn rewrite(kind: Kind, text: &str) -> Result<(String, Option<String>), String> {
         }
         Kind::LocalSettings => {
             let local = LocalSettings::parse(text).map_err(|e| e.to_string())?;
-            let version = local.get("meta.version").and_then(|v| v.as_i64());
+            let version = local.get("meta.version").and_then(serde_json::Value::as_i64);
             let older = (version != Some(LOCAL_SETTINGS_SCHEMA_VERSION)).then(|| format!("schema version {version:?}"));
             Ok((local.write(), older))
         }

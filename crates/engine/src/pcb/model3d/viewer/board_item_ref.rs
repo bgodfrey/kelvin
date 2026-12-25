@@ -26,21 +26,3 @@ impl ItemRuns {
         after.checked_sub(1).map(|index| self.starts[index].1)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_object_belongs_to_the_last_item_marked_at_or_before_it() {
-        let mut runs = ItemRuns::default();
-        runs.mark(0, BoardItemRef::Track(4));
-        runs.mark(3, BoardItemRef::Zone(1));
-        runs.mark(3, BoardItemRef::Other);
-        runs.mark(5, BoardItemRef::Pad { footprint: 2, pad: 7 });
-        assert_eq!(runs.item_at(2), Some(BoardItemRef::Track(4)));
-        assert_eq!(runs.item_at(3), Some(BoardItemRef::Other));
-        assert_eq!(runs.item_at(9), Some(BoardItemRef::Pad { footprint: 2, pad: 7 }));
-        assert_eq!(ItemRuns::default().item_at(0), None);
-    }
-}

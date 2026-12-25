@@ -38,9 +38,9 @@ impl Renderer {
             let clear = match only {
                 Some(_) => match items.iter().fold(0, |m, &(_, lane)| m | 1 << lane) {
                     0 => continue,
-                    mask => self.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"),
+                    mask => self.pipelines.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"),
                 },
-                None => &self.clear_pipeline,
+                None => &self.pipelines.clear_pipeline,
             };
             let mut pass = color_pass(encoder, "kelvin coverage", view, load, self.render_stamps());
             pass.set_viewport(0.0, 0.0, self.used.0 as f32, self.used.1 as f32, 0.0, 1.0);
@@ -61,12 +61,12 @@ impl Renderer {
                     pass.set_bind_group(1, &layer.bind, &[]);
                     if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
                         if layer.prim_count > 0 {
-                            pass.set_pipeline(&self.listed_pipelines[pipeline]);
+                            pass.set_pipeline(&self.pipelines.listed_pipelines[pipeline]);
                             pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
                             pass.draw_indirect(culls.arguments(), draw_slot(index, 0));
                         }
                         if layer.tri_count > 0 {
-                            pass.set_pipeline(&self.listed_tri_pipelines[pipeline]);
+                            pass.set_pipeline(&self.pipelines.listed_tri_pipelines[pipeline]);
                             pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
                             pass.draw_indirect(culls.arguments(), draw_slot(index, 1));
                         }
@@ -74,17 +74,17 @@ impl Renderer {
                     }
                     let [lean, rest] = layer.lean.counts;
                     if lean > 0 {
-                        pass.set_pipeline(&self.lean_pipelines[pipeline]);
+                        pass.set_pipeline(&self.pipelines.lean_pipelines[pipeline]);
                         pass.set_bind_group(2, &layer.lean.bind, &[]);
                         pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
                     }
                     if rest > 0 {
-                        pass.set_pipeline(&self.listed_pipelines[pipeline]);
+                        pass.set_pipeline(&self.pipelines.listed_pipelines[pipeline]);
                         pass.set_bind_group(2, &layer.lean.bind, &[]);
                         pass.draw(0..PRIM_VERTICES, 0..rest);
                     }
                     if layer.tri_count > 0 {
-                        pass.set_pipeline(&self.tri_pipelines[pipeline]);
+                        pass.set_pipeline(&self.pipelines.tri_pipelines[pipeline]);
                         pass.draw(0..layer.tri_count * 3, 0..1);
                     }
                 }
@@ -99,7 +99,7 @@ impl Renderer {
                 continue;
             }
             let mut pass = color_pass(encoder, "kelvin lit clear", view, wgpu::LoadOp::Load, self.render_stamps());
-            pass.set_pipeline(self.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"));
+            pass.set_pipeline(self.pipelines.clear_masked[mask as usize].as_ref().expect("masked clear made before the draw"));
             pass.draw(0..3, 0..1);
         }
     }
@@ -122,8 +122,8 @@ impl Renderer {
                 }
                 if !whole {
                     let clear = match only {
-                        Some(_) => self.clear_masked[items.iter().fold(0, |m, l| m | 1 << (l.slot % 4)) as usize].as_ref().expect("masked clear made before the draw"),
-                        None => &self.clear_pipeline,
+                        Some(_) => self.pipelines.clear_masked[items.iter().fold(0, |m, l| m | 1 << (l.slot % 4)) as usize].as_ref().expect("masked clear made before the draw"),
+                        None => &self.pipelines.clear_pipeline,
                     };
                     pass.set_pipeline(clear);
                     pass.draw(0..3, 0..1);
@@ -138,25 +138,25 @@ impl Renderer {
                     pass.set_bind_group(1, &layer.bind, &[]);
                     if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
                         if layer.prim_count > 0 {
-                            pass.set_pipeline(&self.lit_pipelines[1][lane]);
+                            pass.set_pipeline(&self.pipelines.lit_pipelines[1][lane]);
                             pass.set_bind_group(2, &culls.binds[index][0].1, &[]);
                             pass.draw_indirect(culls.arguments(), draw_slot(index, 0));
                         }
                         if layer.tri_count > 0 {
-                            pass.set_pipeline(&self.lit_pipelines[3][lane]);
+                            pass.set_pipeline(&self.pipelines.lit_pipelines[3][lane]);
                             pass.set_bind_group(2, &culls.binds[index][1].1, &[]);
                             pass.draw_indirect(culls.arguments(), draw_slot(index, 1));
                         }
                         continue;
                     }
-                    pass.set_pipeline(&self.lit_pipelines[0][lane]);
+                    pass.set_pipeline(&self.pipelines.lit_pipelines[0][lane]);
                     for range in &lit.ranges[0] {
                         let end = range.end.min(layer.prim_count);
                         if range.start < end {
                             pass.draw(0..PRIM_VERTICES, range.start..end);
                         }
                     }
-                    pass.set_pipeline(&self.lit_pipelines[2][lane]);
+                    pass.set_pipeline(&self.pipelines.lit_pipelines[2][lane]);
                     for range in &lit.ranges[1] {
                         let end = range.end.min(layer.tri_count);
                         if range.start < end {
@@ -232,10 +232,10 @@ impl Renderer {
                         at += room[kind];
                         let cull = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("kelvin cull"),
-                            layout: &self.cull_layout,
+                            layout: &self.pipelines.cull_layout,
                             entries: &[wgpu::BindGroupEntry { binding: 1, resource: region.clone() }, wgpu::BindGroupEntry { binding: 2, resource: draw }, wgpu::BindGroupEntry { binding: 3, resource: window }],
                         });
-                        let listed = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout: &self.list_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: region }] });
+                        let listed = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout: &self.pipelines.list_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: region }] });
                         (cull, listed)
                     })
                 })
@@ -244,9 +244,9 @@ impl Renderer {
         }
         if let Some(culls) = self.culls.as_mut().filter(|c| c.counts != counts) {
             for (i, now) in counts.iter().enumerate() {
-                for kind in 0..2 {
-                    if culls.counts[i][kind] != now[kind] {
-                        queue.write_buffer(&culls.start, draw_slot(i, kind) + 16, bytemuck::bytes_of(&now[kind]));
+                for (kind, (held, now)) in culls.counts[i].iter().zip(now).enumerate() {
+                    if held != now {
+                        queue.write_buffer(&culls.start, draw_slot(i, kind) + 16, bytemuck::bytes_of(now));
                     }
                 }
             }
@@ -281,7 +281,7 @@ impl Renderer {
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: self.compute_stamps() });
         pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
         for (i, kind, groups) in dispatches {
-            pass.set_pipeline([&self.cull_pipeline, &self.cull_tri_pipeline][kind]);
+            pass.set_pipeline([&self.pipelines.cull_pipeline, &self.pipelines.cull_tri_pipeline][kind]);
             pass.set_bind_group(1, &self.layers[i].bind, &[]);
             pass.set_bind_group(2, &culls.binds[i][kind].0, &[(slot_at + culls.windows[i][kind]) as u32]);
             pass.dispatch_workgroups(groups, 1, 1);
@@ -306,7 +306,7 @@ impl Renderer {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kelvin board"),
-            layout: &self.board_layout,
+            layout: &self.pipelines.board_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -319,13 +319,13 @@ impl Renderer {
         Board { texture, view, bind, format, linear, size, fresh: false, camera: Camera { center: [0.0; 2], pixels_per_nm: 1.0 }, used: (1, 1) }
     }
 
-    pub(super) fn shift_board(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, moved: [i32; 2]) {
+    pub(super) fn shift_board(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, [moved_x, moved_y]: [i32; 2]) {
         let old = self.board.take().expect("a pan reuses a kept board");
         let spare = match self.spare.take() {
             Some(b) if b.format == old.format && b.linear == old.linear && b.size == old.size => b,
             _ => self.make_board(device, old.format, old.linear, old.size),
         };
-        let shift = [if self.mirror { -moved[0] } else { moved[0] }, moved[1]];
+        let shift = [if self.mirror { -moved_x } else { moved_x }, moved_y];
         let origin = |d: [i32; 2]| wgpu::Origin3d { x: d[0].max(0) as u32, y: d[1].max(0) as u32, z: 0 };
         encoder.copy_texture_to_texture(
             wgpu::TexelCopyTextureInfo { texture: &old.texture, mip_level: 0, origin: origin([-shift[0], -shift[1]]), aspect: wgpu::TextureAspect::All },
@@ -387,7 +387,7 @@ impl Renderer {
             pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
             if let Some([x0, y0, x1, y1]) = scissor {
                 pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                pass.set_pipeline(&self.clear_pipeline);
+                pass.set_pipeline(&self.pipelines.clear_pipeline);
                 pass.draw(0..3, 0..1);
             }
             let layer = &self.layers[index];
@@ -395,16 +395,16 @@ impl Renderer {
                 pass.set_bind_group(0, self.shared.as_ref(), &[offset]);
                 pass.set_bind_group(1, &layer.bind, &[]);
                 if layer.prim_count > 0 {
-                    pass.set_pipeline(&self.tint_pipelines[0]);
+                    pass.set_pipeline(&self.pipelines.tint_pipelines[0]);
                     pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
                 }
                 if layer.tri_count > 0 {
-                    pass.set_pipeline(&self.tint_pipelines[1]);
+                    pass.set_pipeline(&self.pipelines.tint_pipelines[1]);
                     pass.draw(0..layer.tri_count * 3, 0..1);
                 }
                 continue;
             }
-            pass.set_pipeline(&self.image_pipeline);
+            pass.set_pipeline(&self.pipelines.image_pipeline);
             for image in &layer.images {
                 let quad = Quad {
                     rect: [pixel(image.min, 0), pixel(image.min, 1), pixel(image.max, 0), pixel(image.max, 1)],

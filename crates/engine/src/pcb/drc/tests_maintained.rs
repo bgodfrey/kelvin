@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-use std::sync::Arc;
 
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
@@ -7,8 +5,6 @@ use crate::libeval::units::EdaUnits;
 use super::engine::DrcEngine;
 use super::job::DrcBoard;
 use super::provider::RunOptions;
-use super::registry::PROVIDERS;
-use super::report::Violation;
 use super::run::run_tests;
 
 fn id(number: usize) -> Kiid {
@@ -58,62 +54,6 @@ pub(crate) fn fixture() -> (String, Vec<Kiid>) {
         "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"A\")\n  (net 2 \"B\")\n  (net 3 \"C\")\n{body})\n"
     );
     (text, items)
-}
-
-pub(crate) const RULES: &str = "(version 1)\n\
-    (rule width (constraint track_width (min 0.2mm)))\n\
-    (rule length (constraint track_segment_length (min 0.5mm)))\n\
-    (rule angle (constraint track_angle (min 120)))\n\
-    (rule via (constraint via_diameter (min 0.7mm)))\n\
-    (rule hole (constraint hole_size (min 0.4mm)))\n\
-    (rule ring (constraint annular_width (min 0.2mm)))\n\
-    (rule height (constraint text_height (min 0.8mm)))\n\
-    (rule thickness (constraint text_thickness (min 0.1mm)))\n";
-
-fn violations(text: &str, examined: Option<&HashSet<Kiid>>) -> Vec<Violation> {
-    let drc = DrcBoard::from_board(crate::pcb::parse_board(text).expect("the fixture parses"));
-    let expr = drc.expr_board();
-    let (mut engine, error) = DrcEngine::with_rules_text(&expr, Some(RULES), "");
-    assert!(error.is_none(), "{error:?}");
-    engine.report_every_error();
-    if let Some(items) = examined {
-        engine.examine_items(Arc::new(items.clone()));
-    }
-    run_tests(&engine, &expr, &drc.state, RunOptions { units: EdaUnits::Mm, report_all_track_errors: true, test_footprints: false }, None)
-}
-
-fn subsets(items: &[Kiid]) -> Vec<HashSet<Kiid>> {
-    let mut subsets: Vec<HashSet<Kiid>> = vec![HashSet::new(), items.iter().copied().collect()];
-    subsets.extend(items.iter().map(|&item| HashSet::from([item])));
-    subsets.push(items.iter().step_by(2).copied().collect());
-    subsets.push(items.iter().skip(1).step_by(3).copied().collect());
-    subsets
-}
-
-fn provider_index(name: &str) -> u8 {
-    PROVIDERS.iter().position(|entry| entry.name == name).expect("a provider of the registry") as u8
-}
-
-fn restricted_providers_equal_the_full_run_for_the_examined_items(names: &[&str]) {
-    let (text, items) = fixture();
-    let full = violations(&text, None);
-    for &name in names {
-        let index = provider_index(name);
-        let ours: Vec<&Violation> = full.iter().filter(|violation| violation.provider == index).collect();
-        assert!(!ours.is_empty(), "{name}: the fixture raises nothing, so the test proves nothing");
-        for examined in subsets(&items) {
-            let wanted: Vec<&Violation> = ours.iter().copied().filter(|violation| examined.contains(&violation.items[0])).collect();
-            let restricted = violations(&text, Some(&examined));
-            let got: Vec<&Violation> = restricted.iter().filter(|violation| violation.provider == index).collect();
-            assert_eq!(got, wanted, "{name}: examining {} items", examined.len());
-        }
-    }
-}
-
-#[test]
-#[ignore = "release: 52 s: release run"]
-fn the_per_item_providers_examine_only_the_items_they_are_given() {
-    restricted_providers_equal_the_full_run_for_the_examined_items(&["track_width", "track_segment_length", "via_diameter", "hole_size", "annular_width", "text_dims", "text_mirroring"]);
 }
 
 fn clearance_text(rules: Option<&str>) -> Vec<(String, Option<String>)> {

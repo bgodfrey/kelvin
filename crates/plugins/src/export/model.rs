@@ -38,7 +38,7 @@ pub(crate) fn model(engine: &Engine, reach: &Reach, written: &mut Outputs, args:
         Format::Glb => "glb",
         Format::Pcb3d => "pcb3d",
     };
-    let file = if args.file.is_empty() { format!("3d/{}.{extension}", outputs::stem(&board)) } else { args.file.clone() };
+    let file = if args.file.is_empty() { format!("3d/{}.{extension}", outputs::stem(&board)) } else { args.file };
     let root = outputs::project_dir(engine, OP)?;
     let target = outputs::target(engine, OP, &file, extension)?;
     if reach.dry {

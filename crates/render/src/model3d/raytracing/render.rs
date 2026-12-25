@@ -85,14 +85,14 @@ fn premultiply_alpha(input: Vec4) -> Vec4 {
     [input[0] * input[3], input[1] * input[3], input[2] * input[3], input[3]]
 }
 
-fn convert_srgba_to_linear(color: Vec4) -> Vec4 {
-    let rgb = convert_srgb_to_linear([color[0], color[1], color[2]]);
-    [rgb[0], rgb[1], rgb[2], color[3]]
+fn convert_srgba_to_linear([r, g, b, a]: Vec4) -> Vec4 {
+    let [r, g, b] = convert_srgb_to_linear([r, g, b]);
+    [r, g, b, a]
 }
 
-fn convert_linear_to_srgba(color: Vec4) -> Vec4 {
-    let rgb = convert_linear_to_srgb([color[0], color[1], color[2]]);
-    [rgb[0], rgb[1], rgb[2], color[3]]
+fn convert_linear_to_srgba([r, g, b, a]: Vec4) -> Vec4 {
+    let [r, g, b] = convert_linear_to_srgb([r, g, b]);
+    [r, g, b, a]
 }
 
 pub fn refract(in_vector: Vec3, normal: Vec3, rin_over_rout: f32) -> Option<Vec3> {
@@ -193,8 +193,8 @@ impl Tracer<'_> {
                     }
                     shadow_att_factor_sum += shadow_att_factor_light;
                 }
-                let shaded = material.shade(ray, hit_info, n_dot_l, diffuse, vector_to_light, color_of_light, shadow_att_factor_light);
-                out_color = v4_add(out_color, [shaded[0], shaded[1], shaded[2], 1.0]);
+                let [shaded_r, shaded_g, shaded_b] = material.shade(ray, hit_info, n_dot_l, diffuse, vector_to_light, color_of_light, shadow_att_factor_light);
+                out_color = v4_add(out_color, [shaded_r, shaded_g, shaded_b, 1.0]);
             }
         }
         hit_info.shadow_factor = if nr_lights_that_can_cast_shadows > 0 { (shadow_att_factor_sum / (nr_lights_that_can_cast_shadows as f32 * 1.0)).max(0.0) } else { 1.0 };
@@ -327,15 +327,15 @@ impl Tracer<'_> {
         }
     }
 
-    fn render_block_tracing(&self, block_pos: [u32; 2], block_index: usize) -> BlockPixels {
+    fn render_block_tracing(&self, [block_pos_x, block_pos_y]: [u32; 2], block_index: usize) -> BlockPixels {
         let mut rng = FastRand::new(0x9E37_79B9u32.wrapping_mul(block_index as u32 + 1));
-        let block_pos_i = [(block_pos[0] + self.offset[0]) as i32, (block_pos[1] + self.offset[1]) as i32];
+        let [block_pos_i_x, block_pos_i_y] = [(block_pos_x + self.offset[0]) as i32, (block_pos_y + self.offset[1]) as i32];
         let rand_disp = if self.camera.projection_type == ProjectionType::Ortho { [0.0, 0.0] } else { [DISP_FACTOR, DISP_FACTOR] };
-        let rays = self.init_rays([block_pos_i[0] as f32 + rand_disp[0], block_pos_i[1] as f32 + rand_disp[1]], rand_disp, &mut rng);
+        let rays = self.init_rays([block_pos_i_x as f32 + rand_disp[0], block_pos_i_y as f32 + rand_disp[1]], rand_disp, &mut rng);
         let mut bg_color = [[0.0f32; 4]; RAYPACKET_DIM];
-        for y in 0..RAYPACKET_DIM {
-            let pos_y_factor = (block_pos_i[1] + y as i32) as f32 / self.window_size[1] as f32;
-            bg_color[y] = v4_add(v4_scale(self.bg_top, pos_y_factor), v4_scale(self.bg_bottom, 1.0 - pos_y_factor));
+        for (y, color) in (0..).zip(&mut bg_color) {
+            let pos_y_factor = (block_pos_i_y + y) as f32 / self.window_size[1] as f32;
+            *color = v4_add(v4_scale(self.bg_top, pos_y_factor), v4_scale(self.bg_bottom, 1.0 - pos_y_factor));
         }
         let post = self.settings.post_processing;
         let (mut hits_x0y0, any_hit) = self.intersect_packet(&rays);
@@ -354,7 +354,7 @@ impl Tracer<'_> {
         }
         let mut hit_color_x0y0 = self.render_ray_packets(&bg_color, &rays, &mut hits_x0y0, self.settings.shadows, &mut rng);
         if self.settings.anti_aliasing {
-            let rays_aa_x1y1 = self.init_rays([block_pos_i[0] as f32 + 0.5, block_pos_i[1] as f32 + 0.5], rand_disp, &mut rng);
+            let rays_aa_x1y1 = self.init_rays([block_pos_i_x as f32 + 0.5, block_pos_i_y as f32 + 0.5], rand_disp, &mut rng);
             let (mut hits_aa_x1y1, any_aa) = self.intersect_packet(&rays_aa_x1y1);
             let hit_color_aa_x1y1: [Vec4; RAYPACKET_RAYS_PER_PACKET] = if !any_aa {
                 std::array::from_fn(|i| bg_color[i / RAYPACKET_DIM])
@@ -365,9 +365,9 @@ impl Tracer<'_> {
             let mut hit_color_aa_x1y0 = average;
             let mut hit_color_aa_x0y1 = average;
             let mut hit_color_aa_x0y1_half = average;
-            let rays_x1y0 = self.init_rays([block_pos_i[0] as f32 + 0.5 - rand_disp[0], block_pos_i[1] as f32 + rand_disp[1]], rand_disp, &mut rng);
-            let rays_x0y1 = self.init_rays([block_pos_i[0] as f32 + rand_disp[0], block_pos_i[1] as f32 + 0.5 - rand_disp[1]], rand_disp, &mut rng);
-            let rays_half = self.init_rays([block_pos_i[0] as f32 + 0.25 - rand_disp[0], block_pos_i[1] as f32 + 0.25 - rand_disp[1]], rand_disp, &mut rng);
+            let rays_x1y0 = self.init_rays([block_pos_i_x as f32 + 0.5 - rand_disp[0], block_pos_i_y as f32 + rand_disp[1]], rand_disp, &mut rng);
+            let rays_x0y1 = self.init_rays([block_pos_i_x as f32 + rand_disp[0], block_pos_i_y as f32 + 0.5 - rand_disp[1]], rand_disp, &mut rng);
+            let rays_half = self.init_rays([block_pos_i_x as f32 + 0.25 - rand_disp[0], block_pos_i_y as f32 + 0.25 - rand_disp[1]], rand_disp, &mut rng);
             self.render_anti_alias_packets(&bg_color, &hits_x0y0, &hits_aa_x1y1, &rays_x1y0, &mut hit_color_aa_x1y0, &mut rng);
             self.render_anti_alias_packets(&bg_color, &hits_x0y0, &hits_aa_x1y1, &rays_x0y1, &mut hit_color_aa_x0y1, &mut rng);
             self.render_anti_alias_packets(&bg_color, &hits_x0y0, &hits_aa_x1y1, &rays_half, &mut hit_color_aa_x0y1_half, &mut rng);
@@ -446,15 +446,15 @@ pub fn render_picture(scene: &RaytraceScene, camera: &TrackBall, settings: &Trac
     let mut rgba = vec![0u8; width * real_size[1] as usize * 4];
     let mut shader = settings.post_processing.then(|| PostShaderSsao::new(real_size));
     for (index, block) in results.into_inner().expect("the lock is not poisoned") {
-        let block_pos = [index % blocks_x * RAYPACKET_DIM, index / blocks_x * RAYPACKET_DIM];
+        let [block_pos_x, block_pos_y] = [index % blocks_x * RAYPACKET_DIM, index / blocks_x * RAYPACKET_DIM];
         for y in 0..RAYPACKET_DIM {
             for x in 0..RAYPACKET_DIM {
                 let i = y * RAYPACKET_DIM + x;
-                let at = ((block_pos[1] + y) * width + block_pos[0] + x) * 4;
+                let at = ((block_pos_y + y) * width + block_pos_x + x) * 4;
                 rgba[at..at + 4].copy_from_slice(&block.pixels[i]);
                 if let (Some(shader), Some(ssao)) = (shader.as_mut(), block.ssao.as_ref()) {
                     let (normal, color, position, depth, shadow) = ssao[i];
-                    shader.set_pixel_data((block_pos[0] + x) as u32, (block_pos[1] + y) as u32, normal, color, position, depth, shadow);
+                    shader.set_pixel_data((block_pos_x + x) as u32, (block_pos_y + y) as u32, normal, color, position, depth, shadow);
                 }
             }
         }

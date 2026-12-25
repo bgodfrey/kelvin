@@ -162,7 +162,7 @@ impl GraphicsImporter for SchImporter {
         item.text.pos = self.map_coordinate(origin);
         item.text.angle = orientation;
         let factor = self.import_scaling_factor();
-        item.text.size = V2::new((width * factor.x) as i32, (height * factor.y) as i32);
+        item.text.size = V2D::new(width * factor.x, height * factor.y).to_v2();
         item.text.v_align = v_justify;
         item.text.h_align = h_justify;
         item.text.text = text.to_string();

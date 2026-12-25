@@ -27,8 +27,8 @@ pub(super) const FOOTPRINT_ASSOCIATIONS: CommandDef = CommandDef {
     run: footprint_associations,
 };
 
-fn row(label: &str, value: String, note: String) -> Value {
-    json!({ "label": label, "value": value, "note": note })
+fn row(label: &str, value: impl Into<Value>, note: impl Into<Value>) -> Value {
+    json!({ "label": label, "value": value.into(), "note": note.into() })
 }
 
 fn footprint_associations(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -64,7 +64,7 @@ fn schematic_rows(design: &Design, path: &[Kiid]) -> (Vec<Value>, Value) {
     };
     let Some(schematic) = design.schematic.as_ref() else {
         let mut rows: Vec<Value> = sheets.iter().map(|sheet| row("Sheet", sheet.to_string(), String::new())).collect();
-        rows.push(row("Symbol", symbol_id.to_string(), "The schematic is not open.".to_owned()));
+        rows.push(row("Symbol", symbol_id.to_string(), "The schematic is not open."));
         return (rows, Value::Null);
     };
     let below_root = |full: &KiidPath| full.0.get(1..).unwrap_or_default().to_vec();
@@ -73,7 +73,7 @@ fn schematic_rows(design: &Design, path: &[Kiid]) -> (Vec<Value>, Value) {
     let mut shown_path = String::from("/");
     let mut screen = screen_at(&[]);
     if sheets.is_empty() {
-        rows.push(row("Sheet", "Root sheet".to_owned(), "/".to_owned()));
+        rows.push(row("Sheet", "Root sheet", "/"));
     }
     for (depth, sheet_id) in sheets.iter().enumerate() {
         let sheet = screen.and_then(|index| {
@@ -87,7 +87,7 @@ fn schematic_rows(design: &Design, path: &[Kiid]) -> (Vec<Value>, Value) {
                 shown_path = format!("{shown_path}{}/", sheet.name());
                 rows.push(row("Sheet", sheet.name().to_owned(), shown_path.clone()));
             }
-            None => rows.push(row("Sheet", sheet_id.to_string(), "The schematic has no such sheet.".to_owned())),
+            None => rows.push(row("Sheet", sheet_id.to_string(), "The schematic has no such sheet.")),
         }
         screen = screen_at(&sheets[..=depth]);
     }
@@ -102,7 +102,7 @@ fn schematic_rows(design: &Design, path: &[Kiid]) -> (Vec<Value>, Value) {
             let reference = super::sch_create::shown_reference(design, DocId::Screen(index), symbol);
             rows.push(row("Symbol", reference, symbol.lib_id.format()));
         }
-        None => rows.push(row("Symbol", symbol_id.to_string(), "The schematic has no such symbol.".to_owned())),
+        None => rows.push(row("Symbol", symbol_id.to_string(), "The schematic has no such symbol.")),
     }
     (rows, Value::Null)
 }

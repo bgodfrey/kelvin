@@ -130,7 +130,7 @@ impl LoadedBoard {
 }
 
 fn load_drawing_sheet(board_path: &Path, board: &Board, name: &str) -> Option<DrawingSheet> {
-    let embedded = embedded_sheet_path(name, |embedded| board.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+    let embedded = embedded_sheet_path(name, |embedded| board.embedded_files.get(embedded));
     let path = Path::new(name);
     let path = match embedded {
         Some((_, path)) => path,
@@ -174,7 +174,7 @@ pub fn loaded_from(board: Board, file: &Path, project: Option<ProjectFile>) -> L
 }
 
 fn loaded_with(mut board: Board, file: &Path, project: Option<ProjectFile>, connect: bool) -> LoadedBoard {
-    crate::pcb::text_vars::set_project(&mut board, file);
+    crate::pcb::text_vars::set_project_from(&mut board, file, project.as_ref());
     board.synchronize_properties();
     let board_file = BoardFile::new(&absolute(file));
     if let Some(project) = &project {
@@ -494,7 +494,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
                 .without(Lset::all_cu())
                 .or(board.enabled_layers.and(Lset::all_cu()));
             plot_layer_sequence = seq_stackup_for_plotting(plot_layers);
-            plot_on_all_layers_sequence = board_plot_options.plot_on_all_layers.seq();
+            plot_on_all_layers_sequence = board_plot_options.plot_on_all_layers.seq().collect();
         } else if plot_layer_sequence.is_empty() && !has_layer_list_specified {
             plot_layer_sequence = seq_stackup_for_plotting(board.enabled_layers);
         }
@@ -506,7 +506,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         (plot_layer_sequence, plot_on_all_layers_sequence, verbatim_sequence, layers_to_plot)
     };
     let verbatim_layers = verbatim_sequence.as_deref().unwrap_or(&[]);
-    let plotted: Vec<PcbLayerId> = layers_to_plot.seq().into_iter().chain(verbatim_layers.iter().copied()).collect();
+    let plotted: Vec<PcbLayerId> = layers_to_plot.seq().chain(verbatim_layers.iter().copied()).collect();
     if refused(&loaded.board.unread(), Output::Plot(&[plotted.as_slice(), &plot_on_all_layers_sequence].concat()), reporter) {
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
@@ -520,8 +520,8 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let mut jobfile_writer = GerberJobfileWriter::new(board, &loaded.file, loaded.project.as_ref(), loaded.plot_connectivity());
     let date = DateTime::now();
     let ctx = loaded.plot_board(&job.plot.variant);
-    let sheet_name = job.base.var_overrides.get("SHEETNAME").map(String::as_str).unwrap_or("");
-    let sheet_path = job.base.var_overrides.get("SHEETPATH").map(String::as_str).unwrap_or("");
+    let sheet_name = job.base.var_overrides.get("SHEETNAME").map_or("", String::as_str);
+    let sheet_path = job.base.var_overrides.get("SHEETPATH").map_or("", String::as_str);
     let page = PlotPage { sheet_name, sheet_path, page_name: "1", page_number: "", page_count: 1 };
     let mut exit_code = OK;
     let mut plans = Vec::new();
@@ -544,7 +544,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, &mut layer_reporter);
             opts
         };
-        let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".to_string() };
+        let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".into() };
         let path = build_plot_file_name(&loaded.file.name(), &out_path, &layer_name, &file_ext);
         let full_name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         jobfile_writer.add_gbr_file(layer, &full_name);

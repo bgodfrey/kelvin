@@ -127,7 +127,7 @@ impl DrcRuleSaver {
             let mut context = RuleGenerationContext {
                 rule_name: entry.rule_name.clone(),
                 condition_expression: entry.condition.clone(),
-                constraint_code: data.base.constraint_code.clone(),
+                constraint_code: data.base.constraint_code,
                 comment: data.base.comment.clone(),
                 ..RuleGenerationContext::default()
             };

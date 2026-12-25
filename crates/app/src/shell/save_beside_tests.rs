@@ -6,11 +6,37 @@ use kelvin_engine::core::{Call, DocId, Engine};
 use kelvin_engine::geom::V2;
 use serde_json::json;
 
-use super::State;
+use super::{State, View};
 use super::plot_board_tests::board_copy;
 
+const SMALL: &str = r#"(kicad_pcb
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(general (thickness 1.6))
+	(paper "A4")
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+	(footprint "R" (layer "F.Cu") (uuid "22222222-2222-2222-2222-222222222222") (at 110 110)
+		(property "Reference" "R1" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-3333-3333-3333-333333333333") (effects (font (size 1 1))))
+	)
+	(zone (layer "F.Cu") (uuid "55555555-5555-5555-5555-555555555555") (hatch edge 0.5) (connect_pads (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 100 100) (xy 140 100) (xy 140 130) (xy 100 130))))
+)
+"#;
+
+fn small_copy(tag: &str) -> (PathBuf, State) {
+    let directory = crate::test_ref::scratch(tag);
+    std::fs::write(directory.join("pic_programmer.kicad_pro"), "{}").unwrap();
+    std::fs::write(directory.join("pic_programmer.kicad_pcb"), SMALL).unwrap();
+    let mut s = crate::shell::test_support::opened(directory.join("pic_programmer.kicad_pro"));
+    s.set_view(View::Board);
+    (directory, s)
+}
+
 fn beside(tag: &str) -> (PathBuf, State) {
-    let (directory, mut s) = board_copy(tag);
+    ready(board_copy(tag))
+}
+
+fn ready((directory, mut s): (PathBuf, State)) -> (PathBuf, State) {
     s.waker = Some(Arc::new(|| {}));
     s.first_frame = true;
     s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
@@ -39,7 +65,7 @@ fn unsaved_board(s: &State) -> bool {
 }
 
 fn slow_writer(s: &mut State) {
-    s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(800)));
+    s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(200)));
 }
 
 #[test]
@@ -95,7 +121,7 @@ fn a_board_that_cannot_be_written_stays_unsaved_the_old_file_stays_and_the_user_
 #[test]
 fn an_edit_or_an_undo_during_the_save_stays_out_of_the_file_and_leaves_the_board_unsaved() {
     for undo in [false, true] {
-        let (directory, mut s) = beside(if undo { "pf-ux-undo-during" } else { "pf-ux-edit-during" });
+        let (directory, mut s) = ready(small_copy(if undo { "pf-ux-undo-during" } else { "pf-ux-edit-during" }));
         slow_writer(&mut s);
         move_a_footprint(&mut s);
         let at_the_key = positions(s.engine.as_ref().unwrap());
@@ -115,8 +141,8 @@ fn an_edit_or_an_undo_during_the_save_stays_out_of_the_file_and_leaves_the_board
 
 #[test]
 fn a_fill_that_runs_across_a_reload_does_not_overwrite_what_the_reload_brought_in() {
-    let (directory, mut s) = board_copy("pf-ux-reload-filling");
-    let (other_dir, mut other) = board_copy("pf-ux-reload-other");
+    let (directory, mut s) = small_copy("pf-ux-reload-filling");
+    let (other_dir, mut other) = small_copy("pf-ux-reload-other");
     move_a_footprint(&mut other);
     assert!(other.save_now());
     let brought_in = positions(other.engine.as_ref().unwrap());
@@ -131,16 +157,4 @@ fn a_fill_that_runs_across_a_reload_does_not_overwrite_what_the_reload_brought_i
     assert_eq!(positions(s.engine.as_ref().unwrap()), brought_in);
     let _ = std::fs::remove_dir_all(&directory);
     let _ = std::fs::remove_dir_all(&other_dir);
-}
-
-#[test]
-fn with_automatic_refill_on_the_merge_of_a_fill_asks_for_no_second_fill() {
-    let (directory, mut s) = board_copy("pf-ux-auto-refill");
-    s.ui.pcbnew.editing_auto_fill_zones = true;
-    for command in ["zone.fill", "zone.merge_filled"] {
-        assert!(!s.engine_command(&[Call { command: command.into(), args: json!({}) }], false).unwrap().fills, "{command}");
-    }
-    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid.to_string();
-    assert!(s.engine_command(&[Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000 }) }], false).unwrap().fills, "an edit still asks for it");
-    let _ = std::fs::remove_dir_all(&directory);
 }

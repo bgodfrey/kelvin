@@ -175,6 +175,6 @@ pub(in super::super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), Co
         footprint.groups.append(&mut items.groups);
         Ok(())
     })?;
-    commit.output(json!({ "pasted": pasted.iter().map(ToString::to_string).collect::<Vec<_>>(), "skipped": 0 }));
+    commit.output(json!({ "pasted": pasted, "skipped": 0 }));
     Ok(())
 }

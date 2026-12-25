@@ -85,7 +85,7 @@ impl Pane<'_> {
     }
 }
 
-fn row(id: String, cells: Vec<String>) -> Json {
+fn row(id: impl serde::Serialize, cells: Vec<String>) -> Json {
     json!({ "id": id, "cells": cells })
 }
 
@@ -103,7 +103,7 @@ fn footprints(pane: &Pane, all_fields: bool, metadata: bool) -> (Vec<&'static st
             let [x, y] = pane.at(footprint.pos);
             let value = footprint.fields.iter().find(|field| field.id == FieldId::Value).map_or(String::new(), |field| unescape_string(&field.text.base.text));
             row(
-                footprint.uuid.to_string(),
+                footprint.uuid,
                 vec![footprint.reference().to_string(), value, pane.board.layer_name(footprint.layer), x, y, footprint.fpid.format(), footprint.lib_description.clone()],
             )
         })
@@ -119,7 +119,7 @@ fn zone_area(zone: &Zone) -> f64 {
     if zone.is_rule_area {
         return crate::pcb::drc::geometry::zone_outline_poly_set(zone).area();
     }
-    zone.layers.seq().into_iter().map(|layer| zone.fill_poly_set(layer).area()).sum()
+    zone.layers.seq().map(|layer| zone.fill_poly_set(layer).area()).sum()
 }
 
 fn zones(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
@@ -133,7 +133,7 @@ fn zones(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
             let [x, y] = pane.at(at);
             let area = message_text_from_value(&PCB_IU_SCALE, pane.units, zone_area(zone), true, EdaDataType::Area);
             let net = unescape_string(pane.board.net_name(zone.net));
-            row(zone.uuid.to_string(), vec![zone.name.clone(), net, zone_layers(pane, zone), zone.priority.to_string(), x, y, area])
+            row(zone.uuid, vec![zone.name.clone(), net, zone_layers(pane, zone), zone.priority.to_string(), x, y, area])
         })
         .collect();
     (vec!["Name", "Net", "Layer", "Priority", "X", "Y", "Area"], rows)
@@ -147,7 +147,7 @@ fn nets(pane: &Pane, engine: &Engine, only: Option<&BTreeSet<i32>>) -> (Vec<&'st
         .filter(|code| only.is_none_or(|only| only.contains(code)))
         .map(|code| {
             let name = pane.board.net_name(code);
-            let cells = if code == 0 { vec!["No Net".to_string(), String::new()] } else { vec![unescape_string(name), settings.effective_net_class(name).name().to_string()] };
+            let cells = if code == 0 { vec!["No Net".to_string(), String::new()] } else { vec![unescape_string(name), settings.effective_net_class(name).name()] };
             row(code.to_string(), cells)
         })
         .collect();
@@ -170,7 +170,7 @@ fn groups(pane: &Pane, engine: &Engine) -> (Vec<&'static str>, Vec<Json>) {
         .map(|group| {
             let centre = pcb_select::group_bbox(pane.board, &lookup, &group.members).map(|bbox| bbox.centre()).unwrap_or_default();
             let [x, y] = pane.at(centre);
-            row(group.uuid.to_string(), vec!["Group".to_string(), unescape_string(&group.name), x, y])
+            row(group.uuid, vec!["Group".to_string(), unescape_string(&group.name), x, y])
         })
         .collect();
     (vec!["Type", "Name", "X", "Y"], rows)
@@ -206,7 +206,7 @@ fn drills(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
     let rows = collected
         .iter()
         .filter(|(item, _)| query.is_empty() || drill_cells(pane, item).iter().any(|cell| cell.to_lowercase().contains(&query)))
-        .map(|(item, members)| json!({ "id": members[0].to_string(), "members": members.iter().map(ToString::to_string).collect::<Vec<_>>(), "cells": drill_cells(pane, item), "keys": drill_keys(item) }))
+        .map(|(item, members)| json!({ "id": members[0], "members": members, "cells": drill_cells(pane, item), "keys": drill_keys(item) }))
         .collect();
     (vec!["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"], rows)
 }
@@ -226,7 +226,7 @@ fn texts(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
             let shown = unescape_string(text);
             pane.matches(&shown).then(|| {
                 let [x, y] = pane.at(at);
-                row(id.to_string(), vec![kind.to_string(), shown, pane.board.layer_name(layer), x, y])
+                row(id, vec![kind.to_string(), shown, pane.board.layer_name(layer), x, y])
             })
         })
         .collect();

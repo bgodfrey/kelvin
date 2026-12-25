@@ -15,7 +15,11 @@ pub(super) const GROUPS: [&[Action]; 4] = [
     &[Action::Measure],
 ];
 
-pub(super) const FOOTPRINT_GROUPS: [&[Action]; 3] = [&[Action::PlacePad], &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawBezier, Action::DrawPolygon], &[Action::Measure]];
+pub(super) const FOOTPRINT_GROUPS: [&[Action]; 3] = [
+    &[Action::PlacePad, Action::DrawRuleArea, Action::PlaceAnchor],
+    &[Action::DrawLine, Action::DrawRectangle, Action::DrawCircle, Action::DrawArc, Action::DrawBezier, Action::DrawPolygon, Action::DrawText],
+    &[Action::DrawOrthogonalDimension, Action::Measure],
+];
 
 pub(super) static FLYOUT: [(&str, &[&str]); 8] = [
     ("File", &["pcbnew.ModuleEditor.newFootprint", "pcbnew.ModuleEditor.createFootprint", "common.Control.save", "common.Control.print"]),
@@ -202,6 +206,8 @@ fn glyph(action: Action) -> Option<&'static Icon> {
         Action::DrawRuleArea => Some(&icons::RULE_AREA),
         Action::DrawText => Some(&icons::TEXT),
         Action::PlacePad => Some(&icons::PAD),
+        Action::PlaceAnchor => Some(&icons::ANCHOR),
+        Action::DrawOrthogonalDimension => Some(&icons::DIMENSION),
         Action::Measure => Some(&icons::RULER),
         _ => None,
     }
@@ -210,7 +216,7 @@ fn glyph(action: Action) -> Option<&'static Icon> {
 fn creating(action: Action) -> bool {
     matches!(
         action,
-        Action::RouteSingleTrack | Action::RouteDiffPair | Action::DrawLine | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawBezier | Action::DrawPolygon | Action::DrawZone | Action::DrawRuleArea | Action::DrawText | Action::PlacePad
+        Action::RouteSingleTrack | Action::RouteDiffPair | Action::DrawLine | Action::DrawRectangle | Action::DrawCircle | Action::DrawArc | Action::DrawBezier | Action::DrawPolygon | Action::DrawZone | Action::DrawRuleArea | Action::DrawText | Action::PlacePad | Action::PlaceAnchor | Action::DrawOrthogonalDimension
     )
 }
 
@@ -252,6 +258,9 @@ fn curated() -> Vec<Entry> {
 
 fn strip(s: &State, room: f32) -> Option<El> {
     let footprint = s.ui.view == View::Footprint && s.footprint_editor.open.is_some();
+    if footprint && s.footprint_editor.show_3d {
+        return None;
+    }
     if !footprint && (s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none())) {
         return None;
     }

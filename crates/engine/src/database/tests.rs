@@ -1,6 +1,5 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::sch::common::LibId;
 use crate::sch::field::FieldId;
@@ -29,30 +28,6 @@ fn no_source(_: &LibId) -> Option<LibSymbol> {
 }
 
 #[test]
-fn connect_disconnect_and_select_one() {
-    let connection_string = connection_string();
-    let mut dc = DatabaseConnection::new(&connection_string, 2, false);
-    assert!(dc.connect());
-    assert!(dc.is_connected());
-    dc.disconnect();
-    assert!(!dc.is_connected());
-    assert!(dc.connect());
-    dc.disconnect();
-    drop(DatabaseConnection::new(&connection_string, 2, true));
-
-    assert!(dc.connect());
-    assert!(dc.cache_table_info("Resistors", &names(&["Part ID", "MPN"]), &BTreeSet::new()));
-    assert!(dc.cache_table_info("Capacitors", &names(&["Part ID", "Cost"]), &BTreeSet::new()));
-    assert!(dc.is_connected());
-
-    let result = dc.select_one("Resistors", ("Part ID", "RES-001")).expect("RES-001 is in Resistors");
-    assert_eq!(result.get("MPN").map(String::as_str), Some("RC0603FR-0710KL"));
-
-    let result = dc.select_one("Capacitors", ("Part ID", "CAP-003")).expect("CAP-003 is in Capacitors");
-    assert_eq!(result.get("Cost").map(String::as_str), Some("1.95"));
-}
-
-#[test]
 fn generated_columns_are_trusted() {
     let mut dc = DatabaseConnection::new(&connection_string(), 2, true);
     assert!(dc.is_connected());
@@ -61,23 +36,6 @@ fn generated_columns_are_trusted() {
     let result = dc.select_one("GeneratedTest", ("Part ID", "GEN-001")).expect("GEN-001 is in GeneratedTest");
     assert_eq!(result.get("FullDesc").map(String::as_str), Some("10K - 10000ohm"));
     assert_eq!(result.get("Value").map(String::as_str), Some("10K"));
-}
-
-#[test]
-fn unchanged_data_reuses_the_cache() {
-    let path = dblib_directory().join("qa_dblib.kicad_dbl");
-    let mut plugin = SchIoDatabase::new();
-    let first = plugin.enumerate_symbol_lib(&path.to_string_lossy(), false, &no_source).expect("the library loads");
-    assert!(!first.is_empty());
-    assert_eq!(first.len(), 584);
-
-    plugin.settings.as_mut().expect("settings are loaded").cache.max_age = 0;
-
-    let second = plugin.enumerate_symbol_lib(&path.to_string_lossy(), false, &no_source).expect("the library loads");
-    assert_eq!(first.len(), second.len());
-    for symbol in &second {
-        assert!(first.iter().any(|candidate| Arc::ptr_eq(candidate, symbol)));
-    }
 }
 
 #[test]

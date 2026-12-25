@@ -19,6 +19,7 @@ const REPORTING: &[(&str, fn(&Value) -> Option<Value>)] = &[
     ("board.autoroute", autoroute),
     ("board.route", route),
     ("board.route_diff_pair", route),
+    ("board.route_ribbon", route),
     ("board.stitch_vias", stitch),
     ("zone.fill", zone_fill),
     ("board.place_footprint", place),
@@ -34,7 +35,7 @@ fn left_of(output: &Value) -> Option<Value> {
 
 fn with_left(mut out: serde_json::Map<String, Value>, output: &Value) -> Value {
     if let Some(left) = left_of(output) {
-        out.insert("left".to_string(), left);
+        out.insert("left".to_owned(), left);
     }
     Value::Object(out)
 }
@@ -46,7 +47,7 @@ fn reason_short(text: &str) -> String {
 
 fn cut(text: &str, max: usize) -> String {
     if text.len() <= max {
-        return text.to_string();
+        return text.to_owned();
     }
     let mut end = max;
     while !text.is_char_boundary(end) {
@@ -149,7 +150,7 @@ fn place(output: &Value) -> Option<Value> {
     }
     let mut out = json!({
         "ref": output["placed"].as_str()?,
-        "at": at.clone(),
+        "at": at,
         "side": output["side"].as_str()?,
     });
     if left_of(output).is_some() {
@@ -168,7 +169,8 @@ fn rename(output: &Value) -> Option<Value> {
     if let Some(joined) = output.get("joined") {
         out["joined"] = joined.clone();
     }
-    Some(with_left(out.as_object().expect("a digest is an object").clone(), output))
+    let out = with_left(out.as_object().expect("a digest is an object").clone(), output);
+    (out.as_object().is_some_and(|out| out.len() > 1)).then_some(out)
 }
 
 fn exchange(output: &Value) -> Option<Value> {

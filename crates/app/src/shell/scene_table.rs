@@ -4,7 +4,7 @@ use crate::shell::feedback::Kind;
 mod stage;
 mod steps;
 pub(super) use steps::*;
-use stage::{bounding_boxes, close_up_3d, turned_3d};
+use stage::{bounding_boxes, close_up_3d, footprint_models, turned_3d};
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}), ("tour-review", tour::scenes::review), ("tour-drawing", tour::scenes::drawing), ("tour-board", tour::scenes::board), ("tour-from-tabs", tour::scenes::from_tabs), ("tour-origin", tour::scenes::origin), ("tour-restore", tour::scenes::restore), ("tour-invite", tour::scenes::invite), ("tour-prepare", tour::scenes::prepare), ("tour-failed", tour::scenes::failed),
     ("window-focus", |s| s.ui.panels = false),
@@ -196,17 +196,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("search-pane-symbols", |s| search_pane::scene(s, View::Schematic, 0)),
     ("search-pane-labels", |s| search_pane::scene(s, View::Schematic, 3)),
-    ("footprint-3d-models", |s| {
-        inspector::scene(s, "footprint", false);
-        s.item_action(model::ItemAction::FootprintProperties);
-        let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
-        s.open_footprint_models(&ids);
-    }),
+    ("footprint-3d-models", footprint_models),
     ("select-3d-model", |s| {
-        inspector::scene(s, "footprint", false);
-        s.item_action(model::ItemAction::FootprintProperties);
-        let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
-        s.open_footprint_models(&ids);
+        footprint_models(s);
         viewer3d::select_model::scene(s);
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
@@ -578,6 +570,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),
+    ("route-drag-pair", |s| tools::route_scene(s, "drag-pair")),
+    ("route-ghost", |s| tools::route_scene(s, "ghost")),
+    ("route-ribbon", |s| tools::route_scene(s, "ribbon")),
+    ("route-ribbon-via", |s| tools::route_scene(s, "ribbon-via")),
     ("route-pad-exit", |s| tools::route_scene(s, "pad-exit")),
     ("draw-idle", |s| tools::draw_scene(s, "line", "idle")),
     ("draw-line", |s| tools::draw_scene(s, "line", "started")),
@@ -885,7 +881,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("checks-drc", |s| checks::scene(s, "drc")),
     ("checks-problem", |s| checks::scene(s, "problem")),
     ("checks-drc-selected", |s| checks::scene(s, "drc-selected")),
-    ("checks-stale", |s| checks::scene(s, "stale")), ("xray", xray::scenes::found), ("xray-dark", xray::scenes::found_dark), ("xray-narrowest", xray::scenes::narrowest), ("xray-heat", xray::scenes::heat), ("xray-heat-dark", xray::scenes::heat_dark), ("xray-3d", xray::scenes::found_3d), ("xray-3d-dark", xray::scenes::found_3d_dark), ("xray-3d-bottom", xray::scenes::bottom_3d), ("xray-3d-heat", xray::scenes::heat_3d), ("xray-stale", xray::scenes::stale), ("xray-running", xray::scenes::running), ("xray-supply", xray::scenes::supply), ("xray-supply-dark", xray::scenes::supply_dark),
+    ("checks-stale", |s| checks::scene(s, "stale")), ("crosstalk", crosstalk::scene), ("xray", xray::scenes::found), ("xray-dark", xray::scenes::found_dark), ("xray-narrowest", xray::scenes::narrowest), ("xray-heat", xray::scenes::heat), ("xray-heat-dark", xray::scenes::heat_dark), ("xray-3d", xray::scenes::found_3d), ("xray-3d-dark", xray::scenes::found_3d_dark), ("xray-3d-bottom", xray::scenes::bottom_3d), ("xray-3d-heat", xray::scenes::heat_3d), ("xray-stale", xray::scenes::stale), ("xray-running", xray::scenes::running), ("xray-supply", xray::scenes::supply), ("xray-supply-dark", xray::scenes::supply_dark),
     ("palette-recent", palette::scenes::recent),
     ("palette-engine", palette::scenes::engine),
     ("palette-disabled", palette::scenes::disabled),
@@ -1292,9 +1288,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("sch-table-properties-syntax-help", |s| stage::sch_table_properties(s, true)),
     ("sch-table-properties", |s| stage::sch_table_properties(s, false)),
-    ("table-cell-selected-notes", |s| {
-        sheets::scene_inside(s, true);
-    }),
+    ("table-cell-selected-notes", |s| sheets::scene_inside(s, true)),
     ("sheet-pin-form-none", |s| tools::sheet_pin_scene(s, false, "")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
@@ -1776,7 +1770,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("first-run-too-new", crate::first_run::scenes::too_new),
     ("first-run-again", crate::first_run::scenes::again),
     ("first-run-report", crate::first_run::scenes::report),
-    ("support-prompt", crate::support::scene),
+    ("support-prompt", crate::support::scene), ("crash-notice", crate::crash::scene), ("viewer3d-stopped", crate::crash::scene_3d), ("workspace-tabs-many", workspace::scenes::many_tabs), ("workspace-tabs-start", workspace::scenes::tabs_start),
     ("remote-symbols", crate::remote_symbols::scenes::open),
     ("remote-symbols-empty", crate::remote_symbols::scenes::empty),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),
@@ -1940,7 +1934,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("vcs-changes", crate::vcs::scenes::changes),
     ("vcs-ready", crate::vcs::scenes::ready),
     ("vcs-clean", crate::vcs::scenes::clean),
-    ("vcs-amend", crate::vcs::scenes::amend),
+    ("vcs-amend", crate::vcs::scenes::amend), ("vcs-pull-first", crate::vcs::scenes::pull_first), ("vcs-force-push", crate::vcs::scenes::force_push),
     ("vcs-branches", crate::vcs::scenes::branches),
     ("vcs-branches-chosen", crate::vcs::scenes::branches_chosen),
     ("vcs-history-selected", crate::vcs::scenes::history_selected),
@@ -1989,6 +1983,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("footprint-empty", |s| footprint_editor::scene(s, "empty")),
     ("footprint-open", |s| footprint_editor::scene(s, "open")),
+    ("footprint-3d", |s| footprint_editor::scene(s, "3d")),
     ("footprint-filter", |s| footprint_editor::scene(s, "filter")),
     ("footprint-no-match", |s| footprint_editor::scene(s, "no-match")),
     ("footprint-edited", |s| footprint_editor::scene(s, "edited")),

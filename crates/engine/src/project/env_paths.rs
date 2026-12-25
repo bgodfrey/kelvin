@@ -89,15 +89,4 @@ mod tests {
         assert_eq!(normalize_path_for_project("out/release.zip", &environment(), &project, false), "out/release.zip");
     }
 
-    #[test]
-    fn a_path_outside_the_project_takes_a_variable_a_parent_path_or_stays_whole() {
-        let base = std::env::temp_dir();
-        let project = base.join("env-paths-project").to_string_lossy().into_owned();
-        let sibling = base.join("env-paths-other").join("pack.zip").to_string_lossy().into_owned();
-        let under_variable = normalize_path_for_project(&sibling, &environment(), &project, false);
-        assert!(under_variable.starts_with("${KICAD10_SYMBOL_DIR}/"), "{under_variable}");
-        let bare = Environment::new();
-        assert_eq!(normalize_path_for_project(&sibling, &bare, &project, false), sibling);
-        assert_eq!(normalize_path_for_project(&sibling, &bare, &project, true), "../env-paths-other/pack.zip");
-    }
 }

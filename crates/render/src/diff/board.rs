@@ -213,7 +213,7 @@ pub fn board_overlay(scene: &mut BoardScene, before: (&Board, &Inputs), after: (
         }
         if let Some((was, is)) = zones(&before, &after, change) {
             refill(&overlay, scene, was, is, flipped);
-            let outline: Vec<(Class, Shape)> = after.painted(&change.after).into_iter().filter(|(class, _)| *class != Class::Zone).collect();
+            let outline = after.painted(&change.after).into_iter().filter(|(class, _)| *class != Class::Zone);
             for (_, shape) in outline {
                 let shape = if flipped { mirror(&shape) } else { shape };
                 overlay.put(&mut scene.scene, Role::Ink, Status::Changed, &shape);

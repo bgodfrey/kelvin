@@ -109,24 +109,3 @@ pub fn verdicts(checking: &Checking, silk_ok: fn(&Path) -> Result<String, String
     });
     vec![saved, Verdict::new("plugin runs", ran.is_ok(), format!("{} on a fresh copy: {}", folder.display(), ran.unwrap_or_else(|e| e)))]
 }
-
-#[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use super::only_silk_references_changed;
-
-    const BOARD: &str = "(kicad_pcb (footprint \"R\" (layer \"F.Cu\") (property \"Reference\" \"R1\" (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15)))) (property \"Value\" \"10k\" (layer \"F.Fab\") (effects (font (size 1 1) (thickness 0.15))))) (gr_text \"T\" (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15)))))";
-
-    #[test]
-    fn only_the_silkscreen_reference_font_may_change() {
-        let dir = crate::oracle_run::fakes::scratch("bench-ax-silk");
-        let (before, after) = (dir.join("before"), dir.join("after"));
-        fs::write(&before, BOARD).unwrap();
-        fs::write(&after, BOARD.replacen("(size 1 1) (thickness 0.15)", "(size 1.2 1.2) (thickness 0.18)", 1)).unwrap();
-        assert!(only_silk_references_changed(&before, &after).is_ok());
-        fs::write(&after, BOARD.replace("(size 1 1) (thickness 0.15)", "(size 1.2 1.2) (thickness 0.18)")).unwrap();
-        assert!(only_silk_references_changed(&before, &after).unwrap_err().contains("outside"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-}

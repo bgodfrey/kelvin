@@ -24,9 +24,13 @@ pub struct Written {
 #[derive(Debug, Clone, Default)]
 pub struct Outputs {
     pub files: Vec<Written>,
+    pub writes: Vec<String>,
     pub picture: Option<Vec<u8>>,
     pub asked_to_show: bool,
+    pub imported: Option<PathBuf>,
     pub changed: Vec<String>,
+    pub(crate) only_rules: bool,
+    pub(crate) old_fills: bool,
     pub(crate) unchanged_edit: Option<String>,
     pub build_failure: Option<BuildFailure>,
     pub autoroute: Vec<Value>,
@@ -193,14 +197,17 @@ fn refused_path(op: &str, cause: String) -> Failure {
 }
 
 pub(crate) fn confined(engine: &Engine, op: &str, full: &Path) -> Result<(), Failure> {
-    let root = project_dir(engine, op)?;
-    let existing = full.ancestors().find(|ancestor| ancestor.symlink_metadata().is_ok()).unwrap_or(&root);
+    confined_in(&project_dir(engine, op)?, op, full)
+}
+
+pub(crate) fn confined_in(root: &Path, op: &str, full: &Path) -> Result<(), Failure> {
+    let existing = full.ancestors().find(|ancestor| ancestor.symlink_metadata().is_ok()).unwrap_or(root);
     let real = |path: &Path| std::fs::canonicalize(path).map_err(|error| refused_path(op, format!("{} is a link that cannot be followed: {error}", path.display())));
-    let (reached, base) = (real(existing)?, real(&root)?);
+    let (reached, base) = (real(existing)?, real(root)?);
     let Ok(resolved) = reached.strip_prefix(&base) else {
         return Err(refused_path(op, format!("{} leaves the project folder through a link", full.display())));
     };
-    let named = full.strip_prefix(&root).unwrap_or(Path::new(""));
+    let named = full.strip_prefix(root).unwrap_or(Path::new(""));
     if named.components().chain(resolved.components()).any(|part| KEPT_FOLDERS.contains(&plain_name(Some(part.as_os_str())).as_str())) {
         return Err(refused_path(op, format!("{} is inside a version control or history folder, or .kelvin", full.display())));
     }

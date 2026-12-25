@@ -80,17 +80,6 @@ pub struct RnNet {
     rn_edges: Vec<CnEdge>,
     made: Vec<CnAnchor>,
     dirty: bool,
-    #[cfg(test)]
-    sorts: Vec<ZoneSort>,
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone)]
-struct ZoneSort {
-    pairs: usize,
-    nanos: u128,
-    tied: bool,
-    shared: bool,
 }
 
 impl Default for RnNet {
@@ -101,8 +90,6 @@ impl Default for RnNet {
             rn_edges: Vec::new(),
             made: Vec::new(),
             dirty: true,
-            #[cfg(test)]
-            sorts: Vec::new(),
         }
     }
 }
@@ -155,8 +142,6 @@ impl RnNet {
         self.board_edges.clear();
         self.nodes.clear();
         self.made.clear();
-        #[cfg(test)]
-        self.sorts.clear();
         self.dirty = true;
     }
 
@@ -214,7 +199,7 @@ impl RnNet {
     fn kruskal_mst(&mut self, edges: &[CnEdge], list: &CnList) -> Vec<(AnchorId, i32)> {
         let mut dset = DisjointSet::new(self.nodes.len());
         self.rn_edges.clear();
-        let tags: Vec<(AnchorId, i32)> = self.nodes.iter().enumerate().map(|(i, &node)| (node, i as i32)).collect();
+        let tags: Vec<(AnchorId, i32)> = (0..).zip(self.nodes.iter()).map(|(i, &node)| (node, i)).collect();
         let tag_of: HashMap<AnchorId, usize> = tags.iter().map(|&(node, tag)| (node, tag as usize)).collect();
         for edge in edges {
             let (Some(source), Some(target)) = (edge.source, edge.target) else { continue };
@@ -245,7 +230,7 @@ impl RnNet {
                 let connected = &list.items[c];
                 if connected.kicad_type == PCB_ZONE_T {
                     let ItemRef::Zone(z) = connected.parent else { unreachable!() };
-                    board.zones[z as usize].hit_test_filled_area(connected.board_layer(), anchor.pos, 0)
+                    board.zone(z).hit_test_filled_area(connected.board_layer(), anchor.pos, 0)
                 } else {
                     board.item_hit_test(connected.parent, anchor.pos, 0)
                 }
@@ -290,27 +275,14 @@ impl RnNet {
         let connected_a = list.items[item_a].connected_items();
         let connected_b = list.items[item_b].connected_items();
         let center = |c: ItemId| list.items[c].zone.as_ref().map(|z| z.outline().bbox(0).centre());
-        let centers_a: Vec<Option<V2>> = connected_a.iter().map(|&c| center(c)).collect();
-        let centers_b: Vec<Option<V2>> = connected_b.iter().map(|&c| center(c)).collect();
+        let centers = |connected: &[ItemId]| connected.iter().map(|&c| center(c)).enumerate().filter_map(|(i, c)| Some((i, V2L::from(c?)))).collect::<Vec<_>>();
+        let centers_b = centers(connected_b);
         let mut pairs: Vec<(i64, usize, usize)> = Vec::new();
-        for (ia, ca) in centers_a.iter().enumerate() {
-            for (ib, cb) in centers_b.iter().enumerate() {
-                if let (Some(pa), Some(pb)) = (ca, cb) {
-                    pairs.push(((V2L::from(*pb) - V2L::from(*pa)).squared_euclidean_norm(), ia, ib));
-                }
-            }
+        for (ia, pa) in centers(connected_a) {
+            pairs.extend(centers_b.iter().map(|&(ib, pb)| ((pb - pa).squared_euclidean_norm(), ia, ib)));
         }
-        #[cfg(test)]
-        let start = std::time::Instant::now();
         stl_sort::sort_by(&mut pairs, |x, y| x.0 < y.0);
         const C_POLY_PAIRS_LIMIT: usize = 3;
-        #[cfg(test)]
-        self.sorts.push(ZoneSort {
-            pairs: pairs.len(),
-            nanos: start.elapsed().as_nanos(),
-            tied: pairs.windows(2).take(C_POLY_PAIRS_LIMIT).any(|p| p[0].0 == p[1].0),
-            shared: pairs.iter().take(C_POLY_PAIRS_LIMIT).any(|&(_, ia, ib)| connected_a[ia] == connected_b[ib]),
-        });
         let mut result = None;
         for &(_, ia, ib) in pairs.iter().take(C_POLY_PAIRS_LIMIT) {
             let (zone_a, zone_b) = (connected_a[ia], connected_b[ib]);
@@ -414,7 +386,7 @@ impl RnNet {
                     return true;
                 }
                 let pb = pos(node_b);
-                let dx = pa.x as i64 - pb.x as i64;
+                let dx = i64::from(pa.x) - i64::from(pb.x);
                 if dx * dx > *dist_max_sq {
                     return false;
                 }
@@ -458,8 +430,8 @@ fn triangulate(all_nodes: &[AnchorId], list: &CnList, board: &Board, mst_edges: 
     let mut prev: Option<AnchorId> = None;
     for &n in all_nodes {
         if prev.is_none_or(|p| pos(p) != pos(n)) {
-            node_pts.push(pos(n).x as f64);
-            node_pts.push(pos(n).y as f64);
+            node_pts.push(f64::from(pos(n).x));
+            node_pts.push(f64::from(pos(n).y));
             anchors.push(n);
             prev = Some(n);
         }
@@ -505,43 +477,5 @@ fn triangulate(all_nodes: &[AnchorId], list: &CnList, board: &Board, mst_edges: 
             let weight = if list.anchors[pair[0]].cluster != list.anchors[pair[1]].cluster { 1 } else { 0 };
             mst_edges.push(CnEdge::new(pair[0], pair[1], weight));
         }
-    }
-}
-
-#[test]
-#[ignore = "requires a disposable KELVIN_GUIDE_BOARD with filled copper islands"]
-fn ratsnest_zone_sort_baseline() {
-    use std::io::Write;
-    let mut report = std::fs::File::create_new(std::env::var_os("KELVIN_GUIDE_REPORT").unwrap()).unwrap();
-    let source = std::fs::read_to_string(std::env::var_os("KELVIN_GUIDE_BOARD").unwrap()).unwrap();
-    let mut baseline = None;
-    for run in 0..=30 {
-        let mut board = crate::pcb::parse_board(&source).unwrap();
-        let start = std::time::Instant::now();
-        let data = super::build_connectivity(&mut board);
-        let build_ns = start.elapsed().as_nanos();
-        let edges = data.unconnected_edges();
-        if let Some(expected) = &baseline {
-            assert_eq!(&edges, expected, "ordered guides changed on run {run}");
-        } else {
-            for edge in &edges {
-                writeln!(report, "guide {edge:?}").unwrap();
-            }
-            baseline = Some(edges);
-        }
-        let mut calls = 0;
-        let mut pairs = 0;
-        let mut sort_ns = 0;
-        for (net, rn) in data.nets.iter().enumerate() {
-            for sample in &rn.sorts {
-                calls += 1;
-                pairs += sample.pairs;
-                sort_ns += sample.nanos;
-                if run == 0 {
-                    writeln!(report, "net {net} pairs {} tied {} shared {}", sample.pairs, sample.tied, sample.shared).unwrap();
-                }
-            }
-        }
-        writeln!(report, "run {run} build_ns {build_ns} calls {calls} pairs {pairs} sort_ns {sort_ns}").unwrap();
     }
 }

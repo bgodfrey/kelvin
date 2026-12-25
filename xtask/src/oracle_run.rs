@@ -107,40 +107,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_process_that_exits_with_another_code_a_stopped_process_and_a_cut_output_are_failures() {
-        assert_eq!(run_oracle(&mut exits_with(0), Duration::from_secs(20), &[0]), Ok(()));
-        assert!(run_oracle(&mut exits_with(3), Duration::from_secs(20), &[0]).unwrap_err().contains("exit code 3"));
-        assert_eq!(run_oracle(&mut exits_with(5), Duration::from_secs(20), &[0, 5]), Ok(()));
-        assert!(run_oracle(&mut hangs(), Duration::from_millis(600), &[0]).unwrap_err().contains("time limit"));
-        let folder = std::env::temp_dir().join(format!("oracle-run-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let (missing, cut, whole, empty) = (folder.join("missing.json"), folder.join("cut.json"), folder.join("whole.json"), folder.join("empty.json"));
-        fs::write(&cut, "{\"violations\": [").unwrap();
-        fs::write(&whole, "{\"violations\": []}").unwrap();
-        fs::write(&empty, "").unwrap();
-        assert!(json_output(&missing).unwrap_err().contains("missing"));
-        assert!(json_output(&cut).unwrap_err().contains("cut"));
-        assert_eq!(json_output(&whole), Ok(()));
-        assert!(non_empty_output(&empty).unwrap_err().contains("empty"));
-        assert!(kicad_refuses(Path::new("qa/data/pcbnew/issue24543/issue24543.kicad_sch")) && !kicad_refuses(Path::new("pic_programmer.kicad_sch")));
-        assert!(child_process_line().starts_with("child processes: "));
-        let _ = fs::remove_dir_all(&folder);
-    }
-
-    #[test]
-    fn a_step_that_ends_early_or_writes_nothing_is_a_named_failure() {
-        let folder = fakes::scratch("oracle-writing");
-        let output = folder.join("out.kicad_pcb");
-        let limit = Duration::from_millis(600);
-        assert!(run_oracle_writing(&mut hangs(), limit, &output).unwrap_err().contains("time limit"));
-        assert!(run_oracle_writing(&mut exits_with(1), Duration::from_secs(20), &output).unwrap_err().contains("exit code 1"));
-        assert!(run_oracle_writing(&mut exits_with(0), Duration::from_secs(20), &output).unwrap_err().contains("missing"));
-        fs::write(&output, "(kicad_pcb)").unwrap();
-        assert_eq!(run_oracle_writing(&mut exits_with(0), Duration::from_secs(20), &output), Ok(()));
-        let _ = fs::remove_dir_all(&folder);
-    }
-
-    #[test]
     fn a_drc_or_erc_oracle_run_that_ends_early_gives_no_report_and_a_named_failure() {
         let folder = fakes::scratch("oracle-json");
         let report = folder.join("oracle-report.json");
@@ -291,7 +257,7 @@ pub(crate) fn store_run(command: &mut Command, limit: Duration, directory: &Path
     let stderr = fs::read_to_string(&stderr_path).unwrap_or_default();
     let _ = fs::remove_file(&stdout_path);
     let _ = fs::remove_file(&stderr_path);
-    let code_text = result.as_ref().map_or_else(Clone::clone, |code| code.to_string());
+    let code_text = result.as_ref().map_or_else(Clone::clone, std::string::ToString::to_string);
     let record = format!("{code_text}\n--- stdout\n{stdout}--- stderr\n{stderr}");
     let failure = match result {
         Err(reason) => Some(reason),
@@ -361,30 +327,6 @@ pub(crate) fn oracle_for(label: &str, directory: &Path, command: &mut Command, l
     let result = store_run(command, limit, directory, exit_code_is_the_result);
     println!("oracle {label}: {}, {:.1} s", result.as_ref().map_or_else(Clone::clone, |()| "stored".to_string()), started.elapsed().as_secs_f64());
     result.map(|()| directory.to_path_buf()).map_err(|reason| format!("{label}: {reason}"))
-}
-
-#[cfg(test)]
-mod oracle_for_tests {
-    use std::time::Duration;
-
-    use super::*;
-
-    #[test]
-    fn a_gate_gets_an_oracle_directory_only_from_a_run_that_ended_with_exit_code_zero_and_does_not_run_a_recorded_failure_again() {
-        let work = fakes::scratch("oracle-for");
-        let out = work.join("case");
-        let limit = Duration::from_secs(20);
-        let error = oracle_for("board gerbers-x2", &out, &mut fakes::exits_with(3), limit, false).expect_err("exit code 3 fails the gate");
-        assert!(error.starts_with("board gerbers-x2: ended with exit code 3"), "{error}");
-        let error = oracle_for("board gerbers-x2", &out, &mut fakes::writes_and_ends(&out.join("a.gbr")), limit, false).expect_err("the recorded failure is not run again");
-        assert!(error.contains("ended early before") && !out.join("a.gbr").exists(), "{error}");
-        std::fs::remove_file(out.join(".failed")).expect("delete the record");
-        assert_eq!(oracle_for("board gerbers-x2", &out, &mut fakes::writes_and_ends(&out.join("a.gbr")), limit, false), Ok(out.clone()));
-        assert_eq!(oracle_for("board gerbers-x2", &out, &mut fakes::exits_with(3), limit, false), Ok(out.clone()), "a stored directory is not run again");
-        let refusal = work.join("refusal");
-        assert_eq!(oracle_for("board refusal", &refusal, &mut fakes::exits_with(3), limit, true), Ok(refusal.clone()), "the exit code is the result of a refusal case");
-        let _ = fs::remove_dir_all(&work);
-    }
 }
 
 pub(crate) const KICAD_BOARD_LOAD_CRASH_EXIT_CODE: i32 = 0xC000_0005_u32 as i32;

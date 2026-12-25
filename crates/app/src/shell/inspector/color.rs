@@ -139,7 +139,7 @@ impl Picker {
     }
 
     pub fn edited(&mut self, channel: Channel) {
-        let typed = self.fields[channel as usize].text.trim().to_owned();
+        let typed = self.fields[channel as usize].text.trim();
         if channel == Channel::Hex {
             if self.new.set_from_hex_string(&typed) {
                 (self.hue, self.sat, self.val) = self.new.to_hsv(true);

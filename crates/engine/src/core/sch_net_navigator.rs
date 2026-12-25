@@ -14,7 +14,7 @@ use crate::sch::bounding_box as bbox;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::connectivity::graph::{ConnectionGraph, SgId, wx_cmp};
-use crate::sch::connectivity::items::{GraphItem, ItemType, test_segment_hit};
+use crate::sch::connectivity::items::{GraphItem, ItemId, ItemTable, ItemType, test_segment_hit};
 use crate::sch::label::LabelKind;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
@@ -23,8 +23,8 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::queries::QueryDef;
 use super::sch_connection::{recalculate, resolve, sheet_of};
 use super::sch_netclass_assign::graph_id;
-use super::sch_edit::Work;
-use super::design::DocId;
+use super::sch_edit::{Work, label_bbox};
+use super::design::{Design, DocId};
 use super::{CommandError, Engine};
 
 pub(super) const NET_NAVIGATOR: QueryDef = QueryDef {
@@ -188,8 +188,8 @@ fn net_node(graph: &ConnectionGraph, resolver: &Resolver, engine: &Engine, name:
             "sheet": node.sheet,
             "items": node.leaves.iter().map(|leaf| json!({
                 "text": leaf.text,
-                "id": leaf.id.to_string(),
-                "parent": leaf.parent.map(|parent| parent.to_string()),
+                "id": leaf.id,
+                "parent": leaf.parent,
                 "sheet": leaf.sheet,
                 "at": [leaf.at.x, leaf.at.y],
             })).collect::<Vec<_>>(),
@@ -214,11 +214,10 @@ fn distance(units: EdaUnits, value: i32) -> String {
 
 fn leaf_of(resolver: &Resolver, design: &super::design::Design, item: &GraphItem, sheet: usize, units: EdaUnits) -> Option<Leaf> {
     let screen = resolver.screen(item.screen);
-    let doc = DocId::Screen(item.screen);
-    let work = Work::new(design, doc);
     let at = |x: V2| format!("({}, {})", distance(units, x.x), distance(units, x.y));
     match (item.ty, &screen.items[item.index]) {
         (ItemType::Label(kind), SchItem::Label(label)) => {
+            let first_sheet = resolver.schematic.hierarchy.iter().position(|path| path.screen == item.screen);
             let name = match kind {
                 LabelKind::Local => "Label",
                 LabelKind::Global => "Global label",
@@ -230,11 +229,11 @@ fn leaf_of(resolver: &Resolver, design: &super::design::Design, item: &GraphItem
                 id: label.uuid,
                 parent: None,
                 sheet,
-                at: work.bbox(&screen.items[item.index]).centre(),
+                at: label_bbox(resolver, first_sheet, label, &design.drawing).centre(),
             })
         }
         (ItemType::NoConnect, SchItem::NoConnect(no_connect)) => {
-            Some(Leaf { text: format!("No-Connect at {}", at(no_connect.position)), id: no_connect.uuid, parent: None, sheet, at: work.bbox(&screen.items[item.index]).centre() })
+            Some(Leaf { text: format!("No-Connect at {}", at(no_connect.position)), id: no_connect.uuid, parent: None, sheet, at: bbox::no_connect_bbox(no_connect, &design.drawing).centre() })
         }
         (ItemType::SheetPin, SchItem::Sheet(sch_sheet)) => {
             let pin = &sch_sheet.pins[item.sub];
@@ -269,6 +268,38 @@ fn leaf_of(resolver: &Resolver, design: &super::design::Design, item: &GraphItem
     }
 }
 
+pub(crate) struct SchConnections {
+    table: ItemTable,
+    nets: rustc_hash::FxHashMap<(ItemId, usize), String>,
+}
+
+impl SchConnections {
+    fn build(design: &Design) -> SchConnections {
+        let schematic = design.schematic();
+        let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
+        let mut graph = recalculate(design, &resolver);
+        let mut nets = rustc_hash::FxHashMap::default();
+        for id in 0..graph.table.items.len() {
+            let screen = graph.table.items[id].screen;
+            for sheet in (0..schematic.hierarchy.len()).filter(|&sheet| schematic.hierarchy[sheet].screen == screen) {
+                let name = graph.connection(id, sheet).map(|conn| graph.conns.name(conn, false));
+                if let Some(name) = name.filter(|name| !name.is_empty()) {
+                    nets.insert((id, sheet), name.to_string());
+                }
+            }
+        }
+        let table = std::mem::replace(&mut graph.table, ItemTable { items: Vec::new(), first: Vec::new() });
+        SchConnections { table, nets }
+    }
+}
+
+impl Engine {
+    fn sch_connections(&self) -> std::sync::Arc<SchConnections> {
+        let design = self.design();
+        self.sch_connections.get(self.revision, || SchConnections::build(design))
+    }
+}
+
 pub(super) const CONNECTION_AT: QueryDef = QueryDef {
     name: "schematic.connection_at",
     effects: &[],
@@ -286,20 +317,21 @@ pub(super) const CONNECTION_AT: QueryDef = QueryDef {
 fn connection_at(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let schematic = design.schematic();
-    let sheet = usize::try_from(args.int("sheet")).ok().filter(|&sheet| sheet < schematic.hierarchy.len()).ok_or_else(|| CommandError::argument("sheet", "no such sheet".to_string()))?;
+    let sheet = usize::try_from(args.int("sheet")).ok().filter(|&sheet| sheet < schematic.hierarchy.len()).ok_or_else(|| CommandError::bad_argument("sheet", "no such sheet"))?;
     let point = args.v2("at");
     let slop = args.opt_length("slop").unwrap_or(0);
     if slop < 0 {
-        return Err(CommandError::argument("slop", "the reach is not negative".to_string()));
+        return Err(CommandError::bad_argument("slop", "the reach is not negative"));
     }
-    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
-    let graph = recalculate(design, &resolver);
+    let connections = engine.sch_connections();
+    let table = &connections.table;
     let screen_index = schematic.hierarchy[sheet].screen;
+    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
     let screen = resolver.screen(screen_index);
     let work = Work::new(design, DocId::Screen(screen_index));
     let near = |bbox: crate::geom::box2::Box2I| bbox.inflated_by(slop).contains(point);
     let mut best: Option<(u8, String)> = None;
-    for (id, item) in graph.table.items.iter().enumerate().filter(|(_, item)| item.screen == screen_index) {
+    for (id, item) in table.items.iter().enumerate().filter(|(_, item)| item.screen == screen_index) {
         let rank = match (item.ty, &screen.items[item.index]) {
             (ItemType::Pin, SchItem::Symbol(symbol)) => {
                 let lib = resolver.lib_symbol(item.screen, symbol);
@@ -322,10 +354,8 @@ fn connection_at(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         if best.as_ref().is_some_and(|(held, _)| *held <= rank) {
             continue;
         }
-        let Some(conn) = graph.connection(id, sheet) else { continue };
-        let name = graph.conns.name(conn, false);
-        if !name.is_empty() {
-            best = Some((rank, name.to_string()));
+        if let Some(name) = connections.nets.get(&(id, sheet)) {
+            best = Some((rank, name.clone()));
         }
     }
     Ok(json!({ "net": best.map(|(_, name)| name).unwrap_or_default() }))

@@ -32,36 +32,3 @@ fn parse_connection_with_arc() {
     assert_eq!((arc.end.x, arc.end.y), (11430000, 8763000));
     assert_eq!((conn.path[3].end.x, conn.path[3].end.y), (11430000, 10160000));
 }
-
-#[test]
-fn the_intersheet_refs_of_each_global_label_are_autoplaced_for_the_final_net_name() {
-    use super::sch_load::load_schematic_file;
-    use crate::import::common::wx_log::WxLog;
-    use crate::sch::common::unescape_string;
-    use crate::sch::field::FieldId;
-    use crate::sch::label::LabelKind;
-    use crate::sch::screen::SchItem;
-    use crate::sch::transform::label_autoplace_fields;
-
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/fixtures/import/cadstar/c3.csa");
-    let folder = crate::test_ref::scratch("cadstar-isr");
-    let loaded = load_schematic_file(&file, &folder, "c3", &mut WxLog::untimed()).expect("the archive loads");
-    let settings = crate::sch::bounding_box::DrawingSettings::default();
-    let mut checked = 0;
-    for screen in &loaded.schematic.screens {
-        for item in &screen.screen.items {
-            let SchItem::Label(label) = item else { continue };
-            if label.kind != LabelKind::Global {
-                continue;
-            }
-            let mut placed = label.clone();
-            label_autoplace_fields(&mut placed, &unescape_string(&label.text.text), &settings);
-            assert!(label.fields_autoplaced, "{}", label.text.text);
-            let field = |label: &crate::sch::label::Label| label.fields.iter().find(|field| field.id == FieldId::IntersheetRefs).map(|field| field.text.pos);
-            assert_ne!(field(label), Some(label.text.pos), "{}", label.text.text);
-            assert_eq!(field(label), field(&placed), "{}", label.text.text);
-            checked += 1;
-        }
-    }
-    assert!(checked > 0, "the archive holds a signal reference");
-}

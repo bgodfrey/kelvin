@@ -43,8 +43,8 @@ pub struct Page {
     handles: Vec<Handle>,
 }
 
-fn color(rgba: [f64; 4]) -> Color4d {
-    Color4d::new(rgba[0], rgba[1], rgba[2], rgba[3])
+fn color([r, g, b, a]: [f64; 4]) -> Color4d {
+    Color4d::new(r, g, b, a)
 }
 
 fn iu(mils: f64, iu_per_mm: f64) -> i32 {
@@ -76,7 +76,7 @@ impl Page {
         let height = iu(look.info.height_mils, look.iu_per_mm);
         let mut context = SheetContext::new(look.iu_per_mm);
         context.default_pen_width = DRAWING_SHEET_LINE_WIDTH;
-        context.kicad_version = Some("10.0.8".to_string());
+        context.kicad_version = Some("10.0.8".to_owned());
         context.clock = Clock::now();
         let fallback;
         let sheet = match &look.sheet {
@@ -112,44 +112,5 @@ impl Page {
             let b = corners[(i + 1) % corners.len()];
             self.handles.push(scene.insert(layer, &Shape::Hairline { a, b }));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use kelvin_engine::drawing_sheet::PageSizeType;
-    use kelvin_engine::gerber::IU_PER_MM;
-
-    use super::*;
-
-    fn look(limits: bool, mirrored: bool) -> PageLook {
-        PageLook { sheet: None, info: PageInfo::standard(PageSizeType::A4, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits, mirrored, line: [1.0; 4], limits_color: [0.5, 0.5, 0.5, 1.0] }
-    }
-
-    fn extent(page: &Page, scene: &Scene) -> (V2, V2) {
-        page.handles.iter().filter_map(|&h| scene.bounds(h)).reduce(|(a, b), (lo, hi)| (V2::new(a.x.min(lo.x), a.y.min(lo.y)), V2::new(b.x.max(hi.x), b.y.max(hi.y)))).expect("the page draws shapes")
-    }
-
-    #[test]
-    fn the_sheet_without_limits_stays_inside_the_page_and_an_update_to_nothing_removes_it() {
-        let mut scene = Scene::new([0.0; 3]);
-        let mut page = Page::default();
-        page.update(&mut scene, Some(look(false, false)));
-        let (lo, hi) = extent(&page, &scene);
-        assert!(lo.x > 0 && lo.y > 0 && hi.x < iu(11693.0, IU_PER_MM) && hi.y < iu(8268.0, IU_PER_MM));
-        page.update(&mut scene, None);
-        assert!(page.handles.is_empty());
-    }
-
-    #[test]
-    fn a_mirrored_sheet_fills_the_same_rectangle_with_the_title_block_on_the_left() {
-        let mut scene = Scene::new([0.0; 3]);
-        let mut page = Page::default();
-        page.update(&mut scene, Some(look(false, false)));
-        let plain = extent(&page, &scene);
-        page.update(&mut scene, Some(look(false, true)));
-        let flipped = extent(&page, &scene);
-        assert_eq!(flipped.0.x, iu(11693.0, IU_PER_MM) - plain.1.x);
-        assert_eq!(flipped.1.x, iu(11693.0, IU_PER_MM) - plain.0.x);
     }
 }

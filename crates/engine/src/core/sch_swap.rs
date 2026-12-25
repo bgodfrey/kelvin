@@ -79,7 +79,7 @@ fn swap_field_positions_with_matching(a: &mut Label, b: &mut Label, fallback_rot
     let (a_position, b_position) = (a.text.pos, b.text.pos);
     let mut handled: Vec<String> = Vec::new();
     for a_field in &mut a.fields {
-        let name = a_field.canonical_name(a_parent);
+        let name = a_field.canonical_name(a_parent).to_owned();
         match b.fields.iter_mut().find(|b_field| b_field.canonical_name(b_parent) == name) {
             Some(b_field) => {
                 let a_rel = a_field.text.pos - a_position;
@@ -103,7 +103,7 @@ fn swap_field_positions_with_matching(a: &mut Label, b: &mut Label, fallback_rot
         handled.push(name);
     }
     for b_field in &mut b.fields {
-        if !handled.contains(&b_field.canonical_name(b_parent)) {
+        if !handled.iter().any(|name| name == b_field.canonical_name(b_parent)) {
             for _ in 0..fallback_rotations_ccw {
                 field_rotate(b_field, b_position, false);
             }
@@ -162,7 +162,7 @@ fn swap_sheet_pins(work: &mut Work, sheet_id: Kiid, a_id: Kiid, b_id: Kiid) {
 fn item_swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = selection(commit, args.ids("ids"))?;
     if targets.len() < 2 {
-        return Err(CommandError::argument("ids", "a swap needs two or more items".to_string()));
+        return Err(CommandError::bad_argument("ids", "a swap needs two or more items"));
     }
     let mut work = Work::new(commit.design(), doc);
     let first_sheet = match targets[0] {
@@ -178,7 +178,7 @@ fn item_swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     return Err(CommandError::argument("ids", format!("{id} is a {}, which a swap does not move", sch_item::kind(&item))));
                 }
             }
-            _ => return Err(CommandError::argument("ids", "sheet pins swap only with other pins of the same sheet".to_string())),
+            _ => return Err(CommandError::bad_argument("ids", "sheet pins swap only with other pins of the same sheet")),
         }
     }
     for pair in targets.windows(2) {

@@ -106,7 +106,7 @@ fn channels(colour: [f64; 4]) -> [i64; 4] {
 
 fn from_message(class: &cp::NetClass) -> Class {
     let board = class.board.clone().unwrap_or_default();
-    let schematic = class.schematic.clone().unwrap_or_default();
+    let schematic = &class.schematic.unwrap_or_default();
     let length = |value: &Option<ct::Distance>| value.as_ref().map(|distance| distance.value_nm);
     let stack = board.via_stack.as_ref();
     let diameter = stack.and_then(|stack| stack.copper_layers.first()).and_then(|layer| layer.size.as_ref()).map(|size| size.x_nm);
@@ -201,7 +201,7 @@ fn bounding_boxes(tally: &mut Tally, pairs: &mut Pairs, shared: &Arc<Mutex<Optio
     let get = cmd::GetBoundingBox { header: pairs.header(), items: ids, ..Default::default() };
     let message = pairs.ask::<_, cmd::GetBoundingBoxResponse>(&get).map(|answer| {
         let boxes = answer.items.iter().zip(&answer.boxes).map(|(id, found)| {
-            let (position, size) = (found.position.clone().unwrap_or_default(), found.size.clone().unwrap_or_default());
+            let (position, size) = (found.position.unwrap_or_default(), found.size.unwrap_or_default());
             (id.value.clone(), [position.x_nm, position.y_nm, size.x_nm, size.y_nm])
         });
         boxes.collect::<Boxes>()

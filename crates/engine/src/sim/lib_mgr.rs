@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::io_error::IoError;
 use crate::import::common::embedded_files::decompress_and_decode;
 use crate::project::EMBED_PREFIX;
 use crate::project::env_vars::{Environment, versioned_env_var_name};
@@ -18,7 +19,7 @@ use super::model::{
     Resolve, SIM_DEVICE_FIELD, SIM_DEVICE_SUBTYPE_FIELD, SIM_PARAMS_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value,
 };
 use super::value::Notation;
-use super::{Reporter, Severity, SimError, files};
+use super::{Reporter, Severity, files};
 
 pub struct LibModel {
     pub name: String,
@@ -196,7 +197,7 @@ impl SimLibMgr {
         self.resolve_library_path(&full, reporter)
     }
 
-    pub fn create_symbol_model(&mut self, input: SymbolModelInput, resolve: Resolve, depth: i32, reporter: &mut Reporter) -> Result<LibModel, SimError> {
+    pub fn create_symbol_model(&mut self, input: SymbolModelInput, resolve: Resolve, depth: i32, reporter: &mut Reporter) -> Result<LibModel, IoError> {
         let SymbolModelInput { mut fields, prefix, mut unit_pin_numbers, mut lib_pin_numbers } = input;
         unit_pin_numbers.sort();
         let mut store_in_value = false;
@@ -226,7 +227,7 @@ impl SimLibMgr {
         depth: i32,
         pins: &[String],
         reporter: &mut Reporter,
-    ) -> Result<LibModel, SimError> {
+    ) -> Result<LibModel, IoError> {
         let library_path = get_field_value(Some(fields), LIBRARY_FIELD, resolve, depth);
         let base_model_name = get_field_value(Some(fields), NAME_FIELD, resolve, depth);
         if !library_path.is_empty() {
@@ -246,7 +247,7 @@ impl SimLibMgr {
         depth: i32,
         pins: &[String],
         reporter: &mut Reporter,
-    ) -> Result<LibModel, SimError> {
+    ) -> Result<LibModel, IoError> {
         let path = self.resolve_library_path(library_path, reporter);
         if !self.libraries.contains_key(&path) {
             let library = SimLibrary::create(&path, reporter, &mut |lib_path, relative_lib, reporter| {

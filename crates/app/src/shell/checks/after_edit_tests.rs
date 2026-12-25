@@ -17,6 +17,19 @@ fn delete(track: Kiid) -> Call {
     Call { command: "item.delete".into(), args: json!({ "ids": [track.to_string()] }) }
 }
 
+const LINKED_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
+  (general (thickness 1.6) (legacy_teardrops no)) (paper "A4")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0)) (net 0 "") (net 1 "N1")
+  (footprint "R" (layer "F.Cu") (uuid "cccccccc-0000-4000-8000-000000000001") (at 10 10)
+    (pad "1" smd rect (at 0 0) (size 1.6 1.6) (layers "F.Cu") (net 1 "N1") (uuid "cccccccc-0000-4000-8000-000000000002")))
+  (footprint "R" (layer "F.Cu") (uuid "cccccccc-0000-4000-8000-000000000003") (at 20 10)
+    (pad "1" smd rect (at 0 0) (size 1.6 1.6) (layers "F.Cu") (net 1 "N1") (uuid "cccccccc-0000-4000-8000-000000000004")))
+  (segment (start 10 10) (end 20 10) (width 0.25) (layer "F.Cu") (net 1) (uuid "dddddddd-0000-4000-8000-000000000001"))
+  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000002"))
+)
+"#;
+
 #[test]
 fn a_finished_edit_updates_the_design_checks_and_a_drag_or_draft_stops_and_holds_them() {
     let mut s = crate::shell::test_support::opened(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"));
@@ -50,7 +63,10 @@ fn a_finished_edit_updates_the_design_checks_and_a_drag_or_draft_stops_and_holds
 
 #[test]
 fn a_result_updated_after_an_edit_never_reaches_a_saved_report_or_passes_the_check_before_a_fab_output() {
-    let mut s = crate::shell::test_support::opened(reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"));
+    let project = crate::test_ref::scratch("after-edit-linked");
+    std::fs::write(project.join("l.kicad_pcb"), LINKED_BOARD).unwrap();
+    std::fs::write(project.join("l.kicad_pro"), "{}").unwrap();
+    let mut s = crate::shell::test_support::opened(project.join("l.kicad_pro"));
     s.run(Action::RunDrc);
     s.wait_for_check();
     let engine = s.engine.as_mut().unwrap();

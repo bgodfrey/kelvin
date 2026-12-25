@@ -3,12 +3,12 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use miniz_oxide::inflate::decompress_to_vec_zlib;
 
 use super::compound_file_reader::{CfbEntry, CompoundFileReader};
 use super::parser_utils::{altium_property_to_kicad_string, wx_trim, wx_trim_end};
 use super::props_utils::{convert_to_kicad_unit, Props};
-use super::AltiumError;
 use crate::geom::vector2d::V2;
 
 pub fn format_path(path: &[&str]) -> String {
@@ -25,7 +25,7 @@ pub fn utf8_cstr(bytes: &[u8]) -> String {
 }
 
 pub fn utf16le(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let units: Vec<u16> = bytes.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
     String::from_utf16(&units).unwrap_or_default()
 }
 
@@ -43,17 +43,17 @@ pub struct AltiumCompoundFile {
 }
 
 impl AltiumCompoundFile {
-    pub fn open(path: &Path) -> Result<AltiumCompoundFile, AltiumError> {
-        let buffer = std::fs::read(path).map_err(|_| AltiumError(format!("Cannot open file '{}'.", path.display())))?;
+    pub fn open(path: &Path) -> Result<AltiumCompoundFile, IoError> {
+        let buffer = std::fs::read(path).map_err(|_| IoError::new(format!("Cannot open file '{}'.", path.display())))?;
         AltiumCompoundFile::from_buffer(buffer)
     }
 
-    pub fn from_buffer(buffer: Vec<u8>) -> Result<AltiumCompoundFile, AltiumError> {
-        let reader = CompoundFileReader::new(buffer).map_err(|error| AltiumError(error.to_string()))?;
+    pub fn from_buffer(buffer: Vec<u8>) -> Result<AltiumCompoundFile, IoError> {
+        let reader = CompoundFileReader::new(buffer)?;
         Ok(AltiumCompoundFile { reader })
     }
 
-    pub fn decode_int_lib_stream(&self, entry: &CfbEntry) -> Result<Option<AltiumCompoundFile>, AltiumError> {
+    pub fn decode_int_lib_stream(&self, entry: &CfbEntry) -> Result<Option<AltiumCompoundFile>, IoError> {
         if entry.size < 1 {
             return Ok(None);
         }
@@ -68,7 +68,7 @@ impl AltiumCompoundFile {
         }
     }
 
-    pub fn find_stream_single_level(&self, entry: Option<&CfbEntry>, name: &str, is_stream: bool) -> Result<Option<CfbEntry>, AltiumError> {
+    pub fn find_stream_single_level(&self, entry: Option<&CfbEntry>, name: &str, is_stream: bool) -> Result<Option<CfbEntry>, IoError> {
         let Some(entry) = entry else { return Ok(None) };
         let mut found = None;
         self.reader.enum_files(entry, 1, &mut |candidate, _, _| {
@@ -84,7 +84,7 @@ impl AltiumCompoundFile {
         Ok(found)
     }
 
-    pub fn get_lib_symbols(&self, start: Option<&CfbEntry>) -> Result<BTreeMap<String, AltiumSymbolData>, AltiumError> {
+    pub fn get_lib_symbols(&self, start: Option<&CfbEntry>) -> Result<BTreeMap<String, AltiumSymbolData>, IoError> {
         let root = match start {
             Some(start) => Some(*start),
             None => self.reader.get_root_entry()?,
@@ -123,7 +123,7 @@ impl AltiumCompoundFile {
         Ok(folders)
     }
 
-    pub fn enum_dir(&self, dir: &str) -> Result<BTreeMap<String, CfbEntry>, AltiumError> {
+    pub fn enum_dir(&self, dir: &str) -> Result<BTreeMap<String, CfbEntry>, IoError> {
         let Some(root) = self.reader.get_root_entry()? else { return Ok(BTreeMap::new()) };
         let mut files = BTreeMap::new();
         self.reader.enum_files(&root, 1, &mut |dir_entry, _, _| {
@@ -141,7 +141,7 @@ impl AltiumCompoundFile {
         Ok(files)
     }
 
-    pub fn find_stream_from(&self, start: Option<&CfbEntry>, path: &[&str]) -> Result<Option<CfbEntry>, AltiumError> {
+    pub fn find_stream_from(&self, start: Option<&CfbEntry>, path: &[&str]) -> Result<Option<CfbEntry>, IoError> {
         let mut current = match start {
             Some(start) => Some(*start),
             None => self.reader.get_root_entry()?,
@@ -157,7 +157,7 @@ impl AltiumCompoundFile {
         Ok(None)
     }
 
-    pub fn find_stream(&self, path: &[&str]) -> Result<Option<CfbEntry>, AltiumError> {
+    pub fn find_stream(&self, path: &[&str]) -> Result<Option<CfbEntry>, IoError> {
         self.find_stream_from(None, path)
     }
 }
@@ -170,7 +170,7 @@ pub struct AltiumBinaryParser {
 }
 
 impl AltiumBinaryParser {
-    pub fn from_stream(file: &AltiumCompoundFile, entry: &CfbEntry) -> Result<AltiumBinaryParser, AltiumError> {
+    pub fn from_stream(file: &AltiumCompoundFile, entry: &CfbEntry) -> Result<AltiumBinaryParser, IoError> {
         let content = file.reader.read_file(entry, 0, entry.size as usize)?;
         Ok(AltiumBinaryParser::new(content))
     }
@@ -278,7 +278,7 @@ impl AltiumBinaryParser {
     }
 
     pub fn read_kicad_unit(&mut self) -> i32 {
-        convert_to_kicad_unit(self.read_i32() as f64)
+        convert_to_kicad_unit(f64::from(self.read_i32()))
     }
 
     pub fn read_kicad_unit_x(&mut self) -> i32 {
@@ -358,8 +358,8 @@ impl AltiumBinaryParser {
         }
     }
 
-    pub fn expect_fully_parsed(&self, stream: &str) -> Result<(), AltiumError> {
-        if self.get_remaining_bytes() == 0 { Ok(()) } else { Err(AltiumError(format!("{stream} stream is not fully parsed"))) }
+    pub fn expect_fully_parsed(&self, stream: &str) -> Result<(), IoError> {
+        if self.get_remaining_bytes() == 0 { Ok(()) } else { Err(IoError::new(format!("{stream} stream is not fully parsed"))) }
     }
 
     pub fn get_remaining_bytes(&self) -> usize {

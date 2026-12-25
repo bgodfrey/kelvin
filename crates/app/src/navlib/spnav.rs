@@ -66,7 +66,7 @@ pub struct Spnav {
 
 impl Spnav {
     pub fn system(waker: Waker) -> Result<Spnav, String> {
-        Spnav::connect(SYSTEM_LIBRARY.ok_or_else(|| "this system has no libspnav".to_owned())?, waker)
+        Spnav::connect(SYSTEM_LIBRARY.ok_or("this system has no libspnav")?, waker)
     }
 
     pub fn connect(path: &str, waker: Waker) -> Result<Spnav, String> {

@@ -348,7 +348,7 @@ fn compare_listed(title: &str, list: &str, filter: Option<&str>, command: &[&str
         let out = Path::new(OUT).join(&place);
         let _ = fs::remove_dir_all(&out);
         let _ = fs::create_dir_all(&out);
-        let mut argv: Vec<String> = ["kelvin"].iter().chain(command).map(|word| word.to_string()).collect();
+        let mut argv: Vec<String> = ["kelvin"].iter().chain(command).map(std::string::ToString::to_string).collect();
         argv.extend(options.iter().cloned());
         argv.push("-o".into());
         argv.push(file.map_or(out.clone(), |file| out.join(file)).to_string_lossy().into_owned());

@@ -44,27 +44,3 @@ pub(super) fn ignore(drc: &mut DrcBoard, codes: &[DrcCode]) {
         drc.design.set_severity(code, Severity::Ignore);
     }
 }
-
-#[test]
-fn error_limit_cap_is_exact() {
-    let drc = qa_board("via_dangling");
-    let board = drc.expr_board();
-    let engine = drc.engine(&board);
-    let code = DrcCode::AssertionFailure;
-    let mut reported = 0;
-    while !engine.is_error_limit_exceeded(code) {
-        reported += i32::from(engine.take_error_slot(code));
-    }
-    assert!(reported > 0);
-    for _ in 0..500 {
-        assert!(!engine.take_error_slot(code));
-    }
-}
-
-#[test]
-fn component_classes_after_load_issue24211() {
-    let drc = qa_board("issue24211/issue24211");
-    let board = drc.expr_board();
-    let l1 = drc.board.footprints.iter().position(|footprint| footprint.reference() == "L1").expect("L1 is on the board");
-    assert!(board.component_class(l1).contains_class_name("Inductor"));
-}

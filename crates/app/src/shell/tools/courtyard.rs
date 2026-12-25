@@ -81,7 +81,7 @@ fn label_of(s: &State, conflicts: &[Conflict], ids: &[Kiid]) -> Option<String> {
     let board = s.board()?;
     let other = board.footprints.iter().find(|footprint| footprint.uuid == other_conflict.item)?;
     let reference = other.reference();
-    let name = if reference.is_empty() { "another footprint".to_owned() } else { reference.to_owned() };
+    let name = if reference.is_empty() { "another footprint" } else { reference };
     let shown = dimension_label("", distance as f64 * editor(s).nm_per_iu(), units(s), true);
     Some(format!("Overlapping {name} courtyard by {shown} \u{2014} move {dir} to clear"))
 }
@@ -109,9 +109,9 @@ pub fn take_courtyards(s: &mut State) -> bool {
     true
 }
 
-fn hatch_runs(mut shape: Shape, outlines: &[Vec<[f32; 2]>], lo: [f32; 2], hi: [f32; 2], color: rune::Color) -> Shape {
-    let mut y = lo[1] + 4.0;
-    while y < hi[1] {
+fn hatch_runs(mut shape: Shape, outlines: &[Vec<[f32; 2]>], [lo_x, lo_y]: [f32; 2], [hi_x, hi_y]: [f32; 2], color: rune::Color) -> Shape {
+    let mut y = lo_y + 4.0;
+    while y < hi_y {
         let mut events: Vec<(f32, i32)> = Vec::new();
         for pts in outlines {
             let mut crossings: Vec<f32> = Vec::new();
@@ -123,8 +123,8 @@ fn hatch_runs(mut shape: Shape, outlines: &[Vec<[f32; 2]>], lo: [f32; 2], hi: [f
             }
             crossings.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             for pair in crossings.chunks_exact(2) {
-                events.push((pair[0].clamp(lo[0], hi[0]), 1));
-                events.push((pair[1].clamp(lo[0], hi[0]), -1));
+                events.push((pair[0].clamp(lo_x, hi_x), 1));
+                events.push((pair[1].clamp(lo_x, hi_x), -1));
             }
         }
         events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
@@ -139,7 +139,7 @@ fn hatch_runs(mut shape: Shape, outlines: &[Vec<[f32; 2]>], lo: [f32; 2], hi: [f
             }
         }
         if let Some(a) = start {
-            shape = shape.line([a, y], [hi[0], y], 1.0, LineCap::Round, color);
+            shape = shape.line([a, y], [hi_x, y], 1.0, LineCap::Round, color);
         }
         y += 8.0;
     }
@@ -162,18 +162,18 @@ pub fn overlay(s: &State, shades: &[Vec<V2>]) -> Vec<El> {
         outlines.push(pts);
     }
     if outlines.len() >= 2 {
-        let viewport = s.canvases[BOARD].viewport();
+        let [width, height] = s.canvases[BOARD].viewport();
         let (mut lo, mut hi) = ([f32::MAX, f32::MAX], [f32::MIN, f32::MIN]);
         for pts in &outlines {
-            for p in pts {
-                lo[0] = lo[0].min(p[0]);
-                lo[1] = lo[1].min(p[1]);
-                hi[0] = hi[0].max(p[0]);
-                hi[1] = hi[1].max(p[1]);
+            for &[px, py] in pts {
+                lo[0] = lo[0].min(px);
+                lo[1] = lo[1].min(py);
+                hi[0] = hi[0].max(px);
+                hi[1] = hi[1].max(py);
             }
         }
         let lo = [lo[0].max(0.0), lo[1].max(0.0)];
-        let hi = [hi[0].min(viewport[0] as f32), hi[1].min(viewport[1] as f32)];
+        let hi = [hi[0].min(width as f32), hi[1].min(height as f32)];
         if hi[0] > lo[0] && hi[1] > lo[1] {
             shape = hatch_runs(shape, &outlines, lo, hi, ink);
         }

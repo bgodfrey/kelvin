@@ -53,7 +53,7 @@ fn layer_message(item: &StackupItem) -> BoardStackupLayer {
         layer.color = Some(ct::Color { r: color.r, g: color.g, b: color.b, a: color.a });
     }
     match item.item_type {
-        StackupItemType::Copper => layer.material_name = "copper".to_string(),
+        StackupItemType::Copper => layer.material_name = "copper".to_owned(),
         StackupItemType::Dielectric => {
             let r#type = match item.type_name.as_str() {
                 KEY_CORE => BoardStackupDielectricType::BsdtCore,
@@ -78,12 +78,12 @@ fn layer_message(item: &StackupItem) -> BoardStackupLayer {
             layer.details = Some(board_stackup_layer::Details::Soldermask(BoardStackupSoldermaskLayer {
                 epsilon_r: first.epsilon_r,
                 loss_tangent: first.loss_tangent,
-                material_name: first.material.clone(),
+                material_name: first.material,
                 thickness: distance(first.thickness),
             }));
         }
         StackupItemType::Silkscreen => {
-            layer.details = Some(board_stackup_layer::Details::Silkscreen(BoardStackupSilkscreenLayer { material_name: first.material.clone() }));
+            layer.details = Some(board_stackup_layer::Details::Silkscreen(BoardStackupSilkscreenLayer { material_name: first.material }));
         }
         StackupItemType::SolderPaste => {}
     }
@@ -113,7 +113,7 @@ impl PcbHandler {
             .collect();
         Ok(bc::BoardStackupResponse {
             stackup: Some(BoardStackup {
-                finish: Some(BoardFinish { type_name: stackup.finish_type.clone() }),
+                finish: Some(BoardFinish { type_name: stackup.finish_type }),
                 impedance: Some(BoardImpedanceControl { is_controlled: stackup.has_dielectric_constrains }),
                 edge: Some(BoardEdgeSettings {
                     connector: Some(BoardEdgeConnector { r#type: connector as i32 }),

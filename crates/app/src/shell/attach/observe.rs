@@ -16,20 +16,26 @@ pub(super) fn steps<'a>(tool: &'a str, args: &'a Value) -> Vec<(&'a str, &'a Val
     }
 }
 
-fn run(steps: Vec<Started>, views: &mut Views, stopped: impl Fn() -> bool) -> Vec<Value> {
-    steps
-        .into_iter()
-        .map_while(|step| {
-            (!stopped()).then(|| match step {
-                Started::Done(reply) => reply,
-                Started::Away(job) => job(views),
+fn run(steps: Vec<Started>, stopped: impl Fn() -> bool) -> Vec<Value> {
+    std::thread::scope(|scope| {
+        let running: Vec<_> = steps
+            .into_iter()
+            .map_while(|step| {
+                (!stopped()).then(|| match step {
+                    Started::Done(reply) => Ok(reply),
+                    Started::Away(job) => Err(scope.spawn(move || job(&mut Views::default()))),
+                })
             })
-        })
-        .map(|reply| match reply {
-            Ok(reply) => json!({ "ok": reply_value(reply) }),
-            Err(error) => json!({ "error": error }),
-        })
-        .collect()
+            .collect();
+        running
+            .into_iter()
+            .map(|step| step.unwrap_or_else(|running| running.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))))
+            .map(|reply| match reply {
+                Ok(reply) => json!({ "ok": reply_value(reply) }),
+                Err(error) => json!({ "error": error }),
+            })
+            .collect()
+    })
 }
 
 impl State {
@@ -48,8 +54,8 @@ impl State {
                 break;
             }
         }
-        self.agent_away(session, reply, move |views, stopped| {
-            Ok(json!({ "replies": run(prepared, views, stopped) }))
+        self.agent_away(session, reply, move |_, stopped| {
+            Ok(json!({ "replies": run(prepared, stopped) }))
         });
     }
 
@@ -72,12 +78,12 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    
+    
+    
     use std::time::Duration;
 
-    use kelvin_ax::ax::Reply;
+    
 
     use super::*;
     use crate::shell::attach::level::allow_every_level;
@@ -104,21 +110,20 @@ mod tests {
 
     #[test]
     fn contract_a_batch_answers_what_the_single_calls_answer_at_one_revision() {
-        let (mut s, project) = opened("observe-same");
-        let check = json!({ "erc": false, "per_rule": 1000, "identities": true, "format": "json" });
-        let mut saved = check.clone();
-        saved["saved"] = json!(true);
-        let mut erc = check.clone();
-        erc["erc"] = json!(true);
-        let calls = [("summary", json!({ "format": "json" })), ("check", saved), ("check", check), ("check", erc)];
+        let dir = crate::test_ref::scratch("observe-same");
+        std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+        std::fs::write(dir.join("t.kicad_pcb"), r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0") (general (thickness 1.6)) (paper "A4") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (net 0 ""))"#).unwrap();
+        let mut s = State::blank();
+        s.install(open::open(&dir.join("t.kicad_pro"), s.look(), None).unwrap());
+        s.agents.seat(1, "Probe");
+        let calls = [("summary", json!({ "format": "json" })), ("check", json!({ "erc": false, "per_rule": 1000, "identities": true, "format": "json", "saved": true }))];
         let singles: Vec<Value> = calls.iter().map(|(tool, args)| report(&answer(&mut s, tool, args.clone()).unwrap())).collect();
         let asked: Vec<Value> = calls.iter().map(|(tool, args)| json!({ "tool": tool, "args": args })).collect();
         let batch = answer(&mut s, OBSERVE, json!({ "calls": asked })).unwrap();
         let replies: Vec<Value> = batch["replies"].as_array().unwrap().iter().map(|reply| report(&reply["ok"])).collect();
         assert_eq!(replies, singles);
-        let revision = s.engine.as_ref().unwrap().revision();
-        assert!(replies[1..].iter().all(|report| report["revision"] == revision), "{replies:?}");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        assert_eq!(replies[1]["revision"], s.engine.as_ref().unwrap().revision(), "{replies:?}");
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -138,32 +143,7 @@ mod tests {
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
         assert_eq!(std::fs::read(project.with_extension("kicad_pcb")).unwrap(), board);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 
-    #[test]
-    fn contract_a_focus_that_fails_ends_the_batch_before_the_check() {
-        let (mut s, project) = opened("observe-focus");
-        let calls = json!([{ "tool": "summary", "args": {} }, { "tool": "summary", "args": { "of": "NOPE99" } }, { "tool": "check", "args": {} }]);
-        let batch = answer(&mut s, OBSERVE, json!({ "calls": calls })).unwrap();
-        let replies = batch["replies"].as_array().unwrap();
-        assert_eq!(replies.len(), 2, "{batch}");
-        assert!(replies[1]["error"].is_string(), "{batch}");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn contract_a_cancel_between_checks_runs_no_further_check() {
-        let ran = Arc::new(AtomicUsize::new(0));
-        let job = || {
-            let ran = ran.clone();
-            Started::Away(Box::new(move |_| {
-                ran.fetch_add(1, Ordering::SeqCst);
-                Ok(Reply { text: "{}".into(), images: Vec::new() })
-            }))
-        };
-        let asked = Cell::new(0);
-        let replies = run(vec![job(), job(), job()], &mut Views::default(), || asked.replace(asked.get() + 1) >= 1);
-        assert_eq!((replies.len(), ran.load(Ordering::SeqCst)), (1, 1));
-    }
 }

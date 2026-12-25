@@ -129,7 +129,7 @@ fn processes_that_claim_one_project_lock_at_the_same_instant_never_both_own_it()
         } else {
             std::fs::write(&file, "(kicad_pcb)").unwrap();
         }
-        let start = Some(now_nanos() + 3_000_000);
+        let start = Some(now_nanos() + 1_000_000);
         first.claim(&file, start);
         second.claim(&file, start);
         if first.report("claimant valid=") && second.report("claimant valid=") {

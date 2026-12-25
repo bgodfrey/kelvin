@@ -289,7 +289,7 @@ impl Fabmaster {
                     if padstack.copper_layers.len() >= 2 {
                         let mut spanned = conductive.iter().filter(|layer| padstack.copper_layers.contains(&layer.name));
                         let top = spanned.next();
-                        let bottom = spanned.last().or(top);
+                        let bottom = spanned.next_back().or(top);
                         if let (Some(top), Some(bottom)) = (top, bottom)
                             && !std::ptr::eq(*top, *bottom)
                         {

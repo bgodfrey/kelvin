@@ -96,8 +96,8 @@ fn missing_coverage(board: &Board, key: &str, expected: &Path) -> Vec<String> {
 }
 
 fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
-    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
-    argv.extend(case.args.iter().map(|s| s.to_string()));
+    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(std::string::ToString::to_string).collect();
+    argv.extend(case.args.iter().map(std::string::ToString::to_string));
     let mut target = out.to_string_lossy().into_owned();
     if case.single_file {
         let stem = board.file_stem().expect("a board has a name").to_string_lossy();

@@ -18,7 +18,7 @@ struct QueryArgs {
 fn missing_query(name: &str, given: &Value) -> AxError {
     let error = AxError::new(Fault::NotFound, Some(name), "no engine query has this name", "");
     if let Some(kind) = search_names::collection(name)
-        && let Ok(query) = serde_json::from_value::<Query>(given.clone())
+        && let Ok(query) = Query::deserialize(given)
         && query.kind.is_none()
         && let Some(fields) = given.as_object()
     {

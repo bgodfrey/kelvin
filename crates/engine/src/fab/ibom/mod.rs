@@ -54,7 +54,7 @@ pub struct Line {
     pub placed: Vec<Placed>,
 }
 
-fn shown<'a>(all: &'a [Part]) -> Vec<&'a Part> {
+fn shown(all: &[Part]) -> Vec<&Part> {
     all.iter().filter(|part| part.has_pads || !part.excluded_from_bom).collect()
 }
 
@@ -118,7 +118,7 @@ fn data(board: &Board, path: &Path, tracks: bool) -> Result<(Value, usize, usize
                 "ref": part.reference,
                 "value": part.value,
                 "back": part.bottom,
-                "box": geometry::outline_box(board, footprint),
+                "box": geometry::outline_box(board, footprint).as_flattened(),
                 "pads": geometry::pads(board, footprint),
                 "group": group_of.get(&at),
                 "dnp": part.dnp,

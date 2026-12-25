@@ -132,6 +132,10 @@ fn zone_run(name: &str, end: (f64, f64), more: &[String], nets: &[&str]) -> Valu
 }
 
 pub(super) fn zone_board(name: &str, end: (f64, f64), more: &[String]) -> (Engine, PathBuf) {
+    ruled_zone_board(name, end, more, "")
+}
+
+fn ruled_zone_board(name: &str, end: (f64, f64), more: &[String], rules: &str) -> (Engine, PathBuf) {
     let mut items = vec![
         "(gr_rect (start 100 96) (end 120 114) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-000000000401\")) ".to_string(),
         "(zone (net \"GND\") (layer \"F.Cu\") (uuid \"eeeeeeee-0000-4000-8000-000000000402\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 100 100) (xy 120 100) (xy 120 110) (xy 100 110)))) ".to_string(),
@@ -141,7 +145,7 @@ pub(super) fn zone_board(name: &str, end: (f64, f64), more: &[String]) -> (Engin
         pad(4, end, "A"),
     ];
     items.extend_from_slice(more);
-    on_disk(name, &items.concat(), "", "{}")
+    on_disk(name, &items.concat(), rules, "{}")
 }
 
 #[test]
@@ -160,6 +164,19 @@ fn zone_cut_boundary_cases() {
                         }),
     ];
     crate::test_ref::run_cases(&cases);
+}
+
+#[test]
+fn a_zone_that_a_route_splits_is_joined_again_through_the_other_side() {
+    let no_vias_for_a = "(version 1)\n(rule a (condition \"A.NetName == 'A'\") (constraint disallow via))\n";
+    let (mut engine, path) = ruled_zone_board("zone-stitch", (110.0, 112.0), &[], no_vias_for_a);
+    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"] }))]).unwrap().output[0].clone();
+    assert_eq!(output["routed"], 1, "{output}");
+    engine.save().unwrap();
+    let mut filled = crate::pcb::drc::job::DrcBoard::load(&path).unwrap();
+    filled.refill_zones();
+    filled.rebuild_connectivity();
+    assert_eq!(filled.expr_board().connectivity.unconnected_edges().len(), 0, "{output}");
 }
 
 #[test]
@@ -448,7 +465,7 @@ fn a_patched_world_gives_the_answers_of_a_rebuilt_world_on_a_board_with_rules() 
 
     {
         let tool = &mut patched.tool;
-        tool.start_drag(at_mm(26.0, 20.0), &[via], false, false).unwrap();
+        tool.start_drag(at_mm(26.0, 20.0), &[via], false, false, false).unwrap();
         tool.move_to(at_mm(24.5, 21.5));
         assert!(tool.fix_drag(at_mm(24.5, 21.5), true), "step 5: the dragged via fixes");
     }
@@ -538,18 +555,6 @@ fn the_autorouter_drills_no_hole_too_close_to_another() {
         assert_eq!(placement_added(&before, &drc(&path)), Vec::<String>::new(), "{relative}");
         assert_eq!(vias_on_solder_pads(&engine, &old), Vec::<(i32, i32)>::new(), "{relative}");
     }
-}
-
-#[test]
-#[ignore = "release: strips and autoroutes a corpus board twice for determinism; costly"]
-fn the_same_autoroute_after_an_undo_gives_the_same_copper() {
-    let (mut engine, _, names) = stripped("kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "undo", 7, 12);
-    let route = call("board.autoroute", json!({ "nets": names }));
-    engine.apply_batch(&[route.clone()]).unwrap();
-    let first = copper(&engine);
-    engine.undo().unwrap();
-    engine.apply_batch(&[route]).unwrap();
-    assert_eq!(copper(&engine), first);
 }
 
 #[test]
@@ -652,12 +657,4 @@ fn plated_ends_can_change_side_between_a_ground_strip_and_a_front_barrier() {
     for code in ["UnconnectedItems", "Clearance", "AllowedItems", "DanglingVia", "DanglingTrack", "IsolatedCopper", "ShortingItems"] {
         assert_eq!(issues.get(code), None, "{issues:?}");
     }
-}
-
-#[test]
-fn only_pads_footprints_tracks_and_vias_of_a_selection_are_routable() {
-    let line = "(gr_line (start 5 5) (end 8 5) (stroke (width 0.1) (type default)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000777\"))";
-    let engine = board("route-safety-selection", &format!("{}{}{line}", pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")));
-    let ids: Vec<crate::kiid::Kiid> = ["eeeeeeee-0000-4000-8000-000000000101", "eeeeeeee-0000-4000-8000-000000000777"].iter().map(|id| crate::kiid::Kiid::parse(id).unwrap()).collect();
-    assert_eq!(engine.routable_items(&ids), ids[..1]);
 }

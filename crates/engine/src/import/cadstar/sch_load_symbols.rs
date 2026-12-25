@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::trigo::rotate_point;
@@ -19,7 +20,7 @@ use crate::sch::symbol::{Symbol, SYM_MIRROR_Y, SYM_ORIENT_0, SYM_ORIENT_180, SYM
 use crate::sch::transform::{label_autoplace_fields, symbol_set_orientation};
 
 use super::super::common::sch_screen::{append_symbol, new_symbol};
-use super::archive::{IoError, Result};
+use super::archive::Result;
 use super::archive_items::AttributeLocation;
 use super::archive_parser::{escape_field_text, handle_text_overbar, Alignment, LINK_ORIGIN_ATTRID, SIGNALNAME_ORIGIN_ATTRID};
 use super::archive::UNDEFINED_VALUE;
@@ -30,7 +31,7 @@ use super::sch_loader_symdef::{mirror_x, rotate180, TextKind};
 use super::sch_schematic::{Symbol as CadstarSymbol, SymbolVariantType};
 
 fn missing_key() -> IoError {
-    IoError("invalid map<K, T> key".to_string())
+    IoError::new("invalid map<K, T> key")
 }
 
 impl SchLoad<'_> {
@@ -208,13 +209,13 @@ impl SchLoad<'_> {
                 }
             } else if sym.is_symbol_variant {
                 let Some(lib_sym_def) = self.l.a.library.symbol_definitions.get(&sym.symdef_id).cloned() else {
-                    return Err(IoError(format!(
+                    return Err(IoError::new(format!(
                         "Symbol ID '{}' references library symbol '{}' which could not be found in the library. Did you export all items of the design?",
                         sym.id, sym.part_ref.ref_id
                     )));
                 };
                 if lib_sym_def.terminals.len() != 1 {
-                    return Err(IoError(format!(
+                    return Err(IoError::new(format!(
                         "Symbol ID '{}' is a signal reference or global signal but it has too many pins. The expected number of pins is 1 but {} were found.",
                         sym.id,
                         lib_sym_def.terminals.len()
@@ -268,7 +269,7 @@ impl SchLoad<'_> {
                         let mut terminal_pos_offset = symbol_terminal.position.v2() - lib_sym_def.base.origin.v2();
                         let mut rotate = self.l.get_angle(sym.orient_angle);
                         if sym.mirror {
-                            rotate = rotate + EdaAngle::degrees(180.0);
+                            rotate += EdaAngle::degrees(180.0);
                         }
                         rotate_point(&mut terminal_pos_offset, -rotate);
                         let mut net_label = Label::new(LabelKind::Global);
@@ -436,7 +437,7 @@ pub(super) fn set_label_position(label: &mut Label, position: V2) {
     let offset = position - label.text.pos;
     label.text.pos = position;
     for field in &mut label.fields {
-        field.text.pos = field.text.pos + offset;
+        field.text.pos += offset;
     }
 }
 
@@ -447,7 +448,7 @@ fn get_part_definition_pin(part: &Part, gate_id: &str, terminal_id: i64) -> Defi
 pub(super) fn get_kicad_unit_number_from_gate(gate_id: &str) -> i32 {
     match gate_id.chars().next() {
         None => 1,
-        Some(first) => first.to_uppercase().next().map_or(first, |upper| upper) as i32 - 'A' as i32 + 1,
+        Some(first) => first.to_uppercase().next().unwrap_or(first) as i32 - 'A' as i32 + 1,
     }
 }
 

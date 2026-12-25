@@ -470,7 +470,7 @@ mod tests {
         values.base.params.find_replace_find_string = "R1".into();
         write_app_settings(new_eeschema_settings, &values, &dir);
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
         assert_eq!((saved["annotation"]["scope"].clone(), saved["annotation"]["options"].clone()), (2.into(), 1.into()));
         assert_eq!(saved["find_replace"]["find_string"], "R1");
         assert_eq!(saved["kicad_only"]["kept"], true);

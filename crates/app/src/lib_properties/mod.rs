@@ -170,25 +170,25 @@ impl LibProperties {
             derived: !symbol.parent_name.is_empty(),
             tab: Tab::General,
             name: TextEdit::new(&name),
-            parent: TextEdit::new(&kelvin_engine::font::strings::unescape_string(&symbol.parent_name)),
+            parent: TextEdit::new(kelvin_engine::font::strings::unescape_string(&symbol.parent_name)),
             keywords: TextEdit::new(&symbol.keywords),
             power,
             exclude: [symbol.excluded_from_sim, symbol.excluded_from_bom, symbol.excluded_from_board, symbol.excluded_from_pos_files],
             numbers: symbol.show_pin_numbers,
             names: symbol.show_pin_names,
             inside: symbol.pin_name_offset != 0,
-            offset: TextEdit::new(&field_length(nm_of_iu(symbol.pin_name_offset), display)),
-            unit_count: TextEdit::new(&symbol.unit_count.to_string()),
+            offset: TextEdit::new(field_length(nm_of_iu(symbol.pin_name_offset), display)),
+            unit_count: TextEdit::new(symbol.unit_count.to_string()),
             interchangeable,
-            unit_names: unit_names.iter().map(|name| TextEdit::new(name)).collect(),
+            unit_names: unit_names.iter().map(TextEdit::new).collect(),
             body,
-            body_names: symbol.body_style_names.iter().map(|name| TextEdit::new(name)).collect(),
+            body_names: symbol.body_style_names.iter().map(TextEdit::new).collect(),
             fields: symbol.ordered_fields().into_iter().enumerate().map(|(at, field)| FieldDraft::of(field, at, display)).collect(),
             removed: Vec::new(),
             active_field: 0,
-            filters: symbol.fp_filters.iter().map(|filter| TextEdit::new(filter)).collect(),
+            filters: symbol.fp_filters.iter().map(TextEdit::new).collect(),
             jumpers: symbol.duplicate_pin_numbers_are_jumpers,
-            groups: symbol.jumper_pin_groups.iter().map(|group| TextEdit::new(&joined(group))).collect(),
+            groups: symbol.jumper_pin_groups.iter().map(|group| TextEdit::new(joined(group))).collect(),
             sim: None,
             original: Original {
                 name,
@@ -225,7 +225,7 @@ fn texts(edits: &[TextEdit]) -> Vec<String> {
 
 impl State {
     pub fn open_lib_properties(&mut self) {
-        let Some((library, symbol)) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned())) else {
+        let Some((library, symbol)) = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(a, b)| (a, b)) else {
             self.say(Kind::Refusal { near: None }, TITLE, "Open a symbol first.");
             return;
         };
@@ -308,8 +308,8 @@ impl State {
     }
 
     fn lib_properties_calls(&self) -> Result<Vec<Call>, String> {
-        let p = self.lib_properties.as_ref().ok_or_else(|| "Symbol Properties is closed.".to_owned())?;
-        let name = p.name.text.trim().to_owned();
+        let p = self.lib_properties.as_ref().ok_or("Symbol Properties is closed.")?;
+        let name = p.name.text.trim();
         if name.is_empty() {
             return Err("Symbol must have a name.".to_owned());
         }
@@ -348,7 +348,7 @@ impl State {
             "jumper_pin_groups": texts(&p.groups).into_iter().filter(|group| !group.is_empty()).collect::<Vec<_>>(),
         });
         if p.inside {
-            let offset = length_nm(p.offset.text.trim(), p.display).ok_or_else(|| "The pin name offset is not a length.".to_owned())?;
+            let offset = length_nm(p.offset.text.trim(), p.display).ok_or("The pin name offset is not a length.")?;
             args["pin_name_offset"] = json!(offset);
         }
         if p.derived {
@@ -360,7 +360,7 @@ impl State {
                 args["parent"] = json!(parent);
             }
         } else {
-            let count = p.unit_count.text.trim().parse::<i64>().ok().filter(|count| (1..=64).contains(count)).ok_or_else(|| "The number of units is 1 to 64.".to_owned())?;
+            let count = p.unit_count.text.trim().parse::<i64>().ok().filter(|count| (1..=64).contains(count)).ok_or("The number of units is 1 to 64.")?;
             let names = texts(&p.unit_names);
             let body_names: Vec<String> = texts(&p.body_names).into_iter().filter(|name| !name.is_empty()).collect();
             if p.body == 2 && body_names.len() < 2 {

@@ -169,9 +169,9 @@ impl Loader<'_> {
                     if wire.vertices.len() < 2 {
                         continue;
                     }
-                    for pair in wire.vertices.windows(2) {
-                        let start = self.kicad_point(pair[0].x, pair[0].y);
-                        let end = self.kicad_point(pair[1].x, pair[1].y);
+                    for [from, to] in wire.vertices.array_windows() {
+                        let start = self.kicad_point(from.x, from.y);
+                        let end = self.kicad_point(to.x, to.y);
                         if start == end {
                             continue;
                         }

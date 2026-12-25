@@ -10,8 +10,21 @@
     return () => api ??= load();
   };
   const builder = lazy(globalThis.__loadBuild);
+  const loadFromBoard = globalThis.__loadFromBoard;
+  const fromBoard = lazy(() => loadFromBoard()({ bad, logicalNumbers: builder().logicalNumbers }));
+  let building = false;
   const build = (spec) => {
-    const result = builder().build(spec, pour, copperState);
+    const outer = building;
+    building = true;
+    try {
+      return drawn(spec);
+    } finally {
+      building = outer;
+    }
+  };
+  const drawn = (spec) => {
+    if (spec && typeof spec === "object" && spec.from !== undefined) return fromBoard()(spec, (circuit, traced) => builder().build(circuit, pour, copperState, layouts, hideReferences, new Map(traced)));
+    const result = builder().build(spec, pour, copperState, layouts, hideReferences);
     if (result.error === "spec" || result.finish?.blocked?.length) {
       const problem = result.problems?.[0];
       const reason = problem ? [problem.why, problem.fix].join(". ") : "Placement rolled back: " + result.finish.blocked.join(", ");
@@ -34,7 +47,30 @@
   const settings = lazy(globalThis.__loadSetup);
   const inspection = lazy(globalThis.__loadInspect);
   const layouts = lazy(globalThis.__loadLayout);
-  const patcher = lazy(globalThis.__loadPatch);
+  const loadPatch = globalThis.__loadPatch;
+  const rowsOfKind = (kind) => call("find", { kind, fields: ["*"], limit: 1000000 })[plural[kind]].map((one) => {
+    const numbered = kind === "pin" ? "pin" : kind === "pad" || kind === "hole" ? "pad" : undefined;
+    if (!numbered || typeof one[numbered] !== "string") return one;
+    const ref = one.ref ?? one[numbered].slice(0, one[numbered].lastIndexOf("."));
+    return { ...one, ref, number: one[numbered].slice(ref.length + 1) };
+  });
+  const patcher = lazy(() => loadPatch()(layouts, fields(), libraries, rowsOfKind));
+  const assigned = new Map();
+  const loadAssign = globalThis.__loadAssign;
+  const fields = lazy(() => loadAssign()({ bad, addedId }));
+  const loadLibrary = globalThis.__loadLibrary;
+  const libraries = lazy(() => loadLibrary()({ bad, query, apply, attempt: (body) => attempt(body) }));
+  const loadAdd = globalThis.__loadAdd;
+  const adder = lazy(() => loadAdd()({ bad, query, apply, attempt: (body) => attempt(body), holes: (list) => kelvin.board.holes(list), find: (filter) => find(filter) }));
+  const designer = lazy(globalThis.__loadDesign);
+  const loadTune = globalThis.__loadTune;
+  const tuner = lazy(() => loadTune()({ bad }));
+  const loadOutline = globalThis.__loadOutline;
+  const edges = lazy(() => loadOutline()({ bad, shown, finite, call, find, apply, hide, setHoles, addedId }));
+  const loadDeck = globalThis.__loadDeck;
+  const deck = lazy(() => loadDeck()({ bad }));
+  const loadRepeat = globalThis.__loadRepeat;
+  const repeater = lazy(() => loadRepeat()({ bad }));
   const resultBytes = globalThis.__kelvinScriptBytes;
   delete globalThis.__kelvinScriptBytes;
   delete globalThis.__loadBuild;
@@ -42,6 +78,15 @@
   delete globalThis.__loadInspect;
   delete globalThis.__loadLayout;
   delete globalThis.__loadPatch;
+  delete globalThis.__loadAssign;
+  delete globalThis.__loadLibrary;
+  delete globalThis.__loadAdd;
+  delete globalThis.__loadDesign;
+  delete globalThis.__loadTune;
+  delete globalThis.__loadOutline;
+  delete globalThis.__loadDeck;
+  delete globalThis.__loadRepeat;
+  delete globalThis.__loadFromBoard;
 
   class KelvinError extends Error {
     constructor(failure) {
@@ -58,11 +103,39 @@
     }
   }
 
+  let waiting = [];
+  const edit = (change) => {
+    const at = waiting.find((one) => one.ref === change.ref && one.id === change.id);
+    if (at) for (const [key, value] of Object.entries(change)) at[key] = ["fields", "pins"].includes(key) ? { ...at[key], ...value } : value;
+    else waiting.push(change);
+  };
+  let renaming = new Map();
+  const relabel = (old, to, done) => renaming.set(old, { to, done });
+  const settle = () => {
+    if (assigned.size) {
+      const entries = [...assigned.values()];
+      assigned.clear();
+      patcher().held(entries);
+    }
+    if (!waiting.length && !renaming.size) return;
+    const edits = waiting;
+    const names = renaming;
+    waiting = [];
+    renaming = new Map();
+    if (edits.length) patcher().patch(edits);
+    if (names.size) designs().rename(Object.fromEntries([...names].map(([old, { to }]) => [old, to])));
+    for (const { done } of names.values()) done();
+  };
+  const designs = lazy(() => designer()({ call, bad, edit, relabel, hide, separate: (wires) => patcher().separate(wires) }));
+
   const call = (op, args) => {
+    settle();
     const reply = JSON.parse(host(op, JSON.stringify(args ?? {})));
     if (reply.err) throw new KelvinError(reply.err);
     return reply.ok;
   };
+
+  const setRules = (wanted, options) => layouts().spacing(wanted, options, () => call("keep_pours"));
 
   const bad = (target, cause, hint, memory = "unchanged") =>
     new KelvinError({ error: "bad arguments", target, cause, hint, reason: "bad_argument", operation: target, effects: { memory, disk: "unchanged", exports: "none" }, next: `kelvin.help(${JSON.stringify(target)})` });
@@ -152,6 +225,11 @@
     return undefined;
   };
 
+  const hideReferences = (selection) => ({ command: "board.edit_text_and_graphics", args: {
+    selection, visible: false, values: false, other_fields: false, footprint_graphics: false, footprint_text: false, footprint_dimensions: false,
+    board_graphics: false, board_text: false, board_dimensions: false,
+  } });
+  const PREVIEWS_FIRST = ["board.tidy_silkscreen", "fab.apply_house"];
   const apply = (first, second, third) => {
     let calls = first;
     let options = second;
@@ -162,7 +240,8 @@
       calls = [first];
     }
     if (!Array.isArray(calls)) throw bad("kelvin.apply", "expected a call or a list of calls", 'kelvin.apply([{command: "item.move", args: {...}}])');
-    return call("apply", { calls, preview: Boolean(options && options.preview) });
+    const direct = calls.map((one) => PREVIEWS_FIRST.includes(one?.command) && one.args?.apply === undefined ? { ...one, args: { ...one.args, apply: true } } : one);
+    return call("apply", { calls: direct, preview: Boolean(options && options.preview) });
   };
 
   const packageKinds = {
@@ -243,8 +322,8 @@
     const namedManual = 'kelvin.lib.create({library:"Local",register:true,name:"Header",reference:"J",pad:{size_mm:[1.6,1.6],drill_mm:0.8},pins:[{number:1,type:"passive",at_mm:[0,0]}]})';
     const namedPackage = 'kelvin.lib.create({library:"Local",register:true,name:"Probe",reference:"J",package:{type:"connector",rows:1,columns:2,pitch:2.54,body:[5.08,2.54],pad:[1.7,1.7],drill:1},pin_type:"passive",pins:["A","B"]})';
     if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw bad("kelvin.lib.create", "expected a part object", manual);
-    const { library, name, description = "", reference = "U", footprint_library = library, footprint_name = name, pad = {}, pins, pads, package: dimensions, pin_type, register = false, picture, brief, pin1_mark_mm, ...extra } = spec;
-    const allowed = ["library", "name", "description", "reference", "footprint_library", "footprint_name", "pad", "pins", "pads", "package", "pin_type", "register", "picture", "brief", "pin1_mark_mm"];
+    const { library, name, description = "", reference = "U", footprint_library = library, footprint_name = name, pad = {}, pins, pads, package: dimensions, pin_type, register = false, picture, brief, pin1_mark_mm, body_mm, courtyard_mm, symbol_file, footprint_folder, holes = [], keepouts, ...extra } = spec;
+    const allowed = ["library", "name", "description", "reference", "footprint_library", "footprint_name", "pad", "pins", "pads", "package", "pin_type", "register", "picture", "brief", "pin1_mark_mm", "body_mm", "courtyard_mm", "symbol_file", "footprint_folder", "holes", "keepouts"];
     const problems = [];
     const flag = (at, why, reason = "invalid_value", options) => problems.push({ path: at, reason, why, allowed: options });
     for (const key of Object.keys(extra)) flag(key, `unknown part field ${key}`, "unknown_key", allowed);
@@ -263,6 +342,10 @@
       if (spec.footprint_library !== undefined) flag("footprint_library", "footprint_library is not used with register:true, which writes to the project's kelvin-parts library. Omit it");
       if (footprint_name !== name) flag("footprint_name", "footprint_name is not used with register:true, the footprint is named from the package. Omit it");
     }
+    if (dimensions !== undefined && (body_mm !== undefined || courtyard_mm !== undefined)) flag("body_mm", "body_mm and courtyard_mm go with manual pads; a package has its own body");
+    if (!named && (symbol_file !== undefined || footprint_folder !== undefined)) flag("symbol_file", "symbol_file and footprint_folder go with register:true and library");
+    if (!named && keepouts !== undefined) flag("keepouts", "keepouts go with register:true and library");
+    const areas = named && keepouts !== undefined ? edges().areasOf(keepouts, (why) => { throw bad("kelvin.lib.create", `keepouts: ${why}`, 'keepouts: [{name:"ANTENNA", box_mm:[-7.5,-10,7.5,-5.5], layers:["F.Cu","B.Cu"]}], in mm from the footprint origin'); }, "kelvin.lib.create", ["*.Cu"], ["tracks", "vias", "pads", "copperpour"]) : undefined;
     const names = register === true && !named ? { name } : { library, name, ...(spec.footprint_library === undefined ? {} : { footprint_library }), ...(spec.footprint_name === undefined ? {} : { footprint_name }) };
     for (const [key, text] of Object.entries(names)) {
       if (typeof text !== "string" || !text.trim() || text.includes(":")) flag(key, key + " must be a nonempty name without a library prefix");
@@ -271,12 +354,14 @@
     if (!pad || typeof pad !== "object" || Array.isArray(pad) || Object.keys(pad).some((key) => !["size_mm", "drill_mm", "shape"].includes(key))) flag("pad", "pad sets defaults for size_mm, drill_mm and shape");
     if (pads !== undefined && !Array.isArray(pads)) flag("pads", "pads must be a list of numbered pads");
     if (dimensions !== undefined && (pads !== undefined || spec.pad !== undefined)) flag("package", "package generates all pads. Omit pad and pads.");
+    if (!Array.isArray(holes) || holes.some((hole) => !Array.isArray(hole?.at_mm) || !(hole.drill_mm > 0))) flag("holes", "holes lists the plain holes, such as locating pegs: [{at_mm:[3,0],drill_mm:1.1}]");
+    if (dimensions !== undefined && holes.length) flag("holes", "holes go with manual pads: give at_mm and size_mm on each pin instead of package");
     if (dimensions !== undefined && pin1_mark_mm !== undefined) flag("pin1_mark_mm", "pin1_mark_mm goes with manual pads; a package draws its own pin 1 mark");
     if (pin_type !== undefined && (typeof pin_type !== "string" || !pin_type.trim())) flag("pin_type", "pin_type must be an electrical pin type such as passive");
     const layout = [];
     const contacts = [];
-    const logical = ["number", "name", "type", "side", "group", "unit"];
-    const physical = ["at_mm", "size_mm", "drill_mm", "shape"];
+    const logical = ["number", "name", "type", "side", "group", "unit", "visible"];
+    const physical = ["at_mm", "size_mm", "drill_mm", "shape", "paste"];
     const combined = pads === undefined && dimensions === undefined;
     if (Array.isArray(pins)) {
       pins.forEach((pin, i) => {
@@ -294,8 +379,8 @@
         if (pin.type === undefined && pin_type !== undefined) pin = { ...pin, type: pin_type };
         if (!pin.type) flag(path + ".type", "give " + path + ".type or set pin_type", "missing");
         if (!combined) return contacts.push(pin);
-        const { at_mm, size_mm = pad?.size_mm, drill_mm = pad?.drill_mm, shape = pad?.shape, ...contact } = pin;
-        layout.push({ number: contact.number, at_mm, size_mm, drill_mm, shape });
+        const { at_mm, size_mm = pad?.size_mm, drill_mm = pad?.drill_mm, shape = pad?.shape, paste, ...contact } = pin;
+        layout.push({ number: contact.number, at_mm, size_mm, drill_mm, shape, paste });
         contacts.push(contact);
       });
     }
@@ -305,19 +390,20 @@
     if (pads !== undefined) {
       for (const row of pads) layout.push({ ...pad, ...row });
     }
+    layout.push(...holes.map(({ at_mm, drill_mm }) => ({ at_mm, drill_mm })));
     if (body?.type === "chip" && (reference === "LED" || reference === "D")) body = { ...body, polarized: true };
     if (body?.type === "dip" && contacts.length === body.pins && contacts.every((p) => p.side === undefined && !p.group && (p.unit ?? 1) === 1 && p.number === undefined)) {
       const half = contacts.length / 2;
       contacts.forEach((pin, i) => { pin.number = String(i + 1); pin.side = i < half ? "left" : "right"; });
       contacts.push(...contacts.splice(half).reverse());
     }
-    if (named) return call("part_create", { checked: true, picture, brief, spec: { library, name, footprint_name: spec.footprint_name, description, reference, package: body, pads: body === undefined ? layout : undefined, pin1_mark_mm, pins: contacts } });
+    if (named) return call("part_create", { checked: true, picture, brief, spec: { library, name, footprint_name: spec.footprint_name, description, reference, package: body, pads: body === undefined ? layout : undefined, pin1_mark_mm, body_mm, courtyard_mm, keepouts: areas, symbol_file, footprint_folder, pins: contacts } });
     if (register) return call("part_create", { checked: true, picture, brief, spec: { name, description, reference, package: body, pins: contacts } });
     const footprint = footprint_library + ":" + footprint_name;
     const numbers = contacts.every((pin) => pin.number !== undefined) ? { pin_numbers: contacts.map((pin) => String(pin.number)) } : {};
     try {
       apply([
-        { command: "footprint.new", args: { library: footprint_library, name: footprint_name, description, ...(body === undefined ? { pads: layout, pin1_mark_mm } : { package: body, ...numbers }) } },
+        { command: "footprint.new", args: { library: footprint_library, name: footprint_name, description, ...(body === undefined ? { pads: layout, pin1_mark_mm, body_mm, courtyard_mm } : { package: body, ...numbers }) } },
         { command: "lib_symbol.from_pins", args: { library, name, reference, description, pins: contacts, footprint } },
       ]);
     } catch (error) {
@@ -332,7 +418,7 @@
     const part = { symbol: library + ":" + name, footprint, pins: contacts.length };
     if (picture) part.picture = call("editor_sheet", [part.symbol, footprint]);
     if (body !== undefined) return { ...part, package: body.type };
-    return brief ? { ...part, pads: layout.length } : { ...part, pads: layout.length, outline: "pad bounds", courtyard_mm: 0.25 };
+    return brief ? { ...part, pads: layout.length } : { ...part, pads: layout.length, outline: body_mm === undefined ? "pad bounds" : "body", courtyard_mm: courtyard_mm ?? 0.25 };
   };
 
   const createSpec = (options) => {
@@ -369,8 +455,8 @@
     return target;
   };
 
-  const kinds = { part: "part", symbol: "symbol", power: "power", powers: "power", pad: "pad", net: "net", track: "track", via: "via", zone: "zone", shape: "shape", graphic: "shape", graphics: "shape", text: "text", texts: "text", footprint: "part", footprints: "part", parts: "part", component: "part", components: "part", symbols: "symbol", pads: "pad", pin: "pin", pins: "pin", label: "label", labels: "label", sheet: "sheet", sheets: "sheet", field: "field", fields: "field", nets: "net", tracks: "track", segment: "track", segments: "track", vias: "via", hole: "hole", holes: "hole", zones: "zone", keepout: "zone", keepouts: "zone", shapes: "shape", wire: "wire", wires: "wire" };
-  const plural = { part: "parts", symbol: "symbols", power: "powers", pad: "pads", net: "nets", track: "tracks", via: "vias", hole: "holes", zone: "zones", shape: "shapes", text: "texts", pin: "pins", label: "labels", sheet: "sheets", field: "fields", wire: "wires" };
+  const kinds = { part: "part", symbol: "symbol", power: "power", powers: "power", pad: "pad", net: "net", track: "track", via: "via", zone: "zone", shape: "shape", graphic: "shape", graphics: "shape", text: "text", texts: "text", footprint: "part", footprints: "part", parts: "part", component: "part", components: "part", symbols: "symbol", pads: "pad", pin: "pin", pins: "pin", label: "label", labels: "label", sheet: "sheet", sheets: "sheet", field: "field", fields: "field", nets: "net", tracks: "track", segment: "track", segments: "track", vias: "via", hole: "hole", holes: "hole", zones: "zone", keepout: "zone", keepouts: "zone", shapes: "shape", wire: "wire", wires: "wire", junction: "junction", junctions: "junction", sheet_pin: "sheet_pin", sheet_pins: "sheet_pin", sheetpin: "sheet_pin", group: "group", groups: "group" };
+  const plural = { part: "parts", symbol: "symbols", power: "powers", pad: "pads", net: "nets", track: "tracks", via: "vias", hole: "holes", zone: "zones", shape: "shapes", text: "texts", pin: "pins", label: "labels", sheet: "sheets", field: "fields", wire: "wires", junction: "junctions", sheet_pin: "sheet_pins", group: "groups" };
   const columns = { rotation: "rot", orientation: "rot", reference: "ref", position: "at", pos: "at", width_mm: "width", diameter: "size", netname: "net" };
   const refAliases = ["reference", "refs", "part", "component", "parts"];
   const padPattern = /^[A-Za-z]+[0-9]+[.:][A-Za-z0-9]+$/;
@@ -391,7 +477,8 @@
     if (["net", "zone", "label", "wire"].includes(kind)) return "net";
     if (kind === "power") return "value";
     if (kind === "shape") return "layer";
-    if (kind === "text") return "text";
+    if (kind === "text" || kind === "sheet_pin") return "text";
+    if (kind === "group") return "name";
     return "ref";
   };
 
@@ -444,9 +531,10 @@
       filter.kind ??= "pad";
       filter.ref = filter.ref.replace(":", ".");
     }
-    const every = take("detail") === true || take("all") === true || filter.fields === true || filter.fields === "all" || filter.fields === "*";
+    const every = ["detail", "all", "full"].map(take).includes(true) || filter.fields === true || filter.fields === "all" || filter.fields === "*";
     if (typeof filter.fields === "boolean") delete filter.fields;
     if (every) filter.fields = ["*"];
+    if (filter.near && typeof filter.near === "object" && !Array.isArray(filter.near) && typeof filter.near.x === "number" && typeof filter.near.y === "number") filter.near = [filter.near.x, filter.near.y];
     if (typeof filter.fields === "string") filter.fields = filter.fields.split(/[ ,]+/).filter(Boolean);
     if (Array.isArray(filter.fields)) {
       const kind = filter.kind ?? "part";
@@ -457,6 +545,7 @@
         if (kind === "hole" && ["size", "width", "diameter", "dia"].includes(name)) return ["drill"];
         if (kind === "pad" && name === "size") return ["w", "h"];
         if (kind === "part" && name === "layer") return ["side"];
+        if (kind === "net" && name === "name") return ["net"];
         return [name];
       });
       if (kind === "pad" && !filter.fields.includes("pad") && !filter.fields.includes("*")) filter.fields.unshift("pad");
@@ -464,16 +553,93 @@
     return filter;
   };
 
+  const known = new Set(["id", "ref", "value", "footprint", "fields", "x", "y", "rot", "side", "x1", "y1", "x2", "y2", "xm", "ym", "w", "h", "courtyard", "locked", "dnp", "in_bom", "on_board", "in_pos", "in_sim", "sheet", "symbol", "pad", "net", "layer", "layers", "size", "width", "drill", "type", "shape", "class", "pads", "unrouted", "priority", "text", "scope", "page", "file", "parts", "labels", "field", "on", "shown", "name", "number", "pin", "unit", "dist", "selector", "loose", "gap", "points", "closed", "filled", "reference", "kind", "length", "mid", "keepout", "members", "thickness", "bold", "italic", "uuid", "toJSON", "__kind", "__document", "source", "number", "on", "sheet", "net", "field", "ref", "x", "y", "then", "constructor", "at", "rule", "severity", "items", "n", "pages", "polarity", "roundness", "thickness", "angle"]);
+  const middle = (row) => (typeof row.x === "number" ? [row.x, row.y] : typeof row.x1 === "number" ? [(row.x1 + row.x2) / 2, (row.y1 + row.y2) / 2] : undefined);
+  const spelled = {
+    name: (row, kind) => ({ net: row.net, zone: row.net, track: row.net, via: row.net, label: row.text, text: row.text, sheet: row.sheet, pad: row.pad, hole: row.pad })[kind] ?? row.ref,
+    netname: (row) => row.net, net_name: (row) => row.net, designator: (row) => row.ref, refdes: (row) => row.ref,
+    angle: (row) => row.rot, rotation: (row) => row.rot, orientation: (row) => row.rot, uuid: (row) => row.id,
+    at: middle, pos: middle, position: middle, at_mm: middle, diameter: (row) => row.size, diameter_mm: (row) => row.size, drill_mm: (row) => row.drill, width_mm: (row) => row.width, size_mm: (row) => row.size,
+  };
+  const flawSpelled = {
+    on: (row) => (row.items ?? []).map((one) => one.text).filter(Boolean).join(" | "),
+    message: (row) => row.text, description: (row) => row.text, detail: (row) => row.text, type: (row) => row.rule, code: (row) => row.rule, pos: (row) => row.at, position: (row) => row.at, at_mm: (row) => row.at, x: (row) => row.at?.[0], y: (row) => row.at?.[1],
+    refs: (row) => [...new Set((row.items ?? []).map((one) => one.reference).filter(Boolean))], nets: (row) => [...new Set((row.items ?? []).map((one) => one.net).filter(Boolean))],
+  };
+  const BOARD_ROWS = {
+    part: ["ref", "value", "footprint", "x", "y", "rot", "angle", "side", "layer", "locked", "dnp", "pads", "x1", "y1", "x2", "y2", "id", "sheet_path", "models", "courtyard"],
+    symbol: ["ref", "value", "footprint", "x", "y", "rot", "angle", "dnp", "unit", "lib", "id", "sheet"],
+    pad: ["net", "x", "y", "w", "h", "drill", "shape", "type", "number", "pad", "ref", "side", "layers", "id"],
+    pin: ["net", "name", "type", "x", "y", "unit", "ref", "pin", "number", "id", "sheet"],
+    hole: ["x", "y", "drill", "shape", "net", "type", "pad", "ref", "plated", "layers", "id"],
+  };
+  const HELD = Symbol("held");
+  const accessors = new Map();
+  const accessor = (kind, name) => {
+    const key = `${kind} ${name}`;
+    let made = accessors.get(key);
+    if (!made) accessors.set(key, made = {
+      enumerable: true, configurable: true,
+      get() { return this[HELD][name]; },
+      set(next) {
+        if (next === this[HELD][name]) return;
+        let entry = assigned.get(this);
+        if (!entry) assigned.set(this, entry = { taken: patcher().snapshot(this), change: {}, at: `${kind} ${this.ref ?? this.text ?? this.name ?? this.id}` });
+        entry.change[name] = next;
+        this[HELD][name] = next;
+      },
+    });
+    return made;
+  };
+  const settable = (kind, value) => {
+    const names = value.__document !== undefined ? Object.keys(value).filter((name) => name !== "id") : BOARD_ROWS[kind] ?? fields().writable(kind, value);
+    const held = Object.getOwnPropertyDescriptor(value, HELD)?.value ?? {};
+    if (!Object.hasOwn(value, HELD)) Object.defineProperty(value, HELD, { value: held });
+    for (const name of names) {
+      const slot = Object.getOwnPropertyDescriptor(value, name);
+      if (!slot || !("value" in slot) || !slot.enumerable) continue;
+      held[name] = slot.value;
+      Object.defineProperty(value, name, accessor(kind, name));
+    }
+  };
+  const told = new Set();
+  const shapes = new Map();
+  const forgiving = (kind, names) => {
+    if (!shapes.has(kind)) {
+      shapes.set(kind, new Proxy(Object.prototype, {
+        get(base, key, row) {
+          if (typeof key !== "string" || key in base) return Reflect.get(base, key, row);
+          if (own(names, key)) return names[key](row, kind);
+          if (!known.has(key) && !told.has(kind + key)) {
+            told.add(kind + key);
+            log(`a ${kind} row has no "${key}"; it has ${Object.getOwnPropertyNames(row).slice(0, 30).join(", ")}`);
+          }
+          return undefined;
+        },
+        set(base, key, value, row) {
+          Object.defineProperty(row, key, { value, writable: true, enumerable: true, configurable: true });
+          return true;
+        },
+      }));
+    }
+    return shapes.get(kind);
+  };
+
   const row = (kind, value) => {
-    if (kind === "pad" && typeof value.pad === "string") {
-      const at = value.ref?.length ?? value.pad.lastIndexOf(".");
-      const number = value.pad.slice(at + 1);
-      const ref = value.ref ?? value.pad.slice(0, at);
-      hide(value, { number, pin: number, reference: ref });
-      if (value.ref === undefined) hide(value, { ref });
+    const numbered = kind === "pin" ? "pin" : kind === "pad" || kind === "hole" ? "pad" : undefined;
+    if (numbered && typeof value[numbered] === "string" && value[numbered].includes(".")) {
+      const { [numbered]: name, ref: given, ...rest } = value;
+      const ref = given ?? name.slice(0, name.lastIndexOf("."));
+      const number = name.slice(ref.length + 1);
+      for (const old of ["ref", ...Object.keys(value)]) delete value[old];
+      Object.assign(value, { ref, [numbered]: number }, rest);
+      hide(value, { ...(kind === "pin" ? {} : { name }), number, [numbered === "pin" ? "pad" : "pin"]: number, reference: ref });
     }
     if ((kind === "part" || kind === "symbol" || kind === "power") && value.ref !== undefined) hide(value, { reference: value.ref });
-    return value;
+    if (kind === "net" && value.net !== undefined) hide(value, { name: value.net });
+    hide(value, { __kind: kind });
+    if (!building) settable(kind, value);
+    return Object.setPrototypeOf(value, forgiving(kind, spelled));
   };
 
   const found = (reply, kind, name) => {
@@ -488,29 +654,53 @@
       [name]: plain,
       items: plain,
       rows: plain,
-      toJSON: () => ({ ...body, [name]: rows.slice() }),
+      toJSON: () => reply.matches === rows.length ? rows.slice() : { ...body, [name]: rows.slice() },
     });
   };
 
   const defaults = { part: ["ref", "value", "x", "y", "side"], pad: ["pad", "net", "x", "y"], symbol: ["ref", "value", "sheet", "x", "y"], pin: ["pin", "name", "net", "type"], label: ["text", "scope", "sheet"], sheet: ["sheet", "page", "file", "parts", "labels"], field: ["ref", "field", "text", "sheet"] };
 
+  const shownColumns = {
+    ...defaults, net: ["net", "pads", "unrouted"], track: ["net", "layer", "width", "x1", "y1", "x2", "y2", "xm", "ym"], via: ["net", "x", "y", "size", "drill"],
+    hole: ["type", "pad", "net", "x", "y", "drill", "shape"], zone: ["net", "layers", "priority"], shape: ["layer", "shape", "width", "x1", "y1", "x2", "y2", "loose", "gap"], text: ["text", "layer", "x", "y", "size"],
+    wire: ["sheet", "x1", "y1", "x2", "y2"], junction: ["sheet", "x", "y"], sheet_pin: ["sheet", "text", "shape", "x", "y"], group: ["name", "members", "on"], power: ["ref", "value", "sheet", "x", "y"], field: ["on", "ref", "field", "text", "sheet", "shown", "x", "y"],
+  };
+
   const identityFields = kind => {
     if (kind === "net") return ["net"];
     if (kind === "field") return ["id", "sheet", "field"];
-    if (kind === "symbol" || kind === "power" || kind === "label" || kind === "wire") return ["id", "sheet"];
+    if (["symbol", "power", "label", "wire", "junction", "sheet_pin", "group"].includes(kind)) return ["id", "sheet"];
     if (kind === "pin") return ["id", "ref"];
     return ["id"];
   };
 
+  const words = new Set(["ref", "pad", "net", "value", "footprint", "name", "text", "layer", "side", "sheet", "type", "shape", "class"]);
+  const worded = (rows) => {
+    for (const row of rows) for (const key of words) if (row[key] === null) row[key] = "";
+    return rows;
+  };
   const findOne = (filter, merging) => {
     const wanted = filter.kind ?? "part";
     const asked = Array.isArray(filter.fields) ? filter.fields : null;
+    if (!asked?.length && own(shownColumns, wanted)) {
+      const reply = call("find", { ...filter, fields: ["*"] });
+      const name = plural[wanted];
+      worded(reply[name]);
+      const arcs = reply[name].some((one) => one.xm != null);
+      const loose = reply[name].some((one) => one.loose != null);
+      const kept = shownColumns[wanted].filter((key) => (arcs || (key !== "xm" && key !== "ym")) && (loose || (key !== "loose" && key !== "gap")));
+      for (const one of reply[name]) {
+        for (const [key, value] of Object.entries(one)) if (!kept.includes(key) && key !== "dist" && key !== "selector") hide(one, { [key]: value });
+      }
+      return found(reply, wanted, name);
+    }
     const identity = merging ? identityFields(wanted) : own(defaults, wanted) ? ["id"] : [];
     const fields = asked?.length ? asked : defaults[wanted];
     const quiet = fields && !fields.includes("*") ? identity.filter(key => !fields.includes(key)) : [];
     const sent = quiet.length ? { ...filter, fields: [...fields, ...quiet] } : filter;
     const reply = call("find", sent);
     const name = plural[wanted] ?? "parts";
+    worded(reply[name]);
     if (quiet.length) {
       for (const one of reply[name]) {
         for (const key of quiet) hide(one, { [key]: one[key] });
@@ -522,7 +712,7 @@
   const find = (first, second) => {
     if (typeof first === "string" && idPattern.test(first)) return item(first);
     const filter = filterOf(first, second);
-    const schematic = ["symbol", "pin", "wire", "label", "sheet", "power"];
+    const schematic = ["symbol", "pin", "wire", "label", "sheet", "power", "junction", "sheet_pin"];
     const board = ["part", "via", "hole", "track", "pad", "net", "zone", "shape"];
     if ((filter.document === "schematic" && schematic.includes(filter.kind)) ||
         (filter.document === "board" && board.includes(filter.kind))) delete filter.document;
@@ -530,19 +720,10 @@
     if (filter.kind === "violation" || filter.kind === "violations") {
       throw bad("kelvin.find", "Use kelvin.drc() for board violations or kelvin.erc() for schematic violations.", "For a full review return kelvin.inspect({refill:true}).");
     }
+    if (typeof filter.document === "string" && !filter.document.includes(":") && ["text", "field", "group"].includes(filter.kind)) delete filter.document;
     if (filter.document !== undefined) {
-      const {document, kind, ref, from = 0, limit = Number.MAX_SAFE_INTEGER, ...rest} = filter;
-      if (kind !== "pad" || Object.keys(rest).length || !Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(limit) || limit < 1) {
-        throw bad("kelvin.find", "library pads take document, number via ref, from and limit", 'kelvin.find({kind:"pad", document:"Local:Header"})');
-      }
-      const numbers = ref === undefined ? null : new Set([].concat(ref).map(String));
-      const rows = query("footprint.pad_table", {document}).pads.filter(p => !numbers || numbers.has(p.number));
-      const next_from = from + limit < rows.length ? from + limit : undefined;
-      const pads = rows.slice(from, from + limit).map(p => ({
-        id:p.id, number:p.number, type:p.type, shape:p.shape, x:p.x/1e6, y:p.y/1e6, w:p.size_x == null ? null : p.size_x/1e6, h:p.size_y == null ? null : p.size_y/1e6,
-        ...(p.drill_x ? {drill_mm:[p.drill_x/1e6,p.drill_y/1e6]} : {}),
-      }));
-      return found({matches:rows.length, next_from, pads}, kind, "pads");
+      const reply = libraries().find(filter);
+      return found(reply, filter.kind === "keepout" ? "zone" : filter.kind, "rows");
     }
     const ids = filter.id ?? filter.ids ?? (typeof filter.ref === "string" && idPattern.test(filter.ref) ? filter.ref : undefined);
     if (ids !== undefined) {
@@ -552,7 +733,7 @@
     return findFiltered(filter);
   };
 
-  const findFiltered = (filter, nested = false) => {
+  const findFiltered = ({ quiet, ...filter }, nested = false) => {
     for (const name of ["ref", "net", "value"]) {
       const many = Array.isArray(filter[name]) ? filter[name] : name === "ref" && typeof filter[name] === "string" && filter[name].includes(",") ? filter[name].split(",").map((part) => part.trim()).filter(Boolean) : null;
       if (!many) continue;
@@ -565,7 +746,7 @@
       const seen = new Set();
       const merged = [];
       for (const one of many) {
-        for (const item of findFiltered({ ...rest, [name]: one }, true)) {
+        for (const item of findFiltered({ ...rest, [name]: one, quiet }, true)) {
           const key = keys.length === 1 ? item[keys[0]] : JSON.stringify(keys.map(key => item[key]));
           if (seen.has(key)) continue;
           seen.add(key);
@@ -586,9 +767,10 @@
       const byName = findOne({ ...rest, net: ref }, nested);
       if (byName.matches > 0) return byName;
     }
-    if (reply.matches === 0) {
+    if (reply.matches === 0 && !quiet) {
       const asked = ["ref", "net", "value"].filter((name) => typeof filter[name] === "string" && !/[*?]/.test(filter[name])).map((name) => `${name} ${shown(filter[name])}`);
-      if (asked.length) log(`kelvin.find: no ${filter.kind ?? "part"} matches ${asked.join(", ")}; check the spelling with kelvin.find({kind: "net"}) or {kind: "part"}`);
+      const owned = ["pad", "pin", "hole"].includes(filter.kind) && typeof filter.ref === "string" && filter.net === undefined && findOne({ kind: filter.kind === "pin" ? "symbol" : "part", ref: filter.ref, fields: ["ref"] }, nested).matches > 0;
+      if (asked.length && !owned) log(`kelvin.find: no ${filter.kind ?? "part"} matches ${asked.join(", ")}; check the spelling with kelvin.find({kind: "net"}) or {kind: "part"}`);
     }
     return reply;
   };
@@ -606,9 +788,23 @@
   const properties = (id) => call("properties", { id });
   const pads = (refs) => call("pads", { refs: refs ?? null });
   const report = (check) => (options) => {
-    const reply = call("report", { check, options: options ?? {} });
+    const { parts, ...rest } = options ?? {};
+    const reply = call("report", { check, options: rest });
+    if (typeof reply.library_checks === "string" && reply.library_checks.startsWith("skipped")) {
+      const about = (one) => one.severity === "warning" && ["lib_footprint_issues", "lib_symbol_issues", "footprint_link_issues"].includes(one.rule);
+      const kept = reply.violations.filter((one) => !about(one));
+      reply.warnings -= reply.violations.length - kept.length;
+      reply.violations = kept;
+    }
+    if (parts) {
+      const named = new RegExp(`(?:\\bof|\\bFootprint|\\bSymbol) (?:${[parts].flat().map((ref) => String(ref).replace(/[^\w]/g, "\\$&")).join("|")})(?![\\w-])`);
+      for (const list of ["violations", "unconnected", "parity"]) reply[list] = reply[list]?.filter((one) => (one.items ?? []).some((item) => named.test(item.text)));
+      const of = (severity) => [...reply.violations, ...reply.unconnected, ...reply.parity].filter((one) => one.severity === severity).length;
+      [reply.errors, reply.warnings, reply.exclusions] = [of("error"), of("warning"), of("exclusion")];
+    }
     const groups = new Map();
     for (const violation of [...reply.violations, ...reply.unconnected, ...reply.parity]) {
+      Object.setPrototypeOf(violation, forgiving("violation", flawSpelled));
       const key = `${violation.severity} ${violation.rule}`;
       let group = groups.get(key);
       if (!group) {
@@ -622,28 +818,6 @@
     return { errors, warnings, exclusions, rules: [...groups.values()], ...lists };
   };
   const drc = Object.freeze(Object.assign(report("drc"), { local: (options) => call("drc_local", options ?? {}) }));
-
-  const inPolygon = (point, polygon) => {
-    const [x, y] = point;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const [xi, yi] = polygon[i];
-      const [xj, yj] = polygon[j];
-      const on = (x - xi) * (yj - yi) === (y - yi) * (xj - xi) && x >= Math.min(xi, xj) && x <= Math.max(xi, xj) && y >= Math.min(yi, yj) && y <= Math.max(yi, yj);
-      if (on) return true;
-    }
-    let inside = false;
-    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-      const [xi, yi] = polygon[i];
-      const [xj, yj] = polygon[j];
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-    }
-    return inside;
-  };
-
-  const cornerPair = (point, what) => {
-    if (!Array.isArray(point) || point.length !== 2) throw bad("kelvin.board.setOutline", `${what} is ${shown(point)}; expected [x, y] in mm`, "kelvin.board.setOutline({rect: [100, 100, 130, 145]})");
-    return [finite("kelvin.board.setOutline", point[0]), finite("kelvin.board.setOutline", point[1])];
-  };
 
   const copperState = () => {
     const { rules, not_checked, next_from } = call("drc_local", { identities: true });
@@ -663,7 +837,7 @@
   };
 
   const relievePour = (net, ids, given, layers, bridge, note, auto = false) => {
-    const zoneText = query("item", { id: ids[0] }).text;
+    const zoneText = query("item", { document: "board", id: ids[0] }).text;
     const current = tag => Number(zoneText.match(new RegExp(`\\(${tag} ([\\d.]+)\\)`))?.[1]);
     const gap = current("thermal_gap");
     const width = current("thermal_bridge_width");
@@ -715,7 +889,7 @@
       return;
     }
     const zones = ids.map((id, i) => {
-      const text = query("item", { id }).text;
+      const text = query("item", { document: "board", id }).text;
       const pieces = text.split("(filled_polygon").slice(1).map(part => [...part.matchAll(/\(xy (-?[\d.]+) (-?[\d.]+)\)/g)].map(match => [Number(match[1]), Number(match[2])]));
       return { layer: layers[i], text, pieces, main: pieces.reduce((best, piece) => area(piece) > area(best) ? piece : best, []) };
     });
@@ -724,7 +898,7 @@
       note(`kelvin.board.pour: added ${added.map(link => `a ${link.kind} at ${link.pad} ${link.layer}`).join(", ")} to clear ${base.starved} starved_thermal on ${net}; thermal settings are unchanged. DRC checked.`);
       return { bridges: added.map(({ kind, pad, layer }) => ({ kind, pad, layer })) };
     }
-    const solid = auto && base.copper.complete ? solidPads(base, ids, measure, noWorse, refill) : null;
+    const solid = (auto || (bridge && base.rows.every(onIsland))) && base.copper.complete ? solidPads(base, ids, measure, noWorse, refill) : null;
     if (solid) {
       note(`kelvin.board.pour: ${net} pads ${solid.join(", ")} connect solid, not by thermal spokes, to clear ${base.starved} starved_thermal. DRC checked.`);
       return { solid_pads: solid };
@@ -795,22 +969,29 @@
   };
 
   const solidPads = (base, ids, measure, noWorse, refill) => {
-    const pads = [...new Set(base.rows.flatMap(row => (row.uuids ?? []).filter(uuid => !ids.includes(uuid))))];
-    if (!pads.length) return null;
+    const pads = new Set();
+    const names = new Set();
     const done = attempt(() => {
-      apply("board.set_pad_properties", { selection: pads, zone_connection: "solid" });
-      if (!refill()) return false;
-      const after = measure();
+      let after = base;
+      for (let round = 0; after.starved && round < 4; round += 1) {
+        const found = after.rows.flatMap(row => (row.uuids ?? []).filter(uuid => !ids.includes(uuid) && !pads.has(uuid)));
+        if (!found.length) return false;
+        for (const uuid of found) pads.add(uuid);
+        for (const row of after.rows) names.add(row.pad);
+        apply("board.set_pad_properties", { selection: [...pads], zone_connection: "solid" });
+        if (!refill()) return false;
+        after = measure();
+      }
       return after.starved === 0 && noWorse(after);
     });
-    return done.ok ? base.rows.map(row => row.pad) : null;
+    return done.ok ? [...names] : null;
   };
 
   const bridgePads = (net, base, zones, measure, noWorse, refill, until) => {
     const links = row => {
       const routed = [...find({ kind: "track", fields: ["net", "layer", "x1", "y1", "x2", "y2", "width"], limit: 1000000 })].filter(track => track.net === net);
       const zone = zones[row.zone];
-      const pad = base.pads.filter(pad => pad.pad === row.pad).sort((a, b) => Math.hypot(a.x - row.x, a.y - row.y) - Math.hypot(b.x - row.x, b.y - row.y))[0];
+      const pad = base.pads.filter(pad => pad.name === row.pad).sort((a, b) => Math.hypot(a.x - row.x, a.y - row.y) - Math.hypot(b.x - row.x, b.y - row.y))[0];
       return pad && zone?.layer ? spokeLinks(row, pad, zone, zones.filter(other => other !== zone), base.pads, routed) : [];
     };
     if (base.starved > 8 || Date.now() > until || !base.rows.some(row => links(row).length)) return null;
@@ -876,8 +1057,9 @@
       if (!Array.isArray(fill?.refused) || fill.refused.length) fail("Zone fill failed. " + (fill?.warnings ?? []).join(" "));
       if (fill.refill_converged !== true) fail("Zone refill did not converge. Check the pour priorities and spacing.");
       const poured = [...reused.map(z => ({layer: z.layers, id: z.id})), ...added];
+      const plane = asked !== false && pad_connection !== "none" ? layouts().join_plane(net) : undefined;
       const repair = !["full", "solid", "none"].includes(pad_connection) ? relievePour(net, poured.map(zone => zone.id), settings, layers, bridge, note, auto) : undefined;
-      return {net, zones: poured, added: missing, kept, refilled:fill.zones, ...repair};
+      return {net, zones: poured, added: missing, kept, refilled:fill.zones, ...(plane?.vias ? {plane_vias: plane.vias} : {}), ...(plane?.open ? {unreached: plane.open} : {}), ...repair};
     });
     if (!change.ok) throw change.error;
     return change.value;
@@ -887,64 +1069,103 @@
 
   const addedId = (applied) => applied?.diff?.added?.find((one) => one && typeof one.id === "string")?.id;
 
-  const setOutline = (spec) => {
-    if (typeof spec !== "object" || spec === null || Array.isArray(spec)) throw bad("kelvin.board.setOutline", `expected {rect: [x1, y1, x2, y2]} or {points: [[x, y], ...]}, found ${shown(spec)}`, "kelvin.board.setOutline({rect: [100, 100, 130, 145]})");
-    if (spec.radius !== undefined && spec.radius !== null && Number(spec.radius) !== 0) throw bad("kelvin.board.setOutline", "round corners are not supported yet", "leave radius out, or pass radius: 0");
-    if (spec.width !== undefined && (typeof spec.width !== "number" || !Number.isFinite(spec.width) || spec.width < 0)) throw bad("kelvin.board.setOutline", `width is ${shown(spec.width)}; expected a line width in mm, 0 or more`, "kelvin.board.setOutline({rect: [100, 100, 130, 145], width: 0.1})");
-    let polygon;
-    let box;
-    if (spec.rect !== undefined && spec.points !== undefined) {
-      throw bad("kelvin.board.setOutline", "rect and points both say what the outline is", "pass rect or points alone");
-    } else if (spec.rect !== undefined) {
-      if (!Array.isArray(spec.rect) || spec.rect.length !== 4) throw bad("kelvin.board.setOutline", `rect is ${shown(spec.rect)}; expected [x1, y1, x2, y2] in mm`, "kelvin.board.setOutline({rect: [100, 100, 130, 145]})");
-      const [x1, y1, x2, y2] = spec.rect.map((value) => finite("kelvin.board.setOutline", value));
-      if (x1 === x2 || y1 === y2) throw bad("kelvin.board.setOutline", "a rectangle needs different x1 and x2, and different y1 and y2", "kelvin.board.setOutline({rect: [100, 100, 130, 145]})");
-      box = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)];
-      polygon = [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]];
-    } else if (spec.points !== undefined) {
-      if (!Array.isArray(spec.points) || spec.points.length < 3) throw bad("kelvin.board.setOutline", "points needs at least three [x, y] corners in mm", "kelvin.board.setOutline({points: [[100, 100], [130, 100], [130, 145], [100, 145]]})");
-      polygon = spec.points.map((point) => cornerPair(point, "a corner"));
-      box = [Math.min(...polygon.map((point) => point[0])), Math.min(...polygon.map((point) => point[1])), Math.max(...polygon.map((point) => point[0])), Math.max(...polygon.map((point) => point[1]))];
-    } else {
-      throw bad("kelvin.board.setOutline", "neither rect nor points says what the outline is", "kelvin.board.setOutline({rect: [100, 100, 130, 145]})");
-    }
-    if (spec.allow_cut !== true) {
-      const outside = [];
-      for (const part of find({ kind: "part", fields: ["ref", "x1", "y1", "x2", "y2", "courtyard"] })) {
-        let corners = null;
-        if (typeof part.courtyard === "string" && part.courtyard) {
-          const nums = part.courtyard.split(",").map(Number);
-          if (nums.length === 4 && nums.every(Number.isFinite)) corners = [[nums[0], nums[1]], [nums[2], nums[1]], [nums[2], nums[3]], [nums[0], nums[3]]];
-        }
-        if (!corners && [part.x1, part.y1, part.x2, part.y2].every((value) => typeof value === "number")) corners = [[part.x1, part.y1], [part.x2, part.y1], [part.x2, part.y2], [part.x1, part.y2]];
-        if (corners && corners.some((corner) => !inPolygon(corner, polygon))) outside.push(part.ref);
-      }
-      if (outside.length) throw bad("kelvin.board.setOutline", `parts outside the new outline: ${outside.join(", ")}`, "enlarge the outline, or pass allow_cut: true to cut through them");
-    }
-    const shapes = find({ kind: "shape", layer: "Edge.Cuts", fields: ["id", "layer", "shape", "width", "x1", "y1", "x2", "y2", "points", "closed", "filled"] });
-    const holeBoxes = [];
-    for (const one of call("outline").polygons ?? []) {
-      for (const hole of one.holes ?? []) {
-        if (hole.length) holeBoxes.push([Math.min(...hole.map((point) => point[0] / 1e6)), Math.min(...hole.map((point) => point[1] / 1e6)), Math.max(...hole.map((point) => point[0] / 1e6)), Math.max(...hole.map((point) => point[1] / 1e6))]);
-      }
-    }
-    const isCutout = (shape) => {
-      const tol = (typeof shape.width === "number" ? shape.width : 0) / 2 + 0.002;
-      return holeBoxes.some(([x1, y1, x2, y2]) => shape.x1 >= x1 - tol && shape.y1 >= y1 - tol && shape.x2 <= x2 + tol && shape.y2 <= y2 + tol);
+  const drillOf = { "M2": 2.2, "M2.5": 2.7, "M3": 3.2, "M4": 4.3, "M5": 5.3, "M6": 6.4 };
+  const cutHoles = (list) => {
+    const target = "kelvin.board.holes";
+    const hint = 'kelvin.board.holes([{at_mm: [20, 30], drill_mm: 7.2}, {at_mm: [40, 5], slot_mm: [5.2, 3.2], angle: 0}])';
+    const pair = (value, name) => {
+      if (!Array.isArray(value) || value.length !== 2) throw bad(target, `${name} is ${shown(value)}; expected two numbers in mm`, hint);
+      return value.map((one) => finite(target, one));
     };
-    const insideNew = (shape) => shape.x1 >= box[0] - 1e-9 && shape.y1 >= box[1] - 1e-9 && shape.x2 <= box[2] + 1e-9 && shape.y2 <= box[3] + 1e-9 && inPolygon([(shape.x1 + shape.x2) / 2, (shape.y1 + shape.y2) / 2], polygon);
-    const deleted = shapes.filter((shape) => !(spec.keep_cutouts === true && isCutout(shape) && insideNew(shape)));
-    const widthMm = spec.width !== undefined ? spec.width : shapes[0]?.width;
-    const width = typeof widthMm === "number" && Number.isFinite(widthMm) ? Math.round(widthMm * 1e6) : undefined;
-    const calls = [];
-    if (deleted.length) calls.push({ command: "item.delete", args: { ids: deleted.map((shape) => shape.id) } });
-    if (spec.rect !== undefined) {
-      calls.push({ command: "board.add_rectangle", args: { layer: "Edge.Cuts", start: [Math.round(box[0] * 1e6), Math.round(box[1] * 1e6)], end: [Math.round(box[2] * 1e6), Math.round(box[3] * 1e6)], ...(width === undefined ? {} : { width }) } });
-    } else {
-      calls.push({ command: "board.add_polygon", args: { layer: "Edge.Cuts", points: polygon.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]), ...(width === undefined ? {} : { width }) } });
+    const cuts = list.map((one) => {
+      const { at_mm, drill_mm, slot_mm, size, angle = 0, ...rest } = Array.isArray(one) ? { at_mm: one, size: "M3" } : (one ?? {});
+      if (Object.keys(rest).length) throw bad(target, `a hole has no option ${Object.keys(rest)[0]}`, hint);
+      const [x, y] = pair(at_mm, "at_mm");
+      const drill = drill_mm ?? drillOf[typeof size === "number" ? `M${size}` : size];
+      if (slot_mm === undefined && !(drill > 0)) throw bad(target, `the hole at ${x}, ${y} needs drill_mm, slot_mm or size (${Object.keys(drillOf).join(", ")})`, hint);
+      const [w, h] = slot_mm === undefined ? [drill, drill].map((one) => finite(target, one)) : pair(slot_mm, "slot_mm");
+      return { x, y, w, h, angle: finite(target, angle) };
+    });
+    const centres = new Map(find({ kind: "part", fields: ["ref", "id", "x", "y"], limit: 1000000 }).map((part) => [part.ref, part]));
+    const wired = new Set();
+    const pads = new Map();
+    for (const pad of find({ kind: "pad", fields: ["ref", "net"], limit: 1000000 })) {
+      pads.set(pad.ref, (pads.get(pad.ref) ?? 0) + 1);
+      if (pad.net && !pad.net.startsWith("unconnected-(")) wired.add(pad.ref);
     }
-    const applied = apply(calls);
-    return { outline_mm: box, size_mm: [box[2] - box[0], box[3] - box[1]], removed: deleted.length, deleted: deleted.map((shape) => shape.id), added: addedId(applied) };
+    const old = cuts.flatMap(({ x, y }) => [...centres.values()].filter((part) => pads.get(part.ref) === 1 && !wired.has(part.ref) && Math.hypot(part.x - x, part.y - y) < 0.001));
+    if (old.length) apply("item.delete", { ids: [...new Set(old.map((part) => part.id))] });
+    const free = new Set(old.map((part) => part.ref));
+    let number = 0;
+    const text = cuts.map(({ x, y, w, h, angle }) => {
+      do number += 1; while (centres.has(`H${number}`) && !free.has(`H${number}`));
+      const round = w === h;
+      const name = round ? `Hole_${w}mm` : `Slot_${w}x${h}mm`;
+      const field = (key, value, dy) => `(property "${key}" "${value}" (at 0 ${dy} 0) (layer "${key === "Reference" ? "F.SilkS" : "F.Fab"}") (hide yes) (effects (font (size 1 1) (thickness 0.15))))`;
+      return `(footprint "${name}" (layer "F.Cu") (at ${x} ${y} ${angle}) (attr exclude_from_pos_files exclude_from_bom board_only) ${field("Reference", `H${number}`, -(h / 2 + 1))} ${field("Value", name, h / 2 + 1)} (pad "" np_thru_hole ${round ? "circle" : "oval"} (at 0 0 ${angle}) (size ${w} ${h}) (drill ${round ? w : `oval ${w} ${h}`}) (layers "*.Cu" "*.Mask")))`;
+    });
+    apply("item.add", { document: documents().find((one) => one.kind === "board").document, text: text.join("\n") });
+    return { holes: cuts.length, ...(old.length ? { replaced: old.length } : {}) };
+  };
+  const setHoles = (given) => {
+    const target = "kelvin.board.holes";
+    const hint = 'kelvin.board.holes({at_mm: [[103.5, 103.5], [136.5, 103.5]], size: "M3"})';
+    const spec = Array.isArray(given) ? { at_mm: given } : given;
+    if (typeof spec !== "object" || spec === null || !Array.isArray(spec.at_mm)) throw bad(target, "at_mm says where the hole centres are", hint);
+    if (Array.isArray(given) ? given.some((one) => !Array.isArray(one)) : spec.slot_mm !== undefined || (spec.drill_mm !== undefined && !Object.values(drillOf).some((drill) => Math.abs(drill - spec.drill_mm) < 0.051))) {
+      const { at_mm, ...all } = spec;
+      return cutHoles(Array.isArray(given) ? given : at_mm.map((at) => ({ at_mm: at, ...all })));
+    }
+    const wrong = Object.keys(spec).find((key) => !["at_mm", "size", "drill_mm"].includes(key));
+    if (wrong) throw bad(target, `it has no option ${wrong}`, hint);
+    const points = spec.at_mm.map((point) => {
+      if (!Array.isArray(point) || point.length !== 2) throw bad(target, `a centre is ${shown(point)}; expected [x, y] in mm`, hint);
+      return [finite(target, point[0]), finite(target, point[1])];
+    });
+    const drill = spec.drill_mm === undefined ? undefined : finite(target, spec.drill_mm);
+    const size = spec.size !== undefined ? (typeof spec.size === "number" ? `M${spec.size}` : String(spec.size))
+      : drill === undefined ? "M3" : Object.keys(drillOf).find((name) => drillOf[name] >= drill - 0.05) ?? "M6";
+    if (!own(drillOf, size)) throw bad(target, `size ${shown(size)} is not one of ${Object.keys(drillOf).join(", ")}`, hint);
+    const footprint = call("lib_pick", { need: `hole ${size}` }).footprint;
+    const parts = [...find({ kind: "part", fields: ["ref", "x", "y", "footprint"], limit: 1000000 })];
+    const taken = new Set(parts.map((part) => part.ref));
+    const bores = new Map();
+    const wired = new Set([...find({ kind: "pad", fields: ["ref", "net"], limit: 1000000 })].filter((pad) => pad.net && !pad.net.startsWith("unconnected-(")).map((pad) => pad.ref));
+    for (const hole of find({ kind: "hole", fields: ["ref", "drill"], limit: 1000000 })) bores.set(hole.ref, [...(bores.get(hole.ref) ?? []), hole.drill]);
+    const held = parts.filter((part) => /mounting_?hole/i.test(part.footprint) ? bores.has(part.ref) : bores.get(part.ref)?.length === 1 && !wired.has(part.ref) && bores.get(part.ref)[0] >= 2);
+    for (const list of bores.values()) list.sort((a, b) => b - a);
+    const at = points.map(([x, y]) => [Math.round(x * 1e6), Math.round(y * 1e6)]);
+    const fresh = at.filter(([x, y]) => !held.some((part) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000));
+    const stale = held.filter((part) => !at.some(([x, y]) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000));
+    const holes = [];
+    const moves = [];
+    const places = [];
+    const resized = held.filter((part) => at.some(([x, y]) => Math.hypot(part.x * 1e6 - x, part.y * 1e6 - y) < 1000) && Math.abs(bores.get(part.ref)[0] - (drill ?? drillOf[size])) > 0.3).map((part) => part.ref);
+    holes.push(...resized);
+    let number = 1;
+    for (const [x, y] of fresh) {
+      stale.sort((a, b) => Math.hypot(a.x * 1e6 - x, a.y * 1e6 - y) - Math.hypot(b.x * 1e6 - x, b.y * 1e6 - y));
+      if (stale.length) {
+        const { ref } = stale.shift();
+        if (Math.abs(bores.get(ref)[0] - (drill ?? drillOf[size])) > 0.3) resized.push(ref);
+        moves.push({ command: "board.set_footprint_properties", args: { selection: [ref], x, y } });
+        holes.push(ref);
+        continue;
+      }
+      while (taken.has(`H${number}`)) number += 1;
+      const ref = `H${number}`;
+      taken.add(ref);
+      holes.push(ref);
+      places.push({ command: "board.place_footprint", args: { footprint, at: [x, y], reference: ref } });
+    }
+    if (places.length) {
+      apply(places);
+      apply("board.set_footprint_properties", { selection: places.map((call) => call.args.reference), board_only: true, exclude_from_position_files: true, exclude_from_bom: true });
+      apply(hideReferences(places.map((call) => call.args.reference)));
+    }
+    if (moves.length) apply(moves);
+    if (resized.length) patcher().patch(resized, { footprint }, { reroute: false });
+    return { holes: holes.length, footprint, refs: holes, ...(stale.length ? { not_in_the_list: stale.map((part) => part.ref) } : {}) };
   };
 
   const withPoints = (text, shape, points) => {
@@ -977,7 +1198,7 @@
     if (distinct.length > 1 && same(distinct[0], distinct[distinct.length - 1])) distinct.pop();
     if (row.shape === "poly" && distinct.length < 3) throw bad("kelvin.shape.setPoints", "a polygon needs three different corners", "kelvin.shape.setPoints(id, [[100, 100], [130, 100], [130, 145]])");
     if (row.shape === "line" && distinct.length < 2) throw bad("kelvin.shape.setPoints", "a line of length 0 is not drawn", "kelvin.shape.setPoints(id, [[100, 100], [130, 145]])");
-    apply("item.replace", { id: row.id, text: withPoints(query("item", { id: row.id }).text, row.shape, distinct) });
+    apply("item.replace", { id: row.id, text: withPoints(query("item", { document: "board", id: row.id }).text, row.shape, distinct) });
     return { id: row.id, old_id: row.id, id_changed: false, layer: row.layer, shape: row.shape, width: row.width, filled: Boolean(row.filled) };
   };
 
@@ -999,7 +1220,13 @@
     return {...out, edges:out.edges.map(({net,source,target}) => ({net,source:end(source),target:end(target)}))};
   };
   const measure = Object.freeze(Object.assign(
-    (a, b, options) => call("measure", { a, b, ...(options ?? {}) }),
+    (a, b, options) => {
+      const gap = attempt(() => call("measure", { a, b, ...(options ?? {}) }));
+      const pads = [a, b].map((end) => (typeof end === "string" ? /^([^.:]+)[.:](.+)$/.exec(end) : null)).map((end) => end && call("find", { kind: "pad", ref: end[1], fields: ["ref", "pad", "net", "x", "y", "w", "h", "drill", "side"], limit: 1000000 }).pads.find((pad) => pad.pad === `${end[1]}.${end[2]}`));
+      const route = pads[0]?.net && pads[0].net === pads[1]?.net ? tuner().route(pads) : undefined;
+      if (!gap.ok && route === undefined) throw gap.error;
+      return { ...(gap.ok ? gap.value : { gap_mm: null }), ...(route === undefined ? {} : { route }) };
+    },
     {
       neck: (net, options) => call("measure_neck", { net, ...(options ?? {}) }),
       coverage: (options) => call("measure_coverage", options ?? {}),
@@ -1010,7 +1237,30 @@
     query,
     apply,
     attempt,
-    patch: (edits, options) => patcher().patch(edits, options),
+    add: (...given) => adder().add(...given),
+    patch: (...given) => patcher().patch(...given),
+    repeat: (...given) => repeater()(...given),
+    write: (path, data) => designs().write(path, data),
+    read: path => designs().read(path),
+    files: path => designs().files(path),
+    csv: path => designs().csv(path),
+    value: text => designs().value(text),
+    bom: options => designs().bom(options),
+    variants: (...given) => designs().variants(...given),
+    wiring: (...given) => designs().wiring(...given),
+    rename: (...given) => designs().rename(...given),
+    tidy_schematic: options => designs().tidy_schematic(options),
+    diff: (from, to, options) => {
+      if (typeof from === "object" && from !== null) return call("diff", from);
+      const [other, given] = typeof to === "object" && to !== null ? [undefined, to] : [to, options];
+      return call("diff", {from, ...(other === undefined ? {} : {to: other}), ...(given?.detail ? {detail: true} : {})});
+    },
+    xray: options => {
+      const {power = {}, ...rest} = options ?? {};
+      const pairs = typeof power === "string" ? [power] : power;
+      const found = call("xray", {...rest, power: Array.isArray(pairs) ? Object.fromEntries(pairs.map(one => { const [place, volts] = String(one).split("="); return [place, volts === undefined ? null : Number(volts)]; })) : pairs});
+      return hide({text: found.text}, found.report);
+    },
     tryLabels: request => {
       const {candidates, labels, ...rest} = request ?? {};
       if (labels !== undefined) {
@@ -1057,7 +1307,7 @@
     properties,
     pads,
     drc,
-    rules: () => call("rules", {}),
+    rules: (wanted, options) => wanted === undefined ? call("rules", {}) : setRules(wanted, options),
     review: (options) => call("review", options ?? {}),
     lib: Object.freeze({
       create: createPart,
@@ -1078,14 +1328,26 @@
       opens,
       outline: () => call("outline"),
       pour: spec => pour(spec),
+      autoroute: options => layouts().autoroute(options ?? {}),
       reroute: options => layouts().reroute(options, layoutDeps()),
-      setOutline,
+      setOutline: spec => edges().setOutline(spec),
+      keepout: given => edges().keepout(given),
+      cutout: given => edges().cutout(given),
+      holes: setHoles,
+      tune: options => tuner().tune(options),
+      paste: (pads, options) => {
+        const { foil_mm = 0.12, ...wanted } = { ...pads, ...options };
+        if (Object.keys(wanted).length) apply("board.set_paste", { pads: wanted });
+        return call("query", { name: "board.paste", args: { foil: units.mm(foil_mm) } });
+      },
+      text: given => layouts().text(given),
       zonesAt: (points) => call("zones_at", { points: (typeof points?.[0] === "number" ? [points] : [...(points ?? [])]).map(inNm) }),
       stitchPlan: (options) => call("stitch_plan", options ?? {}),
       pours: (net) => call("pours", { net }),
     }),
     layout: Object.freeze({
       place_group: options => layouts().place_group(options, layoutDeps()),
+      arrange: options => layouts().arrange(options),
       decouple: options => layouts().decouple(options, layoutDeps()),
       read: () => layouts().read(),
     }),
@@ -1094,13 +1356,13 @@
       plan: (options) => call("panel_plan", options ?? {}),
       write: (options) => call("panel_write", options ?? {}),
     }),
-    parts: Object.freeze(Object.defineProperty({
+    parts: Object.freeze(Object.defineProperty(Object.assign(filter => designs().parts(filter), {
       search: (query, limit) => call("query", { name: "part.search", args: limit === undefined ? { query } : { query, limit } }),
       import: (options) => call("part_import", options ?? {}),
       specFromDatasheet,
       create: (options) => call("part_create", createSpec(options)),
-    }, "datasheet", { value: specFromDatasheet })),
-    datasheet: (options) => call("datasheet_read", options ?? {}),
+    }), "datasheet", { value: specFromDatasheet })),
+    datasheet: (options) => call("datasheet_read", typeof options === "string" ? { file: options } : options ?? {}),
     check: Object.freeze({
       design: (options) => call("check_design", options ?? {}),
       report: (finding) => call("check_report", finding ?? {}),
@@ -1117,11 +1379,13 @@
       layers: (options) => call("export_layers", typeof options?.layers === "string" ? { ...options, layers: [options.layers] } : (options ?? {})),
     }),
     fab: Object.assign((options) => call("export_fab", { house: "kicad", ...(options ?? {}) }), Object.freeze({
-      check: (options) => call("fab_check", options ?? {}),
+      check: (options) => call("fab_check", typeof options === "string" ? { folder: options } : options ?? {}),
+      read: (options) => call("fab_read", typeof options === "string" ? { folder: options } : options ?? {}),
     })),
     blender: Object.freeze({ open: (options) => call("blender_open", options ?? {}) }),
     sim: Object.freeze({
       run: (options) => call("sim_run", options ?? {}),
+      schematic: (given) => deck()(given),
     }),
     shape: Object.freeze({
       setPoints,
@@ -1129,16 +1393,20 @@
     selection: () => call("selection"),
     plugins: () => call("plugins"),
     plugin: (id, params) => call("plugin", { id, params: params ?? null }),
-    commands: (filter) => call("commands", { filter: filter ?? "" }),
+    commands: (filter) => call("commands", { filter: filter ?? "", api: true }),
     help: (name) => call("help", { name }),
+    import: (options) => call("import", options ?? {}),
+    conflicts: (options, more) => call("conflicts", typeof options === "string" ? { file: options, ...more } : options ?? {}),
     log,
     build,
     setup: (patch) => settings().setup(patch),
+    spacing: setRules,
     ...units,
   });
 
   Object.defineProperties(globalThis, {
     kelvin: { value: kelvin, enumerable: true },
+    __kelvinMissing: { value: (line) => missing(line) },
     KelvinError: { value: KelvinError },
     __kelvinSetupBrief: { value: (patch) => settings().brief(patch) },
     __kelvinRun: {
@@ -1146,9 +1414,35 @@
         const given = globalThis.params;
         let value = await body(kelvin, given);
         if (typeof value === "function") value = await value(kelvin, given);
+        settle();
         return stringify(value);
       },
     },
   });
+  const missing = (line) => {
+    for (const [path] of line.matchAll(/\bkelvin(?:\.\w+)+(?=\s*\()/g)) {
+      const names = path.split(".").slice(1);
+      let at = kelvin;
+      for (const [depth, name] of names.entries()) {
+        if (at[name] === undefined) {
+          const owner = ["kelvin", ...names.slice(0, depth)].join(".");
+          const words = names.join(" ").replace(/([a-z])([A-Z])|_/g, "$1 $2").toLowerCase();
+          const has = Object.keys(at);
+          let close = [];
+          try {
+            const found = [...kelvin.commands(`add ${words}`).slice(0, 2), ...kelvin.commands(words).slice(0, 3)];
+            close = found.filter((row, at) => found.findIndex((other) => other.name === row.name) === at).map((row) => (row.use?.length < 160 ? row.use : `${row.name} (${row.title})`));
+          } catch {}
+          return [
+            `${path} does not exist; ${owner} ${has.length ? `has ${has.join(", ")}` : "is a function"}`,
+            `${close.length ? `closest: ${close.join(" | ")}. ` : ""}kelvin.commands("words") finds more`,
+          ];
+        }
+        at = at[name];
+      }
+    }
+    return [];
+  };
+
   for (const [name, value] of Object.entries(units)) Object.defineProperty(globalThis, name, { value });
 })();

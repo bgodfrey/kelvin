@@ -273,9 +273,33 @@ const ACCEPTED: [(&str, &str); 9] = [
     ("expected a boolean", "true or false"),
 ];
 
+fn unquoted<T: DeserializeOwned>(args: &Value) -> Option<T> {
+    let fits = |args: &serde_json::Map<String, Value>| serde_json::from_value::<T>(Value::Object(args.clone())).ok();
+    let mut args = args.as_object()?.clone();
+    let quoted: Vec<(String, String)> = args.iter().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.trim().to_owned()))).collect();
+    let alone = |args: &serde_json::Map<String, Value>, name: &str| {
+        let mut rest = args.clone();
+        rest.retain(|key, _| key == name);
+        fits(&rest).is_some()
+    };
+    for (name, text) in quoted {
+        if alone(&args, &name) {
+            continue;
+        }
+        let list = text.split(',').map(str::trim).filter(|word| !word.is_empty()).map(Value::from).collect();
+        for reading in serde_json::from_str(&text).ok().into_iter().chain([Value::Array(list)]) {
+            args.insert(name.clone(), reading);
+            if alone(&args, &name) {
+                break;
+            }
+        }
+    }
+    fits(&args)
+}
+
 pub fn parse<T: DeserializeOwned>(tool: &str, args: Value) -> Result<T, AxError> {
     let args = if args.is_null() { Value::Object(serde_json::Map::new()) } else { args };
-    serde_json::from_value(args.clone()).map_err(|error| {
+    T::deserialize(&args).or_else(|error| unquoted::<T>(&args).ok_or(error)).map_err(|error| {
         let message = error.to_string();
         let culprit = args.as_object().and_then(|given| {
             given.iter().find(|(name, _)| {

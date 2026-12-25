@@ -79,7 +79,7 @@ impl EvalVisitor<'_> {
     fn evaluate_function(&self, name: &str, args: &[Node]) -> Result<Value, String> {
         if args.is_empty() {
             match name {
-                "today" => return Ok(Value::Number(date::current_days() as f64)),
+                "today" => return Ok(Value::Number(f64::from(date::current_days()))),
                 "now" => return Ok(Value::Number(date::current_timestamp())),
                 "random" => return Ok(Value::Number(random_unit())),
                 _ => {}
@@ -91,69 +91,60 @@ impl EvalVisitor<'_> {
         let number_or = |index: usize, default: f64| -> f64 {
             values.get(index).and_then(|value| to_double(value).ok()).unwrap_or(default)
         };
-        let string_or = |index: usize, default: &str| -> String { values.get(index).map(to_string).unwrap_or(default.to_string()) };
+        let string_or = |index: usize, default: &str| -> String { values.get(index).map_or_else(|| default.to_string(), to_string) };
         let text = |value: String| Ok(Value::Text(value));
         let vcs_result = |value: String| Ok(Value::Text(if value.is_empty() { "<unknown>".to_string() } else { value }));
         let context = self.vcs_context;
 
-        match name {
-            "format" | "fixed" if argc >= 1 => return text(fixed(to_double(&values[0])?, number_or(1, 2.0) as i32)?),
-            "currency" if argc >= 1 => {
-                let amount = to_double(&values[0])?;
-                return text(format!("{}{}", string_or(1, "$"), fixed(amount, 2)?));
-            }
-            "dateformat" if argc >= 1 => {
-                let days = to_double(&values[0])? as i32;
-                return text(date::format_date(days, &string_or(1, "ISO")));
-            }
-            "datestring" if argc == 1 => {
-                let date_text = to_string(&values[0]);
+        match (name, values.as_slice()) {
+            ("format" | "fixed", [value, ..]) => return text(fixed(to_double(value)?, number_or(1, 2.0) as i32)?),
+            ("currency", [amount, ..]) => return text(format!("{}{}", string_or(1, "$"), fixed(to_double(amount)?, 2)?)),
+            ("dateformat", [days, ..]) => return text(date::format_date(to_double(days)? as i32, &string_or(1, "ISO"))),
+            ("datestring", [date_text]) => {
+                let date_text = to_string(date_text);
                 return match date::parse_date(&date_text) {
-                    Some(days) => Ok(Value::Number(days as f64)),
+                    Some(days) => Ok(Value::Number(f64::from(days))),
                     None => Err(format!("Invalid date format: {date_text}")),
                 };
             }
-            "weekdayname" if argc == 1 => return text(date::weekday_name(to_double(&values[0])? as i32)),
-            "timeformat" if argc >= 1 => {
-                let timestamp = to_double(&values[0])?;
-                return text(date::format_time(timestamp, &string_or(1, "ISO")));
-            }
-            "vcsidentifier" if argc <= 1 => return vcs_result(vcs::commit_hash(context, ".", number_or(0, 40.0) as i32)),
-            "vcsnearestlabel" if argc <= 2 => {
+            ("weekdayname", [days]) => return text(date::weekday_name(to_double(days)? as i32)),
+            ("timeformat", [timestamp, ..]) => return text(date::format_time(to_double(timestamp)?, &string_or(1, "ISO"))),
+            ("vcsidentifier", [] | [_]) => return vcs_result(vcs::commit_hash(context, ".", number_or(0, 40.0) as i32)),
+            ("vcsnearestlabel", [] | [_] | [_, _]) => {
                 return vcs_result(vcs::nearest_tag(context, &string_or(0, ""), number_or(1, 0.0) != 0.0));
             }
-            "vcslabeldistance" if argc <= 2 => {
+            ("vcslabeldistance", [] | [_] | [_, _]) => {
                 return text(vcs::distance_from_tag(context, &string_or(0, ""), number_or(1, 0.0) != 0.0).to_string());
             }
-            "vcsdirty" if argc <= 1 => return text(if vcs::is_dirty(context, number_or(0, 0.0) != 0.0) { "1" } else { "0" }.to_string()),
-            "vcsdirtysuffix" if argc <= 2 => {
+            ("vcsdirty", [] | [_]) => return text(if vcs::is_dirty(context, number_or(0, 0.0) != 0.0) { "1" } else { "0" }.to_string()),
+            ("vcsdirtysuffix", [] | [_] | [_, _]) => {
                 let dirty = vcs::is_dirty(context, number_or(1, 0.0) != 0.0);
                 return text(if dirty { string_or(0, "-dirty") } else { String::new() });
             }
-            "vcsauthor" if argc == 0 => return vcs_result(vcs::signature(context, ".", false, false)),
-            "vcsauthoremail" if argc == 0 => return vcs_result(vcs::signature(context, ".", false, true)),
-            "vcscommitter" if argc == 0 => return vcs_result(vcs::signature(context, ".", true, false)),
-            "vcscommitteremail" if argc == 0 => return vcs_result(vcs::signature(context, ".", true, true)),
-            "vcsbranch" if argc == 0 => return vcs_result(vcs::branch(context)),
-            "vcscommitdate" if argc <= 1 => return vcs_date(context, ".", &string_or(0, "ISO")),
-            "vcsfileidentifier" if (1..=2).contains(&argc) => {
-                return vcs_result(vcs::commit_hash(context, &to_string(&values[0]), number_or(1, 40.0) as i32));
+            ("vcsauthor", []) => return vcs_result(vcs::signature(context, ".", false, false)),
+            ("vcsauthoremail", []) => return vcs_result(vcs::signature(context, ".", false, true)),
+            ("vcscommitter", []) => return vcs_result(vcs::signature(context, ".", true, false)),
+            ("vcscommitteremail", []) => return vcs_result(vcs::signature(context, ".", true, true)),
+            ("vcsbranch", []) => return vcs_result(vcs::branch(context)),
+            ("vcscommitdate", [] | [_]) => return vcs_date(context, ".", &string_or(0, "ISO")),
+            ("vcsfileidentifier", [path] | [path, _]) => {
+                return vcs_result(vcs::commit_hash(context, &to_string(path), number_or(1, 40.0) as i32));
             }
-            "vcsfileauthor" if argc == 1 => return vcs_result(vcs::signature(context, &to_string(&values[0]), false, false)),
-            "vcsfileauthoremail" if argc == 1 => return vcs_result(vcs::signature(context, &to_string(&values[0]), false, true)),
-            "vcsfilecommitter" if argc == 1 => return vcs_result(vcs::signature(context, &to_string(&values[0]), true, false)),
-            "vcsfilecommitteremail" if argc == 1 => return vcs_result(vcs::signature(context, &to_string(&values[0]), true, true)),
-            "vcsfilecommitdate" if (1..=2).contains(&argc) => return vcs_date(context, &to_string(&values[0]), &string_or(1, "ISO")),
-            "upper" if argc == 1 => return text(to_string(&values[0]).to_ascii_uppercase()),
-            "lower" if argc == 1 => return text(to_string(&values[0]).to_ascii_lowercase()),
-            "concat" if argc >= 2 => return text(values.iter().map(to_string).collect()),
-            "beforefirst" if argc == 2 => return text(split_at_char(&to_string(&values[0]), to_char(&values[1]), false, true)),
-            "beforelast" if argc == 2 => return text(split_at_char(&to_string(&values[0]), to_char(&values[1]), true, true)),
-            "afterfirst" if argc == 2 => return text(split_at_char(&to_string(&values[0]), to_char(&values[1]), false, false)),
-            "afterlast" if argc == 2 => return text(split_at_char(&to_string(&values[0]), to_char(&values[1]), true, false)),
-            "if" if argc == 3 => return Ok(if to_double(&values[0])? != 0.0 { values[1].clone() } else { values[2].clone() }),
-            "enearest" | "eup" | "edown" if (1..=2).contains(&argc) => {
-                let value = to_double(&values[0])?;
+            ("vcsfileauthor", [path]) => return vcs_result(vcs::signature(context, &to_string(path), false, false)),
+            ("vcsfileauthoremail", [path]) => return vcs_result(vcs::signature(context, &to_string(path), false, true)),
+            ("vcsfilecommitter", [path]) => return vcs_result(vcs::signature(context, &to_string(path), true, false)),
+            ("vcsfilecommitteremail", [path]) => return vcs_result(vcs::signature(context, &to_string(path), true, true)),
+            ("vcsfilecommitdate", [path] | [path, _]) => return vcs_date(context, &to_string(path), &string_or(1, "ISO")),
+            ("upper", [value]) => return text(to_string(value).to_ascii_uppercase()),
+            ("lower", [value]) => return text(to_string(value).to_ascii_lowercase()),
+            ("concat", [_, _, ..]) => return text(values.iter().map(to_string).collect()),
+            ("beforefirst", [value, at]) => return text(split_at_char(&to_string(value), to_char(at), false, true)),
+            ("beforelast", [value, at]) => return text(split_at_char(&to_string(value), to_char(at), true, true)),
+            ("afterfirst", [value, at]) => return text(split_at_char(&to_string(value), to_char(at), false, false)),
+            ("afterlast", [value, at]) => return text(split_at_char(&to_string(value), to_char(at), true, false)),
+            ("if", [condition, then, otherwise]) => return Ok(if to_double(condition)? != 0.0 { then.clone() } else { otherwise.clone() }),
+            ("enearest" | "eup" | "edown", [value] | [value, _]) => {
+                let value = to_double(value)?;
                 let series = string_or(1, "E24");
                 let found = match name {
                     "enearest" => date::find_nearest(value, &series),
@@ -166,35 +157,35 @@ impl EvalVisitor<'_> {
         }
 
         let numbers = values.iter().map(to_double).collect::<Result<Vec<f64>, String>>()?;
-        let number = |value: f64| Ok(Value::Number(value));
-        match name {
-            "abs" if argc == 1 => number(numbers[0].abs()),
-            "sum" if argc >= 1 => number(numbers.iter().fold(0.0, |sum, n| sum + n)),
-            "round" if argc >= 1 => {
-                let precision = if argc > 1 { numbers[1] as i32 } else { 0 };
-                let multiplier = 10f64.powf(precision as f64);
-                number((numbers[0] * multiplier).round() / multiplier)
+        let sum = || numbers.iter().fold(0.0, |sum, n| sum + n);
+        Ok(Value::Number(match (name, numbers.as_slice()) {
+            ("abs", &[n]) => n.abs(),
+            ("sum", &[_, ..]) => sum(),
+            ("round", &[n, ref precision @ ..]) => {
+                let precision = precision.first().map_or(0, |&digits| digits as i32);
+                let multiplier = 10f64.powf(f64::from(precision));
+                (n * multiplier).round() / multiplier
             }
-            "sqrt" if argc == 1 && numbers[0] < 0.0 => Err("Square root of negative number".to_string()),
-            "sqrt" if argc == 1 => number(numbers[0].sqrt()),
-            "pow" if argc == 2 => number(numbers[0].powf(numbers[1])),
-            "floor" if argc == 1 => number(numbers[0].floor()),
-            "ceil" if argc == 1 => number(numbers[0].ceil()),
-            "min" if argc >= 1 => number(numbers.iter().copied().fold(numbers[0], |min, n| if n < min { n } else { min })),
-            "max" if argc >= 1 => number(numbers.iter().copied().fold(numbers[0], |max, n| if max < n { n } else { max })),
-            "avg" if argc >= 1 => number(numbers.iter().fold(0.0, |sum, n| sum + n) / argc as f64),
-            "shunt" if argc == 2 => {
-                let sum = numbers[0] + numbers[1];
-                number(if sum > 0.0 { numbers[0] * numbers[1] / sum } else { 0.0 })
+            ("sqrt", &[n]) if n < 0.0 => return Err("Square root of negative number".to_string()),
+            ("sqrt", &[n]) => n.sqrt(),
+            ("pow", &[base, exponent]) => base.powf(exponent),
+            ("floor", &[n]) => n.floor(),
+            ("ceil", &[n]) => n.ceil(),
+            ("min", &[first, ref rest @ ..]) => rest.iter().fold(first, |min, &n| if n < min { n } else { min }),
+            ("max", &[first, ref rest @ ..]) => rest.iter().fold(first, |max, &n| if max < n { n } else { max }),
+            ("avg", &[_, ..]) => sum() / argc as f64,
+            ("shunt", &[a, b]) => {
+                let sum = a + b;
+                if sum > 0.0 { a * b / sum } else { 0.0 }
             }
-            "db" if argc == 1 && numbers[0] <= 0.0 => Err("db() argument must be positive".to_string()),
-            "db" if argc == 1 => number(10.0 * numbers[0].log10()),
-            "dbv" if argc == 1 && numbers[0] <= 0.0 => Err("dbv() argument must be positive".to_string()),
-            "dbv" if argc == 1 => number(20.0 * numbers[0].log10()),
-            "fromdb" if argc == 1 => number(10f64.powf(numbers[0] / 10.0)),
-            "fromdbv" if argc == 1 => number(10f64.powf(numbers[0] / 20.0)),
-            _ => Err(format!("Unknown function: {name} with {argc} arguments")),
-        }
+            ("db", &[n]) if n <= 0.0 => return Err("db() argument must be positive".to_string()),
+            ("db", &[n]) => 10.0 * n.log10(),
+            ("dbv", &[n]) if n <= 0.0 => return Err("dbv() argument must be positive".to_string()),
+            ("dbv", &[n]) => 20.0 * n.log10(),
+            ("fromdb", &[n]) => 10f64.powf(n / 10.0),
+            ("fromdbv", &[n]) => 10f64.powf(n / 20.0),
+            _ => return Err(format!("Unknown function: {name} with {argc} arguments")),
+        }))
     }
 }
 

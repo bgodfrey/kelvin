@@ -155,7 +155,7 @@ fn parts(s: &State, compact: bool) -> Option<Parts> {
             row().key("agent-check").gap(4.0).items_center()
                 .child(el().size(6.0, 6.0).radius(radius::FULL).fill(color).a11y_hidden())
                 .children(short.map(|label| text(label).font(ty::LABEL).color(color).max_lines(1)))
-                .label(words.clone()).help(words)
+                .label(&words).help(words)
         }))
         .child(icon(&icons::CHEVRON_DOWN, 12.0).color(c.ink_muted))
         .children(Cue::Summary.mark(s))
@@ -216,7 +216,7 @@ fn field_rows(c: &Colors, ghost: &Ghost, at: usize, count: usize) -> Vec<El> {
     }
     let mut out = vec![text(if reliable { "Field changes" } else { "Field changes in this proposal" }).key("proposal-fields").font(ty::LABEL_STRONG).color(c.ink).px(8.0).pt(4.0)];
     for (index, edit) in shown.iter().enumerate() {
-        out.push(text(edit.label.clone()).key(format!("proposal-field-{index}")).font(ty::LABEL).color(c.ink_muted).px(8.0));
+        out.push(text(&edit.label).key(format!("proposal-field-{index}")).font(ty::LABEL).color(c.ink_muted).px(8.0));
         for (at, row_edit) in edit.rows.iter().enumerate() {
             out.push(
                 row()
@@ -225,10 +225,10 @@ fn field_rows(c: &Colors, ghost: &Ghost, at: usize, count: usize) -> Vec<El> {
                     .items_start()
                     .px(8.0)
                     .label(format!("{}: {} to {}", row_edit.name, row_edit.before, row_edit.after))
-                    .child(text(row_edit.name.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w(112.0).min_w(112.0))
-                    .child(text(row_edit.before.clone()).font(ty::MONO).color(c.ink_muted).wrap().grow(1.0).min_w(0.0))
+                    .child(text(&row_edit.name).font(ty::LABEL).color(c.ink_muted).wrap().w(112.0).min_w(112.0))
+                    .child(text(&row_edit.before).font(ty::MONO).color(c.ink_muted).wrap().grow(1.0).min_w(0.0))
                     .child(text("\u{2192}").font(ty::LABEL).color(c.ink_muted))
-                    .child(text(row_edit.after.clone()).font(ty::MONO).color(c.ink).wrap().grow(1.0).min_w(0.0)),
+                    .child(text(&row_edit.after).font(ty::MONO).color(c.ink).wrap().grow(1.0).min_w(0.0)),
             );
         }
     }
@@ -255,7 +255,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
     let mut body = col().key("proposal-lines").gap(crate::theme::step::HALF).max_h((room - DETAILS_CHROME).clamp(96.0, DETAILS_MAX_H)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(18.0).focusable(true).role("region").label("Proposed changes and new violations");
     for (index, line) in lines.iter().enumerate() {
         let chosen = count > 1 && index == at;
-        let words = if index < files { text(line.clone()).font(ty::MONO).color(c.ink).wrap() } else { text(line.clone()).font(ty::LABEL).color(c.ink).wrap() };
+        let words = if index < files { text(line).font(ty::MONO).color(c.ink).wrap() } else { text(line).font(ty::LABEL).color(c.ink).wrap() };
         let entry = row().key(format!("agent-edit-{index}")).gap(8.0).items_start().px(8.0).py(4.0).radius(radius::ROW).fill(if chosen { c.selected_wash } else { c.panel.alpha(0.0) }).children((count > 1).then(|| text(format!("{}", index + 1)).font(ty::FIGURE).color(c.ink_muted).w(18.0).min_w(18.0))).child(words.grow(1.0).min_w(0.0));
         let entry = if index == 1 { entry.children(Cue::Segment.mark(s)) } else { entry };
         body = body.child(if count > 1 { entry.hover(c.hover).press(c.pressed).focusable(true).role("button").label(format!("Edit {} of {count}: {line}", index + 1)).on_press(move |s: &mut State| s.agent_bar.edit_at = index) } else { entry });
@@ -265,7 +265,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
             body = body.children(field_rows(c, ghost, at, count));
             if let Drc::Delta { new, .. } = &ghost.drc {
                 for (index, finding) in new.iter().enumerate() {
-                    body = body.child(text(finding.clone()).key(format!("proposal-risk-{index}")).font(ty::LABEL).color(c.error).wrap().px(8.0));
+                    body = body.child(text(finding).key(format!("proposal-risk-{index}")).font(ty::LABEL).color(c.error).wrap().px(8.0));
                 }
             }
         }
@@ -278,7 +278,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
         .px(8.0)
         .pt(4.0)
         .child(mark_icon(c, author_like(s, &proposal.author), 14.0))
-        .child(Cut::Tail.text(author.clone()).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
+        .child(Cut::Tail.text(&author).font(ty::LABEL).color(c.ink_muted).max_lines(1).grow(1.0).min_w(0.0))
         .children((count > 1).then(|| step_button(c, "agent-edit-prev", "Previous edit", &icons::BACK, -1, count)))
         .children((count > 1).then(|| text(format!("{} of {count}", at + 1)).font(ty::FIGURE).color(c.ink_muted)))
         .children((count > 1).then(|| step_button(c, "agent-edit-next", "Next edit", &icons::FORWARD, 1, count)));
@@ -290,7 +290,7 @@ pub(super) fn details(s: &State, width: f32, room: f32) -> Option<El> {
             .role("region")
             .label(author)
             .child(head)
-            .child(text(proposal.summary.clone()).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0))
+            .child(text(&proposal.summary).font(ty::LABEL).color(c.ink_muted).wrap().px(8.0))
             .children(status.map(|words| text(words).key("proposal-status").font(ty::LABEL_STRONG).color(if stale.is_some() { c.error } else { c.ink }).wrap().px(8.0).py(crate::theme::step::HALF)))
             .child(body)
             .children(nothing.then(|| text("No preview for this change. The list is what will be written.").font(ty::LABEL).color(c.ink_muted).wrap().px(8.0)))

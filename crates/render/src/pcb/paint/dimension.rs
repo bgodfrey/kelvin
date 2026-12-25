@@ -115,7 +115,7 @@ fn arrow(out: &mut Vec<DimShape>, start: V2, angle: f64, length: i32, arrow_leng
 
 fn text_poly_box(dim: &Dimension, text: &str, dx: i32, dy: i32) -> (ShapePolySet, V2, i64) {
     let t = &dim.text.base;
-    let item = TextItem { shown_text: text.to_string(), draw_pos: t.pos, attributes: text_attributes(t, t.angle) };
+    let item = TextItem { shown_text: text.to_owned(), draw_pos: t.pos, attributes: text_attributes(t, t.angle) };
     let mut b = item.text_box(-1, &Metrics::DEFAULT);
     b.pos = V2::new(b.pos.x - dx, b.pos.y - dy);
     b.width += 2 * i64::from(dx);

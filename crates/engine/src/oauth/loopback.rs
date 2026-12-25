@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/oauth/oauth_loopback_server.cpp.
 // Forced by wxSocketServer: wx delivers the result as an event on the owner's event loop. Kelvin's server blocks in `wait`, which the caller runs on a worker thread, and returns the result.
 
+use crate::io_error::IoError;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -51,25 +52,25 @@ fn query_value(query: &str, key: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn parse_authorization_response(request_line: &str, expected_path: &str, expected_state: &str) -> Result<AuthorizationResponse, String> {
+pub fn parse_authorization_response(request_line: &str, expected_path: &str, expected_state: &str) -> Result<AuthorizationResponse, IoError> {
     let mut tokens = request_line.split(' ').filter(|token| !token.is_empty());
     tokens.next().ok_or("Missing HTTP method in callback request.")?;
     let target = tokens.next().ok_or("Missing callback URL in request.")?;
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     if path != expected_path {
-        return Err("Unexpected callback path.".to_owned());
+        return Err(IoError::new("Unexpected callback path."));
     }
     let state = query_value(query, "state");
     if state != expected_state {
-        return Err("OAuth callback state did not match.".to_owned());
+        return Err(IoError::new("OAuth callback state did not match."));
     }
     let mut response = AuthorizationResponse { state, error: query_value(query, "error"), error_description: query_value(query, "error_description"), ..AuthorizationResponse::default() };
     if !response.error.is_empty() {
-        return Err("Authorization server returned an OAuth error.".to_owned());
+        return Err(IoError::new("Authorization server returned an OAuth error."));
     }
     response.code = query_value(query, "code");
     if response.code.is_empty() {
-        return Err("Missing authorization code in callback.".to_owned());
+        return Err(IoError::new("Missing authorization code in callback."));
     }
     Ok(response)
 }
@@ -83,12 +84,12 @@ fn send_http_response(client: &mut TcpStream, success: bool) {
 }
 
 impl LoopbackServer {
-    pub fn start(callback_path: &str, expected_state: &str) -> Result<LoopbackServer, String> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|error| error.to_string())?;
-        listener.set_nonblocking(true).map_err(|error| error.to_string())?;
-        let port = listener.local_addr().map_err(|error| error.to_string())?.port();
+    pub fn start(callback_path: &str, expected_state: &str) -> Result<LoopbackServer, IoError> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        let port = listener.local_addr()?.port();
         if port == 0 {
-            return Err("The loopback server has no port.".to_owned());
+            return Err(IoError::new("The loopback server has no port."));
         }
         Ok(LoopbackServer { listener, callback_path: callback_path.to_owned(), expected_state: expected_state.to_owned(), port })
     }
@@ -101,7 +102,7 @@ impl LoopbackServer {
         format!("http://127.0.0.1:{}{}", self.port, self.callback_path)
     }
 
-    fn handle_client(&self, client: &mut TcpStream) -> Result<AuthorizationResponse, String> {
+    fn handle_client(&self, client: &mut TcpStream) -> Result<AuthorizationResponse, IoError> {
         let _ = client.set_nonblocking(false);
         let _ = client.set_read_timeout(Some(Duration::from_secs(5)));
         let mut request = Vec::with_capacity(512);
@@ -122,18 +123,18 @@ impl LoopbackServer {
         result
     }
 
-    pub fn wait(self, timeout: Duration) -> Result<AuthorizationResponse, String> {
+    pub fn wait(self, timeout: Duration) -> Result<AuthorizationResponse, IoError> {
         let deadline = Instant::now() + timeout;
         loop {
             match self.listener.accept() {
                 Ok((mut client, _)) => return self.handle_client(&mut client),
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     if Instant::now() >= deadline {
-                        return Err("Timed out waiting for the authorization callback.".to_owned());
+                        return Err(IoError::new("Timed out waiting for the authorization callback."));
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(error.into()),
             }
         }
     }

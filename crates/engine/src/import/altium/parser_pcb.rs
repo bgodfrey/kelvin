@@ -3,11 +3,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::io_error::IoError;
 use super::binary_parser::AltiumBinaryParser;
 use super::props_utils::{
     read_double, read_int, read_kicad_unit, read_kicad_unit_checked, read_string, Props,
 };
-use super::{AltiumError, Log};
+use super::Log;
 use crate::geom::vector2d::V2;
 
 pub const ALTIUM_NET_UNCONNECTED: u16 = u16::MAX;
@@ -303,29 +304,29 @@ pub fn select_altium_polygon_rule(rules_by_priority_asc: &[ARule6]) -> Option<&A
     })
 }
 
-pub fn altium_via_side_is_tented(tent_flag: bool, manual: bool, from_hole: bool, hole_size: u32, mask_expansion: i32, land_diameter: i32) -> bool {
+pub fn altium_via_side_is_tented(tent_flag: bool, manual: bool, from_hole: bool, hole_size: i32, mask_expansion: i32, land_diameter: i32) -> bool {
     if tent_flag {
         return true;
     }
     if manual && from_hole {
-        let opening = i64::from(hole_size) + 2 * i64::from(mask_expansion);
+        let opening = i64::from(hole_size.cast_unsigned()) + 2 * i64::from(mask_expansion);
         return opening <= i64::from(land_diameter);
     }
     false
 }
 
-pub fn altium_slot_drill_size(hole_size: u32, slot_size: u32, slot_rotation: f64) -> (V2, bool) {
+pub fn altium_slot_drill_size(hole_size: i32, slot_size: i32, slot_rotation: f64) -> (V2, bool) {
     let mut rotation = slot_rotation % 360.0;
     if rotation < 0.0 {
         rotation += 360.0;
     }
     if rotation.abs() < 1e-9 || (rotation - 180.0).abs() < 1e-9 {
-        return (V2::new(slot_size as i32, hole_size as i32), true);
+        return (V2::new(slot_size, hole_size), true);
     }
     if (rotation - 90.0).abs() < 1e-9 || (rotation - 270.0).abs() < 1e-9 {
-        return (V2::new(hole_size as i32, slot_size as i32), true);
+        return (V2::new(hole_size, slot_size), true);
     }
-    (V2::new(slot_size as i32, hole_size as i32), false)
+    (V2::new(slot_size, hole_size), false)
 }
 
 pub fn altium_layer_from_name(name: &str, log: &mut Log) -> u32 {
@@ -388,8 +389,8 @@ fn wx_to_ulong(text: &str) -> Option<u64> {
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let value = digits.parse::<u32>().ok()? as u64;
-    Some(if negative { (value as u32).wrapping_neg() as u64 } else { value })
+    let value = u64::from(digits.parse::<u32>().ok()?);
+    Some(if negative { u64::from((value as u32).wrapping_neg()) } else { value })
 }
 
 pub fn altium_mechkind_from_name(name: &str, log: &mut Log) -> i32 {
@@ -489,25 +490,25 @@ fn read_altium_record_from_properties(props: &Props, key: &str, log: &mut Log) -
     }
 }
 
-pub fn expect_subrecord_length_at_least(stream: &str, subrecord: &str, expected: usize, actual: usize) -> Result<(), AltiumError> {
+pub fn expect_subrecord_length_at_least(stream: &str, subrecord: &str, expected: usize, actual: usize) -> Result<(), IoError> {
     if actual < expected {
-        return Err(AltiumError(format!(
+        return Err(IoError::new(format!(
             "{stream} stream {subrecord} has length {actual}, which is unexpected (expected at least {expected})"
         )));
     }
     Ok(())
 }
 
-pub(super) fn no_props(props: &Props, message: &str) -> Result<(), AltiumError> {
+pub(super) fn no_props(props: &Props, message: &str) -> Result<(), IoError> {
     if props.is_empty() {
-        return Err(AltiumError(message.to_string()));
+        return Err(IoError::new(message.to_string()));
     }
     Ok(())
 }
 
-pub(super) fn parsed(reader: &AltiumBinaryParser, message: &str) -> Result<(), AltiumError> {
+pub(super) fn parsed(reader: &AltiumBinaryParser, message: &str) -> Result<(), IoError> {
     if reader.has_parsing_error() {
-        return Err(AltiumError(message.to_string()));
+        return Err(IoError::new(message.to_string()));
     }
     Ok(())
 }
@@ -530,7 +531,7 @@ pub struct AExtendedPrimitiveInformation {
 }
 
 impl AExtendedPrimitiveInformation {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<AExtendedPrimitiveInformation, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<AExtendedPrimitiveInformation, IoError> {
         let props = reader.read_properties();
         no_props(&props, "ExtendedPrimitiveInformation stream has no properties!")?;
         let primitive_index = read_int(&props, "PRIMITIVEINDEX", -1);

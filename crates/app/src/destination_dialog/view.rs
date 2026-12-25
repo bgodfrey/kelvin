@@ -14,7 +14,7 @@ const ROW_H: f32 = 28.0;
 const LABEL_W: f32 = 130.0;
 
 fn line(c: &Colors, label: &str, control: El) -> El {
-    row().min_h(ROW_H + 8.0).px(20.0).gap(8.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control.grow(1.0).min_w(0.0))
+    row().min_h(ROW_H + 8.0).px(20.0).gap(8.0).items_center().child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control.grow(1.0).min_w(0.0))
 }
 
 fn form(s: &mut State) -> &mut DestinationDialog {
@@ -28,7 +28,7 @@ fn dest_path(s: &mut State) -> &mut rune::TextEdit {
 fn jobs(p: &DestinationDialog, c: &Colors) -> El {
     let mut rows = crate::shell::chrome::scrolled(col().key("destination-jobs").h(180.0)).border(0.5, c.edge).radius(radius::ROW).px(8.0).py(4.0);
     for (at, (_, label, on)) in p.jobs.iter().enumerate() {
-        rows = rows.child(row().min_h(ROW_H).items_center().child(Checkbox::new(*on).label(label.clone()).on_toggle(move |s: &mut State| s.destination_set(move |p| p.jobs[at].2 = !p.jobs[at].2)).build(&p.kit).key(format!("destination-job-{at}"))));
+        rows = rows.child(row().min_h(ROW_H).items_center().child(Checkbox::new(*on).label(label).on_toggle(move |s: &mut State| s.destination_set(move |p| p.jobs[at].2 = !p.jobs[at].2)).build(&p.kit).key(format!("destination-job-{at}"))));
     }
     if p.jobs.is_empty() {
         rows = rows.child(row().min_h(ROW_H).items_center().child(text("This jobset has no job.").font(ty::LABEL).color(c.ink_muted)));
@@ -61,7 +61,7 @@ pub fn view(s: &State, p: &DestinationDialog, window: [f32; 2]) -> El {
         .w_full()
         .child(line(c, "Description", description))
         .child(line(c, path_label, path))
-        .children(p.relative.as_ref().map(|value| line(c, "Relative path", text(value.clone()).font(ty::LABEL).color(c.ink).wrap_anywhere())))
+        .children(p.relative.as_ref().map(|value| line(c, "Relative path", text(value).font(ty::LABEL).color(c.ink).wrap_anywhere())))
         .children(relative)
         .child(jobs(p, c));
     let spec = Spec {

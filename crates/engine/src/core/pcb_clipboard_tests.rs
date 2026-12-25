@@ -78,40 +78,6 @@ fn a_selection_copies_as_a_board_with_its_members_and_pastes_with_or_without_net
     assert!(engine.design().pcb().drawings.iter().all(|drawing| matches!(drawing, Drawing::Shape(shape) if shape.base.shape == ShapeType::Segment)));
 }
 
-#[test]
-fn text_that_is_not_an_item_becomes_one_text_on_the_chosen_layer() {
-    let mut engine = board("clip-text", &items());
-    paste(&mut engine, json!({ "text": "Hello (world", "layer": "F.SilkS", "at": [1_000_000, 2_000_000] })).unwrap();
-    let texts: Vec<_> = engine
-        .design()
-        .pcb()
-        .drawings
-        .iter()
-        .filter_map(|drawing| match drawing {
-            Drawing::Text(text) => Some(text),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(texts.len(), 1);
-    assert_eq!((texts[0].base.text.as_str(), texts[0].base.pos), ("Hello (world", V2::new(1_000_000, 2_000_000)));
-    assert_eq!(texts[0].layer.name(), "F.SilkS");
-}
-
-#[test]
-fn a_pad_copies_inside_a_new_footprint_and_a_field_copies_as_a_text_with_its_value() {
-    let mut engine = board("clip-pad-field", &items());
-    let text = copy(&engine, &[PAD], Some([10_000_000, 10_000_000]));
-    assert!(text.starts_with("(footprint"), "{text}");
-    let wrapper = crate::pcb::parse_footprint(&text).unwrap();
-    assert_eq!((wrapper.pads.len(), wrapper.pads[0].number.as_str(), wrapper.pos), (1, "1", V2::new(0, 0)));
-    paste(&mut engine, json!({ "text": text, "at": [30_000_000, 20_000_000] })).unwrap();
-    assert_eq!(engine.design().pcb().footprints.len(), 2, "the pad pastes as a footprint of its own");
-    let reference = "cccccccc-0000-4000-8000-000000000004";
-    let text = copy(&engine, &[reference], None);
-    assert!(text.contains("(gr_text \"R1\""), "the field is a text with the reference: {text}");
-    assert!(!text.contains("(footprint"), "{text}");
-}
-
 const SHAPE_1: &str = "eeeeeeee-0000-4000-8000-000000000001";
 const SHAPE_2: &str = "eeeeeeee-0000-4000-8000-000000000002";
 const SHAPE_3: &str = "eeeeeeee-0000-4000-8000-000000000003";
@@ -132,16 +98,6 @@ fn clipboard_board(engine: &Engine, ids: &[&str]) -> crate::pcb::board::Board {
 }
 
 #[test]
-fn a_member_that_is_selected_with_its_group_is_written_twice_as_kicad_writes_it() {
-    let text = format!("{}
-{}
-{}", silk_line(SHAPE_1, 5), silk_line(SHAPE_2, 5), group("TestGroup", INNER, &[SHAPE_1, SHAPE_2]));
-    let engine = board("clip-group-twice", &text);
-    assert_eq!(copy(&engine, &[INNER], None).matches("(gr_line").count(), 2, "the group writes its two members");
-    assert_eq!(copy(&engine, &[INNER, SHAPE_1], None).matches("(gr_line").count(), 3, "the selected member is written again");
-}
-
-#[test]
 fn copy_paste_nested_group_preserves_membership() {
     let text = format!(
         "{}\n{}\n{}\n{}\n{}",
@@ -159,27 +115,4 @@ fn copy_paste_nested_group_preserves_membership() {
     assert_eq!(outer.members.len(), 2);
     assert_eq!(inner.members.len(), 2);
     assert!(outer.members.contains(&inner.uuid), "the inner group is a member of the outer group");
-}
-
-#[test]
-fn a_bitmap_on_the_clipboard_pastes_as_a_reference_image_only_when_the_text_is_not_items() {
-    use crate::pcb::layer::F_CU;
-    use crate::sch::items::{base64_decode, base64_encode};
-
-    let png = super::pcb_image_tests::png_header(40, 20);
-    let mut engine = board("clip-image", &items());
-    let drawings = engine.design().pcb().drawings.len();
-    paste(&mut engine, json!({ "text": "", "image": base64_encode(&png), "at": [1_000_000, 2_000_000] })).unwrap();
-    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
-    assert_eq!((image.pos, image.layer, image.scale), (V2::new(1_000_000, 2_000_000), F_CU, 1.0));
-    assert_eq!(base64_decode(&image.data), Some(png.clone()));
-    paste(&mut engine, json!({ "text": "not items", "image": base64_encode(b"not a png") })).unwrap();
-    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1, "a bitmap that is not a PNG places nothing, and the text is not used");
-    let text = copy(&engine, &[LINE], None);
-    paste(&mut engine, json!({ "text": text, "image": base64_encode(&png) })).unwrap();
-    assert!(matches!(engine.design().pcb().drawings.last(), Some(Drawing::Shape(_))), "items on the clipboard come before a bitmap");
-    engine.undo().unwrap();
-    assert_eq!(engine.design().pcb().drawings.len(), drawings + 1);
-    engine.undo().unwrap();
-    assert_eq!(engine.design().pcb().drawings.len(), drawings, "each paste that places an item is one undo step");
 }

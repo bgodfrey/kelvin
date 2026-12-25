@@ -63,7 +63,7 @@ pub(crate) struct PanelArgs {
 }
 
 fn bad(op: &str, message: impl Into<String>) -> Failure {
-    let hint = crate::reference::signature_of(op).unwrap_or_else(|| "kelvin.d.ts declares the panel options".to_string());
+    let hint = crate::reference::signature_of(op).unwrap_or_else(|| "kelvin.d.ts declares the panel options".to_owned());
     Failure::new("bad arguments", op, message, hint)
 }
 

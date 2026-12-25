@@ -21,7 +21,7 @@ pub(super) fn choice_field(field: &Field, index: usize, chosen: Option<usize>, i
             _ => chip,
         }
     });
-    row().role("radiogroup").label(field.label.clone()).flex_wrap().gap(crate::theme::step::S1H).children(chips)
+    row().role("radiogroup").label(&field.label).flex_wrap().gap(crate::theme::step::S1H).children(chips)
 }
 
 pub(super) fn paper_list(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
@@ -45,7 +45,7 @@ pub(super) fn paper_list(field: &Field, index: usize, chosen: Option<usize>, c: 
             .focusable(true)
             .role("radio")
             .checked(on)
-            .label(name.to_owned())
+            .label(name)
             .motion(motion::FAST)
             .on_press(move |s: &mut State| {
                 if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
@@ -54,13 +54,13 @@ pub(super) fn paper_list(field: &Field, index: usize, chosen: Option<usize>, c: 
                 changed(s, "paper");
             })
             .child(el().w(16.0).children(on.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
-            .child(crate::shell::chrome::Cut::Tail.text(name.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+            .child(crate::shell::chrome::Cut::Tail.text(name).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
             .child(el().grow(1.0))
-            .child(text(dims.to_owned()).font(ty::FIGURE).color(c.ink_muted))
+            .child(text(dims).font(ty::FIGURE).color(c.ink_muted))
     };
     col().key("arg-paper-list")
         .role("radiogroup")
-        .label(field.label.clone())
+        .label(&field.label)
         .gap(crate::theme::step::HALF)
         .children((0..half).map(|r| row().gap(8.0).child(item(r)).children((r + half < count).then(|| item(r + half)))))
 }
@@ -81,7 +81,7 @@ pub(super) fn toggle_field(field: &Field, index: usize, on: Option<bool>, kit: &
         .items_center()
         .cursor(Cursor::Pointer)
         .on_press(move |s: &mut State| toggle_flip(s, index, name))
-        .child(Switch::new(lit).standard().label(field.label.clone()).hide_label().on_toggle(move |s: &mut State| toggle_flip(s, index, name)).build(kit).key(format!("arg-{name}-switch")));
+        .child(Switch::new(lit).standard().label(&field.label).hide_label().on_toggle(move |s: &mut State| toggle_flip(s, index, name)).build(kit).key(format!("arg-{name}-switch")));
     match on {
         None => control.child(text("Default").font(ty::LABEL).color(c.ink_muted)),
         _ => control,
@@ -137,7 +137,7 @@ fn picker_chip(key: String, label: &str, color: Option<Color>, on: bool, c: &Col
         .checked(on)
         .motion(motion::FAST)
         .children(swatch)
-        .child(crate::shell::chrome::cut(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }).min_w(0.0).shrink(), label, crate::shell::chrome::Cut::Tail))
+        .child(crate::shell::chrome::cut(text(label).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }).min_w(0.0).shrink(), label, crate::shell::chrome::Cut::Tail))
 }
 
 pub(super) fn open_picker(s: &mut State, index: usize) {

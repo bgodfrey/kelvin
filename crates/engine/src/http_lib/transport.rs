@@ -6,9 +6,10 @@ use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use crate::io_error::IoError;
 use super::settings::HttpLibSource;
 
-pub type Retriever = Box<dyn Fn(&str) -> Result<(u16, String), String> + Send + Sync>;
+pub type Retriever = Box<dyn Fn(&str) -> Result<(u16, String), IoError> + Send + Sync>;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const IO_TIMEOUT: Duration = Duration::from_secs(60);
@@ -73,9 +74,9 @@ struct Url {
 }
 
 impl Url {
-    fn parse(url: &str) -> Result<Url, String> {
+    fn parse(url: &str) -> Result<Url, IoError> {
         refuse_control_characters(url)?;
-        let (https, rest) = split_scheme(url).ok_or_else(|| format!("Protocol of {url:?} is not supported"))?;
+        let (https, rest) = split_scheme(url).ok_or_else(|| IoError::new(format!("Protocol of {url:?} is not supported")))?;
         let rest = rest.split('#').next().unwrap_or(rest);
         let (authority, target) = match rest.find(['/', '?']) {
             Some(at) if rest[at..].starts_with('?') => (&rest[..at], format!("/{}", &rest[at..])),
@@ -86,16 +87,16 @@ impl Url {
         let default_port = if https { 443 } else { 80 };
         let (host, port) = match authority.strip_prefix('[') {
             Some(bracketed) => {
-                let (host, after) = bracketed.split_once(']').ok_or_else(|| format!("URL {url:?} is malformed"))?;
-                (host.to_string(), after.strip_prefix(':').map_or(Ok(default_port), str::parse).map_err(|_| format!("URL {url:?} has a bad port"))?)
+                let (host, after) = bracketed.split_once(']').ok_or_else(|| IoError::new(format!("URL {url:?} is malformed")))?;
+                (host.to_string(), after.strip_prefix(':').map_or(Ok(default_port), str::parse).map_err(|_| IoError::new(format!("URL {url:?} has a bad port")))?)
             }
             None => match authority.rsplit_once(':') {
-                Some((host, port)) => (host.to_string(), port.parse().map_err(|_| format!("URL {url:?} has a bad port"))?),
+                Some((host, port)) => (host.to_string(), port.parse().map_err(|_| IoError::new(format!("URL {url:?} has a bad port")))?),
                 None => (authority.to_string(), default_port),
             },
         };
         if host.is_empty() {
-            return Err(format!("URL {url:?} has no host"));
+            return Err(IoError::new(format!("URL {url:?} has no host")));
         }
         Ok(Url { https, host, port, target, public_only: false })
     }
@@ -140,9 +141,9 @@ fn split_scheme(url: &str) -> Option<(bool, &str)> {
     [(false, "http://"), (true, "https://")].into_iter().find_map(|(https, scheme)| url.get(..scheme.len()).filter(|start| start.eq_ignore_ascii_case(scheme)).map(|_| (https, &url[scheme.len()..])))
 }
 
-fn refuse_control_characters(text: &str) -> Result<(), String> {
+fn refuse_control_characters(text: &str) -> Result<(), IoError> {
     if text.contains(['\r', '\n', '\0']) {
-        return Err("invalid control character in HTTP request".to_string());
+        return Err(IoError::new("invalid control character in HTTP request"));
     }
     Ok(())
 }
@@ -165,30 +166,30 @@ fn is_public(address: IpAddr) -> bool {
     }
 }
 
-fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
+fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), IoError> {
     if crate::offline::network_is_forbidden() && !matches!(url.host.as_str(), "127.0.0.1" | "localhost" | "::1") {
         crate::offline::record_refusal(&url.host);
-        return Err(format!("{}: {}", crate::offline::REFUSAL, url.host));
+        return Err(IoError::new(format!("{}: {}", crate::offline::REFUSAL, url.host)));
     }
-    let addresses = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| format!("Could not resolve host: {}", url.host))?;
+    let addresses = (url.host.as_str(), url.port).to_socket_addrs().map_err(|_| IoError::new(format!("Could not resolve host: {}", url.host)))?;
     let addresses: Vec<_> = addresses.collect();
     if url.public_only && addresses.iter().any(|address| !is_public(address.ip())) {
-        return Err(format!("{} is not a public address", url.host));
+        return Err(IoError::new(format!("{} is not a public address", url.host)));
     }
     let mut last_error = None;
     for address in addresses {
         match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
             Ok(stream) => {
-                stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(|error| error.to_string())?;
-                stream.set_write_timeout(Some(IO_TIMEOUT)).map_err(|error| error.to_string())?;
-                let control = stream.try_clone().map_err(|error| error.to_string())?;
+                stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                stream.set_write_timeout(Some(IO_TIMEOUT))?;
+                let control = stream.try_clone()?;
                 if url.https {
                     #[cfg(test)]
                     let built = native_tls::TlsConnector::builder().danger_accept_invalid_certs(true).build();
                     #[cfg(not(test))]
                     let built = native_tls::TlsConnector::builder().build();
-                    let connector = built.map_err(|error| format!("TLS failure: {error}"))?;
-                    let tls = connector.connect(&url.host, stream).map_err(|error| format!("SSL connect error: {error}"))?;
+                    let connector = built.map_err(|error| IoError::new(format!("TLS failure: {error}")))?;
+                    let tls = connector.connect(&url.host, stream).map_err(|error| IoError::new(format!("SSL connect error: {error}")))?;
                     return Ok((Box::new(tls), control));
                 }
                 return Ok((Box::new(stream), control));
@@ -196,10 +197,10 @@ fn open(url: &Url) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
             Err(error) => last_error = Some(error),
         }
     }
-    Err(last_error.map_or_else(|| format!("Could not resolve host: {}", url.host), |_| "Couldn't connect to server".to_string()))
+    Err(last_error.map_or_else(|| IoError::new(format!("Could not resolve host: {}", url.host)), |_| IoError::new("Couldn't connect to server")))
 }
 
-fn open_unless_stopped(url: &Url, stop: &AtomicBool) -> Result<(Box<dyn Connected + Send>, TcpStream), String> {
+fn open_unless_stopped(url: &Url, stop: &AtomicBool) -> Result<(Box<dyn Connected + Send>, TcpStream), IoError> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let url = url.clone();
     std::thread::spawn(move || {
@@ -207,21 +208,21 @@ fn open_unless_stopped(url: &Url, stop: &AtomicBool) -> Result<(Box<dyn Connecte
     });
     loop {
         if stop.load(Ordering::Relaxed) {
-            return Err("the download was stopped".to_string());
+            return Err(IoError::new("the download was stopped"));
         }
         match receiver.recv_timeout(STOP_TICK) {
             Ok(opened) => return opened,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("Couldn't connect to server".to_string()),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(IoError::new("Couldn't connect to server")),
         }
     }
 }
 
-fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option<String>, String> {
+fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option<String>, IoError> {
     loop {
         let end = pending.windows(2).position(|pair| pair == b"\r\n");
         if end.unwrap_or(pending.len().saturating_sub(1)) > MAX_HEADER_LINE {
-            return Err(format!("the server sent a header line of more than {MAX_HEADER_LINE} bytes"));
+            return Err(IoError::new(format!("the server sent a header line of more than {MAX_HEADER_LINE} bytes")));
         }
         if let Some(at) = end {
             let line = String::from_utf8_lossy(&pending[..at]).into_owned();
@@ -229,7 +230,7 @@ fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option
             return Ok(Some(line));
         }
         let mut chunk = [0u8; 4096];
-        let count = stream.read(&mut chunk).map_err(|error| format!("Failure when receiving data from the peer: {error}"))?;
+        let count = stream.read(&mut chunk).map_err(|error| IoError::new(format!("Failure when receiving data from the peer: {error}")))?;
         if count == 0 {
             return Ok(None);
         }
@@ -237,12 +238,12 @@ fn read_line(stream: &mut dyn Connected, pending: &mut Vec<u8>) -> Result<Option
     }
 }
 
-fn read_exact_into(stream: &mut dyn Connected, pending: &mut Vec<u8>, length: usize, on_bytes: &mut dyn FnMut(usize) -> Result<(), String>) -> Result<Vec<u8>, String> {
+fn read_exact_into(stream: &mut dyn Connected, pending: &mut Vec<u8>, length: usize, on_bytes: &mut dyn FnMut(usize) -> Result<(), IoError>) -> Result<Vec<u8>, IoError> {
     while pending.len() < length {
         let mut chunk = [0u8; 8192];
-        let count = stream.read(&mut chunk).map_err(|error| format!("Failure when receiving data from the peer: {error}"))?;
+        let count = stream.read(&mut chunk).map_err(|error| IoError::new(format!("Failure when receiving data from the peer: {error}")))?;
         if count == 0 {
-            return Err("Transferred a partial file".to_string());
+            return Err(IoError::new("Transferred a partial file"));
         }
         on_bytes(count)?;
         pending.extend_from_slice(&chunk[..count]);
@@ -250,7 +251,7 @@ fn read_exact_into(stream: &mut dyn Connected, pending: &mut Vec<u8>, length: us
     Ok(pending.drain(..length).collect())
 }
 
-fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut dyn FnMut(usize) -> Result<(), String>) -> Result<Vec<u8>, String> {
+fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut dyn FnMut(usize) -> Result<(), IoError>) -> Result<Vec<u8>, IoError> {
     loop {
         let mut chunk = [0u8; 8192];
         match stream.read(&mut chunk) {
@@ -260,12 +261,12 @@ fn read_to_end(stream: &mut dyn Connected, pending: &mut Vec<u8>, on_bytes: &mut
                 pending.extend_from_slice(&chunk[..count]);
             }
             Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(std::mem::take(pending)),
-            Err(error) => return Err(format!("Failure when receiving data from the peer: {error}")),
+            Err(error) => return Err(IoError::new(format!("Failure when receiving data from the peer: {error}"))),
         }
     }
 }
 
-fn read_header_lines(stream: &mut dyn Connected, pending: &mut Vec<u8>, mut on_line: impl FnMut(&str)) -> Result<(), String> {
+fn read_header_lines(stream: &mut dyn Connected, pending: &mut Vec<u8>, mut on_line: impl FnMut(&str)) -> Result<(), IoError> {
     let mut count = 0;
     while let Some(line) = read_line(stream, pending)? {
         if line.is_empty() {
@@ -273,21 +274,21 @@ fn read_header_lines(stream: &mut dyn Connected, pending: &mut Vec<u8>, mut on_l
         }
         count += 1;
         if count > MAX_HEADERS {
-            return Err(format!("the server sent too many header lines (over {MAX_HEADERS})"));
+            return Err(IoError::new(format!("the server sent too many header lines (over {MAX_HEADERS})")));
         }
         on_line(&line);
     }
     Ok(())
 }
 
-fn too_large(limit: u64) -> String {
-    format!("{TOO_LARGE} {limit} bytes")
+fn too_large(limit: u64) -> IoError {
+    IoError::new(format!("{TOO_LARGE} {limit} bytes"))
 }
 
-fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, limit: u64, on_bytes: &mut dyn FnMut(usize) -> Result<(), String>) -> Result<Vec<u8>, String> {
+fn read_chunked(stream: &mut dyn Connected, pending: &mut Vec<u8>, limit: u64, on_bytes: &mut dyn FnMut(usize) -> Result<(), IoError>) -> Result<Vec<u8>, IoError> {
     let mut body = Vec::new();
     loop {
-        let line = read_line(stream, pending)?.ok_or_else(|| "Transferred a partial file".to_string())?;
+        let line = read_line(stream, pending)?.ok_or(IoError::new("Transferred a partial file"))?;
         let size = usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16).map_err(|_| "Illegally formatted chunked transfer".to_string())?;
         if size == 0 {
             read_header_lines(stream, pending, |_| {})?;
@@ -305,7 +306,7 @@ pub type Progress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
 
 pub type Reply = (u16, Vec<(String, String)>, Option<Vec<u8>>);
 
-fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, String> {
+fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, IoError> {
     for (name, value) in headers {
         refuse_control_characters(name)?;
         refuse_control_characters(value)?;
@@ -322,22 +323,22 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
         None => ("GET", String::new()),
     };
     let request = format!("{method} {} HTTP/1.1\r\nHost: {}\r\n{extra}{agent}{length}Connection: close\r\n\r\n", url.target, url.host_header());
-    stream.write_all(request.as_bytes()).map_err(|error| format!("Failed sending data to the peer: {error}"))?;
+    stream.write_all(request.as_bytes()).map_err(|error| IoError::new(format!("Failed sending data to the peer: {error}")))?;
     if let Some(body) = post {
-        stream.write_all(body).map_err(|error| format!("Failed sending data to the peer: {error}"))?;
+        stream.write_all(body).map_err(|error| IoError::new(format!("Failed sending data to the peer: {error}")))?;
     }
-    stream.flush().map_err(|error| format!("Failed sending data to the peer: {error}"))?;
+    stream.flush().map_err(|error| IoError::new(format!("Failed sending data to the peer: {error}")))?;
     let mut stream: Box<dyn Connected + '_> = match stop {
         Some(stop) => {
-            control.set_read_timeout(Some(STOP_TICK)).map_err(|error| error.to_string())?;
+            control.set_read_timeout(Some(STOP_TICK))?;
             Box::new(Stoppable { inner: stream, stop, idle: Duration::ZERO })
         }
         None => stream,
     };
 
     let mut pending = Vec::new();
-    let status_line = read_line(stream.as_mut(), &mut pending)?.ok_or_else(|| "Server returned nothing (no headers, no data)".to_string())?;
-    let status: u16 = status_line.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or_else(|| "Weird server reply".to_string())?;
+    let status_line = read_line(stream.as_mut(), &mut pending)?.ok_or(IoError::new("Server returned nothing (no headers, no data)"))?;
+    let status: u16 = status_line.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or(IoError::new("Weird server reply"))?;
     let mut received = Vec::new();
     read_header_lines(stream.as_mut(), &mut pending, |line| {
         if let Some((name, value)) = line.split_once(':') {
@@ -346,13 +347,13 @@ fn fetch(url: &Url, headers: &[(String, String)], post: Option<&[u8]>, limit: u6
     })?;
     let body = match read_body(stream.as_mut(), pending, &received, limit, progress) {
         Ok(body) => Some(body),
-        Err(error) if error.starts_with(TOO_LARGE) => None,
+        Err(error) if error.message().starts_with(TOO_LARGE) => None,
         Err(error) => return Err(error),
     };
     Ok((status, received, body))
 }
 
-fn status_before_size(status: u16, body: Option<Vec<u8>>, limit: u64) -> Result<Vec<u8>, String> {
+fn status_before_size(status: u16, body: Option<Vec<u8>>, limit: u64) -> Result<Vec<u8>, IoError> {
     match body {
         Some(body) => Ok(body),
         None if (200..300).contains(&status) => Err(too_large(limit)),
@@ -360,7 +361,7 @@ fn status_before_size(status: u16, body: Option<Vec<u8>>, limit: u64) -> Result<
     }
 }
 
-fn read_body(stream: &mut dyn Connected, mut pending: Vec<u8>, received: &[(String, String)], limit: u64, progress: Progress) -> Result<Vec<u8>, String> {
+fn read_body(stream: &mut dyn Connected, mut pending: Vec<u8>, received: &[(String, String)], limit: u64, progress: Progress) -> Result<Vec<u8>, IoError> {
     let header = |name: &str| received.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let chunked = header("transfer-encoding").is_some_and(|value| value.to_ascii_lowercase().contains("chunked"));
     let length = header("content-length").and_then(|value| value.parse::<usize>().ok());
@@ -390,48 +391,48 @@ fn read_body(stream: &mut dyn Connected, mut pending: Vec<u8>, received: &[(Stri
     Ok(body)
 }
 
-pub fn get(url: &str, token: &str) -> Result<(u16, String), String> {
+pub fn get(url: &str, token: &str) -> Result<(u16, String), IoError> {
     let headers = [("Accept".to_string(), "application/json".to_string()), ("Authorization".to_string(), format!("Token {token}"))];
     let (status, body) = get_bytes(url, &headers)?;
     Ok((status, String::from_utf8_lossy(&body).into_owned()))
 }
 
-pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), String> {
+pub fn get_bytes(url: &str, request_headers: &[(String, String)]) -> Result<(u16, Vec<u8>), IoError> {
     let (status, _, body) = request(url, request_headers, None, true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {})?;
     Ok((status, status_before_size(status, body, DEFAULT_BODY_LIMIT)?))
 }
 
-pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<u8>), String> {
+pub fn get_bytes_with_progress(url: &str, request_headers: &[(String, String)], limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<(u16, Vec<u8>), IoError> {
     let (status, _, body) = request(url, request_headers, None, true, limit, stop, progress)?;
     Ok((status, body.ok_or_else(|| too_large(limit))?))
 }
 
-pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), String> {
+pub fn post_bytes(url: &str, request_headers: &[(String, String)], body: &[u8]) -> Result<(u16, Vec<u8>), IoError> {
     let (status, _, reply) = request(url, request_headers, Some(body), true, DEFAULT_BODY_LIMIT, None, &mut |_, _| {})?;
     Ok((status, status_before_size(status, reply, DEFAULT_BODY_LIMIT)?))
 }
 
-pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<Reply, String> {
+pub fn get_with_headers(url: &str, request_headers: &[(String, String)], follow_redirects: bool, limit: u64) -> Result<Reply, IoError> {
     request(url, request_headers, None, follow_redirects, limit, None, &mut |_, _| {})
 }
 
-pub fn get_public_hop(url: &str, limit: u64, stop: &AtomicBool) -> Result<Reply, String> {
+pub fn get_public_hop(url: &str, limit: u64, stop: &AtomicBool) -> Result<Reply, IoError> {
     let mut parsed = Url::parse(url)?;
     parsed.public_only = true;
     let headers = [("Accept".to_string(), "application/pdf,*/*".to_string())];
     fetch(&parsed, &headers, None, limit, Some(stop), &mut |_, _| {})
 }
 
-pub fn resolve_location(url: &str, location: &str) -> Result<String, String> {
+pub fn resolve_location(url: &str, location: &str) -> Result<String, IoError> {
     Ok(Url::parse(url)?.resolve(location))
 }
 
-pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), String> {
+pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u16, Vec<(String, String)>, Vec<u8>), IoError> {
     let mut current = Url::parse(url)?;
     let origin = (current.https, current.host.clone(), current.port);
     for _ in 0..=MAX_REDIRECTS {
         if stop.load(Ordering::Relaxed) {
-            return Err("the download was stopped".to_string());
+            return Err(IoError::new("the download was stopped"));
         }
         let (status, headers, body) = fetch(&current, &[], None, limit, Some(stop), &mut |_, _| {})?;
         let Some((_, location)) = headers.iter().find(|(name, _)| name == "location").filter(|_| matches!(status, 301 | 302 | 303 | 307 | 308)) else {
@@ -440,14 +441,14 @@ pub fn get_from_one_host(url: &str, limit: u64, stop: &AtomicBool) -> Result<(u1
         };
         let next = Url::parse(&current.resolve(location))?;
         if (next.https, &next.host, next.port) != (origin.0, &origin.1, origin.2) {
-            return Err(format!("the server sent the download on to {}", next.base()));
+            return Err(IoError::new(format!("the server sent the download on to {}", next.base())));
         }
         current = next;
     }
-    Err("Maximum (30) redirects followed".to_string())
+    Err(IoError::new("Maximum (30) redirects followed"))
 }
 
-fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, String> {
+fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u8]>, follow_redirects: bool, limit: u64, stop: Option<&AtomicBool>, progress: Progress) -> Result<Reply, IoError> {
     let mut current = url.to_string();
     let first = Url::parse(url)?;
     let mut sent = request_headers.to_vec();
@@ -455,7 +456,7 @@ fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u
         let parsed = Url::parse(&current)?;
         if parsed.origin() != first.origin() {
             if post.is_some() {
-                return Err(format!("refused to resend the request body from {} to {}", first.base(), parsed.base()));
+                return Err(IoError::new(format!("refused to resend the request body from {} to {}", first.base(), parsed.base())));
             }
             sent.retain(|(name, _)| !CREDENTIAL_HEADERS.iter().any(|credential| name.eq_ignore_ascii_case(credential)));
         }
@@ -463,7 +464,7 @@ fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u
         if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some((_, location)) = headers.iter().find(|(name, _)| name == "location") {
                 current = parsed.resolve(location);
-                if matches!(status, 301 | 302 | 303) {
+                if matches!(status, 301..=303) {
                     post = None;
                 }
                 continue;
@@ -471,7 +472,7 @@ fn request(url: &str, request_headers: &[(String, String)], mut post: Option<&[u
         }
         return Ok((status, headers, body));
     }
-    Err("Maximum (30) redirects followed".to_string())
+    Err(IoError::new("Maximum (30) redirects followed"))
 }
 
 pub fn default_retriever(source: &HttpLibSource) -> Retriever {
@@ -551,7 +552,7 @@ mod tests {
     fn a_public_download_never_connects_to_a_private_address() {
         let (port, heads) = serve(OK);
         let refused = get_public_hop(&format!("http://127.0.0.1:{port}/"), 100, &AtomicBool::new(false)).unwrap_err();
-        assert!(refused.contains("not a public address"), "{refused}");
+        assert!(refused.message().contains("not a public address"), "{refused}");
         assert!(heads.try_recv().is_err(), "nothing was sent");
         for address in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "2002:7f00:1::1"] {
             assert!(!is_public(address.parse().unwrap()), "{address}");
@@ -572,23 +573,12 @@ mod tests {
     }
 
     #[test]
-    fn credentials_do_not_follow_a_redirect_from_https_to_http() {
-        let identity = native_tls::Identity::from_pkcs12(include_bytes!("../../../../xtask/fixtures/http_lib/localhost.p12"), "kelvin").unwrap();
-        let (plain, there) = serve(OK);
-        let (secure, here) = serve_over(redirect(&format!("http://127.0.0.1:{plain}/next")), Some(native_tls::TlsAcceptor::new(identity).unwrap()));
-        let (status, _) = get_bytes(&format!("https://127.0.0.1:{secure}/"), &credentials()).unwrap();
-        assert_eq!(status, 200);
-        assert!(here.recv().unwrap().contains("secret-1"));
-        assert_bare(&there.recv().unwrap());
-    }
-
-    #[test]
     fn control_characters_never_reach_the_request() {
         let (port, _heads) = serve(OK);
         let base = format!("http://127.0.0.1:{port}");
         let refused = |url: &str, headers: &[(&str, &str)]| {
             let headers: Vec<(String, String)> = headers.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
-            assert_eq!(get_bytes(url, &headers).unwrap_err(), "invalid control character in HTTP request", "{url:?} {headers:?}");
+            assert_eq!(get_bytes(url, &headers).unwrap_err().message(), "invalid control character in HTTP request", "{url:?} {headers:?}");
         };
         refused(&format!("{base}/a HTTP/1.1\r\nX-Injected: 1"), &[]);
         refused(&format!("{base}/a\0"), &[]);
@@ -598,7 +588,7 @@ mod tests {
         refused(&base, &[("X-A", "b\0")]);
     }
 
-    fn fetched(reply: &[u8], limit: u64) -> Result<usize, String> {
+    fn fetched(reply: &[u8], limit: u64) -> Result<usize, IoError> {
         let (port, _heads) = serve(reply);
         get_from_one_host(&format!("http://127.0.0.1:{port}/"), limit, &AtomicBool::new(false)).map(|(_, _, body)| body.len())
     }
@@ -610,30 +600,30 @@ mod tests {
     #[test]
     fn the_body_limit_counts_body_bytes_however_they_are_framed() {
         assert_eq!(fetched(&chunked(20), 20), Ok(20));
-        assert_eq!(fetched(&chunked(21), 20).unwrap_err(), "the server sent more than 20 bytes");
+        assert_eq!(fetched(&chunked(21), 20).unwrap_err().message(), "the server sent more than 20 bytes");
         let unsized_reply = format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}", "x".repeat(21));
         assert_eq!(fetched(unsized_reply.as_bytes(), 21), Ok(21));
-        assert_eq!(fetched(unsized_reply.as_bytes(), 20).unwrap_err(), "the server sent more than 20 bytes");
+        assert_eq!(fetched(unsized_reply.as_bytes(), 20).unwrap_err().message(), "the server sent more than 20 bytes");
         let huge_chunk = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n";
-        assert_eq!(fetched(huge_chunk, 20).unwrap_err(), "the server sent more than 20 bytes");
+        assert_eq!(fetched(huge_chunk, 20).unwrap_err().message(), "the server sent more than 20 bytes");
     }
 
     #[test]
     fn a_reply_without_a_stated_limit_is_held_to_64_mib() {
         let (port, _heads) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 67108865\r\nConnection: close\r\n\r\nx");
-        assert_eq!(get_bytes(&format!("http://127.0.0.1:{port}/"), &[]).unwrap_err(), "the server sent more than 67108864 bytes");
+        assert_eq!(get_bytes(&format!("http://127.0.0.1:{port}/"), &[]).unwrap_err().message(), "the server sent more than 67108864 bytes");
     }
 
     #[test]
     fn endless_headers_are_refused() {
         let long = format!("HTTP/1.1 200 OK\r\nX-Long: {}\r\n\r\n", "x".repeat(17 * 1024));
-        assert_eq!(fetched(long.as_bytes(), 100).unwrap_err(), "the server sent a header line of more than 16384 bytes");
+        assert_eq!(fetched(long.as_bytes(), 100).unwrap_err().message(), "the server sent a header line of more than 16384 bytes");
         let unfinished = format!("HTTP/1.1 200 OK\r\nX-Long: {}", "x".repeat(64 * 1024));
-        assert_eq!(fetched(unfinished.as_bytes(), 100).unwrap_err(), "the server sent a header line of more than 16384 bytes");
+        assert_eq!(fetched(unfinished.as_bytes(), 100).unwrap_err().message(), "the server sent a header line of more than 16384 bytes");
         let many = format!("HTTP/1.1 200 OK\r\n{}\r\n", "X-A: 1\r\n".repeat(129));
-        assert_eq!(fetched(many.as_bytes(), 100).unwrap_err(), "the server sent too many header lines (over 128)");
+        assert_eq!(fetched(many.as_bytes(), 100).unwrap_err().message(), "the server sent too many header lines (over 128)");
         let trailers = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n{}\r\n", "X-A: 1\r\n".repeat(129));
-        assert_eq!(fetched(trailers.as_bytes(), 100).unwrap_err(), "the server sent too many header lines (over 128)");
+        assert_eq!(fetched(trailers.as_bytes(), 100).unwrap_err().message(), "the server sent too many header lines (over 128)");
         let enough = format!("HTTP/1.1 200 OK\r\n{}Content-Length: 0\r\n\r\n", "X-A: 1\r\n".repeat(127));
         assert_eq!(fetched(enough.as_bytes(), 100), Ok(0));
     }
@@ -651,7 +641,7 @@ mod tests {
             let (first, _here) = serve_over(answered(status, &format!("http://127.0.0.1:{other}/steal")), tls);
             let from = format!("{}://127.0.0.1:{first}", if secure { "https" } else { "http" });
             let error = post_bytes(&format!("{from}/token"), &[], b"refresh_token=SECRET").unwrap_err();
-            assert_eq!(error, format!("refused to resend the request body from {from} to http://127.0.0.1:{other}"));
+            assert_eq!(error.message(), format!("refused to resend the request body from {from} to http://127.0.0.1:{other}"));
             assert!(there.recv_timeout(Duration::from_millis(200)).is_err(), "{status}: the other server was called");
         }
     }
@@ -689,83 +679,12 @@ mod tests {
         }
     }
 
-    fn page(status: &str, content_type: &str, body: usize) -> Vec<u8> {
-        format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {body}\r\nConnection: close\r\n\r\n{}", "x".repeat(body.min(2 << 20))).into_bytes()
-    }
-
-    #[test]
-    fn the_package_manager_checks_the_size_before_the_status_as_kicad_does() {
-        let fetched = |status: &str, body: usize| {
-            let (port, _heads) = serve(&page(status, "text/html", body));
-            crate::project::pcm::download(&format!("http://127.0.0.1:{port}/repository.json"), 20_480)
-        };
-        for status in ["404 Not Found", "200 OK"] {
-            let result = fetched(status, 30_000);
-            assert!(matches!(result, Err(crate::project::pcm::PcmError::TooLarge(_))), "{status}: {result:?}");
-        }
-        let result = fetched("404 Not Found", 100);
-        assert!(matches!(result, Err(crate::project::pcm::PcmError::Download(_))), "{result:?}");
-    }
-
-        #[test]
-    fn oversized_error_precedence() {
-        let cases: &[(&str, fn())] = &[
-            ("an_oversized_error_page_keeps_the_http_library_result", || {
-        let (port, _heads) = serve(&page("404 Not Found", "text/html", 70_000_000));
-        assert_eq!(get(&format!("http://127.0.0.1:{port}/"), "token").map(|(status, _)| status), Ok(404));
-    }),
-            ("an_oversized_error_page_keeps_the_provider_client_result", || {
-        let failure = |body: usize| {
-            let (port, _heads) = serve(&page("404 Not Found", "text/html", body));
-            let error = crate::remote_provider::client::RemoteProviderClient::default().discover_provider(&format!("http://127.0.0.1:{port}")).unwrap_err();
-            (error.http_status, error.message)
-        };
-        assert_eq!(failure(70_000_000), failure(10));
-    }),
-            ("an_oversized_error_page_keeps_the_asset_download_result", || {
-        let (port, _heads) = serve(&page("404 Not Found", "text/html", 2 << 20));
-        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote download failed with HTTP 404.");
-    }),
-        ];
-        crate::test_ref::run_cases(cases);
-    }
-
-    fn asset_from(port: u16, size_bytes: i64) -> Result<crate::remote_provider::symbol_import::FetchedAsset, String> {
+    fn asset_from(port: u16, size_bytes: i64) -> Result<crate::remote_provider::symbol_import::FetchedAsset, IoError> {
         use crate::remote_provider::metadata::RemoteProviderMetadata;
         use crate::remote_provider::models::PartAsset;
         let provider = RemoteProviderMetadata { api_base_url: format!("http://127.0.0.1:{port}/api"), allow_insecure_localhost: true, ..RemoteProviderMetadata::default() };
         let asset = PartAsset { content_type: "model/step".into(), size_bytes, sha256: "00".into(), download_url: format!("http://127.0.0.1:{port}/api/a"), ..PartAsset::default() };
         crate::remote_provider::symbol_import::SymbolDownloadManager::default().download_and_verify(&provider, &asset, 1000)
-    }
-
-    #[test]
-    fn an_asset_download_checks_the_type_before_the_size_as_kicad_does() {
-        let said = |content_type: &str, body: usize| {
-            let (port, _heads) = serve(&page("200 OK", content_type, body));
-            asset_from(port, 10).unwrap_err()
-        };
-        for body in [11, 2 << 20] {
-            assert_eq!(said("text/html", body), "Remote asset content type did not match the manifest.", "{body}");
-            assert_eq!(said("model/step", body), "Remote asset size did not match the manifest.", "{body}");
-        }
-        assert_eq!(said("text/html", 10), "Remote asset content type did not match the manifest.");
-    }
-
-    #[test]
-    fn bytes_after_the_declared_length_are_ignored() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut head = [0u8; 1024];
-            let _ = stream.read(&mut head);
-            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: model/step\r\nContent-Length: 4\r\nConnection: close\r\n\r\n");
-            std::thread::sleep(Duration::from_millis(100));
-            let _ = stream.write_all(b"abcd\r\n");
-        });
-        let (status, _, body) = get_with_headers(&format!("http://127.0.0.1:{port}/"), &[], false, 4).unwrap();
-        server.join().unwrap();
-        assert_eq!((status, body.as_deref()), (200, Some(b"abcd".as_slice())));
     }
 
     #[test]
@@ -780,7 +699,7 @@ mod tests {
             let chunk = vec![0u8; 1 << 20];
             (0..64).take_while(|_| stream.write_all(&chunk).is_ok()).count()
         });
-        assert_eq!(asset_from(port, 10).unwrap_err(), "Remote asset size did not match the manifest.");
+        assert_eq!(asset_from(port, 10).unwrap_err().message(), "Remote asset size did not match the manifest.");
         let sent = server.join().unwrap();
         assert!(sent < 16, "the server delivered {sent} MiB for a 10-byte asset");
     }

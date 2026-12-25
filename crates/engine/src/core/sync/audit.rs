@@ -27,7 +27,7 @@ pub(in crate::core) const DESIGN_AUDIT: QueryDef = QueryDef {
 fn audit(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     match args.text("check") {
         "rail_mismatch" => {
-            let net = args.opt_text("net").filter(|net| !net.is_empty()).ok_or_else(|| CommandError::argument("net", "rail_mismatch needs the rail, such as VCC".to_owned()))?;
+            let net = args.opt_text("net").filter(|net| !net.is_empty()).ok_or_else(|| CommandError::bad_argument("net", "rail_mismatch needs the rail, such as VCC"))?;
             rail_mismatch(engine, net)
         }
         _ => missing_3d(engine),

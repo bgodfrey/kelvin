@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>PCB benchmarks | Kelvin vs KiCad DRC, exports and memory</title>
-    <meta name="description" content="Compare Kelvin with KiCad 10.0.8 on 106 full commands. See timings and peak memory by board, download the data and check how we measured each job." />
+    <title>Kelvin vs KiCad benchmarks | Faster on all 138 jobs</title>
+    <meta name="description" content="Kelvin beat KiCad 10.0.8 on all 138 measured jobs: 9.3× faster and 81% less peak memory at the median. See every board, download the data and rerun it." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>Kelvin vs KiCad benchmarks</h1>
-      <p class="doc-lead">On the Jetson AGX Thor board, Kelvin ran a design rule check in <strong>1.39 seconds</strong>. KiCad took 29.0 seconds. Across 106 full commands on Windows, Kelvin’s median speedup was <strong>9.3×</strong> and median peak memory fell by <strong>81%</strong>.</p>
+      <h1>Kelvin beat KiCad on all 138 jobs</h1>
+      <p class="doc-lead">Kelvin ran a full design rule check on the Jetson AGX Thor board in <strong>1.39 seconds</strong>. KiCad took 29.0 seconds. Across 106 full commands, Kelvin’s median speedup was <strong>9.3×</strong> and median peak memory fell by <strong>81%</strong>.</p>
       <h2 id="results">Compare by board and job</h2>
       <div id="benchmarks" class="guide-figure"></div>
       <h2 id="timings">How fast are design checks and exports?</h2>

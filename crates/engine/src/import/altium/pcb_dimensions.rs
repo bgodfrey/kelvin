@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/altium_pcb.cpp: the Dimensions6 stream.
 
+use crate::io_error::IoError;
 use crate::font::{Metrics, TextItem};
 use crate::geom::seg::Seg;
 use crate::geom::V2;
@@ -16,7 +17,6 @@ use crate::pcb::units::ki_round;
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::{dimension_kind, ADimension6, AltiumUnit};
 use super::pcb::{AltiumPcb, BOLD_FACTOR};
-use super::AltiumError;
 
 const UNITS_FORMAT_NO_SUFFIX: i32 = 0;
 const UNITS_FORMAT_BARE_SUFFIX: i32 = 1;
@@ -41,7 +41,7 @@ fn set_dimension_units(dimension: &mut Dimension, unit: AltiumUnit) {
 
 fn set_bold_thickness(text: &mut Text, bold: bool) {
     if bold {
-        text.base.stroke_width = (text.base.stroke_width as f64 * BOLD_FACTOR) as i32;
+        text.base.stroke_width = (f64::from(text.base.stroke_width) * BOLD_FACTOR) as i32;
     }
 }
 
@@ -61,9 +61,9 @@ impl AltiumPcb<'_> {
         ECO1_USER
     }
 
-    fn helper_parse_dimensions6_linear(&mut self, elem: &ADimension6) -> Result<(), AltiumError> {
+    fn helper_parse_dimensions6_linear(&mut self, elem: &ADimension6) -> Result<(), IoError> {
         if elem.reference_point.len() != 2 {
-            return Err(AltiumError("Incorrect number of reference points for linear dimension object".into()));
+            return Err(IoError::new("Incorrect number of reference points for linear dimension object"));
         }
         let klayer = self.dimension_layer(elem, Severity::Info);
         let reference_point0 = elem.reference_point[0];
@@ -76,10 +76,10 @@ impl AltiumPcb<'_> {
             let segm1 = Seg::new(reference_point0, reference_point0 + direction_normal);
             let segm2 = Seg::new(reference_point1, reference_point1 + direction);
             let Some(intersection) = segm1.intersect(&segm2, true, true) else {
-                return Err(AltiumError("Invalid dimension.  This should never happen.".into()));
+                return Err(IoError::new("Invalid dimension.  This should never happen."));
             };
             height = direction.euclidean_norm();
-            let cross = direction.x as i64 * reference_diff.y as i64 - direction.y as i64 * reference_diff.x as i64;
+            let cross = i64::from(direction.x) * i64::from(reference_diff.y) - i64::from(direction.y) * i64::from(reference_diff.x);
             if cross > 0 {
                 height = -height;
             }
@@ -106,7 +106,7 @@ impl AltiumPcb<'_> {
             dimension.suffix = suffix.clone();
         }
         dimension.text.base.stroke_width = elem.textlinewidth as i32;
-        dimension.text.base.set_text_size(V2::new(elem.textheight as i32, elem.textheight as i32));
+        dimension.text.base.set_text_size(V2::new(elem.textheight.cast_signed(), elem.textheight.cast_signed()));
         dimension.text.base.italic = elem.textitalic;
         set_bold_thickness(&mut dimension.text, elem.textbold);
         set_dimension_units(&mut dimension, elem.textunit);
@@ -114,9 +114,9 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    fn helper_parse_dimensions6_radial(&mut self, elem: &ADimension6) -> Result<(), AltiumError> {
+    fn helper_parse_dimensions6_radial(&mut self, elem: &ADimension6) -> Result<(), IoError> {
         if elem.reference_point.len() < 2 {
-            return Err(AltiumError("Not enough reference points for radial dimension object".into()));
+            return Err(IoError::new("Not enough reference points for radial dimension object"));
         }
         let klayer = self.dimension_layer(elem, Severity::Info);
         let mut dimension = Dimension::new(DimensionKind::Radial { leader_length: 0 });
@@ -135,7 +135,7 @@ impl AltiumPcb<'_> {
         };
         dimension.text.base.pos = *text_point;
         dimension.text.base.stroke_width = elem.textlinewidth as i32;
-        dimension.text.base.set_text_size(V2::new(elem.textheight as i32, elem.textheight as i32));
+        dimension.text.base.set_text_size(V2::new(elem.textheight.cast_signed(), elem.textheight.cast_signed()));
         dimension.text.base.italic = elem.textitalic;
         set_bold_thickness(&mut dimension.text, elem.textbold);
         dimension.text.base.v_align = VAlign::Bottom;
@@ -144,8 +144,8 @@ impl AltiumPcb<'_> {
         let base = &dimension.text.base;
         let item = TextItem { shown_text: base.text.clone(), draw_pos: base.pos, attributes: attributes(base, base.angle) };
         let text_box = item.text_box(-1, &Metrics::DEFAULT);
-        let y_adjust = (text_box.pos.y as i64 + text_box.height / 2) as i32 - base.pos.y;
-        dimension.text.base.pos = dimension.text.base.pos + V2::new(0, y_adjust + elem.textgap as i32);
+        let y_adjust = (i64::from(text_box.pos.y) + text_box.height / 2) as i32 - base.pos.y;
+        dimension.text.base.pos += V2::new(0, y_adjust + elem.textgap as i32);
         dimension.text.base.v_align = VAlign::Center;
         self.radial_dimensions.push(self.board.drawings.len());
         self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
@@ -164,8 +164,8 @@ impl AltiumPcb<'_> {
             if elem.reference_point.len() >= 2 {
                 let dir_vec = elem.reference_point[1] - reference_point0;
                 if dir_vec.x != 0 || dir_vec.y != 0 {
-                    let scaling = dir_vec.euclidean_norm() as f64 / elem.arrowsize as f64;
-                    let arr_vec = V2::new(ki_round(dir_vec.x as f64 / scaling), ki_round(dir_vec.y as f64 / scaling));
+                    let scaling = f64::from(dir_vec.euclidean_norm()) / f64::from(elem.arrowsize);
+                    let arr_vec = V2::new(ki_round(f64::from(dir_vec.x) / scaling), ki_round(f64::from(dir_vec.y) / scaling));
                     let arr_vec = rotate_point(arr_vec, EdaAngle(20.0));
                     self.board.drawings.push(Drawing::Shape(segment(klayer, width, reference_point0, reference_point0 + arr_vec)));
                     let arr_vec = rotate_point(arr_vec, EdaAngle(-40.0));
@@ -181,7 +181,7 @@ impl AltiumPcb<'_> {
         text.base.text = elem.textformat.clone();
         text.base.pos = *text_point;
         text.layer = klayer;
-        text.base.set_text_size(V2::new(elem.textheight as i32, elem.textheight as i32));
+        text.base.set_text_size(V2::new(elem.textheight.cast_signed(), elem.textheight.cast_signed()));
         text.base.stroke_width = elem.textlinewidth as i32;
         text.base.h_align = HAlign::Left;
         text.base.v_align = VAlign::Bottom;
@@ -199,7 +199,7 @@ impl AltiumPcb<'_> {
         self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
     }
 
-    pub(super) fn parse_dimensions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_dimensions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ADimension6::read(reader, &mut self.log)?;
             self.drain_log();

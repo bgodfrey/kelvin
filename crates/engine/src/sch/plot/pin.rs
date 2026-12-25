@@ -273,7 +273,7 @@ fn plot_pin_texts(
             return;
         }
         let text_size = number_size;
-        let line_spacing = ki_round(text_size as f64 * 1.3);
+        let line_spacing = ki_round(f64::from(text_size) * 1.3);
         let num_lines = lines.len() as i32;
         if allow_flip && flip_stacked {
             if vertical {

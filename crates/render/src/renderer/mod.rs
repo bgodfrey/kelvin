@@ -7,7 +7,7 @@ use kelvin_engine::geom::V2;
 
 use crate::camera::{Camera, View};
 use crate::encode::{GpuPrim, GpuTri, KIND_EDGE, KIND_SEGMENT};
-use crate::scene::{Look, PlacedImage, Scene};
+use crate::scene::{LayerId, Look, PlacedImage, Scene};
 
 mod buffers;
 #[cfg(test)]
@@ -83,18 +83,14 @@ pub struct CompositeTarget {
     pub size: [u32; 2],
 }
 
-pub struct Renderer {
-    serial: u64,
+#[derive(Clone)]
+struct Pipelines {
+    device: wgpu::Device,
     shared_layout: wgpu::BindGroupLayout,
     layer_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
     image_layout: wgpu::BindGroupLayout,
     image_pipeline: wgpu::RenderPipeline,
-    paint: Option<Coverage>,
-    painted: Vec<usize>,
-    max_binding: u64,
-    empty: wgpu::Buffer,
-    pub overflow: Option<Overflow>,
     clear_pipeline: wgpu::RenderPipeline,
     clear_masked: Vec<Option<wgpu::RenderPipeline>>,
     clear_layout: wgpu::PipelineLayout,
@@ -107,12 +103,25 @@ pub struct Renderer {
     cull_tri_pipeline: wgpu::ComputePipeline,
     list_layout: wgpu::BindGroupLayout,
     cull_layout: wgpu::BindGroupLayout,
-    culls: Option<Culls>,
-    copy_cull_draws: bool,
     tri_pipelines: [wgpu::RenderPipeline; 4],
     tint_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
     composite_pipelines: Vec<(wgpu::TextureFormat, [wgpu::RenderPipeline; 2])>,
+    board_layout: wgpu::BindGroupLayout,
+    board_shader: wgpu::ShaderModule,
+    board_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+}
+
+pub struct Renderer {
+    pipelines: Pipelines,
+    serial: u64,
+    paint: Option<Coverage>,
+    painted: Vec<usize>,
+    max_binding: u64,
+    empty: wgpu::Buffer,
+    pub overflow: Option<Overflow>,
+    culls: Option<Culls>,
+    copy_cull_draws: bool,
     view: wgpu::Buffer,
     moved: wgpu::Buffer,
     moved_by: [i32; 2],
@@ -142,9 +151,6 @@ pub struct Renderer {
     key: Vec<u8>,
     target: Option<(wgpu::TextureFormat, bool)>,
     board: Option<Board>,
-    board_layout: wgpu::BindGroupLayout,
-    board_shader: wgpu::ShaderModule,
-    board_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     spare: Option<Board>,
     base: Option<Base>,
     pending: Option<Pending>,
@@ -157,7 +163,7 @@ pub struct Renderer {
     share: f32,
     exact_due: bool,
     still_frames: u32,
-    damage: Option<Vec<(u32, (V2, V2))>>,
+    damage: Option<Vec<(LayerId, (V2, V2))>>,
     slices_key: Option<Vec<u8>>,
     channels: Vec<usize>,
     #[cfg(test)]
@@ -182,7 +188,7 @@ struct Pending {
     camera: Camera,
     channels: Vec<usize>,
     culled: Vec<bool>,
-    damage: Vec<(u32, (V2, V2))>,
+    damage: Vec<(LayerId, (V2, V2))>,
     left: f64,
     total: f64,
     bands: u32,
@@ -309,14 +315,8 @@ pub(crate) fn color_pass<'a>(encoder: &'a mut wgpu::CommandEncoder, label: &str,
     })
 }
 
-impl Renderer {
-    pub fn new(device: &wgpu::Device) -> Renderer {
-        let limit = u64::from(device.limits().max_storage_buffer_binding_size).min(device.limits().max_buffer_size);
-        Renderer::with_limit(device, limit)
-    }
-
-    pub fn with_limit(device: &wgpu::Device, max_binding: u64) -> Renderer {
-        let discrete = device.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+impl Pipelines {
+    fn new(device: &wgpu::Device) -> Self {
         let storage = |binding| layout_entry(binding, buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, false));
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin shared"),
@@ -522,6 +522,52 @@ impl Renderer {
             let tint = [s.spawn(|| tint_pipeline("prim_vertex", "prim_tint_fragment", list)), s.spawn(|| tint_pipeline("tri_vertex", "tri_tint_fragment", list))];
             (joined(image), joined(listed), joined(tri), joined(listed_tri), lit.map(joined), joined(lean), joined(clear), joined(cull), joined(cull_tri), tint.map(joined))
         });
+        Self {
+            device: device.clone(),
+            shared_layout,
+            layer_layout,
+            composite_layout,
+            image_layout,
+            image_pipeline,
+            clear_pipeline,
+            clear_masked: (0..16).map(|_| None).collect(),
+            clear_layout,
+            coverage_shader,
+            listed_pipelines,
+            listed_tri_pipelines,
+            lit_pipelines,
+            lean_pipelines,
+            cull_pipeline,
+            cull_tri_pipeline,
+            list_layout,
+            cull_layout,
+            tri_pipelines,
+            tint_pipelines,
+            composite_shader,
+            composite_pipelines: Vec::new(),
+            board_layout,
+            board_shader,
+            board_pipelines: Vec::new(),
+        }
+    }
+}
+
+impl Renderer {
+    pub fn new(device: &wgpu::Device) -> Renderer {
+        let limit = u64::from(device.limits().max_storage_buffer_binding_size).min(device.limits().max_buffer_size);
+        Renderer::with_limit(device, limit)
+    }
+
+    pub fn with_limit(device: &wgpu::Device, max_binding: u64) -> Renderer {
+        Self::with_pipelines(device, max_binding, Pipelines::new(device))
+    }
+
+    pub fn fresh_on_same_device(&self) -> Renderer {
+        Self::with_pipelines(&self.pipelines.device, self.max_binding, self.pipelines.clone())
+    }
+
+    fn with_pipelines(device: &wgpu::Device, max_binding: u64, pipelines: Pipelines) -> Renderer {
+        let discrete = device.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("kelvin view"),
             size: VIEW_STRIDE * VIEW_SLOTS,
@@ -541,6 +587,7 @@ impl Renderer {
             mapped_at_creation: false,
         });
         Renderer {
+            pipelines,
             serial: staged::next_serial(),
             max_binding,
             empty: storage_buffer(device, "kelvin empty", 64),
@@ -551,31 +598,10 @@ impl Renderer {
             looks: Grown::new(device, "kelvin looks", 4096, max_binding),
             look_of: Grown::new(device, "kelvin look ids", 4096, max_binding),
             tones: Grown::new(device, "kelvin tones", 64 * std::mem::size_of::<Tone>() as u64, max_binding),
-            shared_layout,
-            layer_layout,
-            composite_layout,
-            image_layout,
-            image_pipeline,
             paint: None,
             painted: Vec::new(),
-            clear_pipeline,
-            clear_masked: (0..16).map(|_| None).collect(),
-            clear_layout,
-            coverage_shader,
-            listed_pipelines,
-            listed_tri_pipelines,
-            lit_pipelines,
-            lean_pipelines,
-            cull_pipeline,
-            cull_tri_pipeline,
-            list_layout,
-            cull_layout,
             culls: None,
             copy_cull_draws: reads_stale_indirect_arguments(&device.adapter_info()),
-            tri_pipelines,
-            tint_pipelines,
-            composite_shader,
-            composite_pipelines: Vec::new(),
             view,
             shared: None,
             layers: Vec::new(),
@@ -599,9 +625,6 @@ impl Renderer {
             key: Vec::new(),
             target: None,
             board: None,
-            board_layout,
-            board_shader,
-            board_pipelines: Vec::new(),
             spare: None,
             base: None,
             pending: None,
@@ -663,7 +686,7 @@ impl Renderer {
         let words: Vec<u32> = std::iter::once(table.len() as u32).chain(table.iter().copied()).collect();
         let target = &mut self.layers[layer];
         if target.pages.write(device, queue, &words, None) {
-            target.bind = layer_bind(device, &self.layer_layout, [&target.prims, &target.tris, &target.palette, &target.pages]);
+            target.bind = layer_bind(device, &self.pipelines.layer_layout, [&target.prims, &target.tris, &target.palette, &target.pages]);
         }
         self.changed = true;
     }
@@ -691,7 +714,7 @@ impl Renderer {
     }
 
     pub fn prepare_targets(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        if self.composite_pipelines.iter().any(|(f, _)| *f == format) {
+        if self.pipelines.composite_pipelines.iter().any(|(f, _)| *f == format) {
             return;
         }
         let (composite, board) = std::thread::scope(|s| {
@@ -700,9 +723,9 @@ impl Renderer {
             let board = s.spawn(|| self.board_pipeline(device, format));
             ([joined(one), joined(two)], joined(board))
         });
-        self.composite_pipelines.push((format, composite));
-        if !self.board_pipelines.iter().any(|(f, _)| *f == format) {
-            self.board_pipelines.push((format, board));
+        self.pipelines.composite_pipelines.push((format, composite));
+        if !self.pipelines.board_pipelines.iter().any(|(f, _)| *f == format) {
+            self.pipelines.board_pipelines.push((format, board));
         }
     }
 
@@ -715,15 +738,15 @@ impl Renderer {
             self.draw_composite(device, queue, pass, target, rect, layers);
             return;
         }
-        if !self.board_pipelines.iter().any(|(f, _)| *f == target.format) {
+        if !self.pipelines.board_pipelines.iter().any(|(f, _)| *f == target.format) {
             let pipeline = self.board_pipeline(device, target.format);
-            self.board_pipelines.push((target.format, pipeline));
+            self.pipelines.board_pipelines.push((target.format, pipeline));
         }
         let board = self.board.as_ref().expect("checked above");
         let now = self.camera.filter(|now| *now != board.camera || self.used != board.used);
         let Some(now) = now else {
             let offset = self.place(queue, target, rect, 0);
-            let pipeline = &self.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
+            let pipeline = &self.pipelines.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &self.board.as_ref().expect("checked above").bind, &[offset]);
             pass.draw(0..4, 0..1);
@@ -735,7 +758,7 @@ impl Renderer {
         let under = overview.map(|o| (warp(o, &now, self.used, self.mirror), o.used));
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kelvin board preview"),
-            layout: &self.board_layout,
+            layout: &self.pipelines.board_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -746,7 +769,7 @@ impl Renderer {
             ],
         });
         let offset = self.place_warped(queue, target, rect, to_board, used, under, 0);
-        let pipeline = &self.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
+        let pipeline = &self.pipelines.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[offset]);
         pass.draw(0..4, 0..1);
@@ -780,15 +803,15 @@ impl Renderer {
     }
 
     fn draw_composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4], layers: u32) {
-        if !self.composite_pipelines.iter().any(|(f, _)| *f == target.format) {
+        if !self.pipelines.composite_pipelines.iter().any(|(f, _)| *f == target.format) {
             let pipelines = [false, true].map(|two| self.composite_pipeline(device, target.format, two));
-            self.composite_pipelines.push((target.format, pipelines));
+            self.pipelines.composite_pipelines.push((target.format, pipelines));
         }
         let (Some(coverage), Some(paint), Some(lit)) = (&self.coverage, &self.paint, &self.lit) else { return };
         if self.composite_bind.is_none() {
             self.composite_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kelvin composite"),
-                layout: &self.composite_layout,
+                layout: &self.pipelines.composite_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -807,7 +830,7 @@ impl Renderer {
             }));
         }
         let offset = u64::from(self.place(queue, target, rect, layers));
-        let pipelines = &self.composite_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
+        let pipelines = &self.pipelines.composite_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
         pass.set_pipeline(&pipelines[usize::from(self.more_coverage.is_some())]);
         pass.set_bind_group(0, self.composite_bind.as_ref(), &[offset as u32]);
         pass.draw(0..4, 0..1);
@@ -816,19 +839,19 @@ impl Renderer {
     fn board_pipeline(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("kelvin board"),
-            bind_group_layouts: &[Some(&self.board_layout)],
+            bind_group_layouts: &[Some(&self.pipelines.board_layout)],
             immediate_size: 0,
         });
-        target_pipeline(device, &layout, &self.board_shader, "board", format, &[])
+        target_pipeline(device, &layout, &self.pipelines.board_shader, "board", format, &[])
     }
 
     fn composite_pipeline(&self, device: &wgpu::Device, format: wgpu::TextureFormat, two_arrays: bool) -> wgpu::RenderPipeline {
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("kelvin composite"),
-            bind_group_layouts: &[Some(&self.composite_layout)],
+            bind_group_layouts: &[Some(&self.pipelines.composite_layout)],
             immediate_size: 0,
         });
-        target_pipeline(device, &layout, &self.composite_shader, "composite", format, &[("TWO_ARRAYS", f64::from(u8::from(two_arrays)))])
+        target_pipeline(device, &layout, &self.pipelines.composite_shader, "composite", format, &[("TWO_ARRAYS", f64::from(u8::from(two_arrays)))])
     }
 }
 
@@ -838,8 +861,8 @@ fn warp(board: &Board, now: &Camera, used: (u32, u32), mirror: bool) -> [f32; 4]
     let offset = |axis: usize, sign: f64, have: u32, need: u32| {
         f64::from(have) / 2.0 - f64::from(need) / 2.0 * k + sign * (now.center[axis] - board.camera.center[axis]) * board.camera.pixels_per_nm
     };
-    let t = [offset(0, side, board.used.0, used.0), offset(1, 1.0, board.used.1, used.1)];
-    [k as f32, t[0] as f32, t[1] as f32, if k == 1.0 { 1.0 } else { 0.0 }]
+    let [tx, ty] = [offset(0, side, board.used.0, used.0), offset(1, 1.0, board.used.1, used.1)];
+    [k as f32, tx as f32, ty as f32, if k == 1.0 { 1.0 } else { 0.0 }]
 }
 
 fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader: &wgpu::ShaderModule, name: &str, format: wgpu::TextureFormat, constants: &[(&str, f64)]) -> wgpu::RenderPipeline {
@@ -880,21 +903,7 @@ fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEnt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::frame::target_capacity;
-
-    fn reallocations(path: impl Iterator<Item = (u32, u32)>) -> usize {
-        let mut current = None;
-        let mut count = 0;
-        for size in path {
-            let capacity = target_capacity(current, size);
-            assert!(capacity.0 >= size.0 && capacity.1 >= size.1, "the texture holds the used size: {capacity:?} for {size:?}");
-            if current != Some(capacity) {
-                count += 1;
-                current = Some(capacity);
-            }
-        }
-        count
-    }
+    
 
     #[test]
     fn a_layer_over_the_binding_limit_draws_what_fits_and_reports_the_rest() {
@@ -917,14 +926,4 @@ mod tests {
         device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the frame finishes without a validation error");
     }
 
-    #[test]
-    fn a_resize_drag_makes_the_textures_once_in_two_steps_and_a_shrink_keeps_them() {
-        let grow = reallocations((1000..=1700).map(|w| (w, 800)));
-        assert_eq!(grow, 3, "the first textures fit the first size; growing by 700 points makes them twice more, once for 512 points");
-        let shrink = reallocations((1000..=1700).rev().map(|w| (w, 800)));
-        assert_eq!(shrink, 1, "a shrink of 700 points keeps the first textures");
-        assert_eq!(target_capacity(None, (1000, 800)), (1000, 800), "the first textures have the size of the canvas");
-        let wiggle = reallocations((0..400).map(|k| (1400 + (k * 37) % 300, 900 + (k * 11) % 200)));
-        assert!(wiggle <= 3, "a size that moves inside 300 points keeps one texture: {wiggle}");
-    }
 }

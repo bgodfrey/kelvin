@@ -101,7 +101,7 @@ pub fn flash_pad_trapez<P: Plotter + ?Sized>(p: &mut P, pad_pos: V2, corners: &[
     let mut list: Vec<V2> = corners.to_vec();
     for corner in &mut list {
         rotate_point(corner, pad_orient);
-        *corner = *corner + pad_pos;
+        *corner += pad_pos;
     }
     list.push(list[0]);
     p.plot_poly(&list, FillT::FilledShape, 0, data);
@@ -135,5 +135,5 @@ pub fn return_postscript_text_width(text: &str, x_size: i32, italic: bool, bold:
             tally += table[ch as usize];
         }
     }
-    ki_round(x_size as f64 * tally / POSTSCRIPT_TEXT_ASCENT)
+    ki_round(f64::from(x_size) * tally / POSTSCRIPT_TEXT_ASCENT)
 }

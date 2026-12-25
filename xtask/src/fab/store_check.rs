@@ -9,7 +9,7 @@ use crate::fs_util::{files_under, oracle_root};
 fn plotted_layers() -> Vec<String> {
     let mut layers = vec!["F.Cu".to_string(), "B.Cu".to_string()];
     layers.extend((1..=30).map(|n| format!("In{n}.Cu")));
-    layers.extend(NON_COPPER_LAYERS.split(',').map(str::to_string));
+    layers.extend(NON_COPPER_LAYERS.split(',').map(str::to_owned));
     layers
 }
 

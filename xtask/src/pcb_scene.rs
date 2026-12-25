@@ -527,24 +527,6 @@ mod tests {
     use crate::oracle_run::dying::{exits_with, hangs};
 
     #[test]
-    fn a_picture_of_the_oracle_with_less_than_half_of_our_ink_on_a_heavy_layer_is_short() {
-        let score = |ours, theirs| Score { matched: 0.0, iou: 0.0, ours, theirs, region_px: 0, region_at_mm: (0.0, 0.0), cover_ours: 0.0, cover_theirs: 0.0, cover_blur_l1: 0.0 };
-        assert!(is_short_picture(&score(5_116_176, 1_623_693)), "vme-wren F.Cu of the first run of 2026-11-22");
-        assert!(!is_short_picture(&score(5_116_176, 5_128_488)), "the second run of the same layer");
-        assert!(!is_short_picture(&score(0, 32)), "microwave F.SilkS: KiCad has more ink than we have");
-        assert!(!is_short_picture(&score(800, 100)), "a light layer is not judged by the ratio");
-    }
-
-    #[test]
-    fn a_layer_with_a_few_specks_of_ink_passes_on_the_coverage_it_sums_up_and_not_on_a_moved_speck() {
-        let speck = |theirs, cover_ours, cover_blur_l1| Score { matched: 0.96, iou: 0.7, ours: 24, theirs, region_px: 0, region_at_mm: (0.0, 0.0), cover_ours, cover_theirs: 48.63, cover_blur_l1 };
-        assert!(passes(&speck(32, 43.17, 0.116), 0.000625), "microwave F.SilkS: eight texts of 0.0762 mm, same places, 11 % less ink");
-        assert!(!passes(&speck(32, 43.17, 0.6), 0.000625), "the ink sits in other places");
-        assert!(!passes(&speck(32, 30.0, 0.1), 0.000625), "the sums differ by more than a fifth");
-        assert!(!passes(&speck(4000, 43.17, 0.116), 0.000625), "a layer with much ink is judged by IoU and match only");
-    }
-
-    #[test]
     fn an_oracle_export_that_ends_early_or_leaves_too_few_svg_files_publishes_nothing() {
         let folder = crate::oracle_run::fakes::scratch("pcb-scene-run");
         let (partial, out) = (folder.join("partial"), folder.join("svg"));

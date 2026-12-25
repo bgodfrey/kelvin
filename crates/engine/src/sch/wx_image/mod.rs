@@ -46,7 +46,7 @@ pub fn load_for_plot(data: &[u8]) -> Option<PlotImage> {
         has_alpha: image.alpha.is_some(),
         mask: image.mask,
         palette: image.palette,
-        resolution: (x > 0 && y > 0).then(|| ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
+        resolution: (x > 0 && y > 0).then_some(ImageResolution { x: x as u32, y: y as u32, per_cm: unit == RESOLUTION_CM }),
     })
 }
 

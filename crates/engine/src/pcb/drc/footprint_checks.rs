@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_footprint_checks.cpp, with FOOTPRINT::CheckFootprintAttributes,
 // GetLikelyAttribute, GetTypeName, CheckPads, CheckNetTies, CheckNetTiePadGroups and PAD::CheckPad, doCheckPad.
 
+use std::borrow::Cow;
+use crate::pcb::board::indices;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::convert_basic_shapes_to_polygon::transform_oval_to_polygon;
@@ -64,8 +66,8 @@ pub(crate) fn check_footprint_attributes(fp: &Footprint) -> Option<String> {
     })
 }
 
-fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, errors: &mut Vec<(DrcCode, String)>) {
-    let pad = &run.board.board.footprints[footprint as usize].pads[index as usize];
+fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, errors: &mut Vec<(DrcCode, Cow<'static, str>)>) {
+    let pad = run.board.board.pad(footprint, index);
     let max_error = run.board.design.max_error;
     let props = &pad.padstack.copper_layer(layer).shape;
     let mut pad_size = props.size;
@@ -73,14 +75,14 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
         let size = run.board.pad_shapes(footprint, index).bbox.size();
         pad_size = V2::new(size.x as i32, size.y as i32);
     } else if pad_size.x <= 0 || (pad_size.y <= 0 && props.shape != PadShape::Circle) {
-        errors.push((DrcCode::PadstackInvalid, "(Pad must have a positive size)".to_string()));
+        errors.push((DrcCode::PadstackInvalid, "(Pad must have a positive size)".into()));
     }
     let drill = pad.padstack.drill.size;
     if pad.is_on_copper_layer() && drill.x > 0 {
         let min_drill_size = 4;
         if drill.x <= min_drill_size || drill.y <= min_drill_size {
-            let msg = format!("(PTH pad hole size must be larger than {})", run.string_from_value(min_drill_size as f64, true));
-            errors.push((DrcCode::PadstackInvalid, msg));
+            let msg = format!("(PTH pad hole size must be larger than {})", run.string_from_value(f64::from(min_drill_size), true));
+            errors.push((DrcCode::PadstackInvalid, msg.into()));
         }
         let mut pad_outline = ShapePolySet::new();
         pad.transform_shape_to_polygon(&mut pad_outline, layer, 0, max_error, ErrorLoc::Inside, max_error);
@@ -92,14 +94,14 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
             let mut copper = pad_outline;
             copper.boolean_subtract(&hole_outline);
             if copper.is_empty() {
-                errors.push((DrcCode::Padstack, "(PTH pad hole leaves no copper)".to_string()));
+                errors.push((DrcCode::Padstack, "(PTH pad hole leaves no copper)".into()));
             }
         } else if !pad_outline.collide_point(pad.pos, 0, None, None) {
-            errors.push((DrcCode::Padstack, "(pad hole not inside pad shape)".to_string()));
+            errors.push((DrcCode::Padstack, "(pad hole not inside pad shape)".into()));
         }
     }
     if pad.padstack.copper_layer(F_CU).clearance.unwrap_or(0) < 0 {
-        errors.push((DrcCode::Padstack, "(negative local clearance values have no effect)".to_string()));
+        errors.push((DrcCode::Padstack, "(negative local clearance values have no effect)".into()));
     }
     if let Some(margin) = pad.padstack.solder_mask_margin.filter(|&margin| margin < 0) {
         let abs_margin = margin.abs();
@@ -107,41 +109,41 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
             let primitives = &pad.padstack.copper_layer(layer).custom_shapes;
             let too_small = primitives.iter().any(|primitive| {
                 let bbox = primitive.shape.base.bounding_box(max_error);
-                abs_margin as i64 > bbox.width() || abs_margin as i64 > bbox.height()
+                i64::from(abs_margin) > bbox.width() || i64::from(abs_margin) > bbox.height()
             });
             if too_small {
                 errors.push((
                     DrcCode::Padstack,
-                    "(negative solder mask clearance is larger than some shape primitives; results may be surprising)".to_string(),
+                    "(negative solder mask clearance is larger than some shape primitives; results may be surprising)".into(),
                 ));
             }
         } else if abs_margin > pad_size.x || abs_margin > pad_size.y {
-            errors.push((DrcCode::Padstack, "(negative solder mask clearance is larger than pad; no solder mask will be generated)".to_string()));
+            errors.push((DrcCode::Padstack, "(negative solder mask clearance is larger than pad; no solder mask will be generated)".into()));
         }
     }
     let paste_margin = pad.padstack.solder_paste_margin.unwrap_or(0);
     let ratio = pad.padstack.solder_paste_margin_ratio.unwrap_or(0.0);
-    let paste_x = pad_size.x + paste_margin + ki_round(pad_size.x as f64 * ratio);
-    let paste_y = pad_size.y + paste_margin + ki_round(pad_size.y as f64 * ratio);
+    let paste_x = pad_size.x + paste_margin + ki_round(f64::from(pad_size.x) * ratio);
+    let paste_y = pad_size.y + paste_margin + ki_round(f64::from(pad_size.y) * ratio);
     if paste_x <= 0 || paste_y <= 0 {
         errors.push((
             DrcCode::Padstack,
-            "(negative solder paste margin is larger than pad; no solder paste mask will be generated)".to_string(),
+            "(negative solder paste margin is larger than pad; no solder paste mask will be generated)".into(),
         ));
     }
     match props.shape {
         PadShape::RoundRect => {
             if props.round_rect_radius_ratio < 0.0 {
-                errors.push((DrcCode::PadstackInvalid, "(negative corner radius is not allowed)".to_string()));
+                errors.push((DrcCode::PadstackInvalid, "(negative corner radius is not allowed)".into()));
             } else if props.round_rect_radius_ratio > 50.0 {
-                errors.push((DrcCode::Padstack, "(corner size will make pad circular)".to_string()));
+                errors.push((DrcCode::Padstack, "(corner size will make pad circular)".into()));
             }
         }
         PadShape::ChamferedRect => {
             if props.chamfered_rect_ratio < 0.0 {
-                errors.push((DrcCode::PadstackInvalid, "(negative corner chamfer is not allowed)".to_string()));
+                errors.push((DrcCode::PadstackInvalid, "(negative corner chamfer is not allowed)".into()));
             } else if props.chamfered_rect_ratio > 50.0 {
-                errors.push((DrcCode::PadstackInvalid, "(corner chamfer is too large)".to_string()));
+                errors.push((DrcCode::PadstackInvalid, "(corner chamfer is too large)".into()));
             }
         }
         PadShape::Trapezoid => {
@@ -152,23 +154,23 @@ fn do_check_pad(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, err
                 || (delta.y < 0 && delta.y < -size.x)
                 || (delta.y > 0 && delta.y > size.x)
             {
-                errors.push((DrcCode::PadstackInvalid, "(trapezoid delta is too large)".to_string()));
+                errors.push((DrcCode::PadstackInvalid, "(trapezoid delta is too large)".into()));
             }
         }
         _ => {}
     }
     if props.shape == PadShape::Custom && pad.merge_primitives_as_polygon(layer, max_error, ErrorLoc::Inside).outline_count() > 1 {
-        errors.push((DrcCode::PadstackInvalid, "(custom pad shape must resolve to a single polygon)".to_string()));
+        errors.push((DrcCode::PadstackInvalid, "(custom pad shape must resolve to a single polygon)".into()));
     }
 }
 
-fn padstack(errors: &mut Vec<(DrcCode, String)>, msg: &str) {
-    errors.push((DrcCode::Padstack, msg.to_string()));
+fn padstack(errors: &mut Vec<(DrcCode, Cow<'static, str>)>, msg: &'static str) {
+    errors.push((DrcCode::Padstack, msg.into()));
 }
 
-pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, String)> {
+pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCode, Cow<'static, str>)> {
     let mut errors = Vec::new();
-    let pad: &Pad = &run.board.board.footprints[footprint as usize].pads[index as usize];
+    let pad: &Pad = run.board.board.pad(footprint, index);
     for layer in pad.padstack.unique_layers() {
         do_check_pad(run, footprint, index, layer, &mut errors);
     }
@@ -193,7 +195,7 @@ pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCod
     match attribute {
         PadAttrib::Npth | PadAttrib::Pth => {
             if drill.x <= 0 || (drill.y <= 0 && pad.padstack.drill.shape == DrillShape::Oblong) {
-                errors.push((DrcCode::PadThWithNoHole, String::new()));
+                errors.push((DrcCode::PadThWithNoHole, "".into()));
             }
         }
         PadAttrib::Conn | PadAttrib::Smd => {
@@ -201,7 +203,7 @@ pub(crate) fn check_pad(run: &DrcRun, footprint: u32, index: u32) -> Vec<(DrcCod
                 padstack(&mut errors, "(connector pads normally have no solder paste; use a SMD pad instead)");
             }
             if drill.x > 0 || drill.y > 0 {
-                errors.push((DrcCode::PadstackInvalid, "(SMD pad has a hole)".to_string()));
+                errors.push((DrcCode::PadstackInvalid, "(SMD pad has a hole)".into()));
             }
             let on = |layer| pad.is_on_layer(layer);
             if on(F_CU) && on(B_CU) {
@@ -243,17 +245,17 @@ pub(crate) fn check_net_tie_pad_groups(fp: &Footprint) -> Vec<String> {
 }
 
 pub(crate) fn check_net_ties(board: &ExprBoard, footprint: u32) -> Vec<(Vec<ItemId>, V2)> {
-    let fp = &board.board.footprints[footprint as usize];
+    let fp = board.board.footprint(footprint);
     let groups = super::item_props::map_pad_numbers_to_net_tie_groups(fp);
     let mut copper: Vec<ItemId> = Vec::new();
-    for (index, drawing) in fp.drawings.iter().enumerate() {
+    for (index, drawing) in (0..).zip(fp.drawings.iter()) {
         if matches!(drawing, Drawing::Shape(_)) && drawing.layer_set().and(Lset::all_cu()).any() {
-            copper.push(ItemId::FpDrawing { footprint, drawing: index as u32 });
+            copper.push(ItemId::FpDrawing { footprint, drawing: index });
         }
     }
-    for (index, zone) in fp.zones.iter().enumerate() {
+    for (index, zone) in (0..).zip(fp.zones.iter()) {
         if !zone.is_rule_area && zone.layers.and(Lset::all_cu()).any() {
-            copper.push(ItemId::FpZone { footprint, zone: index as u32 });
+            copper.push(ItemId::FpZone { footprint, zone: index });
         }
     }
     let pad_item = |pad: usize| ItemId::Pad { footprint, pad: pad as u32 };
@@ -311,8 +313,8 @@ fn report(run: &mut DrcRun, item: ItemId, code: DrcCode, msg: &str, position: V2
 
 pub fn run(run: &mut DrcRun) -> bool {
     let board = run.board.board;
-    for (f, fp) in board.footprints.iter().enumerate() {
-        let footprint = f as u32;
+    for (f, fp) in (0..).zip(board.footprints.iter()) {
+        let footprint = f;
         let fp_item = ItemId::Footprint(footprint);
         if !run.is_error_limit_exceeded(DrcCode::FootprintTypeMismatch) {
             if let Some(msg) = check_footprint_attributes(fp) {
@@ -320,7 +322,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
         if !run.is_error_limit_exceeded(DrcCode::PadThWithNoHole) || !run.is_error_limit_exceeded(DrcCode::Padstack) {
-            for index in 0..fp.pads.len() as u32 {
+            for index in indices(&fp.pads) {
                 let item = ItemId::Pad { footprint, pad: index };
                 for (code, msg) in check_pad(run, footprint, index) {
                     if !run.is_error_limit_exceeded(code) {

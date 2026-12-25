@@ -1,7 +1,7 @@
 pub const FIND_BYTES: usize = 4_096;
 pub const CHECK_BYTES: usize = 3_072;
 pub const SEARCH_BYTES: usize = 2_560;
-pub const SCRIPT_BYTES: usize = 6_000;
+pub const SCRIPT_BYTES: usize = 14_000;
 pub const PICTURE_BYTES: usize = 1_024;
 pub const SUMMARY_BYTES: usize = 4_096;
 

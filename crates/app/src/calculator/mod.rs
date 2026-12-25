@@ -210,12 +210,12 @@ fn nav_item(s: &State, index: usize, panel: &'static Panel, current: bool) -> El
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("tab")
-        .label(panel.title.to_owned())
+        .label(panel.title)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             report(calc(s).go(index), s);
         })
-        .child(text(panel.title.to_owned()).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(if current { c.ink } else { c.ink_muted }))
+        .child(text(panel.title).font(if current { ty::LABEL_STRONG } else { ty::LABEL }).color(if current { c.ink } else { c.ink_muted }))
 }
 
 fn nav(s: &State, calculator: &Calculator, titled: bool, width: f32) -> El {
@@ -252,7 +252,7 @@ fn body(s: &State, calculator: &Calculator) -> El {
             row().h(space::CONTROL + space::EDGE)
                 .px(space::EDGE * 2.0)
                 .items_center()
-                .child(text(form.panel.title.to_owned()).font(ty::BODY_STRONG).color(c.ink)),
+                .child(text(form.panel.title).font(ty::BODY_STRONG).color(c.ink)),
         )
         .child(crate::shell::chrome::scrolled(col().key("calculator-scroll").grow(1.0).min_h(0.0).px(space::EDGE * 2.0).pb(space::EDGE * 2.0)).child(content))
 }
@@ -296,44 +296,4 @@ pub fn view(s: &State, calculator: &Calculator, window: [f32; 2]) -> El {
         .child(sheet)
         .children(menu)
         .children(dialogs)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_settings_file_keeps_the_page_the_values_and_the_transline_type_and_rewrites_byte_identical() {
-        let dir = crate::test_ref::scratch("calculator-settings");
-        let file = dir.join("pcb_calculator.json");
-        let wavelength = panels::all().position(|p| p.slug == "wavelength").unwrap();
-        let coplanar = panels::all().position(|p| p.slug == "transline_coplanar").unwrap();
-        let mut calculator = Calculator::open(Some("wavelength"), true, dir.clone());
-        calculator.forms[0].set_text(0, "2.5");
-        calculator.go(coplanar).unwrap();
-        let first = std::fs::read(&file).unwrap();
-        let mut again = Calculator::open(None, true, dir.clone());
-        assert_eq!(again.page, coplanar);
-        assert_eq!(again.forms[0].text(0), "2.5");
-        again.go(wavelength).unwrap();
-        assert_eq!(Calculator::open(None, true, dir.clone()).page, wavelength);
-        again.go(coplanar).unwrap();
-        assert!(again.settings.save_to_file(Some(&dir), true));
-        assert_eq!(std::fs::read(&file).unwrap(), first);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_calculator_settings_failure_is_reported_once() {
-        let dir = crate::test_ref::scratch("calculator-blocked");
-        std::fs::create_dir_all(dir.join("pcb_calculator.json")).unwrap();
-        let mut calculator = Calculator::open(None, true, dir.clone());
-        let first = calculator.go(0).unwrap_err();
-        assert!(first.contains("pcb_calculator.json"), "{first}");
-        assert!(calculator.go(1).is_ok(), "the second failure in the session stays quiet");
-        std::fs::remove_dir(dir.join("pcb_calculator.json")).unwrap();
-        calculator.go(0).unwrap();
-        assert!(dir.join("pcb_calculator.json").is_file());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

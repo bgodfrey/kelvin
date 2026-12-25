@@ -220,7 +220,8 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, use
     if variant.is_empty() {
         symbol.fields[index].set_text(&text);
     } else {
-        symbol.set_field_text(&symbol.fields[index].display_name(), &text, path, variant);
+        let name = symbol.fields[index].display_name().into_owned();
+        symbol.set_field_text(&name, &text, path, variant);
     }
 }
 
@@ -240,7 +241,7 @@ fn is_mandatory_name(name: &str) -> bool {
 }
 
 fn columns(design: &Design, symbols: &[(usize, Kiid)]) -> Vec<String> {
-    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name()).collect();
+    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name().to_owned()).collect();
     names.push("${QUANTITY}".to_string());
     names.push("${ITEM_NUMBER}".to_string());
     let mut user = std::collections::BTreeSet::new();
@@ -294,7 +295,7 @@ fn existing_column(design: &Design, arg: &str, name: &str) -> Result<(), Command
 
 fn new_column(design: &Design, arg: &str, name: &str) -> Result<(), CommandError> {
     if name.is_empty() {
-        return Err(CommandError::argument(arg, "the field needs a name".to_string()));
+        return Err(CommandError::bad_argument(arg, "the field needs a name"));
     }
     if columns(design, &table_symbols(design)).iter().any(|column| field_names_are_duplicates(column, name)) {
         return Err(CommandError::Refused(format!("the fields table already has a column {name}")));
@@ -359,7 +360,7 @@ fn symbol_fields(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 .map(|field| {
                     let name = field.display_name();
                     let text = symbol.get_field_text(&name, path, &variant).unwrap_or_else(|| field.text.text.clone());
-                    (name, json!(text))
+                    (name.into_owned(), json!(text))
                 })
                 .collect();
             json!({

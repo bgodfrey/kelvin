@@ -22,7 +22,7 @@ const OPEN_ZONE_MAX_DISTANCE: f64 = 2.0;
 
 const OPEN_ZONES: [(&str, &str); 0] = [];
 
-fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
+pub(crate) fn zone_boards(filter: Option<&str>) -> Vec<(PathBuf, String)> {
     let mut boards: Vec<(u64, PathBuf, String)> = Vec::new();
     for (path, shown) in crate::corpus_cases(&["kicad_pcb"], filter) {
         let Ok(bytes) = fs::read(&path) else { continue };
@@ -399,7 +399,7 @@ const DIGEST_BOARDS: [&str; 26] = [
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
 pub(crate) fn quoted_uuids(text: &str) -> impl Iterator<Item = (usize, &str)> {
@@ -554,9 +554,9 @@ pub fn incremental(rest: &[&str]) -> ExitCode {
             if !move_track(&mut edited, edit + 1) {
                 break;
             }
-            let incremental = filled_digest(&mut edited.clone(), &path, &source);
+            let incremental = filled_digest(&mut edited, &path, &source);
             kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(false);
-            let whole = filled_digest(&mut edited.clone(), &path, &source);
+            let whole = filled_digest(&mut edited, &path, &source);
             kelvin_engine::pcb::zone_fill::set_fill_memo_enabled(true);
             let (Ok((incremental_digest, incremental_seconds)), Ok((whole_digest, whole_seconds))) = (incremental, whole) else {
                 println!("{shown}: the zones were not refilled, the custom rules do not compile");

@@ -9,6 +9,7 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::layer::*;
+use kelvin_engine::pcb::model3d::resolver::model_key;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{Bbox3d, BoardAdapter, Sfvec4f};
 use kelvin_engine::settings::layer_id::map_pcb_layer_to_3d_layer;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_BOARD, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP, LAYER_3D_USER_1, LAYER_3D_USER_45};
@@ -429,7 +430,7 @@ fn get_3d_models_from_footprint<'a>(dst: &mut Vec<ModelToRender<'a>>, lists: &'a
     let modelunit_to_3d_units_factor = (biu * UNITS3D_TO_UNITSPCB) as f32;
     fp_matrix = glm::scale_matrix(&fp_matrix, [modelunit_to_3d_units_factor; 3]);
     for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-        let Some(list) = lists.models.get(&model.filename) else { continue };
+        let Some(list) = lists.models.get(model_key(&adapter.board, footprint, &model.filename)) else { continue };
         let opaque = model.opacity >= 1.0;
         if !((!render_transparent_only && list.have_opaque_meshes && opaque) || (render_transparent_only && (list.have_transparent_meshes || !opaque))) {
             continue;
@@ -497,8 +498,8 @@ impl Recorder<'_> {
             };
             let one = |v: [f32; 3]| [v[0], v[1], v[2], 1.0];
             let (diffuse, selected) = if mtr.is_selected {
-                let color = selection_color;
-                ([color[0], color[1], color[2], (1.0 - material.transparency) * mtr.opacity], 2.0)
+                let [r, g, b] = selection_color;
+                ([r, g, b, (1.0 - material.transparency) * mtr.opacity], 2.0)
             } else {
                 (one(material.diffuse), 0.0)
             };
@@ -791,19 +792,19 @@ pub fn redraw(adapter: &BoardAdapter, lists: &SceneLists, state: &mut GlState, c
 }
 
 fn scene_uniform(adapter: &BoardAdapter, camera: &TrackBall) -> FrameUniform {
-    let camera_pos = camera.pos;
-    let zpos = if camera_pos[2] > 0.0 {
-        camera_pos[2].max(0.5) + camera_pos[2] * camera_pos[2]
+    let [camera_pos_x, camera_pos_y, camera_pos_z] = camera.pos;
+    let zpos = if camera_pos_z > 0.0 {
+        camera_pos_z.max(0.5) + camera_pos_z * camera_pos_z
     } else {
-        camera_pos[2].min(-0.5) - camera_pos[2] * camera_pos[2]
+        camera_pos_z.min(-0.5) - camera_pos_z * camera_pos_z
     };
-    let vector_light = spherical_to_cartesian(std::f32::consts::PI * 0.03, std::f32::consts::PI * 0.25);
+    let [vector_light_x, vector_light_y, vector_light_z] = spherical_to_cartesian(std::f32::consts::PI * 0.03, std::f32::consts::PI * 0.25);
     FrameUniform {
         view: camera.view_matrix,
         projection: glm::mul(&DEPTH_ZERO_TO_ONE, &camera.projection_matrix),
-        light0: glm::mul_vec4(&camera.view_matrix, [camera_pos[0], camera_pos[1], zpos, 1.0]),
-        light1: [vector_light[0], vector_light[1], vector_light[2], 0.0],
-        light2: [vector_light[0], vector_light[1], -vector_light[2], 0.0],
+        light0: glm::mul_vec4(&camera.view_matrix, [camera_pos_x, camera_pos_y, zpos, 1.0]),
+        light1: [vector_light_x, vector_light_y, vector_light_z, 0.0],
+        light2: [vector_light_x, vector_light_y, -vector_light_z, 0.0],
         background_top: premultiply_alpha(adapter.bg_color_top),
         background_bottom: premultiply_alpha(adapter.bg_color_bot),
         viewport: [camera.window_size[0] as f32, camera.window_size[1] as f32, 0.0, 0.0],
@@ -820,11 +821,11 @@ pub fn redraw_navigator(adapter: &BoardAdapter, lists: &SceneLists, state: &mut 
 fn render_navigator(recorder: &mut Recorder, gizmo: &SpheresGizmo, camera: &TrackBall, scene: &FrameUniform) -> Option<NavigatorFrame> {
     let frame = gizmo.frame(&camera.get_rotation_matrix());
     let [x, y, width, height] = frame.viewport;
-    let window = camera.window_size;
-    if width <= 0 || x + width > window[0] || y + height > window[1] {
+    let [window_w, window_h] = camera.window_size;
+    if width <= 0 || x + width > window_w || y + height > window_h {
         return None;
     }
-    recorder.commands.push(Command::Navigator { viewport: [x as u32, (window[1] - y - height) as u32, width as u32, height as u32] });
+    recorder.commands.push(Command::Navigator { viewport: [x as u32, (window_h - y - height) as u32, width as u32, height as u32] });
     let material = DrawUniform { specular: [0.1, 0.1, 0.1, 1.0], params: [96.0, 0.0, 0.0, 0.0], normal: IDENTITY_NORMAL, ..DrawUniform::default() };
     for (i, &(center, color)) in frame.spheres.iter().enumerate() {
         let uniform = recorder.push_draw(DrawUniform { model: glm::translation(center), ambient: color, diffuse: color, ..material });

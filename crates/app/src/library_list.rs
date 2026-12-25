@@ -72,11 +72,11 @@ pub fn line(c: &Colors, line: Line) -> El {
         .label(line.label)
         .focusable(true)
         .on_key(line.keys)
-        .child(Cut::Middle.text(line.name.to_owned()).font(if line.on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
+        .child(Cut::Middle.text(line.name).font(if line.on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
 }
 
 pub fn pane(c: &Colors, title: &'static str, width: f32, filter: El, rows: El, empty: Option<&str>) -> El {
-    let empty = empty.map(|words| col().px(12.0).py(4.0).child(text(words.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap()));
+    let empty = empty.map(|words| col().px(12.0).py(4.0).child(text(words).font(ty::LABEL).color(c.ink_muted).wrap()));
     col().w(width)
         .shrink()
         .border_sides([0.0, 0.0, 0.0, 0.5], c.rule)

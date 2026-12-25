@@ -14,7 +14,7 @@ use crate::plot::render_settings::RenderSettings;
 use crate::pcb::shape::LineStyle;
 
 pub fn stroke(shape: &Shape, line_style: LineStyle, width: i32, settings: &RenderSettings, stroker: &mut dyn FnMut(V2, V2)) {
-    let mut strokes = [width as f64; 6];
+    let mut strokes = [f64::from(width); 6];
     let wrap_around = match line_style {
         LineStyle::Dash => {
             strokes[0] = settings.dash_length(width);

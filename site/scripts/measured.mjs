@@ -36,6 +36,10 @@ const fail = (message) => {
 const word = (n) => WORDS[n] ?? String(n);
 const figure = (v) => (v >= 10 ? v.toFixed(1) : v.toFixed(2));
 const mb = (bytes) => Math.round(bytes / 1048576);
+const longDate = (iso) => {
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number);
+  return `${day} ${MONTHS[month - 1]} ${year}`;
+};
 const grouped = (n) => n.toLocaleString('en-US');
 const median = (values) => {
   const s = [...values].sort((a, b) => a - b);
@@ -160,8 +164,7 @@ export function derive({ scoreboard, inputs, published, ops }) {
   if (!memoryRatios.length) fail('the run has no peak memory');
   const saved = Math.round((1 - median(memoryRatios)) * 100);
 
-  const [year, month, day] = scoreboard.date.slice(0, 10).split('-').map(Number);
-  const date = `${day} ${MONTHS[month - 1]} ${year}`;
+  const date = longDate(scoreboard.date);
   const cpu = scoreboard.cpu.replace(/\((R|TM)\)/g, '').replace(/\b\d+th Gen /, '');
   const runs = scoreboard.runs === 1 ? 'one timed run' : `median of ${scoreboard.runs} timed runs`;
   const load = scoreboard.compilers_at_start.match(/^(\d+) rustc\.exe, (\d+) cargo\.exe \((\d+) of them runs this bench\), (\d+) kelvin\*\.exe$/) ?? fail(`unknown compilers_at_start: ${scoreboard.compilers_at_start}`);
@@ -252,7 +255,7 @@ export function derive({ scoreboard, inputs, published, ops }) {
   llms = swap(llms, /across \d+ whole processes was [\d.]+×/, `across ${processes.length} whole processes was ${typical}×`);
   llms = swap(llms, /^Claude Sonnet 5\.5 completed .*$/m,
     `${copy.agents.benchmark} It used ${grouped(tokens.kelvin)} tokens with Kelvin and ${grouped(tokens.kicad)} with KiCad, including cache reads. ` +
-    `That’s ${fewer}% fewer tokens overall. [Results by task](https://github.com/hridaya423/kelvin/blob/main/${copy.agents.report})`);
+    `That’s ${fewer}% fewer tokens overall. Kelvin ran on ${longDate(tokens.source.date)}, KiCad on ${longDate(tokens.source.kicad_date)}. [Results by task](https://github.com/hridaya423/kelvin/blob/main/${copy.agents.report})`);
   for (const [label, job] of Object.entries(SPEED_JOBS)) {
     const r = at(job);
     const cell = label.replace(/[()]/g, '\\$&');

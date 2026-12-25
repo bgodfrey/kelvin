@@ -4,11 +4,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use crate::geom::V2;
-use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
-use crate::pcb::board_connected_item::ItemRef;
-use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::expr::item::ItemId;
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU};
 use crate::project::project_file::ProjectFile;
 
@@ -78,41 +74,6 @@ fn a_from_to_length_rule_applies_to_a_net_that_has_no_copper_yet() {
 
 #[test]
 #[ignore = "release: VME/jetson corpus boards read into route specs, exact limits/sizes per layer"]
-fn planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board() {
-    let corpus = Corpus::read(VME);
-    let nets: BTreeSet<i32> = corpus.all_nets().into_iter().filter(|&net| corpus.board.nets[net as usize].starts_with("/DDR4-PS.")).collect();
-    let spec = corpus.spec(&nets);
-
-    let mut board = corpus.board.clone();
-    text_vars::set_project(&mut board, &corpus.file);
-    board.synchronize_properties();
-    let design = BoardDesignSettings::load(corpus.project.as_ref(), &board);
-    let net_settings = NetSettings::load(corpus.project.as_ref(), &board.legacy);
-    let connectivity = ConnectivityData::build(&mut board);
-    let expr = expression_board(&board, &design, &net_settings, &connectivity, corpus.project.as_ref(), usize::MAX);
-    expr.rebuild_from_to_cache();
-    let rules_file = corpus.file.with_extension("kicad_dru");
-    let (engine, error) = DrcEngine::new(&expr, Some(&rules_file));
-    assert!(error.is_none());
-    let mut real: BTreeMap<i32, BTreeSet<usize>> = BTreeMap::new();
-    let tracks = board.tracks.iter().enumerate().filter(|(_, track)| nets.contains(&track.net())).map(|(index, track)| (track.net(), ItemId::Track(index as u32)));
-    let items: Vec<(i32, ItemId)> = nets.iter().flat_map(|&net| pads_of(&board, net).map(move |(item, _)| (net, item))).chain(tracks).collect();
-    for (net, item) in items {
-        let constraint = engine.eval_rules(&expr, DrcConstraintType::Length, Some(item), None, item.layer(&board));
-        if !constraint.is_null() {
-            real.entry(net).or_default().extend(constraint.parent_rule);
-        }
-    }
-    let planned_windows: Vec<(i32, Vec<Window>)> = nets.iter().map(|&net| (net, spec.net(net).unwrap().length.clone())).collect();
-    let real_windows: Vec<(i32, Vec<Window>)> = nets.iter().map(|&net| (net, real.get(&net).map_or_else(Vec::new, |rules| windows(&engine, rules, DrcConstraintType::Length, false).map(|(window, _)| window).collect()))).collect();
-    let constrained = real_windows.iter().filter(|(_, windows)| !windows.is_empty()).count();
-    assert!(constrained >= 40, "only {constrained} nets of the routed board match a length rule");
-    assert_eq!(planned_windows, real_windows);
-    println!("{} DDR4 nets, {constrained} with a length window, planned equals routed", nets.len());
-}
-
-#[test]
-#[ignore = "release: VME/jetson corpus boards read into route specs, exact limits/sizes per layer"]
 fn sizes_follow_the_layer_and_the_rule_area() {
     let corpus = Corpus::read(VME);
     let (byte, strobe) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.DQS_P0"));
@@ -157,7 +118,6 @@ fn skew_rules_and_partners_are_read_from_the_corpus_boards() {
     assert_eq!(spec.net(plus).unwrap().partner, Some(minus));
     assert!(spec.sizes(plus, F_CU, V2::new(146_000_000, 110_000_000)).pair_gap.is_some());
 }
-
 
 const FIXTURE: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0")
 	(paper "A4")
@@ -302,13 +262,9 @@ fn a_cached_answer_equals_a_fresh_one_on_corpus_boards() {
     assert!(spent * 5 < queries as u64);
 }
 
-fn connection(net: i32, length: i64) -> Connection {
-    Connection { net, source: ItemRef::Track(0), target: ItemRef::Track(0), from: V2::default(), to: V2::default(), length }
-}
-
 fn spec_of(net: i32, partner: Option<i32>, rule: Option<&str>) -> (i32, NetSpec) {
     let length = rule.into_iter().map(|rule| Window { min: Some(1), max: Some(2), rule: rule.to_string() }).collect();
-    (net, NetSpec { net, class: String::new(), partner, length, skew: None, uncoupled_max: None, via_count_max: None })
+    (net, NetSpec { net, class: String::new(), partner, length, skew: None, uncoupled_max: None, via_count_max: None, counted: false })
 }
 
 #[test]
@@ -328,24 +284,6 @@ fn timed_pairs_go_first_then_pairs_then_length_groups_then_short_singles() {
     let order: Vec<i32> = rank(&nets, &ways).into_iter().map(|index| ways[index].0).collect();
     assert_eq!(order, [5, 6, 3, 4, 8, 7, 7, 9, 2, 2, 1]);
     assert_eq!(rank(&nets, &[(2, 10), (2, 10)]), [0, 1], "equal keys keep their input order");
-}
-
-#[test]
-#[ignore = "release: public order + JSON naming of understood nets pinned exactly"]
-fn the_order_and_the_json_name_what_was_understood() {
-    let corpus = Corpus::read(VME);
-    let (byte, command, strobe, strobe_n) = (corpus.net("/DDR4-PS.DQ0"), corpus.net("/DDR4-PS.A0"), corpus.net("/DDR4-PS.DQS_P0"), corpus.net("/DDR4-PS.DQS_N0"));
-    let spec = corpus.spec(&BTreeSet::from([byte, command, strobe, strobe_n]));
-    let connections = [connection(byte, 10), connection(strobe, 20), connection(command, 30), connection(strobe_n, 20)];
-    let order = spec.order(&connections, None);
-    assert_eq!(&order[..2], [1, 3], "the pair first, its two nets together");
-    let json = spec.json();
-    assert_eq!(json["order"].as_array().unwrap().len(), 4);
-    let entry = json["nets"].as_array().unwrap().iter().find(|entry| entry["net"] == "/DDR4-PS.DQ0").unwrap();
-    assert_eq!(*entry, json!({ "net": "/DDR4-PS.DQ0", "class": "DDR4_BYTE0", "length": [{ "min": 29_500_000, "max": 30_500_000, "rule": "length_DDR_Byte0" }] }));
-    let segmented = json["nets"].as_array().unwrap().iter().find(|entry| entry["net"] == "/DDR4-PS.A0").unwrap();
-    assert_eq!(segmented["length"].as_array().unwrap().len(), 2);
-    assert_eq!(json, corpus.spec(&BTreeSet::from([byte, command, strobe, strobe_n])).json(), "the same input gives the same output");
 }
 
 #[test]

@@ -99,22 +99,6 @@ impl AxisLock {
     }
 }
 
-#[cfg(test)]
-pub fn shown(s: &State) -> V2 {
-    match &s.tools.active {
-        Some(Active::Move(m)) => m.shown,
-        _ => V2::ZERO,
-    }
-}
-
-#[cfg(test)]
-pub fn guided(s: &State) -> Option<(Guided, [Option<V2>; 2])> {
-    match &s.tools.active {
-        Some(Active::Move(m)) => Some((m.guides.shown.clone(), m.guides.smart.as_ref().map_or([None; 2], |smart| smart_guides::pins(smart)))),
-        _ => None,
-    }
-}
-
 pub fn arrow(s: &mut State, dx: i8, dy: i8, fast: bool) {
     if s.ui.view != View::Schematic {
         return;
@@ -555,7 +539,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 }
 
 fn guide(s: &mut State, point: [f32; 2], mods: Mods, raw: V2, snapped: V2, anchor: Option<Anchor>, line_snapped: bool) -> (V2, Option<Anchor>) {
-    let keyed = s.tools.keyed.is_some_and(|keyed| (keyed[0] - point[0]).abs() < 0.5 && (keyed[1] - point[1]).abs() < 0.5);
+    let keyed = s.tools.keyed.is_some_and(|[keyed_x, keyed_y]| (keyed_x - point[0]).abs() < 0.5 && (keyed_y - point[1]).abs() < 0.5);
     let Some(Active::Move(m)) = &mut s.tools.active else { return (snapped, anchor) };
     m.guides.shown = Guided::default();
     if !mods.alt && let Some(smart) = &mut m.guides.smart {
@@ -823,21 +807,21 @@ fn carry_overlay(s: &State, m: &Move) -> Vec<El> {
         return Vec::new();
     }
     let c = &s.theme.c;
-    let at = screen(s, cursor);
+    let [at_x, at_y] = screen(s, cursor);
     let mut shape = Shape::new();
     if let Some((lo, hi)) = s.selection_bounds() {
         let corners = [lo + m.shown, V2::new(hi.x + m.shown.x, lo.y + m.shown.y), hi + m.shown, V2::new(lo.x + m.shown.x, hi.y + m.shown.y)].map(|p| screen(s, p)).to_vec();
         shape = draw_marks::dashed(shape, &corners, true, 2.0, c.accent);
     }
     let arm = 9.0;
-    shape = shape.line([at[0] - arm, at[1]], [at[0] + arm, at[1]], 2.0, LineCap::Round, c.accent).line([at[0], at[1] - arm], [at[0], at[1] + arm], 2.0, LineCap::Round, c.accent);
+    shape = shape.line([at_x - arm, at_y], [at_x + arm, at_y], 2.0, LineCap::Round, c.accent).line([at_x, at_y - arm], [at_x, at_y + arm], 2.0, LineCap::Round, c.accent);
     let mut out = vec![canvas(shape).key("carry").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     let nm = editor(s).nm_per_iu();
     let words = match &m.placing {
         Some(Placing::Duplicate(_, originals)) => format!("copy of {} \u{b7} {} \u{b7} {}", duplicate_reference(s, originals), dimension_label("x", f64::from(cursor.x) * nm, units(s), true), dimension_label("y", f64::from(cursor.y) * nm, units(s), true)),
         _ => format!("{} \u{b7} {}", dimension_label("x", f64::from(cursor.x) * nm, units(s), true), dimension_label("y", f64::from(cursor.y) * nm, units(s), true)),
     };
-    out.push(draw_marks::value_pill(s, words, [at[0] + 12.0, at[1] + 12.0]));
+    out.push(draw_marks::value_pill(s, words, [at_x + 12.0, at_y + 12.0]));
     out
 }
 
@@ -850,9 +834,9 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     {
         let mut acc = [0.0f32, 0.0f32];
         for point in first {
-            let at = screen(s, editor(s).mirror(s, *point));
-            acc[0] += at[0];
-            acc[1] += at[1];
+            let [at_x, at_y] = screen(s, editor(s).mirror(s, *point));
+            acc[0] += at_x;
+            acc[1] += at_y;
         }
         let count = first.len() as f32;
         out.push(draw_marks::value_pill(s, m.shade_label.clone(), [acc[0] / count + 12.0, acc[1] / count + 12.0]));
@@ -931,5 +915,3 @@ pub fn individually_scene(s: &mut State) {
     }
 }
 
-#[cfg(test)]
-mod tests;

@@ -432,9 +432,8 @@ impl Editor for SheetEditor {
         })).flatten();
         let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid) || tables.contains(&item.uuid) || pin_owner == Some(item.uuid)).collect();
         let carried: Vec<Kiid> = picked.iter().flat_map(|item| sheets.groups.descendants(item.uuid)).collect();
-        let handles: Vec<_> = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
         let alone: Vec<&SubItem> = sheets.subs.iter().filter(|sub| sub.kind == "symbol field" && s.selected.contains(&sub.id) && !picked.iter().any(|item| item.uuid == sheets.items[sub.owner].uuid)).collect();
-        let handles = handles.into_iter().chain(alone.iter().flat_map(|sub| sub.handles.iter().copied())).collect();
+        let handles = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).chain(alone.iter().flat_map(|sub| sub.handles.iter().copied())).collect();
         let ids = picked.iter().map(|item| item.uuid).chain(alone.iter().map(|sub| sub.id)).collect();
         Moving { ids, handles, locked: 0 }
     }

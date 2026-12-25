@@ -4,14 +4,19 @@ mod builtin;
 mod changed;
 mod check;
 mod clock;
+pub mod conflicts;
 mod datasheet;
 mod digest;
 mod error;
 mod export;
+mod fab_read;
 mod facade;
+mod files;
+mod insight;
 mod guest;
 mod heap;
 mod host;
+mod import;
 pub mod intent;
 mod invoke;
 mod logs;
@@ -80,9 +85,6 @@ mod tests_agent;
 
 #[cfg(test)]
 mod tests_outline;
-
-#[cfg(test)]
-mod tests_zones_at;
 
 #[cfg(test)]
 mod tests_build;

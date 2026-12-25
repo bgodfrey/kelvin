@@ -167,9 +167,9 @@ pub fn plan(board: &Board, cache: &ModelCache, stock_footprints: Option<&Path>) 
     let mut unmatched = Vec::new();
     let mut looked_up: BTreeMap<String, Option<String>> = BTreeMap::new();
     for footprint in &board.footprints {
-        let base_path = cache.footprint_library_path(footprint);
+        let origin = cache.origin(board, footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            if cache.not_found(&model.filename, &base_path).is_none() {
+            if cache.not_found(&model.filename, &origin).is_none() {
                 continue;
             }
             let reference = footprint.reference().to_owned();

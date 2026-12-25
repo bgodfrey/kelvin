@@ -1,6 +1,5 @@
 use crate::core::pcb_tests::call;
 use crate::core::route_critic_tests::{drc, on_disk};
-use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::layer::{B_CU, F_CU};
 use serde_json::json;
 
@@ -43,38 +42,6 @@ fn a_power_track_necks_down_at_a_narrow_pad_and_only_there() {
     assert_eq!(neck.start, from);
     assert_eq!(neck.end, V2::new(101_000_000, 100_000_000));
     assert_eq!((trunk.start, trunk.end), (neck.end, track.end));
-}
-
-#[test]
-fn necking_down_never_changes_connectivity() {
-    let (engine, _) = on_disk("power-random", &(pad(1, 100, "F", neighbor()) + &pad(2, 110, "F", "")), "", RULES);
-    let board = engine.design().pcb();
-    let net = board.find_net_by_name("VDD").unwrap();
-    let first = ItemRef::Pad { footprint: 0, pad: 0 };
-    let mut seed = 1_u32;
-    for i in 0..20 {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        let track = Track {
-            start: V2::new(100_000_000, 100_000_000),
-            end: V2::new(110_000_000, 100_000_000),
-            mid: None,
-            layer: F_CU,
-            net,
-            width: 350_000 + (seed % 40_000) as i32,
-            locked: false,
-            has_solder_mask: false,
-            local_solder_mask_margin: None,
-            uuid: Kiid::random(),
-        };
-        let (neck, trunk) = neck_down(board, &track, first, 250_000).unwrap();
-        assert_eq!(neck.end, trunk.start, "join {i}");
-        let connected = |tracks: Vec<Track>| {
-            let mut b = board.clone();
-            b.tracks.extend(tracks.into_iter().map(BoardTrack::Track));
-            ConnectivityData::build(&mut b).connected_items_clean(&b, first, false, false).contains(&ItemRef::Pad { footprint: 1, pad: 0 })
-        };
-        assert!(connected(vec![track]) && connected(vec![neck, trunk]), "join {i}");
-    }
 }
 
 #[test]

@@ -43,9 +43,9 @@ impl Units {
     }
 
     pub fn write_xy(&self, out: &mut String, point: V2) {
-        self.write_double(out, self.scale * point.x as f64);
+        self.write_double(out, self.scale * f64::from(point.x));
         out.push(' ');
-        self.write_double(out, -self.scale * point.y as f64);
+        self.write_double(out, -self.scale * f64::from(point.y));
     }
 
 }
@@ -142,7 +142,7 @@ impl DrillTools {
     }
 
     pub fn add_drill_tool(&mut self, units: &Units, tool_type: &str, diameter: i32, type2: &str) {
-        let size = units.data2string(diameter as f64);
+        let size = units.data2string(f64::from(diameter));
         if self.tools.iter().any(|t| t.tool_type == tool_type && t.type2 == type2 && t.drill_size == size) {
             return;
         }

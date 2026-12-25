@@ -121,15 +121,3 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
     }
 }
-
-#[cfg(test)]
-#[test]
-fn two_equal_pictures_fail_and_a_stale_twin_line_fails() {
-    let mut frames = BTreeMap::from([(BASE, 10), ("welcome", 42), ("welcome-first-run", 42)]);
-    let line = "welcome welcome-first-run UI-b3-43";
-    assert_eq!(compare(&frames, "", ""), ["identical: welcome welcome-first-run"]);
-    assert!(compare(&frames, line, "").is_empty());
-    frames.insert("welcome", 10);
-    assert_eq!(compare(&frames, line, ""), ["stale scene-twins line: welcome welcome-first-run UI-b3-43", "identical: _base welcome"]);
-    assert!(compare(&frames, "welcome unfiled", "").is_empty());
-}

@@ -223,7 +223,13 @@
     return { planes, targets: rows, warnings };
   };
 
-  const setup = (patch) => {
+  const STACKUP_KEYS = ["copper_layers", "copper_mm", "dielectric_mm", "impedance_controlled"];
+  const setup = (asked) => {
+    const loose = asked !== null && typeof asked === "object" && !Array.isArray(asked) ? STACKUP_KEYS.filter((key) => Object.hasOwn(asked, key)) : [];
+    const patch = !loose.length ? asked : {
+      ...Object.fromEntries(Object.entries(asked).filter(([key]) => !loose.includes(key))),
+      board_stackup: { ...asked.board_stackup, ...Object.fromEntries(loose.map((key) => [key, asked[key]])) },
+    };
     if (patch === undefined) return snapshot(Object.keys(show));
     if (typeof patch === "string" || Array.isArray(patch)) {
       const readPages = new Set(typeof patch === "string" ? [patch] : patch);

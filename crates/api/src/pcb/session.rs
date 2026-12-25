@@ -49,7 +49,7 @@ pub struct Session {
 }
 
 fn local_board_settings(engine: &Engine) -> Option<kelvin_engine::project::local_settings::BoardLocalSettings> {
-    engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board())
+    engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(kelvin_engine::project::local_settings::LocalSettings::board)
 }
 
 fn kicad_layer_name(layer: PcbLayerId) -> String {
@@ -77,7 +77,7 @@ fn kicad_layer_name(layer: PcbLayerId) -> String {
         (RESCUE, "Rescue"),
     ];
     if let Some((_, name)) = fixed.iter().find(|(id, _)| *id == layer) {
-        return (*name).to_string();
+        return (*name).to_owned();
     }
     if (IN1_CU.0..=IN30_CU.0).contains(&layer.0) && layer.0 % 2 == 0 {
         return format!("In{}_Cu", (layer.0 - IN1_CU.0) / 2 + 1);
@@ -85,7 +85,7 @@ fn kicad_layer_name(layer: PcbLayerId) -> String {
     if layer.0 >= USER_1.0 && (layer.0 - USER_1.0) % 2 == 0 {
         return format!("User_{}", (layer.0 - USER_1.0) / 2 + 1);
     }
-    "UNDEFINED_LAYER".to_string()
+    "UNDEFINED_LAYER".to_owned()
 }
 
 fn selected_id(item: ItemRef, id: Kiid) -> Kiid {
@@ -162,7 +162,7 @@ impl PcbHandler {
         }
         let ids: Vec<String> = self.session.selection.iter().map(Kiid::to_string).collect();
         let copied = engine.query("clipboard.copy", &serde_json::json!({ "ids": ids })).map_err(|error| bad_request(error.to_string()))?;
-        Ok(cmd::SavedSelectionResponse { ids: Vec::new(), contents: copied["text"].as_str().unwrap_or_default().to_string() })
+        Ok(cmd::SavedSelectionResponse { ids: Vec::new(), contents: copied["text"].as_str().unwrap_or_default().to_owned() })
     }
 
     pub(super) fn handle_clear_selection(&mut self, engine: &Engine, request: &cmd::ClearSelection) -> Result<(), ApiResponseStatus> {
@@ -203,9 +203,9 @@ impl PcbHandler {
             return Ok(visible);
         }
         let (_, board) = board(engine)?;
-        let enabled = board.enabled_layers.seq();
-        if enabled.iter().any(|layer| !board.layers[layer.0 as usize].visible) {
-            return Ok(Lset::of(&enabled.into_iter().filter(|layer| board.layers[layer.0 as usize].visible).collect::<Vec<_>>()));
+        let mut enabled = board.enabled_layers.seq();
+        if enabled.any(|layer| !board.layers[layer.0 as usize].visible) {
+            return Ok(Lset::of(&board.enabled_layers.seq().filter(|layer| board.layers[layer.0 as usize].visible).collect::<Vec<_>>()));
         }
         let bits = local_board_settings(engine).and_then(|local| parse_hex_bits(&local.visible_layers, 128));
         Ok(Lset(bits.unwrap_or(u128::MAX)))
@@ -237,14 +237,14 @@ impl PcbHandler {
     ) -> Result<bc::BoardEnabledLayersResponse, ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
         if request.copper_layer_count % 2 != 0 {
-            return Err(bad_request("copper_layer_count must be an even number".to_string()));
+            return Err(bad_request("copper_layer_count must be an even number"));
         }
         if request.copper_layer_count > 32 {
-            return Err(bad_request("copper_layer_count must be below %d".to_string()));
+            return Err(bad_request("copper_layer_count must be below %d"));
         }
         let visible = self.visible_layers(engine)?;
         let previous = board(engine)?.1.enabled_layers;
-        let names: Vec<String> = unpack_layer_set(&request.layers).seq().into_iter().map(PcbLayerId::name).collect();
+        let names: Vec<String> = unpack_layer_set(&request.layers).seq().map(PcbLayerId::name).collect();
         let call = Call { command: "board.set_enabled_layers".to_string(), args: serde_json::json!({ "layers": names, "copper_layers": request.copper_layer_count }) };
         let applied = apply_as(engine, client, &[call]).map_err(|error| bad_request(error.to_string()))?;
         let removed = applied.output.iter().any(|output| output["removed_layers"].as_array().is_some_and(|layers| !layers.is_empty()));
@@ -300,7 +300,7 @@ impl PcbHandler {
     }
 
     pub(super) fn handle_set_appearance(&mut self, request: &bc::SetBoardEditorAppearanceSettings) {
-        let settings = request.settings.clone().unwrap_or_default();
+        let settings = request.settings.unwrap_or_default();
         self.session.appearance = Some(Appearance {
             contrast: match settings.inactive_layer_display() {
                 bc::InactiveLayerDisplayMode::IldmDimmed => 1,

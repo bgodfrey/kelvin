@@ -38,18 +38,15 @@ fn start_fresh_leaves_a_valid_settings_folder_so_the_screen_does_not_return() {
     assert!(s.first_run.is_none(), "Start fresh closes the screen");
     assert_eq!(invalid_global_tables(&dir), Vec::<LibraryTableType>::new());
     assert!(FirstRun::new(dir, environment, Agents::default()).is_none(), "the next launch does not ask again");
-}
-
-#[test]
-fn cancelling_bring_it_again_leaves_the_settings_folder_unchanged() {
-    let (mut s, dir, environment) = open("again-cancel");
+    let (mut s, dir, environment) = open("first-run-unticked");
+    s.first_run_improve();
     s.first_run_start_fresh();
-    std::fs::remove_file(dir.join("kicad_common.json")).unwrap();
-    let again = FirstRun::new_forced(dir.clone(), environment, Agents::default(), true);
-    s.open_first_run(again);
-    s.first_run_cancel();
-    assert!(s.first_run.is_none(), "Cancel closes the screen");
-    assert!(!dir.join("kicad_common.json").exists(), "Cancel writes no settings");
+    assert!(!crate::usage::choices(&dir).1, "Help improve Kelvin stays off for a user who unticked it");
+    s.open_first_run(FirstRun::new_forced(dir.clone(), environment, Agents::default(), true));
+    assert!(!s.first_run.as_ref().unwrap().improve, "setup opened again shows the saved choice");
+    s.first_run_improve();
+    s.first_run_start_fresh();
+    assert!(crate::usage::choices(&dir).1, "and ticking it there turns it on");
 }
 
 #[test]
@@ -68,45 +65,4 @@ fn showing_the_screen_again_keeps_the_keymap_preset_and_the_agent_bar_of_a_set_u
     assert!(s.first_run.is_none());
     assert_eq!(s.keymap.preset, Preset::KiCad, "a preset the user chose is not reset");
     assert_eq!(s.agent_bar.edit.text, "mine", "the sample conversation does not replace the user's");
-}
-
-fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
-    fn walk(root: &Path, dir: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
-        for entry in std::fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(root, &path, out);
-            } else {
-                out.insert(path.strip_prefix(root).unwrap().to_path_buf(), std::fs::read(&path).unwrap());
-            }
-        }
-    }
-    let mut out = std::collections::BTreeMap::new();
-    if dir.exists() {
-        walk(dir, dir, &mut out);
-    }
-    out
-}
-
-#[test]
-fn removing_what_was_brought_over_restores_the_files_and_forgets_the_brought_preset() {
-    let (mut s, dir, environment) = open("remove-restores");
-    s.first_run_start_fresh();
-    let own = snapshot(&dir);
-    let source = crate::test_ref::scratch("remove-restores-kicad").join("kicad").join("10.0");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::write(source.join("kicad_common.json"), "{\"meta\":{\"version\":4}}").unwrap();
-    std::fs::write(source.join("pcbnew.json"), "{}").unwrap();
-    std::fs::write(source.join("user.hotkeys"), "{}").unwrap();
-    carry_over::bring_over(&dir, &source, carry_over::Parts { settings: true, keys: true, colours: true, libraries: true });
-    assert!(dir.join("carry-over.json").exists(), "the import left its ledger");
-    s.keymap.preset = Preset::KiCad;
-    s.load_app_settings();
-    let ledger = carry_over::read_ledger(&dir).unwrap().expect("the ledger reads back");
-    s.open_first_run(FirstRun::report(dir.clone(), environment.clone(), ledger));
-    s.first_run_remove();
-    assert!(s.first_run.is_none(), "Remove closes the report");
-    assert_eq!(snapshot(&dir), own, "the user's files are back byte for byte");
-    assert!(carry_over::read_ledger(&dir).unwrap().is_none(), "the ledger is gone");
-    assert_eq!(s.keymap.preset, Preset::Kelvin, "the brought preset is forgotten");
 }

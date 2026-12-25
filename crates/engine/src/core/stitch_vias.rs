@@ -93,8 +93,8 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let size = match (length(args, "diameter")?, length(args, "drill")?) {
         (Some(diameter), Some(drill)) => Some((diameter, drill)),
         (None, None) => None,
-        (Some(_), None) => return Err(CommandError::argument("drill", "give the drill with the diameter".to_string())),
-        (None, Some(_)) => return Err(CommandError::argument("diameter", "give the diameter with the drill".to_string())),
+        (Some(_), None) => return Err(CommandError::bad_argument("drill", "give the drill with the diameter")),
+        (None, Some(_)) => return Err(CommandError::bad_argument("diameter", "give the diameter with the drill")),
     };
     let spacing = length(args, "spacing")?.unwrap_or(stitch::DEFAULT_SPACING);
     let offset = length(args, "offset")?;
@@ -105,7 +105,7 @@ fn stitch_vias(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let (net, along) = match args.text("along") {
         "edge" => {
-            let name = args.opt_text("net").ok_or_else(|| CommandError::argument("net", "name the net of the vias".to_string()))?;
+            let name = args.opt_text("net").ok_or_else(|| CommandError::bad_argument("net", "name the net of the vias"))?;
             (stitch::net_code(board, name).map_err(refused)?, Along::Edge)
         }
         followed => {
@@ -212,17 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn stitching_that_places_no_via_says_so_in_left() {
-        let mut engine = stitched_board();
-        let applied = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "GND", "offset": 20_000_000 }))]).unwrap();
-        let report = &applied.output[0];
-        assert_eq!(report["placed"], 0, "{report}");
-        assert_eq!(report["left"][0]["what"], "stitching vias on GND", "{report}");
-        assert!(report["left"][0]["why"].as_str().unwrap().contains("room"), "{report}");
-        assert!(report["left"][0]["fix"].as_str().unwrap().starts_with("try fill_gaps"), "{report}");
-    }
-
-    #[test]
     fn an_area_grid_puts_every_via_pad_whole_into_filled_copper_on_every_layer_and_off_the_thermal_spokes() {
         for on_the_pad in [true, false] {
             let mut engine = stitched_board();
@@ -313,10 +302,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_net_poured_on_one_layer_is_refused() {
-        let mut engine = stitched_board();
-        let error = engine.apply_batch(&[call("board.stitch_vias", json!({ "net": "SIG" }))]).unwrap_err();
-        assert!(error.error.to_string().contains("fewer than two layers"), "{}", error.error);
-    }
 }

@@ -27,7 +27,7 @@ fn recent(s: &State, p: &ImageConverter, c: &Colors) -> Option<El> {
         return None;
     }
     let rows = s.image_converter_history.iter().enumerate().map(|(at, path)| {
-        let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+        let name = std::path::Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
         row().key(format!("image-recent-{at}"))
             .h(ROW_H)
             .px(space::ROW_PAD)
@@ -38,7 +38,7 @@ fn recent(s: &State, p: &ImageConverter, c: &Colors) -> Option<El> {
             .cursor(Cursor::Pointer)
             .role("button")
             .label(format!("Open {name}"))
-            .help(path.clone())
+            .help(path)
             .motion(motion::FAST)
             .on_press(move |s: &mut State| s.image_converter_recent(at))
             .child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0))
@@ -102,7 +102,7 @@ fn output_size(p: &ImageConverter, c: &Colors) -> El {
             .child(text(y_name).font(ty::LABEL).color(c.ink_muted)).child(size_field(p, Axis::Y)))
         .child(row().min_h(ROW_H).px(space::ROW_PAD).items_center().child(lock))
         .children(p.size_problem().map(|problem| {
-            row().key("image-size-problem").min_h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().role("status").label(problem.clone())
+            row().key("image-size-problem").min_h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().role("status").label(&problem)
                 .child(el().size(8.0, 8.0).radius(radius::FULL).fill(c.error))
                 .child(text(problem).font(ty::LABEL).color(c.error).wrap().min_w(0.0).shrink())
         }))
@@ -244,7 +244,7 @@ pub fn view(s: &State, p: &ImageConverter, window: [f32; 2]) -> El {
         extra: p.image.iter().map(|_| {
             let action = Action::new("image-export-clipboard", "Export to Clipboard", |s: &mut State, tx| s.image_converter_export_clipboard(tx));
             match &problem {
-                Some(problem) => action.disabled(problem.clone()),
+                Some(problem) => action.disabled(problem),
                 None => action,
             }
         }).collect(),

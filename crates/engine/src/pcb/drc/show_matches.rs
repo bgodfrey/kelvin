@@ -117,7 +117,7 @@ fn match_layers(board: &ExprBoard, item: ItemId) -> Vec<PcbLayerId> {
     let mut layers = match item.view(board.board) {
         ItemRef::Pad(pad) => pad.padstack.unique_layers(),
         ItemRef::Via(via) => via.padstack.unique_layers(),
-        _ => item.layer_set(board.board).seq(),
+        _ => item.layer_set(board.board).seq().collect(),
     };
     if layers.is_empty() {
         layers.push(UNDEFINED_LAYER);

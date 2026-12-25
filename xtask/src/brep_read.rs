@@ -62,9 +62,7 @@ fn locations(lines: &[&str], start: usize) -> Result<(Vec<Matrix>, usize), Strin
             let mut matrix = IDENTITY;
             for row in 0..3 {
                 let values = numbers(lines[at + 1 + row]);
-                for column in 0..4 {
-                    matrix[row][column] = values[column];
-                }
+                matrix[row].copy_from_slice(&values[..4]);
             }
             table.push(matrix);
             at += 4;

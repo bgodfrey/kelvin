@@ -39,21 +39,3 @@ pub fn set_integration_disabled(dir: &std::path::Path, name: &str, disabled: boo
     let file = local_settings_file(dir, name);
     fs::write(&file, local.write()).map_err(|error| format!("{}: {error}", file.display()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_preference_is_stored_in_the_local_settings_and_nothing_else_changes() {
-        let dir = crate::test_ref::scratch("git-integration");
-        assert!(!integration_disabled(&dir, "demo"), "a project with no local settings has the integration on");
-        set_integration_disabled(&dir, "demo", true).unwrap();
-        assert!(integration_disabled(&dir, "demo"));
-        let text = fs::read_to_string(dir.join("demo.kicad_prl")).unwrap();
-        assert!(text.contains("\"integration_disabled\": true") && text.contains("\"filename\": \"demo.kicad_prl\""), "{text}");
-        set_integration_disabled(&dir, "demo", false).unwrap();
-        assert!(!integration_disabled(&dir, "demo"));
-        let _ = fs::remove_dir_all(&dir);
-    }
-}

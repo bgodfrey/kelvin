@@ -42,8 +42,9 @@ impl ContextManager {
         if context < STATIC_FULL && context != 0 && symbol < MAXIMUM_SYMBOL_IN_HISTOGRAM {
             let cumulative = &mut self.cumulative_count[context as usize];
             let counts = &mut self.symbol_count[context as usize];
-            if cumulative.is_empty() || cumulative.len() <= symbol as usize {
-                let length = symbol as usize + ARRAY_SIZE_INCREMENT;
+            let symbol = symbol as usize;
+            if cumulative.len() <= symbol {
+                let length = symbol + ARRAY_SIZE_INCREMENT;
                 if cumulative.is_empty() {
                     *cumulative = vec![0; length];
                     cumulative[0] = 1;
@@ -64,8 +65,8 @@ impl ContextManager {
                 counts[0] += 1;
                 cumulative[0] += 1;
             }
-            counts[symbol as usize] += 1;
-            for entry in cumulative.iter_mut().take(symbol as usize + 1) {
+            counts[symbol] += 1;
+            for entry in &mut cumulative[..=symbol] {
                 *entry += 1;
             }
         }
@@ -73,8 +74,7 @@ impl ContextManager {
 
     fn symbol_frequency(&self, context: u32, symbol: u32) -> u32 {
         if context < STATIC_FULL && context != 0 {
-            let counts = &self.symbol_count[context as usize];
-            if (symbol as usize) < counts.len() { counts[symbol as usize] } else { u32::from(symbol == 0) }
+            self.symbol_count[context as usize].get(symbol as usize).copied().unwrap_or(u32::from(symbol == 0))
         } else {
             1
         }
@@ -83,13 +83,8 @@ impl ContextManager {
     fn cumulative_symbol_frequency(&self, context: u32, symbol: u32) -> u32 {
         if context < STATIC_FULL && context != 0 {
             let cumulative = &self.cumulative_count[context as usize];
-            if cumulative.is_empty() {
-                0
-            } else if (symbol as usize) < cumulative.len() {
-                cumulative[0].wrapping_sub(cumulative[symbol as usize])
-            } else {
-                cumulative[0]
-            }
+            let total = cumulative.first().copied().unwrap_or(0);
+            total.wrapping_sub(cumulative.get(symbol as usize).copied().unwrap_or(0))
         } else {
             symbol.wrapping_sub(1)
         }
@@ -131,18 +126,15 @@ impl BitStreamWriter {
     }
 
     pub fn write_u16(&mut self, value: u16) {
-        self.write_u8((value & 0xFF) as u8);
-        self.write_u8((value >> 8) as u8);
+        value.to_le_bytes().into_iter().for_each(|byte| self.write_u8(byte));
     }
 
     pub fn write_u32(&mut self, value: u32) {
-        self.write_u16((value & 0xFFFF) as u16);
-        self.write_u16((value >> 16) as u16);
+        value.to_le_bytes().into_iter().for_each(|byte| self.write_u8(byte));
     }
 
     pub fn write_u64(&mut self, value: u64) {
-        self.write_u32((value & 0xFFFF_FFFF) as u32);
-        self.write_u32((value >> 32) as u32);
+        value.to_le_bytes().into_iter().for_each(|byte| self.write_u8(byte));
     }
 
     pub fn write_f32(&mut self, value: f32) {

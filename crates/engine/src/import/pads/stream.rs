@@ -72,9 +72,9 @@ impl<'a> Iss<'a> {
         true
     }
 
-    pub fn word(&mut self, out: &mut String) {
+    pub fn try_word(&mut self) -> Option<&'a str> {
         if !self.sentry() {
-            return;
+            return None;
         }
         let bytes = self.text.as_bytes();
         let start = self.pos;
@@ -84,13 +84,35 @@ impl<'a> Iss<'a> {
         if self.pos >= bytes.len() {
             self.eof = true;
         }
-        *out = self.text[start..self.pos].to_string();
+        Some(&self.text[start..self.pos])
     }
 
-    pub fn next_word(&mut self) -> String {
-        let mut word = String::new();
-        self.word(&mut word);
-        word
+    pub fn word(&mut self, out: &mut String) {
+        if let Some(word) = self.try_word() {
+            word.clone_into(out);
+        }
+    }
+
+    pub fn next_word(&mut self) -> &'a str {
+        self.try_word().unwrap_or_default()
+    }
+
+    pub fn i32s<const N: usize>(&mut self) -> [i32; N] {
+        let mut values = [0; N];
+        self.read_i32s(values.each_mut());
+        values
+    }
+
+    pub fn read_i32s<const N: usize>(&mut self, slots: [&mut i32; N]) {
+        for slot in slots {
+            self.i32(slot);
+        }
+    }
+
+    pub fn read_f64s<const N: usize>(&mut self, slots: [&mut f64; N]) {
+        for slot in slots {
+            self.f64(slot);
+        }
     }
 
     pub fn f64(&mut self, out: &mut f64) {
@@ -178,12 +200,12 @@ impl<'a> Iss<'a> {
         }
     }
 
-    pub fn rest(&mut self) -> String {
+    pub fn rest(&mut self) -> &'a str {
         if self.fail || self.eof {
             self.fail = true;
-            return String::new();
+            return "";
         }
-        let rest = self.text[self.pos..].to_string();
+        let rest = &self.text[self.pos..];
         self.pos = self.text.len();
         self.eof = true;
         rest

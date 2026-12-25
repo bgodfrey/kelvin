@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
+use crate::io_error::IoError;
 use regex::Regex;
 
 use crate::font::strings::{escape_string, EscapeContext};
@@ -32,7 +33,6 @@ use super::base::{at, baseline_offset, convert, wx_split, ParserBase};
 use super::common::unescape_html;
 use super::svg_picture;
 use crate::import_gfx::gfx_import_utils::{convert_image_to_lib_shapes, Pixels};
-use super::IoError;
 
 const ATTRIBUTES_WHITELIST: [&str; 10] = [
     "Datasheet",
@@ -198,7 +198,7 @@ impl SchParser {
     }
 
     fn rel_pos_sym_trunc(&self, x: f64, y: f64) -> V2 {
-        V2::new(self.base.rel_pos_x(x.trunc()) as i32, self.base.rel_pos_y(y.trunc()) as i32)
+        V2D::new(self.base.rel_pos_x(x.trunc()), self.base.rel_pos_y(y.trunc())).to_v2()
     }
 
     fn rel_pos_sym(&self, value: V2D) -> V2 {
@@ -352,10 +352,10 @@ impl SchParser {
         let mut vertical = false;
         let mut pin_len = 0.0;
         if let Some(captures) = PIN_LINE.captures(at(&pin_path_color_parts, 0)) {
-            start_point.x = convert(&captures[1])?;
-            start_point.y = convert(&captures[2])?;
-            vertical = captures[3].contains('v');
-            pin_len = convert(&captures[4])?;
+            let (_, [x, y, direction, length]) = captures.extract();
+            start_point = V2D::new(convert(x)?, convert(y)?);
+            vertical = direction.contains('v');
+            pin_len = convert(length)?;
         }
 
         let mut pin_rotation = 0;
@@ -381,17 +381,17 @@ impl SchParser {
         if segments.len() > 5 {
             let dot_parts = segment(5);
             let clock_parts = segment(6);
-            if dot_parts.len() == 3 && clock_parts.len() == 2 {
-                if dot_parts[0] == "1" {
-                    let dot_pos = V2D::new(convert(&dot_parts[1])?, convert(&dot_parts[2])?);
+            if let ([has_dot, dot_x, dot_y], [has_clock, clock]) = (dot_parts.as_slice(), clock_parts.as_slice()) {
+                if has_dot == "1" {
+                    let dot_pos = V2D::new(convert(dot_x)?, convert(dot_y)?);
                     let along = V2D::new(dot_pos.x - pin_pos.x, dot_pos.y - pin_pos.y).resize(pin_len.abs());
                     let mut dot = device_shape(ShapeKind::Circle);
                     dot.start = self.rel_pos_sym(dot_pos);
                     dot.end = self.rel_pos_sym(V2D::new(pin_pos.x + along.x, pin_pos.y + along.y));
                     symbol.items.push(LibItem::Shape(dot));
                 }
-                if clock_parts[0] == "1" {
-                    for mut outline in self.line_chain_shapes(&clock_parts[1])? {
+                if has_clock == "1" {
+                    for mut outline in self.line_chain_shapes(clock)? {
                         if outline.is_closed() {
                             outline.append(outline.cpoint(0), true);
                         }
@@ -411,7 +411,7 @@ impl SchParser {
         pin.length = k_pin_len;
         pin.position = self.rel_pos_sym(pin_pos);
         let number_len = wx_len(&pin_number);
-        if pin.number_text_size as i64 * number_len as i64 > i64::from(k_pin_len) {
+        if i64::from(pin.number_text_size) * number_len as i64 > i64::from(k_pin_len) {
             pin.number_text_size = (k_pin_len as u64 / number_len as u64) as i32;
         }
         if !name_visible {
@@ -430,7 +430,7 @@ impl SchParser {
         text.font = font_name(fontname);
         let mut size = self.base.scale_size(pt_size);
         size *= if multiline { 0.8 } else { 0.95 };
-        text.set_text_size(V2::new(size as i32, size as i32), true);
+        text.set_text_size(V2D::new(size, size).to_v2(), true);
     }
 
     fn parse_symbol_text(&self, symbol: &mut LibSymbol, arr: &[String]) -> Result<(), IoError> {
@@ -473,7 +473,7 @@ impl SchParser {
         text.h_align = h_align(halign);
         text.visible = visible;
         self.set_text_style(text, angle, fontname, pt_size, text_str.contains('\n'));
-        text.pos = text.pos + baseline_offset(text.size.y, EdaAngle(text.angle), baseline_align);
+        text.pos += baseline_offset(text.size.y, EdaAngle(text.angle), baseline_align);
         if let Some(item) = added {
             symbol.items.push(LibItem::Text(item));
         }
@@ -590,7 +590,7 @@ impl SchParser {
                     let mut chain = ShapeLineChain::new();
                     for i in (1..pt_arr.len()).step_by(2) {
                         chain.append(
-                            V2::new(self.base.rel_pos_x_str(&pt_arr[i - 1])? as i32, self.base.rel_pos_y_str(&pt_arr[i])? as i32),
+                            V2D::new(self.base.rel_pos_x_str(&pt_arr[i - 1])?, self.base.rel_pos_y_str(&pt_arr[i])?).to_v2(),
                             false,
                         );
                     }
@@ -651,7 +651,7 @@ impl SchParser {
                     item.text.h_align = h_align(halign);
                     let pt_size = if font_size.ends_with("pt") { convert(font_size.split('p').next().unwrap_or(""))? } else { 7.0 };
                     self.set_text_style(&mut item.text, angle, fontname, pt_size, multiline);
-                    item.text.pos = item.text.pos + baseline_offset(item.text.size.y, EdaAngle(item.text.angle), baseline_align);
+                    item.text.pos += baseline_offset(item.text.size.y, EdaAngle(item.text.angle), baseline_align);
                     created.push(Created::Item(SchItem::Text(item)));
                 }
                 "I" => {
@@ -717,7 +717,7 @@ impl SchParser {
     }
 
     fn apply_image_transform(&self, item: &mut SchItem, commands: &[(String, Vec<f64>)]) {
-        let to_v2 = |value: V2D| V2::new(value.x as i32, value.y as i32);
+        let to_v2 = |value: V2D| value.to_v2();
         for (name, arguments) in commands {
             match (name.as_str(), arguments.as_slice()) {
                 ("rotate", &[angle, x, y]) => {
@@ -831,7 +831,7 @@ impl SchParser {
         let pt_size = if value_fontsize.ends_with("pt") { convert(value_fontsize.split('p').next().unwrap_or(""))? } else { 7.0 };
         let mut size = self.base.scale_size(pt_size);
         size *= if netname_value.contains('\n') { 0.8 } else { 0.95 };
-        field.text.set_text_size(V2::new(size as i32, size as i32), true);
+        field.text.set_text_size(V2D::new(size, size).to_v2(), true);
         created.push(Created::Symbol(symbol, lib));
         Ok(())
     }
@@ -873,27 +873,27 @@ fn set_symbol_position(symbol: &mut Symbol, position: V2) {
 }
 
 fn move_symbol(symbol: &mut Symbol, offset: V2) {
-    symbol.position = symbol.position + offset;
+    symbol.position += offset;
     for field in &mut symbol.fields {
-        field.text.pos = field.text.pos + offset;
+        field.text.pos += offset;
     }
 }
 
 fn move_item(item: &mut SchItem, offset: V2) {
     match item {
         SchItem::Line(line) => {
-            line.start = line.start + offset;
-            line.end = line.end + offset;
+            line.start += offset;
+            line.end += offset;
         }
         SchItem::Label(label) => {
-            label.text.pos = label.text.pos + offset;
+            label.text.pos += offset;
             for field in &mut label.fields {
-                field.text.pos = field.text.pos + offset;
+                field.text.pos += offset;
             }
         }
-        SchItem::NoConnect(no_connect) => no_connect.position = no_connect.position + offset,
-        SchItem::Junction(junction) => junction.position = junction.position + offset,
-        SchItem::Text(text) => text.text.pos = text.text.pos + offset,
+        SchItem::NoConnect(no_connect) => no_connect.position += offset,
+        SchItem::Junction(junction) => junction.position += offset,
+        SchItem::Text(text) => text.text.pos += offset,
         SchItem::Shape(shape) => shape_move(shape, offset),
         _ => unreachable!("ParseSchematic makes no other item"),
     }

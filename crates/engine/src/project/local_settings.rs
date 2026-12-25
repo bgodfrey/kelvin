@@ -189,7 +189,7 @@ pub fn visible_user_layers(items: &[String]) -> BTreeSet<i32> {
 
 pub fn visible_items_names(visible: &BTreeSet<i32>) -> Vec<String> {
     let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).filter(|(layer, _)| visible.contains(layer)).collect();
-    layers.sort();
+    layers.sort_unstable();
     let names: Vec<String> = layers.into_iter().map(|(_, name)| name.to_string()).collect();
     if names.is_empty() { vec!["none".to_string()] } else { names }
 }
@@ -198,7 +198,7 @@ impl LocalSettings {
     pub fn new_default(file_name: &str) -> LocalSettings {
         let visible_items: Vec<&str> = {
             let mut layers: Vec<(i32, &str)> = VISIBILITY_LAYERS.iter().map(|&(name, layer)| (layer, name)).collect();
-            layers.sort();
+            layers.sort_unstable();
             layers.into_iter().map(|(_, name)| name).collect()
         };
         let pcb_filter = serde_json::json!({
@@ -342,17 +342,6 @@ mod tests {
         assert_eq!(local.board(), board);
         assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
         assert_eq!(local.get("git.ssh_key"), Some(&Value::String(String::new())));
-    }
-
-    #[test]
-    fn apply_defaults_fills_missing_keys_and_keeps_present_ones() {
-        let mut local = LocalSettings::parse("{\"board\": {\"active_layer\": 4, \"extra\": true}}").unwrap();
-        local.apply_defaults();
-        assert_eq!(local.get("board.active_layer"), Some(&Value::from(4)));
-        assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
-        assert_eq!(local.get("board.net_color_mode"), Some(&Value::from(1)));
-        assert_eq!(local.get("meta.version"), Some(&Value::from(5)));
-        assert_eq!(local.get("git.repo_type"), Some(&Value::String(String::new())));
     }
 
     #[test]

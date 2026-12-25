@@ -51,7 +51,7 @@ pub fn button_caps(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, cap
 
 pub fn button_caps_if(k: &Kit, c: &Colors, key: impl Into<String>, label: &str, caps: Vec<String>, weight: Weight, enabled: bool) -> El {
     let (owned, c) = (ellipsis(label), *c);
-    Button::new(owned.clone())
+    Button::new(&owned)
         .variant(weight.variant())
         .disabled(!enabled)
         .label_with(move |font, ink| row().gap(8.0).items_center().min_w(0.0).child(Cut::Tail.text(owned).font(font).color(ink).min_w(0.0)).children((!caps.is_empty()).then(|| keycaps(&c, &caps, if weight == Weight::Primary { ink.alpha(0.6) } else { ink }, ink.alpha(0.12)))))
@@ -124,13 +124,13 @@ pub fn pill(c: &Colors) -> El {
 }
 
 pub fn face(e: El, key: &str) -> El {
-    e.key(key.to_owned()).transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
+    e.key(key).transition(motion::fade(motion::MODERATE, motion::FAST_EXIT))
 }
 
 pub fn keycaps(c: &Colors, caps: &[String], ink: Color, fill: Color) -> El {
     row().gap(crate::theme::step::HALF).a11y_hidden().children(caps.iter().map(|k| {
         let font = if k.chars().count() == 1 && k.chars().all(|ch| ch.is_ascii_punctuation()) { ty::PUNCTUATION_CAP } else { ty::MICRO };
-        el().min_w(18.0).h(18.0).px(crate::theme::step::S1).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k.clone()).font(font).color(ink))
+        el().min_w(18.0).h(18.0).px(crate::theme::step::S1).center().radius(radius::KEYCAP).fill(fill).border(0.5, c.edge).child(text(k).font(font).color(ink))
     }))
 }
 
@@ -144,7 +144,7 @@ pub enum Cut {
 impl Cut {
     pub fn text(self, value: impl Into<String>) -> El {
         let full = value.into();
-        cut(text(full.clone()), full, self)
+        cut(text(&full), full, self)
     }
 }
 
@@ -166,7 +166,7 @@ pub fn caps(c: &Colors, caps: &[String]) -> El {
 }
 
 pub fn weighted(content: &str, regular: TextStyle, strong: TextStyle, on: bool, color: Color) -> El {
-    el().child(text(content.to_owned()).font(strong).color(Color::TRANSPARENT).truncate_middle().a11y_hidden())
+    el().child(text(content).font(strong).color(Color::TRANSPARENT).truncate_middle().a11y_hidden())
         .child(Cut::Middle.text(content).font(if on { strong } else { regular }).color(color).pin(Some(0.0), Some(0.0), Some(0.0), None))
 }
 
@@ -273,10 +273,10 @@ pub fn pressable(e: El, c: &Colors) -> El {
 
 const RING_SIZE: f32 = 34.0;
 
-pub fn ring(c: &Colors, at: [f32; 2], t: f32) -> El {
+pub fn ring(c: &Colors, [at_x, at_y]: [f32; 2], t: f32) -> El {
     let (scale, opacity) = motion::ring_pose(t);
     el().key("violation-ring")
-        .pin(Some(at[0] - RING_SIZE / 2.0), Some(at[1] - RING_SIZE / 2.0), None, None)
+        .pin(Some(at_x - RING_SIZE / 2.0), Some(at_y - RING_SIZE / 2.0), None, None)
         .size(RING_SIZE, RING_SIZE)
         .radius(radius::FULL)
         .fill(c.warning.alpha(0.12))
@@ -323,7 +323,7 @@ pub fn tick(c: &Colors, ticked: bool) -> El {
 }
 
 pub fn group_label(c: &Colors, title: &str) -> El {
-    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title.to_owned()).font(ty::MICRO).color(c.ink_muted))
+    row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title).font(ty::MICRO).color(c.ink_muted))
 }
 
 pub fn scrolled(e: El) -> El {

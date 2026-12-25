@@ -6,7 +6,7 @@ use crate::pcb::shape::LineStyle;
 use crate::sch::common::Color;
 
 use super::buffer::{Buffer, ImportedStroke, PolyFillRule};
-use super::nanosvg::{FillRule, Image, Paint};
+use super::nanosvg::{Curve, FillRule, Image, Paint, Path, Point};
 
 pub const SVG_DPI: f32 = 96.0;
 const INCHES_TO_MM: f64 = 25.4;
@@ -68,7 +68,7 @@ pub fn import(image: &Image) -> Buffer {
             Paint::Color(color) => paint_color(color),
             _ => Color::UNSPECIFIED,
         };
-        let style = if shape.stroke_dash_count > 0 { dash_style(&shape.stroke_dash_array[..shape.stroke_dash_count], shape.stroke_width) } else { LineStyle::Solid };
+        let style = dash_style(&shape.stroke_dash_array, shape.stroke_width);
         let stroke = ImportedStroke { width: line_width, style, color: stroke_color };
         buffer.new_shape(match shape.fill_rule {
             FillRule::NonZero => PolyFillRule::NonZero,
@@ -77,13 +77,13 @@ pub fn import(image: &Image) -> Buffer {
         for path in &shape.paths {
             if filled && !path.closed {
                 let no_stroke = ImportedStroke { width: -1.0, style: LineStyle::Solid, color: Color::UNSPECIFIED };
-                draw_path(&mut buffer, &path.pts, true, no_stroke, true, fill_color);
+                draw_path(&mut buffer, path, true, no_stroke, true, fill_color);
                 if stroke.width > 0.0 {
-                    draw_path(&mut buffer, &path.pts, false, stroke, false, Color::UNSPECIFIED);
+                    draw_path(&mut buffer, path, false, stroke, false, Color::UNSPECIFIED);
                 }
             } else {
                 let closed = path.closed || filled;
-                draw_path(&mut buffer, &path.pts, closed, stroke, filled, fill_color);
+                draw_path(&mut buffer, path, closed, stroke, filled, fill_color);
             }
         }
     }
@@ -91,68 +91,45 @@ pub fn import(image: &Image) -> Buffer {
     buffer
 }
 
-fn gather_interpolated_cubic_bezier_curve(points: &[f32], generated: &mut Vec<V2D>) {
-    let start = bezier_point(points, 0.0);
-    let end = bezier_point(points, 1.0);
-    let segmentation_threshold = segmentation_threshold(points);
+impl From<Point> for V2D {
+    fn from(point: Point) -> V2D {
+        V2D::new(f64::from(point.x), f64::from(point.y))
+    }
+}
+
+fn gather_interpolated_cubic_bezier_curve(curve: &Curve, generated: &mut Vec<V2D>) {
+    let start = bezier_point(curve, 0.0);
+    let end = bezier_point(curve, 1.0);
     if generated.last() != Some(&start) {
         generated.push(start);
     }
-    segment_bezier_curve(start, end, 0.0, 0.5, points, segmentation_threshold, generated);
+    segment_bezier_curve(start, end, 0.0, 0.5, curve, segmentation_threshold(curve), generated);
     generated.push(end);
 }
 
-fn gather_interpolated_cubic_bezier_path(points: &[f32], generated: &mut Vec<V2D>) {
-    let mut offset = 0;
-    let mut remaining = points.len() / 2;
-    while remaining >= 4 {
-        gather_interpolated_cubic_bezier_curve(&points[offset..], generated);
-        offset += 6;
-        remaining -= 3;
-    }
-}
-
-fn draw_path(buffer: &mut Buffer, points: &[f32], closed: bool, stroke: ImportedStroke, filled: bool, fill_color: Color) {
-    let mut drew_polygon = false;
+fn draw_path(buffer: &mut Buffer, path: &Path, closed: bool, stroke: ImportedStroke, filled: bool, fill_color: Color) {
     if closed {
         let mut collected = Vec::new();
-        if !points.is_empty() {
-            gather_interpolated_cubic_bezier_path(points, &mut collected);
+        for curve in path.curves() {
+            gather_interpolated_cubic_bezier_curve(curve, &mut collected);
         }
         if collected.len() > 2 {
             buffer.add_polygon(&collected, stroke, filled, fill_color);
-            drew_polygon = true;
+            return;
         }
     }
-    if !drew_polygon {
-        draw_spline_path(buffer, points, stroke);
+    for curve in path.curves() {
+        let [start, control1, control2, end] = curve.map(V2D::from);
+        buffer.add_spline(start, control1, control2, end, stroke);
     }
-}
-
-fn draw_spline_path(buffer: &mut Buffer, coords: &[f32], stroke: ImportedStroke) {
-    let mut offset = 0;
-    let mut remaining = coords.len() / 2;
-    while remaining >= 4 {
-        let current = &coords[offset..];
-        buffer.add_spline(point(current), point(&current[2..]), point(&current[4..]), point(&current[6..]), stroke);
-        offset += 6;
-        remaining -= 3;
-    }
-}
-
-fn point(coordinates: &[f32]) -> V2D {
-    V2D::new(f64::from(coordinates[0]), f64::from(coordinates[1]))
 }
 
 fn point_in_line(start: V2D, end: V2D, distance: f32) -> V2D {
     start + (end - start) * f64::from(distance)
 }
 
-fn bezier_point(points: &[f32], step: f32) -> V2D {
-    let first_cubic = point(points);
-    let second_cubic = point(&points[2..]);
-    let third_cubic = point(&points[4..]);
-    let fourth_cubic = point(&points[6..]);
+fn bezier_point(curve: &Curve, step: f32) -> V2D {
+    let [first_cubic, second_cubic, third_cubic, fourth_cubic] = curve.map(V2D::from);
     let first_quadratic = point_in_line(first_cubic, second_cubic, step);
     let second_quadratic = point_in_line(second_cubic, third_cubic, step);
     let third_quadratic = point_in_line(third_cubic, fourth_cubic, step);
@@ -161,18 +138,12 @@ fn bezier_point(points: &[f32], step: f32) -> V2D {
     point_in_line(first_linear, second_linear, step)
 }
 
-fn segmentation_threshold(curve: &[f32]) -> f32 {
+fn segmentation_threshold([start, control1, control2, _]: &Curve) -> f32 {
     let extremity = |compare: fn(f32, f32) -> f32| {
-        let (mut x, mut y) = (curve[0], curve[1]);
-        for index in 1..3 {
-            x = compare(x, curve[2 * index]);
-            y = compare(y, curve[2 * index + 1]);
-        }
-        V2D::new(f64::from(x), f64::from(y))
+        let of = |a: f32, b: f32, c: f32| f64::from(compare(compare(a, b), c));
+        V2D::new(of(start.x, control1.x, control2.x), of(start.y, control1.y, control2.y))
     };
-    let minimum = extremity(f32::min);
-    let maximum = extremity(f32::max);
-    let dimensions = maximum - minimum;
+    let dimensions = extremity(f32::max) - extremity(f32::min);
     (0.001 * dimensions.x.max(dimensions.y)) as f32
 }
 
@@ -183,7 +154,7 @@ fn distance_from_point_to_line(point: V2D, line_start: V2D, line_end: V2D) -> f3
     line_normal.dot(line_start_to_point).abs() as f32
 }
 
-fn segment_bezier_curve(start: V2D, end: V2D, offset: f32, step: f32, curve: &[f32], threshold: f32, generated: &mut Vec<V2D>) {
+fn segment_bezier_curve(start: V2D, end: V2D, offset: f32, step: f32, curve: &Curve, threshold: f32, generated: &mut Vec<V2D>) {
     let middle = bezier_point(curve, offset + step);
     let distance_to_previous_segment = distance_from_point_to_line(middle, start, end);
     if distance_to_previous_segment > threshold {
@@ -191,7 +162,7 @@ fn segment_bezier_curve(start: V2D, end: V2D, offset: f32, step: f32, curve: &[f
     }
 }
 
-fn create_new_bezier_curve_segments(start: V2D, middle: V2D, end: V2D, offset: f32, step: f32, curve: &[f32], threshold: f32, generated: &mut Vec<V2D>) {
+fn create_new_bezier_curve_segments(start: V2D, middle: V2D, end: V2D, offset: f32, step: f32, curve: &Curve, threshold: f32, generated: &mut Vec<V2D>) {
     let new_step = step / 2.0;
     let offset_after_middle = offset + step;
     segment_bezier_curve(start, middle, offset, new_step, curve, threshold, generated);

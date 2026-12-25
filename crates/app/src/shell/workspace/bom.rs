@@ -90,7 +90,7 @@ pub fn refresh(s: &mut State) {
     let table = match engine.design().schematic.is_some() {
         false => Table { key, lines: Vec::new(), problem: Some("This project has no schematic, so it has no bill of materials.".to_owned()) },
         true => match engine.query("symbol.fields_table", &json!({ "preset": BomPreset::grouped_by_value_footprint().to_json(), "resolve": true })) {
-            Ok(answer) => Table { key: key.clone(), lines: lines_of(&answer, &cache_dir()), problem: None },
+            Ok(answer) => Table { key, lines: lines_of(&answer, &cache_dir()), problem: None },
             Err(error) => Table { key, lines: Vec::new(), problem: Some(error.to_string()) },
         },
     };
@@ -175,7 +175,7 @@ pub fn price_text(value: f64) -> String {
 }
 
 fn offer_cells(c: &Colors, line: &Line) -> (El, El, El) {
-    let muted = |words: &str| text(words.to_owned()).font(ty::LABEL).color(c.ink_muted);
+    let muted = |words: &str| text(words).font(ty::LABEL).color(c.ink_muted);
     let figure = |words: String, color: Color| text(words).font(ty::FIGURE).color(color);
     match line.offer {
         Offer::NoPartNumber => (muted("No part number"), el(), el()),
@@ -213,7 +213,7 @@ fn columns(table: &Table) -> Columns {
 }
 
 fn header(c: &Colors, columns: Columns) -> El {
-    let label = |words: &str| text(words.to_owned()).font(ty::MICRO).color(c.ink_muted);
+    let label = |words: &str| text(words).font(ty::MICRO).color(c.ink_muted);
     cells(columns, label("Qty"), label("Value"), label("Footprint"), label("References"), label("Stock"), label("Unit"), label("Line")).h(space::ROW_H).px(space::ROW_PAD + space::STRIP_PAD)
 }
 

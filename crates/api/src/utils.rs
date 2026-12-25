@@ -71,7 +71,7 @@ pub fn kiid_or_random(id: Option<&ct::Kiid>) -> Kiid {
 }
 
 pub fn pack_vector2(v: V2) -> Option<ct::Vector2> {
-    Some(ct::Vector2 { x_nm: v.x as i64, y_nm: v.y as i64 })
+    Some(ct::Vector2 { x_nm: i64::from(v.x), y_nm: i64::from(v.y) })
 }
 
 pub fn unpack_vector2(v: Option<&ct::Vector2>, field: &'static str) -> Result<V2, OutOfRange> {
@@ -85,7 +85,7 @@ pub fn unpack_vector2(v: Option<&ct::Vector2>, field: &'static str) -> Result<V2
 }
 
 pub fn pack_distance(value: i32) -> Option<ct::Distance> {
-    Some(ct::Distance { value_nm: value as i64 })
+    Some(ct::Distance { value_nm: i64::from(value) })
 }
 
 pub fn unpack_distance(value: Option<&ct::Distance>, field: &'static str) -> Result<i32, OutOfRange> {
@@ -186,7 +186,7 @@ pub fn pack_poly_set(poly: &PolySet) -> ct::PolySet {
 pub fn unpack_poly_set(input: &ct::PolySet) -> Result<PolySet, OutOfRange> {
     let mut polygons = Vec::new();
     for polygon in &input.polygons {
-        let mut chains = vec![unpack_poly_line(&polygon.outline.clone().unwrap_or_default())?];
+        let mut chains = vec![unpack_poly_line(polygon.outline.as_ref().unwrap_or(&ct::PolyLine::default()))?];
         for hole in &polygon.holes {
             chains.push(unpack_poly_line(hole)?);
         }
@@ -196,7 +196,7 @@ pub fn unpack_poly_set(input: &ct::PolySet) -> Result<PolySet, OutOfRange> {
 }
 
 pub fn pack_stroke_color(color: StrokeColor) -> ct::Color {
-    ct::Color { r: color.r as f64 / 255.0, g: color.g as f64 / 255.0, b: color.b as f64 / 255.0, a: color.a }
+    ct::Color { r: f64::from(color.r) / 255.0, g: f64::from(color.g) / 255.0, b: f64::from(color.b) / 255.0, a: color.a }
 }
 
 pub fn unpack_stroke_color(color: &ct::Color) -> StrokeColor {
@@ -239,21 +239,21 @@ pub fn pack_text_attributes(text: &EdaText) -> ct::TextAttributes {
     }
 }
 
-pub fn unpack_text_attributes(text: &mut EdaText, input: &ct::TextAttributes) -> Result<(), OutOfRange> {
+pub fn unpack_text_attributes(text: &mut EdaText, input: ct::TextAttributes) -> Result<(), OutOfRange> {
     text.bold = input.bold;
     text.italic = input.italic;
     text.mirrored = input.mirrored;
     text.multiline = input.multiline;
     text.keep_upright = input.keep_upright;
     text.size = unpack_vector2(input.size.as_ref(), "size")?;
-    if !input.font_name.is_empty() {
-        text.font_name = if input.font_name.starts_with(KICAD_FONT_NAME) { String::new() } else { input.font_name.clone() };
-    }
     text.angle = unpack_angle(input.angle.as_ref());
     text.line_spacing = input.line_spacing;
     text.stroke_width = unpack_distance(input.stroke_width.as_ref(), "stroke_width")?;
     text.h_align = h_align_from_proto(input.horizontal_alignment());
     text.v_align = v_align_from_proto(input.vertical_alignment());
+    if !input.font_name.is_empty() {
+        text.font_name = if input.font_name.starts_with(KICAD_FONT_NAME) { String::new() } else { input.font_name };
+    }
     Ok(())
 }
 
@@ -267,11 +267,11 @@ pub fn pack_text(text: &EdaText) -> ct::Text {
     }
 }
 
-pub fn unpack_text(text: &mut EdaText, input: &ct::Text) -> Result<(), OutOfRange> {
-    text.text = input.text.clone();
-    text.hyperlink = input.hyperlink.clone();
+pub fn unpack_text(text: &mut EdaText, input: ct::Text) -> Result<(), OutOfRange> {
+    text.text = input.text;
+    text.hyperlink = input.hyperlink;
     text.pos = unpack_vector2(input.position.as_ref(), "position")?;
-    if let Some(attributes) = &input.attributes {
+    if let Some(attributes) = input.attributes {
         unpack_text_attributes(text, attributes)?;
     }
     Ok(())
@@ -317,7 +317,7 @@ pub fn unpack_shape(shape: &mut EdaShape, input: &ct::GraphicShape) -> Result<()
     shape.bezier_c1 = V2::default();
     shape.bezier_c2 = V2::default();
     shape.proxy_item = false;
-    let attributes = input.attributes.clone().unwrap_or_default();
+    let attributes = &input.attributes.unwrap_or_default();
     let filled = attributes.fill.as_ref().is_some_and(|fill| fill.fill_type() == ct::GraphicFillType::GftFilled);
     shape.fill = if filled { FillType::FilledShape } else { FillType::NoFill };
     unpack_stroke(&mut shape.stroke, &attributes.stroke.unwrap_or_default())?;

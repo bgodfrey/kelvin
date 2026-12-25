@@ -301,17 +301,6 @@ pub(in crate::update) mod tests {
     }
 
     #[test]
-    fn a_file_longer_than_one_chunk_arrives_whole_in_ranged_requests() {
-        let (directory, file) = (folder("whole"), bytes(5_500));
-        let server = serve(file.clone(), false);
-        download(&asset(&server), &directory.join("Kelvin-test.bin"), &AtomicBool::new(false), 1_000, &[]).unwrap();
-        assert_eq!(std::fs::read(directory.join("Kelvin-test.bin")).unwrap(), file);
-        assert_eq!(*server.requests.lock().unwrap(), ["0-999", "1000-1999", "2000-2999", "3000-3999", "4000-4999", "5000-5999"]);
-        assert!(!directory.join("Kelvin-test.bin.part").exists());
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
     fn a_partial_file_from_an_earlier_run_is_continued_and_not_started_again() {
         let (directory, file) = (folder("resume"), bytes(3_200));
         let server = serve(file.clone(), false);

@@ -87,7 +87,7 @@ pub(super) fn command_hits(s: &State, all: Vec<Runnable>, pq: &Query, q: &str, l
             let matched = if labelled { super::fuzzy_matched(pq, &r.label) } else { Vec::new() };
             let meta = match r.target {
                 Target::Command(action) => kicad_words::command_meta(s, action, &r.meta),
-                _ => r.meta.clone(),
+                _ => r.meta,
             };
             Some(with_reason(s, Hit { target: r.target, label: r.label, matched, meta, score, disabled: None }))
         })

@@ -11,10 +11,9 @@ use crate::policy::{Permission, Permissions};
 
 const NAME: &str = "kelvin.connections";
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Source {
-    #[default]
     Schematic,
     Board,
 }
@@ -52,7 +51,7 @@ impl Filter {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Options {
-    source: Source,
+    source: Option<Source>,
     #[serde(rename = "ref")]
     reference: Filter,
     net: Filter,
@@ -73,7 +72,9 @@ pub(crate) fn trace(
     args: Value,
 ) -> Result<Value, Failure> {
     let options: Options = super::parse(NAME, args)?;
-    let (source, need, label) = match options.source {
+    let open = engine.design();
+    let plain = if open.schematic.is_none() && open.board.is_some() { Source::Board } else { Source::Schematic };
+    let (source, need, label) = match options.source.unwrap_or(plain) {
         Source::Schematic => (Kind::Pin, Permission::SchematicRead, "pin"),
         Source::Board => (Kind::Pad, Permission::BoardRead, "pad"),
     };

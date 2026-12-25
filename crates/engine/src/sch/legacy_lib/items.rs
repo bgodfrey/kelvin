@@ -3,6 +3,7 @@
 
 use std::f64::consts::PI;
 
+use crate::claimed;
 use crate::geom::V2;
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::trigo::rotate_point;
@@ -377,6 +378,9 @@ fn load_poly_line(reader: &LineReader) -> R<Option<Shape>> {
     let mut poly_line = Shape::new(ShapeKind::Poly, Kiid::NIL);
     let (points, line) = parse_int(reader, line)?;
     let mut line = parse_unit_style_stroke(reader, line, &mut poly_line)?;
+    let Ok(points) = claimed::check_i32("The number of points", points, size_of::<V2>(), line.len()) else {
+        return reader.error("the polyline names more points than the file can hold", line);
+    };
     for _ in 0..points {
         let (point, rest) = parse_point(reader, line)?;
         poly_line.points.push(point);

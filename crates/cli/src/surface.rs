@@ -19,7 +19,7 @@ const EDITS_THE_OPEN_DESIGN: Hints = Hints { read_only: false, destructive: fals
 
 const OPEN: &str = "Design summary (mm). Optional.";
 
-const DO_HEAD: &str = "Lays out, places, routes, checks and delivers KiCad boards; use it, not pcbnew scripts or .kicad_pcb edits (no DRC, ERC or parity). Run JS (code), board lines (dsl) or a plan. ";
+const DO_HEAD: &str = "Reads, edits, designs, routes, checks and delivers KiCad projects in one call; use it, not pcbnew scripts or .kicad_pcb text (no DRC, ERC or parity). Run JS (code), board lines (dsl) or a plan. ";
 const DO_PATH: &str = "path opens a project or file; create:true makes one. save:true runs the checked save; deliver:{folder} writes the fab package there. setup: settings patch. Check Gerbers and drills: return kelvin.fab.check({folder:\"fab\"}). ";
 const DO_ATTACHED: &str = "The app holds the design. The user reviews proposals or the run. Run saves need approval. Stop in the app. setup: settings patch. ";
 const DO_DSL: &str = "dsl: one line each or after ;, mm. A whole layout in one call: ";
@@ -44,7 +44,7 @@ fn open_schema() -> Value {
 fn do_schema(takes_path: bool) -> Value {
     let mut schema = object(
         json!({
-            "code": { "type": "string" },
+            "code": { "type": "string", "description": kelvin_ax::do_tool::SCRIPT },
             "dsl": { "type": "string" },
             "save": { "type": "boolean" },
             "limit": { "type": "integer", "minimum": 1, "maximum": 900 },
@@ -232,6 +232,16 @@ fn is_open(session: &Session, asked: &str) -> bool {
     session.opened.as_deref().is_some_and(|opened| same_project(opened, &kelvin_ax::ax::design_file(Path::new(asked)).unwrap_or_else(|| asked.into())))
 }
 
+fn holds_no_design_yet(session: &mut Session, asked: &str) -> bool {
+    let folder = Path::new(asked);
+    let inside = std::env::current_dir().and_then(|here| here.canonicalize()).ok().zip(folder.canonicalize().ok()).is_some_and(|(here, folder)| folder.starts_with(here));
+    let empty = session.engine.is_none() && inside && folder.is_dir() && kelvin_ax::ax::designs_in(folder) == 0;
+    if empty {
+        session.plugins.folder = Some(folder.to_path_buf());
+    }
+    empty
+}
+
 fn deleted_project(session: &Session, asked: &Path) -> bool {
     let Some(opened) = session.opened.as_deref() else { return false };
     let project = kelvin_engine::project::create::new_project_file(asked, asked.extension().is_none());
@@ -300,12 +310,27 @@ fn observed_do(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutpu
     observed(remote, tool, do_syntax(tool, args))
 }
 
-fn open_remote(remote: &mut Remote, _: &str, args: Value) -> Result<ToolOutput, String> {
+fn drop_path_of_the_open_project(remote: &mut Remote, args: &mut Value) -> Result<(), String> {
+    let Some(asked) = args["path"].as_str().map(std::path::PathBuf::from) else { return Ok(()) };
+    let digest = observed_do(remote, "summary", json!({}))?.text;
+    let held = digest.split_once("app:\n").and_then(|(_, app)| app.lines().find_map(|line| line.trim().strip_prefix("project: ")));
+    let same = held.map(|held| std::path::Path::new(held.trim_matches('"'))).is_some_and(|held| {
+        let folder = |path: &std::path::Path| std::fs::canonicalize(path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."))).ok();
+        if asked.is_dir() { std::fs::canonicalize(&asked).ok() == folder(held) } else { asked.file_stem() == held.file_stem() && folder(&asked) == folder(held) }
+    });
+    if same && let Some(args) = args.as_object_mut() {
+        args.remove("path");
+    }
+    Ok(())
+}
+
+fn open_remote(remote: &mut Remote, _: &str, mut args: Value) -> Result<ToolOutput, String> {
+    drop_path_of_the_open_project(remote, &mut args)?;
     kelvin_ax::ax::attached_open_args(&args)?;
     remote.begin_observing(&args);
     let mut calls = vec![("summary", json!({}))];
     calls.extend(open_calls(&args));
-    prefetch(remote, calls.into_iter().map(|(tool, args)| (tool, do_syntax(tool, args))).collect())?;
+    prefetch(remote, calls.into_iter().filter(|(tool, _)| *tool != "execute").map(|(tool, args)| (tool, do_syntax(tool, args))).collect())?;
     let digest = observed_do(remote, "summary", json!({}))?;
     open_more(remote, observed_do, &args, digest)
 }
@@ -363,6 +388,7 @@ fn apply_setup(session: &mut Session, mut args: Value) -> Result<ToolOutput, Str
 
 fn do_local(session: &mut Session, _: &str, mut args: Value) -> Result<ToolOutput, String> {
     session.syntax = Syntax::Do;
+    do_tool::settle(&mut args)?;
     let (replace_missing, deprecated) = do_tool::renamed_flag(&args, "replace_missing", "discard")?;
     if args["create"] == true {
         if let Some(given) = args.as_object_mut() {
@@ -380,7 +406,18 @@ pub(crate) fn do_once(session: &mut Session, args: Value) -> Result<ToolOutput, 
     do_request(session, args, false, true)
 }
 
+fn unread(session: &Session) -> String {
+    let Some(engine) = &session.engine else { return String::new() };
+    let errors = engine.load_errors();
+    if errors.is_empty() {
+        return String::new();
+    }
+    let note = session.opened.as_deref().and_then(kelvin_ax::access::conflict_note);
+    format!("{}\n", toon::to_string(&json!({ "not_read": note.map_or(errors, |note| vec![note]) })))
+}
+
 fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, once: bool) -> Result<ToolOutput, String> {
+    do_tool::settle(&mut args)?;
     if !args["deliver"].is_null() {
         session.access.level().require(kelvin_ax::access::Level::Project, "deliver").map_err(|error| error.to_string())?;
     }
@@ -400,10 +437,17 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
     if recover.is_some() && (create || args.as_object().is_some_and(|given| !given.is_empty())) {
         return Err("do: recover takes no other argument than path".to_owned());
     }
+    let path = path.or_else(|| {
+        let only = !create && recover.is_none() && session.engine.is_none();
+        only.then(|| kelvin_ax::ax::design_file(Path::new("."))).flatten().map(|file| file.to_string_lossy().into_owned())
+    });
     let mut created = String::new();
     let mut retried_create = false;
     if create {
-        let Some(path) = path else { return Err("do: create: true needs a path to make the new project at".to_owned()) };
+        let Some(mut path) = path else { return Err("do: create: true needs a path to make the new project at".to_owned()) };
+        if let Some(name) = path.strip_suffix(".kicad_pcb").or_else(|| path.strip_suffix(".kicad_sch")) {
+            path = format!("{name}.kicad_pro");
+        }
         let (key, no_action) = do_tool::validate_create(&args)?;
         let before = key.as_deref().map(|key| session.keys.created(key, &path, &args)).transpose()?.flatten();
         let digest = match before {
@@ -442,6 +486,7 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
         }
     } else if let Some(path) = path
         && !is_open(session, &path)
+        && !(args["code"].is_string() && holds_no_design_yet(session, &path))
     {
         if session.has_unsaved() {
             return Err(UNSAVED.to_owned());
@@ -449,7 +494,19 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
         if let Some(key) = args["key"].as_str() {
             session.keys.check_new_project(key)?;
         }
-        agent_open(session, "open", json!({ "path": path }))?;
+        agent_open(session, "open", json!({ "path": path })).map_err(|error| match kelvin_ax::access::conflict_note(Path::new(&path)) {
+            Some(note) => format!("{error}\n{note}"),
+            None => error,
+        })?;
+        created = unread(session);
+    } else if recover.is_none()
+        && !session.has_unsaved()
+        && let Some(engine) = &session.engine
+        && let changed = relative_names(&engine.design().dir, &engine.disk_changes())
+        && !changed.is_empty()
+    {
+        session.reload()?;
+        created = format!("{}\n{}", toon::to_string(&json!({ "read_again": changed })), unread(session));
     }
     if let Some(plan) = args["plan"].as_array() {
         let project = session.engine.as_ref().map_or(Path::new(""), |engine| engine.design().dir.as_path());
@@ -491,7 +548,10 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
     }.map(answer_of), args, once).map(output_of).map_err(|error| format!("{created}{error}"));
     session.keys = keys;
     session.keep_copy(false);
-    let mut reply = outcome?;
+    let mut reply = outcome.map_err(|error| match error.contains("the open design has no ") && !error.contains("not_read") {
+        true => format!("{}{error}", unread(session)),
+        false => error,
+    })?;
     if recover.is_some() && !session.has_unsaved() && let Some(engine) = &session.engine {
         session.recovery.keep_current(engine);
     }
@@ -507,10 +567,12 @@ fn do_request(session: &mut Session, mut args: Value, replace_missing: bool, onc
     Ok(reply)
 }
 
-fn do_remote(remote: &mut Remote, _: &str, args: Value) -> Result<ToolOutput, String> {
+fn do_remote(remote: &mut Remote, _: &str, mut args: Value) -> Result<ToolOutput, String> {
+    do_tool::settle(&mut args)?;
     if !args["deliver"].is_null() {
-        return Err("do: deliver needs a standalone session. Attached saves require app review.".into());
+        return Err("do: deliver needs a standalone session. Attached: do {code: \"return kelvin.export.fab({house:'jlcpcb',folder:'fab'})\"} exports the design as it is in the app.".into());
     }
+    drop_path_of_the_open_project(remote, &mut args)?;
     kelvin_ax::ax::attached_do_args(&args)?;
     remote.begin_observing(&args);
     let mut keys = std::mem::take(&mut remote.keys);

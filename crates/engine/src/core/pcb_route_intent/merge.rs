@@ -36,7 +36,7 @@ pub(super) fn apply(board: &Board, nets: &mut BTreeMap<i32, NetIntent>, value: O
     let overrides: Vec<Override> = serde_json::from_value(value.clone()).map_err(|e| invalid(e.to_string()))?;
     let mut applied = BTreeSet::new();
     for entry in overrides {
-        let row = board.find_net_by_name(&entry.net).and_then(|code| nets.get_mut(&code)).ok_or_else(|| invalid(format!("unknown net {:?}", entry.net)))?;
+        let row = crate::core::pcb_net_query::named_net(board, &entry.net).and_then(|code| nets.get_mut(&code)).ok_or_else(|| invalid(format!("unknown net {:?}", entry.net)))?;
         if !applied.insert(entry.net.clone()) {
             return Err(invalid(format!("duplicate override for {:?}", entry.net)));
         }

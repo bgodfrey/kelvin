@@ -34,13 +34,13 @@ pub fn run_place(args: &[String]) -> Outcome {
                 None => return Outcome::failed(1, PLACE_USAGE),
             },
             "-o" | "--output" => match rest.next() {
-                Some(file) => output = Some(file.clone()),
+                Some(file) => output = Some(file),
                 None => return Outcome::failed(1, PLACE_USAGE),
             },
             "--negate-bottom-x" => negate_bottom_x = true,
             "--report" => report = true,
             flag if names.contains(&flag) => flags[names.iter().position(|name| *name == flag).expect("the flag is listed")] = true,
-            path if !path.starts_with("--") && board.is_none() => board = Some(path.to_string()),
+            path if !path.starts_with("--") && board.is_none() => board = Some(path.to_owned()),
             _ => return Outcome::failed(1, format!("unknown argument {arg}\n{PLACE_USAGE}")),
         }
     }
@@ -79,10 +79,10 @@ pub fn run_jobfile(args: &[String]) -> Outcome {
         match arg.as_str() {
             "--output" => output = rest.next().cloned(),
             "--gerber" => match rest.next().and_then(|text| text.split_once('=')) {
-                Some((layer, file)) => gerbers.push((layer.to_string(), file.to_string())),
+                Some((layer, file)) => gerbers.push((layer.to_owned(), file.to_owned())),
                 None => return Outcome::failed(1, JOBFILE_USAGE),
             },
-            path if !path.starts_with("--") && board.is_none() => board = Some(path.to_string()),
+            path if !path.starts_with("--") && board.is_none() => board = Some(path.to_owned()),
             _ => return Outcome::failed(1, format!("unknown argument {arg}\n{JOBFILE_USAGE}")),
         }
     }
@@ -102,7 +102,7 @@ pub fn run_jobfile(args: &[String]) -> Outcome {
 }
 
 pub fn run_vrml(args: &[String]) -> Outcome {
-    let (mut scale, mut origin, mut rest) = (None, None, vec!["kicad-cli".to_string(), "pcb".into(), "export".into(), "vrml".into(), "--units".into(), "mm".into()]);
+    let (mut scale, mut origin, mut rest) = (None, None, vec!["kicad-cli".to_owned(), "pcb".into(), "export".into(), "vrml".into(), "--units".into(), "mm".into()]);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {

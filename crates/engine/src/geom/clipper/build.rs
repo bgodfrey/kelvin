@@ -834,7 +834,7 @@ pub struct ClipperD<'a> {
 impl<'a> ClipperD<'a> {
     pub fn new(precision: i32) -> Result<ClipperD<'a>, ClipperError> {
         let precision = check_precision_range(precision)?;
-        let p10 = 10f64.powf(precision as f64);
+        let p10 = 10f64.powf(f64::from(precision));
         let ilogb = ((p10.to_bits() >> 52) & 0x7ff) as i32 - 1023;
         let scale = 2f64.powi(ilogb + 1);
         Ok(ClipperD { clipper: Clipper64::new(), scale, inv_scale: 1.0 / scale, z_callback_d: None })

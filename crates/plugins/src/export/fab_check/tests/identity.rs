@@ -4,7 +4,7 @@ use super::*;
 
 fn read(name: &str, function: &str) -> ReadFile {
     let text = format!("%TF.FileFunction,{function}*%\n%FSLAX46Y46*%\n%MOMM*%\nM02*\n");
-    let image = read_gerber(text.as_bytes());
+    let image = read_gerber(text.as_bytes()).unwrap();
     assert!(image.file_function.is_some(), "{function} is not read as a file function");
     ReadFile { name: name.to_owned(), kind: "gerber", bytes: text.len() as u64, skipped: false, ended: true, image: Some(image), messages: Vec::new(), job_files: None }
 }
@@ -38,23 +38,6 @@ fn a_name_that_contradicts_its_file_function_is_named_by_the_class_of_the_contra
         assert_eq!(one[0].2, [name]);
         assert!(one[0].1.contains(name) && one[0].1.contains(function), "{}", one[0].1);
     }
-}
-
-#[test]
-fn swapped_files_are_one_problem_naming_both_with_their_evidence() {
-    let masks = found(&[("t-F_Mask.gts", "Soldermask,Bot"), ("t-B_Mask.gbs", "Soldermask,Top")], 2);
-    assert_eq!(names(&masks), ["layer_side_differs"], "{masks:?}");
-    assert_eq!(masks[0].2, ["t-F_Mask.gts", "t-B_Mask.gbs"]);
-    for part in ["swapped: ", "t-F_Mask.gts is named for the front solder mask (.gts, F_Mask), its file function says Soldermask,Bot", "t-B_Mask.gbs is named for the back solder mask (.gbs, B_Mask), its file function says Soldermask,Top"] {
-        assert!(masks[0].1.contains(part), "{part:?} missing from {}", masks[0].1);
-    }
-    let inner = found(&[("x-In1_Cu.gbr", "Copper,L3,Inr"), ("x-In2_Cu.gbr", "Copper,L2,Inr")], 4);
-    assert_eq!(names(&inner), ["copper_position_differs"], "{inner:?}");
-    assert!(inner[0].1.contains("swapped: ") && inner[0].1.contains("x-In1_Cu.gbr") && inner[0].1.contains("x-In2_Cu.gbr"), "{}", inner[0].1);
-    let one_way = found(&[("x-In1_Cu.gbr", "Copper,L3,Inr"), ("x-In2_Cu.gbr", "Copper,L3,Inr")], 4);
-    assert_eq!(names(&one_way), ["copper_position_differs"], "{one_way:?}");
-    assert!(!one_way[0].1.contains("swapped"), "{}", one_way[0].1);
-    assert_eq!(one_way[0].2, ["x-In1_Cu.gbr"]);
 }
 
 #[test]

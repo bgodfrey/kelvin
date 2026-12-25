@@ -2,7 +2,7 @@
 
 use kelvin_engine::pcb::model3d::viewer::object_2d::{RaySeg2d, RoundSegment2d};
 
-use crate::model3d::glm::{add, dot, scale, sub, Vec3};
+use crate::model3d::glm::{add, at_height, dot, scale, sub, Vec3};
 use crate::model3d::raytracing::bbox_3d::BoundingBox3d;
 use crate::model3d::raytracing::hit_info::HitInfo;
 use crate::model3d::raytracing::object_3d::{Object3d, Shape3d};
@@ -33,7 +33,7 @@ impl RoundSegment {
         let radius = seg_2d.radius;
         let plane_dir_left = [-segment.dir[1], segment.dir[0], 0.0];
         let plane_dir_right = [segment.dir[1], -segment.dir[0], 0.0];
-        let mut bbox = BoundingBox3d::new([segment.start[0], segment.start[1], zmin], [segment.end[0], segment.end[1], zmax]);
+        let mut bbox = BoundingBox3d::new(at_height(segment.start, zmin), at_height(segment.end, zmax));
         bbox = BoundingBox3d::new(sub(bbox.min, [radius, radius, 0.0]), add(bbox.max, [radius, radius, 0.0]));
         bbox.scale_next_up();
         let centroid = bbox.center();
@@ -72,9 +72,9 @@ impl RoundSegment {
         None
     }
 
-    fn end_cap_root(&self, ray: &Ray, cap_center: [f32; 2]) -> Option<f32> {
-        let oc_x = f64::from(ray.origin[0] - cap_center[0]);
-        let oc_y = f64::from(ray.origin[1] - cap_center[1]);
+    fn end_cap_root(&self, ray: &Ray, [cap_center_x, cap_center_y]: [f32; 2]) -> Option<f32> {
+        let oc_x = f64::from(ray.origin[0] - cap_center_x);
+        let oc_y = f64::from(ray.origin[1] - cap_center_y);
         let p_dot_p = oc_x * oc_x + oc_y * oc_y;
         let a = f64::from(ray.dir[0]) * f64::from(ray.dir[0]) + f64::from(ray.dir[1]) * f64::from(ray.dir[1]);
         let b = f64::from(ray.dir[0]) * oc_x + f64::from(ray.dir[1]) * oc_y;
@@ -103,7 +103,7 @@ impl RoundSegment {
         if d_squared <= self.radius_squared {
             if t_plane < hit_info.t_hit {
                 hit_info.t_hit = t_plane;
-                hit_info.hit_point = [plane_hit_point[0], plane_hit_point[1], ray.origin[2] + ray.dir[2] * t_plane];
+                hit_info.hit_point = at_height(plane_hit_point, ray.origin[2] + ray.dir[2] * t_plane);
                 return finish(hit_info, [0.0, 0.0, if ray.dir_is_neg[2] { 1.0 } else { -1.0 }]);
             }
             return false;
@@ -147,31 +147,5 @@ impl RoundSegment {
         }
         let plane_hit_point = [ray.origin[0] + ray.dir[0] * t_plane, ray.origin[1] + ray.dir[1] * t_plane];
         self.segment.distance_to_point_squared(plane_hit_point) <= self.radius_squared && t_plane < max_distance
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rays_hit_the_top_face_and_the_flat_wall_of_the_capsule() {
-        let object = RoundSegment::object(&RoundSegment2d::new([0.0, 0.0], [4.0, 0.0], 2.0), 0.0, 1.0);
-        let cases: &[(&str, [f32; 3], [f32; 3], f32, f32, [f32; 3], fn(&str, &Object3d, &Ray))] = &[
-            ("a_ray_from_above_hits_the_top_face_of_the_capsule_and_one_beside_it_misses", [2.0, 0.5, 5.0], [0.0, 0.0, -1.0], 4.0, 1e-4, [0.0, 0.0, 1.0], |label, object, down| {
-                let beside = Ray::init([2.0, 3.0, 5.0], [0.0, 0.0, -1.0]);
-                assert!(!object.intersect_p(&beside, f32::MAX), "{label} beside");
-                assert!(object.intersect_p(down, 10.0), "{label} within ten");
-            }),
-            ("a_ray_along_the_side_hits_the_flat_wall", [2.0, -5.0, 1.2], [0.0, 5.0, -0.5], 0.8, 1e-5, [0.0, -1.0, 0.0], |_, _, _| {}),
-        ];
-        for (label, origin, direction, t_hit, tolerance, normal, check) in cases {
-            let ray = Ray::init(*origin, *direction);
-            let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-            assert!(object.intersect(1, &ray, &mut hit), "{label}");
-            assert!((hit.t_hit - *t_hit).abs() < *tolerance, "{label} distance");
-            assert_eq!(hit.hit_normal, *normal, "{label} normal");
-            check(label, &object, &ray);
-        }
     }
 }

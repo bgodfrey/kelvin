@@ -5,6 +5,8 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
+use crate::font::bezier::cubic_points;
 use crate::font::fontconfig::find_font_report;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::font::KICAD_FONT_NAME;
@@ -20,7 +22,6 @@ use crate::geom::vector2d::V2D;
 use crate::geom::V2;
 use crate::import::easyeda::common::{line_chain, set_poly_shape};
 use crate::import::easyeda::pcb_parser::{add_courtyard_and_reference, add_hidden_user_field, smd_mask};
-use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, Model3d};
@@ -54,7 +55,7 @@ pub fn scale_pos(value: V2D) -> V2D {
 }
 
 pub fn convert(value: &str) -> Result<f64, IoError> {
-    crate::import::easyeda::base::to_c_double(value).ok_or_else(|| IoError(format!("Failed to parse value: '{value}'")))
+    crate::import::easyeda::base::to_c_double(value).ok_or_else(|| IoError::new(format!("Failed to parse value: '{value}'")))
 }
 
 use crate::ctext::user_layer;
@@ -149,7 +150,7 @@ pub fn rule_area(flags: &BTreeSet<i32>, layer: PcbLayerId) -> Zone {
 pub fn int_set(json: &Value) -> Result<BTreeSet<i32>, IoError> {
     match json {
         Value::Array(items) => items.iter().map(int).collect(),
-        other => Err(IoError(format!("[json.exception.type_error.302] type must be array, but is {}", super::json::type_name(other)))),
+        other => Err(IoError::new(format!("[json.exception.type_error.302] type must be array, but is {}", super::json::type_name(other)))),
     }
 }
 
@@ -354,15 +355,8 @@ pub fn parse_contour(poly_data: &Value, in_fill: bool, max_error: i32) -> Result
                     let pt1 = point(poly_data, &mut i)?;
                     let pt2 = point(poly_data, &mut i)?;
                     let pt3 = point(poly_data, &mut i)?;
-                    let control = [prev_pt, pt1, pt2, pt3]
-                        .iter()
-                        .map(|p| {
-                            let p = to_v2(scale_pos(*p));
-                            crate::font::geometry::V2D::new(f64::from(p.x), f64::from(p.y))
-                        })
-                        .collect();
-                    for p in crate::font::bezier::flatten(control, f64::from(max_error)) {
-                        result.append(V2::new(ki_round(p.x), ki_round(p.y)), false);
+                    for p in cubic_points([prev_pt, pt1, pt2, pt3].map(|p| to_v2(scale_pos(p))), max_error) {
+                        result.append(p, false);
                     }
                     prev_pt = pt3;
                 }
@@ -525,7 +519,7 @@ pub fn fill_footprint_model_info(footprint: &mut Footprint, model_uuid: &str, mo
     if !model_transform.is_empty() && !has_field(footprint, MODEL_SIZE_KEY) {
         let arr = crate::import::easyeda::base::wx_split(model_transform, ',');
         let get = |index: usize| -> Result<f64, IoError> {
-            let value = arr.get(index).ok_or_else(|| IoError(format!("Failed to parse value: '{}'", "")))?;
+            let value = arr.get(index).ok_or_else(|| IoError::new(format!("Failed to parse value: '{}'", "")))?;
             convert(value)
         };
         let fit_x = iu_to_mm(scale_size(get(0)?));
@@ -554,7 +548,7 @@ pub fn fill_footprint_model_info(footprint: &mut Footprint, model_uuid: &str, mo
 }
 
 fn get_def<'a>(map: &'a std::collections::BTreeMap<String, String>, key: &str, default: &'a str) -> &'a str {
-    map.get(key).map(String::as_str).unwrap_or(default)
+    map.get(key).map_or(default, String::as_str)
 }
 
 pub fn fill_shapes(poly_data_list: &Value, layer: PcbLayerId, in_fill: bool) -> Result<(Vec<Shape>, Option<Group>), IoError> {

@@ -21,6 +21,7 @@ pub enum Said {
     Session(String),
     Reply(String),
     Note(String),
+    Failed(String),
     Done,
 }
 
@@ -31,7 +32,7 @@ pub fn read_line(line: &str) -> Vec<Said> {
     }
     let Some(event) = serde_json::from_str::<Value>(line).ok().filter(Value::is_object) else { return vec![Said::Note(line.to_owned())] };
     let mut said = Vec::new();
-    for key in ["session_id", "sessionId", "thread_id"] {
+    for key in ["session_id", "sessionId", "sessionID", "thread_id"] {
         if let Some(id) = event.get(key).and_then(Value::as_str).filter(|id| session_id_ok(id)) {
             said.push(Said::Session(id.to_owned()));
             break;
@@ -55,6 +56,16 @@ pub fn read_line(line: &str) -> Vec<Said> {
                 said.push(Said::Reply(text.to_owned()));
             }
         }
+        "text" => {
+            if let Some(text) = event.pointer("/part/text").and_then(Value::as_str) {
+                said.push(Said::Reply(text.to_owned()));
+            }
+        }
+        "error" if event["error"]["name"].is_string() => {
+            let name = event["error"]["name"].as_str().unwrap_or_default();
+            let message = event.pointer("/error/data/message").and_then(Value::as_str).unwrap_or(name);
+            said.push(Said::Failed(opencode_error(name, message)));
+        }
         "error" | "turn.failed" => {
             let message = event.get("message").or_else(|| event.pointer("/error/message")).and_then(Value::as_str).unwrap_or("the agent reported an error");
             said.push(Said::Note(message.to_owned()));
@@ -66,6 +77,48 @@ pub fn read_line(line: &str) -> Vec<Said> {
         }
     }
     said
+}
+
+pub fn logged_cause(said: String, last_error: Option<&str>) -> String {
+    let logged = last_error.filter(|_| said.starts_with("Unexpected server error")).and_then(|line| line.split_once("error=\"")?.1.split('"').next()?.split_once(": "));
+    match logged {
+        Some((name, message)) => opencode_error(name, message),
+        None => said,
+    }
+}
+
+fn opencode_error(name: &str, message: &str) -> String {
+    let message = message.trim();
+    let known = |words: &[&str]| words.iter().any(|word| message.contains(word));
+    let advice = if name == "ProviderAuthError" || known(&["401", "Unauthorized", "API key", "api key"]) {
+        "Sign in with `opencode auth login`, or name the key in agents.json."
+    } else if known(&["ECONNREFUSED", "Unable to connect", "Cannot connect"]) {
+        "Start your model server, then try again."
+    } else if known(&["does not support tools"]) {
+        "Choose a model that can use tools."
+    } else if name == "ProviderModelNotFoundError" || known(&["Model not found"]) {
+        "Choose another model in the model menu, or sign in with `opencode auth login`."
+    } else {
+        return message.to_owned();
+    };
+    format!("{}. {advice}", message.trim_end_matches('.'))
+}
+
+pub fn output(launch: &Launch, work: &Path) -> Result<String, String> {
+    std::fs::create_dir_all(work).map_err(|error| error.to_string())?;
+    let output = Command::new(&launch.program)
+        .args(&launch.args)
+        .current_dir(work)
+        .env_clear()
+        .envs(launch.env.iter().cloned())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    let errors = String::from_utf8_lossy(&output.stderr);
+    Err(errors.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("The model list was not read.").to_owned())
 }
 
 pub struct Process {
@@ -342,7 +395,7 @@ mod tests {
         let line = heard.recv_timeout(Duration::from_secs(20)).expect("the agent neither answered nor closed");
         child.kill().unwrap();
         child.wait().unwrap();
-        std::fs::remove_dir_all(dir).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
         assert!(wrote.is_err() || line.trim() == "got:hello", "write reported success but the prompt never reached the agent (it heard {line:?})");
     }
 }

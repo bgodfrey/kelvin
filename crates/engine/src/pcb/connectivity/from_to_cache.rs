@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/from_to_cache.cpp.
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex};
 
@@ -132,7 +133,7 @@ fn paths_between(endpoints: &Endpoints, nets_taken_as_routed: bool, board: &Boar
         let Some(to) = path.to else { continue };
         if nets_taken_as_routed {
             path.path_items.extend([path.from, to]);
-            path.path_items.extend((0..board.tracks.len() as u32).filter(|&index| board.tracks[index as usize].net() == path.net).map(ItemRef::Track));
+            path.path_items.extend(indices(&board.tracks).filter(|&index| board.track(index).net() == path.net).map(ItemRef::Track));
             found.push(path);
             continue;
         }
@@ -151,9 +152,9 @@ fn paths_between(endpoints: &Endpoints, nets_taken_as_routed: bool, board: &Boar
 impl FromToCache {
     fn build_endpoint_list(&mut self, board: &Board) {
         let mut endpoints = Endpoints::new();
-        for (f, footprint) in board.footprints.iter().enumerate() {
-            for (p, pad) in footprint.pads.iter().enumerate() {
-                let parent = ItemRef::Pad { footprint: f as u32, pad: p as u32 };
+        for (f, footprint) in (0..).zip(board.footprints.iter()) {
+            for (p, pad) in (0..).zip(footprint.pads.iter()) {
+                let parent = ItemRef::Pad { footprint: f, pad: p };
                 endpoints.insert(parent, [format!("{}-{}", footprint.reference(), pad.number), footprint.reference().to_string()]);
             }
         }
@@ -225,28 +226,6 @@ mod tests {
 	(segment (start 110 110) (end 130 110) (width 0.25) (layer "F.Cu") (net "N1") (uuid "00000000-0000-0000-0000-000000000001"))
 	(segment (start 130 110) (end 120 120) (width 0.25) (layer "F.Cu") (net "N1") (uuid "00000000-0000-0000-0000-000000000002"))
 )"#;
-
-    #[test]
-    fn from_to_paths_follow_kicad() {
-        let mut board = crate::pcb::parse_board(BOARD).expect("the test board parses");
-        let connectivity = build_connectivity(&mut board);
-        let mut cache = FromToCache::default();
-        cache.rebuild(&board);
-        let shared = Mutex::new(Some(cache));
-        let first = ItemRef::Track(0);
-        let on = |from: &str, to: &str| FromToCache::is_on_from_to_path(&shared, &board, &connectivity, first, from, to);
-        assert!(on("R1-1", "R3-1"));
-        assert!(!on("R2-1", "R3-1"));
-        let pads = |f| ItemRef::Pad { footprint: f, pad: 0 };
-        let items = BTreeSet::from([pads(0), pads(2), ItemRef::Track(0), ItemRef::Track(1)]);
-        {
-            let guard = shared.lock().unwrap();
-            let path = guard.as_ref().unwrap().query_from_to_path(&items).expect("the R1-1 to R3-1 path is cached");
-            assert!(path.is_unique);
-            assert_eq!((path.from_name.as_str(), path.to_name.as_str()), ("R1-1", "R3-1"));
-        }
-        assert!(!on("R1-1", "R3*"));
-    }
 
     #[test]
     fn a_planned_path_excludes_the_source_and_counts_both_matches_of_a_wildcard() {

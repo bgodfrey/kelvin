@@ -161,7 +161,7 @@ fn fillet_tracks(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let radius = i32::try_from(args.int("radius"))
         .ok()
         .filter(|&radius| radius != 0)
-        .ok_or_else(|| CommandError::argument("radius", "The radius must not be 0 and must fit the board.".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("radius", "The radius must not be 0 and must fit the board."))?;
     let board = commit.design().pcb();
     let data = commit.design().open_connectivity()?;
     if data.algo.list.is_dirty() {

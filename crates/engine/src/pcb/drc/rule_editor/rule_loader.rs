@@ -189,7 +189,7 @@ impl DrcRuleLoader {
                 }
 
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::ViaStyle(via));
-                data.base.constraint_code = "via_style".to_string();
+                data.base.constraint_code = "via_style";
                 if let Some(cleaned) = cleaned {
                     data.base.rule_condition = cleaned;
                 }
@@ -223,7 +223,7 @@ impl DrcRuleLoader {
                 }
 
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::RoutingDiffPair(dp));
-                data.base.constraint_code = "diff_pair_gap".to_string();
+                data.base.constraint_code = "diff_pair_gap";
                 data
             }
 
@@ -236,7 +236,7 @@ impl DrcRuleLoader {
                     text.min_text_thickness = to_mm(text_thickness.value.min());
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::MinimumTextHeightThickness(text));
-                data.base.constraint_code = "text_height".to_string();
+                data.base.constraint_code = "text_height";
                 data
             }
 
@@ -254,7 +254,7 @@ impl DrcRuleLoader {
                     width.width_tolerance = opt - min;
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::RoutingWidth(width));
-                data.base.constraint_code = "track_width".to_string();
+                data.base.constraint_code = "track_width";
                 data
             }
 
@@ -276,7 +276,7 @@ impl DrcRuleLoader {
                     data_length.tolerance = (max - min) / 2.0;
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::AbsoluteLengthTwo(data_length));
-                data.base.constraint_code = "length".to_string();
+                data.base.constraint_code = "length";
                 data
             }
 
@@ -299,7 +299,7 @@ impl DrcRuleLoader {
                     matched.within_diff_pairs = skew.get_option(ConstraintOption::SkewWithinDiffPairs);
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::MatchedLengthDiffPair(matched));
-                data.base.constraint_code = "length".to_string();
+                data.base.constraint_code = "length";
                 data
             }
 
@@ -347,7 +347,7 @@ impl DrcRuleLoader {
                     return make_custom_rule_data(rule);
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::AllowedOrientation(orientation));
-                data.base.constraint_code = "allowed_orientation".to_string();
+                data.base.constraint_code = "allowed_orientation";
                 data
             }
 
@@ -361,7 +361,7 @@ impl DrcRuleLoader {
                     vias.disallow_buried_vias = flags & DRC_DISALLOW_BURIED_VIAS != 0;
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::ViasUnderSmd(vias));
-                data.base.constraint_code = "disallow_via".to_string();
+                data.base.constraint_code = "disallow_via";
                 data
             }
 
@@ -377,7 +377,7 @@ impl DrcRuleLoader {
                     };
                 }
                 let mut data = ConstraintData::new(&rule.name, ConstraintKind::NumericInput(numeric));
-                data.base.constraint_code = get_constraint_code(panel).to_string();
+                data.base.constraint_code = get_constraint_code(panel);
                 data
             }
 

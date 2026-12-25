@@ -54,11 +54,11 @@ fn choice(
     let options_owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
     let open = e.menu.as_deref() == Some(key.as_str());
     let toggle_key = key.clone();
-    Select::new(key.clone(), options)
+    Select::new(&key, options)
         .appearance(SelectAppearance::Field)
         .width(width)
         .current(Some(current))
-        .label(label.to_owned())
+        .label(label)
         .open(open)
         .disabled(disabled)
         .on_toggle(move |s: &mut State| toggle_menu(s, &toggle_key))
@@ -300,7 +300,7 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>,
         body = body.child(check);
     }
     if let Some(Problem::Constraint(message)) = problem {
-        body = body.child(error_line(c, message.clone()));
+        body = body.child(error_line(c, message));
     }
     row().items_center().flex_wrap().gap(10.0).child(body).children(bitmaps::illustration(e, d, c.ink))
 }
@@ -337,7 +337,7 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
         }
         let owned: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
         line = line.child(choice(e, format!("rule-cond-value-{index}"), &names, &r.value.text, 240.0, r.kind.label(), d.read_only, layer, move |s, pick| {
-            draft_mut(s).rows[index].value = TextEdit::new(owned[pick].clone());
+            draft_mut(s).rows[index].value = TextEdit::new(&owned[pick]);
         }));
     }
     if d.rows.len() > 1 && !d.read_only {
@@ -368,7 +368,7 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
 }
 
 fn conditions(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
-    let rows: Vec<El> = d.rows.iter().enumerate().map(|(index, r)| condition_row(e, d, index, r, layer)).collect();
+    let rows = d.rows.iter().enumerate().map(|(index, r)| condition_row(e, d, index, r, layer));
     let add = (!d.read_only).then(|| {
         Button::new("Add condition")
             .icon(&icons::ADD)
@@ -434,7 +434,7 @@ fn rule_panel(s: &State, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>, problem
         .build(k)
         .key("rule-syntax-help");
     let header = row().items_center().gap(step::S2)
-        .child(text(d.title.clone()).font(ty::BODY_STRONG).color(c.ink).grow(1.0).min_w(0.0).wrap())
+        .child(text(&d.title).font(ty::BODY_STRONG).color(c.ink).grow(1.0).min_w(0.0).wrap())
         .child(help);
     let mut details = col().gap(step::S1).child(header).children(read_only).child(labelled(c, "Name", name));
     if let Some(Problem::Name(message)) = problem {
@@ -488,8 +488,8 @@ fn group_panel(s: &State, e: &RuleEditor, node: Option<TreeNode>) -> El {
                 .gap(12.0)
                 .items_center()
                 .child(Cut::Tail.text(r.rule_type).font(ty::LABEL).color(c.ink_muted).w(220.0).max_lines(1))
-                .child(Cut::Middle.text(r.rule_name.clone()).font(ty::LABEL).color(c.ink).w(220.0).max_lines(1))
-                .child(Cut::Tail.text(r.comment.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).max_lines(1))
+                .child(Cut::Middle.text(&r.rule_name).font(ty::LABEL).color(c.ink).w(220.0).max_lines(1))
+                .child(Cut::Tail.text(&r.comment).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).max_lines(1))
         },
     );
     col().gap(12.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(header).child(body)
@@ -510,8 +510,8 @@ fn tree_row(s: &State, i: usize) -> El {
         }
     };
     let label = match target {
-        Target::Rule(id) => e.drafts.get(&id).filter(|d| d.edited).map_or_else(|| r.label.clone(), |d| d.name.text.clone()),
-        Target::Node(_) => r.label.clone(),
+        Target::Rule(id) => e.drafts.get(&id).filter(|d| d.edited).map_or_else(|| &r.label, |d| &d.name.text),
+        Target::Node(_) => &r.label,
     };
     let count = match target {
         Target::Node(TreeNode { panel: Some(panel), .. }) => {

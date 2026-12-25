@@ -130,6 +130,10 @@ impl ErcSettings {
         settings
     }
 
+    pub fn ignore(&mut self, code: ErcCode) {
+        self.severities.insert(code, RPT_SEVERITY_IGNORE);
+    }
+
     pub fn severity(&self, code: ErcCode) -> i32 {
         let warning_ignored = self.severities[&ErcCode::PinToPinWarning] == RPT_SEVERITY_IGNORE;
         match code {

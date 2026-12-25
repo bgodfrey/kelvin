@@ -145,7 +145,7 @@ impl State {
         let (a, b) = (screen(self, V2::new(bounds.left(), bounds.top())), screen(self, V2::new(bounds.right(), bounds.bottom())));
         let [x, y] = frame::canvas_origin(self, BOARD);
         let [width, height] = self.ui.window_size;
-        let at = [(a[0] + b[0]) / 2.0 + x - MENU_BEHIND, a[1].min(b[1]) + y - MENU_CLEARANCE - size[1]];
-        Some([at[0].clamp(MENU_EDGE, (width - size[0] - MENU_EDGE).max(MENU_EDGE)), at[1].clamp(MENU_EDGE, (height - size[1] - MENU_EDGE).max(MENU_EDGE))])
+        let [at_x, at_y] = [(a[0] + b[0]) / 2.0 + x - MENU_BEHIND, a[1].min(b[1]) + y - MENU_CLEARANCE - size[1]];
+        Some([at_x.clamp(MENU_EDGE, (width - size[0] - MENU_EDGE).max(MENU_EDGE)), at_y.clamp(MENU_EDGE, (height - size[1] - MENU_EDGE).max(MENU_EDGE))])
     }
 }

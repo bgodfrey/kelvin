@@ -235,7 +235,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
     }
     let variant = schematic.variants.get_current_variant().to_string();
 
-    let mut manager = SettingsManager::new(settings_dir.clone().unwrap_or_default());
+    let mut manager = SettingsManager::new(settings_dir.unwrap_or_default());
     manager.stock_colors_path = crate::project::env_vars::stock_data_dir().map(|dir| dir.join("colors"));
     manager.load_all_color_settings();
     let colors = manager.get_color_settings(&plot.theme).values.clone();
@@ -250,7 +250,7 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
             return Some(DrawingSheet::default_sheet());
         }
         let expanded = project.as_ref().map_or_else(|| name.to_string(), |project| project.environment.expand(name, true));
-        let embedded = embedded_sheet_path(name, |embedded| schematic.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+        let embedded = embedded_sheet_path(name, |embedded| schematic.embedded_files.get(embedded));
         let path = match embedded {
             Some((_, path)) => path,
             None if Path::new(&expanded).is_absolute() => PathBuf::from(&expanded),
@@ -534,7 +534,7 @@ impl SchPlotSession {
     fn plot_page_frame(&self, plotter: &mut dyn Plotter, ctx: &PlotContext, actual_page: &ds::PageInfo) {
         if self.opts.use_background_color && plotter.color_mode() {
             plotter.set_color(&self.render.layer_color(LAYER_SCHEMATIC_BACKGROUND));
-            let end = V2::new((actual_page.width_mils * IU_PER_MILS) as i32, (actual_page.height_mils * IU_PER_MILS) as i32);
+            let end = V2D::new(actual_page.width_mils * IU_PER_MILS, actual_page.height_mils * IU_PER_MILS).to_v2();
             plotter.rect(V2::ZERO, end, FillT::FilledShape, 1, 0);
         }
         if self.opts.plot_drawing_sheet {

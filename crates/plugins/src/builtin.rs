@@ -21,7 +21,7 @@ const PLUGINS: &[(&str, Files)] = &[
 ];
 
 fn load(id: &str, files: Files) -> Plugin {
-    let file = |name: &str| files.iter().find(|(own, _)| *own == name).map(|(_, text)| text.to_string()).unwrap_or_else(|| panic!("built-in plugin {id} has no {name}"));
+    let file = |name: &str| files.iter().find(|(own, _)| *own == name).map_or_else(|| panic!("built-in plugin {id} has no {name}"), |(_, text)| text.to_string());
     let manifest = Manifest::parse(&file(FILE_NAME)).unwrap_or_else(|failure| panic!("built-in plugin {id}: {failure}"));
     let source = file(&manifest.entry);
     let preview = manifest.preview.as_deref().map(file);

@@ -44,8 +44,15 @@ pub fn dimension_shapes(dimension: &Dimension, shown_text: &str) -> Vec<Dimensio
 }
 
 pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
+    png_with_mask(rgba, size, None)
+}
+
+fn png_with_mask(rgba: &[u8], size: (u32, u32), mask: Option<&str>) -> Vec<u8> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
+    if let Some(mask) = mask {
+        encoder.add_text_chunk("Solder mask".into(), mask.into()).expect("ASCII mask name");
+    }
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().expect("PNG header into memory");

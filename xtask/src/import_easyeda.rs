@@ -35,11 +35,11 @@ type ItemCounts = [usize; 7];
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
     use kelvin_engine::import::easyeda::{sch, structs};
     let bytes = fs::read(file).map_err(|error| error.to_string())?;
-    let found = sch::find_sch_file_in_stream(&file.to_string_lossy(), &bytes).map_err(|error| error.0)?;
+    let found = sch::find_sch_file_in_stream(&file.to_string_lossy(), &bytes)?;
     let found = found.ok_or("no schematic")?;
     let mut counts = [0; 7];
-    for sub in structs::document_schematics(&found.json).map_err(|error| error.0)?.unwrap_or_default() {
-        let data = structs::Document::from_json(sub.data_str.as_ref().unwrap_or(&serde_json::Value::Null)).map_err(|error| error.0)?;
+    for sub in structs::document_schematics(&found.json)?.unwrap_or_default() {
+        let data = structs::Document::from_json(sub.data_str.as_ref().unwrap_or(&serde_json::Value::Null))?;
         for shape in &data.shape {
             let first = shape.split("#@$").next().unwrap_or("");
             let fields: Vec<&str> = first.split('~').collect();
@@ -109,7 +109,7 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
         let imported = match sch::load_schematic_file(&file, &private, "import") {
             Ok(imported) => imported,
             Err(error) => {
-                tally.fail(&key, format_args!("the import fails: {}", error.0));
+                tally.fail(&key, format_args!("the import fails: {error}"));
                 continue;
             }
         };

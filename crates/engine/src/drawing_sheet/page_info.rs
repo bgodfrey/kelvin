@@ -178,17 +178,3 @@ impl PageInfo {
         self.height_mils * 25.4 / 1000.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn user_pages_take_the_given_size_and_clamp() {
-        let page = PageInfo::new(PageSizeType::User, false, (5000.0, 7000.0));
-        assert!(page.is_custom() && page.portrait);
-        let mut page = PageInfo::standard(PageSizeType::A4, false);
-        page.set_width_mils(5.0);
-        assert_eq!((page.page_type, page.width_mils), (PageSizeType::User, 10.0));
-    }
-}

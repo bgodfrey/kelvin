@@ -159,7 +159,7 @@ fn layer(adapter: &BoardAdapter, id: PcbLayerId) -> ShapePolySet {
 }
 
 pub fn shape(adapter: &BoardAdapter, reporter: &mut Reporter) -> Result<BoardShape, ExportError> {
-    let outline = adapter.board_poly.clone();
+    let outline = &adapter.board_poly;
     if outline.outline_count() == 0 {
         return Err(ExportError::NoOutline);
     }

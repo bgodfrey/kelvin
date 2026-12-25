@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider.cpp (forEachGeometryItem, isInvisibleText, formatMsg,
 // reportViolation) and the violation path of pcbnew/drc/drc_engine.cpp (ReportViolation).
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeMap, BTreeSet};
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rayon::prelude::*;
@@ -51,7 +53,7 @@ pub struct RunOptions {
 pub struct BoardState {
     pub isolated_islands: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>,
     pub unconnected: Vec<UnconnectedEdge>,
-    pub netlist: Option<Netlist>,
+    pub netlist: Option<Arc<Netlist>>,
     pub footprint_libraries: FootprintLibraries,
     pub tuning_profile_names: BTreeSet<String>,
     pub board_uuid: Kiid,
@@ -169,7 +171,7 @@ impl<'a> DrcRun<'a> {
     }
 
     fn used(&self) -> u128 {
-        self.used_codes[0].load(Ordering::Relaxed) as u128 | (self.used_codes[1].load(Ordering::Relaxed) as u128) << 64
+        u128::from(self.used_codes[0].load(Ordering::Relaxed)) | u128::from(self.used_codes[1].load(Ordering::Relaxed)) << 64
     }
 
     pub fn is_speculative(&self) -> bool {
@@ -348,7 +350,7 @@ impl<'a> DrcRun<'a> {
 
     pub fn out_of_range_detail(&self, constraint: &Constraint, what: &str, actual: i32) -> Option<String> {
         let OutOfRange { bound, limit, source } = self.out_of_range(constraint, actual)?;
-        Some(self.format_msg(&format!("(%s {bound} {what} %s; actual %s)"), &source, limit as f64, actual as f64))
+        Some(self.format_msg(&format!("(%s {bound} {what} %s; actual %s)"), &source, f64::from(limit), f64::from(actual)))
     }
 
     pub fn violating_rule(&self, constraint: &Constraint) -> Option<ViolatingRule> {
@@ -446,7 +448,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
     let table = board.item_layers();
     let on = |set: Lset| set.and(layers).any();
     let mut n = 0;
-    for index in 0..pcb.tracks.len() as u32 {
+    for index in indices(&pcb.tracks) {
         let item = ItemId::Track(index);
         if on(table.tracks[index as usize]) {
             let ty = item.kicad_type(pcb);
@@ -478,7 +480,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
                 n += 1;
             }
             if wants(PCB_TABLECELL_T) {
-                for cell in 0..table.cells.len() as u32 {
+                for cell in indices(&table.cells) {
                     if !func(ItemId::TableCell { table: index as u32, cell }) {
                         return n;
                     }
@@ -488,7 +490,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
         }
     }
     if wants(PCB_ZONE_T) {
-        for index in 0..pcb.zones.len() as u32 {
+        for index in indices(&pcb.zones) {
             let item = ItemId::Zone(index);
             if on(table.zones[index as usize]) {
                 if !func(item) {
@@ -502,7 +504,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
         let footprint = f as u32;
         let fp_layers = &table.footprints[f];
         if wants(PCB_FIELD_T) {
-            for field in 0..fp.fields.len() as u32 {
+            for field in indices(&fp.fields) {
                 let item = ItemId::Field { footprint, field };
                 if on(fp_layers.fields[field as usize]) {
                     if !func(item) {
@@ -539,7 +541,7 @@ pub fn for_each_geometry_item(board: &ExprBoard, types: &[i32], layers: Lset, fu
             }
         }
         if wants(PCB_ZONE_T) {
-            for zone in 0..fp.zones.len() as u32 {
+            for zone in indices(&fp.zones) {
                 let item = ItemId::FpZone { footprint, zone };
                 if on(fp_layers.zones[zone as usize]) {
                     if !func(item) {

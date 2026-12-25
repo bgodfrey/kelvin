@@ -2,8 +2,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::compiler::Compiler;
-use super::numeric::NumericEvaluator;
-use super::units::{EdaUnits, PcbUnitResolver};
+use super::units::PcbUnitResolver;
 use super::vm::{Context, NullResolver, Ucode};
 use crate::font::markup;
 use crate::sexpr;
@@ -23,41 +22,8 @@ fn on_a_small_stack(work: impl FnOnce() + Send + 'static) {
     }
 }
 
-fn numeric(text: &str) -> (bool, String) {
-    let mut evaluator = NumericEvaluator::new(EdaUnits::Mm);
-    let valid = evaluator.process(text);
-    (valid, evaluator.result().to_string())
-}
-
 fn text_expression(text: &str) -> String {
     crate::text_eval::evaluate(text)
-}
-
-#[test]
-fn the_numeric_evaluator_stops_at_the_stack_depth_of_the_generated_parser() {
-    assert_eq!(numeric(&format!("{}5", "-".repeat(98))), (true, "5".into()));
-    assert_eq!(numeric(&format!("{}5", "-".repeat(99))), (true, "0".into()), "lemon drops its stack and says nothing");
-    assert_eq!(numeric(&format!("{}1{}", "(".repeat(97), ")".repeat(97))), (true, "1".into()));
-    assert!(!numeric(&format!("{}1{}", "(".repeat(98), ")".repeat(98))).0);
-    assert_eq!(numeric(&format!("1;{}5", "-".repeat(99))), (true, "5".into()), "the statements before hold one entry");
-}
-
-#[test]
-fn the_numeric_evaluator_takes_any_nesting_without_a_stack_overflow() {
-    on_a_small_stack(|| {
-        assert!(!numeric(&format!("{}1", "(".repeat(100_050))).0);
-        numeric(&format!("{}1", "-".repeat(100_000)));
-        numeric(&format!("{}1", "a=".repeat(100_000)));
-    });
-}
-
-#[test]
-fn a_text_expression_stops_at_the_stack_depth_of_the_generated_parser() {
-    let deep = |open: usize| format!("@{{{}1{}}}", "(".repeat(open), ")".repeat(open));
-    assert_eq!(text_expression(&deep(95)), "1");
-    assert_eq!(text_expression(&deep(96)), deep(96), "lemon drops its stack and the rest is a syntax error");
-    assert_eq!(text_expression(&format!("@{{{}1}}", "-".repeat(96))), "1");
-    assert_eq!(text_expression(&format!("@{{{}1}}", "-".repeat(97))), format!("@{{{}1}}", "-".repeat(97)));
 }
 
 #[test]

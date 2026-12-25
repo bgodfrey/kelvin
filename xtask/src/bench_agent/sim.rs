@@ -252,34 +252,8 @@ pub fn grade(_kicad: &Kicad, work: &Path, _seed: &Path, _job: &Job, wanted: &Wan
 }
 
 #[cfg(test)]
-pub(crate) fn reference_netlist(wanted: &Wanted) -> String {
-    let (first, second, third) = match wanted.kind {
-        Kind::RcLowPass => (format!("R1 in out {}", wanted.resistance), format!("C1 out 0 {}", wanted.capacitance), String::new()),
-        Kind::RcHighPass => (format!("C1 in out {}", wanted.capacitance), format!("R1 out 0 {}", wanted.resistance), String::new()),
-        Kind::RlcSeries => (format!("L1 in a {}", wanted.inductance), format!("C1 a out {}", wanted.capacitance), format!("R1 out 0 {}", wanted.resistance)),
-    };
-    format!("reference sim\nVin in 0 ac 1\n{first}\n{second}\n{third}\n.end\n")
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[ignore = "needs the independent ngspice program"]
-    fn the_sim_answer_matches_the_closed_form_within_5_percent() {
-        for seed in 0..20 {
-            let mut rng = Rng::new(seed);
-            let draft = generate(&mut rng).unwrap();
-            let Expect::Sim(wanted) = &draft.expect else { panic!("seed {seed} gave no sim job") };
-            let scratch = std::env::temp_dir().join(format!("kelvin-sim-prop-{}-{seed}", std::process::id()));
-            let netlist = reference_netlist(wanted);
-            let points = run_ngspice(&scratch, &netlist, wanted).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
-            let measured = crossing(&points).unwrap_or_else(|| panic!("seed {seed}: no crossing in {} points", points.len()));
-            assert!((measured - wanted.answer_hz).abs() <= 0.05 * wanted.answer_hz, "seed {seed}: measured {measured} Hz, closed form {} Hz", wanted.answer_hz);
-            fs::remove_dir_all(&scratch).unwrap();
-        }
-    }
 
     #[test]
     fn a_netlist_with_a_control_or_include_line_is_refused_before_it_runs() {

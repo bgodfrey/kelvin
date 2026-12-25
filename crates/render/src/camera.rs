@@ -3,8 +3,8 @@ use kelvin_engine::geom::V2;
 
 use crate::scene::Scene;
 
-pub fn fit_margin_px(size: [f64; 2]) -> f64 {
-    (0.06 * size[0].min(size[1])).max(12.0)
+pub fn fit_margin_px([width, height]: [f64; 2]) -> f64 {
+    (0.06 * width.min(height)).max(12.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -15,11 +15,11 @@ pub struct Camera {
 
 impl Camera {
     pub fn fit(min: V2, max: V2, size: (u32, u32), margin_px: f64) -> Camera {
-        let span = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
-        let room = [(f64::from(size.0) - 2.0 * margin_px).max(1.0), (f64::from(size.1) - 2.0 * margin_px).max(1.0)];
+        let [span_x, span_y] = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
+        let [room_x, room_y] = [(f64::from(size.0) - 2.0 * margin_px).max(1.0), (f64::from(size.1) - 2.0 * margin_px).max(1.0)];
         Camera {
             center: [(f64::from(min.x) + f64::from(max.x)) / 2.0, (f64::from(min.y) + f64::from(max.y)) / 2.0],
-            pixels_per_nm: (room[0] / span[0].max(1.0)).min(room[1] / span[1].max(1.0)),
+            pixels_per_nm: (room_x / span_x.max(1.0)).min(room_y / span_y.max(1.0)),
         }
     }
 
@@ -31,21 +31,21 @@ impl Camera {
     }
 
     pub fn zoom_about(&mut self, pixel: [f64; 2], size: (u32, u32), factor: f64) {
-        let fixed = self.world_at(pixel, size);
+        let [fixed_x, fixed_y] = self.world_at(pixel, size);
         self.pixels_per_nm *= factor;
-        let moved = self.world_at(pixel, size);
-        self.center = [self.center[0] + fixed[0] - moved[0], self.center[1] + fixed[1] - moved[1]];
+        let [moved_x, moved_y] = self.world_at(pixel, size);
+        self.center = [self.center[0] + fixed_x - moved_x, self.center[1] + fixed_y - moved_y];
     }
 
     pub(crate) fn view(&self, size: (u32, u32), scene: &Scene) -> View {
         let limit = |v: f64| v.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX));
-        let whole = [limit(self.center[0]), limit(self.center[1])];
-        let frac = [self.center[0] - whole[0], self.center[1] - whole[1]];
+        let [whole_x, whole_y] = [limit(self.center[0]), limit(self.center[1])];
+        let [frac_x, frac_y] = [self.center[0] - whole_x, self.center[1] - whole_y];
         View {
-            center: [whole[0] as i32, whole[1] as i32],
+            center: [whole_x as i32, whole_y as i32],
             anchor: [
-                (f64::from(size.0) / 2.0 - frac[0] * self.pixels_per_nm) as f32,
-                (f64::from(size.1) / 2.0 - frac[1] * self.pixels_per_nm) as f32,
+                (f64::from(size.0) / 2.0 - frac_x * self.pixels_per_nm) as f32,
+                (f64::from(size.1) / 2.0 - frac_y * self.pixels_per_nm) as f32,
             ],
             size: [size.0 as f32, size.1 as f32],
             scale: self.pixels_per_nm as f32,

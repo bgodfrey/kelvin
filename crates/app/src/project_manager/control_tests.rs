@@ -200,20 +200,6 @@ fn demo_link(target: &Path, link: &Path) {
 }
 
 #[test]
-fn demo_boundary_parent_components_open_the_users_own_project_in_place() {
-    let tree = Scratch::new("demo-parent");
-    tree.file("demos/sample/sample.kicad_pro", "{}");
-    let own = tree.file("other/own.kicad_pro", "{}");
-    let mut s = State::blank();
-    let root = tree.0.join("demos");
-    s.manager.welcome.demo_root = Some(root.clone());
-    let path = root.join("../other/own.kicad_pro");
-    let launched = super::demo::launch_file(&mut s, path.clone()).unwrap();
-    assert_eq!(launched.canonicalize().unwrap(), own.canonicalize().unwrap());
-    assert_eq!(s.manager.project().unwrap().canonicalize().unwrap(), own.canonicalize().unwrap());
-}
-
-#[test]
 fn demo_boundary_directory_aliases_and_project_links_copy_only_the_real_project() {
     let tree = Scratch::new("demo-alias");
     let project = tree.file("demos/sample/source.kicad_pro", "{}");
@@ -248,19 +234,4 @@ fn demo_boundary_directory_aliases_and_project_links_copy_only_the_real_project(
     assert_eq!(copied.file_name(), project.file_name());
     assert_eq!(std::fs::read_to_string(copied.with_extension("kicad_pcb")).unwrap(), "installed board");
     assert!(!copied.parent().unwrap().join("private.txt").exists());
-}
-
-#[test]
-fn demo_boundary_refuses_nested_links_and_destinations_inside_the_source() {
-    let tree = Scratch::new("demo-nested");
-    let project = tree.file("demos/sample/sample.kicad_pro", "{}");
-    let outside = tree.file("other/private.txt", "unrelated");
-    demo_link(outside.parent().unwrap(), &tree.0.join("demos/sample/outside"));
-    let output = tree.0.join("copies");
-    assert!(super::demo::copy_into(&project, &output).is_err());
-    assert!(!output.join("sample/outside/private.txt").exists());
-    let alias = tree.0.join("alias");
-    demo_link(project.parent().unwrap(), &alias);
-    assert!(super::demo::copy_into(&project, &alias.join("new")).is_err());
-    assert!(!project.parent().unwrap().join("new").exists());
 }

@@ -23,29 +23,3 @@ impl Choice {
         self.stackup.house
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn the_choice_survives_a_save_of_the_project_file() {
-        let mut file = ProjectFile::parse(r#"{"meta": {"version": 1}, "net_settings": {"unknown": 1}, "text_variables": {"REV": "A"}}"#).unwrap();
-        write(&mut file, Preset::find("jlcpcb-4-7628").unwrap());
-        let saved = file.write();
-        let reopened = ProjectFile::load(&saved).unwrap();
-        let choice = read(&reopened).expect("the choice survives the save");
-        assert_eq!(choice.stackup.id, "jlcpcb-4-7628");
-        assert_eq!(choice.house(), House::Jlcpcb);
-        assert_eq!(reopened.get("net_settings.unknown"), Some(&json!(1)));
-        assert_eq!(reopened.text_variables()["REV"], "A");
-        let mut unknown = ProjectFile::parse("{}").unwrap();
-        unknown.set("kelvin.fab.stackup", json!("no-such-preset"));
-        assert!(read(&unknown).is_none());
-        let mut absent = ProjectFile::parse("{}").unwrap();
-        absent.set("kelvin.other", json!(true));
-        assert!(read(&absent).is_none());
-    }
-}

@@ -105,11 +105,11 @@ pub(super) struct SpecctraExporter<'a> {
 }
 
 pub(super) fn scale(kicad_dist: i32) -> f64 {
-    kicad_dist as f64 / (IU_PER_MM / 1000.0)
+    f64::from(kicad_dist) / (IU_PER_MM / 1000.0)
 }
 
 pub(super) fn iu2um(kicad_dist: i32) -> f64 {
-    kicad_dist as f64 * (1000.0 / IU_PER_MM)
+    f64::from(kicad_dist) * (1000.0 / IU_PER_MM)
 }
 
 pub(super) fn map_pt(pt: V2) -> Point {

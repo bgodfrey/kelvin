@@ -22,7 +22,7 @@ pub const HOP_OVER_SIZES: [&str; 6] = ["None", "Smallest", "Small", "Medium", "L
 pub const VOLTAGE_RANGES: [&str; 12] = ["~V", "fV", "pV", "nV", "uV", "mV", "V", "KV", "MV", "GV", "TV", "PV"];
 pub const CURRENT_RANGES: [&str; 12] = ["~A", "fA", "pA", "nA", "uA", "mA", "A", "KA", "MA", "GA", "TA", "PA"];
 
-fn scaled(key: &str, default_mils: i32, min_mils: i32, max_mils: i32) -> ParamScaled {
+fn scaled(key: String, default_mils: i32, min_mils: i32, max_mils: i32) -> ParamScaled {
     let iu = |mils: i32| mils * MILS as i32;
     ParamScaled::new(key, iu(default_mils), 1.0 / MILS).limits(iu(min_mils), iu(max_mils))
 }
@@ -36,7 +36,7 @@ const LENGTH_LIMITS_MILS: [(&str, i32, i32, i32); 4] = [
 
 fn lengths() -> [(&'static str, ParamScaled); 4] {
     let key = |arg: &str| if arg == "connection_grid_size" { arg.to_owned() } else { format!("drawing.{arg}") };
-    LENGTH_LIMITS_MILS.map(|(arg, default, min, max)| (arg, scaled(&key(arg), default, min, max)))
+    LENGTH_LIMITS_MILS.map(|(arg, default, min, max)| (arg, scaled(key(arg), default, min, max)))
 }
 
 fn check_length(arg: &str, value: i64) -> Result<(), CommandError> {
@@ -87,7 +87,7 @@ fn flags() -> [(&'static str, Param<bool>); 3] {
 }
 
 fn texts() -> [(&'static str, Param<String>); 4] {
-    let drawing = |key: &str, default: &str| Param::new(format!("drawing.{key}"), default.to_owned());
+    let drawing = |key: &str, default: &str| Param::text(format!("drawing.{key}"), default);
     [
         ("intersheets_ref_prefix", drawing("intersheets_ref_prefix", "[")),
         ("intersheets_ref_suffix", drawing("intersheets_ref_suffix", "]")),
@@ -194,7 +194,7 @@ fn schematic_formatting_set(commit: &mut Commit, args: &Args) -> Result<(), Comm
     for (arg, spec) in lengths() {
         if let Some(value) = args.opt_int(arg) {
             check_length(arg, value)?;
-            let value = i32::try_from(value).map_err(|_| CommandError::argument(arg, "the length is out of range".to_string()))?;
+            let value = i32::try_from(value).map_err(|_| CommandError::bad_argument(arg, "the length is out of range"))?;
             lengths_given.push((spec, value));
         }
     }
@@ -202,7 +202,7 @@ fn schematic_formatting_set(commit: &mut Commit, args: &Args) -> Result<(), Comm
     for (arg, spec) in ratios() {
         match args.opt_json(arg) {
             None | Some(Value::Null) => {}
-            Some(value) => ratios_given.push((spec, check_ratio(arg, value.as_f64().ok_or_else(|| CommandError::argument(arg, "the ratio is a number".to_string()))?)?)),
+            Some(value) => ratios_given.push((spec, check_ratio(arg, value.as_f64().ok_or_else(|| CommandError::bad_argument(arg, "the ratio is a number"))?)?)),
         }
     }
     let flags_given: Vec<(Param<bool>, bool)> = flags().into_iter().filter_map(|(arg, spec)| args.opt_bool(arg).map(|value| (spec, value))).collect();

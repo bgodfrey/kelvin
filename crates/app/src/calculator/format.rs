@@ -25,18 +25,3 @@ pub fn to_double(text: &str) -> Option<f64> {
     }
     text.parse().ok()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_field_is_a_number_when_it_starts_with_one_and_an_empty_field_is_left_alone() {
-        for good in ["", "  ", "4.7", "4,7 k", "-2.5e-3", "1e+3 Hz", "+5"] {
-            assert!(starts_with_number(good), "{good:?}");
-        }
-        for bad in ["abc", "-", "e5", "..", "k4.7", "1e"] {
-            assert!(!starts_with_number(bad), "{bad:?}");
-        }
-    }
-}

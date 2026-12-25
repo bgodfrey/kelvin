@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::geom::box2::Box2I;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -38,7 +38,7 @@ fn on_arc(chain: &ShapeLineChain, arc: usize, via: V2) -> V2 {
     let centre = shape.center();
     let (dx, dy) = (f64::from(via.x) - f64::from(centre.x), f64::from(via.y) - f64::from(centre.y));
     let scale = shape.radius() / dx.hypot(dy).max(1.0);
-    V2::new((f64::from(centre.x) + dx * scale).round() as i32, (f64::from(centre.y) + dy * scale).round() as i32)
+    V2D::new((f64::from(centre.x) + dx * scale).round(), (f64::from(centre.y) + dy * scale).round()).to_v2()
 }
 
 fn ring(text: &mut String, chain: &ShapeLineChain) {

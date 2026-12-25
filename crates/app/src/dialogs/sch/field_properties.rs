@@ -115,7 +115,7 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn row(field: &Field, parent: FieldParent, text: String, owner: &Owner, at: kelvin_engine::geom::V2) -> Value {
-    let name = if parent == FieldParent::Symbol { field.display_name() } else { field.canonical_name(parent) };
+    let name = if parent == FieldParent::Symbol { field.display_name() } else { field.canonical_name(parent).into() };
     json!({
         "name": name,
         "text": unescape_string(&text),

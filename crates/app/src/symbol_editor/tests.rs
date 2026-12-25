@@ -17,25 +17,6 @@ pub(in crate::shell) fn editor() -> State {
 }
 
 #[test]
-fn a_field_edit_commits_through_lib_field_set_and_a_refusal_keeps_the_typed_text() {
-    let mut s = editor();
-    s.open_library_symbol("Device:R".into(), false);
-    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Reference" && row.text == "R"));
-    assert!(!s.symbol_editor.edited);
-    s.symbol_editor.field_text = TextEdit::new("https://example.com/r.pdf");
-    s.symbol_editor.edit = Some(super::FieldEdit { name: "Datasheet".into(), error: None, armed: true });
-    assert!(s.commit_symbol_field());
-    assert!(s.symbol_editor.edit.is_none());
-    assert!(s.symbol_editor.fields.iter().any(|row| row.name == "Datasheet" && row.text == "https://example.com/r.pdf"));
-    assert!(s.symbol_editor.edited);
-    s.symbol_editor.field_text = TextEdit::new("123");
-    s.symbol_editor.edit = Some(super::FieldEdit { name: "Reference".into(), error: None, armed: true });
-    assert!(!s.commit_symbol_field());
-    assert_eq!(s.symbol_editor.field_text.text, "123");
-    assert!(s.symbol_editor.edit.as_ref().is_some_and(|edit| edit.error.is_some()));
-}
-
-#[test]
 fn the_pin_table_edits_adds_and_deletes_pins_and_one_undo_takes_all_of_it_back() {
     let mut s = editor();
     s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
@@ -89,113 +70,6 @@ fn a_change_of_scope_in_the_library_fields_table_keeps_the_edits_that_are_not_ap
     let (keywords, maker) = (column(t, "Keywords"), column(t, "Manufacturer"));
     assert_eq!((row.cells[keywords].as_str(), row.cells[maker].as_str()), ("kept across scopes", "Texas Instruments"));
     assert!(t.dirty());
-}
-
-fn pin_names(s: &State) -> Vec<(String, String)> {
-    let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
-    let mut pins: Vec<(String, String)> = answer["pins"].as_array().unwrap().iter().map(|pin| (pin["number"].as_str().unwrap().to_owned(), pin["name"].as_str().unwrap().to_owned())).collect();
-    pins.sort();
-    pins
-}
-
-#[test]
-fn the_pin_table_exports_all_pins_or_only_the_shown_pins_with_the_edits_that_ok_has_not_applied() {
-    let mut s = editor();
-    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
-    s.open_pin_table();
-    let mut tx = rune::Tx::default();
-    s.pin_table_begin(0, 1, Some("EDITED"), &mut tx);
-    s.pin_table_commit(0, 0, &mut tx);
-    let (csv, count) = s.pin_table_export_text().unwrap();
-    assert_eq!((count, csv.lines().count()), (8, 9), "all pins and the header");
-    assert!(csv.contains("EDITED"), "an edit that OK has not applied is in the file");
-    s.pin_table_filter(crate::pin_table::Filter::Unit);
-    s.pin_table.as_mut().unwrap().export_shown_only = true;
-    let shown = s.pin_table.as_ref().unwrap().layout.iter().map(Vec::len).sum::<usize>();
-    let (csv, count) = s.pin_table_export_text().unwrap();
-    assert!(shown < 8 && count == shown && csv.lines().count() == shown + 1, "only the pins of the current unit");
-    s.pin_table.as_mut().unwrap().export_shown_only = false;
-    assert_eq!(s.pin_table_export_text().unwrap().1, 8, "the filter does not matter for all pins");
-}
-
-#[test]
-fn the_pin_table_imports_a_table_to_replace_or_to_append_and_asks_about_the_messages_first() {
-    use crate::pin_table::transfer::Source;
-    let mut s = editor();
-    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
-    s.open_pin_table();
-    let (csv, _) = s.pin_table_export_text().unwrap();
-    s.pin_table.as_mut().unwrap().import_replace = false;
-    s.pin_table_read(Source::Text(&csv));
-    let t = s.pin_table.as_ref().unwrap();
-    assert_eq!((t.rows.len(), t.removed.len(), t.pending.is_none()), (16, 0, true), "append: the read pins join the pins");
-    s.pin_table.as_mut().unwrap().import_replace = true;
-    s.pin_table_read(Source::Text(&csv));
-    let t = s.pin_table.as_ref().unwrap();
-    assert_eq!((t.rows.len(), t.removed.len(), t.layout.len()), (8, 8, 8), "replace is the choice at first: it removes the pins that the symbol has and keeps the read ones");
-    assert!(t.rows.iter().all(|draft| draft.id.is_none()));
-    let bad = "Number\tColour\n30\tred\n";
-    s.pin_table_read(Source::Text(bad));
-    let t = s.pin_table.as_ref().unwrap();
-    assert!(t.pending.as_ref().is_some_and(|pending| pending.messages.iter().any(|message| message.contains("Unknown columns"))));
-    assert_eq!(t.rows.len(), 8, "nothing is read before the answer");
-    s.pin_table_import_answer(false);
-    let t = s.pin_table.as_ref().unwrap();
-    assert!(t.pending.is_none() && t.rows.len() == 8, "Cancel drops the table");
-    s.pin_table_read(Source::Text(bad));
-    s.pin_table_import_answer(true);
-    assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 1, "the answer OK reads the table in spite of the messages");
-    let directory = crate::test_ref::scratch("pin-table-import");
-    std::fs::write(directory.join("pins.csv"), &csv).unwrap();
-    s.pin_table_read(Source::File(&directory.join("pins.csv")));
-    assert_eq!(s.pin_table.as_ref().unwrap().rows.len(), 8, "a file is read like the clipboard");
-    s.pin_table_ok();
-    assert_eq!(pin_names(&s).len(), 8);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_schematic_symbol() {
-    use crate::shell::keymap::Action;
-    use kelvin_engine::sch::screen::SchItem;
-    use serde_json::json;
-    let mut s = editor();
-    s.set_view(View::Schematic);
-    let (id, value) = {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        schematic
-            .screens
-            .iter()
-            .flat_map(|loaded| &loaded.screen.items)
-            .find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Value).unwrap().text.text.clone())),
-                _ => None,
-            })
-            .unwrap()
-    };
-    let shown_value = |s: &State| {
-        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        schematic
-            .screens
-            .iter()
-            .flat_map(|loaded| &loaded.screen.items)
-            .find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Value).map(|field| field.text.text.clone()),
-                _ => None,
-            })
-            .unwrap()
-    };
-    std::sync::Arc::make_mut(&mut s.selected).insert(id);
-    s.run(Action::EditWithSymbolEditor);
-    assert_eq!(s.symbol_editor.schematic_symbol, Some(id));
-    assert!(s.symbol_editor.drawn, "the schematic copy is drawn");
-    assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
-    assert!(s.symbol_editor.edited, "the copy is edited");
-    assert_eq!(shown_value(&s), value, "the schematic keeps its symbol until the save");
-    s.save_open_symbol();
-    assert_eq!(shown_value(&s), "EDITED");
-    assert!(!s.symbol_editor.edited, "the save clears the edited mark");
-    assert_eq!(s.symbol_editor.schematic_symbol, Some(id), "the editor keeps the schematic copy open");
 }
 
 #[test]

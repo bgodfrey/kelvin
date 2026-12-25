@@ -231,7 +231,7 @@ fn optional_millimetres(args: &Args, name: &str) -> Result<Option<f64>, CommandE
 
 fn indexes(args: &Args, state: &DsState) -> Result<Vec<usize>, CommandError> {
     let list = args.json("indexes").as_array().filter(|list| !list.is_empty());
-    let list = list.ok_or_else(|| CommandError::argument("indexes", "expected a list of item positions".to_string()))?;
+    let list = list.ok_or_else(|| CommandError::bad_argument("indexes", "expected a list of item positions"))?;
     let mut found = Vec::new();
     for value in list {
         let index = value.as_u64().map(|index| index as usize).filter(|index| *index < state.sheet.items.len());
@@ -257,7 +257,7 @@ pub fn new_item(kind: &str, text: Option<&str>, file: Option<&str>) -> Result<Ds
         "rectangle" => DsItem::new(DsItemKind::Rect),
         "text" => DsItem::new(DsItemKind::Text(DsText::new(text.unwrap_or("Text").to_string()))),
         _ => {
-            let file = file.ok_or_else(|| CommandError::argument("file", "a bitmap needs a PNG file".to_string()))?;
+            let file = file.ok_or_else(|| CommandError::bad_argument("file", "a bitmap needs a PNG file"))?;
             let image = std::fs::read(file).map_err(|error| CommandError::argument("file", format!("{file}: {error}")))?;
             if PngHeader::read(&image).is_none() {
                 return Err(CommandError::argument("file", format!("{file} is not a PNG file")));
@@ -274,10 +274,10 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let end = match (optional_millimetres(args, "end_x")?, optional_millimetres(args, "end_y")?) {
         (None, None) => None,
         (Some(x), Some(y)) => Some(Xy { x, y }),
-        _ => return Err(CommandError::argument("end_x", "end_x and end_y come together".to_string())),
+        _ => return Err(CommandError::bad_argument("end_x", "end_x and end_y come together")),
     };
     if end.is_some() && !matches!(item.kind, DsItemKind::Segment | DsItemKind::Rect) {
-        return Err(CommandError::argument("end_x", "only a line or a rectangle has an end".to_string()));
+        return Err(CommandError::bad_argument("end_x", "only a line or a rectangle has an end"));
     }
     commit.edit_drawing_sheet(|state| {
         let corners = Corners::new(&state.sheet, &state.page);
@@ -373,7 +373,7 @@ fn preview_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let portrait = match args.opt_json("portrait") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(value.as_bool().ok_or_else(|| CommandError::argument("portrait", "expected true or false".to_string()))?),
+        Some(value) => Some(value.as_bool().ok_or_else(|| CommandError::bad_argument("portrait", "expected true or false"))?),
     };
     let (width, height) = (optional_millimetres(args, "width_mm")?, optional_millimetres(args, "height_mm")?);
     let comments = match args.opt_json("comments") {
@@ -383,12 +383,12 @@ fn preview_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             for (key, text) in object {
                 let number = key.parse::<usize>().ok().filter(|number| (1..=9).contains(number));
                 let number = number.ok_or_else(|| CommandError::argument("comments", format!("{key:?} is not a comment number from 1 to 9")))?;
-                let text = text.as_str().ok_or_else(|| CommandError::argument("comments", "a comment is a string".to_string()))?;
+                let text = text.as_str().ok_or_else(|| CommandError::bad_argument("comments", "a comment is a string"))?;
                 comments.push((number - 1, text.to_string()));
             }
             comments
         }
-        Some(_) => return Err(CommandError::argument("comments", "expected an object".to_string())),
+        Some(_) => return Err(CommandError::bad_argument("comments", "expected an object")),
     };
     commit.edit_drawing_sheet(|state| {
         let mut page = state.page;

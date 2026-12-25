@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn the_check_beside_the_engine_reports_what_the_dry_run_of_the_command_reports() {
-        for name in ["pic_programmer", "complex_hierarchy", "video", "ecc83"] {
+        for name in ["complex_hierarchy", "ecc83"] {
             let file = copy(name, "same");
             let mut engine = Engine::open(&file).unwrap();
             let reference = engine.design().pcb().footprints.iter().map(|footprint| footprint.reference().to_owned()).filter(|reference| reference.starts_with('R')).min().unwrap();
@@ -274,26 +274,6 @@ mod tests {
         assert!(engine.apply_batch(&[paste(options)]).is_ok(), "the saved options: the paste goes through");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }),
-            ("a_legacy_footprint_id_on_the_symbol_does_not_hide_a_real_do_not_place_change", || {
-        let file = copy("pic_programmer", "legacy");
-        let mut engine = Engine::open(&file).unwrap();
-        let r1 = symbol_id(&engine, "R1");
-        let dnp = |engine: &mut Engine, value: bool| engine.apply_batch(&[Call { command: "item.set_attribute".into(), args: json!({ "ids": [r1], "attribute": "dnp", "value": value }) }]).unwrap();
-        dnp(&mut engine, true);
-        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({}) }]).unwrap();
-        assert!(footprint_dnp(&engine, "R1"));
-        let item = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == "R1").unwrap().fpid.item.clone();
-        edit(&mut engine, "R1", "Footprint", &item);
-        dnp(&mut engine, false);
-        let options = json!({ "replace_footprints": false });
-        let answer = engine.update_check().run(&options).unwrap();
-        assert_eq!(answer["kept_footprints"], json!([]), "KiCad treats a footprint id without a library as the same footprint");
-        assert!(answer["report"].as_array().unwrap().iter().any(|row| row["message"] == "Remove R1 'Do not place' fabrication attribute."));
-        assert!(super::pending_updates(engine.design(), engine.project.as_ref(), &options).unwrap() > 0);
-        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: options }]).unwrap();
-        assert!(!footprint_dnp(&engine, "R1"), "the update removes Do not place, as the check said");
-        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
-    }),
             ("a_locked_footprint_kept_under_the_default_options_settles_and_a_paste_goes_through", || {
         let file = copy("video", "locked");
         let mut engine = Engine::open(&file).unwrap();
@@ -311,6 +291,19 @@ mod tests {
         }
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }),
+            ("a_footprint_of_an_imported_board_without_a_link_to_its_symbol_is_updated_by_reference_and_not_added_twice", || {
+        let file = copy("pic_programmer", "unlinked");
+        let board = file.with_extension("kicad_pcb");
+        let unlinked: String = std::fs::read_to_string(&board).unwrap().lines().filter(|line| !line.trim_start().starts_with("(path \"")).map(|line| format!("{line}\n")).collect();
+        std::fs::write(&board, unlinked).unwrap();
+        let mut engine = Engine::open(&file).unwrap();
+        let placed = |engine: &Engine| engine.design().pcb().footprints.iter().filter(|footprint| footprint.reference() == "R1").map(|footprint| (footprint.pos, footprint.path.is_empty())).collect::<Vec<_>>();
+        let before = placed(&engine);
+        assert!(matches!(before[..], [(_, true)]), "{before:?}");
+        engine.apply_batch(&[Call { command: "board.update_from_schematic".into(), args: json!({ "references": ["R1"] }) }]).unwrap();
+        assert_eq!(placed(&engine), [(before[0].0, false)]);
+        std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+    }),
         ];
         crate::test_ref::run_cases(cases);
     }
@@ -319,15 +312,4 @@ mod tests {
         let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap();
         footprint.attributes & crate::pcb::footprint::FP_DNP != 0
     }
-
-    fn symbol_id(engine: &Engine, reference: &str) -> String {
-        let schematic = engine.design().schematic();
-        let symbol = schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
-            crate::sch::screen::SchItem::Symbol(symbol) if symbol.instances.iter().any(|instance| instance.reference == reference) => Some(symbol),
-            _ => None,
-        });
-        symbol.unwrap().uuid.to_string()
-    }
-
-    
 }

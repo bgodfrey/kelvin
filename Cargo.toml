@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/render", "crates/app", "crates/ax", "crates/cli", "crates/api", "crates/plugins", "crates/launcher", "xtask"]
+members = ["crates/engine", "crates/render", "crates/app", "crates/ax", "crates/cli", "crates/api", "crates/plugins", "crates/launcher", "xtask", "xtask/source-checks"]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.2.5"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
@@ -35,6 +35,31 @@ prost = "0.14"
 prost-types = "0.14"
 miniz_oxide = "0.8"
 
+[workspace.lints.clippy]
+all = { level = "allow", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+approx_constant = "allow"
+bool_comparison = "deny"
+cloned_instead_of_copied = "deny"
+dbg_macro = "deny"
+explicit_into_iter_loop = "deny"
+filter_next = "deny"
+flat_map_option = "deny"
+inefficient_to_string = "deny"
+into_iter_on_ref = "deny"
+len_zero = "deny"
+manual_string_new = "deny"
+needless_option_as_deref = "deny"
+needless_splitn = "deny"
+redundant_closure = "deny"
+redundant_field_names = "deny"
+todo = "deny"
+unimplemented = "deny"
+unnecessary_to_owned = "deny"
+unwrap_or_default = "deny"
+useless_format = "deny"
+useless_vec = "deny"
+
 [patch.crates-io]
 skrifa = { path = "vendor/skrifa" }
 earcut = { path = "vendor/earcut" }
@@ -55,6 +80,9 @@ incremental = true
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+[profile.dev.package.source-checks]
+opt-level = 3
 
 [profile.dev.package.kelvin-render]
 opt-level = 2

@@ -33,7 +33,7 @@ impl RingAreas<'_> {
             for ii in 0..count {
                 let a = self.outline.cpoint(ii as i32);
                 let b = self.outline.cpoint(((ii + 1) % count) as i32);
-                self.prefix[ii + 1] = self.prefix[ii] + (a.x as f64 + b.x as f64) * (a.y as f64 - b.y as f64);
+                self.prefix[ii + 1] = self.prefix[ii] + (f64::from(a.x) + f64::from(b.x)) * (f64::from(a.y) - f64::from(b.y));
             }
         }
         let term = if from <= to {
@@ -43,7 +43,7 @@ impl RingAreas<'_> {
         };
         let last = self.outline.cpoint(to as i32);
         let first = self.outline.cpoint(from as i32);
-        term + (last.x as f64 + first.x as f64) * (last.y as f64 - first.y as f64)
+        term + (f64::from(last.x) + f64::from(first.x)) * (f64::from(last.y) - f64::from(first.y))
     }
 
     fn ring_size(&self, from: usize, to: usize) -> usize {
@@ -78,7 +78,7 @@ struct BoxGrid {
 
 impl BoxGrid {
     fn cells(&self, b: &[i32; 4]) -> (i64, i64, i64, i64) {
-        let at = |v: i32, origin: i64| (v as i64 - origin) / self.cell;
+        let at = |v: i32, origin: i64| (i64::from(v) - origin) / self.cell;
         (at(b[0], self.x0), at(b[1], self.y0), at(b[2], self.x0), at(b[3], self.y0))
     }
 
@@ -92,10 +92,10 @@ fn overlapping_pairs(boxes: &[[i32; 4]], mut visit: impl FnMut(usize, usize) -> 
         return false;
     };
     let bounds = boxes.iter().fold(*first, |c, b| [c[0].min(b[0]), c[1].min(b[1]), c[2].max(b[2]), c[3].max(b[3])]);
-    let extent = (bounds[2] as i64 - bounds[0] as i64).max(bounds[3] as i64 - bounds[1] as i64) + 1;
+    let extent = (i64::from(bounds[2]) - i64::from(bounds[0])).max(i64::from(bounds[3]) - i64::from(bounds[1])) + 1;
     let mut side = ((boxes.len() as f64).sqrt() as i64).max(1);
     let grid = loop {
-        let grid = BoxGrid { x0: bounds[0] as i64, y0: bounds[1] as i64, cell: (extent + side - 1) / side, side };
+        let grid = BoxGrid { x0: i64::from(bounds[0]), y0: i64::from(bounds[1]), cell: (extent + side - 1) / side, side };
         if side == 1 || grid.registrations(boxes) <= 8 * boxes.len() {
             break grid;
         }
@@ -156,7 +156,7 @@ fn vertices_in_segment_boxes(pts: &[V2], mut visit: impl FnMut(usize, usize) -> 
     by_y.sort_unstable();
     for seg_idx in 0..count {
         let [min_x, min_y, max_x, max_y] = segment_box(pts[seg_idx], pts[(seg_idx + 1) % count]);
-        let narrow_x = (max_x as i64 - min_x as i64) <= (max_y as i64 - min_y as i64);
+        let narrow_x = (i64::from(max_x) - i64::from(min_x)) <= (i64::from(max_y) - i64::from(min_y));
         let (order, low, high) = if narrow_x { (&by_x, min_x, max_x) } else { (&by_y, min_y, max_y) };
         let start = order.partition_point(|&(key, _)| key < low);
         for &(key, vert_idx) in &order[start..] {
@@ -235,52 +235,61 @@ struct CrossingChain<'a> {
     points: &'a [V2],
     y0: i64,
     step: i64,
-    buckets: Vec<Vec<u32>>,
+    starts: Vec<u32>,
+    edges: Vec<u32>,
 }
 
 impl<'a> CrossingChain<'a> {
     fn new(chain: &'a ShapeLineChain) -> CrossingChain<'a> {
         let points = if chain.is_closed() && chain.point_count() >= 3 { chain.cpoints() } else { &[] };
         let count = points.len();
-        let edge_y = |i: usize| {
-            let (p1, p2) = (points[i], points[if i + 1 == count { 0 } else { i + 1 }]);
-            (p1.y.min(p2.y) as i64, p1.y.max(p2.y) as i64, p1.y == p2.y)
+        let (low, high) = points.iter().fold((i64::MAX, i64::MIN), |(lo, hi), p| (lo.min(i64::from(p.y)), hi.max(i64::from(p.y))));
+        let bucket_spans = |step: i64| {
+            (0..count).filter_map(move |i| {
+                let (y1, y2) = (i64::from(points[i].y), i64::from(points[if i + 1 == count { 0 } else { i + 1 }].y));
+                (y1 != y2).then(|| (i as u32, ((y1.min(y2) - low) / step) as usize, ((y1.max(y2) - low) / step) as usize))
+            })
         };
-        let (low, high) = points.iter().fold((i64::MAX, i64::MIN), |(lo, hi), p| (lo.min(p.y as i64), hi.max(p.y as i64)));
         let mut bucket_count = (count / 8).max(1);
         let mut step;
         loop {
             step = high.saturating_sub(low).max(0) / bucket_count as i64 + 1;
-            let entries: i64 = (0..count).filter(|&i| !edge_y(i).2).map(|i| (edge_y(i).1 - low) / step - (edge_y(i).0 - low) / step + 1).sum();
-            if entries <= 8 * count as i64 + 64 || bucket_count == 1 {
+            let entries: usize = bucket_spans(step).map(|(_, first, last)| last - first + 1).sum();
+            if entries <= 8 * count + 64 || bucket_count == 1 {
                 break;
             }
             bucket_count /= 2;
         }
-        let mut buckets = vec![Vec::new(); if count == 0 { 0 } else { bucket_count }];
-        for i in 0..count {
-            let (min_y, max_y, flat) = edge_y(i);
-            if flat {
-                continue;
-            }
-            for bucket in &mut buckets[((min_y - low) / step) as usize..=((max_y - low) / step) as usize] {
-                bucket.push(i as u32);
+        let mut starts = vec![0u32; bucket_count + 2];
+        for (_, first, last) in bucket_spans(step) {
+            starts[first + 2..=last + 2].iter_mut().for_each(|start| *start += 1);
+        }
+        for bucket in 2..starts.len() {
+            starts[bucket] += starts[bucket - 1];
+        }
+        let mut edges = vec![0; starts[bucket_count + 1] as usize];
+        for (edge, first, last) in bucket_spans(step) {
+            for next in &mut starts[first + 1..=last + 1] {
+                edges[*next as usize] = edge;
+                *next += 1;
             }
         }
-        CrossingChain { points, y0: low, step, buckets }
+        starts.pop();
+        CrossingChain { points, y0: low, step, starts, edges }
     }
 
     fn point_inside(&self, pt: V2) -> bool {
-        let y = pt.y as i64;
-        if self.buckets.is_empty() || y < self.y0 {
+        let y = i64::from(pt.y);
+        if y < self.y0 {
             return false;
         }
-        let Some(bucket) = self.buckets.get(((y - self.y0) / self.step) as usize) else {
+        let bucket = ((y - self.y0) / self.step) as usize;
+        let Some(&[from, to]) = self.starts.get(bucket..bucket + 2).and_then(|span| span.first_chunk()) else {
             return false;
         };
         let count = self.points.len();
         let mut inside = false;
-        for &i in bucket {
+        for &i in &self.edges[from as usize..to as usize] {
             let i = i as usize;
             let p1 = self.points[i];
             let p2 = self.points[if i + 1 == count { 0 } else { i + 1 }];
@@ -350,12 +359,12 @@ impl ShapePolySet {
         let mut rtree: RTree<usize, i64> = RTree::new();
         for i in 0..count {
             let (a, b) = seg_at(i);
-            rtree.insert([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], i);
+            rtree.insert([i64::from(a.x.min(b.x)), i64::from(a.y.min(b.y))], [i64::from(a.x.max(b.x)), i64::from(a.y.max(b.y))], i);
         }
         for i in 0..count {
             let (a, b) = seg_at(i);
             let mut found = None;
-            rtree.search([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], |j| {
+            rtree.search([i64::from(a.x.min(b.x)), i64::from(a.y.min(b.y))], [i64::from(a.x.max(b.x)), i64::from(a.y.max(b.y))], |j| {
                 if is_waist(i, j) {
                     found = Some((i, j));
                     return false;

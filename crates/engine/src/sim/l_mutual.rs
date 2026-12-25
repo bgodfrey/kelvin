@@ -7,13 +7,13 @@ use super::model::{Category, ParamInfo};
 use super::value::{self, ValueType};
 
 pub fn param_infos() -> Vec<Arc<ParamInfo>> {
-    let make = |name: &str, value_type: ValueType, unit: &str, description: &str| {
+    let make = |name: &'static str, value_type: ValueType, unit: &'static str, description: &'static str| {
         Arc::new(ParamInfo {
-            name: name.to_string(),
+            name: name.into(),
             value_type,
-            unit: unit.to_string(),
+            unit: unit.into(),
             category: Category::Principal,
-            description: description.to_string(),
+            description: description.into(),
             is_spice_instance_param: true,
             ..ParamInfo::default()
         })

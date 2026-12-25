@@ -12,9 +12,10 @@ pub(super) struct Shape {
     pub servers: &'static str,
     pub stdio_type: bool,
     pub comments: bool,
+    pub command_list: bool,
 }
 
-pub(super) const MCP_SERVERS: Shape = Shape { servers: "mcpServers", stdio_type: false, comments: false };
+pub(super) const MCP_SERVERS: Shape = Shape { servers: "mcpServers", stdio_type: false, comments: false, command_list: false };
 
 pub fn install(client: &str, exe: &str, skill: &str, force: bool) -> Result<Vec<String>, AxError> {
     let machine = Machine::here().ok_or_else(|| AxError::new(Fault::Refused, None, "HOME is not set", "set HOME and run again"))?;
@@ -246,6 +247,9 @@ fn mcp_json(path: &Path, exe: &str) -> Result<String, AxError> {
 }
 
 fn wanted_fields(exe: &str, shape: Shape) -> Vec<(&'static str, Value)> {
+    if shape.command_list {
+        return vec![("type", json!("local")), ("command", json!([exe, "mcp"]))];
+    }
     let mut fields = Vec::new();
     if shape.stdio_type {
         fields.push(("type", json!("stdio")));
@@ -255,8 +259,12 @@ fn wanted_fields(exe: &str, shape: Shape) -> Vec<(&'static str, Value)> {
     fields
 }
 
+pub fn parse_jsonc(text: &str) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(&without_comments(text))
+}
+
 pub(super) fn parsed(text: &str, shape: Shape) -> Result<Value, serde_json::Error> {
-    if shape.comments { serde_json::from_str(&without_comments(text)) } else { serde_json::from_str(text) }
+    if shape.comments { parse_jsonc(text) } else { serde_json::from_str(text) }
 }
 
 fn without_comments(text: &str) -> String {
@@ -306,8 +314,9 @@ pub struct Preview {
     pub after: String,
 }
 
-pub(super) fn incompatible(entry: &Value) -> bool {
-    entry.get("type").is_some_and(|kind| kind != "stdio") || entry.get("url").is_some() || entry["disabled"] == true
+pub(super) fn incompatible(entry: &Value, shape: Shape) -> bool {
+    let kind_wanted = if shape.command_list { "local" } else { "stdio" };
+    entry.get("type").is_some_and(|kind| kind != kind_wanted) || entry.get("url").is_some() || entry["disabled"] == true || entry["enabled"] == false
 }
 
 pub fn preview(machine: &Machine, client: Client, exe: &str, _skill: &str) -> Result<Preview, AxError> {
@@ -354,7 +363,7 @@ fn file_change(path: &Path, exe: &str, shape: Shape) -> Result<Preview, AxError>
     let servers = wanted.as_object_mut().ok_or_else(|| failed("the file is not a JSON object".to_owned()))?.entry(shape.servers).or_insert_with(|| json!({}));
     let servers = servers.as_object_mut().ok_or_else(|| failed(format!("{} is not an object", shape.servers)))?;
     let kelvin = servers.entry("kelvin").or_insert_with(|| json!({}));
-    let reset = incompatible(kelvin);
+    let reset = incompatible(kelvin, shape);
     if reset {
         *kelvin = json!({});
     }

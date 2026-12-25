@@ -51,11 +51,11 @@ fn key(s: &State) -> Option<Key> {
         scene.layer_style(LayerId(layer as u32)).visible.hash(&mut shown);
     }
     scene.lod_scale.to_bits().hash(&mut shown);
-    let origin = view.world_at([0.0, 0.0]);
+    let [origin_x, origin_y] = view.world_at([0.0, 0.0]);
     let mirror = editor(s).mirror(s, V2::new(1, 1));
     let settings = &s.ui.pcbnew;
     Some(Key {
-        camera: [origin[0].to_bits(), origin[1].to_bits(), view.points_per_nm.to_bits()],
+        camera: [origin_x.to_bits(), origin_y.to_bits(), view.points_per_nm.to_bits()],
         mirror: [mirror.x, mirror.y],
         pointer: pointer.map(f32::to_bits),
         project: s.engine_nonce,

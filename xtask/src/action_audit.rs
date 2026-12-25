@@ -228,7 +228,7 @@ pub fn run() -> ExitCode {
     let mut files: Vec<PathBuf> = fs::read_dir(&folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display())).flatten().map(|entry| entry.path()).collect();
     files.sort();
     for path in files {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
         let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{name}: {error}"));
         for line in text.lines().filter(|line| line.starts_with("| ")) {
             let unescaped = line.replace("\\|", "\u{0}");

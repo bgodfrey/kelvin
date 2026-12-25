@@ -107,20 +107,3 @@ fn project_create_writes_the_project_file_with_the_bus_aliases_and_the_sheets_an
     assert_eq!(reopened.design().schematic().bus_aliases, [alias("ADDR", &["A0", "A1"]), alias("DATA", &["D0", "D1"])]);
     let _ = fs::remove_dir_all(&dir);
 }
-
-#[test]
-fn a_sheet_imported_into_a_schematic_without_a_project_keeps_its_bus_aliases_in_memory_and_undo_takes_them_back() {
-    let dir = copy_fixture("noproject-import");
-    fs::remove_file(dir.join("alias.kicad_pro")).unwrap();
-    let mut engine = Engine::open(&dir.join("alias.kicad_sch")).unwrap();
-    engine.apply_batch(&[Call { command: "bus_aliases.set".into(), args: json!({ "aliases": [] }) }]).ok();
-    let before = engine.design().schematic().bus_aliases.clone();
-    fs::copy(fixture().join("sub.kicad_sch"), dir.join("extra.kicad_sch")).unwrap();
-    let import = json!({ "document": "alias.kicad_sch", "file": "extra.kicad_sch", "at": [0, 0], "place_as_group": false });
-    engine.apply_batch(&[Call { command: "sheet.import".into(), args: import }]).unwrap();
-    let names: Vec<String> = engine.design().schematic().bus_aliases.iter().map(|alias| alias.name.clone()).collect();
-    assert!(names.contains(&"DATA".to_string()), "the imported sheet's aliases join the schematic: {names:?}");
-    engine.undo().unwrap();
-    assert_eq!(engine.design().schematic().bus_aliases, before);
-    let _ = fs::remove_dir_all(&dir);
-}

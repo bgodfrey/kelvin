@@ -139,7 +139,7 @@ fn selection(commit: &mut Commit, symbol: &LibSymbol, args: &Args) -> Result<(Ve
         }
     }
     let names: Vec<String> = serde_json::from_value(args.json("fields").clone())
-        .map_err(|_| CommandError::argument("fields", "a list of field names".to_string()))?;
+        .map_err(|_| CommandError::bad_argument("fields", "a list of field names"))?;
     let mut fields = Vec::new();
     for name in names {
         let index = symbol
@@ -152,7 +152,7 @@ fn selection(commit: &mut Commit, symbol: &LibSymbol, args: &Args) -> Result<(Ve
         }
     }
     if items.is_empty() && fields.is_empty() {
-        return Err(CommandError::argument("ids", "name at least one draw item or field".to_string()));
+        return Err(CommandError::bad_argument("ids", "name at least one draw item or field"));
     }
     if !items.is_empty() && symbol.is_derived {
         Edit::open_drawing(commit, args)?;
@@ -234,7 +234,7 @@ fn lib_item_swap(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if order.len() < 2 {
-        return Err(CommandError::argument("ids", "a swap takes two or more items".to_string()));
+        return Err(CommandError::bad_argument("ids", "a swap takes two or more items"));
     }
     for pair in order.windows(2) {
         let (a, b) = (pair[0], pair[1]);

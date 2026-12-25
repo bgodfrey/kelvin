@@ -31,7 +31,7 @@ pub(crate) fn setup_error(record: &Value) -> bool {
 }
 
 pub(crate) fn arm_of(record: &Value) -> Option<String> {
-    record["arm"].as_str().map(str::to_string)
+    record["arm"].as_str().map(str::to_owned)
 }
 
 pub(crate) fn seed_of(record: &Value) -> u64 {

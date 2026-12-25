@@ -66,7 +66,6 @@ pub fn save_choice(dir: &Path, choice: Choice) -> std::io::Result<()> {
 }
 
 fn store(dir: &Path, theme: &str) -> std::io::Result<()> {
-    let theme = theme.to_owned();
     crate::kelvin_json::update(dir, |settings| settings["appearance"] = json!({ "theme": theme })).map_err(std::io::Error::other)
 }
 

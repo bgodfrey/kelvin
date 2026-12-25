@@ -4,7 +4,7 @@ This page is the reference for `kelvin`, the command-line program bundled with K
 
 `kelvin` accepts KiCad's `kicad-cli` commands (`fp`, `jobset`, `pcb`, `sch`, `sym`, and `version`) with the same arguments, and adds Kelvin's own commands. Run `kelvin --help` to list all commands, and `kelvin COMMAND --help` for the flags of a single command.
 
-The binary is at `/Applications/Kelvin.app/Contents/MacOS/kelvin` on macOS, `Kelvin\kelvin-cli.exe` inside the Windows folder, and `Kelvin/kelvin-cli` on Linux. The installer does not add it to your `PATH`. Run `kelvin version` to print the version, or pass `--format commit` or `--format about` for additional build details.
+The binary is at `/Applications/Kelvin.app/Contents/MacOS/kelvin` on macOS, `Kelvin\kelvin-cli.exe` inside the Windows folder, and `Kelvin/kelvin-cli` on Linux. With the Linux AppImage, run the file itself with a command: `./Kelvin-linux-x86_64.AppImage version`. The installer does not add it to your `PATH`. Run `kelvin version` to print the version, or pass `--format commit` or `--format about` for additional build details.
 
 ## Run checks and exports without the app
 
@@ -61,7 +61,7 @@ Every board command takes the board path as its last argument. See [Fabrication 
 | PDF, SVG, DXF, PostScript | `kelvin pcb export pdf`, `svg`, `dxf`, `ps` |
 | One image of several layers | `kelvin pcb plot --output FILE --layers F.Cu,Edge.Cuts BOARD` |
 | 3D | `kelvin pcb export step`, `glb`, `brep`, `xao`, `ply`, `stl`, `stpz`, `u3d`, `3dpdf`, `vrml`, `pcb3d` |
-| 3D picture | `kelvin pcb render BOARD`, `kelvin pcb render --studio BOARD` |
+| 3D picture | `kelvin pcb render BOARD`, `kelvin pcb render --studio BOARD` (see [3D view](3d.md)) |
 | Board house package | `kelvin pcb fab BOARD --preset jlcpcb\|pcbway\|oshpark` |
 | Interactive HTML BOM | `kelvin pcb ibom BOARD` |
 | Check a fab folder | `kelvin fab check PROJECT FOLDER` |

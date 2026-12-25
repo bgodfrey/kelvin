@@ -56,7 +56,7 @@ fn on(form: &mut Form, engine: &Engine, event: Event) {
 }
 
 fn load(form: &mut Form, s: &PcbCalculatorSettings) {
-    form.set_text(THRESHOLD, s.corrosion_table_threshold_voltage.clone());
+    form.set_text(THRESHOLD, &s.corrosion_table_threshold_voltage);
     form.choices[NAMES] = usize::from(!s.corrosion_table_show_symbols);
 }
 
@@ -102,7 +102,7 @@ fn matrix(s: &State, form: &Form) -> El {
             let mut parts = form.note_text(entry * ENTRY_COUNT + column).split('|');
             let (value, verdict, shade) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().and_then(|p| p.parse().ok()).unwrap_or(0));
             let (fill, ink) = swatch(background(verdict, shade));
-            line = line.child(row().w(CELL_W).h(CELL_H).center().fill(fill).child(text(value.to_owned()).font(ty::MICRO).color(ink)));
+            line = line.child(row().w(CELL_W).h(CELL_H).center().fill(fill).child(text(value).font(ty::MICRO).color(ink)));
         }
         grid = grid.child(line);
     }

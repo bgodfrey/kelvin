@@ -23,7 +23,7 @@ use kelvin_engine::project::Project;
 use serde_json::json;
 
 pub use pcb3d::{pcb3d, Pcb3dSummary};
-pub use picture::{studio_picture, Shot};
+pub use picture::{studio_picture, studio_photo, Composition, Photo, Shot};
 
 use gltf::{Document, Node};
 use materials::Materials;

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::core::{Design, Engine};
 use crate::geom::V2;
@@ -13,8 +13,10 @@ use crate::pcb::footprint_bbox::{BoardVisibility, footprint_bbox as shown_footpr
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, text_bbox, track_bbox};
 use crate::pcb::layer::{EDGE_CUTS, MARGIN, PcbLayerId};
 use crate::pcb::track::BoardTrack;
+use crate::project::project_file::NetSettings;
 use crate::sch::Schematic;
 use crate::sch::common::unescape_string;
+use crate::sch::connectivity::netclass::NetClasses;
 use crate::sch::field::FieldId;
 use crate::sch::screen::SchItem;
 
@@ -38,6 +40,7 @@ pub struct Names {
     doubled_symbols: HashSet<String>,
     nets: HashMap<String, i32>,
     net_aliases: HashMap<String, Option<i32>>,
+    net_classes: OnceLock<(NetSettings, Arc<NetClasses>)>,
     sheets: Vec<String>,
     part_boxes: OnceLock<Vec<Box2I>>,
     whole_boxes: OnceLock<Vec<Box2I>>,
@@ -113,6 +116,15 @@ pub fn id_of(text: &str) -> Option<Kiid> {
 }
 
 impl Names {
+    pub(super) fn net_classes(&self, settings: &NetSettings) -> Arc<NetClasses> {
+        let build = || Arc::new(NetClasses::new(settings, Default::default()));
+        if settings.netclass_patterns.is_empty() {
+            return build();
+        }
+        let (cached, classes) = self.net_classes.get_or_init(|| (settings.clone(), build()));
+        if cached == settings { Arc::clone(classes) } else { build() }
+    }
+
     pub fn build(engine: &Engine) -> Names {
         Self::for_design(engine.design())
     }
@@ -171,6 +183,12 @@ impl Names {
 
     pub fn sheet(&self, index: usize) -> &str {
         &self.sheets[index]
+    }
+
+    pub fn sheet_called(&self, name: &str) -> Option<usize> {
+        let wanted = format!("/{}/", name.trim_matches('/')).replace("//", "/").to_lowercase();
+        let known = |fits: &dyn Fn(&str) -> bool| self.sheets.iter().position(|sheet| fits(&sheet.to_lowercase()));
+        known(&|sheet| sheet == wanted).or_else(|| known(&|sheet| sheet.ends_with(&wanted)))
     }
 
     pub fn sheets(&self) -> &[String] {
@@ -314,7 +332,7 @@ fn similar<'a>(wanted: &str, known: impl Iterator<Item = &'a String>) -> Vec<&'a
             name.contains(&lower) || (!stem.is_empty() && name.starts_with(stem) && name.len() <= lower.len() + 2) || lower.contains(&name) && name.len() > 2
         })
         .collect();
-    near.sort_by(|a, b| natural(a).cmp(&natural(b)));
+    near.sort_by_key(|a| natural(a));
     near.truncate(5);
     near
 }
@@ -348,7 +366,7 @@ fn sheet_names(schematic: &Schematic) -> Vec<String> {
 
 pub fn layer(board: &Board, name: &str) -> Result<PcbLayerId, AxError> {
     crate::core::layer_by_name(board, name).filter(|layer| board.is_layer_enabled(*layer)).ok_or_else(|| {
-        let copper: Vec<String> = board.enabled_layers.seq().into_iter().filter(|layer| layer.is_copper()).map(|layer| board.layer_name(layer)).collect();
+        let copper: Vec<String> = board.enabled_layers.seq().filter(|layer| layer.is_copper()).map(|layer| board.layer_name(layer)).collect();
         AxError::new(Fault::NotFound, Some(name), "the board has no enabled layer of this name", format!("its copper layers are {}", copper.join(", ")))
     })
 }
@@ -378,7 +396,7 @@ pub fn item_name(board: &Board, item: ItemId) -> String {
         },
         ItemId::Zone(index) => {
             let zone = &board.zones[index as usize];
-            let layers: Vec<String> = zone.layers.seq().into_iter().take(2).map(|layer| board.layer_name(layer)).collect();
+            let layers: Vec<String> = zone.layers.seq().take(2).map(|layer| board.layer_name(layer)).collect();
             let kind = if zone.is_rule_area { "rule area" } else { "zone" };
             match zone.name.is_empty() {
                 true => format!("{kind} {} {}", net_label(board, zone.net), layers.join("+")),

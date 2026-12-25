@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/multichannel_tool.cpp (copyRuleAreaContents, findRoutingInRuleArea, findOtherItemsInRuleArea, fixupNet).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::geom::V2;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
@@ -66,10 +66,6 @@ pub(super) fn parent_group(board: &Board, id: Kiid) -> Option<Kiid> {
     board.groups.iter().find(|group| group.members.contains(&id)).map(|group| group.uuid)
 }
 
-fn in_generator(board: &Board, id: Kiid) -> bool {
-    board.generators.iter().any(|generator| generator.members.contains(&id))
-}
-
 fn net_of(board: &Board, id: Kiid) -> Option<i32> {
     if let Some(track) = board.tracks.iter().find(|track| track.uuid() == id) {
         return Some(match track {
@@ -106,6 +102,15 @@ pub(super) fn set_net(item: &mut BoardItem, net: i32) {
     }
 }
 
+fn item_net(item: &BoardItem) -> i32 {
+    match item {
+        BoardItem::Track(BoardTrack::Track(track)) => track.net,
+        BoardItem::Track(BoardTrack::Via(via)) => via.net,
+        BoardItem::Drawing(Drawing::Shape(shape)) => shape.net,
+        _ => 0,
+    }
+}
+
 fn is_copper_shape(drawing: &Drawing) -> bool {
     matches!(drawing, Drawing::Shape(shape) if shape.layer.is_copper())
 }
@@ -114,6 +119,8 @@ struct Env<'a> {
     expr: &'a ExprBoard<'a>,
     locked: HashSet<Kiid>,
     skip: BTreeSet<Kiid>,
+    parents: HashMap<Kiid, Kiid>,
+    generated: HashSet<Kiid>,
 }
 
 impl Env<'_> {
@@ -152,8 +159,8 @@ impl Env<'_> {
             .map(|at| ItemId::Track(at as u32))
             .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)))
             .filter(|id| {
-                let uuid = self.item(*id).map_or(Kiid::default(), |item| item.as_ref().uuid());
-                !in_generator(board, uuid) && area.design_block.as_ref().map_or(!self.skip.contains(&uuid), |items| items.contains(&uuid))
+                let uuid = id.uuid(board);
+                !self.generated.contains(&uuid) && area.design_block.as_ref().map_or(!self.skip.contains(&uuid), |items| items.contains(&uuid))
             });
         if area.design_block.is_some() {
             return candidates.filter_map(|id| self.item(id)).collect();
@@ -195,7 +202,7 @@ impl Env<'_> {
             .filter(|at| *at != area.zone)
             .map(|at| ItemId::Zone(at as u32))
             .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| !is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)))
-            .filter(|id| !self.item(*id).is_some_and(|item| self.skip.contains(&item.as_ref().uuid())));
+            .filter(|id| !self.skip.contains(&id.uuid(board)));
         matching_items(self.expr, &format!("A.enclosedByArea('{}')", zone.uuid), candidates).into_iter().filter_map(|id| self.item(id)).collect()
     }
 
@@ -367,8 +374,16 @@ pub(super) struct Context<'a> {
 
 impl<'a> Context<'a> {
     pub fn new(expr: &'a ExprBoard<'a>) -> Context<'a> {
-        let locked = expr.board.group_locked_items();
-        Context { env: Env { expr, locked, skip: BTreeSet::new() }, max_error: expr.design.max_error }
+        let board = expr.board;
+        let locked = board.group_locked_items();
+        let mut parents = HashMap::new();
+        for group in &board.groups {
+            for &member in &group.members {
+                parents.entry(member).or_insert(group.uuid);
+            }
+        }
+        let generated = board.generators.iter().flat_map(|generator| generator.members.iter().copied()).collect();
+        Context { env: Env { expr, locked, skip: BTreeSet::new(), parents, generated }, max_error: expr.design.max_error }
     }
 
     pub fn skipping(mut self, items: BTreeSet<Kiid>) -> Context<'a> {
@@ -390,208 +405,29 @@ impl<'a> Context<'a> {
             let rotated = crate::pcb::trigo::rotate_point_about(anchor_fp.pos, ORIGIN, rot);
             disp = target_fp.pos - rotated;
         }
-        let mut new_outline: LineChain = ref_outline.clone();
+        let mut new_outline: LineChain = ref_outline;
         new_outline.rotate(rot, ORIGIN);
         new_outline.translate(disp);
         new_outline.set_closed(true);
 
         let preserve_groups = target.source != PlacementSource::GroupPlacement && !options.group_items;
-        let skip_layer_filter = ref_area.design_block.is_some() && target.source == PlacementSource::GroupPlacement;
-        let mut group_pairs: Vec<(Kiid, Kiid)> = Vec::new();
-        let mut reproduced: HashSet<Kiid> = HashSet::new();
+        let mut copy = AreaCopy { context: self, ref_area, target, options, compat, rot, disp, preserve_groups, group_pairs: Vec::new(), reproduced: HashSet::new() };
         if !target.scratch {
             copied.affected.insert(target_zone.uuid);
             copied.groupable.push(target_zone.uuid);
-            if preserve_groups {
-                if parent_group(board, ref_zone.uuid).is_some() {
-                    group_pairs.push((ref_zone.uuid, target_zone.uuid));
-                }
-                reproduced.insert(ref_zone.uuid);
-            }
+            copy.reproduce(ref_zone.uuid, target_zone.uuid);
         }
-
-        let transformed = |item: &BoardItem, net: Option<i32>| -> BoardItem {
-            let mut copy = item.clone();
-            reset_uuids(&mut copy);
-            if let Some(net) = net {
-                set_net(&mut copy, net);
-            }
-            rotate_item(&mut copy, ORIGIN, rot, self.max_error);
-            move_item(&mut copy, disp);
-            copy
-        };
-
         if options.copy_routing {
-            let ref_nets: HashSet<i32> = compat.matching.keys().flat_map(|&at| board.footprints[at].pads.iter().map(|pad| pad.net)).collect();
-            let target_nets: HashSet<i32> = compat.matching.values().flat_map(|&at| board.footprints[at].pads.iter().map(|pad| pad.net)).collect();
-            let target_routing = env.routing_in(target);
-            let ref_routing = env.routing_in(ref_area);
-            let target_group_nets = target.group.map(|group| group_nets(board, group));
-            let target_group = target.group.map(|group| board.groups[group].uuid);
-            for item in &target_routing {
-                let id = item.as_ref().uuid();
-                let net = net_of(board, id).unwrap_or(0);
-                if let Some(group) = target_group
-                    && parent_group(board, id) != Some(group)
-                {
-                    if parent_group(board, id).is_some() || env.is_locked(item) {
-                        continue;
-                    }
-                    if net <= 0 || !target_group_nets.as_ref().is_some_and(|nets| nets.contains(&net)) {
-                        continue;
-                    }
-                }
-                if env.is_locked(item) && !options.include_locked {
-                    continue;
-                }
-                if options.connected_routing_only && !target_nets.contains(&net) {
-                    continue;
-                }
-                if plan.removed.contains(&id) {
-                    continue;
-                }
-                if !target_zone.layers.contains(item_layer(item)) {
-                    continue;
-                }
-                copied.affected.insert(id);
-                plan.removed.push(id);
-            }
-            for item in &ref_routing {
-                let id = item.as_ref().uuid();
-                let net = net_of(board, id).unwrap_or(0);
-                if env.is_locked(item) && !options.include_locked {
-                    continue;
-                }
-                if options.connected_routing_only && !ref_nets.contains(&net) {
-                    continue;
-                }
-                let layer = item_layer(item);
-                if !ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer) {
-                    continue;
-                }
-                let copy = transformed(item, fixup_net(board, net, &compat.matching));
-                let copy_id = copy.as_ref().uuid();
-                if preserve_groups {
-                    if parent_group(board, id).is_some() {
-                        group_pairs.push((id, copy_id));
-                    }
-                    reproduced.insert(id);
-                }
-                copied.groupable.push(copy_id);
-                plan.added.push(copy);
-            }
-            let (ref_generators, target_generators) = env.generators_of(ref_area, target);
-            for &at in &target_generators {
-                let generator = &board.generators[at];
-                plan.removed.extend(generator.members.iter().copied());
-                plan.removed.push(generator.uuid);
-            }
-            for &at in &ref_generators {
-                let generator = &board.generators[at];
-                if generator.locked && !options.include_locked {
-                    continue;
-                }
-                let mut members = Vec::new();
-                for member in &generator.members {
-                    let Some(track) = board.tracks.iter().find(|track| track.uuid() == *member) else { continue };
-                    let net = net_of(board, *member).unwrap_or(0);
-                    let copy = transformed(&BoardItem::Track(track.clone()), fixup_net(board, net, &compat.matching));
-                    members.push(copy.as_ref().uuid());
-                    plan.added.push(copy);
-                }
-                let mut clone = BoardItem::Generator(generator.clone());
-                reset_uuids(&mut clone);
-                rotate_item(&mut clone, ORIGIN, rot, self.max_error);
-                move_item(&mut clone, disp);
-                if let BoardItem::Generator(clone) = &mut clone {
-                    clone.members = members;
-                }
-                copied.groupable.push(clone.as_ref().uuid());
-                plan.added.push(clone);
-            }
+            copy.copy_routing(plan, copied);
         }
-
         if options.copy_other_items {
-            let source_items = env.other_items_in(ref_area);
-            let target_items = env.other_items_in(target);
-            for item in &target_items {
-                let id = item.as_ref().uuid();
-                if env.is_locked(item) && !options.include_locked {
-                    continue;
-                }
-                if plan.removed.contains(&id) {
-                    continue;
-                }
-                let fits = skip_layer_filter
-                    || match item {
-                        BoardItem::Zone(zone) => contains_all(target_zone.layers, zone.layers),
-                        other => target_zone.layers.contains(item_layer(other)),
-                    };
-                if fits {
-                    copied.affected.insert(id);
-                    plan.removed.push(id);
-                }
-            }
-            for item in &source_items {
-                let id = item.as_ref().uuid();
-                if env.is_locked(item) && !options.include_locked {
-                    continue;
-                }
-                let copy = match item {
-                    BoardItem::Zone(zone) => {
-                        if !skip_layer_filter && !contains_all(ref_zone.layers.and(target_zone.layers), zone.layers) {
-                            continue;
-                        }
-                        transformed(item, fixup_net(board, zone.net, &compat.matching))
-                    }
-                    other => {
-                        let layer = item_layer(other);
-                        if !skip_layer_filter && (!ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer)) {
-                            continue;
-                        }
-                        transformed(item, None)
-                    }
-                };
-                let copy_id = copy.as_ref().uuid();
-                if preserve_groups {
-                    if parent_group(board, id).is_some() {
-                        group_pairs.push((id, copy_id));
-                    }
-                    reproduced.insert(id);
-                }
-                copied.groupable.push(copy_id);
-                plan.added.push(copy);
-            }
+            copy.copy_other_items(plan, copied);
         }
-
         if options.copy_placement {
-            let ref_poly = env.expr.zone_outline(ItemId::Zone(ref_area.zone as u32));
-            for (&ref_at, &target_at) in &compat.matching {
-                let (ref_fp, target_fp) = (&board.footprints[ref_at], &board.footprints[target_at]);
-                if !ref_zone.layers.contains(ref_fp.layer) || !target_zone.layers.contains(ref_fp.layer) {
-                    continue;
-                }
-                let shape = env.expr.effective_shape(ItemId::Footprint(ref_at as u32), ref_fp.layer);
-                if ref_area.design_block.is_none() && !shape.as_ref().collide(&ShapeRef::PolySet(&ref_poly), 0, None, None) {
-                    continue;
-                }
-                if env.is_locked(&BoardItem::Footprint(Footprint::clone(target_fp))) && !options.include_locked {
-                    continue;
-                }
-                plan.footprints.insert(target_at, placed_footprint(board, self.max_error, ref_fp, target_fp, rot, disp));
-                copied.affected.insert(target_fp.uuid);
-                copied.groupable.push(target_fp.uuid);
-                if preserve_groups {
-                    if parent_group(board, ref_fp.uuid).is_some() {
-                        group_pairs.push((ref_fp.uuid, target_fp.uuid));
-                    }
-                    reproduced.insert(ref_fp.uuid);
-                }
-            }
+            copy.copy_placement(plan, copied);
         }
-
         if preserve_groups {
-            self.rebuild_groups(&group_pairs, &reproduced, plan);
+            self.rebuild_groups(&copy.group_pairs, &copy.reproduced, plan);
         }
 
         if !target.scratch {
@@ -605,7 +441,7 @@ impl<'a> Context<'a> {
         let board = self.env.board();
         let mut group_map: BTreeMap<Kiid, usize> = BTreeMap::new();
         for &(source, dest) in pairs {
-            let Some(parent) = parent_group(board, source) else { continue };
+            let Some(&parent) = self.env.parents.get(&source) else { continue };
             let Some(group) = board.groups.iter().find(|group| group.uuid == parent) else { continue };
             if !group.members.iter().all(|member| reproduced.contains(member)) {
                 continue;
@@ -617,12 +453,215 @@ impl<'a> Context<'a> {
                 plan.new_groups.push(BoardItem::Group(fresh));
                 plan.new_groups.len() - 1
             });
-            if let Some(old) = parent_group(board, dest) {
+            if let Some(&old) = self.env.parents.get(&dest) {
                 plan.leaving_groups.push((old, dest));
             }
             if let BoardItem::Group(fresh) = &mut plan.new_groups[at] {
                 fresh.members.push(dest);
             }
+        }
+    }
+}
+
+struct AreaCopy<'a> {
+    context: &'a Context<'a>,
+    ref_area: &'a RuleArea,
+    target: &'a RuleArea,
+    options: &'a Options,
+    compat: &'a Compat,
+    rot: EdaAngle,
+    disp: V2,
+    preserve_groups: bool,
+    group_pairs: Vec<(Kiid, Kiid)>,
+    reproduced: HashSet<Kiid>,
+}
+
+impl AreaCopy<'_> {
+    fn reproduce(&mut self, source: Kiid, copy: Kiid) {
+        if self.preserve_groups {
+            if self.context.env.parents.contains_key(&source) {
+                self.group_pairs.push((source, copy));
+            }
+            self.reproduced.insert(source);
+        }
+    }
+
+    fn transformed(&self, item: &BoardItem, net: Option<i32>) -> BoardItem {
+        let mut copy = item.clone();
+        reset_uuids(&mut copy);
+        if let Some(net) = net {
+            set_net(&mut copy, net);
+        }
+        rotate_item(&mut copy, ORIGIN, self.rot, self.context.max_error);
+        move_item(&mut copy, self.disp);
+        copy
+    }
+
+    fn copy_routing(&mut self, plan: &mut Plan, copied: &mut Copied) {
+        let (env, options) = (&self.context.env, self.options);
+        let board = env.board();
+        let (ref_area, target) = (self.ref_area, self.target);
+        let (ref_zone, target_zone) = (&board.zones[ref_area.zone], &board.zones[target.zone]);
+        let ref_nets: HashSet<i32> = self.compat.matching.keys().flat_map(|&at| board.footprints[at].pads.iter().map(|pad| pad.net)).collect();
+        let target_nets: HashSet<i32> = self.compat.matching.values().flat_map(|&at| board.footprints[at].pads.iter().map(|pad| pad.net)).collect();
+        let target_routing = env.routing_in(target);
+        let ref_routing = env.routing_in(ref_area);
+        let target_group_nets = target.group.map(|group| group_nets(board, group));
+        let target_group = target.group.map(|group| board.groups[group].uuid);
+        for item in &target_routing {
+            let id = item.as_ref().uuid();
+            let net = item_net(item);
+            if let Some(group) = target_group
+                && env.parents.get(&id) != Some(&group)
+            {
+                if env.parents.contains_key(&id) || env.is_locked(item) {
+                    continue;
+                }
+                if net <= 0 || !target_group_nets.as_ref().is_some_and(|nets| nets.contains(&net)) {
+                    continue;
+                }
+            }
+            if env.is_locked(item) && !options.include_locked {
+                continue;
+            }
+            if options.connected_routing_only && !target_nets.contains(&net) {
+                continue;
+            }
+            if plan.removed.contains(&id) {
+                continue;
+            }
+            if !target_zone.layers.contains(item_layer(item)) {
+                continue;
+            }
+            copied.affected.insert(id);
+            plan.removed.push(id);
+        }
+        for item in &ref_routing {
+            let id = item.as_ref().uuid();
+            let net = item_net(item);
+            if env.is_locked(item) && !options.include_locked {
+                continue;
+            }
+            if options.connected_routing_only && !ref_nets.contains(&net) {
+                continue;
+            }
+            let layer = item_layer(item);
+            if !ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer) {
+                continue;
+            }
+            let copy = self.transformed(item, fixup_net(board, net, &self.compat.matching));
+            let copy_id = copy.as_ref().uuid();
+            self.reproduce(id, copy_id);
+            copied.groupable.push(copy_id);
+            plan.added.push(copy);
+        }
+        let (ref_generators, target_generators) = env.generators_of(ref_area, target);
+        for &at in &target_generators {
+            let generator = &board.generators[at];
+            plan.removed.extend(generator.members.iter().copied());
+            plan.removed.push(generator.uuid);
+        }
+        for &at in &ref_generators {
+            let generator = &board.generators[at];
+            if generator.locked && !options.include_locked {
+                continue;
+            }
+            let mut members = Vec::new();
+            for member in &generator.members {
+                let Some(track) = board.tracks.iter().find(|track| track.uuid() == *member) else { continue };
+                let item = BoardItem::Track(track.clone());
+                let net = item_net(&item);
+                let copy = self.transformed(&item, fixup_net(board, net, &self.compat.matching));
+                members.push(copy.as_ref().uuid());
+                plan.added.push(copy);
+            }
+            let mut clone = BoardItem::Generator(generator.clone());
+            reset_uuids(&mut clone);
+            rotate_item(&mut clone, ORIGIN, self.rot, self.context.max_error);
+            move_item(&mut clone, self.disp);
+            if let BoardItem::Generator(clone) = &mut clone {
+                clone.members = members;
+            }
+            copied.groupable.push(clone.as_ref().uuid());
+            plan.added.push(clone);
+        }
+    }
+
+    fn copy_other_items(&mut self, plan: &mut Plan, copied: &mut Copied) {
+        let (env, options) = (&self.context.env, self.options);
+        let board = env.board();
+        let (ref_area, target) = (self.ref_area, self.target);
+        let (ref_zone, target_zone) = (&board.zones[ref_area.zone], &board.zones[target.zone]);
+        let skip_layer_filter = ref_area.design_block.is_some() && target.source == PlacementSource::GroupPlacement;
+        let source_items = env.other_items_in(ref_area);
+        let target_items = env.other_items_in(target);
+        for item in &target_items {
+            let id = item.as_ref().uuid();
+            if env.is_locked(item) && !options.include_locked {
+                continue;
+            }
+            if plan.removed.contains(&id) {
+                continue;
+            }
+            let fits = skip_layer_filter
+                || match item {
+                    BoardItem::Zone(zone) => contains_all(target_zone.layers, zone.layers),
+                    other => target_zone.layers.contains(item_layer(other)),
+                };
+            if fits {
+                copied.affected.insert(id);
+                plan.removed.push(id);
+            }
+        }
+        for item in &source_items {
+            let id = item.as_ref().uuid();
+            if env.is_locked(item) && !options.include_locked {
+                continue;
+            }
+            let copy = match item {
+                BoardItem::Zone(zone) => {
+                    if !skip_layer_filter && !contains_all(ref_zone.layers.and(target_zone.layers), zone.layers) {
+                        continue;
+                    }
+                    self.transformed(item, fixup_net(board, zone.net, &self.compat.matching))
+                }
+                other => {
+                    let layer = item_layer(other);
+                    if !skip_layer_filter && (!ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer)) {
+                        continue;
+                    }
+                    self.transformed(item, None)
+                }
+            };
+            let copy_id = copy.as_ref().uuid();
+            self.reproduce(id, copy_id);
+            copied.groupable.push(copy_id);
+            plan.added.push(copy);
+        }
+    }
+
+    fn copy_placement(&mut self, plan: &mut Plan, copied: &mut Copied) {
+        let (env, options) = (&self.context.env, self.options);
+        let board = env.board();
+        let (ref_area, target) = (self.ref_area, self.target);
+        let (ref_zone, target_zone) = (&board.zones[ref_area.zone], &board.zones[target.zone]);
+        let ref_poly = env.expr.zone_outline(ItemId::Zone(ref_area.zone as u32));
+        for (&ref_at, &target_at) in &self.compat.matching {
+            let (ref_fp, target_fp) = (&board.footprints[ref_at], &board.footprints[target_at]);
+            if !ref_zone.layers.contains(ref_fp.layer) || !target_zone.layers.contains(ref_fp.layer) {
+                continue;
+            }
+            let shape = env.expr.effective_shape(ItemId::Footprint(ref_at as u32), ref_fp.layer);
+            if ref_area.design_block.is_none() && !shape.as_ref().collide(&ShapeRef::PolySet(&ref_poly), 0, None, None) {
+                continue;
+            }
+            if (target_fp.locked || env.locked.contains(&target_fp.uuid)) && !options.include_locked {
+                continue;
+            }
+            plan.footprints.insert(target_at, placed_footprint(board, self.context.max_error, ref_fp, target_fp, self.rot, self.disp));
+            copied.affected.insert(target_fp.uuid);
+            copied.groupable.push(target_fp.uuid);
+            self.reproduce(ref_fp.uuid, target_fp.uuid);
         }
     }
 }

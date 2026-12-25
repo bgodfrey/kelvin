@@ -29,7 +29,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 fn source_counts(file: &Path) -> Result<ItemCounts, String> {
-    let archive = CadstarSchArchive::parse(&fs::read(file).map_err(|error| error.to_string())?).map_err(|error| error.0)?;
+    let archive = CadstarSchArchive::parse(&fs::read(file).map_err(|error| error.to_string())?)?;
     let schematic = &archive.schematic;
     let masters = schematic.symbols.values().filter(|sym| sym.variant_id.is_empty() || sym.variant_parent_symbol_id == sym.id);
     let symbols = masters
@@ -78,12 +78,12 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
         let mut log = WxLog::default();
         let imported = match (load_schematic_file(&file, &private, &stem, &mut log), expected_error) {
             (Ok(imported), None) => imported,
-            (Err(error), Some(message)) if error.0 == message => {
+            (Err(error), Some(message)) if error.message() == message => {
                 tally.refuse(&name, format_args!("refused as KiCad refuses it: {message}"));
                 continue;
             }
             (Err(error), _) => {
-                tally.fail(&name, format_args!("the import fails: {}", error.0));
+                tally.fail(&name, format_args!("the import fails: {error}"));
                 continue;
             }
             (Ok(_), Some(message)) => {

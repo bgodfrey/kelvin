@@ -71,7 +71,7 @@ fn flags<'a>(args: &[&'a str]) -> Result<Flags<'a>, String> {
     while let Some(word) = words.next() {
         let mut value = || words.next().copied().ok_or_else(|| format!("{word} needs a value"));
         match *word {
-            "--seed" => flags.seed = Some(value()?.parse().map_err(|_| "--seed takes a number".to_string())?),
+            "--seed" => flags.seed = Some(value()?.parse().map_err(|_| "--seed takes a number")?),
             "--variant" => {
                 flags.variant = match value()? {
                     "generated" => Variant::Generated,
@@ -89,7 +89,7 @@ fn flags<'a>(args: &[&'a str]) -> Result<Flags<'a>, String> {
             }
             "--root" => flags.root = Some(absolute(value()?)?),
             "--kelvin" => flags.kelvin = Some(absolute(value()?)?),
-            "--timeout" => flags.timeout = value()?.parse().map_err(|_| "--timeout takes seconds".to_string())?,
+            "--timeout" => flags.timeout = value()?.parse().map_err(|_| "--timeout takes seconds")?,
             "--dry" => flags.dry = true,
             other if other.starts_with("--") => return Err(format!("unknown flag {other}\n{USAGE}")),
             other => flags.rest.push(other),
@@ -112,7 +112,7 @@ fn list_arms() {
             println!("  skill: {}", if spec.has_skill_tool() { "installed by kelvin ax setup" } else { "none" });
         } else {
             for dir in &spec.skill {
-                let bytes = fs::metadata(dir.join("SKILL.md")).map(|meta| meta.len()).unwrap_or(0);
+                let bytes = fs::metadata(dir.join("SKILL.md")).map_or(0, |meta| meta.len());
                 println!("  skill: {} ({bytes} bytes)", dir.display());
             }
         }

@@ -45,13 +45,13 @@ pub fn generate(rng: &mut Rng) -> Result<Draft, String> {
     let copper_layers = 2 + 2 * rng.below(3) as u32;
     let dielectrics = (0..copper_layers - 1).map(|_| [0.2, 0.4, 0.5, 0.8, 1.0, 1.2, 1.5, 1.6][rng.below(8)]).collect::<Vec<_>>();
     let extra = rng.between(1, 3);
-    let names = rng.take(EXTRA_CLASSES.iter().map(|name| name.to_string()).collect(), extra);
+    let names = rng.take(EXTRA_CLASSES.iter().map(std::string::ToString::to_string).collect(), extra);
     let widths = rng.take(vec![0.15, 0.25, 0.4, 0.6, 0.8, 1.0, 1.2], extra);
     let mut classes = vec![ClassWant { name: "Default".to_string(), track_width: [0.2, 0.25, 0.3, 0.5][rng.below(4)], clearance: [0.15, 0.2, 0.25][rng.below(3)] }];
     for (name, track_width) in names.into_iter().zip(widths) {
         classes.push(ClassWant { name, track_width, clearance: [0.15, 0.2, 0.25, 0.3, 0.4, 0.5][rng.below(6)] });
     }
-    let var_names = rng.take(VARIABLE_NAMES.iter().map(|name| name.to_string()).collect(), 2);
+    let var_names = rng.take(VARIABLE_NAMES.iter().map(std::string::ToString::to_string).collect(), 2);
     let variables = vec![
         (var_names[0].clone(), format!("{}-{}", VARIABLE_WORDS[rng.below(VARIABLE_WORDS.len())], rng.between(10, 99))),
         (var_names[1].clone(), format!("{}-{}", ["LOT", "SN", "BUILD"][rng.below(3)], rng.between(100, 999))),
@@ -113,7 +113,7 @@ pub fn grade(_kicad: &Kicad, work: &Path, _seed: &Path, job: &Job, wanted: &Want
         let hit = variables.and_then(|map| map.get(name)).and_then(Value::as_str);
         verdicts.push(Verdict::new(&format!("text variable {name}"), hit == Some(value.as_str()), hit.map_or_else(|| format!("{name} is missing"), |found| format!("{name} = {found}, wanted {value}"))));
     }
-    let variable_count = variables.map_or(0, |map| map.len());
+    let variable_count = variables.map_or(0, serde_json::Map::len);
     verdicts.push(Verdict::new("text variable set", variable_count == wanted.variables.len(), format!("{variable_count} variables, wanted {}", wanted.variables.len())));
     let board = work.join(format!("{}.kicad_pcb", job.name));
     let setup = board_setup(&board)?;

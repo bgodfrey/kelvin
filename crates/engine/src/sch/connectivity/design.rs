@@ -132,7 +132,7 @@ impl<'a> Design<'a> {
     pub fn path_human_readable(&self, sheet: usize, strip_trailing_separator: bool, escape_sheet_names: bool) -> String {
         let mut s = String::from("/");
         let levels = self.sheets[sheet].path.0.len();
-        let start = if self.schematic.top_levels.len() > 1 { 0 } else { 1 };
+        let start = usize::from(self.schematic.top_levels.len() <= 1);
         for level in start..levels {
             let name = self.sheet_name(sheet, level);
             s.push_str(&if escape_sheet_names { escape_net_name(&name) } else { name });
@@ -217,7 +217,7 @@ impl<'a> Design<'a> {
     }
 
     pub fn symbol_value(&self, screen: usize, symbol: &Symbol, sheet: usize) -> String {
-        let value = symbol.fields.iter().find(|f| f.id == FieldId::Value).map(|f| f.text.text.as_str()).unwrap_or("");
+        let value = symbol.fields.iter().find(|f| f.id == FieldId::Value).map_or("", |f| f.text.text.as_str());
         self.symbol_text(screen, symbol, value, sheet, 0)
     }
 

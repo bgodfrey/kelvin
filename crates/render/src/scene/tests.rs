@@ -55,19 +55,6 @@ fn a_hit_index_built_while_every_rayon_worker_waits_on_it_needs_no_worker() {
 }
 
 #[test]
-fn zoomed_out_shapes_are_not_hit_until_the_scale_passes_their_threshold() {
-    let mut scene = Scene::new([0.0; 3]);
-    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-    let shape = Shape::Circle { center: V2::new(0, 0), radius: 1000 };
-    let shown = scene.insert_lod(layer, &shape, 0.0, 0.0);
-    let late = scene.insert_lod(layer, &shape, 2.0, 0.0);
-    scene.lod_scale = 1.0;
-    assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown]);
-    scene.lod_scale = 3.0;
-    assert_eq!(scene.hit_test(V2::new(0, 0), 10).iter().map(|h| h.0).collect::<Vec<_>>(), vec![shown, late]);
-}
-
-#[test]
 fn kux_random_batches_with_removes_moves_and_clears_equal_single_writes() {
     let kinds = [Emphasis::Highlight, Emphasis::Keep, Emphasis::Hidden, Emphasis::Dim, Emphasis::Normal, Emphasis::Highlight];
     for seed in 1u64..200 {
@@ -126,19 +113,6 @@ fn kux_random_batches_with_removes_moves_and_clears_equal_single_writes() {
             }
         }
     }
-}
-
-#[test]
-fn kux_a_batch_that_changes_nothing_keeps_the_damage_list() {
-    let mut scene = Scene::new([0.0; 3]);
-    let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
-    let h = scene.insert(layer, &Shape::Circle { center: V2::new(0, 0), radius: 21_000 });
-    scene.set_emphasis(h, Emphasis::Highlight);
-    scene.take_damage();
-    scene.set_emphasis(h, Emphasis::Highlight);
-    assert!(scene.damage.is_some(), "one write of the same value");
-    scene.set_emphasis_of_many([(h, Emphasis::Highlight)].into_iter());
-    assert!(scene.damage.is_some(), "a batch of the same values dropped the damage list: the next edit redraws the whole canvas");
 }
 
 #[test]

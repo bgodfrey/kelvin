@@ -72,7 +72,7 @@ fn summary_schema() -> Value {
 fn find_schema() -> Value {
     object(
         json!({
-            "kind": { "enum": ["part", "symbol", "power", "pad", "hole", "net", "track", "via", "zone", "shape", "graphic", "pin", "label", "sheet", "field", "text", "wire"] },
+            "kind": { "enum": ["part", "symbol", "power", "pad", "hole", "net", "track", "via", "zone", "shape", "graphic", "pin", "label", "sheet", "field", "text", "wire", "junction", "sheet_pin", "group"] },
             "ref": { "type": "string", "description": "Ref glob." },
             "value": { "type": "string", "description": "Value glob." },
             "net": { "type": "string", "description": "Net glob." },
@@ -96,7 +96,7 @@ fn check_schema() -> Value {
         json!({
             "erc": { "type": "boolean" },
             "review": { "type": "boolean" },
-            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal." },
+            "checks": { "type": "array", "items": { "type": "string" }, "description": "Review: power, decoupling, crystal, pairs, thermal, fab." },
             "pin": { "type": "boolean" },
             "box": mm_box(),
             "near": place(),

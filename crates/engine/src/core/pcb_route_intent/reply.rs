@@ -54,7 +54,7 @@ impl DesignIntent {
         let cursor = args.opt_text("cursor").unwrap_or("");
         let selected = args.opt_texts("nets");
         if let Some(nets) = selected {
-            if let Some(name) = nets.iter().find(|net| board.find_net_by_name(net).is_none()) {
+            if let Some(name) = nets.iter().find(|net| crate::core::pcb_net_query::named_net(board, net).is_none()) {
                 return Err(CommandError::argument("nets", format!("unknown net {name:?}")));
             }
         }

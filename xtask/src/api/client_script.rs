@@ -25,7 +25,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, name: &str, snapshot: 
     let headless = |what: &str| error(token, ApiStatusCode::AsUnimplemented, &format!("{what} needs the editor of Kelvin: `kelvin api serve` has no tool manager"));
     let action = request(token, &cmd::RunAction { action: "pcbnew.Control.zoomFitScreen".to_string() });
     send(tally, "RunAction (headless)", action, headless("RunAction"));
-    let interactive = request(token, &bc::InteractiveMoveItems { board: Some(document.clone()), items: Vec::new() });
+    let interactive = request(token, &bc::InteractiveMoveItems { board: Some(document), items: Vec::new() });
     send(tally, "InteractiveMoveItems (headless)", interactive, headless("InteractiveMoveItems"));
     let clear = || request(token, &cmd::ClearSelection { header: header.clone() });
     let save_selection = || request(token, &cmd::SaveSelectionToString {});

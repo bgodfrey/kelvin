@@ -40,11 +40,11 @@ fn sanitized(requested: Lset, copper_layers: i64) -> Lset {
 
 fn set_enabled_layers(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Array(names) = args.json("layers") else {
-        return Err(CommandError::argument("layers", "the value is a list".to_string()));
+        return Err(CommandError::bad_argument("layers", "the value is a list"));
     };
     let count = args.int("copper_layers");
     if !(0..=32).contains(&count) || count % 2 != 0 {
-        return Err(CommandError::argument("copper_layers", "the value is an even number from 0 to 32".to_string()));
+        return Err(CommandError::bad_argument("copper_layers", "the value is an even number from 0 to 32"));
     }
     let mut requested = Lset::EMPTY;
     for (index, name) in names.iter().enumerate() {
@@ -55,7 +55,7 @@ fn set_enabled_layers(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let enabled = sanitized(requested, count);
     let board = commit.design().pcb();
     let previous = board.enabled_layers;
-    let removed: Vec<PcbLayerId> = previous.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).collect();
+    let removed: Vec<PcbLayerId> = previous.without(enabled).seq().filter(|&layer| has_items_on_layer(board, layer)).collect();
     let mut mask = enabled;
     for layer in [F_CU, B_CU, F_CRTYD, B_CRTYD, EDGE_CUTS, MARGIN] {
         mask.set(layer);

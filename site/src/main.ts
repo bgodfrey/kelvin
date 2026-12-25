@@ -9,6 +9,7 @@ import './styles/polish.css';
 import './styles/cta.css';
 import './styles/copper.css';
 import './styles/performance.css';
+import './styles/autorouter.css';
 import './styles/views.css';
 import copy from './content/copy.json';
 import { buildIntro, initIntro } from './ui/intro';
@@ -18,6 +19,7 @@ import { watchSections } from './ui/thermo';
 import { buildHero } from './ui/hero';
 import { buildSpeed } from './ui/speed';
 import { buildAgents } from './ui/agents';
+import { buildAutorouter } from './ui/autorouter';
 import { buildViews } from './ui/views';
 import { buildEverything } from './ui/everything';
 import { buildPalette } from './ui/palette';
@@ -34,6 +36,7 @@ main.append(
   buildHero(),
   buildSpeed(),
   buildAgents(),
+  buildAutorouter(),
   buildViews(),
   buildPalette(),
   buildEverything(),

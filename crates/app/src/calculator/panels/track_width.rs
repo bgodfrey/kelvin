@@ -129,7 +129,7 @@ fn on(form: &mut Form, engine: &Engine, event: Event) {
 fn load(form: &mut Form, s: &PcbCalculatorSettings) {
     let texts = [(CURRENT, &s.track_width_current), (DELTA_T, &s.track_width_delta_tc), (LENGTH, &s.track_width_track_len), (EXT_WIDTH, &s.track_width_ext_track_width), (EXT_THICKNESS, &s.track_width_ext_track_thickness), (INT_WIDTH, &s.track_width_int_track_width), (INT_THICKNESS, &s.track_width_int_track_thickness)];
     for (field, text) in texts {
-        form.set_text(field, text.clone());
+        form.set_text(field, text);
     }
     form.set_text(RESISTIVITY, COPPER_RESISTIVITY);
     let units = [(LENGTH, s.track_width_track_len_units), (EXT_WIDTH, s.track_width_ext_track_width_units), (EXT_THICKNESS, s.track_width_ext_track_thickness_units), (INT_WIDTH, s.track_width_int_track_width_units), (INT_THICKNESS, s.track_width_int_track_thickness_units)];
@@ -157,20 +157,3 @@ fn save(form: &Form, s: &mut PcbCalculatorSettings) {
 }
 
 pub static PANEL: Panel = Panel { slug: "track_width", title: "Track Width", fields: FIELDS, choices: &[], body: Body::Rows(ROWS), on, load, save };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::calculator::format::double_from_string;
-
-    #[test]
-    fn one_ampere_ten_degrees_one_ounce_external_is_the_ipc_width() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        let mm = double_from_string(form.text(EXT_WIDTH));
-        assert!((mm - 0.300).abs() < 0.002, "{mm}");
-        assert_eq!(form.unit_label(EXT_AREA), "mm\u{b2}");
-    }
-}

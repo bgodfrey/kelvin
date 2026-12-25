@@ -168,8 +168,8 @@ mod tests {
         assert_eq!(std::fs::read(project.with_extension("kicad_pcb")).unwrap(), board);
         let elsewhere = ask(&mut s, "project", json!({ "name": "project.unarchive", "args": { "archive": zip, "dest": out.join("elsewhere") } }));
         assert!(elsewhere.try_recv().map_or(true, |answer| answer.is_ok()));
-        std::fs::remove_dir_all(folder).unwrap();
-        std::fs::remove_dir_all(out).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&folder).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&out).unwrap();
     }
 
     #[test]
@@ -188,6 +188,6 @@ mod tests {
         }
         assert!(s.agents.pending.is_none() && s.doc.agent.proposal.is_none());
         assert_eq!(s.engine.as_ref().unwrap().revision(), revision);
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

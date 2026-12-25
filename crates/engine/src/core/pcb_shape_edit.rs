@@ -80,7 +80,7 @@ fn heal_shapes(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if found.is_empty() {
-        return Err(CommandError::argument("ids", "no graphic segment, arc or bezier among the ids".to_string()));
+        return Err(CommandError::bad_argument("ids", "no graphic segment, arc or bezier among the ids"));
     }
     let ids: Vec<Kiid> = found.iter().map(|(_, id, _)| *id).collect();
     refuse_locked(commit, &ids)?;
@@ -113,7 +113,7 @@ fn positive_tolerance(args: &Args) -> Result<i32, CommandError> {
     i32::try_from(args.int("tolerance"))
         .ok()
         .filter(|&tolerance| tolerance > 0)
-        .ok_or_else(|| CommandError::argument("tolerance", "The tolerance must be greater than 0.".to_string()))
+        .ok_or_else(|| CommandError::bad_argument("tolerance", "The tolerance must be greater than 0."))
 }
 
 fn simplify_chain(chain: &mut LineChain, tolerance: i32) {
@@ -160,7 +160,7 @@ fn simplify_polygons(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         }
     }
     if found.is_empty() {
-        return Err(CommandError::argument("ids", "no graphic polygon or zone among the ids".to_string()));
+        return Err(CommandError::bad_argument("ids", "no graphic polygon or zone among the ids"));
     }
     let ids: Vec<Kiid> = found.iter().map(|(_, id, _)| *id).collect();
     refuse_locked(commit, &ids)?;

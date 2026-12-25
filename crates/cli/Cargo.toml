@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "kelvin"
 path = "src/main.rs"
@@ -17,3 +20,6 @@ kelvin-engine.workspace = true
 kelvin-render.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+mimalloc = { version = "0.1", features = ["v2","no_thp"] }

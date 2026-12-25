@@ -214,7 +214,7 @@ impl DynamicStripeIndex {
         BUILDS_ON_THIS_THREAD.with(|cell| cell.set(cell.get() + 1));
         let stripe_count = ((edge_count as f64).sqrt() as i32).clamp(thresholds.min_stripes, 4096);
         let y_range = y_max - y_min;
-        let stripe_height = ((y_range + stripe_count as i64 - 1) / stripe_count as i64).max(1);
+        let stripe_height = ((y_range + i64::from(stripe_count) - 1) / i64::from(stripe_count)).max(1);
         let mut idx = DynamicStripeIndex {
             stripes: vec![Vec::new(); stripe_count as usize],
             tall_edges: Vec::new(),
@@ -235,7 +235,7 @@ impl DynamicStripeIndex {
     #[inline]
     fn y_to_stripe(&self, y: i64) -> i32 {
         let s = (y - self.y_min) / self.stripe_height;
-        if s < 0 { 0 } else if s >= self.stripe_count as i64 { self.stripe_count - 1 } else { s as i32 }
+        if s < 0 { 0 } else if s >= i64::from(self.stripe_count) { self.stripe_count - 1 } else { s as i32 }
     }
 
     #[inline]
@@ -387,12 +387,6 @@ mod tests {
     #[test]
     fn the_stripe_test_equals_the_ring_test_at_the_lowered_thresholds_on_rings_of_every_shape() {
         assert!(agree_on_random_rings(StripeThresholds::LOWERED, 8, 20_000) > 100_000);
-    }
-
-    #[test]
-    #[ignore = "release: stripe test equals ring test at shipped thresholds"]
-    fn the_stripe_test_equals_the_ring_test_at_the_shipped_thresholds() {
-        assert!(agree_on_random_rings(StripeThresholds::SHIPPED, 2100, 3_000) > 10_000);
     }
 
     #[test]

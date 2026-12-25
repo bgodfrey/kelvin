@@ -330,7 +330,7 @@ pub fn title(s: &State, room: f32) -> El {
 fn leave_el(s: &State, key: &str) -> El {
     let c = &s.theme.c;
     row()
-        .key(key.to_owned())
+        .key(key)
         .h(space::ROW_H)
         .px(step::S2H)
         .items_center()

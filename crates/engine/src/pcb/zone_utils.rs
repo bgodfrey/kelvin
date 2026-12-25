@@ -94,17 +94,17 @@ fn compute_constraint(pair: &ZoneOverlapPair, board: &Board, outlines: &[ShapePo
             }
         }
     };
-    let shared = pair.shared_layers.seq();
+    let shared = pair.shared_layers;
     for footprint in &board.footprints {
         for pad in &footprint.pads {
-            if shared.iter().any(|&layer| pad.is_on_layer(layer)) {
+            if shared.seq().any(|layer| pad.is_on_layer(layer)) {
                 count_if_in_overlap(pad.pos, pad.net);
             }
         }
     }
     for track in &board.tracks {
         if let BoardTrack::Via(via) = track
-            && shared.iter().any(|&layer| via.is_on_layer(layer, board))
+            && shared.seq().any(|layer| via.is_on_layer(layer, board))
         {
             count_if_in_overlap(via.pos, via.net);
         }

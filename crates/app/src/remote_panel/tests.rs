@@ -18,7 +18,7 @@ fn panel(s: &State) -> &RemotePanel {
 }
 
 fn offline_downloads() -> SymbolDownloadManager {
-    SymbolDownloadManager::with_handler(Box::new(|_| Err("no network in a test".to_owned())))
+    SymbolDownloadManager::with_handler(Box::new(|_| Err("no network in a test".into())))
 }
 
 pub(super) fn opened(name: &str, client: fn() -> RemoteProviderClient, global: bool) -> (State, PathBuf, String) {

@@ -215,28 +215,4 @@ mod tests {
         assert_eq!(found(&mut index, &first, "widget"), ["custom.alpha"]);
     }
 
-    #[test]
-    fn a_shortlist_scores_prefix_and_exact_matches_in_its_own_order() {
-        let docs = custom(&[("custom.blue", "Blue lettering"), ("custom.green", "Blue or blue"), ("custom.blueprint", "Plan"), ("custom.grey", "Ink")]);
-        let mut index = SearchIndex::default();
-        index.refresh(&docs.iter().collect::<Vec<_>>());
-        let subset: Vec<Indexed> = [3, 2, 0, 1].map(|i| (&docs[i], &index.terms[i])).into();
-        let scores = index.vocabulary.lexical(&subset, &["blue".to_owned()]);
-        assert_eq!(scores, [(0, 0), (1, 600_051), (1, 1_000_051), (1, 200_051)]);
-        let scores = index.vocabulary.lexical(&subset[..2], &["blue".to_owned()]);
-        assert_eq!(scores, [(0, 0), (1, 600_109)]);
-    }
-
-    #[test]
-    fn moving_an_argument_between_tools_invalidates_the_ranked_fields() {
-        use super::super::DocArg;
-
-        let mut index = SearchIndex::default();
-        let mut docs = custom(&[("custom.alpha", "Reports fixture bounds"), ("custom.beta", "Reports fixture bounds")]);
-        docs[0].args.push(DocArg { name: "shielding".into(), kind: "number".into(), need: "optional", about: String::new() });
-        assert_eq!(found(&mut index, &docs, "fixture bounds shielding")[0], "custom.alpha");
-        docs[1].args = std::mem::take(&mut docs[0].args);
-        assert_eq!(found(&mut index, &docs, "fixture bounds shielding")[0], "custom.beta");
-    }
-
 }

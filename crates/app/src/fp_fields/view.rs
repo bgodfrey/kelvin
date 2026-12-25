@@ -88,7 +88,7 @@ fn cell(t: &FpFields, at: usize, column: usize, c: &Colors) -> El {
     let ink = if locked { c.ink_muted } else if changed || draft.id.is_empty() { c.accent } else { c.ink };
     let flips = spec.kind == Kind::Flag;
     let face = if flips { ty::LABEL } else { ty::FIGURE };
-    let body = text(shown.clone()).font(face).color(ink).truncate().help_when_truncated(shown.clone());
+    let body = text(&shown).font(face).color(ink).truncate().help_when_truncated(&shown);
     sized(cells::frame(cell_key(at, column), active, c).child(body), column)
         .cursor(if flips { Cursor::Pointer } else { Cursor::Text })
         .label(format!("{}: {shown}", spec.label))

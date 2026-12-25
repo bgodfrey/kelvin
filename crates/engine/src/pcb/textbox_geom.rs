@@ -30,7 +30,7 @@ pub fn corners_in_sequence(shape: &EdaShape, max_error: i32, angle: EdaAngle) ->
     } else if angle == ANGLE_270 {
         return [V2::new(right, top), V2::new(right, bottom), V2::new(left, bottom), V2::new(left, top)];
     }
-    let mut corners: Vec<V2> = shape.poly.iter().flat_map(|polygon| polygon.first()).flat_map(|chain| chain.points.iter().copied()).collect();
+    let mut corners: Vec<V2> = shape.poly.iter().filter_map(|polygon| polygon.first()).flat_map(|chain| chain.points.iter().copied()).collect();
     while corners.len() < 4 {
         let last = corners.last().copied().unwrap_or_default();
         corners.push(last + V2::new(10, 10));

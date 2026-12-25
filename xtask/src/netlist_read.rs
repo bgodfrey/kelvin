@@ -39,7 +39,7 @@ fn token_count(text: &str, token: &str) -> usize {
             escaped = true;
         } else if byte == b'"' {
             quoted = !quoted;
-        } else if !quoted && text[at..].starts_with(token) && bytes.get(at + token.len()).is_none_or(|next| next.is_ascii_whitespace()) {
+        } else if !quoted && text[at..].starts_with(token) && bytes.get(at + token.len()).is_none_or(u8::is_ascii_whitespace) {
             count += 1;
         }
     }

@@ -104,8 +104,18 @@ fn push_number(ctx: &mut PcbContext, value: bool) {
     ctx.push(Arc::new(Value::from_f64(if value { 1.0 } else { 0.0 })));
 }
 
-fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<String> {
-    let arg = ctx.pop().as_string();
+struct StringArgument(Arc<Value>);
+
+impl std::ops::Deref for StringArgument {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+fn string_argument(ctx: &mut PcbContext, message: &str) -> Option<StringArgument> {
+    let arg = StringArgument(ctx.pop());
     if arg.is_empty() {
         if ctx.has_error_callback() {
             ctx.report_error(message);
@@ -123,10 +133,10 @@ fn board_and_item<'b>(ctx: &PcbContext<'b>, vref: Option<&dyn VarRef<PcbExpr>>) 
 
 fn from_to(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let item = object_of(ctx, vref);
-    let to = ctx.pop().as_string();
-    let from = ctx.pop().as_string();
+    let to = ctx.pop();
+    let from = ctx.pop();
     let on_path = match (item, ctx.env.board) {
-        (Some(item), Some(board)) => board.is_on_from_to_path(item, &from, &to),
+        (Some(item), Some(board)) => board.is_on_from_to_path(item, from.as_str(), to.as_str()),
         _ => false,
     };
     push_number(ctx, on_path);
@@ -134,7 +144,7 @@ fn from_to(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 
 fn exists_on_layer(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let item = object_of(ctx, vref);
-    let layer_name = ctx.pop().as_string();
+    let layer_name = StringArgument(ctx.pop());
     let Some((board, item)) = item.and_then(|item| Some((ctx.env.board?, item))) else {
         push_number(ctx, false);
         return;
@@ -150,9 +160,9 @@ fn exists_on_layer(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let mask = choices.matching(&layer_name);
     let result = if ctx.has_error_callback() {
         if !choices.any_match(&layer_name) {
-            ctx.report_error(&format!("Unrecognized layer '{layer_name}'"));
+            ctx.report_error(&format!("Unrecognized layer '{}'", &*layer_name));
         }
-        mask.seq().into_iter().any(|layer| item.is_on_layer(board.board, layer))
+        mask.seq().any(|layer| item.is_on_layer(board.board, layer))
     } else {
         item.layer_set(board.board).and(mask).any()
     };
@@ -168,7 +178,7 @@ fn is_plated(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     push_number(ctx, result);
 }
 
-fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) -> bool {
+pub(crate) fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) -> bool {
     let fp = &board.board.footprints[footprint];
     if selector.is_empty() {
         return false;
@@ -183,7 +193,7 @@ fn test_footprint_selector(board: &ExprBoard, footprint: usize, selector: &str) 
     }
 }
 
-fn collides_with_courtyard(board: &ExprBoard, item: ItemId, thin: Option<&Shape>, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
+pub(crate) fn collides_with_courtyard(board: &ExprBoard, item: ItemId, thin: Option<&Shape>, layer: PcbLayerId, footprint: usize, side: PcbLayerId) -> bool {
     let courtyard = board.courtyard(footprint, side);
     if courtyard.outline_count() == 0 {
         return false;
@@ -250,8 +260,8 @@ fn courtyard_function(
     let layer = ctx.env.layer;
     let thin = ctx.env.thin_edge(item);
     let transient = board.is_transient(item) || thin.is_some();
-    let memoize = !transient && selector != "A" && selector != "B";
-    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    let memoize = !transient && !matches!(&*selector, "A" | "B");
+    let key = (item, selector.to_string(), layer, ctx.env.constraint);
     if memoize {
         if let Some(whole) = board.memo.courtyard_results[which as usize].get(&key) {
             push_number(ctx, whole);
@@ -390,8 +400,8 @@ fn do_intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>, 
     };
     let layer = ctx.env.layer;
     let transient = board.is_transient(item) || ctx.env.thin_edge(item).is_some();
-    let memoize = !transient && selector != "A" && selector != "B";
-    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    let memoize = !transient && !matches!(&*selector, "A" | "B");
+    let key = (item, selector.to_string(), layer, ctx.env.constraint);
     if memoize {
         if let Some(whole) = board.memo.area_results.get(&key) {
             push_number(ctx, whole);
@@ -461,7 +471,7 @@ fn intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn footprint_to_poly_set(board: &ExprBoard, footprint: u32, layer: PcbLayerId, max_error: i32, buffer: &mut ShapePolySet) {
     let flashed = |pad: usize| flash_layer(board, ItemId::Pad { footprint, pad: pad as u32 }, layer);
     footprint_pads_to_poly_set(board.board, footprint as usize, buffer, layer, 0, max_error, ErrorLoc::Outside, flashed);
-    transform_fp_shapes_to_poly_set(board.board, &board.board.footprints[footprint as usize], buffer, layer, 0, max_error, ErrorLoc::Outside, true, true, false);
+    transform_fp_shapes_to_poly_set(board.board, board.board.footprint(footprint), buffer, layer, 0, max_error, ErrorLoc::Outside, true, true, false);
 }
 
 fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
@@ -475,8 +485,8 @@ fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let layer = ctx.env.layer;
     let candidate = ctx.env.thin_edge(item).filter(|shape| matches!(shape.as_ref(), Shape::PolySet(_)));
     let transient = board.is_transient(item) || candidate.is_some();
-    let memoize = !transient && selector != "A" && selector != "B";
-    let key = (item, selector.clone(), layer, ctx.env.constraint);
+    let memoize = !transient && !matches!(&*selector, "A" | "B");
+    let key = (item, selector.to_string(), layer, ctx.env.constraint);
     if memoize {
         if let Some(whole) = board.memo.enclosed_results.get(&key) {
             push_number(ctx, whole);
@@ -698,7 +708,7 @@ fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let name = ctx.pop().as_string();
     let text = match item.zip(ctx.env.board) {
         Some((ItemId::Footprint(index), board)) => {
-            let fp = &board.board.footprints[index as usize];
+            let fp = board.board.footprint(index);
             fp.field_by_name(&name).map(|f| fp.fields[f].text.base.text.clone()).unwrap_or_default()
         }
         _ => String::new(),
@@ -709,7 +719,7 @@ fn get_field(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let Some(name) = string_argument(ctx, "Missing netclass name argument to hasNetclass()") else { return };
     let result = board_and_item(ctx, vref).is_some_and(|(board, item)| {
-        is_connected(board.board, item) && board.net_class_of(item).contains_netclass_with_name(&name)
+        is_connected(board.board, item) && board.effective_net_class(item).contains_netclass_with_name(&name)
     });
     push_number(ctx, result);
 }
@@ -717,7 +727,7 @@ fn has_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn has_exact_netclass(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
     let Some(name) = string_argument(ctx, "Missing netclass name argument to hasExactNetclass()") else { return };
     let result = board_and_item(ctx, vref)
-        .is_some_and(|(board, item)| is_connected(board.board, item) && board.net_class_of(item).is_named(&name));
+        .is_some_and(|(board, item)| is_connected(board.board, item) && board.effective_net_class(item).shared_name() == *name);
     push_number(ctx, result);
 }
 

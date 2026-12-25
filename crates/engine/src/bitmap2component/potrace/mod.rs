@@ -10,10 +10,18 @@ pub struct DPoint {
     pub y: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tag {
-    Curveto,
-    Corner,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Segment {
+    Curveto { control1: DPoint, control2: DPoint, end: DPoint },
+    Corner { vertex: DPoint, end: DPoint },
+}
+
+impl Segment {
+    pub fn end(&self) -> DPoint {
+        match *self {
+            Segment::Curveto { end, .. } | Segment::Corner { end, .. } => end,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,13 +68,17 @@ impl Bitmap {
         Bitmap { w, h, bits: vec![false; (w.max(0) as usize) * (h.max(0) as usize)] }
     }
 
+    fn position(&self, x: i32, y: i32) -> Option<usize> {
+        ((0..self.w).contains(&x) && (0..self.h).contains(&y)).then(|| (y as usize) * (self.w as usize) + x as usize)
+    }
+
     pub fn get(&self, x: i32, y: i32) -> bool {
-        x >= 0 && x < self.w && y >= 0 && y < self.h && self.bits[(y as usize) * (self.w as usize) + x as usize]
+        self.position(x, y).is_some_and(|at| self.bits[at])
     }
 
     pub fn set(&mut self, x: i32, y: i32, value: bool) {
-        if x >= 0 && x < self.w && y >= 0 && y < self.h {
-            self.bits[(y as usize) * (self.w as usize) + x as usize] = value;
+        if let Some(at) = self.position(x, y) {
+            self.bits[at] = value;
         }
     }
 
@@ -75,78 +87,20 @@ impl Bitmap {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-pub struct PrivCurve {
-    pub tag: Vec<Option<Tag>>,
-    pub c: Vec<[DPoint; 3]>,
-    pub vertex: Vec<DPoint>,
-    pub alpha: Vec<f64>,
-    pub alpha0: Vec<f64>,
-    pub beta: Vec<f64>,
-}
-
-impl PrivCurve {
-    pub fn new(n: usize) -> PrivCurve {
-        PrivCurve { tag: vec![None; n], c: vec![[DPoint::default(); 3]; n], vertex: vec![DPoint::default(); n], alpha: vec![0.0; n], alpha0: vec![0.0; n], beta: vec![0.0; n] }
-    }
-
-    pub fn n(&self) -> usize {
-        self.tag.len()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Sums {
-    pub x: f64,
-    pub y: f64,
-    pub x2: f64,
-    pub xy: f64,
-    pub y2: f64,
-}
-
 #[derive(Clone, Debug)]
-pub struct PrivPath {
+pub(crate) struct PrivPath {
     pub(crate) pt: Vec<(i32, i32)>,
     pub(crate) area: i32,
     pub(crate) sign: Sign,
-    pub(crate) lon: Vec<i32>,
-    pub(crate) x0: i32,
-    pub(crate) y0: i32,
-    pub(crate) sums: Vec<Sums>,
-    pub(crate) po: Vec<i32>,
-    pub(crate) curve: PrivCurve,
-    pub(crate) ocurve: PrivCurve,
-}
-
-impl PrivPath {
-    pub(crate) fn new(pt: Vec<(i32, i32)>, area: i32, sign: Sign) -> PrivPath {
-        PrivPath { pt, area, sign, lon: Vec::new(), x0: 0, y0: 0, sums: Vec::new(), po: Vec::new(), curve: PrivCurve::default(), ocurve: PrivCurve::default() }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct Curve {
-    pub tag: Vec<Tag>,
-    pub c: Vec<[DPoint; 3]>,
 }
 
 #[derive(Clone, Debug)]
 pub struct TracedPath {
     pub area: i32,
     pub sign: Sign,
-    pub curve: Curve,
+    pub curve: Vec<Segment>,
 }
 
 pub fn trace(params: &Params, bm: &Bitmap) -> Vec<TracedPath> {
-    let mut paths = decompose::bm_to_pathlist(bm, params);
-    for p in &mut paths {
-        trace::process_path(p, params);
-    }
-    paths
-        .into_iter()
-        .map(|p| {
-            let final_curve = if params.opticurve { p.ocurve } else { p.curve };
-            TracedPath { area: p.area, sign: p.sign, curve: Curve { tag: final_curve.tag.iter().map(|tag| tag.unwrap_or(Tag::Corner)).collect(), c: final_curve.c } }
-        })
-        .collect()
+    decompose::bm_to_pathlist(bm, params).iter().map(|path| TracedPath { area: path.area, sign: path.sign, curve: trace::process_path(path, params) }).collect()
 }

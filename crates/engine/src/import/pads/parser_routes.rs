@@ -454,11 +454,8 @@ impl Parser {
                         text.font_face = line[bracket_start + 1..face_end].to_string();
                     }
                     _ => {
-                        let mut rest = fiss.rest();
-                        if rest.starts_with(' ') {
-                            rest.remove(0);
-                        }
-                        text.font_face = rest;
+                        let face = fiss.rest();
+                        face.strip_prefix(' ').unwrap_or(face).clone_into(&mut text.font_face);
                     }
                 }
             }

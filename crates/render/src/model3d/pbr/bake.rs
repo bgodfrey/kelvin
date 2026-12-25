@@ -120,8 +120,8 @@ pub fn slope_texture(device: &wgpu::Device, scene: &StudioScene) -> wgpu::Textur
 
 pub fn bake_slope(device: &wgpu::Device, queue: &wgpu::Queue, mipper: &mut Mipper, surface: &wgpu::Texture, slope: &wgpu::Texture, scene: &StudioScene, shown: [[f32; 4]; 2]) {
     let size = (scene.surface_size[0], scene.surface_size[1]);
-    let mm = [scene.extent[0] / scene.units_per_mm, scene.extent[1] / scene.units_per_mm];
-    let texel_mm = [mm[0] / size.0 as f32, mm[1] / size.1 as f32, 0.0, 0.0];
+    let [mm_x, mm_y] = [scene.extent[0] / scene.units_per_mm, scene.extent[1] / scene.units_per_mm];
+    let texel_mm = [mm_x / size.0 as f32, mm_y / size.1 as f32, 0.0, 0.0];
     let sigma = (RELIEF_BLUR_MM / texel_mm[0].max(texel_mm[1])).max(1.2);
     let spec = |label| TextureSpec { label, size, layers: 1, mips: 1, samples: 1, format: HEIGHT_FORMAT, usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING };
     let across = texture(device, spec("studio height across")).create_view(&Default::default());

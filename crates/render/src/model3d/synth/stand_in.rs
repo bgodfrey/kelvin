@@ -33,25 +33,24 @@ pub fn with_stand_ins(board: &Board, cache: &mut ModelCache) -> io::Result<(Boar
 }
 
 pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) -> io::Result<(Board, Vec<StandIn>)> {
-    cache.load_embedded(board);
-    cache.preload_footprints(&board.footprints);
+    cache.preload_footprints(board);
     let mut display = board.clone();
     let mut made = Vec::new();
     let mut written: HashMap<String, PathBuf> = HashMap::new();
     let mut grew = false;
     for (index, footprint) in board.footprints.iter().enumerate() {
-        let base_path = cache.footprint_library_path(footprint);
+        let origin = cache.origin(board, footprint);
         let installed: Vec<(usize, String)> = footprint
             .models
             .iter()
             .enumerate()
-            .filter(|(_, model)| !model.filename.is_empty() && !cache.resolves_as_configured(&model.filename, &base_path))
-            .filter_map(|(slot, model)| Some((slot, cache.resolve_loadable(&model.filename, &base_path)?.to_string_lossy().into_owned())))
+            .filter(|(_, model)| !model.filename.is_empty() && !cache.resolves_as_configured(&model.filename, &origin))
+            .filter_map(|(slot, model)| Some((slot, cache.resolve_loadable(&model.filename, &origin)?.to_string_lossy().into_owned())))
             .collect();
         for (slot, path) in installed {
             display.footprints[index].models[slot].filename = path;
         }
-        if !is_missing(footprint, &base_path, cache) {
+        if !is_missing(footprint, &origin, cache) {
             continue;
         }
         let Some(part) = synthesize(board, footprint) else { continue };
@@ -66,7 +65,7 @@ pub(super) fn stand_ins_in(dir: &Path, board: &Board, cache: &mut ModelCache) ->
             }
         };
         display.footprints[index].models.push(Model3d { filename: file.to_string_lossy().into_owned(), offset: [0.0; 3], scale: [1.0; 3], rotation: [0.0; 3], opacity: 1.0, show: true });
-        made.push(StandIn { footprint: index, reference: footprint.reference().to_string(), package: part.package, height_estimated: part.height_estimated, file });
+        made.push(StandIn { footprint: index, reference: footprint.reference().to_owned(), package: part.package, height_estimated: part.height_estimated, file });
     }
     if grew {
         prune(dir, &written.values().collect(), CACHE_LIMIT_BYTES)?;

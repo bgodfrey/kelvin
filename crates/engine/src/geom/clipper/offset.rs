@@ -554,7 +554,7 @@ impl<'a> ClipperOffset<'a> {
                     };
                     self.path_out = ellipse(pt, radius, radius, steps);
                 } else {
-                    let d = trunc_i32(abs_delta.ceil()) as i64;
+                    let d = i64::from(trunc_i32(abs_delta.ceil()));
                     let r = Rect64::new(pt.x - d, pt.y - d, pt.x + d, pt.y + d);
                     self.path_out = r.as_path();
                 }

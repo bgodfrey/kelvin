@@ -42,7 +42,7 @@ pub fn unpack_board_shape(msg: &bt::BoardGraphicShape, nets: &mut Nets) -> Resul
     shape.locked = is_locked(msg.locked);
     shape.set_layer(layer_from_proto(msg.layer));
     shape.net = nets.unpack(msg.net.as_ref());
-    unpack_shape(&mut shape.base, &msg.shape.clone().unwrap_or_default())?;
+    unpack_shape(&mut shape.base, msg.shape.as_ref().unwrap_or(&ct::GraphicShape::default()))?;
     match &msg.solder_mask {
         Some(overrides) => {
             shape.has_solder_mask = overrides.expose_copper;
@@ -67,15 +67,13 @@ pub fn pack_board_text(ctx: &BoardCtx, text: &Text, footprint: Option<Kiid>) -> 
     }
 }
 
-pub fn unpack_board_text(msg: &bt::BoardText, mut text: Text) -> Result<Text, UnpackError> {
+pub fn unpack_board_text(msg: bt::BoardText, text: &mut Text) -> Result<(), UnpackError> {
     text.layer = layer_from_proto(msg.layer);
     text.uuid = kiid_or_random(msg.id.as_ref());
     text.knockout = msg.knockout;
     text.locked = is_locked(msg.locked);
-    let proto = msg.text.clone().unwrap_or_default();
-    unpack_text(&mut text.base, &proto)?;
-    text.base.pos = unpack_vector2(proto.position.as_ref(), "position")?;
-    Ok(text)
+    unpack_text(&mut text.base, msg.text.unwrap_or_default())?;
+    Ok(())
 }
 
 pub fn pack_board_text_box(ctx: &BoardCtx, textbox: &TextBox, footprint: Option<Kiid>) -> bt::BoardTextBox {
@@ -104,15 +102,15 @@ pub fn pack_board_text_box(ctx: &BoardCtx, textbox: &TextBox, footprint: Option<
     }
 }
 
-pub fn unpack_board_text_box(msg: &bt::BoardTextBox, mut textbox: TextBox) -> Result<TextBox, UnpackError> {
+pub fn unpack_board_text_box(msg: bt::BoardTextBox, mut textbox: TextBox) -> Result<TextBox, UnpackError> {
     textbox.uuid = kiid_or_random(msg.id.as_ref());
     textbox.layer = layer_from_proto(msg.layer);
     textbox.locked = is_locked(msg.locked);
-    let proto = msg.textbox.clone().unwrap_or_default();
+    let proto = msg.textbox.unwrap_or_default();
     textbox.shape.start = unpack_vector2(proto.top_left.as_ref(), "top_left")?;
     textbox.shape.end = unpack_vector2(proto.bottom_right.as_ref(), "bottom_right")?;
-    textbox.text.text = proto.text.clone();
-    if let Some(attributes) = &proto.attributes {
+    textbox.text.text = proto.text;
+    if let Some(attributes) = proto.attributes {
         unpack_text_attributes(&mut textbox.text, attributes)?;
         let angle = textbox.text.angle.normalized();
         textbox.text.set_text_angle(angle);
@@ -152,18 +150,19 @@ pub fn pack_field(ctx: &BoardCtx, field: &Field, footprint: Kiid) -> bt::Field {
     }
 }
 
-pub fn unpack_field(msg: &bt::Field, field: &mut Field) -> Result<(), UnpackError> {
+pub fn unpack_field(msg: bt::Field, field: &mut Field) -> Result<(), UnpackError> {
     if let Some(id) = &msg.id {
         field.id = field_id_from_proto(id.id);
     }
     if !field.is_mandatory() {
-        field.name = msg.name.clone();
+        field.name = msg.name;
     }
-    if let Some(text) = &msg.text {
-        field.text = unpack_board_text(text, field.text.clone())?;
+    let layer = msg.text.as_ref().map_or(0, |text| text.layer);
+    if let Some(text) = msg.text {
+        unpack_board_text(text, &mut field.text)?;
     }
     field.text.base.visible = msg.visible;
-    if msg.text.as_ref().map_or(0, |text| text.layer) == bt::BoardLayer::BlUnknown as i32 {
+    if layer == bt::BoardLayer::BlUnknown as i32 {
         field.text.layer = F_SILKS;
     }
     Ok(())

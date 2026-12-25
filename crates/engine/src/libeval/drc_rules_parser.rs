@@ -463,7 +463,7 @@ impl<'h, F: EnvFamily> DrcRulesParser<'h, F> {
                 match token {
                     Tok::Keyword(Kw::Track) => c.disallow_flags |= DRC_DISALLOW_TRACKS,
                     Tok::Keyword(Kw::Via) => {
-                        c.disallow_flags |= DRC_DISALLOW_THROUGH_VIAS | DRC_DISALLOW_BLIND_VIAS | DRC_DISALLOW_BURIED_VIAS | DRC_DISALLOW_MICRO_VIAS
+                        c.disallow_flags |= DRC_DISALLOW_THROUGH_VIAS | DRC_DISALLOW_BLIND_VIAS | DRC_DISALLOW_BURIED_VIAS | DRC_DISALLOW_MICRO_VIAS;
                     }
                     Tok::Keyword(Kw::ThroughVia) => c.disallow_flags |= DRC_DISALLOW_THROUGH_VIAS,
                     Tok::Keyword(Kw::BlindVia) => c.disallow_flags |= DRC_DISALLOW_BLIND_VIAS,
@@ -746,5 +746,5 @@ fn strtol(text: &str) -> i32 {
         None => (1, trimmed.strip_prefix('+').unwrap_or(trimmed)),
     };
     let end = digits.find(|c: char| !c.is_ascii_digit()).unwrap_or(digits.len());
-    (sign * digits[..end].parse::<i64>().unwrap_or(0)).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    (sign * digits[..end].parse::<i64>().unwrap_or(0)).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }

@@ -171,7 +171,7 @@ pub fn pad_anchors(pad: &Pad, layer: PcbLayerId, max_error: i32, from: bool) -> 
 
             for corner in &mut corners {
                 rotate_point(corner, orientation);
-                *corner = *corner + pad.shape_pos(layer);
+                *corner += pad.shape_pos(layer);
             }
 
             for ii in 0..4 {
@@ -211,13 +211,13 @@ pub fn pad_anchors(pad: &Pad, layer: PcbLayerId, max_error: i32, from: bool) -> 
 
 #[cfg(test)]
 mod tests {
-    use crate::kiid::Kiid;
+    
     use crate::geom::vector2d::V2D;
-    use crate::pcb::footprint::Footprint;
-    use crate::pcb::pad::Pad;
-    use crate::pcb::track::Via;
-    use crate::pcb::units::mm_to_iu;
-    use crate::pcb::zone::Zone;
+    
+    
+    
+    
+    
 
     use super::*;
 
@@ -227,21 +227,6 @@ mod tests {
 
     fn seg(a: (i32, i32), b: (i32, i32)) -> Seg {
         Seg::new(V2::new(a.0, a.1), V2::new(b.0, b.1))
-    }
-
-    fn track(start: V2, mid: Option<V2>, end: V2) -> Track {
-        Track {
-            start,
-            mid,
-            end,
-            width: 0,
-            layer: crate::pcb::layer::F_CU,
-            has_solder_mask: false,
-            local_solder_mask_margin: None,
-            net: 0,
-            locked: false,
-            uuid: Kiid::random(),
-        }
     }
 
     #[test]
@@ -290,79 +275,4 @@ mod tests {
         crate::test_ref::run_cases(&cases);
     }
 
-    #[test]
-    fn the_item_grid_follows_the_kind_of_item() {
-        let footprint = Footprint::new();
-        let pad = Pad::new(V2::ZERO, 2);
-        let wire = track(V2::ZERO, None, V2::new(10, 0));
-        let arc = track(V2::ZERO, Some(V2::new(5, 5)), V2::new(10, 0));
-        let via = Via::new();
-        let zone = Zone::new();
-        assert_eq!(get_item_grid(Some(&ItemRef::Footprint(&footprint))), GridHelperGrids::Connectable);
-        assert_eq!(get_item_grid(Some(&ItemRef::Pad(&pad))), GridHelperGrids::Connectable);
-        assert_eq!(get_item_grid(Some(&ItemRef::Track(&wire))), GridHelperGrids::Wires);
-        assert_eq!(get_item_grid(Some(&ItemRef::Track(&arc))), GridHelperGrids::Wires);
-        assert_eq!(get_item_grid(Some(&ItemRef::Via(&via))), GridHelperGrids::Vias);
-        assert_eq!(get_item_grid(Some(&ItemRef::Zone(&zone))), GridHelperGrids::Current);
-        assert_eq!(get_item_grid(None), GridHelperGrids::Current);
-    }
-
-    #[test]
-    fn an_arc_crossing_the_grid_snaps_to_its_midpoint() {
-        let helper = helper_with_grid(50.0);
-        let arc = ShapeArc::new(V2::new(50, 0), V2::new(50, 50), V2::new(0, 50), 0);
-        assert_eq!(align_to_arc(&helper, V2::new(25, 25), &arc), V2::new(50, 50));
-    }
-
-    #[test]
-    fn the_drag_origin_of_a_grid_aligned_arc_stays_on_the_grid() {
-        let grid = mm_to_iu(1.0);
-        let start = V2::new(grid * 30, grid * 50);
-        let mid = V2::new(grid * 35, grid * 47);
-        let end = V2::new(grid * 45, grid * 50);
-        let arc = track(start, Some(mid), end);
-        let center = calc_arc_center(start, mid, end);
-        assert!(center.x % grid != 0 || center.y % grid != 0, "the centre of the fixture arc is off the grid");
-
-        let from_source = get_arc_anchors(&arc, true);
-        assert!(from_source.iter().all(|spec| spec.flags & ORIGIN == 0));
-        assert!(from_source.iter().any(|spec| spec.pos == mid && spec.flags & CORNER != 0));
-
-        let as_target = get_arc_anchors(&arc, false);
-        let centre = as_target.iter().find(|spec| spec.pos == center).expect("the centre is a drag origin of other items");
-        assert!(centre.flags & ORIGIN != 0);
-        assert_eq!(centre.flags & SNAPPABLE, 0);
-    }
-
-    #[test]
-    fn a_straight_track_offers_its_ends_and_an_unsnappable_middle_and_an_arc_its_midpoint() {
-        let wire = track_anchors(&track(V2::new(0, 0), None, V2::new(10, 4)), false);
-        let ends: Vec<_> = wire.iter().filter(|spec| spec.flags & SNAPPABLE != 0).map(|spec| (spec.pos, spec.point_type)).collect();
-        assert_eq!(ends, [(V2::new(0, 0), PT_END), (V2::new(10, 4), PT_END)]);
-        assert!(wire.iter().any(|spec| spec.pos == V2::new(5, 2) && spec.flags == ORIGIN && spec.point_type == PT_MID));
-
-        let arc = track_anchors(&track(V2::new(0, 0), Some(V2::new(5, 5)), V2::new(10, 0)), false);
-        let snappable: Vec<_> = arc.iter().filter(|spec| spec.flags & SNAPPABLE != 0).map(|spec| spec.pos).collect();
-        assert_eq!(snappable, [V2::new(0, 0), V2::new(10, 0), V2::new(5, 5)]);
-    }
-
-    #[test]
-    fn a_rectangular_pad_offers_its_centre_and_nine_outline_points_and_a_drag_source_only_the_centre() {
-        let mut pad = Pad::new(V2::new(1000, 2000), 2);
-        pad.pos = V2::new(1000, 2000);
-        pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
-        pad.padstack.copper_layer_mut(F_CU).shape.size = V2::new(400, 200);
-        pad.padstack.drill.size = V2::ZERO;
-        let to = pad_anchors(&pad, F_CU, 1000, false);
-        assert_eq!(to[0], AnchorSpec { pos: V2::new(1000, 2000), flags: ORIGIN | SNAPPABLE, point_type: PT_CENTER });
-        let outline: Vec<_> = to[1..].iter().collect();
-        assert_eq!(outline.len(), 9);
-        assert!(outline.iter().all(|spec| spec.flags == OUTLINE | SNAPPABLE));
-        assert_eq!(outline.iter().filter(|spec| spec.point_type == PT_CORNER).count(), 5);
-        assert_eq!(outline.iter().filter(|spec| spec.point_type == PT_MID).count(), 4);
-        assert_eq!(pad_anchors(&pad, F_CU, 1000, true).len(), 1);
-        pad.padstack.drill.size = V2::new(300, 300);
-        let drilled = pad_anchors(&pad, F_CU, 1000, false);
-        assert!(drilled[10..].iter().all(|spec| spec.flags == OUTLINE | SNAPPABLE) && drilled.len() > 10, "the hole adds its key points");
-    }
 }

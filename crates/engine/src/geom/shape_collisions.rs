@@ -20,7 +20,7 @@ fn collide_circle_circle(
     location: Option<&mut V2>,
     mtv: Option<&mut V2>,
 ) -> bool {
-    let min_dist = clearance.wrapping_add(a.radius()).wrapping_add(b.radius()) as Ecoord;
+    let min_dist = Ecoord::from(clearance.wrapping_add(a.radius()).wrapping_add(b.radius()));
     let min_dist_sq = min_dist.wrapping_mul(min_dist);
     let delta = b.center() - a.center();
     let dist_sq = delta.squared_euclidean_norm();
@@ -100,9 +100,9 @@ fn collide_rect_circle(
         if let Some(m) = mtv {
             let delta = c - nearest;
             *m = if inside {
-                -delta.resize(((min_dist + 1) as f64 + side_dist).abs() as i32 + 1)
+                -delta.resize((f64::from(min_dist + 1) + side_dist).abs() as i32 + 1)
             } else {
-                delta.resize(((min_dist + 1) as f64 - side_dist).abs() as i32 + 1)
+                delta.resize((f64::from(min_dist + 1) - side_dist).abs() as i32 + 1)
             };
         }
         return true;
@@ -435,7 +435,7 @@ fn report_nearest_points(
         }
         if let Some(m) = mtv {
             let delta = pt_b - pt_a;
-            *m = delta.resize((clearance as f64 - (dist_sq as f64).sqrt() + 3.0) as i32);
+            *m = delta.resize((f64::from(clearance) - (dist_sq as f64).sqrt() + 3.0) as i32);
         }
         return true;
     }

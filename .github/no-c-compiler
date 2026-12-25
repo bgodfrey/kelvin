@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stands in for the C compiler and archiver of a target whose SDK the runner lacks. `cargo check`
+# runs build scripts but never links, so empty outputs are enough.
+out= prev=
+for arg in "$@"; do
+  case $arg in
+    -Fo*) out=${arg#-Fo} ;;
+    -out:*) out=${arg#-out:} ;;
+    *) case $prev in -o | -Fo | cq) out=$arg ;; esac ;;
+  esac
+  prev=$arg
+done
+[ -z "$out" ] || : > "$out"

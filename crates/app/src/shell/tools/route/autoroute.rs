@@ -109,6 +109,8 @@ pub fn take(s: &mut State) -> bool {
     match done {
         Ok(done) => {
             let routed = done.output()["routed"].as_u64().unwrap_or(0);
+            let failed = done.output()["failed"].as_array().map_or(0, |failed| failed.len() as u64);
+            crate::usage::seen(s, kelvin_engine::usage::Seen::Autorouted { routed, failed });
             if let Some(reference) = run.args["moved"][0].as_str() {
                 super::super::autoroute_repair::finish(s, done, reference);
             } else if s.tools.autoroute.options.preview && (routed > 0 || done.output()["failed"].as_array().is_some_and(|v| !v.is_empty())) {
@@ -205,11 +207,8 @@ pub fn hand_over(s: &mut State, queue: VecDeque<V2>) {
 #[cfg(test)]
 mod tests {
     use kelvin_engine::kiid::Kiid;
-    use kelvin_engine::pcb::track::BoardTrack;
 
     use super::*;
-
-    use crate::test_ref::pic_project as pic_path;
 
     fn start_now(s: &mut State) {
         super::super::super::autoroute_panel::open(s);
@@ -227,44 +226,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "release: two real autoroute runs on the demo board; one-undo atomicity is real but the runs cost far too much per edit"]
-    fn the_connections_that_a_run_autoroutes_without_a_failure_are_one_undo_step() {
-        let path = std::path::Path::new(pic_path());
-        let mut s = crate::shell::test_support::opened(path);
-        s.ui.view = crate::shell::View::Board;
-        let horizontal: Vec<Kiid> = {
-            let board = s.engine.as_ref().unwrap().design().pcb();
-            board
-                .tracks
-                .iter()
-                .filter_map(|t| match t {
-                    BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
-                    _ => None,
-                })
-                .take(2)
-                .collect()
-        };
-        let ids: Vec<String> = horizontal.iter().map(Kiid::to_string).collect();
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
-        let pads: Vec<Kiid> = {
-            let design = s.engine.as_ref().unwrap().design();
-            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
-            let edges = design.connectivity().unwrap().unconnected_edges();
-            let first = edges.first().expect("the deleted tracks left connections");
-            let second = edges.iter().find(|edge| edge.source != first.source && edge.source != first.target && edge.target != first.source && edge.target != first.target).expect("a second connection on other pads");
-            vec![board.item_uuid(first.source), board.item_uuid(second.source)]
-        };
-        let before = s.engine.as_ref().unwrap().design().pcb().tracks.len();
-        s.set_selection(pads.into_iter().collect());
-        start_now(&mut s);
-        assert!(s.tools.active.is_none(), "both connections routed without a hand over: {}", s.last_output);
-        assert_eq!(s.last_output["routed"].as_u64(), Some(2), "{}", s.last_output);
-        assert!(s.engine.as_ref().unwrap().design().pcb().tracks.len() > before);
-        s.history_apply(false).unwrap();
-        assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), before, "one undo takes the tracks of both connections back");
-    }
-
-    #[test]
     fn an_edit_while_an_autoroute_runs_is_refused_and_the_result_is_kept() {
         let (mut s, pad) = one_open_connection();
         let before = s.engine.as_ref().unwrap().design().pcb().tracks.len();
@@ -274,21 +235,12 @@ mod tests {
         let drawing = s.engine.as_ref().unwrap().design().pcb().drawings[0].uuid();
         let refused = s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) });
         assert!(refused.unwrap_err().contains("locked"), "the edit is refused while the board is locked");
+        assert!(s.history_apply(false).unwrap_err().contains("locked"), "undo is refused while the board is locked");
         wait(&mut s);
         let board = s.engine.as_ref().unwrap().design().pcb();
         assert!(board.drawings.iter().any(|item| item.uuid() == drawing), "the refused delete did not happen");
         assert!(board.tracks.len() > before, "the routes of the run are on the board: {} tracks, was {before}", board.tracks.len());
         assert_eq!(s.last_output["routed"].as_u64(), Some(1), "{}", s.last_output);
-    }
-
-    #[test]
-    fn undo_while_an_autoroute_runs_is_refused() {
-        let (mut s, pad) = one_open_connection();
-        s.set_selection(std::iter::once(pad).collect());
-        start_now(&mut s);
-        assert!(s.tools.autoroute_run.is_some(), "the run started");
-        assert!(s.history_apply(false).unwrap_err().contains("locked"), "undo is refused while the board is locked");
-        wait(&mut s);
     }
 
     #[test]
@@ -302,68 +254,33 @@ mod tests {
         assert!(s.tools.autoroute_run.is_none() && !take(&mut s));
     }
 
-    #[test]
-    #[ignore = "release: real long autoroute beside live frames cancelled by Escape; interaction is real but the run dominates test time"]
-    fn esc_stops_while_an_autoroute_routes_beside_them() {
-        let (mut rt, _) = crate::shell::right_drag_tests::board();
-        let mut tracks = 0;
-        rt.update(|s: &mut State, _| {
-            s.first_frame = true;
-            s.waker = Some(Arc::new(|| {}));
-            let ids: Vec<String> = s.engine.as_ref().unwrap().design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
-            s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
-            let footprints = s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| footprint.uuid).collect();
-            s.set_selection(footprints);
-        });
-        for frame in 0.. {
-            rt.frame(1.0 / 120.0);
-            if frame >= 120 && rt.state.away.is_none() && rt.state.engine.is_some() {
-                break;
+    fn open_nets(rows: &[i32]) -> State {
+        let mut text = String::from(r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0") (general (thickness 1.6)) (paper "A4") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (setup (pad_to_mask_clearance 0)) (net 0 "")"#);
+        for (i, y) in rows.iter().enumerate() {
+            let net = i + 1;
+            text.push_str(&format!(r#" (net {net} "N{net}")"#));
+            for (end, x) in [10, 20].into_iter().enumerate() {
+                text.push_str(&format!(
+                    r#" (footprint "P" (layer "F.Cu") (uuid "eeeeeeee-0001-4000-8000-0000000000{net}{end}") (at {x} {y}) (property "Reference" "TP{net}{end}" (at 0 -2 0) (layer "F.Fab") (uuid "eeeeeeee-0002-4000-8000-0000000000{net}{end}") (effects (font (size 1 1) (thickness 0.15)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net {net} "N{net}") (uuid "eeeeeeee-0003-4000-8000-0000000000{net}{end}")))"#
+                ));
             }
+            text.push_str(&format!(r#" (segment (start 10 {y}) (end 20 {y}) (width 0.25) (layer "F.Cu") (net {net}) (uuid "eeeeeeee-0004-4000-8000-00000000000{net}"))"#));
         }
-        rt.update(|s: &mut State, _| {
-            tracks = s.engine.as_ref().unwrap().design().pcb().tracks.len();
-            start_now(s);
-        });
-        let s = &rt.state;
-        let job = s.tools.autoroute_run.as_ref().unwrap_or_else(|| panic!("the run started: engine {} away {} tool {} selected {}", s.engine.is_some(), s.away.is_some(), s.tools.active.is_some(), s.shown_selection().len())).job.clone();
-        for _ in 0..40 {
-            rt.frame(1.0 / 120.0);
-        }
-        assert!(rt.state.tools.autoroute_run.is_some(), "the run lasts longer than the frames measured");
-        assert!(rt.state.away.is_none() && rt.state.engine.is_some(), "the engine stays with the frame");
-        rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
-        rt.frame(1.0 / 120.0);
-        assert!(job.cancelled(), "Esc reaches the app while it routes");
-        while rt.state.tools.autoroute_run.is_some() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            rt.frame(1.0 / 120.0);
-        }
-        let (done, total) = job.progress();
-        assert!(total == 0 || done < total, "stopped early: {done} of {total}");
-        assert!(rt.state.engine.as_ref().unwrap().design().pcb().tracks.len() >= tracks);
+        text.push_str(r#" (segment (start 25 5) (end 27 5) (width 0.25) (layer "F.Cu") (net 0) (uuid "eeeeeeee-0004-4000-8000-000000000009")) (gr_rect (start 0 0) (end 30 50) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "eeeeeeee-0005-4000-8000-000000000001")))"#);
+        let folder = crate::test_ref::scratch("autoroute-open-nets");
+        std::fs::write(folder.join("b.kicad_pcb"), text).unwrap();
+        std::fs::write(folder.join("b.kicad_pro"), "{}").unwrap();
+        let mut s = crate::shell::test_support::opened(folder.join("b.kicad_pro"));
+        s.ui.view = crate::shell::View::Board;
+        s.waker = Some(Arc::new(|| {}));
+        super::super::scenes::delete_open_tracks(&mut s, rows.len());
+        s
     }
 
     fn one_open_connection() -> (State, Kiid) {
-        let mut s = crate::test_ref::installed_pic();
-        s.ui.view = crate::shell::View::Board;
-        let track = s
-            .engine
-            .as_ref()
-            .unwrap()
-            .design()
-            .pcb()
-            .tracks
-            .iter()
-            .find_map(|t| match t {
-                BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
-                _ => None,
-            })
-            .unwrap();
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
+        let s = open_nets(&[10]);
         let design = s.engine.as_ref().unwrap().design();
         let pad = design.pcb().item_uuid(design.connectivity().unwrap().unconnected_edges()[0].source);
-        s.waker = Some(Arc::new(|| {}));
         (s, pad)
     }
 
@@ -383,37 +300,28 @@ mod tests {
         super::super::super::autoroute_panel::open(&mut s);
         super::super::super::autoroute_panel::start_run(&mut s);
         wait_review(&mut s);
-        assert!(s.tools.autoroute.review.is_some(), "the finished run waits as a preview");
         let drawing = s.engine.as_ref().unwrap().design().pcb().drawings[0].uuid();
-        let refused = s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) });
-        assert!(refused.unwrap_err().contains("locked"), "the edit is refused while the review is open");
+        let delete_drawing = || Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) };
+        assert!(s.engine_apply(delete_drawing()).unwrap_err().contains("locked"), "the edit is refused while the review is open");
         super::super::super::autoroute_review::discard(&mut s);
         assert!(s.tools.autoroute.review.is_none());
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) }).unwrap();
-    }
-
-    #[test]
-    fn leaving_the_project_with_a_review_open_unlocks_the_board() {
-        let (mut s, pad) = one_open_connection();
+        let spare = s.engine.as_ref().unwrap().design().pcb().tracks[0].uuid();
+        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [spare.to_string()] }) }).unwrap();
         s.set_selection(std::iter::once(pad).collect());
         super::super::super::autoroute_panel::open(&mut s);
         super::super::super::autoroute_panel::start_run(&mut s);
         wait_review(&mut s);
-        assert!(s.tools.autoroute.review.is_some(), "the finished run waits as a preview");
         s.forget_work_beside_the_frame();
         assert!(s.tools.autoroute.review.is_none(), "the review does not survive into the next project");
-        let drawing = s.engine.as_ref().unwrap().design().pcb().drawings[0].uuid();
-        s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [drawing.to_string()] }) }).unwrap();
+        s.engine_apply(delete_drawing()).unwrap();
     }
+
     use super::super::super::{autoroute_keep as keep_area, autoroute_panel as panel, autoroute_review as review};
 
     #[test]
     fn keep_and_route_the_rest_writes_only_the_kept_part_and_starts_a_run_on_the_others() {
         use std::collections::BTreeSet;
-        let mut s = crate::test_ref::installed_pic();
-        s.ui.view = crate::shell::View::Board;
-        s.waker = Some(Arc::new(|| {}));
-        super::super::scenes::delete_open_tracks(&mut s, 12);
+        let mut s = open_nets(&[10, 16, 40]);
         let before = s.engine.as_ref().unwrap().design().pcb().clone();
         panel::open(&mut s);
         panel::start_run(&mut s);

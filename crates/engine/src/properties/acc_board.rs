@@ -92,11 +92,11 @@ fn set_position(item: &mut ItemMut, pos: V2) {
         ItemMut::PcbTextBox(t) => {
             let delta = pos - shape_position(&t.shape);
             t.shape.move_by(delta);
-            t.text.pos = t.text.pos + delta;
+            t.text.pos += delta;
         }
         ItemMut::Track(t) if t.mid.is_some() => {
             let delta = pos - calc_arc_center(t.start, t.mid.unwrap_or_default(), t.end);
-            t.start = t.start + delta;
+            t.start += delta;
         }
         ItemMut::Track(t) => t.start = pos,
         ItemMut::Via(v) => v.pos = pos,
@@ -236,7 +236,7 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
     match name {
         "Parent" => read_only(|cx, _| Ok(Value::Str(cx.parent.to_string()))),
         "Position X" => partial(
-            |_, i| position(i).map(|p| Value::Int(p.x)).ok_or(()).or_else(|_| unported("a position for this item kind")),
+            |_, i| position(i).map(|p| Value::Int(p.x)).ok_or(()).or_else(|()| unported("a position for this item kind")),
             |_, i, v| {
                 let y = position(&i.as_ref()).map_or(0, |p| p.y);
                 set_position(i, V2 { x: int(v), y });
@@ -245,7 +245,7 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
             MEMBER_POSITION,
         ),
         "Position Y" => partial(
-            |_, i| position(i).map(|p| Value::Int(p.y)).ok_or(()).or_else(|_| unported("a position for this item kind")),
+            |_, i| position(i).map(|p| Value::Int(p.y)).ok_or(()).or_else(|()| unported("a position for this item kind")),
             |_, i, v| {
                 let x = position(&i.as_ref()).map_or(0, |p| p.x);
                 set_position(i, V2 { x, y: int(v) });
@@ -254,11 +254,11 @@ pub(super) fn board_item(name: &str) -> Option<Accessor> {
             MEMBER_POSITION,
         ),
         "Layer" => read_write(
-            |_, i| layer(i).map(|l| Value::Enum(l.0)).ok_or(()).or_else(|_| unported("a layer for this item kind")),
+            |_, i| layer(i).map(|l| Value::Enum(l.0)).ok_or(()).or_else(|()| unported("a layer for this item kind")),
             |_, i, v| set_layer(i, PcbLayerId(int(v))),
         ),
         "Locked" => partial(
-            |cx, i| is_locked(cx, i).map(Value::Bool).ok_or(()).or_else(|_| unported("a lock for this item kind")),
+            |cx, i| is_locked(cx, i).map(Value::Bool).ok_or(()).or_else(|()| unported("a lock for this item kind")),
             |_, i, v| {
                 set_locked(i, boolean(v));
                 Ok(())
@@ -279,6 +279,11 @@ fn net_of(item: &ItemRef) -> Option<i32> {
         ItemRef::PcbTextBox(t) => t.net,
         _ => return None,
     })
+}
+
+pub(crate) fn item_net_class(item: &ItemRef, cx: &Cx, settings: &crate::project::project_file::NetSettings) -> Option<String> {
+    let net = cx.nets.get(usize::try_from(net_of(item)?).ok()?)?;
+    Some(super::net_classes(settings).effective_name(net))
 }
 
 fn is_on_copper(item: &ItemMut) -> bool {
@@ -328,7 +333,7 @@ fn board_connected_item(name: &str) -> Option<Accessor> {
     match name {
         "Layer" => board_item("Layer"),
         "Net" => read_write(
-            |_, i| net_of(i).map(Value::Enum).ok_or(()).or_else(|_| unported("a net for this item kind")),
+            |_, i| net_of(i).map(Value::Enum).ok_or(()).or_else(|()| unported("a net for this item kind")),
             |cx, i, v| {
                 let requested = int(v);
                 let code = if is_on_copper(i) { requested } else { 0 };
@@ -346,12 +351,14 @@ fn board_connected_item(name: &str) -> Option<Accessor> {
             },
         ),
         "Net Class" | "NetClass" => read_only(|cx, i| {
-            let code = net_of(i).unwrap_or(-1);
-            let name = usize::try_from(code).ok().and_then(|c| cx.net_classes.get(c)).map_or("Default", String::as_str);
-            Ok(Value::Str(name.to_string()))
+            let name = cx.item_net_class.or_else(|| {
+                let code = usize::try_from(net_of(i)?).ok()?;
+                cx.net_classes.get(code).map(String::as_str)
+            });
+            Ok(Value::Str(name.unwrap_or("Default").to_string()))
         }),
         "NetName" => read_only(|cx, i| {
-            let code = net_of(i).map_or(0, |c| c);
+            let code = net_of(i).unwrap_or(0);
             Ok(Value::Str(usize::try_from(code).ok().and_then(|c| cx.nets.get(c)).cloned().unwrap_or_default()))
         }),
         "Enable Teardrops" => td!(t => Value::Bool(t.enabled), v => t.enabled = boolean(v)),

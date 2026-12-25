@@ -76,7 +76,7 @@ pub fn open(s: &mut State, sheet: Kiid, name: String, side: &'static str, offset
         .map(|entry| Label { name: named(entry), shape: entry["shape"].as_str().unwrap_or("input").to_owned() })
         .filter(|label| !has_pin.contains(&label.name))
         .collect();
-    let at = s.ui.pointer_window.map(|p| [p[0], p[1], p[0], p[1]]);
+    let at = s.ui.pointer_window.map(|[px, py]| [px, py, px, py]);
     s.sheet_pin = Some(Prompt { sheet, sheet_name: name, side, offset, labels, filter: TextEdit::new(""), cursor: 0, shape: 0, at });
 }
 

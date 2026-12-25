@@ -4,7 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{DesignBlock, DesignBlockError, FileOp, LIBRARY_EXTENSION};
+use crate::io_error::IoError;
+use super::{DesignBlock, FileOp, LIBRARY_EXTENSION};
 use crate::project::env_vars::{Environment, stock_data_dir, versioned_env_var_name};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::project::{LibraryScope, Project, user_settings_dir};
@@ -26,14 +27,14 @@ pub struct Libraries {
 }
 
 impl Libraries {
-    pub fn find(&self, nickname: &str) -> Result<&Library, DesignBlockError> {
+    pub fn find(&self, nickname: &str) -> Result<&Library, IoError> {
         self.libraries
             .iter()
             .find(|library| library.nickname == nickname)
-            .ok_or_else(|| DesignBlockError(format!("Design block library '{nickname}' not found.")))
+            .ok_or_else(|| IoError::new(format!("Design block library '{nickname}' not found.")))
     }
 
-    pub fn load(&self, nickname: &str, name: &str) -> Result<DesignBlock, DesignBlockError> {
+    pub fn load(&self, nickname: &str, name: &str) -> Result<DesignBlock, IoError> {
         let library = self.find(nickname)?;
         let mut block = super::load(&library.path, name)?;
         block.lib_id.lib_nickname = nickname.to_string();
@@ -117,14 +118,14 @@ pub fn create_library(
     scope: LibraryScope,
     description: &str,
     overwrite: bool,
-) -> Result<Vec<FileOp>, DesignBlockError> {
+) -> Result<Vec<FileOp>, IoError> {
     let mut ops = Vec::new();
     if path.exists() {
         if !super::is_library_writable(path) {
-            return Err(DesignBlockError(format!("Library {} is read only.", path.display())));
+            return Err(IoError::new(format!("Library {} is read only.", path.display())));
         }
         if !overwrite {
-            return Err(DesignBlockError(format!("Library {} already exists.", path.display())));
+            return Err(IoError::new(format!("Library {} already exists.", path.display())));
         }
         check_deletable(path)?;
         ops.push(FileOp::RemoveDir(path.to_path_buf()));
@@ -136,19 +137,19 @@ pub fn create_library(
         nickname = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     }
     if nickname.is_empty() {
-        return Err(DesignBlockError(format!("{}: the library path has no name", path.display())));
+        return Err(IoError::new(format!("{}: the library path has no name", path.display())));
     }
     let project_dir = project.and_then(|project| project.path.parent());
     let table_path = match scope {
         LibraryScope::Project => {
-            project_dir.ok_or_else(|| DesignBlockError("A project library needs an open project.".to_string()))?.join(TABLE_FILE_NAME)
+            project_dir.ok_or_else(|| IoError::new("A project library needs an open project."))?.join(TABLE_FILE_NAME)
         }
         LibraryScope::Global => user_settings_dir()
-            .ok_or_else(|| DesignBlockError("The user settings folder is unknown.".to_string()))?
+            .ok_or_else(|| IoError::new("The user settings folder is unknown."))?
             .join(TABLE_FILE_NAME),
     };
     let mut table = if table_path.is_file() {
-        LibraryTable::read(&table_path, LibraryTableType::DesignBlock).map_err(|error| DesignBlockError(format!("{}: {error}", table_path.display())))?
+        LibraryTable::read(&table_path, LibraryTableType::DesignBlock).map_err(|error| IoError::new(format!("{}: {error}", table_path.display())))?
     } else {
         LibraryTable { table_type: LibraryTableType::DesignBlock, version: None, rows: Vec::new() }
     };
@@ -164,12 +165,12 @@ pub fn create_library(
     Ok(ops)
 }
 
-fn check_deletable(path: &Path) -> Result<(), DesignBlockError> {
-    let entries = std::fs::read_dir(path).map_err(|_| DesignBlockError(format!("Insufficient permissions to delete folder '{}'.", path.display())))?;
+fn check_deletable(path: &Path) -> Result<(), IoError> {
+    let entries = std::fs::read_dir(path).map_err(|_| IoError::new(format!("Insufficient permissions to delete folder '{}'.", path.display())))?;
     for entry in entries.filter_map(Result::ok) {
         let entry_path = entry.path();
         if !entry_path.is_dir() {
-            return Err(DesignBlockError(format!("Library folder '{}' has unexpected files.", path.display())));
+            return Err(IoError::new(format!("Library folder '{}' has unexpected files.", path.display())));
         }
     }
     Ok(())

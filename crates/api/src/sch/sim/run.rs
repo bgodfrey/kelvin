@@ -188,7 +188,7 @@ fn launch(netlist: &Netlist, request: &sim::RunSimulation, commands: Commands, a
             ngspice
         }
         Err(error) => {
-            let text = format!("ngspice could not be loaded, so nothing can be simulated by this KiCad: {}", error.0);
+            let text = format!("ngspice could not be loaded, so nothing can be simulated by this KiCad: {error}");
             answer.problems.push(problem(ProblemKind::PkNoSimulator, ProblemSeverity::PsError, text));
             return Ok(runner::fail(answer, asked, RunStatus::SimError));
         }

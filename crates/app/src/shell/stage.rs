@@ -27,9 +27,9 @@ pub fn canvases(s: &mut State) -> &mut [Canvas] {
     &mut s.canvases
 }
 
-fn world(canvas: &Canvas, point: [f32; 2]) -> V2 {
-    let w = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
-    V2::new(w[0].round() as i32, w[1].round() as i32)
+fn world(canvas: &Canvas, [point_x, point_y]: [f32; 2]) -> V2 {
+    let [wx, wy] = canvas.world_at([f64::from(point_x), f64::from(point_y)]);
+    V2::new(wx.round() as i32, wy.round() as i32)
 }
 
 fn title_case(kind: &str) -> String {
@@ -46,9 +46,16 @@ impl State {
         }
         self.selected = std::sync::Arc::new(ids);
         self.selection_order.retain(|id| self.selected.contains(id));
-        let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
-        added.sort();
-        self.selection_order.extend(added);
+        if self.selection_order.len() < self.selected.len() {
+            let mut added: Vec<Kiid> = if self.selection_order.len() < 64 {
+                self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect()
+            } else {
+                let retained = self.selection_order.iter().copied().collect();
+                self.selected.difference(&retained).copied().collect()
+            };
+            added.sort();
+            self.selection_order.extend(added);
+        }
         self.emphasize();
         self.doc.selection = self.describe_selection();
         self.sync_inspector_drafts();
@@ -125,6 +132,7 @@ impl State {
             pcb.emphasize(&mut self.canvases[BOARD].scene, &emphasis.brightened, &emphasis.nets, emphasis.dim);
         }
         self.xray_paint();
+        self.crosstalk_refresh();
         self.sync_marker_path();
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
@@ -343,7 +351,7 @@ impl State {
         }
     }
 
-    pub fn go_to_marker(&mut self, at: [i64; 2], items: &[String]) {
+    pub fn go_to_marker(&mut self, [at_x, at_y]: [i64; 2], items: &[String]) {
         let ids: std::collections::HashSet<_> = items.iter().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id)).collect();
         let selected = !ids.is_empty();
         self.set_selection(ids);
@@ -354,7 +362,7 @@ impl State {
         let canvas = &mut self.canvases[self.ui.view.canvas()];
         let scale = canvas.points_per_nm;
         canvas.fitted = false;
-        canvas.jump_to(([at[0] as f64, at[1] as f64], scale));
+        canvas.jump_to(([at_x as f64, at_y as f64], scale));
     }
 
     pub fn focus_on_selection(&mut self) {
@@ -370,7 +378,7 @@ impl State {
         self.reveal_location(at, 0.0);
     }
 
-    fn reveal_location(&mut self, at: [f64; 2], margin: f64) {
+    fn reveal_location(&mut self, [at_x, at_y]: [f64; 2], margin: f64) {
         if self.canvases[self.ui.view.canvas()].pinned() {
             return;
         }
@@ -380,7 +388,7 @@ impl State {
         let [width, height] = canvas.viewport();
         let screen = [left, top, width - right, height - bottom];
         let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-        let on_screen = [width / 2.0 + mirror * (at[0] - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at[1] - canvas.center[1]) * canvas.points_per_nm];
+        let on_screen = [width / 2.0 + mirror * (at_x - canvas.center[0]) * canvas.points_per_nm, height / 2.0 + (at_y - canvas.center[1]) * canvas.points_per_nm];
         let shrink = (screen[2] - screen[0]) * margin;
         let mut centre_view = !contains([screen[0] + shrink, screen[1] + shrink, screen[2] - shrink, screen[3] - shrink], on_screen);
         if let Some([x0, y0, x1, y1]) = dialog {
@@ -391,10 +399,10 @@ impl State {
             return;
         }
         let band = dialog.map(|[_, y0, _, y1]| [screen[0], y0, screen[2], y1]);
-        let free = unobscured_centre(screen, band.as_slice());
+        let [free_x, free_y] = unobscured_centre(screen, band.as_slice());
         let scale = canvas.points_per_nm;
         canvas.fitted = false;
-        canvas.jump_to(([at[0] - mirror * (free[0] - width / 2.0) / scale, at[1] - (free[1] - height / 2.0) / scale], scale));
+        canvas.jump_to(([at_x - mirror * (free_x - width / 2.0) / scale, at_y - (free_y - height / 2.0) / scale], scale));
     }
 
     fn dialog_rect(&self) -> Option<[f64; 4]> {
@@ -433,8 +441,8 @@ impl State {
         }
         let insets = self.panel_insets(view);
         let canvas = &mut self.canvases[view.canvas()];
-        let viewport = canvas.viewport();
-        let screen = [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm];
+        let [width, height] = canvas.viewport();
+        let screen = [width / canvas.points_per_nm, height / canvas.points_per_nm];
         let editor = if view == View::Board { &probe::BOARD } else { &probe::SCHEMATIC };
         let scale = editor.ratio(lo, hi, screen).filter(|_| zoom).map_or(canvas.points_per_nm, |ratio| canvas.points_per_nm / ratio);
         let target = (canvas.centring(lo, hi, insets, scale), scale);
@@ -453,11 +461,11 @@ impl State {
         let insets = self.panel_insets(self.ui.view);
         let context = if self.ui.view == View::Schematic { GO_TO_CONTEXT_NM / super::SCH_IU_NM } else { GO_TO_CONTEXT_NM };
         let canvas = &mut self.canvases[self.ui.view.canvas()];
-        let viewport = canvas.viewport();
-        let free = [(viewport[0] - insets[0] - insets[2]).max(1.0), (viewport[1] - insets[1] - insets[3]).max(1.0)];
-        let size = [f64::from((hi.x - lo.x).max(1)), f64::from((hi.y - lo.y).max(1))];
-        let framed = (free[0] / (share * size[0])).min(free[1] / (share * size[1]));
-        let target = framed.min(free[0].min(free[1]) / f64::from(context));
+        let [width, height] = canvas.viewport();
+        let [free_x, free_y] = [(width - insets[0] - insets[2]).max(1.0), (height - insets[1] - insets[3]).max(1.0)];
+        let [width, height] = [f64::from((hi.x - lo.x).max(1)), f64::from((hi.y - lo.y).max(1))];
+        let framed = (free_x / (share * width)).min(free_y / (share * height));
+        let target = framed.min(free_x.min(free_y) / f64::from(context));
         let now = canvas.points_per_nm;
         let scale = if now <= target && now >= target / keep { now } else { target };
         let target = (canvas.centring(lo, hi, insets, scale), scale);
@@ -601,15 +609,15 @@ pub(super) fn auto_pan(s: &mut State, index: usize, point: [f32; 2]) {
     let panning = auto_pan_wanted(s);
     let acceleration = s.ui.common.input_auto_pan_acceleration;
     let canvas = &mut s.canvases[index];
-    let direction = if panning { canvas::auto_pan_vector([f64::from(point[0]), f64::from(point[1])], canvas.viewport()) } else { [0.0; 2] };
+    let direction = if panning { canvas::auto_pan_vector(point.map(f64::from), canvas.viewport()) } else { [0.0; 2] };
     canvas.set_auto_pan(direction, acceleration);
     s.ui.pan_pointer = panning.then_some(point);
 }
 
 pub(super) fn hold_at_edge(s: &mut State, index: usize) -> bool {
     let Some(last) = s.ui.pan_pointer.filter(|_| auto_pan_wanted(s)) else { return false };
-    let Some(edge) = canvas::edge_hold([f64::from(last[0]), f64::from(last[1])], s.canvases[index].viewport()) else { return false };
-    auto_pan(s, index, [edge[0] as f32, edge[1] as f32]);
+    let Some(edge) = canvas::edge_hold(last.map(f64::from), s.canvases[index].viewport()) else { return false };
+    auto_pan(s, index, edge.map(|v| v as f32));
     true
 }
 
@@ -720,7 +728,7 @@ pub(super) fn notice(s: &State, key: &str, title: String, detail: String, busy: 
     let c = &s.theme.c;
     let title = text(title).font(ty::BODY_STRONG).color(c.ink);
     let title = if busy { title.role("status") } else { title };
-    col().key(key.to_owned())
+    col().key(key)
         .max_w(440.0)
         .gap(6.0)
         .items_center()
@@ -916,6 +924,7 @@ pub(super) fn canvas_overlays(s: &State, canvas_shown: bool) -> Vec<El> {
     out.extend(s.tour_slip_ring());
     out.extend(super::checks::measurement_tag(s));
     out.extend(super::xray::overlay(s));
+    out.extend(super::crosstalk::overlay(s));
     out.extend(super::find_bar::match_ring(s));
     out.extend(super::autoplace::overlay(s));
     out.extend(super::plugins::overlay(s));

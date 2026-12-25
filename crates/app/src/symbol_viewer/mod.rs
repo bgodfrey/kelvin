@@ -183,8 +183,8 @@ impl State {
     pub fn sv_recreate_symbols(&mut self) {
         let Some(engine) = self.engine.as_ref() else { return };
         let viewer = self.symbol_viewer.as_ref().expect("the symbol viewer is open");
-        let library = viewer.library.clone();
-        let filter = viewer.symbol_filter.text.clone();
+        let library = &viewer.library;
+        let filter = &viewer.symbol_filter.text;
         let loaded = (!library.is_empty()).then(|| engine.libraries().symbol_library(&library).ok()).flatten();
         let mut listed = Vec::new();
         if let Some(loaded) = loaded {

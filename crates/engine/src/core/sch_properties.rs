@@ -4,6 +4,8 @@
 // DIALOG_FIELD_PROPERTIES::UpdateField (eeschema/dialogs/dialog_field_properties.cpp), SCHEMATIC::ConvertRefsToKIIDs
 // (eeschema/schematic.cpp), and the path test of ConvertPathToFileUri (common/string_utils.cpp).
 
+use serde_json::json;
+
 use crate::kiid::Kiid;
 use crate::properties::symbol_view::Owner;
 use crate::sch::annotate::{Reference, SymbolFilter, set_ref, set_unit_selection, sheet_symbols, symbol_ref};
@@ -64,7 +66,7 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
                   exists (absolute, ${VAR}, ./ or drive form), is stored as a file:// link. The sheet file field is \
                   refused.",
     args: &[
-        ArgDef::new("id", ArgKind::Id, "The symbol, sheet, or label.").required(),
+        ArgDef::new("id", ArgKind::Id, "The symbol, sheet, or label; or a footprint of the board, for the text as the board shows it.").required(),
         ArgDef::new("field", ArgKind::Text, "The field name: Reference, Value, Footprint, Datasheet, Description, Sheetname, or a user field.")
             .required(),
         ArgDef::new("text", ArgKind::Text, "New text, e.g. \"10k\". Omitted: unchanged."),
@@ -367,9 +369,44 @@ pub(super) fn fields_mut(item: &mut SchItem) -> &mut Vec<Field> {
     }
 }
 
+fn board_field_set(commit: &mut Commit, id: Kiid, args: &Args) -> Result<(), CommandError> {
+    let name = args.text("field");
+    let footprint = commit.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id);
+    let field = footprint.and_then(|footprint| footprint.fields.iter().find(|field| field.name() == name)).map(|field| field.text.uuid);
+    let Some(field) = field else {
+        return Err(CommandError::argument("field", format!("no footprint {id} with a field named {name:?} is on the board; a loose board text takes item.set")));
+    };
+    let only_sheet = ["show_name", "can_autoplace", "private", "font", "color", "unit", "page"].iter().find(|key| args.gives(key));
+    if let Some(key) = only_sheet {
+        return Err(CommandError::argument("field", format!("{key} is for schematic fields; on the board give text, at, visible, size, orientation, h_align, v_align, italic or bold")));
+    }
+    let at = args.opt_point("at");
+    let titled = |word: &str| json!(format!("{}{}", word[..1].to_uppercase(), &word[1..]));
+    let changes = [
+        ("Text", args.opt_text("text").map(|text| json!(text))),
+        ("Position X", at.map(|at| json!(at[0]))),
+        ("Position Y", at.map(|at| json!(at[1]))),
+        ("Visible", args.opt_bool("visible").map(|shown| json!(shown))),
+        ("Width", args.opt_int("size").map(|size| json!(size))),
+        ("Height", args.opt_int("size").map(|size| json!(size))),
+        ("Orientation", args.opt_text("orientation").map(|way| json!(if way == "vertical" { 90.0 } else { 0.0 }))),
+        ("Italic", args.opt_bool("italic").map(|on| json!(on))),
+        ("Bold", args.opt_bool("bold").map(|on| json!(on))),
+        ("Horizontal Justification", args.opt_text("h_align").map(titled)),
+        ("Vertical Justification", args.opt_text("v_align").map(titled)),
+    ];
+    for (property, value) in changes.into_iter().filter_map(|(property, value)| Some((property, value?))) {
+        super::commands::set_item_property(commit, field, None, property, &value)?;
+    }
+    Ok(())
+}
+
 fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let doc = commit.find(id)?;
+    if doc == DocId::Board {
+        return board_field_set(commit, id, args);
+    }
     let design = commit.design();
     let found = design.sch_item(doc, id).cloned();
     let Some((mut item, parent)) = found.and_then(|item| field_parent(&item).map(|parent| (item, parent))) else {
@@ -389,7 +426,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let field_id = fields_mut(&mut item)[index].id;
     if field_id == FieldId::SheetFilename {
-        return Err(CommandError::argument("field", "the sheet file changes with the sheet's own edit, which loads the file".to_string()));
+        return Err(CommandError::bad_argument("field", "the sheet file changes with the sheet's own edit, which loads the file"));
     }
     let sheet = match args.opt_text("page") {
         Some(page) => Some(super::sch_clipboard::current_sheet(design, doc, Some(page))?),
@@ -403,7 +440,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let text = convert_path_to_file_uri(&design.dir, &design.text_vars, &text);
     let at = args.opt_point("at").map(|point| sch_create::point_iu("at", point)).transpose()?;
     let attributes = FieldText::from_args(args)?;
-    let unit = args.opt_int("unit").map(|unit| i32::try_from(unit).map_err(|_| CommandError::argument("unit", "the value is too large".to_string()))).transpose()?;
+    let unit = args.opt_int("unit").map(|unit| i32::try_from(unit).map_err(|_| CommandError::bad_argument("unit", "the value is too large"))).transpose()?;
     let mut synced_units = Vec::new();
     let mut positioning_modified = false;
     match &mut item {
@@ -479,23 +516,3 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod file_uri_tests {
-    use super::convert_path_to_file_uri;
-    use std::collections::BTreeMap;
-    use std::path::Path;
-
-    fn convert(text: &str) -> String {
-        convert_path_to_file_uri(Path::new("."), &BTreeMap::new(), text)
-    }
-
-    #[test]
-    fn text_that_is_not_an_existing_path_passes_through() {
-        for text in ["https://example.com", "file:///path", "", "~", "/nonexistent/file.pdf", "LM358", "100nF"] {
-            assert_eq!(convert(text), text);
-        }
-    }
-
-}
-

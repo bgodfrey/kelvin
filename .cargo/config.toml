@@ -15,6 +15,7 @@ LZMA_API_STATIC = "1"
 
 [alias]
 xtask = "run -q --bin xtask --"
-te = "test -p kelvin-engine --lib"
+checks = "run -q -p source-checks --"
+te = "test -p kelvin-engine -p kelvin-app --lib"
 ti = ["test", "-p", "kelvin-engine", "-p", "kelvin-app", "--test", "*"]
 to = "test --no-fail-fast --workspace --exclude kelvin-engine"

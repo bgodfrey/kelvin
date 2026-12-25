@@ -32,13 +32,11 @@ pub(super) fn delete_unselected_cells(table: &mut Table, selected: &BTreeSet<Kii
         }
     }
     let (Some(max_row), Some(max_column)) = (max_row, max_column) else { return };
-    let heights: Vec<i32> = (min_row..=max_row).map(|row| table.row_height(row)).collect();
-    for (destination, height) in heights.into_iter().enumerate() {
-        table.set_row_height(destination, height);
+    for (destination, row) in (min_row..=max_row).enumerate() {
+        table.set_row_height(destination, table.row_height(row));
     }
-    let widths: Vec<i32> = (min_column..=max_column).map(|column| table.col_width(column)).collect();
-    for (destination, width) in widths.into_iter().enumerate() {
-        table.set_col_width(destination, width);
+    for (destination, column) in (min_column..=max_column).enumerate() {
+        table.set_col_width(destination, table.col_width(column));
     }
     table.cells.retain(|cell| selected.contains(&cell.textbox.uuid));
     table.col_count = i32::try_from(max_column - min_column + 1).unwrap_or(1);

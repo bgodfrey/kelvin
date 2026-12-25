@@ -90,16 +90,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_library_references_are_looked_up() {
-        assert_eq!(library_relative("${KICAD8_3DMODEL_DIR}/Diode_THT.3dshapes/D.wrl"), Some("Diode_THT.3dshapes/D.wrl"));
-        assert_eq!(library_relative("$(KISYS3DMOD)/A.3dshapes/B.step"), Some("A.3dshapes/B.step"));
-        assert_eq!(library_relative("Package_SO.3dshapes/SOIC.wrl"), Some("Package_SO.3dshapes/SOIC.wrl"));
-        assert_eq!(library_relative("${ANT3DMDL}/part.step"), None);
-        assert_eq!(library_relative("${KIPRJMOD}/part.step"), None);
-        assert_eq!(library_relative("/abs/part.step"), None);
-    }
-
-    #[test]
     fn a_missing_wrl_finds_the_step_model_of_an_installed_library() {
         let dir = crate::test_ref::scratch("discovery");
         let library = dir.join("A.3dshapes");

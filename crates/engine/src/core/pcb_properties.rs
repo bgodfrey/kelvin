@@ -61,7 +61,7 @@ fn add_footprint_field(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
 }
 
 fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let object = args.json("properties").as_object().ok_or_else(|| CommandError::argument("properties", "expected an object of text values".to_string()))?;
+    let object = args.json("properties").as_object().ok_or_else(|| CommandError::bad_argument("properties", "expected an object of text values"))?;
     let mut properties = BTreeMap::new();
     for (name, value) in object {
         let value = value.as_str().ok_or_else(|| CommandError::argument("properties", format!("the value of {name:?} is not text")))?;
@@ -74,7 +74,7 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
 }
 
 fn set_variants(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let list = args.json("variants").as_array().ok_or_else(|| CommandError::argument("variants", "expected a list of objects".to_string()))?;
+    let list = args.json("variants").as_array().ok_or_else(|| CommandError::bad_argument("variants", "expected a list of objects"))?;
     let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(|value| value.as_str()).map(str::to_string).ok_or_else(|| CommandError::argument("variants", format!("an entry has no text value {key:?}")));
     let variants = list.iter().map(|entry| Ok(BoardVariant { name: text(entry, "name")?, description: text(entry, "description")? })).collect::<Result<Vec<_>, CommandError>>()?;
     commit.set_board_variants(variants, args.text("current").to_string());

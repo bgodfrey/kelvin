@@ -1,6 +1,9 @@
 // Port of wxWidgets 3.3.1 src/common/gifdecod.cpp (wxGIFDecoder::LoadGIF, dgif, getcode, ConvertToImage for the first frame).
 
 use super::{Resolution, WxImage};
+use crate::claimed;
+
+const LZW_PIXELS_PER_BYTE: usize = 4096;
 
 const END_OF_DATA: u8 = b';';
 const EXTENSION: u8 = b'!';
@@ -193,8 +196,8 @@ fn decompress(stream: &mut Stream, frame: &mut Frame, interlaced: bool, root_bit
 }
 
 fn colour_table(stream: &mut Stream, colours: usize, palette: &mut [[u8; 3]; 256]) -> Option<()> {
-    for (entry, bytes) in palette.iter_mut().zip(stream.read(3 * colours)?.chunks_exact(3)) {
-        *entry = [bytes[0], bytes[1], bytes[2]];
+    for (entry, bytes) in palette.iter_mut().zip(stream.read(3 * colours)?.as_chunks().0) {
+        *entry = *bytes;
     }
     Some(())
 }
@@ -259,7 +262,7 @@ fn load(data: &[u8]) -> Option<Frame> {
                     }
                 }
                 let mut frame = Frame { width, height, transparent, palette: global, colours: global_colours, pixels: Vec::new() };
-                let size = width.checked_mul(height)?;
+                let size = claimed::check("The number of pixels", width.checked_mul(height)? as u64, 1, data.len().saturating_mul(LZW_PIXELS_PER_BYTE)).ok()?;
                 frame.pixels.try_reserve_exact(size).ok()?;
                 frame.pixels.resize(size, 0);
                 if descriptor[8] & 0x80 != 0 {

@@ -33,7 +33,7 @@ pub enum DimShape {
 }
 
 pub(crate) fn squared_distance(a: V2, b: V2) -> i64 {
-    let (dx, dy) = (a.x as i64 - b.x as i64, a.y as i64 - b.y as i64);
+    let (dx, dy) = (i64::from(a.x) - i64::from(b.x), i64::from(a.y) - i64::from(b.y));
     dx * dx + dy * dy
 }
 
@@ -97,7 +97,7 @@ fn collect_knocked_out_segments(poly: &ShapePolySet, seg: Seg, shapes: &mut Vec<
 }
 
 fn vector_angle(v: V2) -> EdaAngle {
-    EdaAngle::from_vector(v.x as f64, v.y as f64)
+    EdaAngle::from_vector(f64::from(v.x), f64::from(v.y))
 }
 
 fn draw_an_arrow(dim: &Dimension, shapes: &mut Vec<DimShape>, start: V2, angle: EdaAngle, length: i32) {
@@ -187,7 +187,7 @@ pub fn dimension_shapes(board: &Board, footprint: Option<&Footprint>, dim: &Dime
             let start = dim.start + resize(first_line, dim.extension_offset);
             let arrow_seg = Seg::new(dim.start, dim.end);
             let text_seg = Seg::new(dim.end, dim.text.base.pos);
-            let radius = rect.width() as f64 / 2.0 - pen_width as f64 / 2.0;
+            let radius = rect.width() as f64 / 2.0 - f64::from(pen_width) / 2.0;
             let (arrow_seg_end, text_seg_end) = if text_border == TEXT_BORDER_CIRCLE {
                 let mut circle = Circle::new(rect.center(), radius as i32);
                 (seg_circle_intersection(&mut circle, &arrow_seg), seg_circle_intersection(&mut circle, &text_seg))
@@ -251,8 +251,8 @@ pub fn dimension_bbox(board: &Board, footprint: Option<&Footprint>, dim: &Dimens
     }
     bbox.set_x(xmin);
     bbox.set_y(ymin);
-    bbox.set_width((xmax - xmin + 1) as i64);
-    bbox.set_height((ymax - ymin + 1) as i64);
+    bbox.set_width(i64::from(xmax - xmin + 1));
+    bbox.set_height(i64::from(ymax - ymin + 1));
     bbox.normalize();
     bbox
 }

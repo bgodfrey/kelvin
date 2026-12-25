@@ -252,7 +252,7 @@ fn value_from_json(board: &Board, kind: ValueKind, limit: Option<LayerLimit>, js
                 Choices::Fixed(list) => list.iter().find(|(_, label)| label.eq_ignore_ascii_case(text)).map(|(code, _)| *code),
                 Choices::AllLayers => layer_by_name(board, text).filter(|&layer| within_limit(board, limit, layer)).map(|layer| layer.0),
                 Choices::FootprintLayers => layer_by_name(board, text).filter(|&layer| layer == F_CU || layer == B_CU).map(|layer| layer.0),
-                Choices::Nets => board.find_net_by_name(text),
+                Choices::Nets => super::pcb_net_query::named_net(board, text),
                 Choices::Dynamic => None,
             };
             Value::Enum(code.ok_or_else(|| format!("{text:?} is not a choice of this property"))?)

@@ -54,8 +54,8 @@ impl EdaShape {
             ShapeType::Circle => self.start.distance(self.end),
             _ => 0.0,
         };
-        if radius > i32::MAX as f64 / 2.0 {
-            radius = i32::MAX as f64 / 2.0;
+        if radius > f64::from(i32::MAX) / 2.0 {
+            radius = f64::from(i32::MAX) / 2.0;
         }
         ki_round(radius).max(1)
     }
@@ -75,11 +75,7 @@ impl EdaShape {
     }
 
     pub fn bezier_points(&self, max_error: i32) -> Vec<V2> {
-        let control = [self.start, self.bezier_c1, self.bezier_c2, self.end]
-            .iter()
-            .map(|p| crate::font::geometry::V2D::new(p.x as f64, p.y as f64))
-            .collect();
-        bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
+        bezier::cubic_points([self.start, self.bezier_c1, self.bezier_c2, self.end], max_error)
     }
 
     pub fn bounding_box(&self, max_error: i32) -> Box2I {
@@ -348,8 +344,8 @@ impl EdaShape {
 
     fn arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.shape_center_simple();
-        let start = EdaAngle::from_vector(self.start.x.wrapping_sub(c.x) as f64, self.start.y.wrapping_sub(c.y) as f64);
-        let mut end = EdaAngle::from_vector(self.end.x.wrapping_sub(c.x) as f64, self.end.y.wrapping_sub(c.y) as f64);
+        let start = EdaAngle::from_vector(f64::from(self.start.x.wrapping_sub(c.x)), f64::from(self.start.y.wrapping_sub(c.y)));
+        let mut end = EdaAngle::from_vector(f64::from(self.end.x.wrapping_sub(c.x)), f64::from(self.end.y.wrapping_sub(c.y)));
         if end == start {
             end = start + super::trigo::ANGLE_360;
         }

@@ -177,7 +177,7 @@ fn sync_layer_preset_selection(adapter: &mut BoardAdapter) {
     }
 }
 
-pub fn load_settings() -> Eda3dViewerSettings {
+pub fn load_settings(studio: bool) -> Eda3dViewerSettings {
     let mut file = new_eda_3d_viewer_settings();
     file.write_file = false;
     if let Some(dir) = user_settings_dir() {
@@ -186,7 +186,7 @@ pub fn load_settings() -> Eda3dViewerSettings {
     let mut cfg = file.values;
     cfg.render_engine = 0;
     if cfg.current_layer_preset == LEGACY_PRESET_FLAG {
-        cfg.use_stackup_colors = false;
+        cfg.use_stackup_colors &= studio;
         if cfg.find_preset(LEGACY_COLORS).is_none() {
             let theme = kelvin_engine::settings::color_settings::create_builtin_color_settings().remove(0).values;
             let mut preset = LayerPreset3d::new(LEGACY_COLORS);
@@ -210,7 +210,7 @@ pub(super) fn save_settings(cfg: &Eda3dViewerSettings) -> bool {
 impl State {
     pub fn viewer3d_for_preferences(&mut self) -> JsonSettings<Eda3dViewerSettings> {
         if !self.viewer3d.settings_loaded {
-            self.viewer3d.cfg = if crate::dialogs::session_only() { Eda3dViewerSettings::default() } else { load_settings() };
+            self.viewer3d.cfg = if crate::dialogs::session_only() { Eda3dViewerSettings::default() } else { load_settings(self.viewer3d.look.studio) };
             self.viewer3d.settings_loaded = true;
         }
         let mut settings = new_eda_3d_viewer_settings();
@@ -509,14 +509,77 @@ fn presets(s: &State, adapter: &BoardAdapter) -> El {
         }))
 }
 
+fn studio_subject(s: &State) -> El {
+    use crate::shell::chrome::{Weight, button};
+    use kelvin_render::export::Composition;
+    let v = &s.viewer3d;
+    let selected = v.built.as_ref().and_then(|built| {
+        let mut parts = built.adapter.board.footprints.iter().filter(|fp| s.selected.contains(&fp.uuid));
+        let part = parts.next()?;
+        parts.next().is_none().then(|| part.reference().to_owned())
+    });
+    let shot = v.pending_shot.unwrap_or(v.studio_shot);
+    let label = selected.as_ref().map_or_else(|| "Hero".to_owned(), |name| format!("Hero · {name}"));
+    row().px(8.0).gap(space::STRIP_GAP)
+        .child(button(&s.theme.kit, "studio-product", "Product", Weight::of(shot == Composition::Product))
+            .help("Show the whole board. Capture saves the product and hero images.")
+            .on_press(|s: &mut State| s.run(Action::V3dProduct)))
+        .child(button(&s.theme.kit, "studio-hero", &label, Weight::of(shot == Composition::Hero && selected == v.studio_reference))
+            .help("Select one part on the board to focus on it. Clear the selection for automatic focus.")
+            .on_press(move |s: &mut State| {
+                s.viewer3d.studio_reference = selected.clone();
+                s.run(Action::V3dHero);
+            }))
+}
+
+fn hero_glow(v: &Viewer3d) -> bool {
+    let mask = v.built.as_ref().map_or([0.0, 0.3, 0.0, 1.0], |b| b.studio.mask_color[usize::from(v.camera.view_matrix[2][2] < 0.0)]);
+    v.effects.glow.unwrap_or_else(|| v.look.preset.hero_glow(mask))
+}
+
+fn studio_finish(s: &State) -> El {
+    use crate::shell::chrome::{Weight, button};
+    let v = &s.viewer3d;
+    col().child(row().px(8.0).gap(space::STRIP_GAP).items_center()
+        .child(text("Mask").font(ty::LABEL).color(s.theme.c.ink))
+        .child(spacer())
+        .child(button(&s.theme.kit, "studio-built", "As built", Weight::of(!v.effects.black_mask))
+            .help("Use the design’s solder mask.").on_press(|s: &mut State| s.viewer3d.effects.black_mask = false))
+        .child(button(&s.theme.kit, "studio-black", "Black", Weight::of(v.effects.black_mask))
+            .help("Show black solder mask in Studio only.").on_press(|s: &mut State| s.viewer3d.effects.black_mask = true)))
+        .child(check_row(s, "studio-glow", "Artistic glow on Hero", hero_glow(v), Vec::new(), |s| {
+            s.viewer3d.effects.glow = Some(!hero_glow(&s.viewer3d));
+        }).help("Light the underside of the featured part in Hero stills. The board file stays unchanged."))
+}
+
+fn studio_fill(s: &State) -> El {
+    let c = &s.theme.c;
+    let step = |key: &str, name: &str, delta: i8| {
+        let icon = if delta < 0 { &glyphs::CHEVRON_DOWN } else { &glyphs::CHEVRON_UP };
+        icon_button(c, key.into(), icon, 24.0, false).label(name.to_owned()).help(name.to_owned())
+            .on_press(move |s: &mut State| {
+                let v = &mut s.viewer3d;
+                v.studio_fill = v.studio_fill.saturating_add_signed(delta).clamp(50, 95);
+                let (preset, shot) = (v.look.preset, v.studio_shot);
+                s.compose_studio(preset, shot);
+            })
+    };
+    row().px(8.0).items_center()
+        .child(text("Fill").font(ty::LABEL).color(c.ink))
+        .child(spacer())
+        .child(text(format!("{}%", s.viewer3d.studio_fill)).font(ty::LABEL).color(c.ink))
+        .child(step("studio-fill-less", "Decrease frame fill", -1))
+        .child(step("studio-fill-more", "Increase frame fill", 1))
+}
+
 fn missing_model_rows(s: &State) -> El {
     let parts = s.viewer3d.parts;
     let fill = (!s.viewer3d.studio_shown()).then(|| {
         check_row(s, "fill-models3d", "Fill in missing models", parts.fill_missing, Vec::new(), |s| {
             let parts = s.viewer3d.parts;
-            s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, ..parts });
+            s.set_missing_model_parts(Parts { fill_missing: !parts.fill_missing, hide_synthesized: false });
         })
-        .help("Where a model does not load, look in the installed KiCad libraries, then build a synthesized part. The Studio look always does this.")
+        .help("Look in the installed KiCad libraries, then use a synthesized part if no model is available.")
     });
     let hide = s.viewer3d.shown_parts().fill_missing.then(|| {
         check_row(s, "hide-synthesized3d", "Hide synthesized parts", parts.hide_synthesized, Vec::new(), |s| {
@@ -525,7 +588,13 @@ fn missing_model_rows(s: &State) -> El {
         })
         .help("Keeps the models found in the installed libraries and leaves out the parts that Kelvin built.")
     });
-    col().key("missing-models3d").children(fill).children(hide)
+    let names = s.viewer3d.studio_shown().then(|| {
+        check_row(s, "dress-parts3d", "Dress parts", s.viewer3d.dress_parts, Vec::new(), |s| {
+            s.viewer3d.dress_parts = !s.viewer3d.dress_parts;
+        })
+        .help("Adds rounded edges, surface textures, resistor bands and labels from design values to stills. Live views and turntables omit them.")
+    });
+    col().key("missing-models3d").children(fill).children(s.viewer3d.studio_shown().then(|| studio_subject(s))).children(s.viewer3d.studio_shown().then(|| studio_finish(s))).children(s.viewer3d.studio_shown().then(|| studio_fill(s))).children(names).children(hide)
 }
 
 pub fn view(s: &State, room: f32) -> Option<El> {

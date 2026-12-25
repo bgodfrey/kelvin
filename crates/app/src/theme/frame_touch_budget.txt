@@ -11,6 +11,8 @@ calculator/mod.rs	settings	1
 calculator/regulator_book.rs	file	1
 configure_paths/mod.rs	settings	1
 connect_agents/mod.rs	file	3
+crash.rs	file	4
+crash.rs	wait	1
 database_settings/mod.rs	settings	1
 database_settings/scenes.rs	file	2
 dialogs/mod.rs	settings	4
@@ -58,7 +60,7 @@ gerbview/load.rs	file	3
 gerbview/own_files.rs	file	3
 gerbview/print.rs	file	1
 image_converter/mod.rs	file	2
-interactive_bench.rs	file	5
+interactive_bench.rs	file	4
 interactive_bench.rs	process	1
 job_settings/mod.rs	file	1
 kelvin_json.rs	file	6
@@ -104,15 +106,17 @@ setup/rules.rs	whole design	1
 setup/stackup.rs	whole design	1
 shell/agentbar/agents.rs	file	2
 shell/agentbar/models.rs	file	1
-shell/agentbar/run.rs	file	3
-shell/agentbar/run.rs	process	1
+shell/agentbar/run.rs	file	4
+shell/agentbar/run.rs	process	2
 shell/agentbar/run.rs	wait	9
 shell/agentbar/store.rs	file	6
 shell/append_board.rs	whole design	1
 shell/attach.rs	wait	3
 shell/attach.rs	whole design	1
 shell/attach/benchmark.rs	file	1
+shell/attach/here.rs	whole design	1
 shell/attach/level.rs	wait	1
+shell/attach/observe.rs	wait	1
 shell/attach/owner.rs	wait	1
 shell/attach/review.rs	wait	1
 shell/attach/sheet_ghost.rs	wait	1
@@ -134,6 +138,8 @@ shell/chooser_columns.rs	settings	2
 shell/chooser_online.rs	wait	1
 shell/clipboard.rs	whole design	1
 shell/console.rs	process	1
+shell/crosstalk.rs	file	1
+shell/crosstalk.rs	wait	1
 shell/datasheet.rs	file	2
 shell/datasheet.rs	process	1
 shell/design_blocks.rs	whole design	2
@@ -276,7 +282,7 @@ test_ref.rs	wait	1
 vcs/compare/load.rs	wait	1
 vcs/compare/mod.rs	file	2
 vcs/mod.rs	file	1
-vcs/scenes.rs	file	5
+vcs/scenes.rs	file	7
 vcs/tests_dialogs.rs	file	5
 viewer3d/appearance.rs	settings	2
 viewer3d/export.rs	file	1
@@ -285,7 +291,7 @@ viewer3d/preview.rs	wait	1
 viewer3d/raytrace.rs	wait	1
 viewer3d/select_model.rs	file	1
 viewer3d/stock_models.rs	wait	1
-viewer3d/studio.rs	file	5
+viewer3d/studio.rs	file	7
 viewer3d/studio.rs	process	1
 viewer3d/studio.rs	wait	1
 viewer3d/viewports.rs	whole design	1

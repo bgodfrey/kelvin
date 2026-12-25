@@ -162,14 +162,14 @@ pub(super) fn reannotate_duplicates(commit: &mut Commit, board_footprints: &[Kii
 
 pub(super) fn options(args: &Args) -> Result<ArrayOptions, CommandError> {
     let int = |name: &str| {
-        i32::try_from(args.int(name)).map_err(|_| CommandError::argument(name, "the value does not fit a coordinate".to_string()))
+        i32::try_from(args.int(name)).map_err(|_| CommandError::bad_argument(name, "the value does not fit a coordinate"))
     };
     let count = |name: &str| match int(name)? {
         value if value >= 1 => Ok(value),
-        _ => Err(CommandError::argument(name, "an array has at least one place".to_string())),
+        _ => Err(CommandError::bad_argument(name, "an array has at least one place")),
     };
     if args.text("kind") == "circular" {
-        let centre = args.opt_v2("centre").ok_or_else(|| CommandError::argument("centre", "a circular array needs a centre".to_string()))?;
+        let centre = args.opt_v2("centre").ok_or_else(|| CommandError::bad_argument("centre", "a circular array needs a centre"))?;
         let places = count("count")?;
         if places > 10_000 {
             return Err(CommandError::argument("count", format!("an array has at most 10000 places; this one has {places}")));
@@ -184,7 +184,7 @@ pub(super) fn options(args: &Args) -> Result<ArrayOptions, CommandError> {
         });
     }
     let (nx, ny) = (count("nx")?, count("ny")?);
-    let places = nx.checked_mul(ny).ok_or_else(|| CommandError::argument("ny", "the array is too large".to_string()))?;
+    let places = nx.checked_mul(ny).ok_or_else(|| CommandError::bad_argument("ny", "the array is too large"))?;
     if places > 10_000 {
         return Err(CommandError::argument("nx", format!("an array has at most 10000 places; this one has {nx} by {ny} ({places})")));
     }
@@ -229,7 +229,7 @@ fn arrange(commit: &mut Commit, options: &ArrayOptions, selection: &[Kiid]) -> R
 fn create_array(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let selection = hierarchy(commit.design(), args.ids("ids"), Children::Keep)?;
     if selection.is_empty() {
-        return Err(CommandError::argument("ids", "no board item to array".to_string()));
+        return Err(CommandError::bad_argument("ids", "no board item to array"));
     }
     let options = options(args)?;
     let places = i64::from(options.array_size());

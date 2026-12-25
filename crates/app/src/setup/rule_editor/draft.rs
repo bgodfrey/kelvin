@@ -24,11 +24,11 @@ pub struct Value {
 impl Value {
     fn length(mm: f64, units: EdaUnits) -> Value {
         let iu = f64::from(PCB_IU_SCALE.mm_to_iu(mm));
-        Value { edit: TextEdit::new(&string_from_value(&PCB_IU_SCALE, units, iu, false, EdaDataType::Distance)) }
+        Value { edit: TextEdit::new(string_from_value(&PCB_IU_SCALE, units, iu, false, EdaDataType::Distance)) }
     }
 
     fn time(ps: f64) -> Value {
-        Value { edit: TextEdit::new(&string_from_value(&PCB_IU_SCALE, EdaUnits::Ps, ps * PCB_IU_SCALE.iu_per_ps, false, EdaDataType::Time)) }
+        Value { edit: TextEdit::new(string_from_value(&PCB_IU_SCALE, EdaUnits::Ps, ps * PCB_IU_SCALE.iu_per_ps, false, EdaDataType::Time)) }
     }
 
     fn mm(&self, units: EdaUnits) -> f64 {
@@ -232,7 +232,7 @@ impl Draft {
             comment: self.comment.text.clone(),
             condition_expression: condition,
             layer_clause: self.selector.layer_clause(self.layer, board),
-            constraint_code: base.constraint_code.clone(),
+            constraint_code: base.constraint_code,
         };
         data.base.generated_rule = if custom { self.custom_rule_text() } else { data.generate_rule(&context) };
     }
@@ -293,7 +293,7 @@ fn fields_of(kind: &ConstraintKind, units: EdaUnits) -> Fields {
     let length = |mm: f64| Value::length(mm, units);
     match kind {
         ConstraintKind::NumericInput(numeric) if numeric.is_integer_only() => {
-            Fields::Numeric { value: TextEdit::new(&format!("{}", numeric.numeric_input_value as i32)), integer: true }
+            Fields::Numeric { value: TextEdit::new(format!("{}", numeric.numeric_input_value as i32)), integer: true }
         }
         ConstraintKind::NumericInput(numeric) => Fields::Numeric { value: length(numeric.numeric_input_value).edit, integer: false },
         ConstraintKind::BoolInput(value) => Fields::Bool { value: *value },

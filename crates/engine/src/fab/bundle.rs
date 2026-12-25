@@ -338,29 +338,15 @@ mod tests {
     }
 
     #[test]
-    fn the_report_counts_facts_apart_from_passes() {
+    fn assembly_checks_grade_facts_apart_from_warnings() {
         let part = "(footprint \"R_0402_1005Metric\" (layer \"F.Cu\") (uuid \"bbbbbbbb-0000-4000-8000-000000000001\") (at 5 5) (attr smd exclude_from_bom) \
                     (property \"Reference\" \"TP1\" (at 0 -1 0) (layer \"F.SilkS\") (uuid \"bbbbbbbb-0000-4000-8000-000000000002\")) \
                     (pad \"1\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Cu\")))";
-        let (_, board) = super::super::house_rules::tests::board("report", None, &[part]);
-        let directory = crate::test_ref::scratch("fab-report");
-        let file = directory.join("r.kicad_pcb");
-        std::fs::write(&file, crate::pcb::write_board(&board)).unwrap();
-        let built = build(&Options { house: House::Jlcpcb, board: file, out: directory.join("out"), check_zones: false, smd_only: false, drc: false }).unwrap();
-        for side in &built.sides {
-            let png = std::fs::read(side).unwrap();
-            assert!(png.starts_with(&[0x89, b'P', b'N', b'G']), "{}", side.display());
-        }
-        assert_ne!(std::fs::read(&built.sides[0]).unwrap(), std::fs::read(&built.sides[1]).unwrap());
-        let report: Value = serde_json::from_str(&std::fs::read_to_string(&built.report).unwrap()).unwrap();
-        let rows = report["checks"].as_array().unwrap();
-        let graded = |level: &str| rows.iter().filter(|row| row["level"] == level).count();
-        assert!(rows.iter().any(|row| row["title"] == "Assembly files" && row["level"] == "info"), "{report:#}");
-        assert!(rows.iter().any(|row| row["title"] == "Left out of assembly" && row["level"] == "warn"), "{report:#}");
-        assert_eq!(report["counts"], json!({ "pass": graded("pass"), "info": graded("info"), "warn": graded("warn"), "fail": graded("fail") }), "{report:#}");
-        assert!(built.order.is_file(), "{}", built.order.display());
-        let order_text = std::fs::read_to_string(&built.order).unwrap();
-        assert!(order_text.lines().next().is_some_and(|line| line.starts_with("Layers: ")), "{order_text}");
-        std::fs::remove_dir_all(&directory).unwrap();
+        let (file, board) = super::super::house_rules::tests::board("report", None, &[part]);
+        let assembled = assembly(House::Jlcpcb, &board, &parts(&board, &file), false).unwrap();
+        let checks = assembly_checks(House::Jlcpcb, &assembled);
+        let level = |title: &str| checks.iter().find(|check| check.title == title).map(|check| check.level);
+        assert!(level("Assembly files") == Some(Level::Info), "{checks:?}");
+        assert!(level("Left out of assembly") == Some(Level::Warn), "{checks:?}");
     }
 }

@@ -52,7 +52,7 @@ impl EditAdvancedConfig {
     }
 
     fn commit_edit(&mut self, index: usize) {
-        let text = self.edits[index].text.clone();
+        let text = &self.edits[index].text;
         if text != self.value_of(index) {
             self.entries.set(ENTRIES[index].key, &text);
         }
@@ -113,7 +113,7 @@ impl State {
 
     fn save_advanced_config(&mut self) {
         let dialog = panel(self);
-        let Some(dir) = dialog.directory.clone() else { return };
+        let Some(dir) = &dialog.directory else { return };
         if dialog.entries.save(&dir).is_ok() {
             self.ui.advanced = AdvancedConfig::load(Some(&dir));
         }

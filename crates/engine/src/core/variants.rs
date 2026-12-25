@@ -73,7 +73,7 @@ fn prepared(args: &Args, text: &str) -> String {
 fn new_name(design: &Design, editor: Editor, arg: &str, args: &Args, renamed: Option<&str>) -> Result<String, CommandError> {
     let name = prepared(args, args.text(arg));
     if name.is_empty() {
-        return Err(CommandError::argument(arg, "a variant name cannot be empty".to_string()));
+        return Err(CommandError::bad_argument(arg, "a variant name cannot be empty"));
     }
     if cmp_no_case(&name, DEFAULT_VARIANT_NAME).is_eq() {
         return Err(CommandError::argument(arg, format!("{DEFAULT_VARIANT_NAME:?} is a reserved variant name")));
@@ -298,7 +298,7 @@ pub fn variant_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), Com
     let doc = commit.find(id)?;
     let variant = item_variant(commit.design(), doc, args)?;
     let attribute = attribute_arg(args);
-    let value = args.json("value").as_bool().ok_or_else(|| CommandError::argument("value", "expected true or false".to_string()))?;
+    let value = args.json("value").as_bool().ok_or_else(|| CommandError::bad_argument("value", "expected true or false"))?;
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);
     match &mut item {
@@ -355,7 +355,7 @@ pub fn variant_set_field(commit: &mut Commit, args: &Args) -> Result<(), Command
         }
         Item::Board(BoardItem::Footprint(fp)) => {
             if variant.is_empty() {
-                return Err(CommandError::argument("variant", "a footprint's own field text is set with item.set".to_string()));
+                return Err(CommandError::bad_argument("variant", "a footprint's own field text is set with item.set"));
             }
             if !fp.fields.iter().any(|f| f.name() == field) {
                 return Err(refused("the footprint"));
@@ -441,5 +441,5 @@ pub fn variant_item(engine: &Engine, args: &Args) -> Result<Value, CommandError>
         }
         other => return Err(CommandError::Refused(format!("a {} has no variants", other.kind()))),
     };
-    Ok(json!({ "id": id.to_string(), "variant": variant, "sheet_path": path, "attributes": attributes, "fields": fields }))
+    Ok(json!({ "id": id, "variant": variant, "sheet_path": path, "attributes": attributes, "fields": fields }))
 }

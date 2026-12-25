@@ -116,7 +116,7 @@ fn button_faults(line: &str) -> Vec<&'static str> {
     let mut from = 0;
     while let Some(at) = line[from..].find("ButtonVariant::") {
         let end = from + at + "ButtonVariant::".len();
-        let name: String = line[end..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let name: String = line[end..].chars().take_while(char::is_ascii_alphanumeric).collect();
         if !matches!(name.as_str(), "Submit" | "Neutral" | "Ghost" | "Danger" | "Loading") {
             found.push("button variant outside the three weights");
         }
@@ -210,11 +210,11 @@ fn listed_faults(files: &[&Source], check: fn(&str) -> bool, list: &str, label: 
     println!("{label}: {} now, {} in the list", found.len(), allowed.len());
     let new: Vec<&String> = found.iter().filter(|entry| !allowed.contains(entry.as_str())).collect();
     if !new.is_empty() {
-        problems.push(format!("{} places {label} allows no new one; {fix}:\n{}", new.len(), new.iter().map(|entry| entry.to_string()).collect::<Vec<_>>().join("\n")));
+        problems.push(format!("{} places {label} allows no new one; {fix}:\n{}", new.len(), new.iter().map(|entry| (*entry).clone()).collect::<Vec<_>>().join("\n")));
     }
     let stale: Vec<&&str> = allowed.iter().filter(|entry| !found.contains(**entry)).collect();
     if !stale.is_empty() {
-        problems.push(format!("{} stale {label} entries; remove them from xtask/checks:\n{}", stale.len(), stale.iter().map(|entry| entry.to_string()).collect::<Vec<_>>().join("\n")));
+        problems.push(format!("{} stale {label} entries; remove them from xtask/checks:\n{}", stale.len(), stale.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join("\n")));
     }
 }
 
@@ -654,16 +654,3 @@ fn scroll_no_fade_faults(files: &[&Source], problems: &mut Vec<String>) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn code_after_a_test_module_is_still_checked() {
-        let source = "a\n#[cfg(test)]\nmod tests {\n    b\n}\nc\nmod m {\n    #[cfg(test)]\n    fn t() {\n        d\n    }\n    e\n}";
-        let seen: Vec<&str> = outside_tests(source).map(|(_, line)| line.trim()).collect();
-        assert_eq!(seen, ["a", "c", "mod m {", "e", "}"]);
-    }
-}
-

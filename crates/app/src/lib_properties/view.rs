@@ -18,7 +18,7 @@ const ROW_H: f32 = 36.0;
 const LABEL_W: f32 = 160.0;
 
 fn input(p: &LibProperties, edit: &rune::TextEdit, key: String, label: &str, width: Option<f32>, on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut rune::TextEdit + 'static) -> El {
-    TextInput::new(edit).width(width).label(label.to_owned()).text_style(ty::FIGURE).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
+    TextInput::new(edit).width(width).label(label).text_style(ty::FIGURE).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
 }
 
 fn labelled(c: &Colors, label: &'static str, field: El) -> El {
@@ -68,7 +68,7 @@ fn general(p: &LibProperties, c: &Colors) -> El {
 fn field_row(p: &LibProperties, c: &Colors, at: usize) -> El {
     let draft = &p.fields[at];
     let name: El = if draft.mandatory {
-        row().w(fields_w::NAME).shrink().items_center().px(space::ROW_PAD).child(Cut::Middle.text(draft.name.text.clone()).font(ty::LABEL).color(c.ink))
+        row().w(fields_w::NAME).shrink().items_center().px(space::ROW_PAD).child(Cut::Middle.text(&draft.name.text).font(ty::LABEL).color(c.ink))
     } else {
         input(p, &draft.name, format!("libprops-field-name-{at}"), "Field name", Some(fields_w::NAME), move |s| fields::name_edit(s, at))
     };
@@ -128,7 +128,7 @@ fn fields_tab(p: &LibProperties, c: &Colors, room_w: f32, room_h: f32) -> El {
             Some(width) => row().w(width).shrink(),
             None => row().grow(1.0).min_w(fields_w::VALUE_MIN),
         };
-        cell.child(Cut::Middle.text(title.to_owned()).font(ty::MICRO).color(c.ink_muted))
+        cell.child(Cut::Middle.text(title).font(ty::MICRO).color(c.ink_muted))
     };
     let heads = row()
         .h(28.0)
@@ -186,7 +186,7 @@ fn units(p: &LibProperties, c: &Colors) -> El {
     }
     let count = TextInput::new(&p.unit_count)
         .width(Some(80.0))
-        .label("Number of units".to_owned())
+        .label("Number of units")
         .text_style(ty::FIGURE)
         .height(28.0)
         .on_edit(super::unit_count_edit)

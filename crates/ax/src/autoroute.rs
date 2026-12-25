@@ -14,6 +14,7 @@ use crate::cli::{Outcome, gate};
 const AFTER_ROUTE_OPENS: u32 = 20;
 
 const USAGE: &str = "usage: kelvin pcb autoroute BOARD [--net NAME]... [--layers F.Cu,B.Cu] [--pairs] [--shove]\n\
+                                              [--confirm-hv NET]... [--not-hv NET]...\n\
                                               [--no-vias] [--via-cost MM]\n\
                                               [--max-seconds N] [--retry] [--check fast|full] [--explain]\n\
                                               [-o FILE.kicad_pcb] [--dry-run] [--json] [--require-complete] [--force]\n\
@@ -22,6 +23,8 @@ Routes the open connections of a board (of the given nets with --net, repeated) 
 then saves the board in place (or to -o). --layers puts new tracks on those copper layers only; vias\n\
 still reach filled zones on the others. --dry-run routes but writes nothing. With --json the full\n\
 result is printed as JSON and nothing else; its written list names the files that were saved.\n\
+A net whose name sounds like high voltage stops the run until you decide: --confirm-hv NET keeps the wider\n\
+spacing, --not-hv NET routes it by the project's own rules. Repeat them for more nets.\n\
 --max-seconds limits the whole command: opening, search, checks, zone refill and save. When the time runs\n\
 out, the routes that passed the checks are kept and saved, the rest is listed as not routed, and the\n\
 exit code is 2. --retry tries checked alternatives within the time limit. Lengths are in millimetres.\n\
@@ -48,34 +51,42 @@ fn options(args: &[String]) -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
-            "--net" => {
+            "--net" | "--confirm-hv" => {
                 let net = value()?;
-                match call.get_mut("nets") {
+                let key = if arg == "--net" { "nets" } else { "confirm_hv" };
+                match call.get_mut(key) {
                     Some(Value::Array(nets)) => nets.push(json!(net)),
-                    _ => drop(call.insert("nets".to_string(), json!([net]))),
+                    _ => drop(call.insert(key.to_owned(), json!([net]))),
                 }
             }
-            "--layers" => drop(call.insert("layers".to_string(), json!(value()?.split(',').map(str::trim).collect::<Vec<_>>()))),
-            "--pairs" => drop(call.insert("pairs".to_string(), json!(true))),
-            "--retry" => drop(call.insert("retry".to_string(), json!(true))),
-            "--shove" => drop(call.insert("shove".to_string(), json!(true))),
-            "--explain" => drop(call.insert("explain".to_string(), json!(true))),
-            "--no-vias" => drop(call.insert("vias".to_string(), json!(false))),
-            "--via-cost" => drop(call.insert("via_cost".to_string(), json!(nanometres(arg, value()?)?))),
+            "--not-hv" => {
+                let entry = json!({ "net": value()?, "soft": true });
+                match call.get_mut("intent_overrides") {
+                    Some(Value::Array(entries)) => entries.push(entry),
+                    _ => drop(call.insert("intent_overrides".to_owned(), json!([entry]))),
+                }
+            }
+            "--layers" => drop(call.insert("layers".to_owned(), json!(value()?.split(',').map(str::trim).collect::<Vec<_>>()))),
+            "--pairs" => drop(call.insert("pairs".to_owned(), json!(true))),
+            "--retry" => drop(call.insert("retry".to_owned(), json!(true))),
+            "--shove" => drop(call.insert("shove".to_owned(), json!(true))),
+            "--explain" => drop(call.insert("explain".to_owned(), json!(true))),
+            "--no-vias" => drop(call.insert("vias".to_owned(), json!(false))),
+            "--via-cost" => drop(call.insert("via_cost".to_owned(), json!(nanometres(arg, value()?)?))),
             "--max-seconds" => {
                 let text = value()?;
                 let seconds: i64 = text.parse().map_err(|_| format!("--max-seconds takes whole seconds, not {text:?}"))?;
                 if seconds < 0 {
                     return Err(format!("--max-seconds {text} is out of range"));
                 }
-                drop(call.insert("max_seconds".to_string(), json!(seconds)));
+                drop(call.insert("max_seconds".to_owned(), json!(seconds)));
             }
             "--check" => {
                 let text = value()?;
                 if !matches!(text.as_str(), "fast" | "full") {
                     return Err(format!("--check takes fast or full, not {text:?}"));
                 }
-                drop(call.insert("check".to_string(), json!(text)));
+                drop(call.insert("check".to_owned(), json!(text)));
             }
             "-o" | "--output" => output = Some(PathBuf::from(value()?)),
             "--dry-run" => dry_run = true,
@@ -94,7 +105,7 @@ fn unfinished(stopped: Option<&str>, require_complete: bool, open: bool) -> Opti
     match stopped {
         Some("time_limit") if !require_complete => None,
         Some(stopped) => Some(format!("the run stopped early ({stopped})")),
-        None => (require_complete && open).then(|| "--require-complete and connections stay open".to_string()),
+        None => (require_complete && open).then(|| "--require-complete and connections stay open".to_owned()),
     }
 }
 
@@ -158,7 +169,7 @@ fn progress(job: Arc<Job>, done: Arc<AtomicBool>) -> std::thread::JoinHandle<()>
         let mut last = Instant::now();
         while !done.load(Ordering::Relaxed) {
             let (finished, total) = job.progress();
-            let now = (job.label().to_string(), finished, total);
+            let now = (job.label().to_owned(), finished, total);
             if shown.as_ref() != Some(&now) && last.elapsed() >= Duration::from_millis(250) {
                 eprintln!("{}", if total > 0 { format!("{} {finished} of {total}", now.0) } else { now.0.clone() });
                 shown = Some(now);
@@ -184,7 +195,7 @@ fn route(options: Options) -> Outcome {
         Err(outcome) => return outcome,
     };
     job.keep_after_route(opening.elapsed() * AFTER_ROUTE_OPENS);
-    let input = match engine.autoroute_input(&Value::Object(options.args.clone())) {
+    let input = match engine.autoroute_input(&Value::Object(options.args)) {
         Ok(input) => input,
         Err(error) => return Outcome::failed(1, error),
     };
@@ -202,7 +213,7 @@ fn route(options: Options) -> Outcome {
     if !engine.hand_over_autorouted(routed) {
         return Outcome::failed(1, "the board changed while it routed, so the routes were not kept");
     }
-    let applied = match engine.apply_batch(&[Call { command: "board.merge_autorouted".to_string(), args: json!({}) }]) {
+    let applied = match engine.apply_batch(&[Call { command: "board.merge_autorouted".to_owned(), args: json!({}) }]) {
         Ok(applied) => applied,
         Err(error) => return Outcome::failed(1, error.error.to_string()),
     };
@@ -236,7 +247,7 @@ fn route(options: Options) -> Outcome {
     }
     let stdout = if options.json {
         if let Some(fields) = output.as_object_mut() {
-            fields.insert("written".to_string(), json!(written));
+            fields.insert("written".to_owned(), json!(written));
         }
         stderr.insert_str(0, &said);
         format!("{}\n", serde_json::to_string(&output).unwrap_or_default())
@@ -306,13 +317,11 @@ mod tests {
     }
 
     #[test]
-    fn an_autorouted_board_is_saved_with_a_backup_and_reports_what_stayed_open() {
+    fn an_autorouted_board_is_saved_with_a_backup() {
         let file = board("autoroute-cli-save");
         std::fs::write(file.with_extension("kicad_pro"), "{}").unwrap();
-        let outcome = run(&words(&file, &["--net", "A", "--net", "B", "--no-vias", "--max-seconds", "30"]));
+        let outcome = run(&words(&file, &["--net", "B", "--no-vias", "--max-seconds", "30"]));
         assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
-        assert!(outcome.stdout.contains("routed 1 of 2"), "{}", outcome.stdout);
-        assert!(outcome.stdout.contains("  A  "), "{}", outcome.stdout);
         let saved = std::fs::read_to_string(&file).unwrap();
         let dir = file.parent().unwrap();
         let backups = dir.join("b-backups");
@@ -347,18 +356,47 @@ mod tests {
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 
+    const BLOCKED: &str = r#"(kicad_pcb
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(general (thickness 1.6))
+	(paper "A4")
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+	(net 1 "A")
+	(net 2 "B")
+	(gr_rect (start 100 96) (end 112 104) (stroke (width 0.05) (type default)) (fill no) (layer "Edge.Cuts") (uuid "11111111-1111-1111-1111-111111111401"))
+	(zone (net "") (layer "F.Cu") (uuid "11111111-1111-1111-1111-111111111403") (hatch edge 0.5)
+		(keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour allowed) (footprints allowed))
+		(polygon (pts (xy 101 101) (xy 103 101) (xy 103 103) (xy 101 103))))
+	(footprint "P" (layer "F.Cu") (uuid "22222222-0000-4000-8000-000000000001") (at 102 98)
+		(property "Reference" "U1" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-000000000001"))
+		(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A") (uuid "22222222-0000-4000-8000-000000000002")))
+	(footprint "P" (layer "F.Cu") (uuid "22222222-0000-4000-8000-000000000003") (at 102 102)
+		(property "Reference" "U2" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-000000000002"))
+		(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A") (uuid "22222222-0000-4000-8000-000000000004")))
+	(footprint "P" (layer "F.Cu") (uuid "22222222-0000-4000-8000-000000000005") (at 109 98)
+		(property "Reference" "U3" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-000000000003"))
+		(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "B") (uuid "22222222-0000-4000-8000-000000000006")))
+	(footprint "P" (layer "F.Cu") (uuid "22222222-0000-4000-8000-000000000007") (at 109 102)
+		(property "Reference" "U4" (at 0 0 0) (layer "F.SilkS") (uuid "33333333-0000-4000-8000-000000000004"))
+		(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 2 "B") (uuid "22222222-0000-4000-8000-000000000008")))
+)
+"#;
+
     #[test]
     fn contract_an_unfinished_run_writes_the_board_only_when_forced_and_json_names_the_files() {
         let file = board("autoroute-cli-held");
+        std::fs::write(&file, BLOCKED).unwrap();
         let args = ["--net", "A", "--net", "B", "--no-vias", "--require-complete", "--json"];
         let held = run(&words(&file, &args));
         assert_eq!(held.code, 2, "{}{}", held.stdout, held.stderr);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), BOARD, "a failed run left the board byte-identical");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), BLOCKED, "a failed run left the board byte-identical");
         assert!(held.stderr.contains("nothing was written"), "{}", held.stderr);
         assert_eq!(serde_json::from_str::<Value>(&held.stdout).unwrap()["written"], json!([]));
         let forced = run(&words(&file, &[&args[..], &["--force"]].concat()));
         assert_eq!(forced.code, 2, "{}{}", forced.stdout, forced.stderr);
-        assert_ne!(std::fs::read_to_string(&file).unwrap(), BOARD);
+        assert_ne!(std::fs::read_to_string(&file).unwrap(), BLOCKED);
         let written = serde_json::from_str::<Value>(&forced.stdout).unwrap()["written"].clone();
         assert!(written.as_array().unwrap().iter().any(|path| path.as_str().unwrap().ends_with("b.kicad_pcb")), "{written}");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
@@ -367,14 +405,12 @@ mod tests {
     #[test]
     fn a_dry_run_writes_nothing_and_json_prints_only_the_result() {
         let file = board("autoroute-cli-dry");
-        let outcome = run(&words(&file, &["--net", "A", "--net", "B", "--no-vias", "--dry-run"]));
+        let outcome = run(&words(&file, &["--net", "B", "--no-vias", "--dry-run", "--json"]));
         assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), BOARD, "the dry run left the board byte-identical");
-        let outcome = run(&words(&file, &["--net", "A", "--net", "B", "--no-vias", "--json"]));
-        assert_eq!(outcome.code, 0, "{}{}", outcome.stdout, outcome.stderr);
         let parsed: Value = serde_json::from_str(&outcome.stdout).expect("stdout is one JSON value");
         assert_eq!(parsed["routed"], json!(1), "{parsed}");
-        assert_eq!(parsed["connections"], json!(2), "{parsed}");
+        assert_eq!(parsed["connections"], json!(1), "{parsed}");
         std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
     }
 

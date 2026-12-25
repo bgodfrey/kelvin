@@ -10,7 +10,7 @@ settings_struct! {
         group base: AppSettingsBase = AppSettingsBase::new("cvpcb"),
         group footprint_viewer_window: Prefixed<WindowSettings> = Prefixed::new("footprint_viewer", WindowSettings::new("cvpcb", 0, 0)),
         param filter_footprint: i32 = Param::new("filter_footprint", 0),
-        param filter_footprint_text: String = Param::new("filter_footprint_text", "".to_string()),
+        param filter_footprint_text: String = Param::text("filter_footprint_text", ""),
         param libraries_pane_width: i32 = Param::new("libraries_pane_width", 0),
         param footprints_pane_width: i32 = Param::new("footprints_pane_width", 0),
         param footprint_viewer_zoom: f64 = Param::new("footprint_viewer.zoom", 1.0),

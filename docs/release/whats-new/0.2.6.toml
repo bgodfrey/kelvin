@@ -1,0 +1,8 @@
+version = "0.2.6"
+
+[[item]]
+id = "usage-data"
+title = "Anonymous usage data"
+sentence = "Kelvin now shares anonymous counts of its use, its speed and what fails. Never your designs, file names or prompts. Choose what to share under Packages and Updates."
+button = "Open Preferences"
+action = "common.SuiteControl.openPreferences"

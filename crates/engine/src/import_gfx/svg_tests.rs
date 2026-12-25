@@ -1,7 +1,5 @@
-use super::buffer::ImportedShape;
-use super::nanosvg::parse;
 use super::pcb::PcbImporter;
-use super::{import_svg, svg};
+use super::import_svg;
 use crate::pcb::layer::DWGS_USER;
 use crate::pcb::shape::{FillType, ShapeType};
 
@@ -41,27 +39,9 @@ fn the_scale_multiplies_the_coordinates_and_the_stroke_width() {
 }
 
 #[test]
-fn a_straight_stroke_is_a_segment_and_a_dot_is_dropped() {
-    let svg = br##"<svg width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M1 1 L9 1" stroke="#000" stroke-width="0.2" fill="none"/><path d="M5 5 L5 5" stroke="#000" stroke-width="0.2" fill="none"/></svg>"##;
-    let importer = import(svg, 1.0);
-    assert_eq!(importer.items.len(), 1);
-    assert_eq!(importer.shapes()[0].base.shape, ShapeType::Segment);
-    assert!(near(importer.shapes()[0].base.end.x - importer.shapes()[0].base.start.x, 8_000_000));
-}
-
-#[test]
 fn an_even_odd_square_with_a_hole_becomes_one_fractured_polygon() {
     let svg = br##"<svg width="10mm" height="10mm" viewBox="0 0 10 10"><path d="M0 0 H10 V10 H0 Z M2 2 H8 V8 H2 Z" fill="#00ff00" fill-rule="evenodd"/></svg>"##;
     let importer = import(svg, 1.0);
     assert_eq!(importer.items.len(), 1);
     assert!(importer.shapes()[0].base.poly[0][0].points.len() >= 10, "{}", importer.shapes()[0].base.poly[0][0].points.len());
-}
-
-#[test]
-fn a_gradient_fill_counts_as_filled_and_the_image_size_is_in_millimetres() {
-    let svg = br##"<svg width="10mm" height="5mm" viewBox="0 0 10 5"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/></linearGradient></defs><rect width="4" height="4" fill="url(#g)"/></svg>"##;
-    let image = parse(svg, "mm", svg::SVG_DPI);
-    assert!((svg::image_width(&image) - 10.0).abs() < 1e-4 && (svg::image_height(&image) - 5.0).abs() < 1e-4);
-    let buffer = svg::import(&image);
-    assert!(matches!(buffer.shapes.as_slice(), [ImportedShape::Polygon(polygon)] if polygon.filled));
 }

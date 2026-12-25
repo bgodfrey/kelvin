@@ -34,7 +34,7 @@ fn sorted_names(names: &[&'static str]) -> Vec<&'static str> {
 
 impl Arg {
     fn new(names: &[&'static str], metavar: &'static str, help: &str, kind: Kind, positional: bool) -> Arg {
-        Arg { names: sorted_names(names), metavar, help: help.to_string(), kind, positional, choices: None, hidden: false }
+        Arg { names: sorted_names(names), metavar, help: help.to_owned(), kind, positional, choices: None, hidden: false }
     }
 
     pub fn flag(names: &[&'static str], help: &str) -> Arg {
@@ -66,7 +66,7 @@ impl Arg {
     }
 
     pub fn with_choices(mut self, choices: &[&str]) -> Arg {
-        self.choices = Some(choices.iter().map(|c| c.to_string()).collect());
+        self.choices = Some(choices.iter().map(std::string::ToString::to_string).collect());
         self
     }
 
@@ -97,7 +97,7 @@ impl Arg {
             Kind::Int(n) => Some(n.to_string()),
             Kind::Float(n) => Some(cxx_double(*n)),
             Kind::Bool(b) => Some(b.to_string()),
-            Kind::List => Some("{}".to_string()),
+            Kind::List => Some("{}".to_owned()),
             Kind::Flag | Kind::Required => None,
         }
     }
@@ -219,7 +219,7 @@ impl Command {
     pub fn new(name: &'static str, description: &str, action: Action, arguments: Vec<Arg>) -> Command {
         let mut all = vec![Arg::flag(&["-h", "--help"], "Shows help message and exits")];
         all.extend(arguments);
-        Command { name, description: description.to_string(), arguments: all, subcommands: Vec::new(), action }
+        Command { name, description: description.to_owned(), arguments: all, subcommands: Vec::new(), action }
     }
 
     pub fn find(&self, name: &str) -> Option<&Command> {
@@ -319,7 +319,7 @@ fn cxx_double(value: f64) -> String {
     if (-5..6).contains(&exponent) {
         let digits = (5 - exponent).max(0) as usize;
         let fixed = format!("{value:.digits$}");
-        return fixed.trim_end_matches('0').trim_end_matches('.').to_string();
+        return fixed.trim_end_matches('0').trim_end_matches('.').to_owned();
     }
     format!("{}e{}{:02}", mantissa.trim_end_matches('0').trim_end_matches('.'), if exponent < 0 { '-' } else { '+' }, exponent.abs())
 }
@@ -426,10 +426,10 @@ pub fn parse_int(text: &str) -> Result<i64, String> {
 pub fn parse_float(text: &str) -> Result<f64, String> {
     let fail = |reason: String| Err(format!("Failed to parse '{text}' as number: {reason}"));
     if text.starts_with("0x") || text.starts_with("0X") {
-        return Err("chars_format::general does not parse hexfloat".to_string());
+        return Err("chars_format::general does not parse hexfloat".to_owned());
     }
     if text.starts_with("0b") || text.starts_with("0B") {
-        return Err("chars_format::general does not parse binfloat".to_string());
+        return Err("chars_format::general does not parse binfloat".to_owned());
     }
     if text.chars().next().is_none_or(|c| c.is_whitespace() || c == '+') {
         return fail(format!("pattern '{text}' not found"));
@@ -563,7 +563,7 @@ fn parse_level(result: &mut ParseResult<'_>, raw: &[String]) -> Result<(), Strin
                             return Err(format!("Zero positional arguments expected, did you mean {}", option.usage_full()));
                         }
                     }
-                    return Err("Zero positional arguments expected".to_string());
+                    return Err("Zero positional arguments expected".to_owned());
                 }
                 return Err(format!("Maximum number of positional arguments exceeded, failed to parse '{current}'"));
             };

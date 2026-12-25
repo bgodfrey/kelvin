@@ -115,7 +115,7 @@ fn lib_shape_remove_corner(commit: &mut Commit, args: &Args) -> Result<(), Comma
         return Err(CommandError::Refused(format!("{id} has {} corners, the fewest it can have", points.len())));
     }
     let at = point_iu("at", args.point("at"))?;
-    let found = points.iter().position(|&point| point == at).ok_or_else(|| CommandError::argument("at", "no corner is at the point".to_string()))?;
+    let found = points.iter().position(|&point| point == at).ok_or_else(|| CommandError::bad_argument("at", "no corner is at the point"))?;
     let last = points.len() - 1;
     if found == 0 && points[0] == points[last] {
         points.remove(0);

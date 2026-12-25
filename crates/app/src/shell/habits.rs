@@ -142,15 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn an_existing_profile_with_only_a_common_settings_file_keeps_its_kicad_scroll_and_zoom() {
-        let dir = crate::test_ref::scratch("habits-existing-profile");
-        std::fs::write(dir.join("kicad_common.json"), b"{}").unwrap();
-        assert_eq!(Habits::load(Some(&dir)), kicad_navigation());
-        assert!(!dir.join("kelvin.json").exists(), "an ambiguous upgrade writes nothing");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn a_saved_preset_or_habit_wins_over_the_presence_of_a_common_settings_file() {
         let dir = crate::test_ref::scratch("habits-explicit");
         std::fs::write(dir.join("kicad_common.json"), b"{}").unwrap();

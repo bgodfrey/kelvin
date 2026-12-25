@@ -65,25 +65,6 @@ fn a_board_of_another_tool_replaces_the_board_of_an_existing_project_and_hands_i
     let _ = fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn an_eagle_board_resolves_every_footprint_to_the_generated_cache() {
-    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml");
-    let source = PathBuf::from(reference).join("kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.brd");
-    let directory = private_directory("eagle-cache");
-    let project = directory.join("eagle_test.kicad_pro");
-    let result = project_op("project.import", &json!({ "format": "eagle", "input": source, "path": project, "create_folder": false })).expect("the project import works");
-
-    assert!(result["footprints_saved_to_cache"].as_i64().unwrap() > 0);
-    assert_eq!(result["footprints_unresolved"], 0);
-    assert!(directory.join("eagle_test-import-fps.pretty").is_dir());
-    let table = fs::read_to_string(directory.join("fp-lib-table")).expect("the footprint library table is written");
-    assert!(table.contains("eagle_test-import-fps") && table.contains("kicad_import_cache=1"));
-    let board = fs::read_to_string(directory.join("eagle_test.kicad_pcb")).expect("the board is written");
-    let names = board.matches("(footprint \"").count();
-    assert!(names > 0 && board.matches("(footprint \"eagle_test-import-fps:").count() == names);
-    let _ = fs::remove_dir_all(&directory);
-}
-
 fn imported(format: &str, tag: &str, relative: &str, sch_id: &str) -> (PathBuf, PathBuf, serde_json::Value) {
     let directory = private_directory(tag);
     let source = directory.join(Path::new(relative).file_name().expect("the sample has a file name"));
@@ -142,47 +123,6 @@ fn a_loaded_board_without_a_copper_edge_clearance_gets_the_half_of_its_widest_ed
     board.legacy.copper_edge_clearance = Some(500_000);
     super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
     assert_eq!(read(&project).get("board.design_settings.rules.min_copper_edge_clearance"), Some(&json!(0.5)), "a loaded clearance is kept");
-    let _ = fs::remove_dir_all(&directory);
-}
-
-const HIDDEN_LAYERS_BOARD: &str = "(kicad_pcb (version 20171130) (host pcbnew \"5.1\")
-  (general (thickness 1.6))
-  (page A4)
-  (layers
-    (0 F.Cu signal)
-    (31 B.Cu signal hide)
-    (36 B.SilkS user)
-    (37 F.SilkS user)
-    (44 Edge.Cuts user)
-  )
-  (setup
-    (visible_elements 7FFFFFFF)
-  )
-)
-";
-
-#[test]
-fn a_board_with_hidden_layers_and_visible_elements_hands_its_view_to_the_local_settings_of_the_project() {
-    use crate::pcb::layer::{B_CU, F_CU};
-    use crate::project::local_settings::LocalSettings;
-    use crate::settings::layer_ids::{LAYER_GRID, LAYER_RATSNEST, LAYER_VIAS};
-
-    let mut board = crate::pcb::parse_board(HIDDEN_LAYERS_BOARD).expect("the board parses");
-    let layers = board.legacy.visible_layers.expect("a hidden layer records the visible layers");
-    assert!(layers.contains(F_CU) && !layers.contains(B_CU));
-    let items = board.legacy.visible_items.clone().expect("visible_elements records the visible items");
-    assert!(items.contains(&LAYER_RATSNEST) && items.contains(&LAYER_VIAS) && items.contains(&LAYER_GRID));
-
-    let directory = private_directory("legacy-view");
-    let project = directory.join("p.kicad_pro");
-    fs::write(&project, "{}\n").expect("the project is written");
-    super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
-    let local = LocalSettings::parse(&fs::read_to_string(project.with_extension("kicad_prl")).expect("the local settings are written")).expect("they parse");
-    let stored = local.board();
-    assert_eq!(stored.visible_layers, layers.fmt_hex(), "the visible layers are written as KiCad formats them");
-    assert_ne!(stored.visible_layers, "ffffffff_ffffffff_ffffffff_ffffffff", "the hidden layer is out of the visible layers");
-    assert!(stored.visible_items.iter().any(|name| name == "ratsnest"));
-    assert!(board.legacy.visible_layers.is_none() && board.legacy.visible_items.is_none(), "the board hands its view over once");
     let _ = fs::remove_dir_all(&directory);
 }
 

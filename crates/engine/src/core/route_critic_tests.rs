@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use crate::libeval::units::EdaUnits;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::provider::RunOptions;
-use crate::pcb::drc::report::{Providers, effective_exclusions, resolve_exclusions};
+use crate::pcb::drc::report::{Providers, Violation, effective_exclusions, resolve_exclusions};
 use crate::pcb::drc::run::run_tests;
 use crate::pcb::track::BoardTrack;
 
@@ -73,17 +74,23 @@ pub(super) fn on_disk(name: &str, items: &str, rules: &str, project: &str) -> (E
     (Engine::open(&file).unwrap(), file)
 }
 
-pub(super) fn drc(path: &Path) -> BTreeMap<String, usize> {
+pub(super) fn checked(path: &Path, report_all_track_errors: bool) -> (Vec<Violation>, BoardDesignSettings) {
     let mut drc = DrcBoard::load(path).unwrap();
     drc.refill_zones();
     drc.rebuild_connectivity();
     let expr = drc.expr_board();
     let engine = drc.engine(&expr);
     let exclusions = effective_exclusions(&expr);
-    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
+    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors, test_footprints: false };
     let mut violations = run_tests(&engine, &expr, &drc.state, options, None);
     resolve_exclusions(&mut violations, &exclusions);
-    let providers = Providers::new(&violations, &drc.design, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION);
+    let design = drc.design.clone();
+    (violations, design)
+}
+
+pub(super) fn drc(path: &Path) -> BTreeMap<String, usize> {
+    let (violations, design) = checked(path, false);
+    let providers = Providers::new(&violations, &design, RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION);
     let mut found = BTreeMap::new();
     for index in providers.markers.iter().chain(&providers.ratsnest) {
         *found.entry(format!("{:?}", violations[*index].code)).or_insert(0) += 1;
@@ -169,7 +176,7 @@ fn crit_length_window_is_refused_and_named() {
 
 #[test]
 fn crit_via_count_rule_is_kept() {
-    let items = [pad(1, (10.0, 10.0), "A"), smd(2, (30.0, 10.0), "A", "B.Cu", 1.0)].concat();
+    let items = [outline(6.0, 6.0, 22.0, 14.0), pad(1, (10.0, 10.0), "A"), smd(2, (18.0, 10.0), "A", "B.Cu", 1.0)].concat();
     let rules = "(version 1)\n(rule \"novia\" (constraint via_count (max 0)))\n";
     let (output, new) = rule_case("via-count", &items, rules, "{}", json!({}));
     assert!(new.is_empty(), "{new:?} {output}");
@@ -177,8 +184,8 @@ fn crit_via_count_rule_is_kept() {
 
 #[test]
 fn crit_other_rules_are_kept() {
-    let items = [pad(1, (10.0, 10.0), "A"), pad(2, (30.0, 10.0), "A")].concat();
-    let vias = [pad(1, (10.0, 10.0), "A"), smd(2, (30.0, 10.0), "A", "B.Cu", 1.0)].concat();
+    let items = [outline(6.0, 6.0, 22.0, 14.0), pad(1, (10.0, 10.0), "A"), pad(2, (18.0, 10.0), "A")].concat();
+    let vias = [outline(6.0, 6.0, 22.0, 14.0), pad(1, (10.0, 10.0), "A"), smd(2, (18.0, 10.0), "A", "B.Cu", 1.0)].concat();
     let cases: [(&str, &str, &str); 5] = [
         ("width-max", &items, "(version 1)\n(rule \"thin\" (constraint track_width (max 0.15mm)))\n"),
         ("via-diameter", &vias, "(version 1)\n(rule \"bigvia\" (constraint via_diameter (min 1.0mm)))\n"),

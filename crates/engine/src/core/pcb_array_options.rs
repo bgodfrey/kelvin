@@ -100,10 +100,10 @@ impl ArrayOptions {
 
 fn offset_v2(x: i64, y: i64) -> Result<V2, CommandError> {
     if x.abs() > 2 * i64::from(COORD_LIMIT) {
-        return Err(CommandError::argument("dx", "the array step is too large".to_string()));
+        return Err(CommandError::bad_argument("dx", "the array step is too large"));
     }
     if y.abs() > 2 * i64::from(COORD_LIMIT) {
-        return Err(CommandError::argument("dy", "the array step is too large".to_string()));
+        return Err(CommandError::bad_argument("dy", "the array step is too large"));
     }
     Ok(V2::new(x as i32, y as i32))
 }

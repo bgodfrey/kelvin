@@ -78,13 +78,13 @@ fn add_power_flag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         "lib_id": "power:PWR_FLAG",
         "at": [i64::from(at.x) * 100, i64::from(at.y) * 100],
         "angle": angle,
-        "id": id.to_string(),
+        "id": id,
         "autoplace": false,
     });
     (SYMBOL_PLACE.run)(commit, &Args::parse(SYMBOL_PLACE.args, &placed)?)?;
     let fields = json!({ "ids": [id.to_string()] });
     (ITEM_AUTOPLACE_FIELDS.run)(commit, &Args::parse(ITEM_AUTOPLACE_FIELDS.args, &fields)?)?;
-    commit.output(json!({ "net": net, "flag_id": id.to_string(), "angle": angle, "document": document }));
+    commit.output(json!({ "net": net, "flag_id": id, "angle": angle, "document": document }));
     Ok(())
 }
 

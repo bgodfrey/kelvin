@@ -1,6 +1,6 @@
 # Kelvin PCB design software
 
-> PCB design, reimagined. Kelvin is a free, open-source (GPL-3.0-or-later) PCB design tool written in Rust. It is an independent port of KiCad 10: it opens KiCad 10 projects, saves them in KiCad's format, puts the board, schematic, Gerber, 3D, footprint and symbol editors in one window, and includes an MCP server so that AI agents such as Claude Code, Codex and Cursor can edit a board.
+> PCB design, reimagined. Kelvin is the most agentic PCB design suite: a free, open-source (GPL-3.0-or-later) PCB design tool written in Rust. It is an independent port of KiCad 10: it opens KiCad 10 projects, saves them in KiCad's format, puts the board, schematic, Gerber, 3D, footprint and symbol editors in one window, and includes an MCP server so that AI agents such as Claude Code, Codex and Cursor can edit a board.
 
 ## Kelvin {{VERSION}} at a glance
 
@@ -12,8 +12,10 @@
 - [Import guide]({{SITE_URL}}/manual/from-kicad-and-altium/#import-a-board-or-schematic) covers board and schematic files from 14 tools. Kelvin saves imported designs in KiCad format.
 - AI is optional. Designing, checking and exporting a board need no AI, no account and no internet connection; only features that fetch content (the Plugin and Content Manager, HTTP libraries, remote part search, git remotes) go online.
 - Speed (17 Dec 2026, Intel i9-13900K, Windows, perf build vs `kicad-cli` 10.0.8): the median speedup across 106 complete commands was 9.3× with 81% less peak memory at the median. Jetson AGX Thor DRC took 1.39 s in Kelvin and 29.0 s in KiCad. The [data]({{SITE_URL}}/speed/benchmarks.csv) separates 106 full commands, 15 timed steps, 17 derived estimates and two incomplete comparisons.
-- Agent efficiency (17 Dec 2026, 8 blind tasks, Claude Sonnet 5.5): 56.3% fewer tokens overall than KiCad, 25.4% fewer at the median per task (1,020,715 vs 2,334,646, including cache reads; 8/8 passed on both).
-- Built-in native Rust autorouter (background preview, per-net Keep/Discard, one-click undo; aimed at small-to-medium 2-layer boards and selected nets) alongside KiCad's ported interactive push-and-shove router.
+- The most agentic PCB design suite, measured (8 tasks, Claude Sonnet 5.5, one run per tool; Kelvin 0.2.5 on 25 Dec 2026, KiCad 10.0.7 on 17 Dec 2026): 78.4% fewer tokens overall than KiCad (504,316 vs 2,334,646, including cache reads), 2m 3s vs 13m 23s, $0.42 vs $2.12; 8/8 passed on both.
+- Built-in native Rust autorouter: routes the whole board, a selection or a list of nets in the background, with per-net Keep/Discard and one undo. The industry-leading PCB autorouter: 100% of an 8-layer board (146 connections) and 99.9% of a 10-layer board (2,347 connections) routed with no new DRC errors; Freerouting 2.6.0 routed 92.4% and 11.7%. It plans BGA and QFN exits and differential pairs. On 41 test boards Kelvin 0.2.4 finished 31 with no new errors in KiCad's check; Freerouting 2.6.0 finished 7. Very dense boards can keep open connections, and it places through vias only. [Results and limits]({{SITE_URL}}/autorouter/). KiCad's push-and-shove router is ported for manual routing.
+- [One window]({{SITE_URL}}/editor/): schematic, board, 3D, Gerber, footprint and symbol editors with split view, a command palette (Ctrl+K or Cmd+K) and a GPU canvas (wgpu).
+- [AI design review]({{SITE_URL}}/design-review/): your own agent compares the chips with their datasheets, and each finding names the datasheet page. In tests it found about 6 in 10 of the mistakes board makers later had to fix. It does not check the layout.
 - Disambiguation: "Kelvin" here is PCB design software. It is unrelated to kelvin.ai (an industrial automation platform with its own MCP server), the temperature unit and the four-wire Kelvin connection.
 - Best for: large boards where DRC and zone fill are slow in KiCad, letting an AI agent such as Claude Code edit a KiCad project with review, and working in one window. For production boards that must not change tools mid-project, stay on KiCad until Kelvin leaves beta.
 
@@ -32,9 +34,12 @@ The manual is the reference for the app and the `kelvin` command line. The same 
 ## Guides and reference
 
 - [Full description in one file]({{SITE_URL}}/llms-full.txt): install, agents setup, features, limits, measurements
-- [MCP server]({{SITE_URL}}/mcp/): connecting Claude Code, Codex, and Cursor (`kelvin mcp` and `kelvin mcp --attach`)
+- [MCP server]({{SITE_URL}}/mcp/): token use against KiCad, and connecting Claude Code, Codex, and Cursor (`kelvin mcp` and `kelvin mcp --attach`)
 - [Kelvin vs KiCad]({{SITE_URL}}/kicad/): compatibility, differences, where KiCad is better, and going back
 - [Speed benchmarks]({{SITE_URL}}/speed/): measured timings against `kicad-cli`, memory, and CI drop-in usage
+- [Autorouter]({{SITE_URL}}/autorouter/): 8, 10 and 12-layer results against Freerouting, all 41 boards, limits
+- [One-window editor]({{SITE_URL}}/editor/): split view, command palette, GPU canvas
+- [AI design review]({{SITE_URL}}/design-review/): datasheet check, accuracy, what it does not cover
 - [GitHub Actions]({{SITE_URL}}/ci/): a tested workflow that runs DRC, ERC and a JLCPCB fab package on every push
 - [README](https://raw.githubusercontent.com/hridaya423/kelvin/main/README.md): overview, install, agents, build from source
 - [Kelvin {{VERSION}}](https://github.com/hridaya423/kelvin/releases/tag/v{{VERSION}}): downloads for Windows, macOS and Linux

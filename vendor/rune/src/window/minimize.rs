@@ -69,7 +69,7 @@ pub(crate) fn step(state: &mut Minimize, event: MinimizeEvent) -> Effects<Minimi
         // A second poll in the turn would take the field again, and hold what it finds.
         (M::Held { field: true }, E::HeldForShow) => { *state = M::Held { field: false }; Effects::none() }
         (M::Held { field: false }, E::HeldForShow) => { *state = M::None; Effects::none() }
-        (M::Held { field }, E::Asked) => { *state = M::Held { field: true }; Effects::none() }
+        (M::Held { .. }, E::Asked) => { *state = M::Held { field: true }; Effects::none() }
         (M::Asked, E::Taken) => { *state = M::None; Effects::one(MinimizeEffect::Minimize) }
         (M::Held { field: true }, E::Taken) => { *state = M::Held { field: false }; Effects::one(MinimizeEffect::Minimize) }
         (M::Held { field: false }, E::Taken) => Effects::none(),

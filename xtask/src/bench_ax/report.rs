@@ -126,7 +126,7 @@ pub fn write(args: &[&str]) -> Result<(), String> {
             "--out" => out_file = words.next().map(PathBuf::from),
             pair => {
                 let (label, root) = pair.split_once('=').ok_or_else(|| format!("{pair:?} is not label=root"))?;
-                labelled.push((label.to_string(), PathBuf::from(root)));
+                labelled.push((label, PathBuf::from(root)));
             }
         }
     }

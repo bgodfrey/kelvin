@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_parser.cpp: the ParseBlock_0x.. functions and
 // BLOCK_PARSER::ParseBlock.
 
+use crate::io_error::IoError;
 use super::block_types::*;
 use super::stream::{alt_hex, FileStream, R};
 use super::structs::{FmtVer, LayerInfo};
@@ -38,7 +39,7 @@ pub(super) fn decode_pad_type(value: u8) -> R<PadKind> {
         0x20 | 0xa0 => Ok(PadKind::SmdPin),
         0x30 => Ok(PadKind::Slot),
         0x80 => Ok(PadKind::Npth),
-        _ => Err(format!("Unknown padstack type 0x{value:x}")),
+        _ => Err(IoError::new(format!("Unknown padstack type 0x{value:x}"))),
     }
 }
 
@@ -371,7 +372,7 @@ impl BlockParser<'_, '_> {
                 s.skip(3)?;
                 let size = s.read_u32()?;
                 if size < 12 {
-                    return Err(format!("Block 0x21 size {size} too small (minimum 12) at offset {}", alt_hex(s.position() as u64, 10)));
+                    return Err(IoError::new(format!("Block 0x21 size {size} too small (minimum 12) at offset {}", alt_hex(s.position() as u64, 10))));
                 }
                 let key = s.read_u32()?;
                 s.read_bytes(size as usize - 12)?;
@@ -423,11 +424,11 @@ impl BlockParser<'_, '_> {
             0x27 => {
                 let s = &mut *self.stream;
                 if self.x27_end <= s.position() {
-                    return Err(format!(
+                    return Err(IoError::new(format!(
                         "Current offset {} is at or past the expected end of block 0x27 at {}",
                         alt_hex(s.position() as u64, 10),
                         alt_hex(self.x27_end as u64, 10)
-                    ));
+                    )));
                 }
                 let total_bytes = self.x27_end - 1 - s.position();
                 if total_bytes <= 3 {
@@ -436,7 +437,7 @@ impl BlockParser<'_, '_> {
                     s.skip(3)?;
                     let payload = total_bytes - 3;
                     s.skip_u32(payload / 4)?;
-                    if payload % 4 > 0 {
+                    if !payload.is_multiple_of(4) {
                         s.skip(payload % 4)?;
                     }
                 }
@@ -676,7 +677,7 @@ impl BlockParser<'_, '_> {
                 let s = &mut *self.stream;
                 let entries = s.read_u32()?;
                 if entries > 1_000_000 {
-                    return Err(format!("Block 0x3C entry count {entries} exceeds limit at offset {}", alt_hex(s.position() as u64, 10)));
+                    return Err(IoError::new(format!("Block 0x3C entry count {entries} exceeds limit at offset {}", alt_hex(s.position() as u64, 10))));
                 }
                 s.skip_u32(entries as usize)?;
                 self.block(block_type, offset, key, 0, Data::Other)

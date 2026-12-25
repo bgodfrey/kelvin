@@ -86,7 +86,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let pitch_um = width_mm * 1000.0 / reference.width as f64;
+    let pitch_um = width_mm * 1000.0 / f64::from(reference.width);
     let view = Viewport { origin_x: x_mm * IU_PER_MM, origin_y: y_mm * IU_PER_MM, pitch: pitch_um * 100.0, width: reference.width, height: reference.rows.len() as u32 };
     let bitmap = image.scene().render(&view);
     let mine = Raster { width: view.width, rows: (0..view.height).map(|row| bitmap.row_words(row).to_vec()).collect() };
@@ -98,14 +98,14 @@ pub fn run(args: &[&str]) -> ExitCode {
         let hard_row: Vec<u64> = (0..mine.rows[y].len())
             .map(|index| {
                 let (a, b) = (mine.rows[y][index], reference.rows[y][index]);
-                mine_ones += a.count_ones() as u64;
-                reference_ones += b.count_ones() as u64;
-                raw += (a ^ b).count_ones() as u64;
-                intersection += (a & b).count_ones() as u64;
+                mine_ones += u64::from(a.count_ones());
+                reference_ones += u64::from(b.count_ones());
+                raw += u64::from((a ^ b).count_ones());
+                intersection += u64::from((a & b).count_ones());
                 (a & !reference_dilated[y][index]) | (b & !mine_dilated[y][index])
             })
             .collect();
-        hard_pixels += hard_row.iter().map(|word| word.count_ones() as u64).sum::<u64>();
+        hard_pixels += hard_row.iter().map(|word| u64::from(word.count_ones())).sum::<u64>();
         hard.add_row(&hard_row, view.width);
     }
     let union = mine_ones + reference_ones - intersection;

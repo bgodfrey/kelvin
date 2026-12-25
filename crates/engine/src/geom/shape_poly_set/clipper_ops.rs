@@ -75,20 +75,20 @@ fn join_type_and_miter_limit(corner_strategy: CornerStrategy) -> (JoinType, f64)
 
 fn execute_offset(mut c: ClipperOffset<'_>, amount: i32, circle_seg_count: i32, miter_limit: f64, simplify: bool) -> PolyTree64 {
     let circle_seg_count = circle_seg_count.max(6);
-    let coeff = 1.0 - (PI / circle_seg_count as f64).cos();
-    c.set_arc_tolerance(amount.wrapping_abs() as f64 * coeff);
+    let coeff = 1.0 - (PI / f64::from(circle_seg_count)).cos();
+    c.set_arc_tolerance(f64::from(amount.wrapping_abs()) * coeff);
     c.set_miter_limit(miter_limit);
     let mut tree = PolyTree64::new();
     if simplify {
         let mut paths = Paths64::new();
-        c.execute(amount as f64, &mut paths);
+        c.execute(f64::from(amount), &mut paths);
         let mut c2 = Clipper64::new();
         c2.set_preserve_collinear(false);
         c2.set_reverse_solution(false);
         c2.add_subject(&paths);
         c2.execute_tree(ClipType::Union, FillRule::Positive, &mut tree, &mut Paths64::new());
     } else {
-        c.execute_tree(amount as f64, &mut tree);
+        c.execute_tree(f64::from(amount), &mut tree);
     }
     tree
 }
@@ -283,7 +283,7 @@ impl ShapePolySet {
         let mut tree = PolyTree64::new();
         let paths: Paths64 = paths
             .iter()
-            .map(|path| (0..path.point_count()).map(|i| Point64::new(path.cpoint(i).x as i64, path.cpoint(i).y as i64)).collect())
+            .map(|path| (0..path.point_count()).map(|i| Point64::new(i64::from(path.cpoint(i).x), i64::from(path.cpoint(i).y))).collect())
             .collect();
         clipper.add_subject(&paths);
         let fill_rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };

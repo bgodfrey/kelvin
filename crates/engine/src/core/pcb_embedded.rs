@@ -136,7 +136,7 @@ pub(super) fn read_file(design: &Design, file: &str) -> Result<EmbeddedFile, Com
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
-        .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("file", "the path has no file name"))?;
     let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
     Ok(EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash })

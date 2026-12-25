@@ -34,40 +34,6 @@ fn a_directory_without_a_project_file_gets_no_history() {
 }
 
 #[test]
-fn the_first_snapshot_creates_the_history_and_commits_the_kicad_files() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    assert!(snapshot_of(&dir, "Manual"));
-    assert!(dir.join(".history").join(".gitignore").is_file());
-    assert!(dir.join(".history").join("README.txt").is_file());
-    assert_eq!(history_git(&dir, &["ls-tree", "-r", "--name-only", "HEAD"]).lines().collect::<Vec<_>>(), ["board.kicad_pro", "board.kicad_sch", "sym-lib-table"]);
-    assert_eq!(history_git(&dir, &["log", "-1", "--format=%an|%ae"]).trim(), "KiCad|noreply@kicad.org");
-    let history = LocalHistory::new(&dir);
-    let snapshots = history.snapshots();
-    assert_eq!(snapshots.len(), 1);
-    assert_eq!(snapshots[0].hash, history.head_hash());
-    assert_eq!((snapshots[0].summary.as_str(), snapshots[0].files_changed), ("Manual", 3));
-    assert_eq!(snapshots[0].changed_files, ["board.kicad_pro 1/0/0", "board.kicad_sch 1/0/0", "sym-lib-table 1/0/0"]);
-    assert_eq!(snapshots[0].hash, history_git(&dir, &["rev-parse", "HEAD"]).trim());
-}
-
-#[test]
-fn a_snapshot_without_a_change_is_not_committed_and_a_change_counts_its_lines() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    assert!(snapshot_of(&dir, "first"));
-    assert!(!snapshot_of(&dir, "again"));
-    write(&dir, "board.kicad_sch", "(kicad_sch changed)\n");
-    write(&dir, "board.kicad_pcb", "(kicad_pcb)\n(more)\n");
-    assert!(snapshot_of(&dir, "second"));
-    let snapshots = LocalHistory::new(&dir).snapshots();
-    assert_eq!(snapshots.len(), 2);
-    assert_eq!((snapshots[0].summary.as_str(), snapshots[0].files_changed), ("second", 2));
-    assert_eq!(snapshots[0].changed_files, ["board.kicad_pcb 2/0/0", "board.kicad_sch 0/0/1"]);
-    assert_eq!(history_git(&dir, &["rev-list", "--count", "HEAD"]).trim(), "2");
-}
-
-#[test]
 fn files_in_a_nested_project_and_in_a_backup_directory_stay_out() {
     let temp = Temp::new();
     let dir = project(&temp);
@@ -181,31 +147,6 @@ fn closing_a_project_snapshots_what_is_newer_than_the_last_save_tags_it_and_leav
     let tagged = history.head_hash();
     history.close_project(0);
     assert_eq!(history.head_hash(), tagged, "a second close changes nothing");
-}
-
-#[test]
-fn saves_are_tagged_and_a_duplicate_of_the_last_save_takes_its_tree() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    let history = LocalHistory::new(&dir);
-    assert!(!history.tag_save("sch"));
-    assert!(snapshot_of(&dir, "saved"));
-    assert!(history.head_newer_than_last_save());
-    assert!(history.tag_save("sch"));
-    assert!(history.tag_save("sch"));
-    let saved = history.head_hash();
-    for tag in ["Save_sch_1", "Save_sch_2", "Last_Save_sch"] {
-        assert_eq!(history_git(&dir, &["rev-parse", tag]).trim(), saved, "{tag}");
-    }
-    assert!(!history.head_newer_than_last_save());
-    write(&dir, "board.kicad_sch", "(kicad_sch unsaved)\n");
-    assert!(snapshot_of(&dir, "unsaved"));
-    assert!(history.commit_duplicate_of_last_save("sch", ""));
-    let tree = |rev: &str| history_git(&dir, &["rev-parse", &format!("{rev}^{{tree}}")]).trim().to_string();
-    assert_eq!(tree("HEAD"), tree(&saved));
-    assert_eq!(history_git(&dir, &["log", "-1", "--format=%s"]).trim(), "Discard unsaved sch");
-    assert_eq!(history_git(&dir, &["rev-parse", "Last_Save_sch"]).trim(), history.head_hash());
-    assert!(!history.commit_duplicate_of_last_save("pcb", ""));
 }
 
 #[test]

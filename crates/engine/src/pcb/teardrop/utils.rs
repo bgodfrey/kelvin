@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/teardrop/teardrop_utils.cpp (the track caches, the copper index, the clearance and zone
 // queries, the fitted width, the chord test and findTouchingTrack).
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeSet, HashMap};
 
 use crate::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon_min_segs;
@@ -35,7 +36,7 @@ pub(super) fn idx_from_lay_net(layer: PcbLayerId, netcode: i32) -> i32 {
 
 pub(super) fn pad_of(board: &Board, item: ItemId) -> Option<&Pad> {
     match item {
-        ItemId::Pad { footprint, pad } => Some(&board.footprints[footprint as usize].pads[pad as usize]),
+        ItemId::Pad { footprint, pad } => Some(board.pad(footprint, pad)),
         _ => None,
     }
 }
@@ -46,7 +47,7 @@ pub(super) fn get_width(board: &Board, item: ItemId, layer: PcbLayerId) -> i32 {
             let size = pad_of(board, item).expect("a pad").size(layer);
             size.x.min(size.y)
         }
-        ItemId::Track(index) => match &board.tracks[index as usize] {
+        ItemId::Track(index) => match board.track(index) {
             BoardTrack::Via(via) => via.width(layer),
             BoardTrack::Track(track) => track.width,
         },
@@ -68,7 +69,7 @@ pub(super) fn is_round(board: &Board, item: ItemId, layer: PcbLayerId) -> bool {
 pub(super) fn position_of(board: &Board, item: ItemId) -> V2 {
     match item {
         ItemId::Pad { .. } => pad_of(board, item).expect("a pad").pos,
-        ItemId::Track(index) => match &board.tracks[index as usize] {
+        ItemId::Track(index) => match board.track(index) {
             BoardTrack::Via(via) => via.pos,
             BoardTrack::Track(track) => track.start,
         },
@@ -79,7 +80,7 @@ pub(super) fn position_of(board: &Board, item: ItemId) -> V2 {
 pub(super) fn hit_test(board: &Board, item: ItemId, position: V2, accuracy: i32, max_error: i32) -> bool {
     match item {
         ItemId::Pad { .. } => pad_of(board, item).expect("a pad").hit_test(position, accuracy, max_error),
-        ItemId::Track(index) => match &board.tracks[index as usize] {
+        ItemId::Track(index) => match board.track(index) {
             BoardTrack::Via(via) => via.hit_test(position, accuracy),
             BoardTrack::Track(track) => track.hit_test(position, accuracy),
         },
@@ -117,16 +118,16 @@ fn pair_clearance(
 }
 
 fn table_cells(table: &Table, cell: impl Fn(u32) -> ItemId) -> Vec<ItemId> {
-    (0..table.cells.len() as u32).map(cell).collect()
+    indices(&table.cells).map(cell).collect()
 }
 
 impl TeardropManager<'_> {
     pub(super) fn build_track_caches(&mut self, board: &Board) {
         let expr = self.expr(board);
-        for (index, item) in board.tracks.iter().enumerate() {
+        for (index, item) in (0..).zip(board.tracks.iter()) {
             if let BoardTrack::Track(track) = item {
-                self.tracks_rtree.insert(&expr, ItemId::Track(index as u32), track.layer, 0, false);
-                self.track_lookup_list.entry(idx_from_lay_net(track.layer, track.net)).or_default().push(index as u32);
+                self.tracks_rtree.insert(&expr, ItemId::Track(index), track.layer, 0, false);
+                self.track_lookup_list.entry(idx_from_lay_net(track.layer, track.net)).or_default().push(index);
             }
         }
         self.put_back(expr);
@@ -141,33 +142,33 @@ impl TeardropManager<'_> {
         let mut index_copper = |item: ItemId| {
             match item {
                 ItemId::Group(_) | ItemId::FpGroup { .. } | ItemId::FpZone { .. } => return,
-                ItemId::Zone(zone) if !board.zones[zone as usize].is_teardrop_area() => return,
+                ItemId::Zone(zone) if !board.zone(zone).is_teardrop_area() => return,
                 _ => {}
             }
             for layer in item.layer_set(board).cu_stack() {
                 tree.insert(expr, item, layer, 0, false);
             }
         };
-        for index in 0..board.tracks.len() as u32 {
+        for index in indices(&board.tracks) {
             index_copper(ItemId::Track(index));
         }
-        for index in 0..board.zones.len() as u32 {
+        for index in indices(&board.zones) {
             index_copper(ItemId::Zone(index));
         }
-        for (index, drawing) in board.drawings.iter().enumerate() {
-            let table = index as u32;
+        for (index, drawing) in (0..).zip(board.drawings.iter()) {
+            let table = index;
             index_copper(ItemId::Drawing(table));
             if let Drawing::Table(t) = drawing {
                 table_cells(t, |cell| ItemId::TableCell { table, cell }).into_iter().for_each(&mut index_copper);
             }
         }
-        for (f, fp) in board.footprints.iter().enumerate() {
-            let footprint = f as u32;
-            (0..fp.fields.len() as u32).for_each(|field| index_copper(ItemId::Field { footprint, field }));
-            (0..fp.pads.len() as u32).for_each(|pad| index_copper(ItemId::Pad { footprint, pad }));
-            (0..fp.points.len() as u32).for_each(|point| index_copper(ItemId::FpPoint { footprint, point }));
-            for (d, drawing) in fp.drawings.iter().enumerate() {
-                let table = d as u32;
+        for (f, fp) in (0..).zip(board.footprints.iter()) {
+            let footprint = f;
+            indices(&fp.fields).for_each(|field| index_copper(ItemId::Field { footprint, field }));
+            indices(&fp.pads).for_each(|pad| index_copper(ItemId::Pad { footprint, pad }));
+            indices(&fp.points).for_each(|point| index_copper(ItemId::FpPoint { footprint, point }));
+            for (d, drawing) in (0..).zip(fp.drawings.iter()) {
+                let table = d;
                 index_copper(ItemId::FpDrawing { footprint, drawing: table });
                 if let Drawing::Table(t) = drawing {
                     table_cells(t, |cell| ItemId::FpTableCell { footprint, table, cell }).into_iter().for_each(&mut index_copper);
@@ -248,12 +249,12 @@ impl TeardropManager<'_> {
 
     pub(super) fn are_items_in_same_zone(&mut self, board: &Board, pad_or_via: ItemRef, index: u32, track: &Track) -> bool {
         let layer = track.layer;
-        for (z, zone) in board.zones.iter().enumerate() {
+        for (z, zone) in (0..).zip(board.zones.iter()) {
             if zone.is_teardrop_area() || !zone.layers.contains(layer) || zone.net != track.net || !zone.fills.contains_key(&layer) {
                 continue;
             }
             let track_ref = ItemRef::Track(index);
-            if self.zone_connections(z as u32, layer).iter().any(|island| island.contains(&pad_or_via) && island.contains(&track_ref)) {
+            if self.zone_connections(z, layer).iter().any(|island| island.contains(&pad_or_via) && island.contains(&track_ref)) {
                 return true;
             }
         }
@@ -334,7 +335,7 @@ impl TeardropManager<'_> {
             return Some(points);
         }
         let layer = track.track.layer;
-        let preferred = ki_round(get_width(expr.board, other, layer) as f64 * params.best_width_ratio);
+        let preferred = ki_round(f64::from(get_width(expr.board, other, layer)) * params.best_width_ratio);
         let mut hi = if params.max_width > 0 { params.max_width.min(preferred) } else { preferred };
         let mut lo = track.track.width;
         if lo >= hi {
@@ -408,7 +409,7 @@ pub(super) fn compute_chord_through_shape(board: &Board, max_error: i32, track: 
     let dir = delta / len;
     let mid = (track.start + track.end) / 2.0;
     let reach = ki_round(shapebuffer.bbox(0).diagonal() as f64 + len);
-    let offset = V2::new(ki_round(dir.x * reach as f64), ki_round(dir.y * reach as f64));
+    let offset = V2::new(ki_round(dir.x * f64::from(reach)), ki_round(dir.y * f64::from(reach)));
     let (ext_start, ext_end) = (mid - offset, mid + offset);
     let seg = Seg::new(ext_start, ext_end);
     let mut pts: Vec<Intersection> = Vec::new();

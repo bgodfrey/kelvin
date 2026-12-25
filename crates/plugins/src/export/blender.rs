@@ -70,7 +70,7 @@ fn installed() -> Option<PathBuf> {
         places.extend(std::env::var_os("HOME").map(|home| Path::new(&home).join("Applications").join(inside)));
     }
     if cfg!(windows) {
-        let root = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:/Program Files")).join("Blender Foundation");
+        let root = std::env::var_os("ProgramFiles").map_or_else(|| PathBuf::from("C:/Program Files"), PathBuf::from).join("Blender Foundation");
         let mut versions: Vec<PathBuf> = std::fs::read_dir(root).into_iter().flatten().flatten().map(|entry| entry.path().join("blender.exe")).collect();
         versions.sort();
         places.extend(versions.into_iter().rev());
@@ -132,7 +132,7 @@ fn render(blender: &Path, script: &Path, picture: &Path, factory: bool) -> Resul
     let _ = std::fs::remove_file(&log);
     let done = said.lines().find(|line| line.starts_with("KELVIN_RENDERED"));
     match done {
-        Some(line) if status.success() && picture.is_file() => Ok(line.trim_start_matches("KELVIN_RENDERED").trim().to_string()),
+        Some(line) if status.success() && picture.is_file() => Ok(line.trim_start_matches("KELVIN_RENDERED").trim().to_owned()),
         _ => {
             let tail: Vec<&str> = said.lines().filter(|line| !line.trim().is_empty()).rev().take(6).collect();
             Err(failed(tail.into_iter().rev().collect::<Vec<_>>().join("\n")))

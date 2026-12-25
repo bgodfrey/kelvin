@@ -24,7 +24,7 @@ impl StripeIndex {
         if s < 0 {
             return 0;
         }
-        if s >= self.stripe_count as i64 {
+        if s >= i64::from(self.stripe_count) {
             return self.stripe_count - 1;
         }
         s as i32
@@ -55,13 +55,13 @@ impl StripeIndex {
         index.stripe_height = if y_range <= 0 {
             1
         } else {
-            (y_range + index.stripe_count as i64 - 1) / index.stripe_count as i64
+            (y_range + i64::from(index.stripe_count) - 1) / i64::from(index.stripe_count)
         };
 
         let mut total_refs: i64 = 0;
         for e in &index.edges {
             total_refs +=
-                (index.y_to_stripe(e.a.y.max(e.b.y)) - index.y_to_stripe(e.a.y.min(e.b.y)) + 1) as i64;
+                i64::from(index.y_to_stripe(e.a.y.max(e.b.y)) - index.y_to_stripe(e.a.y.min(e.b.y)) + 1);
         }
 
         if total_refs > index.edges.len() as i64 * 8 {

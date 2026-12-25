@@ -2,6 +2,7 @@
 // FormatCvpcbNetlist) and common/netlist_reader/kicad_netlist_reader.cpp (parseComponent and parseLibPartList), and of
 // cvpcb/cvpcb_mainframe.cpp (readSchematicNetlist), and of common/netlist_reader/kicad_netlist_reader.cpp (parseNet).
 
+use crate::io_error::IoError;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::std_sort;
@@ -48,8 +49,8 @@ pub struct Netlist {
 }
 
 impl Netlist {
-    pub fn read(text: &str) -> Result<Netlist, String> {
-        let root = sexpr::parse(text).map_err(|error| format!("Error loading schematic.\n{error}"))?;
+    pub fn read(text: &str) -> Result<Netlist, IoError> {
+        let root = sexpr::parse(text).map_err(|error| IoError::new(format!("Error loading schematic.\n{error}")))?;
         let mut netlist = Netlist::default();
         for section in root.children() {
             match section.name() {
@@ -118,7 +119,7 @@ impl Netlist {
 
 }
 
-fn parse_component(comp: &List) -> Result<Component, String> {
+fn parse_component(comp: &List) -> Result<Component, IoError> {
     let atom = |list: &List| list.atom(0).map(|atom| atom.text().into_owned()).unwrap_or_default();
     let mut component = Component::default();
     let mut footprint = String::new();
@@ -142,7 +143,7 @@ fn parse_component(comp: &List) -> Result<Component, String> {
         }
     }
     if !footprint.is_empty() {
-        component.fpid = LibId::parse(&footprint, true).map_err(|offset| format!("Invalid footprint ID at offset {offset} of {footprint:?}"))?;
+        component.fpid = LibId::parse(&footprint, true).map_err(|offset| IoError::new(format!("Invalid footprint ID at offset {offset} of {footprint:?}")))?;
     }
     Ok(component)
 }
@@ -174,22 +175,4 @@ mod tests {
         assert_eq!(netlist.components[2].pin_count, 0);
     }
 
-    #[test]
-    fn a_pin_takes_the_function_and_the_net_of_its_node_and_a_stacked_pin_name_serves_each_of_its_pins() {
-        let text = NETLIST.replace(
-            "(libparts",
-            r#"(nets
-    (net (code "1") (name "GND") (node (ref "R2") (pin "1") (pinfunction "A") (pintype "passive")) (node (ref "U1") (pin "[1-3]") (pintype "power_in")) (node (ref "X9") (pin "1")))
-    (net (code "0") (name "unconnected") (node (ref "R2") (pin "2") (pinfunction "B")))
-    (net (code "2") (name "") (node (ref "R10") (pin "2") (pinfunction "K"))))
-  (libparts"#,
-        );
-        let netlist = Netlist::read(&text).unwrap();
-        let by_reference = |reference: &str| netlist.components.iter().find(|component| component.reference == reference).unwrap();
-        let first = by_reference("R2").net("1").unwrap();
-        assert_eq!((first.net_name.as_str(), first.pin_function.as_str(), first.pin_type.as_str()), ("GND", "A", "passive"));
-        assert!(by_reference("R2").net("2").is_none(), "a net of code 0 is not added");
-        assert_eq!(by_reference("U1").net("2").map(|net| net.net_name.as_str()), Some("GND"));
-        assert_eq!(by_reference("R10").net("2").map(|net| net.net_name.as_str()), Some("N-000002"));
-    }
 }

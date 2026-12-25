@@ -113,7 +113,7 @@ fn no_tool_or_script_panics_on_a_project_without_a_schematic_issue_9() {
             }
         }
         if let Some(tool) = tools.iter().find(|tool| tool.name == "check") {
-            for args in [json!({ "erc": true }), json!({ "review": true }), json!({ "pin": true }), json!({ "review": true, "checks": ["power", "decoupling", "crystal", "pairs", "thermal"] })] {
+            for args in [json!({ "erc": true }), json!({ "review": true }), json!({ "pin": true }), json!({ "review": true, "checks": ["power", "decoupling", "crystal", "pairs", "thermal", "fab"] })] {
                 run(tool, &mut session, args.clone(), &format!("{surface} check {args}"), &mut found);
             }
         }

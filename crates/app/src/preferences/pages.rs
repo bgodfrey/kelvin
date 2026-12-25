@@ -80,6 +80,8 @@ pub enum Row {
     Appearance,
     KelvinUpdates,
     KelvinInstall,
+    KelvinUsage,
+    KelvinImprove,
     PointerHints,
     KelvinModelCache,
     MoveKeepsWires,
@@ -674,11 +676,16 @@ static GERBVIEW_DISPLAY: [Row; 16] = [
     GAL_CURSOR_ALWAYS,
 ];
 
-static PACKAGES: [Row; 12] = [
+static PACKAGES: [Row; 17] = [
     Row::Group("Updates"),
     Row::KelvinUpdates,
     Row::KelvinInstall,
     Row::Note("Kelvin checks for updates to the app itself. With automatic install on, it downloads a new version in the background and installs it when you restart."),
+    Row::Group("Usage data"),
+    Row::KelvinUsage,
+    Row::Note("Daily totals, how long you have used Kelvin and how well agents do. With this off, Kelvin still sends one anonymous count a day that says a copy is in use."),
+    Row::KelvinImprove,
+    Row::Note("Shares only how fast Kelvin runs, what fails and how setup went. Never your designs, file names or prompts."),
     Row::Group("Plugin and Content Manager"),
     Row::Check("Check for package updates on startup", "pcm.check_for_updates"),
     Row::Note("Package updates cover installed content from the Plugin and Content Manager."),
@@ -880,6 +887,8 @@ impl Row {
             Row::PointerHints => Some("Show hints beside the pointer"),
             Row::KelvinUpdates => Some("Check for Kelvin updates on startup"),
             Row::KelvinInstall => Some("Install Kelvin updates automatically"),
+            Row::KelvinUsage => Some("Share anonymous usage data"),
+            Row::KelvinImprove => Some("Help improve Kelvin"),
             Row::KelvinModelCache => Some("Downloaded 3D models"),
             Row::MoveKeepsWires => Some(super::wires::LABEL),
             Row::TextItems => Some("Default text items for new footprints"),

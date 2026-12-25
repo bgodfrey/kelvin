@@ -2,6 +2,7 @@
 
 use super::mesh::{solid_faces, Point, Triangle};
 use super::model::{Body, Material};
+use crate::geom::xyz::{cross, length, sub};
 use crate::geom::V2;
 use crate::pcb::export::DateTime;
 
@@ -17,12 +18,10 @@ pub(super) fn body_parts(body: &Body, origin: V2) -> Vec<(Material, Vec<Triangle
 }
 
 fn normal(triangle: &Triangle) -> Point {
-    let [a, b, c] = triangle;
-    let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-    if length == 0.0 { [0.0, 0.0, 0.0] } else { [cross[0] / length, cross[1] / length, cross[2] / length] }
+    let [a, b, c] = *triangle;
+    let normal = cross(sub(b, a), sub(c, a));
+    let length = length(normal);
+    if length == 0.0 { [0.0; 3] } else { normal.map(|component| component / length) }
 }
 
 fn scientific(value: f64) -> String {
@@ -33,10 +32,11 @@ pub fn write_stl(bodies: &[Body], origin: V2) -> Vec<u8> {
     let mut text = String::from("solid \n");
     for body in bodies {
         for triangle in body_parts(body, origin).into_iter().flat_map(|(_, triangles)| triangles) {
-            let n = normal(&triangle);
-            text.push_str(&format!(" facet normal  {} {} {}\n   outer loop\n", scientific(n[0]), scientific(n[1]), scientific(n[2])));
+            let [x, y, z] = normal(&triangle).map(scientific);
+            text.push_str(&format!(" facet normal  {x} {y} {z}\n   outer loop\n"));
             for vertex in triangle {
-                text.push_str(&format!("     vertex  {} {} {}\n", scientific(vertex[0]), scientific(vertex[1]), scientific(vertex[2])));
+                let [x, y, z] = vertex.map(scientific);
+                text.push_str(&format!("     vertex  {x} {y} {z}\n"));
             }
             text.push_str("   endloop\n endfacet\n");
         }
@@ -80,13 +80,13 @@ pub fn write_ply(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: 
 }
 
 fn pad_to_four(bytes: &mut Vec<u8>, filler: u8) {
-    while bytes.len() % 4 != 0 {
+    while !bytes.len().is_multiple_of(4) {
         bytes.push(filler);
     }
 }
 
-fn glb_position(point: Point) -> [f32; 3] {
-    [(point[0] / 1000.0) as f32, (point[2] / 1000.0) as f32, (-point[1] / 1000.0) as f32]
+fn glb_position([x, y, z]: Point) -> [f32; 3] {
+    [x / 1000.0, z / 1000.0, -y / 1000.0].map(|value| value as f32)
 }
 
 pub fn write_glb(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: &str) -> Vec<u8> {
@@ -123,8 +123,7 @@ pub fn write_glb(bodies: &[Body], origin: V2, name: &OutputName<'_>, generator: 
             let mut indices: Vec<u8> = Vec::new();
             let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
             for (triangle_index, triangle) in triangles.iter().enumerate() {
-                let n = normal(triangle);
-                let n = glb_position([n[0] * 1000.0, n[1] * 1000.0, n[2] * 1000.0]);
+                let n = glb_position(normal(triangle).map(|component| component * 1000.0));
                 for (corner, vertex) in triangle.iter().enumerate() {
                     let p = glb_position(*vertex);
                     for axis in 0..3 {

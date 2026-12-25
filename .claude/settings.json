@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "i=$(cat); case $i in *sleep*) f=\"$CLAUDE_PROJECT_DIR/scripts/hooks/no-blind-sleep.py\"; [ -f \"$f\" ] && command -v python3 >/dev/null 2>&1 && { printf '%s' \"$i\" | python3 -I -S \"$f\"; [ $? -ne 2 ] || exit 2; };; esac; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

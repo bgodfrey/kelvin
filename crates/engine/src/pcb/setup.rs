@@ -499,7 +499,7 @@ impl Parser<'_> {
                 continue;
             }
             self.lx.need_symbol()?;
-            let layer = enabled.seq().into_iter().find(|l| l.name() == self.lx.text()).unwrap_or(UNDEFINED_LAYER);
+            let layer = enabled.seq().find(|l| l.name() == self.lx.text()).unwrap_or(UNDEFINED_LAYER);
             let item_type = if layer == F_SILKS || layer == B_SILKS {
                 StackupItemType::Silkscreen
             } else if layer == F_MASK || layer == B_MASK {

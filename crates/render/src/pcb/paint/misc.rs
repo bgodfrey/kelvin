@@ -278,7 +278,7 @@ pub fn nest_loops(loops: Vec<Vec<V2>>) -> Vec<(Vec<V2>, Vec<Vec<V2>>)> {
     let mut out: Vec<(usize, Vec<V2>, Vec<Vec<V2>>)> =
         loops.iter().enumerate().filter(|(i, _)| depth[*i] % 2 == 0).map(|(i, l)| (i, l.clone(), Vec::new())).collect();
     for (i, l) in loops.iter().enumerate().filter(|(i, _)| depth[*i] % 2 == 1) {
-        if let Some(parent) = out.iter_mut().filter(|(p, o, _)| depth[*p] + 1 == depth[i] && contains(o, l[0])).next() {
+        if let Some(parent) = out.iter_mut().find(|(p, o, _)| depth[*p] + 1 == depth[i] && contains(o, l[0])) {
             parent.2.push(l.clone());
         }
     }

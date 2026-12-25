@@ -24,7 +24,7 @@ pub const NET_COLOR: CommandDef = CommandDef {
 fn net_color_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let net = args.text("net").to_owned();
     if net.is_empty() {
-        return Err(CommandError::argument("net", "names a net".to_string()));
+        return Err(CommandError::bad_argument("net", "names a net"));
     }
     let wanted = args.text("color").trim().to_owned();
     let color = Color4d::from_string(&wanted);

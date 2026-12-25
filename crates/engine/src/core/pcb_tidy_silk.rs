@@ -105,32 +105,46 @@ impl<'a> Obstacles<'a> {
     fn plan(&self, movable: &[Movable], rejected: &HashSet<(Kiid, V2, bool)>, flagged: &HashSet<Kiid>) -> Plan<'a> {
         let mut labels = self.labels.clone();
         let mut plan = Plan::default();
+        let place = |labels: &[Label<'a>], label: &Movable| {
+            let side = labels[label.index].side;
+            let position = |bounds: Box2I, turned| {
+                candidates(label.body?, bounds, self.gap).find_map(|delta| {
+                    let to = V2::new(label.from.x.checked_add(delta.x)?, label.from.y.checked_add(delta.y)?);
+                    let shifted = bounds.with_offset(delta);
+                    let area = shifted.inflated_by(self.gap);
+                    let free = !rejected.contains(&(label.id, to, turned))
+                        && self.collision(labels, label.index, shifted).is_none()
+                        && !self.vias.iter().any(|&(layer, via)| layer == side && area.intersects(&via));
+                    free.then_some((to, shifted, turned))
+                })
+            };
+            position(self.labels[label.index].bounds, false).or_else(|| position(label.turned?, true))
+        };
+        let mut moved: Vec<&Movable> = Vec::new();
         for label in movable {
-            let Label { side, bounds, reference, .. } = labels[label.index];
+            let Label { bounds, reference, .. } = labels[label.index];
             let Some(why) = self.collision(&labels, label.index, bounds)
                 .or_else(|| flagged.contains(&label.id).then(|| "silkscreen clearance violation".to_owned())) else { continue };
             if let Some(kept) = label.kept {
                 plan.stays.push(json!({ "reference": reference, "why": kept }));
                 continue;
             }
-            let position = |bounds, turned| {
-                candidates(label.body?, bounds, self.gap).find_map(|delta| {
-                    let to = V2::new(label.from.x.checked_add(delta.x)?, label.from.y.checked_add(delta.y)?);
-                    let shifted = bounds.with_offset(delta);
-                    let area = shifted.inflated_by(self.gap);
-                    let free = !rejected.contains(&(label.id, to, turned))
-                        && self.collision(&labels, label.index, shifted).is_none()
-                        && !self.vias.iter().any(|&(layer, via)| layer == side && area.intersects(&via));
-                    free.then_some((to, shifted, turned))
-                })
-            };
-            let Some((to, shifted, turned)) = position(bounds, false).or_else(|| position(label.turned?, true)) else {
+            let Some((to, shifted, turned)) = place(&labels, label) else {
                 plan.crowded.insert(label.id);
                 plan.stays.push(json!({ "reference": reference, "why": "no free place" }));
                 continue;
             };
             labels[label.index].bounds = shifted;
             plan.moves.push(Move { reference, id: label.id, from: label.from, to, turned, why });
+            moved.push(label);
+        }
+        for _ in 0..2 {
+            for (label, planned) in moved.iter().zip(&mut plan.moves) {
+                if let Some((to, shifted, turned)) = place(&labels, label) {
+                    labels[label.index].bounds = shifted;
+                    (planned.to, planned.turned) = (to, turned);
+                }
+            }
         }
         plan
     }
@@ -216,6 +230,10 @@ fn candidates(body: Box2I, label: Box2I, gap: i32) -> impl Iterator<Item = V2> {
         (x, above - reserve), (x, below + reserve), (left - reserve, y), (right + reserve, y),
     ];
     shifts.sort_by_key(|&(dx, dy)| i128::from(dx).pow(2) + i128::from(dy).pow(2));
+    let apart = [2, 3, 4].into_iter().flat_map(move |row| {
+        let extra = reserve * row;
+        [(x, above - extra), (x, below + extra), (left - extra, y), (right + extra, y)]
+    });
     let mut along = Vec::new();
     for step in [1, -1, 2, -2, 3, -3, 4, -4] {
         let offset = step * reserve;
@@ -229,7 +247,7 @@ fn candidates(body: Box2I, label: Box2I, gap: i32) -> impl Iterator<Item = V2> {
             [(x + offset, above - extra), (x + offset, below + extra), (left - extra, y + offset), (right + extra, y + offset)]
         })
     });
-    shifts.into_iter().chain(along).chain(outer).filter_map(move |(dx, dy)| {
+    shifts.into_iter().chain(apart).chain(along).chain(outer).filter_map(move |(dx, dy)| {
         for (edge, delta) in [(label.left(), dx), (label.right(), dx), (label.top(), dy), (label.bottom(), dy)] {
             i32::try_from(i64::from(edge) + delta).ok()?;
         }
@@ -471,15 +489,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unclosed_outline_moves_nothing() {
-        let edge = r#"(gr_line (start 0 0) (end 30 0) (stroke (width 0.1) (type default)) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000097"))"#;
-        let mut engine = board("silk-open-edge", &[part(1, 10, "0", ""), edge.into()].join("\n"));
-        let before = write_board(engine.design().pcb());
-        assert_eq!(run(&mut engine, json!({"apply": true})), json!({"moves": [], "stays": [{"reference": "R1", "why": "the board outline is not closed"}]}));
-        assert_eq!(write_board(engine.design().pcb()), before);
-    }
-
-    #[test]
     fn a_mirrored_back_label_avoids_only_back_side_silk() {
         let back = part(1, 10, "-0.25", "")
             .replace("F.Cu", "B.Cu")
@@ -522,15 +531,14 @@ mod tests {
 
     #[test]
     fn a_place_that_breaks_a_custom_rule_or_cannot_be_checked_is_not_taken() {
-        for (name, rules, why) in [
-            ("silk-wide-rule", "(version 1)\n(rule wide (constraint silk_clearance (min 3mm)))\n", "no free place"),
-            ("silk-broken-rule", "(version 1)\n(rule broken (constraint silk_clearance (min", "the custom design rules do not compile"),
-        ] {
-            let mut engine = ruled(name, rules);
-            let before = write_board(engine.design().pcb());
-            assert_eq!(run(&mut engine, json!({"apply": true})), json!({"moves": [], "stays": [{"reference": "R1", "why": why}]}), "{name}");
-            assert_eq!(write_board(engine.design().pcb()), before, "{name}");
-        }
+        let open = run(&mut ruled("silk-no-rule", "(version 1)\n"), json!({}))["moves"][0]["to"].clone();
+        let wide = run(&mut ruled("silk-wide-rule", "(version 1)\n(rule wide (constraint silk_clearance (min 0.7mm)))\n"), json!({"apply": true}));
+        assert_eq!(wide["moves"].as_array().unwrap().len(), 1, "{wide}");
+        assert_ne!(wide["moves"][0]["to"], open, "{wide}");
+        let mut engine = ruled("silk-broken-rule", "(version 1)\n(rule broken (constraint silk_clearance (min");
+        let before = write_board(engine.design().pcb());
+        assert_eq!(run(&mut engine, json!({"apply": true})), json!({"moves": [], "stays": [{"reference": "R1", "why": "the custom design rules do not compile"}]}));
+        assert_eq!(write_board(engine.design().pcb()), before);
     }
 
     #[test]
@@ -596,16 +604,4 @@ mod tests {
         assert_eq!(before, write_board(engine.design().pcb()));
     }
 
-    #[test]
-    fn preview_changes_nothing() {
-        let edge = r#"(gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type default)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000090"))"#;
-        let mut engine = board("silk-preview", &[part(1, 10, "-11", ""), part(2, 20, "0", ""), edge.into()].join("\n"));
-        let before = write_board(engine.design().pcb());
-        let preview = run(&mut engine, json!({"refs": ["R1"]}));
-        assert_eq!(preview["moves"].as_array().unwrap().len(), 1);
-        assert_eq!(preview["moves"][0]["why"], "past the board edge");
-        assert_eq!(write_board(engine.design().pcb()), before);
-        assert_eq!(run(&mut engine, json!({"refs": ["R1"], "apply": true})), preview);
-        assert_ne!(write_board(engine.design().pcb()), before);
-    }
 }

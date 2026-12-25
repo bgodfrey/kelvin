@@ -137,7 +137,7 @@ pub fn fourier_vector(signal: &str) -> String {
     } else if let Some(element) = wrapped(['P', 'p']) {
         format!("{element}:power")
     } else {
-        signal.to_string()
+        signal.to_owned()
     }
 }
 

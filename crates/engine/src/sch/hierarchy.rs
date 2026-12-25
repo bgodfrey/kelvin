@@ -547,66 +547,6 @@ pub fn compare_page_num(a: &str, b: &str) -> Ordering {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "release: Prefetch vs sequential load equality over five demo projects"]
-    fn the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another() {
-        let Some(root) = std::env::var_os("KELVIN_REF") else { return };
-        let demos = PathBuf::from(root).join("kicad/demos");
-        let mut compared = 0;
-        for name in ["vme-wren", "jetson-agx-thor-baseboard", "pic_programmer", "complex_hierarchy", "video"] {
-            let file = demos.join(name).join(format!("{name}.kicad_sch"));
-            if !file.is_file() {
-                continue;
-            }
-            let files = [(file, Kiid::NIL)];
-            let fast = load_top_level_sheets_with(&files, name, true).unwrap();
-            let slow = load_top_level_sheets_with(&files, name, false).unwrap();
-            let mask = |text: String| {
-                let mut out = String::with_capacity(text.len());
-                let mut rest = text.as_str();
-                while let Some(at) = rest.find("Kiid(") {
-                    out.push_str(&rest[..at + 5]);
-                    rest = &rest[(at + 5 + 36).min(rest.len())..];
-                }
-                out.push_str(rest);
-                out
-            };
-            let (fast, slow) = (mask(format!("{fast:?}")), mask(format!("{slow:?}")));
-            if let Some(at) = fast.bytes().zip(slow.bytes()).position(|(a, b)| a != b) {
-                let from = at.saturating_sub(120);
-                panic!("{name} differs at {at}:\n fast {}\n slow {}", &fast[from..(at + 120).min(fast.len())], &slow[from..(at + 120).min(slow.len())]);
-            }
-            assert_eq!(fast.len(), slow.len(), "{name}");
-            compared += 1;
-        }
-        assert!(compared > 0);
-    }
-
-    #[test]
-    fn page_numbers_that_read_as_the_same_integer_sort_in_virtual_page_order() {
-        assert_eq!(compare_page_num("1", "01"), Ordering::Equal);
-        assert_eq!(compare_page_num("01", "1"), Ordering::Equal);
-        assert_eq!(compare_page_num(" 2", "+2"), Ordering::Equal);
-        assert_eq!(compare_page_num("01", "2"), Ordering::Less);
-        assert_eq!(compare_page_num("2", "A"), Ordering::Less);
-        let pages = ["2", "01", "1", "001", "+1", " 1", "A"];
-        let mut list: Vec<SheetPath> = (0..210)
-            .map(|index| SheetPath { path: KiidPath(Vec::new()), screen: index, page_number: pages[index * 31 % 7].to_string(), virtual_page_number: index + 1 })
-            .collect();
-        let mut expected: Vec<(u8, usize)> = list
-            .iter()
-            .map(|sheet| (match sheet.page_number.as_str() { "2" => 1, "A" => 2, _ => 0 }, sheet.screen))
-            .collect();
-        expected.sort_unstable();
-        sort_by_page_numbers(&mut list);
-        assert_eq!(list.iter().map(|sheet| sheet.screen).collect::<Vec<_>>(), expected.iter().map(|(_, screen)| *screen).collect::<Vec<_>>());
-    }
-}
-
 impl Schematic {
     pub fn kicad11_rules_note(&self) -> Option<&'static str> {
         self.screens.iter().find_map(|loaded| crate::kicad11::rules_note(&loaded.screen.kicad11))

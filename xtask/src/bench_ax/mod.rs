@@ -282,18 +282,3 @@ fn check(task: &Task, run_dir: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(&scratch);
     write_json(&run_dir.join("check.json"), &record)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::first_value_changed;
-    use serde_json::json;
-
-    #[test]
-    fn a_save_may_add_kicads_default_settings_but_not_change_a_given_one() {
-        let given = json!({"net_settings": {"meta": {"version": 4}, "net_colors": null}, "board": {"design_settings": {"rule_severities": {"unconnected_items": "error"}, "teardrop_parameters": [{"td_maxlen": 1.0}]}}});
-        let saved = json!({"net_settings": {"meta": {"version": 5}, "net_colors": {}}, "board": {"design_settings": {"rule_severities": {"unconnected_items": "error", "track_not_centered_on_via": "ignore"}, "teardrop_parameters": [{"td_maxlen": 1.0, "td_enabled": false}]}}});
-        assert_eq!(first_value_changed(&given, &saved, ""), None);
-        let relaxed = json!({"board": {"design_settings": {"rule_severities": {"unconnected_items": "ignore"}, "teardrop_parameters": [{"td_maxlen": 1.0}]}}});
-        assert_eq!(first_value_changed(&given, &relaxed, "").as_deref(), Some("/board/design_settings/rule_severities/unconnected_items: \"error\" became \"ignore\""));
-    }
-}

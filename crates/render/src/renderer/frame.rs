@@ -63,7 +63,7 @@ impl Renderer {
             let lift = |c: f32| c + (toward - c) * amount;
             let [r, g, b] = style.color;
             let paint = painted_layers.iter().position(|&p| p == i).map_or(-1, |k| k as i32);
-            let color = if view.dim_normal != 0 && paint < 0 && !scene.layers[i].backdrop {
+            let [color_r, color_g, color_b] = if view.dim_normal != 0 && paint < 0 && !scene.layers[i].backdrop {
                 crate::scene::dim_ink(style.color, scene.background)
             } else {
                 style.color
@@ -73,7 +73,7 @@ impl Renderer {
             Tone {
                 head: [slice, lane, slot, mode],
                 run: [0; 4],
-                color: [color[0], color[1], color[2], style.opacity.clamp(0.0, 1.0)],
+                color: [color_r, color_g, color_b, style.opacity.clamp(0.0, 1.0)],
                 bright: [lift(r), lift(g), lift(b), 1.0],
                 paint: [paint, i32::from(tinted[i]), i32::from(last), i32::from(scene.layers[i].diff)],
             }
@@ -155,8 +155,8 @@ impl Renderer {
         }
         let fresh = lane_masks(fresh.into_iter());
         for &mask in &fresh {
-            if mask != 0 && self.clear_masked[mask as usize].is_none() {
-                self.clear_masked[mask as usize] = Some(self.masked_clear_pipeline(device, mask));
+            if mask != 0 && self.pipelines.clear_masked[mask as usize].is_none() {
+                self.pipelines.clear_masked[mask as usize] = Some(self.masked_clear_pipeline(device, mask));
             }
         }
         self.clear_lanes(encoder, &fresh);
@@ -202,7 +202,7 @@ impl Renderer {
         if self.shared.is_none() {
             self.shared = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("kelvin shared"),
-                layout: &self.shared_layout,
+                layout: &self.pipelines.shared_layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -280,8 +280,8 @@ impl Renderer {
             board.fresh = false;
         }
         let groups_limit = device.limits().max_compute_workgroups_per_dimension;
-        let half = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
-        let window = Extent { lo: [camera.center[0] - half[0], camera.center[1] - half[1]], hi: [camera.center[0] + half[0], camera.center[1] + half[1]] };
+        let [half_x, half_y] = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
+        let window = Extent { lo: [camera.center[0] - half_x, camera.center[1] - half_y], hi: [camera.center[0] + half_x, camera.center[1] + half_y] };
         let mostly_off_screen = |extent: Extent| {
             let seen = Extent { lo: [extent.lo[0].max(window.lo[0]), extent.lo[1].max(window.lo[1])], hi: [extent.hi[0].min(window.hi[0]), extent.hi[1].min(window.hi[1])] };
             seen.area() < extent.area() * CULL_WHEN_SEEN_BELOW

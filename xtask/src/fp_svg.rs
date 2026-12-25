@@ -34,8 +34,8 @@ fn private_library(name: &str) -> PathBuf {
 }
 
 fn arguments(case: &Case, library: &Path, out: &Path) -> Vec<String> {
-    let mut argv: Vec<String> = ["fp", "export", "svg"].iter().map(|s| s.to_string()).collect();
-    argv.extend(case.args.iter().map(|s| s.to_string()));
+    let mut argv: Vec<String> = ["fp", "export", "svg"].iter().map(std::string::ToString::to_string).collect();
+    argv.extend(case.args.iter().map(std::string::ToString::to_string));
     argv.extend(["-o".to_string(), out.to_string_lossy().into_owned(), library.to_string_lossy().into_owned()]);
     argv
 }

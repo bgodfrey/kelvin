@@ -55,7 +55,7 @@ pub fn admitted(template: &ProjectTemplate, filter: Filter, search: &str) -> boo
 }
 
 pub fn visible(s: &State) -> Vec<usize> {
-    let search = s.manager.template_search.text.clone();
+    let search = &s.manager.template_search.text;
     (0..s.manager.templates.len()).filter(|&i| admitted(&s.manager.templates[i], s.manager.template_filter, &search)).collect()
 }
 
@@ -152,7 +152,7 @@ fn template_row(s: &State, i: usize, key: String, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .press(c.pressed)
         .role("option")
-        .label(t.title.clone())
+        .label(&t.title)
         .help(t.base_path.display().to_string())
         .on_press(move |s: &mut State| choose(s, i))
         .on_double_press(move |s: &mut State| {
@@ -160,7 +160,7 @@ fn template_row(s: &State, i: usize, key: String, c: &Colors) -> El {
             super::new::create(s, false);
         })
         .child(icon(&glyphs::FOLDER, 14.0).color(if on { c.ink } else { c.ink_muted }))
-        .child(Cut::Middle.text(t.title.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).shrink())
+        .child(Cut::Middle.text(&t.title).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).shrink())
 }
 
 fn search_box(s: &State, c: &Colors) -> El {
@@ -199,7 +199,7 @@ fn recent_group(s: &State, c: &Colors) -> Option<El> {
 fn list(s: &State, c: &Colors) -> El {
     let shown = visible(s);
     if shown.is_empty() {
-        let search = s.manager.template_search.text.trim().to_owned();
+        let search = s.manager.template_search.text.trim();
         let words = if s.manager.templates.is_empty() {
             "No templates were found. Choose a templates folder under Other folder.".to_owned()
         } else if !search.is_empty() {

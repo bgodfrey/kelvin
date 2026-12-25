@@ -85,7 +85,7 @@ impl DrawingSettings {
     }
 
     pub fn junction_size(&self) -> i32 {
-        ki_round(self.wire_width as f64 * JUNCTION_SIZE_MULT[self.junction_size_choice]).max(1)
+        ki_round(f64::from(self.wire_width) * JUNCTION_SIZE_MULT[self.junction_size_choice]).max(1)
     }
 }
 
@@ -139,8 +139,7 @@ pub fn text_bbox(text: &EdaText, shown: &str) -> Box2I {
 }
 
 pub fn bezier_points(shape: &Shape, max_error: i32) -> Vec<V2> {
-    let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end].map(|p| font::V2D::new(p.x as f64, p.y as f64)).to_vec();
-    font::bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
+    font::bezier::cubic_points([shape.start, shape.bezier_c1, shape.bezier_c2, shape.end], max_error)
 }
 
 pub fn shape_bbox(shape: &Shape, max_error: i32) -> Box2I {
@@ -258,7 +257,7 @@ fn pin_number_extents(number: &str, length: i32, size: i32) -> V2 {
         let lines: Vec<&str> = number[1..number.len() - 1].split('\n').collect();
         if lines.len() > 1 {
             let max_width = lines.iter().map(|line| pin_text_extents(line.trim(), size).x).max().unwrap_or(0);
-            let total_height = size + (lines.len() as i32 - 1) * ki_round(size as f64 * 1.3) + size / 3;
+            let total_height = size + (lines.len() as i32 - 1) * ki_round(f64::from(size) * 1.3) + size / 3;
             return V2::new(max_width + size / 3 * 4, total_height);
         }
     }
@@ -266,7 +265,7 @@ fn pin_number_extents(number: &str, length: i32, size: i32) -> V2 {
 }
 
 fn pin_text_offset() -> i32 {
-    mils_to_iu(ki_round(24.0 * 0.15) as f64)
+    mils_to_iu(f64::from(ki_round(24.0 * 0.15)))
 }
 
 fn transform_box_for_pin(pin: &Pin, mut bbox: Box2I) -> Box2I {
@@ -297,7 +296,7 @@ fn transform_box_for_pin(pin: &Pin, mut bbox: Box2I) -> Box2I {
 fn decoration_box(pin: &Pin) -> Option<Box2I> {
     let deco = pin.number_text_size / 2;
     let int_deco = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
-    let invert = || Box2I::by_center(V2::new(-deco, 0), V2L::new(2 * deco as i64, 2 * deco as i64));
+    let invert = || Box2I::by_center(V2::new(-deco, 0), V2L::new(2 * i64::from(deco), 2 * i64::from(deco)));
     let low = || Box2I::by_corners(V2::new(-deco * 2, -deco * 2), V2::ZERO);
     let clock = || Box2I::by_corners(V2::new(0, -int_deco), V2::new(int_deco, int_deco));
     let merged = |mut a: Box2I, b: Box2I| {
@@ -310,7 +309,7 @@ fn decoration_box(pin: &Pin) -> Option<Box2I> {
         PinShape::InvertedClock => merged(invert(), clock()),
         PinShape::InputLow => low(),
         PinShape::FallingEdgeClock | PinShape::ClockLow => merged(low(), clock()),
-        PinShape::NonLogic => Box2I::by_center(V2::ZERO, V2L::new(2 * deco as i64, 2 * deco as i64)),
+        PinShape::NonLogic => Box2I::by_center(V2::ZERO, V2L::new(2 * i64::from(deco), 2 * i64::from(deco))),
         PinShape::Line | PinShape::OutputLow => return None,
     };
     Some(bbox.with_offset(V2::new(pin.length, 0)))
@@ -329,7 +328,7 @@ pub fn lib_pin_bbox(pin: &Pin, lib: &LibSymbol, include_name_and_number: bool) -
     let name_offset = if lib.show_pin_names { lib.pin_name_offset } else { 0 };
     if include_name {
         let extents = pin_text_extents(name, pin.name_text_size);
-        let size = V2L::new(extents.x as i64, extents.y as i64);
+        let size = V2L::new(i64::from(extents.x), i64::from(extents.y));
         let name_box = if name_offset > 0 {
             Box2I::by_center(V2::new(pin.length, 0), size).with_offset(V2::new(extents.x / 2 + name_offset, 0))
         } else {
@@ -339,7 +338,7 @@ pub fn lib_pin_bbox(pin: &Pin, lib: &LibSymbol, include_name_and_number: bool) -
     }
     if include_number {
         let extents = pin_number_extents(number, pin.length, pin.number_text_size);
-        let number_box = Box2I::by_center(V2::new(pin.length / 2, 0), V2L::new(extents.x as i64, extents.y as i64));
+        let number_box = Box2I::by_center(V2::new(pin.length / 2, 0), V2L::new(i64::from(extents.x), i64::from(extents.y)));
         let both = name_offset == 0 && !name.is_empty() && lib.show_pin_names;
         let offset = extents.y / 2 + pin_text_offset();
         let position = if both { offset } else { -offset };
@@ -348,7 +347,7 @@ pub fn lib_pin_bbox(pin: &Pin, lib: &LibSymbol, include_name_and_number: bool) -
     let mut bbox = transform_box_for_pin(pin, bbox);
     if !matches!(pin.kind, PinType::Nc | PinType::Nic) {
         let radius = mils_to_iu(TARGET_PIN_RADIUS);
-        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * radius as i64, 2 * radius as i64)));
+        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * i64::from(radius), 2 * i64::from(radius))));
     }
     bbox.normalize();
     bbox.inflate(1, 1);
@@ -465,11 +464,11 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, max_error: i32, sho
 }
 
 pub fn text_offset(text: &EdaText, settings: &DrawingSettings) -> i32 {
-    ki_round(settings.text_offset_ratio * text.size.y as f64)
+    ki_round(settings.text_offset_ratio * f64::from(text.size.y))
 }
 
 pub fn label_box_expansion(text: &EdaText, settings: &DrawingSettings) -> i32 {
-    ki_round(settings.label_size_ratio * text.size.y as f64)
+    ki_round(settings.label_size_ratio * f64::from(text.size.y))
 }
 
 pub fn label_pen_width(label: &Label, settings: &DrawingSettings) -> i32 {
@@ -525,7 +524,7 @@ pub fn directive_shape(label: &Label) -> Vec<V2> {
     let pin = label.pin_length;
     let points: Vec<V2> = match label.shape {
         LabelShape::Dot | LabelShape::Round => {
-            let size = if label.shape == LabelShape::Dot { ki_round(symbol as f64 * 0.7) } else { symbol };
+            let size = if label.shape == LabelShape::Dot { ki_round(f64::from(symbol) * 0.7) } else { symbol };
             vec![V2::new(0, 0), V2::new(0, pin - size), V2::new(0, pin), V2::new(-symbol, pin), V2::new(0, pin), V2::new(symbol, pin + size)]
         }
         LabelShape::Diamond => vec![
@@ -538,7 +537,7 @@ pub fn directive_shape(label: &Label) -> Vec<V2> {
             V2::new(0, 0),
         ],
         LabelShape::Rectangle => {
-            let size = ki_round(symbol as f64 * 0.8);
+            let size = ki_round(f64::from(symbol) * 0.8);
             vec![
                 V2::new(0, 0),
                 V2::new(0, pin - size),
@@ -588,7 +587,7 @@ pub(super) fn hier_body_bbox_around(text: &EdaText, text_box: Box2I, margin: i32
             (height, length)
         }
     };
-    let mut bbox = Box2I::new(V2::new(x, y), V2L::new(dx as i64, dy as i64));
+    let mut bbox = Box2I::new(V2::new(x, y), V2L::new(i64::from(dx), i64::from(dy)));
     bbox.normalize();
     bbox
 }
@@ -629,7 +628,7 @@ fn local_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
 
 fn global_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
     let mut horiz = label_box_expansion(&label.text, settings);
-    let vert = (label.text.size.y as f64 * 0.0715) as i32;
+    let vert = (f64::from(label.text.size.y) * 0.0715) as i32;
     if matches!(label.shape, LabelShape::Input | LabelShape::Bidi | LabelShape::TriState) {
         horiz += label.text.size.y * 3 / 4;
     }
@@ -673,7 +672,7 @@ pub fn sheet_pen_width(sheet: &Sheet, settings: &DrawingSettings) -> i32 {
 }
 
 pub fn sheet_body_bbox(sheet: &Sheet, settings: &DrawingSettings) -> Box2I {
-    let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
+    let mut bbox = Box2I::new(sheet.position, V2L::new(i64::from(sheet.size.x), i64::from(sheet.size.y)));
     bbox.set_end(V2::new(sheet.size.x.max(0), sheet.size.y) + sheet.position);
     let half = sheet_pen_width(sheet, settings) / 2;
     bbox.inflate(half, half);
@@ -709,13 +708,13 @@ pub(super) fn line_bbox_of_width(line: &Line, width: i32) -> Box2I {
     let ymin = line.start.y.min(line.end.y) - width;
     let xmax = line.start.x.max(line.end.x) + width + 1;
     let ymax = line.start.y.max(line.end.y) + width + 1;
-    Box2I::new(V2::new(xmin, ymin), V2L::new((xmax - xmin) as i64, (ymax - ymin) as i64))
+    Box2I::new(V2::new(xmin, ymin), V2L::new(i64::from(xmax - xmin), i64::from(ymax - ymin)))
 }
 
 pub fn junction_radius(junction: &Junction, settings: &DrawingSettings) -> i32 {
     let mut diameter = if junction.diameter != 0 { junction.diameter } else { settings.junction_size() };
     if diameter != 1 {
-        diameter = diameter.max((settings.wire_width as f64 * 1.7) as i32);
+        diameter = diameter.max((f64::from(settings.wire_width) * 1.7) as i32);
     }
     (diameter / 2).max(1)
 }
@@ -746,8 +745,8 @@ pub fn png_size(data: &[u8]) -> Option<V2> {
 
 pub fn bitmap_size(bitmap: &Bitmap) -> V2L {
     let pixels = png_size(&bitmap.data).unwrap_or(V2::ZERO);
-    let scaling = 254000.0 / bitmap.ppi as f64 * bitmap.scale;
-    V2L::new(ki_round(pixels.x as f64 * scaling) as i64, ki_round(pixels.y as f64 * scaling) as i64)
+    let scaling = 254000.0 / f64::from(bitmap.ppi) * bitmap.scale;
+    V2L::new(ki_round(f64::from(pixels.x) * scaling) as i64, ki_round(f64::from(pixels.y) * scaling) as i64)
 }
 
 pub fn bitmap_bbox(bitmap: &Bitmap) -> Box2I {

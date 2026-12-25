@@ -67,11 +67,11 @@ pub(crate) fn pours(engine: &Engine, net: &str) -> Result<Value, Failure> {
     let mut pours = Vec::new();
     for zone in board.zones.iter().filter(|zone| !zone.is_rule_area && !zone.is_teardrop_area() && board.net_name(zone.net) == net) {
         let set = zone_outline_poly_set(zone);
-        let outline: Vec<[i32; 2]> = set.cpolygons().iter().flatten().flat_map(|chain| chain.cpoints()).map(|point| [point.x, point.y]).collect();
+        let outline: Vec<[i32; 2]> = set.cpolygons().iter().flatten().flat_map(kelvin_engine::geom::shape_line_chain::ShapeLineChain::cpoints).map(|point| [point.x, point.y]).collect();
         if seen.contains(&outline) {
             continue;
         }
-        let layers: Vec<String> = zone.layers.copper_only().seq().into_iter().map(|layer| layer.standard_name()).collect();
+        let layers: Vec<String> = zone.layers.copper_only().seq().map(|layer| layer.standard_name()).collect();
         pours.push(json!({ "id": zone.uuid.to_string(), "name": zone.name, "layers": layers }));
         seen.push(outline);
     }

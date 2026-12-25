@@ -127,8 +127,8 @@ pub fn cursor_overlay(s: &State) -> Option<El> {
     if !(cursor.always_show_cursor || tool_runs) || viewport[0] <= 0.0 {
         return None;
     }
-    let at = screen(s, snap(s, s.ui.pointer?));
-    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at[0] as f32, at[1] as f32], s.theme.c.ink, tool_runs))
+    let [at_x, at_y] = screen(s, snap(s, s.ui.pointer?));
+    Some(crate::shell::tools::cursor_view::paint(cursor.cross_hair_mode, viewport, [at_x as f32, at_y as f32], s.theme.c.ink, tool_runs))
 }
 
 pub fn grid_overlay(s: &State) -> Option<El> {
@@ -138,10 +138,10 @@ pub fn grid_overlay(s: &State) -> Option<El> {
     if !settings.show || viewport[0] <= 0.0 {
         return None;
     }
-    let o = screen(s, V2::ZERO);
+    let [ox, oy] = screen(s, V2::ZERO);
     let lattice = crate::shell::tools::grid_view::Lattice {
         viewport,
-        o: [o[0] as f32, o[1] as f32],
+        o: [ox as f32, oy as f32],
         per: (canvas.points_per_nm, canvas.points_per_nm),
         size: f64::from(grid(s)),
         origin: (0.0, 0.0),
@@ -161,7 +161,7 @@ pub fn step_grid(s: &mut State, finer: bool) {
 }
 
 fn world(s: &State, point: [f32; 2]) -> [f64; 2] {
-    s.canvases[SHEET].world_at([f64::from(point[0]), f64::from(point[1])])
+    s.canvases[SHEET].world_at(point.map(f64::from))
 }
 
 fn screen(s: &State, at: V2) -> [f64; 2] {
@@ -171,7 +171,7 @@ fn screen(s: &State, at: V2) -> [f64; 2] {
 }
 
 pub fn snap(s: &State, point: [f32; 2]) -> V2 {
-    let w = world(s, point);
+    let [wx, wy] = world(s, point);
     let window = &s.ui.pl_editor.base.window.inner.grid;
     let snapping = match window.snap {
         0 => true,
@@ -180,7 +180,7 @@ pub fn snap(s: &State, point: [f32; 2]) -> V2 {
     };
     let step = if !snapping || s.ds.as_ref().is_some_and(|ed| ed.tools.free) { IU_PER_UM } else { grid(s) };
     let on = |v: f64| ((v / f64::from(step)).round() * f64::from(step)) as i32;
-    V2::new(on(w[0]), on(w[1]))
+    V2::new(on(wx), on(wy))
 }
 
 fn um(v: V2) -> (i32, i32) {
@@ -389,7 +389,7 @@ fn shown_points(s: &State, at: Option<V2>) -> Vec<V2> {
 }
 
 fn hot_point(s: &State, pointer: Option<[f32; 2]>) -> Option<usize> {
-    let p = pointer?;
+    let [px, py] = pointer?;
     let ed = s.ds.as_ref()?;
     if ed.tools.tool.is_some() || ed.tools.drag.is_some() {
         return ed.tools.drag;
@@ -397,7 +397,7 @@ fn hot_point(s: &State, pointer: Option<[f32; 2]>) -> Option<usize> {
     let reach = HOT_HANDLE / 2.0 + 2.0;
     shown_points(s, None).iter().position(|&at| {
         let [x, y] = screen(s, at);
-        (x - f64::from(p[0])).abs() <= reach && (y - f64::from(p[1])).abs() <= reach
+        (x - f64::from(px)).abs() <= reach && (y - f64::from(py)).abs() <= reach
     })
 }
 
@@ -537,7 +537,7 @@ pub fn load_image(s: &mut State) {
     let tools = &mut editor(s).tools;
     let (pending, error) = match template {
         Ok(pending) => (pending, None),
-        Err(CommandError::Argument { reason, .. }) => (None, Some(reason)),
+        Err(CommandError::Argument { reason, .. }) => (None, Some(reason.into_owned())),
         Err(error) => (None, Some(error.to_string())),
     };
     tools.image_error = error;
@@ -586,11 +586,11 @@ pub fn undo_pending(s: &mut State) -> bool {
 
 fn selection_contains(s: &State, point: [f32; 2]) -> bool {
     let Some(ed) = s.ds.as_ref() else { return false };
-    let at = world(s, point);
+    let [at_x, at_y] = world(s, point);
     let margin = GRIP_MARGIN / s.canvases[SHEET].points_per_nm;
     let scene = &s.canvases[SHEET].scene;
     ed.handles.iter().filter(|h| ed.selected.contains(&h.item)).filter_map(|h| scene.bounds(h.handle)).any(|(lo, hi)| {
-        at[0] >= f64::from(lo.x) - margin && at[0] <= f64::from(hi.x) + margin && at[1] >= f64::from(lo.y) - margin && at[1] <= f64::from(hi.y) + margin
+        at_x >= f64::from(lo.x) - margin && at_x <= f64::from(hi.x) + margin && at_y >= f64::from(lo.y) - margin && at_y <= f64::from(hi.y) + margin
     })
 }
 

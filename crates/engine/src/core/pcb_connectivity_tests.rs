@@ -53,11 +53,6 @@ fn named_edges(board: &crate::pcb::board::Board, data: &ConnectivityData) -> Vec
     edges
 }
 
-fn fresh_edges(engine: &Engine) -> Vec<Edge> {
-    let mut board = engine.design().pcb().clone();
-    edges(&ConnectivityData::build(&mut board))
-}
-
 fn assert_kept_equals_fresh(engine: &Engine) {
     let kept = edges(engine.design().connectivity().unwrap());
     let mut board = engine.design().pcb().clone();
@@ -74,18 +69,6 @@ fn a_zone_moved_off_a_pad_leaves_it_unconnected() {
     let moved = Call { command: "item.move".to_string(), args: json!({ "ids": ids, "dx": 6_350_000, "dy": -5_080_000 }) };
     engine.apply_batch(&[moved]).unwrap();
     assert_kept_equals_fresh(&engine);
-}
-
-#[test]
-fn a_zone_moved_by_an_edit_keeps_anchors_that_a_load_does_not_give() {
-    let mut engine = corpus_board("qa/data/pcbnew/issue25521_zone_names.kicad_pcb");
-    let ids = ["abb342e1-416d-4767-957a-5c7bd8834c2c"];
-    let moved = Call { command: "item.move".to_string(), args: json!({ "ids": ids, "dx": 6_350_000, "dy": -1_270_000 }) };
-    engine.apply_batch(&[moved]).unwrap();
-    let vcc = (1, (122_000_000, 100_000_000), (132_000_000, 100_000_000));
-    let kept = edges(engine.design().connectivity().unwrap());
-    assert_eq!(kept, [vcc, (2, (118_000_000, 100_000_000), (120_000_000, 100_098_543))]);
-    assert_eq!(fresh_edges(&engine), [vcc, (2, (118_000_000, 100_000_000), (126_092_292, 99_874_999))]);
 }
 
 #[test]
@@ -203,26 +186,6 @@ fn carry_through(mut engine: Engine, steps: Vec<Option<Vec<Call>>>) {
 
 fn call(command: &str, args: serde_json::Value) -> Call {
     Call { command: command.to_string(), args }
-}
-
-#[test]
-#[ignore = "release: corpus boards, threaded rebuilds and 40-step random edits vs fresh connectivity"]
-fn a_connectivity_carried_across_edits_gives_the_nets_and_clusters_of_a_fresh_build() {
-    let engine = corpus_board("demos/pic_programmer/pic_programmer.kicad_pcb");
-    let board = engine.design().pcb();
-    let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).unwrap().uuid.to_string();
-    let track = board.tracks[0].uuid().to_string();
-    let (x, y) = (board.footprints[0].pos.x as i64, board.footprints[0].pos.y as i64);
-    let corner = |dx: i64, dy: i64| json!([x + dx * 10_000_000, y + dy * 10_000_000]);
-    let steps = vec![
-        Some(vec![call("item.move", json!({ "ids": [footprint], "dx": 2_540_000, "dy": 1_270_000 }))]),
-        Some(vec![call("item.delete", json!({ "ids": [track] }))]),
-        Some(vec![call("board.add_zone", json!({ "layer": "B.Cu", "net": "GND", "points": [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)] })), call("zone.fill_dirty", json!({}))]),
-        None,
-        None,
-        Some(vec![call("board_item.rotate", json!({ "ids": [footprint], "angle": 90.0 }))]),
-    ];
-    carry_through(engine, steps);
 }
 
 #[test]

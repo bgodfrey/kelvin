@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/cadstar/cadstar_sch_archive_loader.cpp (loadFigures, loadTexts,
 // loadDocumentationSymbols, loadShapeVertices, loadFigure, getKiCadSchText, applyTransform).
 
+use crate::io_error::IoError;
 use crate::geom::eda_angle::{EdaAngle, ANGLE_0};
 use crate::geom::trigo::rotate_point_around;
 use crate::geom::util::ki_round;
@@ -12,7 +13,7 @@ use crate::sch::screen::SchItem;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text as SchText;
 
-use super::archive::{IoError, Result};
+use super::archive::Result;
 use super::archive_items::{Figure, Text};
 use super::archive_parser::{Vertex, VertexType};
 use super::sch_load::SchLoad;
@@ -76,9 +77,9 @@ impl SchLoad<'_> {
                 let mut ki_txt = self.get_kicad_sch_text(&txt);
                 let new_position = apply_transform(ki_txt.text.pos, placement);
                 let scale = placement.scaling_factor;
-                let new_txt_width = ki_round(ki_txt.text.size.x as f64 * scale);
-                let new_txt_height = ki_round(ki_txt.text.size.y as f64 * scale);
-                let new_txt_thickness = ki_round(ki_txt.text.thickness as f64 * scale);
+                let new_txt_width = ki_round(f64::from(ki_txt.text.size.x) * scale);
+                let new_txt_height = ki_round(f64::from(ki_txt.text.size.y) * scale);
+                let new_txt_thickness = ki_round(f64::from(ki_txt.text.thickness) * scale);
                 ki_txt.text.pos = new_position;
                 ki_txt.text.set_text_size(V2::new(new_txt_width, new_txt_height), true);
                 ki_txt.text.thickness = new_txt_thickness;
@@ -97,9 +98,9 @@ impl SchLoad<'_> {
     }
 
     fn load_shape_vertices(&mut self, vertices: &[Vertex], line_code_id: &str, cadstar_sheet_id: &str, placement: Placement) -> Result<()> {
-        let line_width = ki_round(self.l.get_line_thickness(line_code_id) as f64 * placement.scaling_factor);
+        let line_width = ki_round(f64::from(self.l.get_line_thickness(line_code_id)) * placement.scaling_factor);
         let line_style = self.l.get_line_style(line_code_id);
-        let mut prev = vertices.first().ok_or_else(|| IoError("invalid vector subscript".to_string()))?;
+        let mut prev = vertices.first().ok_or_else(|| IoError::new("invalid vector subscript"))?;
         for cur in &vertices[1..] {
             let point_transform = |v: V2| apply_transform(self.l.get_kicad_point(v), placement);
             let transformed_start_point = point_transform(prev.end.v2());
@@ -145,10 +146,10 @@ fn apply_transform(point: V2, placement: Placement) -> V2 {
     let mut ret_val = point;
     let centre = placement.transform_centre;
     if placement.scaling_factor != 1.0 {
-        ret_val = ret_val - centre;
-        ret_val.x = ki_round(ret_val.x as f64 * placement.scaling_factor);
-        ret_val.y = ki_round(ret_val.y as f64 * placement.scaling_factor);
-        ret_val = ret_val + centre;
+        ret_val -= centre;
+        ret_val.x = ki_round(f64::from(ret_val.x) * placement.scaling_factor);
+        ret_val.y = ki_round(f64::from(ret_val.y) * placement.scaling_factor);
+        ret_val += centre;
     }
     if placement.mirror_invert {
         ret_val.x = 2 * centre.x - ret_val.x;
@@ -157,7 +158,7 @@ fn apply_transform(point: V2, placement: Placement) -> V2 {
         rotate_point_around(&mut ret_val, centre, placement.rotation);
     }
     if placement.move_vector != V2::ZERO {
-        ret_val = ret_val + placement.move_vector;
+        ret_val += placement.move_vector;
     }
     ret_val
 }

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::sch::lib_symbol::LibSymbol;
 
 use super::pcb_io_pads::from_utf8;
@@ -30,19 +31,19 @@ pub fn can_read_library(path: &Path) -> bool {
     has_file_extension(path) && check_file_header(path)
 }
 
-pub fn enumerate_symbol_lib(library_path: &Path) -> Result<Vec<LibSymbol>, String> {
+pub fn enumerate_symbol_lib(library_path: &Path) -> Result<Vec<LibSymbol>, IoError> {
     Ok(ensure_loaded_library(library_path)?.into_values().collect())
 }
 
-pub fn ensure_loaded_library(library_path: &Path) -> Result<BTreeMap<String, LibSymbol>, String> {
+pub fn ensure_loaded_library(library_path: &Path) -> Result<BTreeMap<String, LibSymbol>, IoError> {
     let shown = library_path.display();
     if !check_file_header(library_path) {
-        return Err(format!("'{shown}' is not a PADS Logic ASCII file."));
+        return Err(IoError::new(format!("'{shown}' is not a PADS Logic ASCII file.")));
     }
 
     let mut parser = PadsSchParser::new();
     if !parser.parse(library_path) {
-        return Err(format!("Failed to parse PADS Logic file '{shown}'."));
+        return Err(IoError::new(format!("Failed to parse PADS Logic file '{shown}'.")));
     }
 
     let mut symbol_builder = PadsSchSymbolBuilder::new(&parser.parameters);

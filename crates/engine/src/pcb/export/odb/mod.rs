@@ -129,8 +129,8 @@ impl OdbTree {
 }
 
 fn sorted_net_codes(board: &Board) -> Vec<i32> {
-    let mut nets: Vec<(&str, i32)> = board.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
-    nets.sort();
+    let mut nets: Vec<(&str, i32)> = (0..).zip(board.nets.iter()).map(|(code, name)| (name.as_str(), code)).collect();
+    nets.sort_unstable();
     nets.into_iter().map(|(_, code)| code).collect()
 }
 
@@ -170,7 +170,7 @@ pub fn write_odb(
         let mut work: Vec<(&String, &mut LayerEntity)> = layers.iter_mut().collect();
         work.par_iter_mut().for_each(|(name, layer)| odb.init_layer_entity(name, layer));
     }
-    for (name, layer) in layers.iter_mut() {
+    for (name, layer) in &mut layers {
         for (subnet, kind, feature_id) in std::mem::take(&mut layer.feature_ids) {
             odb.eda.add_feature_id(subnet, kind, name, feature_id);
         }

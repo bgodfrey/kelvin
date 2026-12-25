@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/python/scripting/pcbnew_utils_3d.cpp (UTILS_STEP_MODEL::SaveSTEP, STEPCAFControl_Writer with colour and name mode),
 // writing each colour group as one MANIFOLD_SOLID_BREP of triangular planar faces in place of the exact surfaces of OpenCASCADE.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use super::model::{Placement, SaveError};
 use super::{Mesh, Meshes};
+use crate::geom::xyz::{cross, length, sub};
 
 type Point = [f64; 3];
 
@@ -25,31 +27,23 @@ fn list(ids: &[usize]) -> String {
     ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",")
 }
 
-fn sub(a: Point, b: Point) -> Point {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: Point, b: Point) -> Point {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
 fn unit(a: Point) -> Option<Point> {
-    let length = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
-    (length.is_finite() && length > 0.0).then(|| a.map(|component| component / length))
+    let norm = length(a);
+    (norm.is_finite() && norm > 0.0).then(|| a.map(|component| component / norm))
 }
 
 struct Entities {
-    bodies: Vec<String>,
+    bodies: Vec<Cow<'static, str>>,
 }
 
 impl Entities {
-    fn add(&mut self, body: String) -> usize {
-        self.bodies.push(body);
+    fn add(&mut self, body: impl Into<Cow<'static, str>>) -> usize {
+        self.bodies.push(body.into());
         self.bodies.len()
     }
 
     fn reserve(&mut self) -> usize {
-        self.add(String::new())
+        self.add("")
     }
 
     fn direction(&mut self, direction: Point) -> usize {
@@ -178,17 +172,17 @@ pub(super) fn step_text(meshes: &Meshes, placement: Placement, file_name: &str) 
     let stem = file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem);
     let (stem, file_name) = (quoted(stem), quoted(file_name));
     let mut entities = Entities { bodies: Vec::new() };
-    entities.add("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2)".to_string());
-    entities.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')".to_string());
-    entities.add("SHAPE_DEFINITION_REPRESENTATION(#4,#10)".to_string());
-    entities.add("PRODUCT_DEFINITION_SHAPE('','',#5)".to_string());
-    entities.add("PRODUCT_DEFINITION('design','',#6,#9)".to_string());
-    entities.add("PRODUCT_DEFINITION_FORMATION('','',#7)".to_string());
+    entities.add("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#2)");
+    entities.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
+    entities.add("SHAPE_DEFINITION_REPRESENTATION(#4,#10)");
+    entities.add("PRODUCT_DEFINITION_SHAPE('','',#5)");
+    entities.add("PRODUCT_DEFINITION('design','',#6,#9)");
+    entities.add("PRODUCT_DEFINITION_FORMATION('','',#7)");
     entities.add(format!("PRODUCT('{stem}','{stem}','',(#8))"));
-    entities.add("PRODUCT_CONTEXT('',#2,'mechanical')".to_string());
-    entities.add("PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design')".to_string());
+    entities.add("PRODUCT_CONTEXT('',#2,'mechanical')");
+    entities.add("PRODUCT_DEFINITION_CONTEXT('part definition',#2,'design')");
     let representation = entities.reserve();
-    let origin = entities.add("CARTESIAN_POINT('',(0.,0.,0.))".to_string());
+    let origin = entities.add("CARTESIAN_POINT('',(0.,0.,0.))");
     let frame = entities.placement(origin, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
     let mut items = vec![frame];
     let mut styles = Vec::new();
@@ -210,15 +204,16 @@ pub(super) fn step_text(meshes: &Meshes, placement: Placement, file_name: &str) 
         return Err(SaveError::NoSolid);
     }
     let context = entities.reserve();
-    let length = entities.add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )".to_string());
-    let angle = entities.add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )".to_string());
-    let solid_angle = entities.add("( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )".to_string());
+    let length = entities.add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )");
+    let angle = entities.add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )");
+    let solid_angle = entities.add("( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )");
     let uncertainty = entities.add(format!("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#{length},'distance_accuracy_value','confusion accuracy')"));
     entities.bodies[context - 1] = format!(
         "( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{uncertainty})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{length},#{angle},#{solid_angle})) REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY') )"
-    );
-    entities.bodies[representation - 1] = format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{context})", list(&items));
-    entities.add("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7))".to_string());
+    )
+    .into();
+    entities.bodies[representation - 1] = format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{context})", list(&items)).into();
+    entities.add("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#7))");
     if !styles.is_empty() {
         entities.add(format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{context})", list(&styles)));
     }

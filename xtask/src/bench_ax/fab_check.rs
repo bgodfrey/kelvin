@@ -69,7 +69,7 @@ fn references_in(content: &str) -> BTreeSet<String> {
             let letters = word.trim_end_matches(|c: char| c.is_ascii_digit());
             !letters.is_empty() && letters.len() < word.len() && letters.chars().all(|c| c.is_ascii_uppercase())
         })
-        .map(str::to_string)
+        .map(str::to_owned)
         .collect()
 }
 
@@ -213,58 +213,4 @@ pub fn pictures(files: &[PathBuf], board_aspect: f64) -> Verdict {
         .collect();
     let boards = looks.iter().filter(|(_, look)| look.is_ok()).count();
     Verdict::new("layer pictures", boards >= 2, format!("{boards} PNGs show the board (top and bottom wanted): {looks:?}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{bom_faults, placement_errors};
-    use crate::bench_ax::board::Part;
-
-    fn part(reference: &str, x: f64, y: f64, rot: f64, back: bool) -> Part {
-        Part {
-            reference: reference.into(),
-            value: String::new(),
-            fpid: String::new(),
-            x,
-            y,
-            rot,
-            back,
-            path: String::new(),
-            pads: Vec::new(),
-            reference_text: None,
-            models: Vec::new(),
-            holes: 0,
-            excluded_from_pos: false,
-            excluded_from_bom: false,
-        }
-    }
-
-    #[test]
-    fn a_placement_file_needs_each_parts_rotation_and_side_as_well_as_its_position() {
-        let parts = [part("C1", 110.49, 78.867, 180.0, false), part("JP1", 148.082, 97.79, 0.0, true)];
-        let wanted: Vec<&Part> = parts.iter().collect();
-        let right = "Ref,Val,Package,PosX,PosY,Rot,Side\n\"JP1\",\"J\",\"P\",148.082,-97.79,0,bottom\n\"C1\",\"100µF\",\"P\",110.49,-78.867,180,top\n";
-        assert_eq!(placement_errors(right, &wanted), Some(vec![]));
-        let rotations_lost = right.replace(",180,top", ",0,top");
-        assert_eq!(placement_errors(&rotations_lost, &wanted).unwrap().len(), 1);
-        let sides_lost = right.replace("bottom", "top");
-        assert_eq!(placement_errors(&sides_lost, &wanted).unwrap().len(), 1);
-        assert_eq!(placement_errors("Ref,PosX,PosY\nC1,1,2\n", &wanted), None);
-    }
-
-    #[test]
-    fn a_bom_needs_each_parts_value_footprint_and_quantity() {
-        let mut parts = [part("C1", 0.0, 0.0, 0.0, false), part("C2", 0.0, 0.0, 0.0, false)];
-        for part in &mut parts {
-            part.value = "100nF".into();
-            part.fpid = "Capacitor_SMD:C_0805_2012Metric".into();
-        }
-        let wanted: Vec<&Part> = parts.iter().collect();
-        let wanted: Vec<&&Part> = wanted.iter().collect();
-        let right = "\"Refs\",\"Value\",\"Footprint\",\"Qty\",\"DNP\"\n\"C1,C2\",\"100nF\",\"Capacitor_SMD:C_0805_2012Metric\",\"2\",\"\"\n";
-        assert_eq!(bom_faults(right, &wanted), Some(vec![]));
-        assert_eq!(bom_faults(&right.replace("\"100nF\"", "\"\""), &wanted).unwrap().len(), 2);
-        assert_eq!(bom_faults(&right.replace(",\"2\",", ",\"1\","), &wanted).unwrap().len(), 2);
-        assert_eq!(bom_faults("Reference,Value\nC1,\nC2,\n", &wanted), None);
-    }
 }

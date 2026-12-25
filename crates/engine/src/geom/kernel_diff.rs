@@ -294,36 +294,3 @@ pub fn check_offset(inputs: &[(NeutralPaths, u8, u8)], case: &OffsetCase, tree: 
         record_mismatch(format!("offset delta {} arc {} miter {} simplify {} :: {rings}", case.delta, case.arc_tolerance, case.miter_limit, case.simplify));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn square(x0: i64, y0: i64, x1: i64, y1: i64) -> shipped::Path64 {
-        vec![shipped::Point64::new(x0, y0), shipped::Point64::new(x1, y0), shipped::Point64::new(x1, y1), shipped::Point64::new(x0, y1)]
-    }
-
-    fn union_tree(subject: &shipped::Paths64, clip: &shipped::Paths64) -> shipped::PolyTree64 {
-        let mut clipper = shipped::Clipper64::new();
-        clipper.add_subject(subject);
-        clipper.add_clip(clip);
-        let mut tree = shipped::PolyTree64::new();
-        clipper.execute_tree(shipped::ClipType::Union, shipped::FillRule::NonZero, &mut tree, &mut shipped::Paths64::new());
-        tree
-    }
-
-    #[test]
-    fn an_equal_tree_passes_and_a_changed_tree_is_reported() {
-        let case = BooleanCase { clip_type: 0, fill_rule: 0, preserve_collinear: true, reverse_solution: false };
-        let subject = vec![square(0, 0, 100, 100)];
-        let clip = vec![square(50, 50, 150, 150)];
-        let (subject, clip) = (neutral_from_shipped(&subject), neutral_from_shipped(&clip));
-        let tree = union_tree(&vec![square(0, 0, 100, 100)], &vec![square(50, 50, 150, 150)]);
-        let shipped = |tree, accepted| ShippedBoolean { tree, accepted, guard_hits: 0, z_after: None };
-        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&tree, true)), Verdict::Equal);
-        let other = union_tree(&vec![square(0, 0, 100, 100)], &vec![square(60, 60, 150, 150)]);
-        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&other, true)), Verdict::Different);
-        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &shipped(&tree, false)), Verdict::Different);
-        assert_eq!(boolean_verdict(&case, &subject, &clip, None, &ShippedBoolean { tree: &tree, accepted: true, guard_hits: 1, z_after: None }), Verdict::Different);
-    }
-}

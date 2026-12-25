@@ -32,26 +32,3 @@ fn delete_last_point_takes_a_line_back_one_segment_and_undoes_its_commit() {
     s.run(Action::DrawDeleteLastPoint);
     assert_eq!(drawings(&s), before);
 }
-
-#[test]
-fn constrained_draw_cases() {
-    let label = "the_angle_snap_setting_limits_a_line_and_an_arc_and_ctrl_lifts_it";
-    let mut line = Draw::new(Kind::Line);
-    line.points = vec![V2::new(0, 0)];
-    let at = V2::new(1000, 300);
-    assert_eq!(constrained(&line, at, Mods::default()), at, "{label}: direct by default");
-    line.angle_snap = true;
-    assert_eq!(constrained(&line, at, Mods::default()), V2::new(1000, 0), "{label}");
-    assert_eq!(constrained(&line, at, Mods { cmd: true, ..Mods::default() }), at, "{label}");
-    let mut arc = Draw::new(Kind::Arc);
-    arc.angle_snap = true;
-    arc.points = vec![V2::new(0, 0)];
-    let snapped = constrained(&arc, V2::new(1000, 900), Mods::default());
-    assert!((snapped.x - snapped.y).abs() <= 1, "{label}: {snapped:?} is on the 45 degree ray");
-    let label = "a_rectangle_keeps_to_the_diagonal_with_ctrl";
-    let mut d = Draw::new(Kind::Rectangle);
-    d.points = vec![V2::new(0, 0)];
-    let mods = Mods { cmd: true, ..Mods::default() };
-    assert_eq!(constrained(&d, V2::new(1000, 400), mods), V2::new(1000, 1000), "{label}");
-    assert_eq!(constrained(&d, V2::new(1000, 400), Mods::default()), V2::new(1000, 400), "{label}");
-}

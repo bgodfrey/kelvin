@@ -90,6 +90,7 @@ struct Held {
 
 #[derive(Default)]
 pub struct Keys {
+    pub(crate) old_fills: bool,
     pub(crate) rule_offer: Option<(String, String)>,
     pub(crate) rule_details: Option<(String, String)>,
     pub(crate) last_check: [Option<Value>; 2],

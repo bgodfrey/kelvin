@@ -74,7 +74,7 @@ impl Fixture {
 fn drc_args(output: &Path, board: &Path) -> Vec<String> {
     ["pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
         .into_iter()
-        .map(str::to_string)
+        .map(str::to_owned)
         .chain([output.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
         .collect()
 }
@@ -108,7 +108,7 @@ fn ours(fixture: &Fixture, work: &Path) -> Result<Value, String> {
     let board = fixture.prepare(work);
     let out = work.join("kelvin-report.json");
     let argv: Vec<String> = std::iter::once("kicad-cli".to_string()).chain(drc_args(&out, &board)).collect();
-    let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv)).map_err(|_| "panicked".to_string())?;
+    let outcome = std::panic::catch_unwind(|| kelvin_ax::cli::execute(&argv)).map_err(|_| "panicked")?;
     let text = fs::read_to_string(&out).map_err(|_| format!("exit {}: {}", outcome.code, outcome.stderr.trim_end()))?;
     serde_json::from_str(&text).map_err(|e| format!("the report is not JSON: {e}"))
 }

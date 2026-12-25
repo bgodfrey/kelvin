@@ -4,6 +4,7 @@ use kelvin_ax::codemode;
 use kelvin_engine::ax::{self as facade, Edited};
 use kelvin_engine::core::{Applied, Author, Call, Diff, Engine, QUERIES, Transaction, describe};
 use kelvin_plugins::{Failure, apart};
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::owner::Answer;
@@ -92,7 +93,7 @@ pub(super) fn barred(tool: &str, args: &Value) -> Option<String> {
         return Some(said(&failure, mcp));
     }
     let previews = tool == "preview_batch" || (tool == "edit" && args["preview"].as_bool() == Some(true));
-    let calls = previews.then(|| serde_json::from_value::<Vec<Call>>(args["calls"].clone()).ok()).flatten()?;
+    let calls = previews.then(|| Vec::<Call>::deserialize(&args["calls"]).ok()).flatten()?;
     kelvin_plugins::refused_in_preview(&calls).err().map(|failure| said(&failure, mcp.filter(|_| tool == "edit")))
 }
 

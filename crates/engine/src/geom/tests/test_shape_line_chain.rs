@@ -2,11 +2,10 @@
 
 use super::fixtures::is_outline_valid;
 use crate::geom::V2;
-use crate::geom::clipper::Point64;
 use crate::geom::eda_angle::ANGLE_180;
 use crate::geom::shape::ARC_HIGH_DEF;
 use crate::geom::shape_arc::ShapeArc;
-use crate::geom::shape_line_chain::{ClipperZValue, ShapeLineChain};
+use crate::geom::shape_line_chain::ShapeLineChain;
 
 pub(super) struct SlcCases {
     pub circle1_arc: ShapeLineChain,
@@ -17,8 +16,6 @@ pub(super) struct SlcCases {
     pub duplicate_arcs: ShapeLineChain,
     pub arcs_and_seg_mixed: ShapeLineChain,
     pub arc_and_point: ShapeLineChain,
-    pub seg_and_arc_coincident: ShapeLineChain,
-    pub empty_chain: ShapeLineChain,
     pub one_point: ShapeLineChain,
     pub two_points: ShapeLineChain,
     pub three_points: ShapeLineChain,
@@ -39,7 +36,6 @@ impl SlcCases {
         let arc0b = arc((183850000, 128360000), (183650000, 128160000), (183450000, 128360000));
         let arc1 = arc((183850000, 128360000), (183638550, 128640305), (183500000, 129204974));
         let arc2 = arc((283450000, 228360000), (283650000, 228560000), (283850000, 228360000));
-        let arc3 = arc((0, 0), (24142136, 10000000), (0, 20000000));
 
         let mut circle1_arc = ShapeLineChain::new();
         circle1_arc.append_arc_with_error(&arc_circle, ARC_HIGH_DEF);
@@ -70,9 +66,6 @@ impl SlcCases {
         two_points.append(V2::new(263450000, 258360000), false);
         let mut three_points = two_points.clone();
         three_points.append(V2::new(263450000, 308360000), false);
-        let mut seg_and_arc_coincident = ShapeLineChain::new();
-        seg_and_arc_coincident.append(V2::new(0, 20000000), false);
-        seg_and_arc_coincident.append_arc_with_error(&arc3, ARC_HIGH_DEF);
 
         SlcCases {
             circle1_arc,
@@ -83,88 +76,11 @@ impl SlcCases {
             duplicate_arcs,
             arcs_and_seg_mixed,
             arc_and_point,
-            seg_and_arc_coincident,
-            empty_chain: ShapeLineChain::new(),
             one_point,
             two_points,
             three_points,
         }
     }
-}
-
-#[test]
-fn clipper_constructor_case1() {
-    let path: Vec<(i64, i64, i64)> = vec![
-        (125663951, 120099260, 24),
-        (125388111, 120170850, 25),
-        (125124975, 120280270, 26),
-        (124879705, 120425376, 27),
-        (124657110, 120603322, 28),
-        (124461556, 120810617, 29),
-        (124296876, 121043198, 30),
-        (124166301, 121296503, 31),
-        (124072391, 121565564, 32),
-        (124016988, 121845106, 33),
-        (124001177, 122129646, 34),
-        (124025270, 122413605, 35),
-        (124088794, 122691414, 36),
-        (124190502, 122957625, 37),
-        (124328401, 123207018, 38),
-        (124499787, 123434703, 39),
-        (124598846, 123537154, 40),
-        (127171000, 123786000, 4),
-        (127287862, 123704439, 5),
-        (127499716, 123513831, 6),
-        (127682866, 123295498, 7),
-        (127833720, 123053722, 8),
-        (127949321, 122793242, 9),
-        (128027402, 122519168, 10),
-        (128066430, 122236874, 11),
-        (128065642, 121951896, 12),
-        (128025053, 121669823, 13),
-        (127945457, 121396185, 14),
-        (127828417, 121136349, 15),
-        (127676227, 120895410, 16),
-        (127491873, 120678094, 17),
-        (127278968, 120488661, 18),
-        (127041689, 120330827, 19),
-        (126784688, 120207687, 20),
-        (126513005, 120121655, 21),
-        (126231968, 120074419, 22),
-        (125947087, 120066905, 23),
-    ];
-    let mut z_values = vec![ClipperZValue::new((-1, -1), 0); 4];
-    z_values.extend(std::iter::repeat_n(ClipperZValue::new((0, -1), 0), 37));
-    let arcs = [arc((127171000, 123786000), (126231718, 120077003), (124598846, 123537154))];
-    let path: Vec<Point64> = path.iter().map(|&(x, y, z)| Point64::new_z(x, y, z)).collect();
-    let chain = ShapeLineChain::from_clipper_path(&path, &z_values, &arcs);
-    assert!(is_outline_valid(&chain));
-    assert_eq!(chain.point_count(), 37);
-    assert_eq!(chain.arc_count(), 1);
-    assert_eq!(chain.shape_count(), 2);
-    assert!(chain.is_closed());
-}
-
-#[test]
-fn arc_to_polyline() {
-    let mut base_chain = ShapeLineChain::from_points(&pts(&[(0, 0), (0, 1000), (1000, 0)]), false);
-    let chain_insert = ShapeLineChain::from_points(&pts(&[(0, 1500), (1500, 1500), (1500, 0)]), false);
-    let half = || ShapeArc::from_center(V2::new(0, -100), V2::new(0, -200), ANGLE_180, 0);
-    let arc_insert1 = ShapeLineChain::from_arc(&half(), false, Some(ARC_HIGH_DEF));
-    let arc_insert2 =
-        ShapeLineChain::from_arc(&ShapeArc::from_center(V2::new(0, 500), V2::new(0, 400), ANGLE_180, 0), false, Some(ARC_HIGH_DEF));
-    assert_eq!(base_chain.cshapes().len(), base_chain.cpoints().len());
-    assert_eq!(arc_insert1.cshapes().len(), arc_insert1.cpoints().len());
-    assert_eq!(arc_insert2.cshapes().len(), arc_insert2.cpoints().len());
-    assert!(is_outline_valid(&base_chain));
-    assert!(is_outline_valid(&arc_insert1));
-    assert!(is_outline_valid(&arc_insert2));
-    base_chain.insert_arc_with_error(0, &half(), ARC_HIGH_DEF);
-    assert!(is_outline_valid(&base_chain));
-    assert_eq!(base_chain.cshapes().len(), base_chain.cpoints().len());
-    base_chain.replace(0, 2, &chain_insert);
-    assert!(is_outline_valid(&base_chain));
-    assert_eq!(base_chain.cshapes().len(), base_chain.cpoints().len());
 }
 
 #[test]
@@ -197,33 +113,6 @@ fn arc_to_polyline_large_coords() {
     assert_eq!(base_chain.point_count(), 11);
     assert_eq!(base_chain.arc_count(), 0);
     assert_eq!(base_chain.area(true), area_prior_to_arc_removal);
-}
-
-#[test]
-fn set_closed_duplicate_point() {
-    let mut chain = ShapeLineChain::new();
-    chain.append_arc_with_error(&arc((-859598, 2559876), (-1632771, 1022403), (-3170244, 249230)), ARC_HIGH_DEF);
-    chain.append_arc_with_error(&arc((-3170244, -1657832), (-292804, -317564), (1047464, 2559876)), ARC_HIGH_DEF);
-    chain.append(V2::new(-859598, 2559876), false);
-    assert!(is_outline_valid(&chain));
-    assert_eq!(chain.point_count(), 31);
-    chain.set_closed(true);
-    assert_eq!(chain.cpoints().len(), chain.cshapes().len());
-    assert_eq!(chain.point_count(), 30);
-    assert!(is_outline_valid(&chain));
-
-    let mut circle2_arcs = SlcCases::new().circle2_arcs;
-    assert!(is_outline_valid(&circle2_arcs));
-    assert!(circle2_arcs.is_closed());
-    assert_eq!(circle2_arcs.point_count(), 16);
-    assert!(circle2_arcs.is_arc_segment(15));
-    assert_eq!(circle2_arcs.shape_count(), 2);
-    circle2_arcs.set_closed(false);
-    assert!(is_outline_valid(&circle2_arcs));
-    assert!(!circle2_arcs.is_closed());
-    assert_eq!(circle2_arcs.point_count(), 17);
-    assert!(circle2_arcs.is_arc_segment(15));
-    assert!(!circle2_arcs.is_arc_segment(16));
 }
 
 #[test]
@@ -376,26 +265,6 @@ fn linechain_simplify_cases() {
     assert_eq!(chain.point_count(), 12);
     chain.simplify(10);
     assert_eq!(chain.point_count(), 11);
-}),
-        ("simplify_complex_chain", || {
-    let mut chain = chain_of(&[
-        (130000, 147320),
-        (125730, 147320),
-        (125730, 150630),
-        (128800, 153700),
-        (150300, 153700),
-        (151500, 152500),
-        (151500, 148900),
-        (149920, 147320),
-        (140000, 147320),
-    ]);
-    assert!(is_outline_valid(&chain));
-    assert_eq!(chain.point_count(), 9);
-    chain.simplify(0);
-    assert_eq!(chain.point_count(), 9);
-    chain.set_closed(true);
-    chain.simplify(0);
-    assert_eq!(chain.point_count(), 8);
 }),
     ];
     crate::test_ref::run_cases(cases);

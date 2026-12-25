@@ -96,8 +96,6 @@ crates/engine/src/import/altium/parser_sch.rs::SHIFT_LEFT	no caller outside test
 crates/engine/src/import/eagle/parser.rs::BTEST	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/import/eagle/parser.rs::DRILLS	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/import/eagle/parser.rs::GUIDE	no caller outside test code today; kept (the checks lane removes no code)
-crates/engine/src/import/eagle/parser.rs::HOLES	no caller outside test code today; kept (the checks lane removes no code)
-crates/engine/src/import/eagle/parser.rs::MILLING	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/import/eagle/parser.rs::TTEST	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/import/eagle/parser.rs::USER2	no caller outside test code today; kept (the checks lane removes no code)
 crates/engine/src/import/eagle/parser.rs::USER3	no caller outside test code today; kept (the checks lane removes no code)

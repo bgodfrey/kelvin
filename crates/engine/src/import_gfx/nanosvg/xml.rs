@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 thirdparty/nanosvg/nanosvg.cpp (nsvg__parseContent, nsvg__parseElement, nsvg__parseXML).
 
-use super::scalar::is_space;
+use super::scalar::{is_space, skip_space};
 
 const MAX_ATTRIBS: usize = 256;
 
@@ -10,74 +10,39 @@ pub(super) enum Event<'a> {
     Content(&'a [u8]),
 }
 
-fn skip_space(s: &[u8], mut i: usize) -> usize {
-    while i < s.len() && is_space(s[i]) {
-        i += 1;
-    }
-    i
+fn split_after(s: &[u8], stop: impl Fn(u8) -> bool) -> (&[u8], &[u8]) {
+    let end = s.iter().position(|&c| stop(c)).unwrap_or(s.len());
+    let (before, rest) = s.split_at(end);
+    (before, rest.get(1..).unwrap_or_default())
 }
 
 fn element<'a>(s: &'a [u8], events: &mut Vec<Event<'a>>) {
-    let mut i = skip_space(s, 0);
-    let (mut start, mut end) = (false, false);
-    if s.get(i) == Some(&b'/') {
-        i += 1;
-        end = true;
-    } else {
-        start = true;
-    }
-    if i >= s.len() || matches!(s[i], b'?' | b'!') {
+    let s = skip_space(s);
+    let (start, s) = s.strip_prefix(b"/").map_or((true, s), |s| (false, s));
+    if matches!(s, [] | [b'?' | b'!', ..]) {
         return;
     }
-    let name_start = i;
-    while i < s.len() && !is_space(s[i]) {
-        i += 1;
+    let (name, mut s) = split_after(s, is_space);
+    if !start {
+        events.push(Event::End { name });
+        return;
     }
-    let name = &s[name_start..i];
-    if i < s.len() {
-        i += 1;
-    }
-    let mut attrs: Vec<(&[u8], &[u8])> = Vec::new();
-    let mut count = 0;
-    while !end && i < s.len() && count < MAX_ATTRIBS - 3 {
-        i = skip_space(s, i);
-        if i >= s.len() {
+    let mut end = false;
+    let mut attrs = Vec::new();
+    while 2 * attrs.len() < MAX_ATTRIBS - 3 {
+        s = skip_space(s);
+        end = s.starts_with(b"/");
+        if end || s.is_empty() {
             break;
         }
-        if s[i] == b'/' {
-            end = true;
-            break;
-        }
-        let attr_start = i;
-        while i < s.len() && !is_space(s[i]) && s[i] != b'=' {
-            i += 1;
-        }
-        let attr_name = &s[attr_start..i];
-        if i < s.len() {
-            i += 1;
-        }
-        while i < s.len() && s[i] != b'"' && s[i] != b'\'' {
-            i += 1;
-        }
-        if i >= s.len() {
-            break;
-        }
-        let quote = s[i];
-        i += 1;
-        let value_start = i;
-        while i < s.len() && s[i] != quote {
-            i += 1;
-        }
-        let value = &s[value_start..i];
-        if i < s.len() {
-            i += 1;
-        }
+        let (attr_name, rest) = split_after(s, |c| is_space(c) || c == b'=');
+        let Some(at) = rest.iter().position(|c| matches!(c, b'"' | b'\'')) else { break };
+        let quote = rest[at];
+        let (value, rest) = split_after(&rest[at + 1..], |c| c == quote);
         attrs.push((attr_name, value));
-        count += 2;
+        s = rest;
     }
-    if start {
-        events.push(Event::Start { name, attrs });
-    }
+    events.push(Event::Start { name, attrs });
     if end {
         events.push(Event::End { name });
     }
@@ -85,21 +50,16 @@ fn element<'a>(s: &'a [u8], events: &mut Vec<Event<'a>>) {
 
 pub(super) fn parse_xml(input: &[u8]) -> Vec<Event<'_>> {
     let mut events = Vec::new();
-    let (mut mark, mut in_tag) = (0, false);
-    for (i, &c) in input.iter().enumerate() {
-        if c == b'<' && !in_tag {
-            let content = &input[mark..i];
-            let trimmed = &content[skip_space(content, 0)..];
-            if !trimmed.is_empty() {
-                events.push(Event::Content(trimmed));
-            }
-            mark = i + 1;
-            in_tag = true;
-        } else if c == b'>' && in_tag {
-            element(&input[mark..i], &mut events);
-            mark = i + 1;
-            in_tag = false;
+    let mut rest = input;
+    while let Some(tag) = rest.iter().position(|&c| c == b'<') {
+        let content = skip_space(&rest[..tag]);
+        if !content.is_empty() {
+            events.push(Event::Content(content));
         }
+        rest = &rest[tag + 1..];
+        let Some(close) = rest.iter().position(|&c| c == b'>') else { break };
+        element(&rest[..close], &mut events);
+        rest = &rest[close + 1..];
     }
     events
 }

@@ -43,16 +43,7 @@ impl Engine {
         let design_files = self.design_files();
         let (pickers, _, files) = self.run(calls, typed_items::Typed::default())?;
         let mut targets = self.write_targets(&pickers, &design_files);
-        for op in files {
-            match op {
-                FileOp::CreateLibrary(path) | FileOp::CreateDir(path) | FileOp::RemoveDir(path) | FileOp::Write { path, .. } | FileOp::WriteText { path, .. } => targets.push(path),
-                FileOp::Rename { from, to } => {
-                    targets.push(from);
-                    targets.push(to);
-                }
-                FileOp::Parts(writes) => targets.extend(writes.into_iter().map(|write| write.path)),
-            }
-        }
+        targets.extend(files.iter().flat_map(FileOp::targets).cloned());
         let diff = self.diff(&pickers);
         let seen = look(&self.design, &diff);
         self.put_back(pickers);

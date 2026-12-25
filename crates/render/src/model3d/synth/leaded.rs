@@ -1,6 +1,6 @@
 use super::local::{Local, LocalPad, Rect};
 use super::marking::{print, reading, shown, Reading};
-use super::mesh::{circle, shift, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, shift, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette;
 
@@ -94,8 +94,8 @@ pub fn side_of(pad: &LocalPad, body: Rect) -> Option<Side> {
 }
 
 impl Side {
-    pub fn frame(&self, centre: V2f) -> Frame {
-        let origin = if self.outward[0] != 0.0 { [centre[0], centre[1] + self.along, 0.0] } else { [centre[0] + self.along, centre[1], 0.0] };
+    pub fn frame(&self, [centre_x, centre_y]: V2f) -> Frame {
+        let origin = if self.outward[0] != 0.0 { [centre_x, centre_y + self.along, 0.0] } else { [centre_x + self.along, centre_y, 0.0] };
         Frame::side(origin, self.outward)
     }
 }
@@ -167,7 +167,7 @@ fn leads_for(builder: &mut Builder, local: &Local, body: Rect, outline: &Outline
     for pad in local.electrical() {
         if side_of(pad, body).is_none() && !pad.through_hole && pad.size()[0] * pad.size()[1] > 0.5 {
             let area = pad.area.inflated(-0.05);
-            builder.boxed(palette::TIN, &Frame::IDENTITY, [area.min[0], area.min[1], 0.0], [area.max[0], area.max[1], outline.standoff.max(0.02)]);
+            builder.boxed(palette::TIN, &Frame::IDENTITY, at_height(area.min, 0.0), at_height(area.max, outline.standoff.max(0.02)));
         }
     }
     any
@@ -213,21 +213,21 @@ pub fn dpak(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
         return None;
     }
     let mean = legs.iter().fold([0.0f32; 2], |sum, pad| [sum[0] + pad.center()[0] / legs.len() as f32, sum[1] + pad.center()[1] / legs.len() as f32]);
-    let toward = [tab.center()[0] - mean[0], tab.center()[1] - mean[1]];
-    let horizontal = toward[0].abs() > toward[1].abs();
-    let direction: V2f = if horizontal { [toward[0].signum(), 0.0] } else { [0.0, toward[1].signum()] };
+    let [toward_x, toward_y] = [tab.center()[0] - mean[0], tab.center()[1] - mean[1]];
+    let horizontal = toward_x.abs() > toward_y.abs();
+    let direction: V2f = if horizontal { [toward_x.signum(), 0.0] } else { [0.0, toward_y.signum()] };
     let large = name.has("263") || tab.size()[0].max(tab.size()[1]) > 8.0;
     let (along, across, height) = if large { (9.2, 10.2, 4.5) } else { (6.1, 6.6, 2.35) };
-    let reach = (toward[0] * direction[0] + toward[1] * direction[1]).abs();
+    let reach = (toward_x * direction[0] + toward_y * direction[1]).abs();
     let centre_distance = reach - along * 0.12;
-    let centre = [
+    let [centre_x, centre_y] = [
         if horizontal { mean[0] + direction[0] * centre_distance } else { tab.center()[0] },
         if horizontal { tab.center()[1] } else { mean[1] + direction[1] * centre_distance },
     ];
     let size: V2f = if horizontal { [along, across] } else { [across, along] };
-    let body = Rect { min: [centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0], max: [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0] };
+    let body = Rect { min: [centre_x - size[0] / 2.0, centre_y - size[1] / 2.0], max: [centre_x + size[0] / 2.0, centre_y + size[1] / 2.0] };
     let plate_along = along * 0.5 + 1.0;
-    let plate_centre = [centre[0] + direction[0] * (along / 2.0 - plate_along / 2.0 + 0.9), centre[1] + direction[1] * (along / 2.0 - plate_along / 2.0 + 0.9)];
+    let plate_centre = [centre_x + direction[0] * (along / 2.0 - plate_along / 2.0 + 0.9), centre_y + direction[1] * (along / 2.0 - plate_along / 2.0 + 0.9)];
     let plate: V2f = if horizontal { [plate_along, across * 0.8] } else { [across * 0.8, plate_along] };
     builder.body(palette::TIN, &Frame::IDENTITY, plate_centre, plate, [0.02, 0.52], 0.2, 0.06);
     builder.body(palette::EPOXY, &Frame::IDENTITY, body.center(), body.size(), [0.14, height], 0.15, 0.25);
@@ -248,17 +248,17 @@ pub fn dual_inline(builder: &mut Builder, local: &Local) -> Option<()> {
     let span = Rect::around(pads.iter().map(|pad| pad.at))?;
     let vertical = span.height() >= span.width() || pads.len() >= 12 && span.height() > span.width() * 0.8;
     let (across, along) = if vertical { (span.width(), span.height()) } else { (span.height(), span.width()) };
-    let centre = span.center();
+    let [centre_x, centre_y] = span.center();
     let width = (across - 1.27).max(2.5);
     let length = along + 2.2;
     let base = 0.55;
     let top = base + 3.3;
-    let frame = Frame::rotated([centre[0], centre[1], 0.0], if vertical { 0.0 } else { std::f32::consts::FRAC_PI_2 });
+    let frame = Frame::rotated([centre_x, centre_y, 0.0], if vertical { 0.0 } else { std::f32::consts::FRAC_PI_2 });
     builder.body(palette::EPOXY, &frame, [0.0, 0.0], [width, length], [base, top], 0.15, 0.3);
     let first = local.pin_one()?.at;
-    let to_local = |p: V2f| -> V2f { if vertical { [p[0] - centre[0], p[1] - centre[1]] } else { [p[1] - centre[1], -(p[0] - centre[0])] } };
-    let start = to_local(first);
-    let end = if start[1] >= 0.0 { 1.0f32 } else { -1.0 };
+    let to_local = |p: V2f| -> V2f { if vertical { [p[0] - centre_x, p[1] - centre_y] } else { [p[1] - centre_y, -(p[0] - centre_x)] } };
+    let [start_x, start_y] = to_local(first);
+    let end = if start_y >= 0.0 { 1.0f32 } else { -1.0 };
     let notch: Vec<[V2f; 3]> = super::mesh::triangulate(&(0..=16)
         .map(|i| {
             let angle = std::f32::consts::PI * i as f32 / 16.0;
@@ -266,19 +266,19 @@ pub fn dual_inline(builder: &mut Builder, local: &Local) -> Option<()> {
         })
         .collect::<Vec<_>>());
     builder.flat(palette::CAVITY, &frame, &notch, top + 0.007);
-    let dot: Vec<[V2f; 3]> = super::mesh::triangulate(&shift(&circle(0.42, 20), [start[0].signum() * (width / 2.0 - 1.05), end * (length / 2.0 - 1.9)]));
+    let dot: Vec<[V2f; 3]> = super::mesh::triangulate(&shift(&circle(0.42, 20), [start_x.signum() * (width / 2.0 - 1.05), end * (length / 2.0 - 1.9)]));
     builder.flat(palette::EPOXY_DIMPLE, &frame, &dot, top + 0.008);
     let text = shown(&local.value);
     let size: V2f = if vertical { [width, length] } else { [length, width] };
-    let moulded = Rect { min: [centre[0] - size[0] / 2.0, centre[1] - size[1] / 2.0], max: [centre[0] + size[0] / 2.0, centre[1] + size[1] / 2.0] };
+    let moulded = Rect { min: [centre_x - size[0] / 2.0, centre_y - size[1] / 2.0], max: [centre_x + size[0] / 2.0, centre_y + size[1] / 2.0] };
     let marked = reading(local, moulded, Some(usize::from(vertical)));
     print(builder, palette::MARKING, &marked.frame, [0.0, 0.0, top + 0.009], &text, (width * 0.24).min(1.6), [length * 0.66, width * 0.34]);
     let shoulder = base + 1.55;
     for pad in &pads {
-        let at = to_local(pad.at);
-        let outward = at[0].signum();
-        let reach = at[0].abs();
-        let side = Frame { origin: frame.point([0.0, at[1], 0.0]), x: frame.x.map(|v| v * outward), y: [0.0, 0.0, 1.0], z: frame.y.map(|v| -v * outward) };
+        let [at_x, at_y] = to_local(pad.at);
+        let outward = at_x.signum();
+        let reach = at_x.abs();
+        let side = Frame { origin: frame.point([0.0, at_y, 0.0]), x: frame.x.map(|v| v * outward), y: [0.0, 0.0, 1.0], z: frame.y.map(|v| -v * outward) };
         let foot = shoulder - 1.15;
         builder.ribbon(palette::TIN, &side, &[[width / 2.0 - 0.05, shoulder], [reach - 0.28, shoulder], [reach, shoulder - 0.32], [reach, foot]], 0.26, 1.45);
         builder.ribbon(palette::TIN, &side, &[[reach, foot + 0.05], [reach, local.legs_reach() + 0.4], [reach, local.legs_reach()]], 0.26, 0.46);

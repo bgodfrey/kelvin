@@ -2,7 +2,7 @@ use super::bands;
 use super::chips::distance;
 use super::local::{Local, LocalPad};
 use super::marking::{print, shown};
-use super::mesh::{add, scale, Builder, Frame, V2f, V3};
+use super::mesh::{add, at_height, scale, Builder, Frame, V2f, V3};
 use super::names::Name;
 use super::palette::{self, Finish};
 
@@ -23,20 +23,20 @@ pub fn lead_radius(pad: &LocalPad) -> f32 {
     if drill > 0.0 { (drill * 0.36).clamp(0.22, 0.65) } else { 0.28 }
 }
 
-pub fn leg(builder: &mut Builder, local: &Local, from: V3, at: V2f, radius: f32) {
-    builder.tube(palette::TIN, &[from, [at[0], at[1], local.legs_reach()]], radius, 10);
+pub fn leg(builder: &mut Builder, local: &Local, from: V3, [at_x, at_y]: V2f, radius: f32) {
+    builder.tube(palette::TIN, &[from, [at_x, at_y, local.legs_reach()]], radius, 10);
 }
 
-fn bent_lead(builder: &mut Builder, local: &Local, start: V3, direction: V2f, at: V2f, radius: f32) {
+fn bent_lead(builder: &mut Builder, local: &Local, start: V3, [direction_x, direction_y]: V2f, [at_x, at_y]: V2f, radius: f32) {
     let bend = (radius * 2.6).max(0.6);
     let height = start[2];
-    let corner = [at[0] - direction[0] * bend, at[1] - direction[1] * bend, height];
+    let corner = [at_x - direction_x * bend, at_y - direction_y * bend, height];
     let mut path = vec![start, corner];
     for step in 1..=4 {
         let angle = std::f32::consts::FRAC_PI_2 * step as f32 / 4.0;
-        path.push([corner[0] + direction[0] * bend * angle.sin(), corner[1] + direction[1] * bend * angle.sin(), height - bend * (1.0 - angle.cos())]);
+        path.push([corner[0] + direction_x * bend * angle.sin(), corner[1] + direction_y * bend * angle.sin(), height - bend * (1.0 - angle.cos())]);
     }
-    path.push([at[0], at[1], local.legs_reach()]);
+    path.push([at_x, at_y, local.legs_reach()]);
     builder.tube(palette::TIN, &path, radius, 10);
 }
 
@@ -150,13 +150,13 @@ pub fn axial(builder: &mut Builder, local: &Local, name: &Name<'_>, kind: Axial)
     let vertical = name.has("vertical") || span < length + 1.0;
     if vertical {
         let bottom = 0.9;
-        let centre = [first.at[0], first.at[1], bottom + length / 2.0];
+        let centre = at_height(first.at, bottom + length / 2.0);
         let frame = along_frame(centre, [0.0, 0.0, 1.0]);
         part(builder, local, kind, &frame, length, diameter);
-        leg(builder, local, [first.at[0], first.at[1], bottom + 0.2], first.at, radius);
+        leg(builder, local, at_height(first.at, bottom + 0.2), first.at, radius);
         let top = bottom + length;
         let rise = (radius * 3.0).max(0.9);
-        let mut path = vec![[first.at[0], first.at[1], top - 0.2]];
+        let mut path = vec![at_height(first.at, top - 0.2)];
         for step in 0..=8 {
             let angle = std::f32::consts::PI * step as f32 / 8.0;
             let half = span / 2.0;
@@ -166,13 +166,13 @@ pub fn axial(builder: &mut Builder, local: &Local, name: &Name<'_>, kind: Axial)
                 top + rise * angle.sin().max(0.0).sqrt(),
             ]);
         }
-        path.push([second.at[0], second.at[1], local.legs_reach()]);
+        path.push(at_height(second.at, local.legs_reach()));
         builder.tube(palette::TIN, &path, radius, 10);
         return Some(());
     }
     let height = diameter / 2.0 + 0.12;
     let middle = [(first.at[0] + second.at[0]) / 2.0, (first.at[1] + second.at[1]) / 2.0, height];
-    let axis = [direction[0], direction[1], 0.0];
+    let axis = at_height(direction, 0.0);
     let frame = along_frame(middle, axis);
     part(builder, local, kind, &frame, length, diameter);
     let lead_start = |sign: f32| add(middle, scale(axis, sign * (length / 2.0 - 0.15)));

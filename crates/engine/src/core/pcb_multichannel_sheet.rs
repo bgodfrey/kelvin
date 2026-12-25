@@ -50,10 +50,10 @@ fn symbol_of(footprint: &Footprint) -> &str {
 fn repeat_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (from, to) = (args.text("from_sheet"), args.text("to_sheet"));
     if from.trim_end_matches('/') == to.trim_end_matches('/') {
-        return Err(CommandError::argument("to_sheet", "a sheet cannot be placed like itself".to_owned()));
+        return Err(CommandError::bad_argument("to_sheet", "a sheet cannot be placed like itself"));
     }
     let [dx, dy] = args.point("offset");
-    let too_large = || CommandError::argument("offset", "the offset puts a footprint past the coordinates a board can hold".to_owned());
+    let too_large = || CommandError::bad_argument("offset", "the offset puts a footprint past the coordinates a board can hold");
     let disp = V2::new(i32::try_from(dx).map_err(|_| too_large())?, i32::try_from(dy).map_err(|_| too_large())?);
     let reaches = |from: i32, by: i32| (i64::from(from) + i64::from(by)).unsigned_abs() <= u64::from(i32::MAX.unsigned_abs() / 2);
     let board = commit.design().pcb();

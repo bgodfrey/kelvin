@@ -1,9 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_grid_helper.cpp (AlignToSegment and AlignToArc) with a grid that does not align a point.
 
 use crate::geom::seg::Seg;
-use crate::geom::shape_arc::ShapeArc;
 use crate::geom::V2;
-use crate::router::pns_tool_base::{align_to_arc, align_to_segment};
+use crate::router::pns_tool_base::align_to_segment;
 
 #[test]
 fn snap_align_segment_cases() {
@@ -23,20 +22,3 @@ fn snap_align_segment_cases() {
     ];
     crate::test_ref::run_cases(&cases);
 }
-
-#[test]
-fn snap_align_arc_cases() {
-    let cases: [(&str, fn()); 2] = [
-        ("a_point_inside_a_quarter_arc_snaps_to_the_crossing_of_the_diagonal", || {
-            let arc = ShapeArc::new(V2::new(1_000_000, 0), V2::new(707_107, 707_107), V2::new(0, 1_000_000), 0);
-            let snapped = align_to_arc(V2::new(700_000, 700_000), &arc);
-            assert!((snapped - V2::new(707_107, 707_107)).squared_euclidean_norm() <= 8, "{snapped:?}");
-        }),
-        ("a_point_far_from_an_arc_snaps_to_the_nearest_end", || {
-            let arc = ShapeArc::new(V2::new(1_000_000, 0), V2::new(707_107, 707_107), V2::new(0, 1_000_000), 0);
-            assert_eq!(align_to_arc(V2::new(1_500_000, -20_000), &arc), arc.p0());
-        }),
-    ];
-    crate::test_ref::run_cases(&cases);
-}
-

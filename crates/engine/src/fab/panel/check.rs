@@ -164,7 +164,7 @@ impl Compared {
 
 fn violations(checked: &Checked, excluded: bool) -> Vec<Violation> {
     let mut board = checked.board.clone();
-    crate::pcb::text_vars::set_project(&mut board, checked.path);
+    crate::pcb::text_vars::set_project_from(&mut board, checked.path, checked.project);
     board.synchronize_properties();
     let mut examined = Examined::new(checked.path, board, checked.project.cloned());
     let rules_file = checked.path.with_extension("kicad_dru").display().to_string();

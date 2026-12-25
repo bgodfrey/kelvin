@@ -94,7 +94,7 @@ pub(super) fn keycode_of_on(ev: &KeyEvent, platform: KeyPlatform) -> Option<i32>
         Key::Function(n @ 1..=24) => WXK_F1 + i32::from(*n) - 1,
         _ => return None,
     };
-    let letter = (b'A' as i32..=b'Z' as i32).contains(&key);
+    let letter = (i32::from(b'A')..=i32::from(b'Z')).contains(&key);
     if ev.mods.shift && (letter || key > 256 || key == WXK_TAB || key == WXK_SPACE) {
         key |= MD_SHIFT;
     }
@@ -379,7 +379,7 @@ mod tests {
         assert!(!reread.shown.contains(&Line::Hotkey(row.0, row.1)));
         editor.reset_all(false);
         assert!(!editor.columns(row)[0].ends_with(" *"));
-        std::fs::remove_dir_all(&dir).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
     }
 
 }

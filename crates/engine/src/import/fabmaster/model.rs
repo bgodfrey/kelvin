@@ -194,18 +194,9 @@ pub struct FabmasterPadShape {
     pub elements: BTreeMap<i32, GraphicElement>,
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct GraphicData {
-    pub graphic_dataname: Bytes,
-    pub graphic_data1: Bytes,
-    pub graphic_data2: Bytes,
-    pub graphic_data3: Bytes,
-    pub graphic_data4: Bytes,
-    pub graphic_data5: Bytes,
-    pub graphic_data6: Bytes,
-    pub graphic_data7: Bytes,
-    pub graphic_data8: Bytes,
-    pub graphic_data9: Bytes,
+pub struct GraphicData<'a> {
+    pub name: &'a [u8],
+    pub data: [&'a [u8]; 9],
 }
 
 #[derive(Debug, Clone)]

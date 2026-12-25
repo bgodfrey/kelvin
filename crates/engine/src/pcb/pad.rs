@@ -155,7 +155,7 @@ impl Pad {
                     if copper.contains(B_CU) {
                         mask.set(B_CU);
                     } else {
-                        mask.set(copper.seq()[0]);
+                        mask.set(copper.first());
                     }
                 }
                 self.padstack.drill.size = V2::default();

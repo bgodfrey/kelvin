@@ -47,7 +47,7 @@ impl State {
             return;
         }
         let (Some(machine), Some(exe)) = (&open.agents.machine, &open.agents.exe) else { return };
-        let change = preview(machine, client, exe, &kelvin_ax::ax::shell::skill()).map_err(|error| error.cause.to_string());
+        let change = preview(machine, client, exe, &kelvin_ax::ax::shell::skill()).map_err(|error| error.cause);
         open.preview = Some((client, change));
     }
 

@@ -3,12 +3,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::geom::eda_angle::unwound;
+use crate::io_error::IoError;
 use crate::import::common::embedded_files::compress_and_encode;
 use crate::import::common::layer_mapping::{valid_remapping_layers, InputLayerDesc};
 use crate::kiid::Kiid;
 use crate::pcb::embedded::{EmbeddedFile, EmbeddedFileType};
 use crate::pcb::export::Severity;
-use crate::pcb::footprint::Model3d;
+use crate::pcb::footprint::{Footprint, Model3d};
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
 use crate::pcb::netclass::{NetClass, Param};
@@ -28,7 +30,6 @@ use super::pcb::{
 };
 use super::pcb_compound_file::AltiumPcbCompoundFile;
 use super::project_variants::altium_unique_id_to_kiid;
-use super::AltiumError;
 
 const DEFAULT_BOARD_THICKNESS_MM: f64 = 1.6;
 const DEFAULT_EDGE_WIDTH_MM: f64 = 0.05;
@@ -49,7 +50,7 @@ pub fn win_file_name(path: &str) -> (String, String) {
 }
 
 fn normalize_angle_degrees(angle: f64, min: f64, max: f64) -> f64 {
-    let mut angle = angle;
+    let mut angle = unwound(angle);
     while angle < min {
         angle += 360.0;
     }
@@ -79,7 +80,7 @@ fn rotate_point_f64(x: &mut f64, y: &mut f64, angle: EdaAngle) {
 }
 
 fn iu_to_mm(value: i32) -> f64 {
-    value as f64 / 1e6
+    f64::from(value) / 1e6
 }
 
 fn is_layer_name_courtyard(name: &str) -> bool {
@@ -106,6 +107,30 @@ fn is_layer_name_top_side(name: &str) -> bool {
         }
     }
     true
+}
+
+fn placed_model(filename: String, elem: &AComponentBody6, [mut x, mut y, mut z]: [f64; 3], footprint: &Footprint, board_thickness: f64) -> Model3d {
+    let flipped = footprint.layer == B_CU;
+    let mut orientation = footprint.orient;
+    if flipped {
+        y = -y;
+        orientation = -orientation;
+    }
+    let [mut turn_x, turn_y, mut turn_z] = elem.model_rotation;
+    if (elem.body_projection == 1) != flipped {
+        turn_x += 180.0;
+        turn_z = -turn_z;
+        z = -board_thickness - z;
+    }
+    rotate_point_f64(&mut x, &mut y, orientation);
+    Model3d {
+        filename,
+        offset: [x, y, z],
+        scale: [1.0; 3],
+        rotation: [-turn_x, -turn_y, -turn_z + elem.rotation + orientation.0].map(|angle| normalize_angle_degrees(angle, -180.0, 180.0)),
+        opacity: elem.body_opacity_3d,
+        show: true,
+    }
 }
 
 impl AltiumPcb<'_> {
@@ -140,7 +165,7 @@ impl AltiumPcb<'_> {
         reader.read_wx_string();
     }
 
-    pub(super) fn parse_extended_primitive_information_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_extended_primitive_information_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AExtendedPrimitiveInformation::read(reader, &mut self.log)?;
             self.drain_log();
@@ -154,8 +179,8 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("ExtendedPrimitiveInformation")
     }
 
-    pub(super) fn parse_board6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
-        let unexpected = || AltiumError("Board6 stream, unexpected item while parsing stackup".into());
+    pub(super) fn parse_board6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
+        let unexpected = || IoError::new("Board6 stream, unexpected item while parsing stackup");
         let mut elem = ABoard6::read(reader, &mut self.log)?;
         self.drain_log();
         reader.expect_fully_parsed("Board6")?;
@@ -167,8 +192,11 @@ impl AltiumPcb<'_> {
         while layerid < elem.stackup.len() && layerid != 0 {
             layerid = elem.stackup[layerid - 1].next_id;
             layercount += 1;
+            if layercount > elem.stackup.len() {
+                return Err(IoError::new("Board6 stream, the layers of the stackup form a loop"));
+            }
         }
-        let kicad_layercount = if layercount % 2 == 0 { layercount } else { layercount + 1 };
+        let kicad_layercount = if layercount.is_multiple_of(2) { layercount } else { layercount + 1 };
         self.set_copper_layer_count(kicad_layercount as i32);
 
         let mut stackup = crate::pcb::board_stackup::build_default_stackup_list(self.board);
@@ -213,7 +241,7 @@ impl AltiumPcb<'_> {
             }
             if klayer == B_CU {
                 if next_id != 0 {
-                    return Err(AltiumError("Board6 stream, unexpected id while parsing last stackup layer".into()));
+                    return Err(IoError::new("Board6 stream, unexpected id while parsing last stackup layer"));
                 }
                 self.layermap.insert(altium_layer_id as u32, B_CU);
                 break;
@@ -359,8 +387,9 @@ impl AltiumPcb<'_> {
             altium_layer_name_map.entry(cur_layer.name.clone()).or_insert(layer_num);
             self.layer_names.entry(layer_num).or_insert(cur_layer.name.clone());
         }
-        let last = stackup.len() - 1;
-        stackup[0] = stackup[last].clone();
+        if let [first, .., last] = stackup {
+            first.clone_from(last);
+        }
         if input_layers.is_empty() {
             return;
         }
@@ -430,14 +459,14 @@ impl AltiumPcb<'_> {
             if line_chain.is_arc_start(i as usize) {
                 let arc = line_chain.arc(line_chain.arc_index(i as usize) as usize);
                 let mut shape = Shape::new(ShapeType::Arc);
-                shape.base.stroke = stroke.clone();
+                shape.base.stroke = stroke;
                 shape.set_layer(EDGE_CUTS);
                 shape.base.set_arc_geometry(arc.p0(), arc.arc_mid(), arc.p1());
                 self.board.drawings.push(Drawing::Shape(shape));
             } else {
                 let seg = line_chain.segment(i);
                 let mut shape = Shape::new(ShapeType::Segment);
-                shape.base.stroke = stroke.clone();
+                shape.base.stroke = stroke;
                 shape.set_layer(EDGE_CUTS);
                 shape.base.start = seg.a;
                 shape.base.end = seg.b;
@@ -447,7 +476,7 @@ impl AltiumPcb<'_> {
         }
     }
 
-    pub(super) fn parse_classes6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_classes6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AClass6::read(reader)?;
             if elem.kind != class_kind::NET_CLASS {
@@ -473,7 +502,7 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn parse_components6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_components6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AComponent6::read(reader, &mut self.log)?;
             self.drain_log();
@@ -538,47 +567,19 @@ impl AltiumPcb<'_> {
         let footprint = &mut self.board.footprints[footprint];
         let model_name = if elem.model_name.is_empty() { model.name.clone() } else { elem.model_name.clone() };
         let filename = Self::helper_embed_model(footprint, &model_name, data);
-        let mut offset = [
-            iu_to_mm(elem.model_position[0] as i32),
-            -iu_to_mm(elem.model_position[1] as i32),
-            iu_to_mm(elem.model_position[2] as i32),
-        ];
-        let mut orientation = footprint.orient;
-        let flipped = footprint.layer == B_CU;
-        if flipped {
-            offset[1] = -offset[1];
-            orientation = -orientation;
-        }
-        let mut rotation = elem.model_rotation;
-        if (elem.body_projection == 1) != flipped {
-            rotation[0] += 180.0;
-            rotation[2] = -rotation[2];
-            offset[2] = -DEFAULT_BOARD_THICKNESS_MM - offset[2];
-        }
-        let (mut x, mut y) = (offset[0], offset[1]);
-        rotate_point_f64(&mut x, &mut y, orientation);
-        footprint.models.push(Model3d {
-            filename,
-            offset: [x, y, offset[2]],
-            scale: [1.0, 1.0, 1.0],
-            rotation: [
-                normalize_angle_degrees(-rotation[0], -180.0, 180.0),
-                normalize_angle_degrees(-rotation[1], -180.0, 180.0),
-                normalize_angle_degrees(-rotation[2] + elem.rotation + orientation.0, -180.0, 180.0),
-            ],
-            opacity: elem.body_opacity_3d,
-            show: true,
-        });
+        let [x, y, z] = elem.model_position.map(|value| iu_to_mm(value as i32));
+        let model = placed_model(filename, elem, [x, -y, z], footprint, DEFAULT_BOARD_THICKNESS_MM);
+        footprint.models.push(model);
     }
 
-    pub(super) fn parse_components_bodies6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_components_bodies6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
-            let mut elem = AComponentBody6::read(reader)?;
+            let elem = AComponentBody6::read(reader)?;
             if elem.component == ALTIUM_COMPONENT_NONE {
                 continue;
             }
             if self.components.len() <= elem.component as usize {
-                return Err(AltiumError(format!(
+                return Err(IoError::new(format!(
                     "ComponentsBodies6 stream tries to access component id {} of {} existing components",
                     elem.component,
                     self.components.len()
@@ -597,37 +598,12 @@ impl AltiumPcb<'_> {
             let board_thickness = self.board.design.board_thickness;
             let footprint = &mut self.board.footprints[self.components[elem.component as usize]];
             let filename = Self::helper_embed_model(footprint, &model_data.modelname, &model_data.data);
-            let fp_position = footprint.pos;
-            let mut offset = [
-                iu_to_mm(ki_round(elem.model_position[0] - fp_position.x as f64)),
-                -iu_to_mm(ki_round(elem.model_position[1] - fp_position.y as f64)),
-                iu_to_mm(ki_round(elem.model_position[2])),
-            ];
-            let mut orientation = footprint.orient;
-            let flipped = footprint.layer == B_CU;
-            if flipped {
-                offset[1] = -offset[1];
-                orientation = -orientation;
-            }
-            if (elem.body_projection == 1) != flipped {
-                elem.model_rotation[0] += 180.0;
-                elem.model_rotation[2] = -elem.model_rotation[2];
-                offset[2] = -iu_to_mm(board_thickness) - offset[2];
-            }
-            let (mut x, mut y) = (offset[0], offset[1]);
-            rotate_point_f64(&mut x, &mut y, orientation);
-            footprint.models.push(Model3d {
-                filename,
-                offset: [x, y, offset[2]],
-                scale: [1.0, 1.0, 1.0],
-                rotation: [
-                    normalize_angle_degrees(-elem.model_rotation[0], -180.0, 180.0),
-                    normalize_angle_degrees(-elem.model_rotation[1], -180.0, 180.0),
-                    normalize_angle_degrees(-elem.model_rotation[2] + elem.rotation + orientation.0, -180.0, 180.0),
-                ],
-                opacity: elem.body_opacity_3d,
-                show: true,
-            });
+            let [x, y, z] = elem.model_position;
+            let x = iu_to_mm(ki_round(x - f64::from(footprint.pos.x)));
+            let y = -iu_to_mm(ki_round(y - f64::from(footprint.pos.y)));
+            let z = iu_to_mm(ki_round(z));
+            let model = placed_model(filename, &elem, [x, y, z], footprint, iu_to_mm(board_thickness));
+            footprint.models.push(model);
         }
         reader.expect_fully_parsed("ComponentsBodies6")
     }
@@ -637,7 +613,7 @@ impl AltiumPcb<'_> {
         file: &AltiumPcbCompoundFile,
         reader: &mut AltiumBinaryParser,
         root_dir: &[&str],
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         if reader.get_remaining_bytes() == 0 {
             return Ok(());
         }
@@ -693,7 +669,7 @@ impl AltiumPcb<'_> {
         self.schematic_net_names.get(&net_name.to_uppercase()).cloned().unwrap_or_else(|| net_name.to_string())
     }
 
-    pub(super) fn parse_nets6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_nets6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         let mut unnamed_net_count = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = ANet6::read(reader)?;
@@ -711,7 +687,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Nets6")
     }
 
-    pub(super) fn parse_rules6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_rules6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ARule6::read(reader)?;
             self.rules.entry(elem.kind).or_default().push(elem);
@@ -761,7 +737,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Rules6")
     }
 
-    pub(super) fn parse_board_regions_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_board_regions_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             ARegion6::read(reader, false, &mut self.log)?;
             self.drain_log();
@@ -769,12 +745,12 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("BoardRegions")
     }
 
-    pub(super) fn parse_wide_strings6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_wide_strings6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         self.unicode_strings = reader.read_wide_string_table();
         reader.expect_fully_parsed("WideStrings6")
     }
 
-    pub(super) fn parse_smart_unions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_smart_unions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = ASmartUnion6::read(reader)?;
             if elem.is_tuning && elem.unionindex != 0 {
@@ -784,7 +760,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("SmartUnions6")
     }
 
-    pub(super) fn parse_union_names_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_union_names_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         reader.read_u32();
         self.union_names = reader.read_wide_string_table();
         reader.expect_fully_parsed("UnionNames")

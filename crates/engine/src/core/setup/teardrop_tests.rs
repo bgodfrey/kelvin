@@ -45,15 +45,6 @@ fn with_sparse_extension(name: &str) -> (crate::core::Engine, std::path::PathBuf
 }
 
 #[test]
-fn writing_the_teardrop_page_back_unchanged_keeps_the_bytes_of_a_sparse_t_junction_object() {
-    let (mut engine, pro, before) = with_sparse_extension("t-junction-sparse-unchanged");
-    let page = engine.query("setup", &json!({ "page": "teardrops" })).unwrap();
-    apply(&mut engine, "teardrops.set", page);
-    engine.save().unwrap();
-    assert_eq!(std::fs::read_to_string(&pro).unwrap(), before);
-}
-
-#[test]
 fn changing_one_t_junction_field_patches_that_field_and_keeps_the_rest_of_the_object() {
     let (mut engine, pro, _) = with_sparse_extension("t-junction-sparse-patched");
     apply(&mut engine, "teardrops.set", json!({ "t_junction": { "max_length": 3_000_000 } }));

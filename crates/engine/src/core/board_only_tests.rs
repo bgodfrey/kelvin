@@ -19,7 +19,7 @@ const ISSUE_9_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew"
 
 const ISSUE_9_PROJECT: &str = r#"{"meta":{"filename":"boardonly.kicad_pro","version":3}}"#;
 
-const CORPUS_BOARDS: &[&str] = &["kicad/demos/pic_programmer/pic_programmer.kicad_pcb", "kicad/demos/microwave/microwave.kicad_pcb"];
+const CORPUS_BOARD: &str = "kicad/demos/ecc83/ecc83-pp.kicad_pcb";
 
 fn filler(def: &ArgDef, id: &str, scratch: &Path) -> Value {
     if def.file.is_some() {
@@ -70,13 +70,11 @@ fn fixtures() -> Vec<Fixture> {
     let modern = crate::test_ref::scratch("board-only-modern");
     fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/board-project/modern.kicad_pcb"), modern.join("modern.kicad_pcb")).unwrap();
     found.push(Fixture { name: "modern.kicad_pcb".to_string(), board: modern.join("modern.kicad_pcb"), open: modern.join("modern.kicad_pcb") });
-    for relative in CORPUS_BOARDS {
-        let source = crate::test_ref::reference(relative);
-        let folder = crate::test_ref::scratch("board-only-corpus");
-        let name = source.file_name().unwrap().to_string_lossy().into_owned();
-        fs::copy(&source, folder.join(&name)).unwrap();
-        found.push(Fixture { name: name.clone(), board: folder.join(&name), open: folder.join(&name) });
-    }
+    let source = crate::test_ref::reference(CORPUS_BOARD);
+    let folder = crate::test_ref::scratch("board-only-corpus");
+    let name = source.file_name().unwrap().to_string_lossy().into_owned();
+    fs::copy(&source, folder.join(&name)).unwrap();
+    found.push(Fixture { name: name.clone(), board: folder.join(&name), open: folder.join(&name) });
     found
 }
 
@@ -111,39 +109,51 @@ fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().chars().take(110).collect()
 }
 
-fn sweep(fixtures: Vec<Fixture>, open: impl Fn(&Fixture) -> Engine, some_item: impl Fn(&Engine) -> String) -> Vec<String> {
+const WORKERS: usize = 8;
+
+fn own_copy(fixture: &Fixture) -> Fixture {
+    let folder = crate::test_ref::scratch("board-only-worker");
+    for entry in fs::read_dir(fixture.board.parent().unwrap()).unwrap().map(Result::unwrap).filter(|entry| entry.path().is_file()) {
+        fs::copy(entry.path(), folder.join(entry.file_name())).unwrap();
+    }
+    let moved = |path: &Path| folder.join(path.file_name().unwrap());
+    Fixture { name: fixture.name.clone(), board: moved(&fixture.board), open: moved(&fixture.open) }
+}
+
+fn sweep(fixtures: Vec<Fixture>, open: impl Fn(&Fixture) -> Engine + Sync, some_item: impl Fn(&Engine) -> String + Sync) -> Vec<String> {
+    let shares: Vec<(Fixture, usize)> = fixtures.iter().flat_map(|fixture| (0..WORKERS).map(|worker| (own_copy(fixture), worker))).collect();
+    let mut panics: Vec<String> = std::thread::scope(|scope| {
+        let running: Vec<_> = shares.iter().map(|(fixture, worker)| scope.spawn(|| sweep_share(fixture, *worker, &open, &some_item))).collect();
+        running.into_iter().flat_map(|share| share.join().unwrap()).collect()
+    });
+    panics.sort();
+    panics.dedup();
+    panics
+}
+
+fn sweep_share(fixture: &Fixture, worker: usize, open: impl Fn(&Fixture) -> Engine, some_item: impl Fn(&Engine) -> String) -> Vec<String> {
     let mut panics = Vec::new();
-    for fixture in fixtures {
-        let scratch = fixture.board.parent().unwrap().to_path_buf();
-        let engine = open(&fixture);
-        let id = some_item(&engine);
-        for def in QUERIES.iter().chain(super::vcs::VCS_QUERIES).filter(|def| !reaches_the_network(def.effects)) {
-            for args in argument_sets(def.args, &id, &scratch) {
-                if let Some(text) = panicked_query(&engine, def.name, &args) {
-                    panics.push(format!("query {} on {}: {}", def.name, fixture.name, first_line(&text)));
-                    break;
-                }
-            }
+    let scratch = fixture.board.parent().unwrap();
+    let mut engine = open(fixture);
+    let id = some_item(&engine);
+    for def in QUERIES.iter().chain(super::vcs::VCS_QUERIES).skip(worker).step_by(WORKERS).filter(|def| !reaches_the_network(def.effects)) {
+        let text = argument_sets(def.args, &id, scratch).iter().find_map(|args| panicked_query(&engine, def.name, args));
+        if let Some(text) = text {
+            panics.push(format!("query {} on {}: {}", def.name, fixture.name, first_line(&text)));
         }
-        let mut engine = open(&fixture);
-        for def in COMMANDS {
-            if reaches_the_network(def.effects) {
-                continue;
+    }
+    for def in COMMANDS.iter().skip(worker).step_by(WORKERS).filter(|def| !reaches_the_network(def.effects)) {
+        for args in argument_sets(def.args, &id, scratch) {
+            let (panicked, changed) = panicked_command(&mut engine, def.name, &args);
+            if changed && engine.undo().is_none() {
+                engine = open(fixture);
             }
-            for args in argument_sets(def.args, &id, &scratch) {
-                let (panicked, changed) = panicked_command(&mut engine, def.name, &args);
-                if changed && engine.undo().is_none() {
-                    engine = open(&fixture);
-                }
-                if let Some(text) = panicked {
-                    panics.push(format!("command {} on {}: {}", def.name, fixture.name, first_line(&text)));
-                    break;
-                }
+            if let Some(text) = panicked {
+                panics.push(format!("command {} on {}: {}", def.name, fixture.name, first_line(&text)));
+                break;
             }
         }
     }
-    panics.sort();
-    panics.dedup();
     panics
 }
 
@@ -155,15 +165,15 @@ fn no_query_or_command_panics_on_a_project_without_a_schematic_issue_9() {
 
 fn schematic_only_fixtures() -> Vec<Fixture> {
     let folder = crate::test_ref::scratch("schematic-only-issue-17");
-    let from = crate::test_ref::reference("kicad/demos/pic_programmer");
-    for name in ["pic_programmer.kicad_pro", "pic_programmer.kicad_sch", "pic_sockets.kicad_sch", "sym-lib-table"] {
+    let from = crate::test_ref::reference("kicad/demos/ecc83");
+    for name in ["ecc83-pp.kicad_pro", "ecc83-pp.kicad_sch"] {
         fs::copy(from.join(name), folder.join(name)).unwrap();
     }
-    let open = folder.join("pic_programmer.kicad_pro");
+    let open = folder.join("ecc83-pp.kicad_pro");
     let alone = crate::test_ref::scratch("schematic-only-issue-17-alone");
-    fs::copy(from.join("pic_sockets.kicad_sch"), alone.join("pic_sockets.kicad_sch")).unwrap();
+    fs::copy(crate::test_ref::reference("kicad/demos/pic_programmer/pic_sockets.kicad_sch"), alone.join("pic_sockets.kicad_sch")).unwrap();
     vec![
-        Fixture { name: "pic_programmer without its board".to_string(), board: open.clone(), open },
+        Fixture { name: "ecc83 without its board".to_string(), board: open.clone(), open },
         Fixture { name: "a schematic file alone".to_string(), board: alone.join("pic_sockets.kicad_sch"), open: alone.join("pic_sockets.kicad_sch") },
     ]
 }

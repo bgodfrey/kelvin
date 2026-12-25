@@ -192,7 +192,7 @@ impl State {
 
     pub fn fields_table_format_save(&mut self) {
         let t = table(self);
-        let Some(name) = t.export.naming.as_ref().map(|edit| edit.text.trim().to_owned()).filter(|name| !name.is_empty()) else { return };
+        let Some(name) = t.export.naming.as_ref().map(|edit| edit.text.trim()).filter(|name| !name.is_empty()) else { return };
         if t.export.presets.iter().any(|p| p.read_only && p.name == name) {
             t.export.preset_error = Some("Default presets cannot be modified. Use a different name.".into());
             return;
@@ -252,6 +252,9 @@ impl State {
         let work = move || write_bom(&engine, args, shown, &target);
         let file = path.clone();
         let then = move |s: &mut State, written: Result<(), String>| {
+            if written.is_ok() {
+                crate::usage::counted(s, crate::usage::Counter::Exports);
+            }
             let done = written.map(|()| format!("Wrote BOM output to '{}'", file.display()));
             match (s.fields_table.as_mut(), done) {
                 (Some(t), Ok(message)) => t.say(message, false),

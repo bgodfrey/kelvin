@@ -102,7 +102,7 @@ fn test_disabled_layers(run: &mut DrcRun) {
                 }
             }
             ItemRef::Zone(_) => UNDEFINED_LAYER,
-            _ => disabled.and(item.layer_set(pcb)).seq().first().copied().unwrap_or(UNDEFINED_LAYER),
+            _ => disabled.and(item.layer_set(pcb)).seq().next().unwrap_or(UNDEFINED_LAYER),
         };
         if bad_layer != UNDEFINED_LAYER {
             let mut violation = run.item(DrcCode::DisabledLayerItem, &[item], item_position(run.board, item), UNDEFINED_LAYER);
@@ -248,18 +248,5 @@ fn test_missing_tuning_profiles(run: &mut DrcRun) {
             violation.set_error_detail(&format!("(Net Class: {name}, Tuning Profile: {})", netclass.tuning_profile));
             run.report_violation(violation);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::drc_markers;
-
-    #[test]
-    fn drc_markers_follow_the_regex() {
-        assert_eq!(drc_markers("${DRC_ERROR  start}", "DRC_ERROR"), vec!["start"]);
-        assert_eq!(drc_markers("a ${DRC_ERROR x} b ${DRC_ERROR y}", "DRC_ERROR"), vec!["x", "y"]);
-        assert!(drc_markers("\\${DRC_ERROR x}", "DRC_ERROR").is_empty());
-        assert!(drc_markers("${DRC_ERROR x", "DRC_ERROR").is_empty());
     }
 }

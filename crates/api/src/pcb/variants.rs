@@ -34,7 +34,7 @@ fn has_variant(engine: &Engine, name: &str) -> bool {
 
 fn apply(engine: &mut Engine, client: &str, command: &str, mut args: serde_json::Value) -> Result<(), ApiResponseStatus> {
     args["editor"] = "board".into();
-    apply_as(engine, client, &[Call { command: command.to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+    apply_as(engine, client, &[Call { command: command.to_owned(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
 }
 
 impl PcbHandler {

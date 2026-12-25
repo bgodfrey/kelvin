@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 
 use serde::{Serialize, Serializer};
 
+use crate::geom::vector2d::{V2, V2D};
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::track::BoardTrack;
+use crate::xray::mesh::rounded;
 
-use super::{Factored, Network, Patch, element};
+use super::{Element, Factored, Network, Patch, PerUnknown, Unknown};
+use super::solve::TIED;
 
 const ON_TRACK_IU: f64 = 1_000.0;
 const SIDE_BY_SIDE_IU: f64 = 1.5e6;
@@ -47,8 +50,8 @@ fn as_text<S: Serializer>(ids: &[Kiid], serializer: S) -> Result<S::Ok, S::Error
 
 #[derive(Debug, Clone, Copy)]
 pub(in crate::xray) struct Line {
-    a: (f64, f64),
-    b: (f64, f64),
+    a: V2D,
+    b: V2D,
     width: f64,
     id: Kiid,
 }
@@ -58,28 +61,30 @@ impl Line {
         self.id
     }
 
-    fn along(&self, point: (f64, f64)) -> f64 {
-        let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
-        let length = dx * dx + dy * dy;
-        if length > 0.0 { (((point.0 - self.a.0) * dx + (point.1 - self.a.1) * dy) / length).clamp(0.0, 1.0) } else { 0.0 }
+    fn along(&self, point: V2D) -> f64 {
+        let line = self.b - self.a;
+        let length = line.dot(line);
+        if length > 0.0 { ((point - self.a).dot(line) / length).clamp(0.0, 1.0) } else { 0.0 }
     }
 
-    fn at(&self, along: f64) -> (f64, f64) {
-        (self.a.0 + (self.b.0 - self.a.0) * along, self.a.1 + (self.b.1 - self.a.1) * along)
+    fn at(&self, along: f64) -> V2D {
+        self.a + (self.b - self.a) * along
     }
 
-    fn off(&self, point: (f64, f64)) -> f64 {
-        let near = self.at(self.along(point));
-        (point.0 - near.0).hypot(point.1 - near.1)
+    fn off(&self, point: V2D) -> f64 {
+        between(self.at(self.along(point)), point)
     }
 
     fn length(&self) -> f64 {
-        (self.b.0 - self.a.0).hypot(self.b.1 - self.a.1)
+        between(self.a, self.b)
     }
 }
 
+fn between(from: V2D, to: V2D) -> f64 {
+    (to.x - from.x).hypot(to.y - from.y)
+}
+
 pub(super) fn lines_of(board: &Board, patches: &[Patch]) -> (Vec<Vec<Line>>, Vec<bool>) {
-    let point = |x: i32, y: i32| (f64::from(x), f64::from(y));
     patches
         .iter()
         .map(|patch| {
@@ -91,11 +96,12 @@ pub(super) fn lines_of(board: &Board, patches: &[Patch]) -> (Vec<Vec<Line>>, Vec
                     _ => None,
                 })
                 .flat_map(|track| {
-                    let (start, end, width, id) = (point(track.start.x, track.start.y), point(track.end.x, track.end.y), f64::from(track.width), track.uuid);
-                    match track.mid {
-                        Some(mid) => vec![Line { a: start, b: point(mid.x, mid.y), width, id }, Line { a: point(mid.x, mid.y), b: end, width, id }],
-                        None => vec![Line { a: start, b: end, width, id }],
-                    }
+                    let line = |a: V2, b: V2| Line { a: a.to_v2d(), b: b.to_v2d(), width: f64::from(track.width), id: track.uuid };
+                    let (first, second) = match track.mid {
+                        Some(mid) => (line(track.start, mid), Some(line(mid, track.end))),
+                        None => (line(track.start, track.end), None),
+                    };
+                    std::iter::once(first).chain(second)
                 })
                 .collect();
             let zoned = board.zones.iter().any(|zone| zone.net == patch.net && !zone.is_rule_area && zone.fill_poly_set(patch.layer).outline_count() > 0);
@@ -106,15 +112,15 @@ pub(super) fn lines_of(board: &Board, patches: &[Patch]) -> (Vec<Vec<Line>>, Vec
 
 #[derive(Clone, Copy)]
 enum Over {
-    Copper { patch: usize, from: (f64, f64), to: (f64, f64) },
+    Copper { patch: usize, from: V2D, to: V2D },
     Barrel { segment: usize },
     Link { number: usize },
     Tie,
 }
 
 pub(super) struct Walker {
-    around: Vec<Vec<(u32, u32)>>,
-    jumps: BTreeMap<u32, Vec<(u32, f64, Over)>>,
+    around: PerUnknown<Vec<(usize, [u32; 3])>>,
+    jumps: BTreeMap<Unknown, Vec<(Unknown, f64, Over)>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -129,48 +135,44 @@ enum Key {
 struct Run {
     key: Key,
     volts: f64,
-    from: (f64, f64),
-    to: (f64, f64),
+    from: V2D,
+    to: V2D,
     covered: BTreeMap<usize, (f64, f64)>,
     segment: usize,
 }
 
 impl Network {
     pub(super) fn walker(&self, factored: &Factored) -> Walker {
-        let mut around = vec![Vec::new(); self.count as usize];
+        let mut around = PerUnknown::filled(self.count, Vec::new());
         for (number, patch) in self.patches.iter().enumerate() {
-            for (triangle, corners) in patch.mesh.triangles.iter().enumerate() {
-                for &corner in corners {
-                    around[self.dof_of[(patch.first + corner) as usize] as usize].push((number as u32, triangle as u32));
+            for &triangle in &patch.mesh.triangles {
+                for unknown in patch.face(triangle).unknowns {
+                    around[unknown].push((number, triangle));
                 }
             }
         }
-        let mut jumps: BTreeMap<u32, Vec<(u32, f64, Over)>> = BTreeMap::new();
-        let mut join = |a: u32, b: u32, conductance: f64, over: Over| {
+        let mut jumps: BTreeMap<Unknown, Vec<(Unknown, f64, Over)>> = BTreeMap::new();
+        let mut join = |a: Unknown, b: Unknown, conductance: f64, over: Over| {
             jumps.entry(a).or_default().push((b, conductance, over));
             jumps.entry(b).or_default().push((a, conductance, over));
         };
         for (segment, found) in factored.segments.iter().enumerate() {
             join(found.a, found.b, found.conductance, Over::Barrel { segment });
         }
-        for (number, &(_, a, b, conductance)) in factored.link_segments.iter().enumerate() {
-            join(a, b, conductance, Over::Link { number });
+        for (number, link) in factored.link_segments.iter().enumerate() {
+            join(link.a, link.b, link.conductance, Over::Link { number });
         }
-        for (_, a, b) in &self.links {
-            for group in [a, b] {
-                for &other in group.iter().skip(1) {
-                    join(self.pin_dof(group[0]), self.pin_dof(other), 1e4, Over::Tie);
-                }
-            }
+        for (first, other) in self.tied_pins() {
+            join(first, other, TIED, Over::Tie);
         }
         Walker { around, jumps }
     }
 
-    fn step(&self, walker: &Walker, celsius: f64, volts: &[f64], node: u32) -> Option<(u32, Over)> {
-        let here = volts[node as usize];
-        let mut best: Option<(f64, f64, u32, Over)> = None;
-        let mut offer = |other: u32, conductance: f64, over: Over| {
-            let rise = volts[other as usize] - here;
+    fn step(&self, walker: &Walker, celsius: f64, volts: &PerUnknown<f64>, node: Unknown) -> Option<(Unknown, Over)> {
+        let here = volts[node];
+        let mut best: Option<(f64, f64, Unknown, Over)> = None;
+        let mut offer = |other: Unknown, conductance: f64, over: Over| {
+            let rise = volts[other] - here;
             if rise > 0.0 {
                 let found = (conductance.max(0.0) * rise, rise, other, over);
                 if best.is_none_or(|best| (found.0, found.1) > (best.0, best.1)) {
@@ -178,20 +180,18 @@ impl Network {
                 }
             }
         };
-        for &(number, triangle) in &walker.around[node as usize] {
-            let patch = &self.patches[number as usize];
-            let corners = patch.mesh.triangles[triangle as usize];
-            let (b, c, twice_area) = element(&patch.mesh.points, corners);
+        for &(number, triangle) in &walker.around[node] {
+            let patch = &self.patches[number];
+            let face = patch.face(triangle);
+            let Element { b, c, twice_area } = face.element();
             if twice_area <= 0.0 {
                 continue;
             }
-            let sheet = self.sheet_at(&|_, _, _| celsius, patch, corners);
-            let nodes = corners.map(|index| self.dof_of[(patch.first + index) as usize]);
-            let Some(mine) = nodes.iter().position(|&other| other == node) else { continue };
-            for other in (0..3).filter(|&other| nodes[other] != node) {
-                let conductance = -sheet * (b[mine] * b[other] + c[mine] * c[other]) / (2.0 * twice_area);
-                let (from, to) = (patch.mesh.points[corners[mine] as usize], patch.mesh.points[corners[other] as usize]);
-                offer(nodes[other], conductance, Over::Copper { patch: number as usize, from, to });
+            let sheet = self.sheet_at(&|_, _| celsius, patch, &face);
+            let corners = || face.unknowns.into_iter().zip(face.points).zip(b.iter().zip(&c));
+            let Some(((_, from), (b_mine, c_mine))) = corners().find(|((unknown, _), _)| *unknown == node) else { continue };
+            for ((other, to), (b, c)) in corners().filter(|((unknown, _), _)| *unknown != node) {
+                offer(other, -sheet * (b_mine * b + c_mine * c) / (2.0 * twice_area), Over::Copper { patch: number, from, to });
             }
         }
         for &(other, conductance, over) in walker.jumps.get(&node).into_iter().flatten() {
@@ -200,23 +200,23 @@ impl Network {
         best.map(|(_, _, other, over)| (other, over))
     }
 
-    pub(super) fn pieces(&self, walker: &Walker, factored: &Factored, celsius: f64, volts: &[f64], start: u32, high: f64) -> (Vec<Piece>, Option<usize>) {
-        let held: BTreeMap<u32, usize> = self
+    pub(super) fn pieces(&self, walker: &Walker, factored: &Factored, celsius: f64, volts: &PerUnknown<f64>, start: Unknown, high: f64) -> (Vec<Piece>, Option<usize>) {
+        let held: BTreeMap<Unknown, usize> = self
             .supplies
             .iter()
             .enumerate()
             .filter(|(_, supply)| supply.supply.volts > 0.0)
-            .flat_map(|(number, supply)| supply.pins.iter().map(move |&pin| (self.pin_dof(pin), number)))
+            .flat_map(|(number, supply)| supply.pins.iter().map(move |&pin| (self.unknown_of(pin), number)))
             .collect();
         let mut runs: Vec<Run> = Vec::new();
         let mut node = start;
-        while !held.contains_key(&node) && high - volts[node as usize] > AT_SUPPLY_VOLTS {
+        while !held.contains_key(&node) && high - volts[node] > AT_SUPPLY_VOLTS {
             let Some((next, over)) = self.step(walker, celsius, volts, node) else { break };
-            let drop = volts[next as usize] - volts[node as usize];
+            let drop = volts[next] - volts[node];
             node = next;
             let (key, from, to, line, segment) = match over {
                 Over::Copper { patch, from, to } => {
-                    let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+                    let middle = (from + to) / 2.0;
                     let found = self.lines[patch].iter().enumerate().find(|(_, line)| line.off(middle) <= line.width / 2.0 + ON_TRACK_IU);
                     match found {
                         Some((index, line)) => (Key::Track(patch, line.width as u64), from, to, Some((index, *line)), 0),
@@ -225,11 +225,11 @@ impl Network {
                     }
                 }
                 Over::Barrel { segment } => {
-                    let at = (f64::from(factored.segments[segment].at.x), f64::from(factored.segments[segment].at.y));
+                    let at = factored.segments[segment].at.to_v2d();
                     (Key::Vias, at, at, None, segment)
                 }
                 Over::Link { number } => {
-                    let at = runs.last().map_or((0.0, 0.0), |run| run.to);
+                    let at = runs.last().map_or(V2D::new(0.0, 0.0), |run| run.to);
                     (Key::Part(number), at, at, None, 0)
                 }
                 Over::Tie => {
@@ -256,16 +256,19 @@ impl Network {
             }
         }
         let supply = held.get(&node).copied();
-        let total = high - volts[start as usize];
+        let total = high - volts[start];
         (self.listed(factored, runs, total), supply)
     }
 
     fn listed(&self, factored: &Factored, runs: Vec<Run>, total: f64) -> Vec<Piece> {
-        let round = |(x, y): (f64, f64)| [x.round() as i32, y.round() as i32];
+        let round = |at: V2D| {
+            let V2 { x, y } = rounded(at);
+            [x, y]
+        };
         let mut pieces = Vec::new();
         let mut shown = 0.0;
         for run in runs.iter().filter(|run| run.volts >= total * SHOWN_SHARE) {
-            let straight = (run.to.0 - run.from.0).hypot(run.to.1 - run.from.1);
+            let straight = between(run.from, run.to);
             let mut piece = Piece { kind: PieceKind::Other, layer: None, part: None, width_mm: None, length_mm: straight * 1e-6, from: round(run.from), to: round(run.to), vias: 0, ohms: run.volts, millivolts: 0.0, share: 0.0, tracks: Vec::new() };
             match run.key {
                 Key::Track(patch, width) => {
@@ -287,13 +290,13 @@ impl Network {
                     piece.vias = self
                         .barrels
                         .iter()
-                        .filter(|barrel| barrel.net == used.net && (f64::from(barrel.at.x - used.at.x)).hypot(f64::from(barrel.at.y - used.at.y)) <= SIDE_BY_SIDE_IU)
+                        .filter(|barrel| barrel.net == used.net && between(used.at.to_v2d(), barrel.at.to_v2d()) <= SIDE_BY_SIDE_IU)
                         .count();
                     piece.length_mm = 0.0;
                 }
                 Key::Part(number) => {
                     piece.kind = PieceKind::Part;
-                    piece.part = Some(factored.link_segments[number].0.clone());
+                    piece.part = Some(factored.link_segments[number].part.clone());
                     piece.length_mm = 0.0;
                 }
             }

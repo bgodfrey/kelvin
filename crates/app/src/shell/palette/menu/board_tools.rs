@@ -1,11 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (PCB_SELECTION_TOOL::Init), common/eda_draw_frame.cpp (AddStandardSubMenus), pcbnew/tools/board_editor_control.cpp (BOARD_EDITOR_CONTROL::Init), board_inspection_tool.cpp, align_distribute_tool.cpp, convert_tool.cpp, pad_tool.cpp, pcb_point_editor.cpp, generator_tool.cpp and drawing_tool.cpp (DRAWING_TOOL::Init): the entries that each tool adds to the context menu of the selection tool.
 
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::expr::item;
 use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_GENERATOR_T, PCB_GROUP_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use kelvin_engine::pcb::shape::ShapeType;
 
 use super::edit::{K, Locate, PAD_TYPES, S, board_of, count, has_types, in_footprint_editor, never, only_types, parts};
+use super::picked;
 use super::{Condition, Entry, Kind, always, has_other_end, have_highlight, more_than_one, not_empty, not_routing, tool_active};
 use crate::shell::State;
 use crate::shell::tools::{self, board};
@@ -41,9 +41,8 @@ fn only_zones(s: &State) -> bool {
 
 fn selected_locks(s: &State) -> (bool, bool) {
     let Some(board) = board_of(s) else { return (false, false) };
-    let wanted: std::collections::HashSet<_> = s.shown_selection().into_iter().collect();
     let (mut locked, mut unlocked) = (false, false);
-    for id in item::all_items(board).into_iter().filter(|id| wanted.contains(&id.uuid(board))) {
+    for &id in picked::board_items(s).iter() {
         if board::locked(board, id) {
             locked = true;
         } else {
@@ -63,10 +62,9 @@ fn has_locked_items(s: &State) -> bool {
 
 fn show_net_menu(s: &State) -> bool {
     let Some(board) = board_of(s) else { return false };
-    let wanted: std::collections::HashSet<_> = s.shown_selection().into_iter().collect();
-    let found: Vec<_> = item::all_items(board).into_iter().filter(|id| wanted.contains(&id.uuid(board))).collect();
+    let found = picked::board_items(s);
     !found.is_empty()
-        && found.len() == wanted.len()
+        && found.len() == s.shown_selection().len()
         && found.iter().all(|id| match id.kicad_type(board) {
             PCB_TRACE_T | PCB_ARC_T | PCB_VIA_T | PCB_PAD_T | PCB_ZONE_T => true,
             PCB_SHAPE_T => id.layer(board).is_copper(),
@@ -108,8 +106,8 @@ fn tuning_pattern(s: &State) -> bool {
 
 fn same_layer(s: &State) -> bool {
     let Some(board) = board_of(s) else { return false };
-    let wanted: std::collections::HashSet<_> = s.shown_selection().into_iter().collect();
-    let mut layers = item::all_items(board).into_iter().filter(|id| wanted.contains(&id.uuid(board))).map(|id| id.layer(board));
+    let found = picked::board_items(s);
+    let mut layers = found.iter().map(|id| id.layer(board));
     let Some(first) = layers.next() else { return false };
     layers.all(|layer| layer == first)
 }

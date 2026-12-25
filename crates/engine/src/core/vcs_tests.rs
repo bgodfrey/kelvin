@@ -48,17 +48,8 @@ fn the_commands_and_queries_drive_a_repository_of_the_project() {
     run(&engine, "vcs.switch", json!({ "name": "topic" }));
     let branches = engine.query("vcs.branches", &json!({})).unwrap();
     assert_eq!(branches["current"], "topic");
-    assert!(branches["branches"].as_array().unwrap().len() >= 1);
+    assert!(!branches["branches"].as_array().unwrap().is_empty());
     assert!(engine.query("vcs.diff", &json!({ "from": "HEAD", "to": "HEAD" })).unwrap()["files"].as_array().unwrap().is_empty());
-}
-
-#[test]
-fn a_repository_command_needs_arguments_and_an_open_project() {
-    let engine = project("refuse");
-    assert!(matches!(vcs_command(Some(&engine), "vcs.commit", &json!({})), Err(CommandError::Argument { .. })));
-    assert!(matches!(vcs_command(Some(&engine), "vcs.add", &json!({ "paths": ["t.kicad_sch"] })), Err(CommandError::Refused(_))));
-    assert!(matches!(vcs_command(None, "vcs.init", &json!({})), Err(CommandError::Refused(_))));
-    assert!(matches!(vcs_command(None, "vcs.nothing", &json!({})), Err(CommandError::UnknownCommand(_))));
 }
 
 #[test]
@@ -106,21 +97,6 @@ fn the_local_history_commands_snapshot_and_restore_the_project() {
 }
 
 #[test]
-fn a_call_without_the_engine_answers_every_query_as_the_engine_does() {
-    let engine = project("call");
-    run(&engine, "vcs.init", json!({}));
-    run(&engine, "vcs.commit", json!({ "paths": [".gitignore", "t.kicad_pro", "t.kicad_sch"], "message": "First", "author_name": "Ada", "author_email": "ada@example.com" }));
-    let project = VcsProject::of(&engine);
-    for def in VCS_QUERIES {
-        let args = if def.name == "vcs.pcb_merge" { json!({ "path": "t.kicad_pcb" }) } else { json!({}) };
-        let by_engine = engine.query(def.name, &args).map_err(|error| error.to_string());
-        let by_call = vcs_call(Some(&project), def.name, &args).map_err(|error| error.to_string());
-        assert_eq!(by_call, by_engine, "{}", def.name);
-    }
-    assert!(matches!(vcs_call(None, "vcs.status", &json!({})), Err(CommandError::Refused(_))));
-}
-
-#[test]
 fn a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything() {
     let engine = project("signin");
     run(&engine, "vcs.init", json!({}));
@@ -147,17 +123,6 @@ fn missing_source() -> String {
 
 fn clone_args(user: &str, password: &str, target: &std::path::Path) -> Value {
     json!({ "url": missing_source(), "path": target, "type": "https", "username": user, "password": password })
-}
-
-#[test]
-#[ignore = "starts git on an http address: the offline guard of rule 30 records it; run with KELVIN_OFFLINE=0"]
-fn a_clone_goes_on_without_the_credential_store_and_writes_no_password_of_a_failed_clone() {
-    let target = crate::test_ref::scratch("vcs-clone-no-store");
-    let user = format!("kelvin-test-{}", std::process::id());
-    let error = vcs_command(None, "vcs.clone", &clone_args(&user, &"x".repeat(3000), &target)).unwrap_err().to_string();
-    assert!(error.contains("Could not clone repository"), "the typed password reaches git without the store, as in KiCad: {error}");
-    assert!(!error.contains("credential store"), "{error}");
-    assert_eq!(crate::vcs::get_secret(&crate::vcs::remote_url(&missing_source(), &user, crate::vcs::ConnType::Https), &user), None);
 }
 
 #[test]

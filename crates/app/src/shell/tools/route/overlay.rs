@@ -1,5 +1,8 @@
 use super::*;
 
+const GHOST: f32 = 0.32;
+const GHOST_CORE: f32 = 1.5;
+
 fn color(s: &State, item: &PreviewItem, alpha: f32) -> Color {
     if item.collision {
         return s.theme.c.warning;
@@ -18,6 +21,24 @@ fn circle(center: [f32; 2], radius: f32) -> Vec<[f32; 2]> {
             [center[0] + radius * a.cos(), center[1] + radius * a.sin()]
         })
         .collect()
+}
+
+fn quiet(s: &State, item: &PreviewItem) -> Shape {
+    let scale = super::super::canvas(s).points_per_nm as f32;
+    let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
+    match &item.shape {
+        PreviewShape::Chain { points, width } => {
+            let points: Vec<[f32; 2]> = points.iter().map(|&p| to_screen(p)).collect();
+            let body = Shape::new().stroke_with(points.clone(), false, (*width as f32 * scale).max(1.0), LineCap::Round, color(s, item, GHOST));
+            super::super::draw_marks::dashed(body, &points, false, GHOST_CORE, color(s, item, 1.0))
+        }
+        PreviewShape::Via { center, diameter, drill } => {
+            let ring = (*diameter - *drill) as f32 / 2.0 * scale;
+            let body = Shape::new().stroke_with(circle(to_screen(*center), (*diameter as f32 * scale - ring) / 2.0), true, ring.max(1.0), LineCap::Round, color(s, item, GHOST));
+            body.stroke_with(circle(to_screen(*center), *diameter as f32 * scale / 2.0), true, GHOST_CORE, LineCap::Round, color(s, item, 1.0))
+        }
+        PreviewShape::Solid { .. } => Shape::new(),
+    }
 }
 
 pub fn tour_rim(s: &State, centre: V2, radius: i64, key: &'static str) -> El {
@@ -47,6 +68,8 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
     if routing {
         out.extend(route_hud::halos(s, &r.hud));
     }
+    let drawn = r.ghost.items.iter().filter(|_| routing);
+    out.extend(drawn.enumerate().map(|(k, item)| canvas(quiet(s, item)).key(format!("ghost{k}")).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))));
     for (k, item) in r.bridge.iter().flat_map(|bridge| &bridge.items).chain(&r.preview.items).enumerate() {
         let shows_clearance = item.clearance > 0;
         match &item.shape {
@@ -83,7 +106,7 @@ pub fn overlay(s: &State, r: &Route) -> Vec<El> {
         }
     }
     if let Some((cursor, _)) = r.cursor.filter(|_| routing) {
-        out.extend(route_hud::card(s, &r.hud, cursor, &r.preview.items));
+        out.extend(route_hud::card(s, &r.hud, r.blocked(), cursor, &r.preview.items, &r.ghost.items));
     }
     out
 }

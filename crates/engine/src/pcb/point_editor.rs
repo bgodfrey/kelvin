@@ -681,7 +681,7 @@ fn update_arc(arc: &mut EdaShape, edited: Edited, [start, mid, end, center]: [V2
 }
 
 fn d(v: V2) -> V2D {
-    V2D::new(v.x as f64, v.y as f64)
+    V2D::new(f64::from(v.x), f64::from(v.y))
 }
 
 fn edit_arc_endpoint_keep_tangent(arc: &mut EdaShape, center: V2, start: V2, mid: V2, end: V2) {
@@ -774,7 +774,7 @@ fn edit_arc_endpoint_keep_center(arc: &mut EdaShape, center: V2, start: V2, end:
     if p2 == V2::ZERO {
         p2 = V2::new(1, 0);
     }
-    let radius = (p1.euclidean_norm() as f64).max(min_radius as f64);
+    let radius = f64::from(p1.euclidean_norm()).max(f64::from(min_radius));
     p1 = center + p1.resize(ki_round(radius));
     p2 = center + p2.resize(ki_round(radius));
     arc.arc_center = center;
@@ -798,7 +798,7 @@ fn edit_arc_endpoint_keep_center_and_radius(arc: &mut EdaShape, center: V2, star
 }
 
 fn edit_arc_mid_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, cursor: V2, min_radius: i32) {
-    let radius = ki_round(((cursor - center).euclidean_norm() as f64).max(min_radius as f64));
+    let radius = ki_round(f64::from((cursor - center).euclidean_norm()).max(f64::from(min_radius)));
     arc.start = (start - center).resize(radius) + center;
     arc.end = (end - center).resize(radius) + center;
 }

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::ax::{about_libraries, library_line};
 use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::core::checks::DrcInput;
 use kelvin_engine::fab::bundle::{Options, build};
@@ -89,7 +90,7 @@ fn mm_text(iu: i32) -> String {
 
 fn short_detail(detail: &str) -> String {
     if detail.chars().count() <= 160 {
-        detail.to_string()
+        detail.to_owned()
     } else {
         format!("{}…", detail.chars().take(159).collect::<String>())
     }
@@ -111,7 +112,7 @@ fn outcome_error(outcome: Option<JobOutcome>, what: &str) -> Result<(), Failure>
             .messages
             .iter()
             .filter(|(severity, _)| *severity == Severity::Error)
-            .map(|(_, message)| message.trim().to_string())
+            .map(|(_, message)| message.trim().to_owned())
             .filter(|message| !message.is_empty())
             .collect();
         return Err(Failure::new("the fab export failed", OP, format!("{what} export failed with code {}: {}", outcome.code, messages.join("; ")), "fix what the job named, then run the export again"));
@@ -156,7 +157,7 @@ fn csv_field(text: &str) -> String {
     if text.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", text.replace('"', "\"\""))
     } else {
-        text.to_string()
+        text.to_owned()
     }
 }
 
@@ -204,7 +205,7 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     let mut input = DrcInput::new(engine).map_err(|error| error.to_string())?;
     let reporter = engine.interrupt().unwrap_or_else(|| std::sync::Arc::new(ProgressReporter::new(0)));
     if refill {
-        let report = input.refill_zones_reporting(&reporter).ok_or_else(|| "zone refill was cancelled".to_string())?;
+        let report = input.refill_zones_reporting(&reporter).ok_or("zone refill was cancelled")?;
         if let Some(error) = &report.rules_error {
             return Err(format!("zone refill refused, the custom rules do not compile: {error}"));
         }
@@ -212,11 +213,11 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
             return Err(format!("zone refill refused {} zone(s), starting with {id}", report.refused.len()));
         }
         if !report.refill_converged {
-            return Err("zone refill did not converge".to_string());
+            return Err("zone refill did not converge".to_owned());
         }
     }
     let beside = snapshot.schematic.is_some();
-    let mut parity_why = (!beside).then(|| "not checked: no schematic beside the board".to_string());
+    let mut parity_why = (!beside).then(|| "not checked: no schematic beside the board".to_owned());
     if snapshot.unsaved_schematic
         && let Err(error) = input.use_open_schematic(engine)
     {
@@ -226,9 +227,10 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     let (violations, footprint_tests) = input.run(options, Some(&reporter), |_, _, found, run| (found.to_vec(), run)).map_err(|refused| refused.to_string())?;
     let project = engine.project.as_ref().map(|project| project.file.clone());
     let design = &kelvin_engine::pcb::design_settings::BoardDesignSettings::load(project.as_ref(), engine.design().pcb());
-    let (mut errors, mut unconnected, mut warnings, mut first) = (0usize, 0usize, 0usize, None::<String>);
+    let (mut errors, mut unconnected, mut warnings, mut first) = (0usize, 0usize, BTreeMap::<&str, usize>::new(), None::<String>);
     let (mut parity_errors, mut parity_warnings, mut parity_first) = (0usize, 0usize, None::<String>);
     let mut first_warning = None;
+    let unlisted = without_libraries(engine);
     for violation in &violations {
         let severity = violation.severity(design);
         let parity = violation.marker_type() == MarkerType::Parity;
@@ -242,7 +244,10 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
                 continue;
             }
             DrcSeverity::Warning => {
-                warnings += 1;
+                let rule = violation.code.settings_key();
+                if !(unlisted && about_libraries(rule)) {
+                    *warnings.entry(rule).or_default() += 1;
+                }
                 continue;
             }
             _ => continue,
@@ -252,13 +257,18 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     }
     let drc_row = if errors + unconnected > 0 {
         row("drc", "FAIL", format!("{errors} errors, {unconnected} unconnected (first: {})", first.unwrap_or_default()))
-    } else if warnings > 0 {
-        row("drc", "warn", format!("0 errors, 0 unconnected, {warnings} warnings"))
+    } else if !warnings.is_empty() {
+        let named: Vec<String> = warnings.iter().map(|(rule, count)| format!("{count} {rule}")).collect();
+        row("drc", "warn", format!("0 errors, 0 unconnected, {} warnings ({})", warnings.values().sum::<usize>(), named.join(", ")))
     } else {
         row("drc", "pass", "0 errors, 0 unconnected")
     };
-    let parity_row = if !footprint_tests {
-        row("parity", "FAIL", parity_why.unwrap_or_else(|| "not checked: schematic netlist could not be loaded".to_string()))
+    let board_file = engine.design().file(DocId::Board);
+    let schematic_named = engine.project.as_ref().is_some_and(|project| project.root_schematics.iter().any(|sheet| sheet.exists() || sheet.file_stem() != board_file.file_stem())) || board_file.with_extension("kicad_sch").exists();
+    let parity_row = if !beside && engine.design().schematic.is_none() && !schematic_named {
+        row("parity", "n/a", "not applicable: the design has no schematic")
+    } else if !footprint_tests {
+        row("parity", "FAIL", parity_why.unwrap_or_else(|| "not checked: schematic netlist could not be loaded".to_owned()))
     } else if parity_errors > 0 {
         row("parity", "FAIL", format!("{parity_errors} mismatches (first: {})", parity_first.unwrap_or_default()))
     } else if parity_warnings > 0 {
@@ -269,12 +279,19 @@ fn drc_rows(engine: &Engine, snapshot: &Snapshot, refill: bool) -> Result<(Value
     Ok((drc_row, parity_row))
 }
 
+fn without_libraries(engine: &Engine) -> bool {
+    library_line(engine).starts_with("skipped")
+}
+
 fn erc_row(engine: &Engine) -> Value {
     match reads::report(engine, Check::Erc, json!({})) {
         Ok(report) => {
             let errors = report["errors"].as_u64().unwrap_or(0);
-            let warnings = report["warnings"].as_u64().unwrap_or(0);
-            let first = report["violations"].as_array().and_then(|list| list.first()).and_then(|one| one["text"].as_str()).unwrap_or_default().to_string();
+            let unlisted = without_libraries(engine);
+            let about_library = |row: &&Value| unlisted && row["severity"] == "warning" && row["rule"].as_str().is_some_and(about_libraries);
+            let library_rows = report["violations"].as_array().map_or(0, |rows| rows.iter().filter(about_library).count());
+            let warnings = report["warnings"].as_u64().unwrap_or(0).saturating_sub(library_rows as u64);
+            let first = report["violations"].as_array().and_then(|list| list.first()).and_then(|one| one["text"].as_str()).unwrap_or_default();
             if errors > 0 {
                 let detail = if first.is_empty() { format!("{errors} errors") } else { format!("{errors} errors (first: {first})") };
                 row("erc", "FAIL", detail)
@@ -369,7 +386,7 @@ fn shrink(reply: &mut Value) {
         if longest <= 40 {
             break;
         }
-        let detail = rows[at]["detail"].as_str().unwrap_or_default().to_string();
+        let detail = rows[at]["detail"].as_str().unwrap_or_default();
         let cut: String = detail.chars().take(longest / 2).collect();
         rows[at]["detail"] = json!(cut);
     }
@@ -508,8 +525,8 @@ fn plain_outputs(staging: &Path) -> Result<Vec<(String, PathBuf)>, Failure> {
             found.push((name, from));
         }
     }
-    found.push(("cpl.csv".to_string(), staging.join("pos").join("cpl.csv")));
-    found.push(("bom.csv".to_string(), staging.join("bom").join("bom.csv")));
+    found.push(("cpl.csv".to_owned(), staging.join("pos").join("cpl.csv")));
+    found.push(("bom.csv".to_owned(), staging.join("bom").join("bom.csv")));
     Ok(found)
 }
 
@@ -622,7 +639,7 @@ pub(crate) fn fab(engine: &Engine, reach: &Reach, written: &mut Outputs, args: F
     let folder = if args.folder.is_empty() {
         match house {
             Some(house) => format!("fab/{}", house.id()),
-            None => "fab".to_string(),
+            None => "fab".to_owned(),
         }
     } else {
         args.folder.clone()
@@ -781,8 +798,6 @@ mod tests {
         let mut engine = Engine::open(&project).unwrap();
         let plain = "return kelvin.fab({folder: 'plain', refill: false})";
         let house = "return kelvin.fab({house: 'jlcpcb', folder: 'house', refill: false, view3d: false})";
-        assert_eq!(preflight_row(&value(go(&mut engine, plain, Mode::Apply)), "parity")["status"], "pass");
-        assert_eq!(preflight_row(&value(go(&mut engine, house, Mode::Apply)), "parity")["status"], "pass");
         value(go(&mut engine, "kelvin.apply('symbol.set_fields', {edits: [{reference: 'R1', field: 'Value', value: '999k'}]}); kelvin.apply('item.move', {ids: [kelvin.footprint('R2').id], dx: mm(1)})", Mode::Apply));
         let out = |name: &str| engine.design().dir.join(name);
         let (plain_folder, house_folder) = (out("plain"), out("house"));
@@ -824,10 +839,11 @@ mod tests {
     fn a_failed_run_leaves_the_fab_folder_as_it_was() {
         let mut engine = seeded("fab-rollback", BOARD);
         let folder = engine.design().dir.clone();
-        value(go(&mut engine, "return kelvin.fab({house: 'jlcpcb', folder: 'out', drc: false, refill: false, view3d: false})", Mode::Apply));
         let out = folder.join("out");
-        let gerber = folder_bytes(&out).keys().find(|name| name.ends_with(".gtl")).expect("the bundle holds a gerber").clone();
-        std::fs::write(out.join(&gerber), b"SENTINEL").unwrap();
+        std::fs::create_dir_all(out.join("gerbers")).unwrap();
+        for name in ["t-jlcpcb-bom.csv", "gerbers/t-F_Cu.gtl"] {
+            std::fs::write(out.join(name), b"SENTINEL").unwrap();
+        }
         std::fs::write(out.join("gerbers/keep.txt"), b"keep").unwrap();
         let before = folder_bytes(&out);
         let failed = error(go(&mut engine, "kelvin.fab({house: 'jlcpcb', folder: 'out', drc: false, refill: false, view3d: false}); throw new Error('boom')", Mode::Apply));

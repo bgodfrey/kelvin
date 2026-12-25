@@ -7,13 +7,15 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::ConnectivityData;
+use crate::pcb::connectivity::items::ZoneLayer;
 use crate::pcb::drc::code::DrcCode;
+use crate::pcb::layer::PcbLayerId;
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_kicad_iface::BoardChange;
 
 use super::job::Job;
 use super::pcb_route::RouterInputs;
-use super::pcb_route_auto::{Connection, Entry, Plan};
+use super::pcb_route_auto::{Connection, Entry, Plan, planes};
 use super::pcb_route_limits::{replaced, written};
 use super::pcb_route_verify::{board_with, new_items, violations};
 
@@ -44,15 +46,48 @@ impl Joins {
         })
     }
 
-    pub(super) fn lost_pad(&self, next: &Self) -> Option<ItemRef> {
+    pub(super) fn pads(&self) -> impl Iterator<Item = Vec<ItemRef>> + '_ {
         let algo = &self.data.algo;
-        for group in &algo.ratsnest_clusters {
-            let mut pads = group.items().iter().map(|&id| algo.list.items[id].parent).filter(|item| matches!(item, ItemRef::Pad { .. }));
-            if let Some(first) = pads.next() && pads.any(|pad| !next.joined(first, pad)) {
-                return Some(first);
+        algo.ratsnest_clusters.iter().map(|group| group.items().iter().map(|&id| algo.list.items[id].parent).filter(|item| matches!(item, ItemRef::Pad { .. })).collect())
+    }
+
+    pub(super) fn lost_pad(&self, next: &Self) -> Option<ItemRef> {
+        self.pads().find_map(|pads| pads.iter().any(|&pad| !next.joined(pads[0], pad)).then(|| pads[0]))
+    }
+
+    pub(super) fn split_off(&self, next: &Self) -> Vec<ItemRef> {
+        let apart = |pads: Vec<ItemRef>| {
+            let mut pieces: Vec<Vec<ItemRef>> = Vec::new();
+            for pad in pads {
+                match pieces.iter_mut().find(|piece| next.joined(piece[0], pad)) {
+                    Some(piece) => piece.push(pad),
+                    None => pieces.push(vec![pad]),
+                }
             }
-        }
-        None
+            pieces.sort_by_key(|piece| std::cmp::Reverse(piece.len()));
+            pieces.into_iter().skip(1).map(|piece| piece[0]).collect::<Vec<_>>()
+        };
+        self.pads().flat_map(apart).collect()
+    }
+
+    pub(super) fn met(&self, before: &Joins, board: &Board, connection: &Connection) -> bool {
+        let (source, target) = (connection.source, connection.target);
+        let Some((pad, zone)) = planes::drop_ends(board, source, target).filter(|_| before.joined(source, target)) else {
+            return self.joined(source, target);
+        };
+        let held = board.item_layer_set(pad);
+        let items = self.data.algo.list.items.iter().zip(&self.cluster);
+        let mut below = items.filter(|(item, _)| item.valid() && item.parent == ItemRef::Zone(zone) && !held.contains(item.board_layer()));
+        self.group_of(pad).is_some_and(|own| own != 0 && below.any(|(_, &group)| group == own))
+    }
+
+    pub(super) fn group_of(&self, item: ItemRef) -> Option<usize> {
+        self.data.algo.item_entry(item).first().map(|&id| self.cluster[id])
+    }
+
+    pub(super) fn fills(&self, net: i32) -> impl Iterator<Item = (usize, PcbLayerId, &ZoneLayer)> {
+        let items = self.data.algo.list.items.iter().zip(&self.cluster).filter(move |(item, _)| item.valid() && item.net() == net);
+        items.filter_map(|(item, &group)| Some((group, item.board_layer(), item.zone.as_deref()?)))
     }
 
     pub(super) fn unconnected_nets(&self) -> impl Iterator<Item = i32> {
@@ -91,7 +126,7 @@ fn dangling(plan: &Plan, base_board: &Board, inputs: &RouterInputs, log: &[Entry
     }
     let zones: Vec<u32> = log.iter().flat_map(|entry| entry.of.iter()).filter_map(|&index| match plan.connections[index].target {
         ItemRef::Zone(zone) => Some(zone), _ => None,
-    }).collect();
+    }).chain(super::pcb_route_auto::rejoin::zones_of(base_board, log)).collect();
     violations(&plan.file, inputs.project_file(), inputs.rules(), board_with(base_board, log), Some(&[DrcCode::DanglingTrack, DrcCode::DanglingVia]), &zones, job)
         .into_iter()
         .flat_map(|violation| violation.items)
@@ -120,15 +155,19 @@ fn unjoined(plan: &Plan, base_board: &Board, log: &[Entry]) -> Vec<usize> {
     }
     let board = board_with(base_board, log);
     let connectivity = Joins::new(&board);
+    let before = Joins::new(base_board);
     log.iter()
         .flat_map(|entry| entry.of.iter().copied())
-        .filter(|&index| !joined(base_board, &board, &connectivity, &plan.connections[index]))
+        .filter(|&index| !joined(base_board, &board, [&before, &connectivity], &plan.connections[index]))
         .collect()
 }
 
-fn joined(base_board: &Board, board: &Board, connectivity: &Joins, connection: &Connection) -> bool {
+fn joined(base_board: &Board, board: &Board, [before, now]: [&Joins; 2], connection: &Connection) -> bool {
     let (Some(source), Some(target)) = (end_in(base_board, board, connection.source, connection.from, connection.net), end_in(base_board, board, connection.target, connection.to, connection.net)) else { return false };
-    connectivity.joined(source, target)
+    if planes::is_drop(connection) {
+        return now.met(before, board, connection);
+    }
+    now.joined(source, target)
 }
 
 fn end_in(base_board: &Board, board: &Board, item: ItemRef, at: V2, net: i32) -> Option<ItemRef> {

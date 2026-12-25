@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_parser.cpp: HEADER_PARSER (FormatFromMagic, ParseHeader).
 
+use crate::io_error::IoError;
 use super::stream::{FileStream, R};
 use super::structs::{BoardUnits, FmtVer, Header, LinkedList};
 
@@ -22,7 +23,7 @@ pub fn format_from_magic(magic: u32) -> R<FmtVer> {
     if major_ver <= 0x0012 {
         return Ok(FmtVer::PreV16);
     }
-    Err(format!("Unknown Allegro file version {} (rev {})", super::stream::alt_hex(u64::from(magic), 10), i64::from(major_ver) - 3))
+    Err(IoError::new(format!("Unknown Allegro file version {} (rev {})", super::stream::alt_hex(u64::from(magic), 10), i64::from(major_ver) - 3)))
 }
 
 fn read_ll(stream: &mut FileStream, ver: FmtVer) -> R<LinkedList> {
@@ -105,7 +106,7 @@ pub fn parse_header(stream: &mut FileStream) -> R<(Header, FmtVer)> {
         3 => BoardUnits::Millimeters,
         4 => BoardUnits::Centimeters,
         5 => BoardUnits::Micrometers,
-        _ => return Err(format!("Unknown board units {units}")),
+        _ => return Err(IoError::new(format!("Unknown board units {units}"))),
     });
     stream.skip(3)?;
     stream.skip_u32(1)?;

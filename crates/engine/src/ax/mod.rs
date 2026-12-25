@@ -10,6 +10,7 @@ mod geometry;
 mod grid;
 mod handles;
 mod library;
+mod pick;
 mod measure;
 mod names;
 mod narrow;
@@ -37,21 +38,24 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::expr::item::ItemId;
+use crate::sch::connectivity::xref::PinNets;
 
 pub use diff::{Compared, DiffPicture, DiffReport, DocumentDiff, diff_fault, diff_targets};
 pub use saved::{CheckedSave, SaveArgs};
 pub use grid::Grid;
 pub use stale::{Moved, Since, changes_since};
 pub use spatial::{PartBox, Spatial, SpatialArgs};
-pub use check::{CheckArgs, CheckCoverage, CheckJob, Checked, DEFAULT_PER_RULE, Parity, Report, library_line, RuleGroup, Scope, Spot, Spotted, Totals, Violation};
+pub use check::{CheckArgs, CheckCoverage, CheckJob, Checked, DEFAULT_PER_RULE, Parity, Report, library_line, RuleGroup, Scope, Spot, Spotted, Totals, Violation, about_libraries};
 pub use edit::{Changed, Edited, LISTED_CHANGES, Unrouted, answer, batch_error, named, net_warnings, touched_box, undo, undo_run, undone};
 pub use error::{AxError, Detail, Effects, Fault, Reason, Touch};
 pub use find::{Around, Cell, DEFAULT_LIMIT, DEFAULT_RADIUS_MM, Found, Glob, Kind, Place, Query, Row};
 pub use handles::handle;
-pub use library::{Alternative, FootprintCard, Hit, LibHits, LibList, LibRow, ModelRow, LibPadRow, Pick, PinRow, SymbolCard, find_cards, find_cards_in, footprint_card, libraries_list, libraries_page, pick, symbol_card};
+pub use library::{Alternative, FootprintCard, Hit, LibHits, LibList, LibRow, ModelRow, LibPadRow, Pick, PinRow, SymbolCard, find_cards, find_cards_in, footprint_card, libraries_list, libraries_page, symbol_card, symbol_card_from};
+pub(crate) use library::pin_side;
+pub use pick::pick;
 pub use measure::{Coverage, Gap, Named, Neck, TrackWidths};
 pub use names::{Names, SymbolAt, id_of, pad_label};
-pub use reference::{arg as argument_doc, Doc, DocArg, Need, OperationGuide, SearchIndex, engine_docs, external_operation, merged, needs, needs_plan, operation_guide, recipe_for, script_refusal, search, stages_files, unknown_name};
+pub use reference::{arg as argument_doc, Doc, DocArg, Need, OperationGuide, SearchIndex, engine_docs, external_operation, merged, needs, needs_plan, operation_guide, recipe_for, runs_outside, script_refusal, search, stages_files, unknown_name};
 pub use review::{Evidence, Finding, Review, ReviewArgs, RubricRow, Severity};
 pub use units::facade_lengths;
 pub use summary::{BoardFacts, Inspected, Intent, ItemFacts, NetFacts, PadFacts, PadRow, PartFacts, SchematicFacts, SheetRow, Status, Summary, SymbolFacts};
@@ -63,9 +67,13 @@ pub struct Cache(Arc<Slots>);
 struct Slots {
     names: RevisionCache<Names>,
     handles: RevisionCache<handles::HandleIndex>,
+    pin_nets: RevisionCache<PinNets>,
     committed: Verdicts,
     drafted: Verdicts,
     scenes: scene::Scenes,
+    ahead: Mutex<Vec<check::Ahead>>,
+    saved: Mutex<Option<Arc<saved::Kept>>>,
+    live: check::LiveBase,
 }
 
 #[derive(Debug, Default)]

@@ -267,7 +267,7 @@ impl Model {
 
     fn user_add_column(&mut self, name: &str) -> Result<(), CommandError> {
         if name.is_empty() {
-            return Err(CommandError::argument("add_fields", "Field must have a name.".to_string()));
+            return Err(CommandError::bad_argument("add_fields", "Field must have a name."));
         }
         if self.column_of(name).is_some() {
             return Err(CommandError::argument("add_fields", format!("Field name '{name}' already in use.")));
@@ -282,7 +282,7 @@ impl Model {
         };
         let name = dialog_symbol_name(new_name);
         if name.is_empty() {
-            return Err(CommandError::argument("derive", "Symbol must have a name.".to_string()));
+            return Err(CommandError::bad_argument("derive", "Symbol must have a name."));
         }
         if symbol_name_in_use(&self.lib, &name) {
             return Err(CommandError::Refused(format!("Symbol '{new_name}' already exists in the library.")));
@@ -366,7 +366,7 @@ impl Model {
                     _ => field.set_text(text),
                 }
             }
-            self.lib.symbols[index].fields.retain(|field| field.id.is_mandatory() || cells.contains_key(&field.display_name()));
+            self.lib.symbols[index].fields.retain(|field| field.id.is_mandatory() || cells.contains_key(field.display_name().as_ref()));
         }
     }
 

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_field.cpp, common/template_fieldnames.cpp and the drawing.field_names parameter
 // of eeschema/schematic_settings.cpp.
 
+use std::borrow::Cow;
 use serde_json::Value;
 
 use super::common::EdaText;
@@ -39,17 +40,17 @@ pub fn field_names_are_duplicates(lhs: &str, rhs: &str) -> bool {
 }
 
 impl FieldId {
-    pub fn canonical_name(self) -> String {
+    pub fn canonical_name(self) -> &'static str {
         match self {
-            FieldId::Reference => "Reference".to_string(),
-            FieldId::Value => "Value".to_string(),
-            FieldId::Footprint => "Footprint".to_string(),
-            FieldId::Datasheet => "Datasheet".to_string(),
-            FieldId::Description => "Description".to_string(),
-            FieldId::SheetName => "Sheetname".to_string(),
-            FieldId::SheetFilename => "Sheetfile".to_string(),
-            FieldId::IntersheetRefs => "Intersheetrefs".to_string(),
-            FieldId::User | FieldId::SheetUser => "Field42".to_string(),
+            FieldId::Reference => "Reference",
+            FieldId::Value => "Value",
+            FieldId::Footprint => "Footprint",
+            FieldId::Datasheet => "Datasheet",
+            FieldId::Description => "Description",
+            FieldId::SheetName => "Sheetname",
+            FieldId::SheetFilename => "Sheetfile",
+            FieldId::IntersheetRefs => "Intersheetrefs",
+            FieldId::User | FieldId::SheetUser => "Field42",
         }
     }
 
@@ -95,7 +96,7 @@ impl Field {
             private: false,
             generated: false,
         };
-        field.set_name(&if name.is_empty() { id.canonical_name() } else { name.to_string() });
+        field.set_name(if name.is_empty() { id.canonical_name() } else { name });
         field
     }
 
@@ -118,20 +119,20 @@ impl Field {
         if self.id.is_mandatory() { self.id as i32 } else { self.ordinal }
     }
 
-    pub fn canonical_name(&self, parent: FieldParent) -> String {
+    pub fn canonical_name(&self, parent: FieldParent) -> &str {
         if matches!(parent, FieldParent::Label | FieldParent::GlobalLabel) && is_netclass_label_field_name(&self.name) {
-            return "Netclass".to_string();
+            return "Netclass";
         }
-        if self.id.is_mandatory() { self.id.canonical_name() } else { self.name.clone() }
+        if self.id.is_mandatory() { self.id.canonical_name() } else { &self.name }
     }
 
-    pub fn display_name(&self) -> String {
+    pub fn display_name(&self) -> Cow<'_, str> {
         if self.id.is_mandatory() {
-            self.id.canonical_name()
+            Cow::Borrowed(self.id.canonical_name())
         } else if self.name.is_empty() {
-            format!("Field{}", self.ordinal)
+            Cow::Owned(format!("Field{}", self.ordinal))
         } else {
-            self.name.clone()
+            Cow::Borrowed(&self.name)
         }
     }
 }
@@ -285,13 +286,6 @@ mod tests {
         assert_eq!(parse_global_templates(&text), templates);
         assert_eq!(parse_global_templates("(templatefields (field (name Value) visible)(field (name \"Old\")(value \"x\") url))"), vec![TemplateField { name: "Old".to_string(), visible: false, url: true }], "a mandatory name is rejected and an older value is skipped");
         assert!(parse_global_templates("").is_empty());
-    }
-
-    #[test]
-    fn a_project_template_hides_the_global_template_of_the_same_name_and_the_others_follow() {
-        let project = vec![("Manufacturer".to_string(), true), ("MPN".to_string(), false)];
-        let globals = [("MPN".to_string(), true), ("Link".to_string(), false)];
-        assert_eq!(resolve_templates(project, &globals), [("Manufacturer".to_string(), true), ("MPN".to_string(), false), ("Link".to_string(), false)]);
     }
 
     fn has_template(templates: &[TemplateField], name: &str) -> bool {

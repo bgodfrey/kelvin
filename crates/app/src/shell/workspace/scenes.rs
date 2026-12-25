@@ -46,6 +46,18 @@ pub fn tabs(s: &mut State) {
     }
 }
 
+pub fn many_tabs(s: &mut State) {
+    tabs(s);
+    for name in ["pic_programmer", "interf_u", "complex_hierarchy", "stickhub", "video", "sonde xilinx", "test_pads_inside_pads"] {
+        add_tab(s, name);
+    }
+}
+
+pub fn tabs_start(s: &mut State) {
+    tabs(s);
+    super::new_tab(s);
+}
+
 pub fn project_menu(s: &mut State) {
     tabs(s);
     crate::shell::project_menu::toggle(s);
@@ -196,8 +208,8 @@ pub fn bom_panel(s: &mut State) {
 
 pub fn circuit_pasted(s: &mut State) {
     s.set_view(View::Schematic);
-    let ids: Vec<_> = ["U3", "C4", "C5", "R1"].into_iter().flat_map(|reference| s.doc.components.iter().filter(move |component| component.reference == reference).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id))).collect();
-    s.set_selection(ids.into_iter().collect());
+    let ids = ["U3", "C4", "C5", "R1"].into_iter().flat_map(|reference| s.doc.components.iter().filter(move |component| component.reference == reference).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)));
+    s.set_selection(ids.collect());
     circuit::copy(s);
     if add_tab(s, "ecc83") {
         s.set_view(View::Board);

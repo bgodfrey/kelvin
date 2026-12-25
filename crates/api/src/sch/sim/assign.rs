@@ -1,6 +1,7 @@
 // Port of Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/api/api_handler_sch_sim.cpp (typeFromNames, applyPinMap,
 // fieldsEqual, handleAssignSimulationModel).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -17,7 +18,8 @@ use kelvin_engine::sim::library::SimLibrary;
 use kelvin_engine::sim::model::{SimField, SimModel, set_field_value};
 use kelvin_engine::sim::types::{ALL_TYPES, Type, device_info, type_info};
 use kelvin_engine::sim::value::Notation;
-use kelvin_engine::sim::{Reporter, SimError};
+use kelvin_engine::io_error::IoError;
+use kelvin_engine::sim::Reporter;
 
 use super::models::{LIBRARY, NAME, Part, collect, describe, is_sim_field, library_manager};
 use super::{Answer, SchHandler, one_line, open, with};
@@ -30,9 +32,9 @@ const MOST_NAMES: usize = 20;
 
 struct Fault(ModelError, String);
 
-impl From<SimError> for Fault {
-    fn from(error: SimError) -> Fault {
-        Fault(ModelError::MeOther, error.0)
+impl From<IoError> for Fault {
+    fn from(error: IoError) -> Fault {
+        Fault(ModelError::MeOther, error.into())
     }
 }
 
@@ -164,8 +166,8 @@ fn model_fields(netlist: &Netlist, part: &Part, asked: &Model, pins: &[sim::PinM
 }
 
 fn differs(part: &Part, fields: &[SimField]) -> bool {
-    let old: BTreeMap<String, &str> = part.symbol.2.fields.iter().map(|field| (field.display_name(), field.text.text.as_str())).collect();
-    let new: BTreeMap<String, &str> = fields.iter().map(|field| (field.name.clone(), field.text.as_str())).collect();
+    let old: BTreeMap<_, &str> = part.symbol.2.fields.iter().map(|field| (field.display_name(), field.text.text.as_str())).collect();
+    let new: BTreeMap<_, &str> = fields.iter().map(|field| (Cow::Borrowed(field.name.as_str()), field.text.as_str())).collect();
     old != new
 }
 

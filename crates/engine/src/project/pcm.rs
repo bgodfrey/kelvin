@@ -166,7 +166,7 @@ fn download_archive(url: &str, limit: u64, stop: Option<&AtomicBool>, progress: 
                 if stop.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                     return PcmError::Cancelled;
                 }
-                let failed = if error.starts_with(crate::http_lib::transport::TOO_LARGE) { PcmError::TooLarge } else { PcmError::Download };
+                let failed = if error.message().starts_with(crate::http_lib::transport::TOO_LARGE) { PcmError::TooLarge } else { PcmError::Download };
                 failed(url.to_string())
             })?;
             if status != 200 {

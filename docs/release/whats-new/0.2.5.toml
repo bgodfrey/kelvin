@@ -1,0 +1,23 @@
+version = "0.2.5"
+
+[[item]]
+id = "crosstalk"
+title = "Crosstalk between two traces"
+sentence = "Select a trace that switches and a quiet one beside it. Kelvin estimates how much noise reaches the quiet one."
+button = "Estimate crosstalk"
+action = "kelvin.Inspect.crosstalk"
+view = "board"
+
+[[item]]
+id = "footprint-3d"
+title = "See a footprint in 3D"
+sentence = "The footprint editor switches between 2D and 3D, and has text, dimensions and rule areas in the bottom bar."
+button = "Open footprint editor"
+action = "common.Control.showFootprintEditor"
+
+[[item]]
+id = "net-navigator"
+title = "Faster on big projects"
+sentence = "The Net Navigator, symbol search and Find answer much sooner on schematics with many sheets."
+button = "Open Net Navigator"
+action = "eeschema.EditorControl.showNetNavigator"

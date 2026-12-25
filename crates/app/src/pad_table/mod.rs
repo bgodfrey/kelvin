@@ -341,7 +341,7 @@ impl State {
                 if matches!(column, DRILL_X | DRILL_Y) && !table(self).drill_editable(row) {
                     continue;
                 }
-                let value = cell.trim().to_owned();
+                let value = cell.trim();
                 let current = table(self).rows[row].cells[column].clone();
                 match self.pad_table_parse(column, &value, &current) {
                     Ok(Some(raw)) => self.pad_table_set(row, column, &raw),
@@ -395,7 +395,7 @@ impl State {
         if rows.is_empty() {
             return true;
         }
-        let Some(document) = self.pad_table.as_ref().map(|t| t.document.clone()) else { return false };
+        let Some(document) = self.pad_table.as_ref().map(|t| &t.document) else { return false };
         match self.engine_apply(Call { command: "footprint.edit_pads".to_owned(), args: json!({ "document": document, "rows": rows }) }) {
             Ok(_) => true,
             Err(reason) => {

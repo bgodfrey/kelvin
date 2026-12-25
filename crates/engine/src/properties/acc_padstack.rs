@@ -104,7 +104,7 @@ enum Field {
 }
 
 fn machining(front: bool, field: Field) -> Option<Accessor> {
-    fn props<'a>(front: bool, padstack: &'a Padstack) -> &'a PostMachining {
+    fn props(front: bool, padstack: &Padstack) -> &PostMachining {
         if front { &padstack.front_post_machining } else { &padstack.back_post_machining }
     }
     macro_rules! face {

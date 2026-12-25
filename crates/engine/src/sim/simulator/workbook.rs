@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
+use crate::io_error::IoError;
 use crate::font::strings::unescape_string;
 use crate::project::json as nlohmann;
 use crate::sch::netlist::Netlist;
@@ -16,7 +17,6 @@ use crate::sch::netlist::spice::{
     OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS, OPTION_SAVE_ALL_VOLTAGES, SpiceExporter,
 };
 use crate::settings::color4d::{Color4d, WxColour, wx_colour_set};
-use crate::sim::SimError;
 use crate::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
 use super::circuit_model::sch_text_sim_command;
@@ -53,27 +53,27 @@ pub fn vector_name_from_signal_id(id: i32) -> String {
     format!("user{id}")
 }
 
-fn type_error(what: &str) -> SimError {
-    SimError(format!("Json type error reading the workbook: {what}"))
+fn type_error(what: &str) -> IoError {
+    IoError::new(format!("Json type error reading the workbook: {what}"))
 }
 
-fn member<'v>(object: &'v Value, key: &str) -> Result<&'v Value, SimError> {
+fn member<'v>(object: &'v Value, key: &str) -> Result<&'v Value, IoError> {
     object.get(key).ok_or_else(|| type_error(&format!("no key '{key}'")))
 }
 
-fn text(value: &Value) -> Result<String, SimError> {
+fn text(value: &Value) -> Result<String, IoError> {
     value.as_str().map(str::to_string).ok_or_else(|| type_error(&format!("{value} is not a string")))
 }
 
-fn flag(value: &Value) -> Result<bool, SimError> {
+fn flag(value: &Value) -> Result<bool, IoError> {
     value.as_bool().ok_or_else(|| type_error(&format!("{value} is not a boolean")))
 }
 
-fn number(value: &Value) -> Result<f64, SimError> {
+fn number(value: &Value) -> Result<f64, IoError> {
     value.as_f64().ok_or_else(|| type_error(&format!("{value} is not a number")))
 }
 
-fn integer(value: &Value) -> Result<i64, SimError> {
+fn integer(value: &Value) -> Result<i64, IoError> {
     match value.as_i64() {
         Some(n) => Ok(n),
         None => number(value).map(|n| n as i64),
@@ -108,8 +108,8 @@ impl<'a> TextFile<'a> {
         self.lines.get(self.current).copied().unwrap_or_default()
     }
 
-    fn expecting(&self, what: &str) -> SimError {
-        SimError(format!("Error loading workbook: line {}: {what}.", self.current + 1))
+    fn expecting(&self, what: &str) -> IoError {
+        IoError::new(format!("Error loading workbook: line {}: {what}.", self.current + 1))
     }
 }
 
@@ -137,7 +137,7 @@ impl Workbook {
         vector_name_from_signal_name(signal_name, SimType::Unknown, "", &self.user_defined_signals).0
     }
 
-    pub fn load(&mut self, contents: &str) -> Result<(), SimError> {
+    pub fn load(&mut self, contents: &str) -> Result<(), IoError> {
         let first_line = TextFile::new(contents).first_line();
         let legacy = first_line.starts_with("version ") || to_long(first_line).is_some();
         self.tabs.clear();
@@ -145,8 +145,8 @@ impl Workbook {
         if legacy { self.load_legacy_workbook(contents) } else { self.load_json_workbook(contents) }
     }
 
-    fn load_json_workbook(&mut self, contents: &str) -> Result<(), SimError> {
-        let js = nlohmann::parse(contents).map_err(|error| SimError(format!("Json parse error reading the workbook: {error}")))?;
+    fn load_json_workbook(&mut self, contents: &str) -> Result<(), IoError> {
+        let js = nlohmann::parse(contents).map_err(|error| IoError::new(format!("Json parse error reading the workbook: {error}")))?;
         let mut trace_info: Vec<(usize, Value)> = Vec::new();
         let no_tabs = Vec::new();
         let tabs = match js.get("tabs") {
@@ -255,7 +255,7 @@ impl Workbook {
         self.tabs[tab_index].plot.as_mut().expect("a plot tab")
     }
 
-    fn read_cursor(&mut self, tab_index: usize, id: &str, cursor_id: i32, cursor_js: &Value) -> Result<(), SimError> {
+    fn read_cursor(&mut self, tab_index: usize, id: &str, cursor_id: i32, cursor_js: &Value) -> Result<(), IoError> {
         if cursor_id >= 1 {
             let position = number(member(cursor_js, "position")?)?;
             self.plot_mut(tab_index).traces.get_mut(id).expect("the trace was added").cursors.insert(i64::from(cursor_id), position);
@@ -272,7 +272,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn load_legacy_workbook(&mut self, contents: &str) -> Result<(), SimError> {
+    fn load_legacy_workbook(&mut self, contents: &str) -> Result<(), IoError> {
         let mut file = TextFile::new(contents);
         let mut version = 1;
         let first_line = file.first_line();
@@ -490,7 +490,7 @@ pub fn init_workbook(netlist: &Netlist) -> (Workbook, Option<String>) {
         match std::fs::read_to_string(&path) {
             Ok(contents) => match workbook.load(&contents) {
                 Ok(()) => return (workbook, None),
-                Err(error) => return (workbook, Some(error.0)),
+                Err(error) => return (workbook, Some(error.into())),
             },
             Err(_) => message = Some(format!("Workbook file '{}' not found. Loading simulation settings from schematic.", path.display())),
         }
@@ -521,7 +521,7 @@ impl Workbook {
         multi_run: &[MultiRunTuner],
         fourier: &[(String, String)],
         timeout: Option<Duration>,
-    ) -> Result<TabRun, SimError> {
+    ) -> Result<TabRun, IoError> {
         let sch_command = sch_text_sim_command(&mut SpiceExporter::new(netlist, false));
         let tab = &mut self.tabs[tab_index];
         if tab_index == 0 && tab.last_sch_text_sim_command.is_empty() && sch_command != tab.last_sch_text_sim_command {

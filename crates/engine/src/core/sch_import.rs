@@ -510,8 +510,7 @@ fn replace_duplicate_ids(items: &mut [SchItem], taken: &BTreeSet<Kiid>) {
 pub(super) fn annotate_placed(commit: &mut Commit, doc: DocId, current: &KiidPath, selected: &[Kiid], non_power: bool, power: bool) -> Result<(), CommandError> {
     let document = commit.design().name(doc);
     let page = commit.design().schematic().hierarchy.iter().find(|path| path.path == *current).map(|path| path.page_number.clone());
-    let ids: Vec<String> = selected.iter().map(Kiid::to_string).collect();
-    let call = json!({ "scope": "selection", "document": document, "page": page, "ids": ids, "reset": true });
+    let call = json!({ "scope": "selection", "document": document, "page": page, "ids": selected, "reset": true });
     let args = Args::parse(sch_annotate::ANNOTATE.args, &call)?;
     if non_power {
         sch_annotate::annotate_filtered(commit, &args, SymbolFilter::NonPower)?;
@@ -630,7 +629,7 @@ pub(super) fn load_existing_sheet(commit: &mut Commit, doc: DocId, file: &Path) 
 pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, source: Source) -> Result<(Kiid, KiidPath), CommandError> {
     let doc = sheet.doc;
     let DocId::Screen(parent) = doc else {
-        return Err(CommandError::argument("document", "a sheet goes on a schematic document".to_string()));
+        return Err(CommandError::bad_argument("document", "a sheet goes on a schematic document"));
     };
     if !sheet.source_file.is_file() {
         return Err(CommandError::Refused(format!("File '{}' does not exist.", sheet.source_file.display())));
@@ -644,7 +643,7 @@ pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, sourc
     let position = sch_create::point_iu("at", sheet.at)?;
     let size = sch_create::point_iu("size", sheet.size)?;
     if size.x <= 0 || size.y <= 0 {
-        return Err(CommandError::argument("size", "the width and the height are positive".to_string()));
+        return Err(CommandError::bad_argument("size", "the width and the height are positive"));
     }
     let parent_dir = design.schematic().screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let absolute = normalize(&parent_dir.join(&file_name));

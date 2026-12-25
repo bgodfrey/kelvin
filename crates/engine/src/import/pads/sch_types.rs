@@ -12,7 +12,7 @@ pub enum UnitType {
 
 #[derive(Debug, Clone, Default)]
 pub struct FileHeader {
-    pub product: String,
+    pub product: &'static str,
     pub version: String,
     pub codepage: String,
     pub description: String,

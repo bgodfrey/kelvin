@@ -14,7 +14,7 @@ pub(crate) fn listed_files(root: &Path, patterns: &[&str]) -> Vec<String> {
         .output()
         .expect("git lists the source files");
     assert!(listed.status.success(), "git ls-files: {}", String::from_utf8_lossy(&listed.stderr));
-    String::from_utf8(listed.stdout).expect("git prints UTF-8 paths").lines().map(str::to_string).collect()
+    String::from_utf8(listed.stdout).expect("git prints UTF-8 paths").lines().map(str::to_owned).collect()
 }
 
 pub(crate) fn listed_sources(root: &Path, patterns: &[&str]) -> Vec<(String, String)> {

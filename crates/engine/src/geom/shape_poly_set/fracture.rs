@@ -39,12 +39,12 @@ impl EdgeBuckets {
             high = high.max(point.y);
         }
         let count = (edge_count / 8).max(1);
-        let step = (high as i64 - low as i64).max(0) / count as i64 + 1;
-        EdgeBuckets { y0: low as i64, step, buckets: vec![Vec::new(); count] }
+        let step = (i64::from(high) - i64::from(low)).max(0) / count as i64 + 1;
+        EdgeBuckets { y0: i64::from(low), step, buckets: vec![Vec::new(); count] }
     }
 
     fn bucket(&self, y: i32) -> usize {
-        ((y as i64 - self.y0).max(0) / self.step).min(self.buckets.len() as i64 - 1) as usize
+        ((i64::from(y) - self.y0).max(0) / self.step).min(self.buckets.len() as i64 - 1) as usize
     }
 
     fn insert(&mut self, edges: &[FractureEdge], range: std::ops::Range<usize>) {

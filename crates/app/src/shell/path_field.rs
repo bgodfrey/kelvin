@@ -68,7 +68,7 @@ pub fn path_field(c: &Colors, key: &str, input: El, edit: &TextEdit, kind: PathK
         .radius(radius::FIELD)
         .focus_within_ring(1.0, -1.0, c.ink);
     let input = input.opacity(if overlay.is_some() { 0.0 } else { 1.0 }).grow(1.0).min_w(0.0);
-    let boxed = if value.is_empty() { boxed } else { boxed.help(value.to_owned()) }.child(input).children(overlay);
+    let boxed = if value.is_empty() { boxed } else { boxed.help(value) }.child(input).children(overlay);
     let button = icon_button(c, format!("{key}-browse"), &glyphs::FOLDER_OPEN, space::ICON_BUTTON, false)
         .help("Browse\u{2026}")
         .on_press_tx(browse);

@@ -81,7 +81,7 @@ fn check_rules(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let text = match engine.design().board.as_ref() {
         Some((path, board)) => {
             let mut board = crate::pcb::board::Board::clone(board);
-            crate::pcb::text_vars::set_project(&mut board, path);
+            crate::pcb::text_vars::set_project_from(&mut board, path, engine.project.as_ref().map(|project| &project.file));
             crate::pcb::drc::engine::expand_rules_text(&board, args.text("text"))
         }
         None => args.text("text").to_owned(),

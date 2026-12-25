@@ -79,7 +79,7 @@ pub(super) fn start(ngspice: Ngspice, mut plan: Plan) -> u64 {
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ngspice.drive(&plan.deck, &abort, |driven| finish(&plan, driven))));
         let told = match read {
             Ok(Ok(answer)) => Ok(answer),
-            Ok(Err(error)) => Err(error.0),
+            Ok(Err(error)) => Err(String::from(error)),
             Err(_) => Err("reading the results failed".to_owned()),
         };
         let answer = told.unwrap_or_else(|error| {

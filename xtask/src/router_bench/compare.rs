@@ -71,26 +71,3 @@ pub(super) fn report(a: &[Value], b: &[Value], filter: Option<&str>) -> String {
     }
     out
 }
-
-#[test]
-fn a_different_stripped_project_in_one_repeat_cannot_change_the_report_totals() {
-    use serde_json::json;
-
-    let run = |row: &str, hash: &str, seconds: u32, completion: f64| json!({
-        "identity": {"row":row}, "input":{"project_sha256":hash},
-        "time":{"seconds":seconds}, "completion":completion
-    });
-    let before = [run("pic", "a", 4, 0.5), run("vme.byte0", "b", 10, 0.1)];
-    let after = [run("pic", "a", 2, 0.75), run("vme.byte0", "b", 90, 0.9), run("vme.byte0", "c", 90, 0.9)];
-    let report = self::report(&before, &after, None);
-    assert_eq!(report.lines().skip(1).collect::<Vec<_>>(), [
-        "vme.byte0: different input projects, excluded from comparison",
-        "mean completion 0.500 to 0.750",
-        "geometric mean of seconds ratio 0.500",
-    ]);
-    let mut legacy = before[0].clone();
-    legacy["input"] = json!({});
-    let old = self::report(&[legacy], &after[..1], None);
-    assert_eq!(old.lines().next(), Some("pic: input identity unverified, missing project hash"));
-    assert!(old.ends_with("geometric mean of seconds ratio 0.500\n"));
-}

@@ -41,14 +41,18 @@ fn text(value: &Value) -> Result<&str, String> {
     value.as_str().ok_or_else(|| format!("{value} is not a string"))
 }
 
+fn tuple<'a, const N: usize>(value: &'a Value, what: &str) -> Result<&'a [Value; N], String> {
+    value.as_array().and_then(|parts| parts.as_array()).ok_or_else(|| format!("{value} is not {what}"))
+}
+
 fn point(value: &Value) -> Result<V2, String> {
-    let pair = value.as_array().filter(|pair| pair.len() == 2).ok_or_else(|| format!("{value} is not a point"))?;
-    Ok(V2::new(integer(&pair[0])?, integer(&pair[1])?))
+    let [x, y] = tuple(value, "a point")?;
+    Ok(V2::new(integer(x)?, integer(y)?))
 }
 
 fn point_d(value: &Value) -> Result<V2D, String> {
-    let pair = value.as_array().filter(|pair| pair.len() == 2).ok_or_else(|| format!("{value} is not a point"))?;
-    Ok(V2D { x: number(&pair[0])?, y: number(&pair[1])? })
+    let [x, y] = tuple(value, "a point")?;
+    Ok(V2D { x: number(x)?, y: number(y)? })
 }
 
 fn points(value: &Value) -> Result<Vec<V2>, String> {
@@ -56,16 +60,16 @@ fn points(value: &Value) -> Result<Vec<V2>, String> {
 }
 
 fn box2i(value: &Value) -> Result<Box2I, String> {
-    let parts = value.as_array().filter(|parts| parts.len() == 4).ok_or_else(|| format!("{value} is not a box"))?;
-    Ok(Box2I::from_size(V2::new(integer(&parts[0])?, integer(&parts[1])?), V2::new(integer(&parts[2])?, integer(&parts[3])?)))
+    let [x, y, width, height] = tuple(value, "a box")?;
+    Ok(Box2I::from_size(V2::new(integer(x)?, integer(y)?), V2::new(integer(width)?, integer(height)?)))
 }
 
 fn poly_set(value: &Value) -> Result<ShapePolySet, String> {
     let mut set = ShapePolySet::default();
     for polygon in value.as_array().ok_or_else(|| format!("{value} is not a polygon set"))? {
-        let parts = polygon.as_array().filter(|parts| parts.len() == 2).ok_or_else(|| format!("{polygon} is not a polygon"))?;
-        let outline = set.add_outline(&ShapeLineChain::from_points(&points(&parts[0])?, true));
-        for hole in parts[1].as_array().ok_or_else(|| format!("{} is not a hole list", parts[1]))? {
+        let [outline, holes] = tuple(polygon, "a polygon")?;
+        let outline = set.add_outline(&ShapeLineChain::from_points(&points(outline)?, true));
+        for hole in holes.as_array().ok_or_else(|| format!("{holes} is not a hole list"))? {
             set.add_hole(&ShapeLineChain::from_points(&points(hole)?, true), outline);
         }
     }
@@ -89,24 +93,24 @@ fn v_align(value: i32) -> VAlign {
 }
 
 fn text_attributes(value: &Value) -> Result<TextAttributes, String> {
-    let parts = value.as_array().filter(|parts| parts.len() == 9).ok_or_else(|| format!("{value} is not a set of text attributes"))?;
+    let [angle, size, h, v, stroke_width, italic, bold, mirrored, multiline] = tuple(value, "a set of text attributes")?;
     Ok(TextAttributes {
-        angle: Angle::from_degrees(number(&parts[0])?),
-        size: point(&parts[1])?,
-        halign: h_align(integer(&parts[2])?),
-        valign: v_align(integer(&parts[3])?),
-        stroke_width: integer(&parts[4])?,
-        italic: flag(&parts[5])?,
-        bold: flag(&parts[6])?,
-        mirrored: flag(&parts[7])?,
-        multiline: flag(&parts[8])?,
+        angle: Angle::from_degrees(number(angle)?),
+        size: point(size)?,
+        halign: h_align(integer(h)?),
+        valign: v_align(integer(v)?),
+        stroke_width: integer(stroke_width)?,
+        italic: flag(italic)?,
+        bold: flag(bold)?,
+        mirrored: flag(mirrored)?,
+        multiline: flag(multiline)?,
         ..TextAttributes::default()
     })
 }
 
 fn color(value: &Value) -> Result<Color4d, String> {
-    let parts = value.as_array().filter(|parts| parts.len() == 4).ok_or_else(|| format!("{value} is not a colour"))?;
-    Ok(Color4d::new(number(&parts[0])?, number(&parts[1])?, number(&parts[2])?, number(&parts[3])?))
+    let [red, green, blue, alpha] = tuple(value, "a colour")?;
+    Ok(Color4d::new(number(red)?, number(green)?, number(blue)?, number(alpha)?))
 }
 
 fn angle(value: &Value) -> Result<EdaAngle, String> {
@@ -149,7 +153,7 @@ fn format_number(format: PlotFormat) -> i32 {
     }
 }
 
-fn argument<'a>(args: &'a [Value], index: usize) -> Result<&'a Value, String> {
+fn argument(args: &[Value], index: usize) -> Result<&Value, String> {
     args.get(index).ok_or_else(|| format!("argument {} is missing", index + 1))
 }
 
@@ -187,7 +191,7 @@ pub fn plotter_op(out: &mut dyn Plotter, name: &str, args: &[Value]) -> Result<V
         "BezierCurve" => out.bezier_curve(point(arg(0)?)?, point(arg(1)?)?, point(arg(2)?)?, point(arg(3)?)?, integer(arg(4)?)?, integer(arg(5)?)?),
         "PenTo" => {
             let plume = text(arg(1)?)?.bytes().next().ok_or("the pen state is empty")?;
-            out.pen_to(point(arg(0)?)?, plume)
+            out.pen_to(point(arg(0)?)?, plume);
         }
         "MoveTo" => out.move_to(point(arg(0)?)?),
         "LineTo" => out.line_to(point(arg(0)?)?),
@@ -207,7 +211,7 @@ pub fn plotter_op(out: &mut dyn Plotter, name: &str, args: &[Value]) -> Result<V
         "FlashPadTrapez" => {
             let corners = points(arg(1)?)?;
             let corners: [V2; 4] = corners.try_into().map_err(|_| "a trapezoid pad has four corners".to_string())?;
-            out.flash_pad_trapez(point(arg(0)?)?, &corners, angle(arg(2)?)?, None)
+            out.flash_pad_trapez(point(arg(0)?)?, &corners, angle(arg(2)?)?, None);
         }
         "FlashRegularPolygon" => out.flash_regular_polygon(point(arg(0)?)?, integer(arg(1)?)?, integer(arg(2)?)?, angle(arg(3)?)?, None),
         "Marker" => out.marker(point(arg(0)?)?, integer(arg(1)?)?, integer(arg(2)?)? as u32),
@@ -226,7 +230,7 @@ pub fn plotter_op(out: &mut dyn Plotter, name: &str, args: &[Value]) -> Result<V
                 font: None,
                 metrics: &Metrics::DEFAULT,
             };
-            out.text(point(arg(0)?)?, &color(arg(1)?)?, text(arg(2)?)?, &spec, None)
+            out.text(point(arg(0)?)?, &color(arg(1)?)?, text(arg(2)?)?, &spec, None);
         }
         "AddLineToHeader" => out.add_line_to_header(text(arg(0)?)?),
         "ClearHeaderLinesList" => out.base_mut().header_extra_lines.clear(),

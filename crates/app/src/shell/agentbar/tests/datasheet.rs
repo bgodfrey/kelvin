@@ -56,7 +56,7 @@ fn the_chat_bar_keeps_its_arguments_and_only_a_check_with_consent_gets_web_searc
     let chat = agent(Like::Claude).launch(&ask(false), vars()).args;
     assert_eq!(chat, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--mcp-config", &mcp, "--strict-mcp-config", "--tools", "", "--allowedTools", "mcp__kelvin", "--append-system-prompt", agents::BRIEF]);
     assert_eq!(agent(Like::Droid).launch(&ask(false), vars()).args, ["exec", "-o", "stream-json", "--cwd", "/w", "--only-tools", "MCP:kelvin", "--auto", "high", "--append-system-prompt", agents::BRIEF]);
-    for (like, off, on) in [(Like::Claude, "", "WebSearch"), (Like::Codex, "web_search=\"disabled\"", "web_search=\"cached\""), (Like::Droid, "MCP:kelvin", "MCP:kelvin,WebSearch")] {
+    for (like, off, on) in [(Like::Claude, "", "WebSearch"), (Like::Codex, "web_search=\"disabled\"", "web_search=\"cached\""), (Like::Droid, "MCP:kelvin", "MCP:kelvin,WebSearch"), (Like::OpenCode, "0", "1")] {
         let quiet = agent(like).launch(&ask(false), vars()).args;
         let searching = agent(like).launch(&ask(true), vars()).args;
         let changed: Vec<(&str, &str)> = quiet.iter().zip(&searching).filter(|(a, b)| a != b).map(|(a, b)| (a.as_str(), b.as_str())).collect();

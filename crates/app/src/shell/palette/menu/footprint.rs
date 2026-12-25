@@ -205,7 +205,7 @@ fn distribute(s: &State) -> bool {
 
 fn same_layer(s: &State) -> bool {
     let found = selected(s);
-    found.windows(2).all(|pair| pair[0].1 == pair[1].1)
+    found.array_windows().all(|&[a, b]| a.1 == b.1)
 }
 
 fn only_shapes(s: &State) -> bool {

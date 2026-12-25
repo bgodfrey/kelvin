@@ -282,7 +282,7 @@ fn detail(s: &State, panel: &Panel) -> Option<El> {
         (false, true) => "Layout",
         (false, false) => "Empty",
     };
-    let line = |value: &str| text(value.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap();
+    let line = |value: &str| text(value).font(ty::LABEL).color(c.ink_muted).wrap();
     Some(
         col()
             .key("design-block-detail")
@@ -331,7 +331,7 @@ fn why_not(s: &State, key: &str) -> &'static str {
 }
 
 pub(crate) fn create_library(s: &mut State) {
-    let path = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("Blocks.kicad_blocks").to_string_lossy().into_owned()).unwrap_or_else(|| "Blocks.kicad_blocks".to_owned());
+    let path = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map_or_else(|| "Blocks.kicad_blocks".to_owned(), |project| project.dir().join("Blocks.kicad_blocks").to_string_lossy().into_owned());
     open_command(s, "design_block.create_library", &[("path", path)]);
 }
 

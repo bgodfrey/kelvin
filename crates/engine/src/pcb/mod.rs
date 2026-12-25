@@ -35,6 +35,7 @@ pub mod footprint_variant;
 pub mod generator;
 pub mod group;
 pub mod image;
+pub mod crosstalk;
 pub mod impedance;
 pub mod item;
 pub mod item_bbox;
@@ -61,10 +62,6 @@ pub mod padstack;
 pub mod padstack_backdrill;
 #[cfg(test)]
 mod padstack_backdrill_tests;
-#[cfg(test)]
-mod netinfo_tests;
-#[cfg(test)]
-mod board_outline_area_tests;
 #[cfg(test)]
 mod pad_setters_tests;
 pub mod via_protection;
@@ -271,6 +268,10 @@ pub fn write_footprint(footprint: &Footprint) -> String {
         Some(origin) => origin.save(written, FormatMode::Normal),
         None => written,
     }
+}
+
+pub(crate) fn footprint_text_with_ids(footprint: &Footprint) -> String {
+    if crate::backplane::compatible() { footprint_text(footprint) } else { write_footprint(footprint) }
 }
 
 fn footprint_text(footprint: &Footprint) -> String {

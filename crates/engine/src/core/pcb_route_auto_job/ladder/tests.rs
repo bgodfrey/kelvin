@@ -223,15 +223,3 @@ fn a_reordered_attempt_that_connects_what_the_first_pass_refused_replaces_it_and
     let nothing_left = reorder::attempt(&plan, &base, &input.inputs, &full, &rungs[0].1, &job).map(|(gain, _)| gain);
     assert_eq!(nothing_left, Err("the reordered attempt routes no more connections".to_string()), "a full result is not searched again");
 }
-
-#[test]
-fn a_reordered_attempt_may_not_change_copper_the_caller_did_not_open() {
-    let rail = "(segment (start 10 30) (end 40 30) (width 0.2) (layer \"F.Cu\") (net \"NC\") (uuid \"dddddddd-0000-4000-8000-000000000601\"))";
-    let engine = lanes("route-reorder-protected", rail);
-    let base = engine.design().pcb();
-    let rail = base.tracks[0].uuid();
-    let args = parse(&json!({"intent": false})).unwrap();
-    let plan = Plan::read(base, engine.design().file(DocId::Board), &args).unwrap();
-    assert!(disturbs(&plan, base, &[BoardChange::Remove(rail)]), "unopened copper stays put");
-    assert!(!disturbs(&plan, base, &[add(&track(&engine, "NB", (10, 20), (40, 20)))]));
-}

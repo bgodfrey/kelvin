@@ -73,18 +73,6 @@ mod tests {
         order_sheet(House::Jlcpcb, board, settings).into_iter().find(|(found, _)| *found == label).map(|(_, text)| text).unwrap_or_else(|| panic!("no {label} line"))
     }
 
-    fn value(board: &Board, label: &str) -> String {
-        line(board, &NetSettings::load(None, &board.legacy), label)
-    }
-
-    #[test]
-    fn an_unset_finish_reads_not_set() {
-        let (_, mut board) = super::super::house_rules::tests::board("order-finish", None, &[]);
-        board.design.stackup.finish_type = String::new();
-        board.design.has_stackup = true;
-        assert_eq!(value(&board, "Surface finish"), "not set");
-    }
-
     #[test]
     fn a_project_net_class_clearance_is_the_space() {
         let track = "(segment (start 5 5) (end 15 5) (width 0.25) (layer \"F.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000201\"))";
@@ -94,10 +82,4 @@ mod tests {
         assert_eq!(line(&board, &settings, "Minimum track / space"), "0.25 / 0.13 mm");
     }
 
-    #[test]
-    fn thickness_off_the_offered_list_names_the_nearest() {
-        let (_, mut board) = super::super::house_rules::tests::board("order-thickness", None, &[]);
-        board.design.board_thickness = 1_500_000;
-        assert_eq!(value(&board, "Board thickness"), "1.5 mm (not offered; nearest 1.6 mm)");
-    }
 }

@@ -22,13 +22,13 @@ use super::{Item, Odb, OdbTree};
 impl Odb<'_> {
     pub(super) fn make_layer_entity(&mut self) -> BTreeMap<String, LayerEntity> {
         let board = self.board;
-        let layers = board.enabled_layers.seq();
+        let layers = board.enabled_layers;
         let mut elements: BTreeMap<PcbLayerId, BTreeMap<i32, Vec<Item>>> = BTreeMap::new();
         let mut push = |layer: PcbLayerId, net: i32, item: Item| elements.entry(layer).or_default().entry(net.max(0)).or_default().push(item);
         for (index, track) in board.tracks.iter().enumerate() {
             match track {
                 BoardTrack::Via(via) => {
-                    for &layer in &layers {
+                    for layer in layers.seq() {
                         if self.via_flash(index, layer) {
                             push(layer, via.net, Item::Track(index));
                         }

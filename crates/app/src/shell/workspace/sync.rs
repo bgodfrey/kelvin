@@ -104,7 +104,7 @@ pub fn changes_of(answer: &Value) -> Checked {
         .collect();
     let mut checked = Checked::default();
     let mut groups: Vec<(Kind, String, Change)> = Vec::new();
-    for row in rows.iter() {
+    for row in &rows {
         let (severity, kind) = (row["severity"].as_str().unwrap_or_default(), row["kind"].as_str().unwrap_or_default());
         let message = row["message"].as_str().unwrap_or_default();
         let reference = row["reference"].as_str().unwrap_or_default();

@@ -39,7 +39,7 @@ impl State {
     pub fn preferences_text_item_add(&mut self) {
         let preferences = panel(self);
         let mut items = preferences.all_text_items();
-        let layer = items.get(FIELD_ROWS..).and_then(<[Value]>::last).and_then(|row| row.get(2)).and_then(Value::as_str).unwrap_or(FIRST_LAYER).to_owned();
+        let layer = items.get(FIELD_ROWS..).and_then(<[Value]>::last).and_then(|row| row.get(2)).and_then(Value::as_str).unwrap_or(FIRST_LAYER);
         items.push(json!(["", true, layer]));
         preferences.put_text_items(items);
         preferences.text_items.push(TextEdit::new(""));

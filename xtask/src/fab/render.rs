@@ -21,7 +21,7 @@ fn png_gray(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
     }
     let (mut a, mut b) = (1u32, 0u32);
     for &byte in &raw {
-        a = (a + byte as u32) % 65521;
+        a = (a + u32::from(byte)) % 65521;
         b = (b + a) % 65521;
     }
     zlib.extend_from_slice(&(b << 16 | a).to_be_bytes());

@@ -220,7 +220,7 @@ impl PcadFootprint {
         let mut num = 0;
         to_long(pin, &mut num);
         for item in &mut self.items {
-            if let Component::Pad(pad) = item && !pad.is_via() && pad.number as i64 == num {
+            if let Component::Pad(pad) = item && !pad.is_via() && i64::from(pad.number) == num {
                 pad.base.name.text = name.to_string();
             }
         }

@@ -41,12 +41,12 @@ fn template(entry: &Value) -> Result<TemplateField, CommandError> {
         None => Ok(false),
         Some(value) => value.as_bool().ok_or_else(|| CommandError::argument("templates", format!("{key} is true or false"))),
     };
-    let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| CommandError::argument("templates", "each entry has a name".to_string()))?;
+    let name = entry.get("name").and_then(Value::as_str).ok_or_else(|| CommandError::bad_argument("templates", "each entry has a name"))?;
     Ok(TemplateField { name: name.to_string(), visible: flag("visible")?, url: flag("url")? })
 }
 
 fn field_name_templates_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let entries = args.json("templates").as_array().ok_or_else(|| CommandError::argument("templates", "the templates are a list".to_string()))?;
+    let entries = args.json("templates").as_array().ok_or_else(|| CommandError::bad_argument("templates", "the templates are a list"))?;
     let mut templates = Vec::new();
     for (row, entry) in entries.iter().enumerate() {
         refuse_unknown(entry, &["name", "visible", "url"], &format!("templates[{row}]"))?;

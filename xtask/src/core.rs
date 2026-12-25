@@ -402,7 +402,7 @@ fn point_call(engine: &Engine, rng: &mut Rng) -> Option<Call> {
     if ids.is_empty() {
         return None;
     }
-    let id = ids[rng.below(ids.len())].clone();
+    let id = &ids[rng.below(ids.len())];
     let listed = engine.query("board_item.edit_points", &json!({ "id": id })).ok()?;
     let points = listed["points"].as_array()?;
     if points.is_empty() {

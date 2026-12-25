@@ -8,7 +8,7 @@ use super::design::read_library;
 use super::queries::QueryDef;
 use super::{CommandError, DocId, Engine};
 use crate::design_block::FileOp;
-use crate::parts::{Fetcher, ImportOptions, LIBRARY_NICKNAME, PartError, PartLibrary, PartNumber, PlannedNamed, plan_import, prepare_import, search};
+use crate::parts::{Fetcher, ImportOptions, LIBRARY_NICKNAME, OwnParts, PartError, PartLibrary, PartNumber, PlannedNamed, plan_import, prepare_import, search};
 
 const DEFAULT_ROWS: i64 = 10;
 
@@ -86,6 +86,14 @@ impl Engine {
 
     pub fn stage_planned_library(&mut self, planned: &PlannedNamed) -> Result<(), PartError> {
         planned.stage_in(&mut self.design.library_manager)
+    }
+
+    pub fn own_parts(&self) -> &OwnParts {
+        &self.own_parts
+    }
+
+    pub fn note_own_part(&mut self, planned: &PlannedNamed) {
+        self.own_parts.extend(planned.own_part());
     }
 
     pub fn unstage_libraries(&mut self) {

@@ -697,7 +697,7 @@ pub(crate) fn cmp_pads(a: &Pad, b: &Pad, frame: &FpFrame) -> bool {
         return r;
     }
     if a.padstack.layer_set != b.padstack.layer_set {
-        return a.padstack.layer_set.seq() < b.padstack.layer_set.seq();
+        return a.padstack.layer_set.seq().lt(b.padstack.layer_set.seq());
     }
     a.uuid < b.uuid
 }

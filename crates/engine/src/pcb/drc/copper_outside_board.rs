@@ -35,7 +35,7 @@ fn test_item(run: &mut DrcRun, item: ItemId, outline: &ShapePolySet) {
     let layers: Vec<PcbLayerId> = match item.view(pcb) {
         ItemRef::Pad(pad) => pad.padstack.unique_layers(),
         ItemRef::Via(via) => via.padstack.unique_layers(),
-        ItemRef::Zone(zone) => zone.layers.seq(),
+        ItemRef::Zone(zone) => zone.layers.seq().collect(),
         _ => vec![UNDEFINED_LAYER],
     };
     let touches = |layer: PcbLayerId| {

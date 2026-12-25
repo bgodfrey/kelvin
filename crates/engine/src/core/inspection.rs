@@ -65,7 +65,7 @@ fn units_arg(args: &Args) -> EdaUnits {
 }
 
 fn item_of(inspector: &Inspector, text: &str, name: &str) -> Result<ItemId, CommandError> {
-    let id = Kiid::parse(text).ok_or_else(|| CommandError::Argument { name: name.to_string(), reason: format!("{text} is not a uuid") })?;
+    let id = Kiid::parse(text).ok_or_else(|| CommandError::argument(name, format!("{text} is not a uuid")))?;
     find_by_uuid(inspector.board.board, &id).ok_or(CommandError::UnknownItem(id))
 }
 
@@ -108,7 +108,7 @@ fn inspect_constraints(engine: &Engine, args: &Args) -> Result<Value, CommandErr
 
 fn inspect_violation(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let code = DrcCode::from_settings_key(args.text("code"))
-        .ok_or_else(|| CommandError::Argument { name: "code".to_string(), reason: format!("{} is not a design rules test", args.text("code")) })?;
+        .ok_or_else(|| CommandError::argument("code", format!("{} is not a design rules test", args.text("code"))))?;
     DrcInput::new(engine)?.inspect(units_arg(args), args.text("layer"), |inspector| {
         let items = args.texts("items").iter().map(|text| item_of(inspector, text, "items")).collect::<Result<Vec<_>, _>>()?;
         let pages = inspector.inspect_drc_error(code, items.first().copied(), items.get(1).copied(), &items).map_err(inspect_error)?;

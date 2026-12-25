@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+use crate::sch::field::FieldId;
 use crate::sch::label::{LabelKind, LabelShape};
 use crate::sch::lib_symbol::PinType;
 use crate::sch::std_sort;
@@ -12,10 +13,10 @@ use super::connection::escape_net_name;
 use super::graph::{ConnectionGraph, Priority, SgId, wx_less};
 use super::items::{ItemId, ItemType, default_net_name};
 
-impl<'a> ConnectionGraph<'a> {
+impl ConnectionGraph<'_> {
     pub fn driver_priority(&self, driver: Option<ItemId>) -> Priority {
         let Some(driver) = driver else { return Priority::None };
-        let item = &self.table.items[driver];
+        let item = self.item(driver);
         match item.ty {
             ItemType::SheetPin => Priority::SheetPin,
             ItemType::Label(LabelKind::Hierarchical) => Priority::HierLabel,
@@ -24,17 +25,15 @@ impl<'a> ConnectionGraph<'a> {
             ItemType::Pin => {
                 let pin = item.pin.as_ref().expect("a pin item has pin data");
                 let symbol = self.design.symbol(item.screen, item.index);
-                let lib_ref = self
-                    .design
-                    .lib_symbol(item.screen, symbol)
-                    .and_then(|lib| lib.field(crate::sch::field::FieldId::Reference))
-                    .map(|f| f.text.text.clone())
-                    .unwrap_or_default();
+                let is_virtual = || {
+                    let reference = self.design.lib_symbol(item.screen, symbol).and_then(|lib| lib.field(FieldId::Reference));
+                    reference.is_some_and(|f| f.text.text.starts_with('#'))
+                };
                 if pin.is_global_power() {
                     Priority::GlobalPowerPin
                 } else if pin.is_local_power() {
                     Priority::LocalPowerPin
-                } else if symbol.excluded_from_board || lib_ref.starts_with('#') {
+                } else if symbol.excluded_from_board || is_virtual() {
                     Priority::None
                 } else {
                     Priority::Pin
@@ -75,9 +74,7 @@ impl<'a> ConnectionGraph<'a> {
         let mut highest = Priority::Invalid;
         let mut candidates: Vec<ItemId> = Vec::new();
         let mut strong_drivers: BTreeSet<ItemId> = BTreeSet::new();
-        self.subgraphs[sg].driver = None;
-        let drivers: Vec<ItemId> = self.subgraphs[sg].drivers.iter().copied().collect();
-        for item in drivers {
+        for &item in &self.subgraphs[sg].drivers {
             let priority = self.driver_priority(Some(item));
             if priority >= Priority::HierLabel {
                 strong_drivers.insert(item);
@@ -90,37 +87,32 @@ impl<'a> ConnectionGraph<'a> {
                 candidates.push(item);
             }
         }
-        if highest >= Priority::HierLabel {
-            self.subgraphs[sg].strong_driver = true;
-        }
-        self.subgraphs[sg].local_driver = highest < Priority::GlobalPowerPin;
-        if !candidates.is_empty() {
-            if candidates.len() > 1 {
-                for &c in &candidates {
-                    self.name_for_driver(sg, c);
-                }
+        if candidates.len() > 1 {
+            for &c in &candidates {
+                self.name_for_driver(sg, c);
             }
-            let sheet = self.subgraphs[sg].sheet;
-            std_sort::sort_by(&mut candidates, |&a, &b| self.candidate_less(sg, sheet, a, b));
-            self.subgraphs[sg].driver = candidates.first().copied();
         }
-        if strong_drivers.len() > 1 {
-            self.subgraphs[sg].multiple_drivers = true;
+        let sheet = self.subgraphs[sg].sheet;
+        std_sort::sort_by(&mut candidates, |&a, &b| self.candidate_less(sg, sheet, a, b));
+        let driver = candidates.first().copied();
+        let conn = driver.map(|driver| self.connection(driver, sheet).expect("a driver has a connection on its subgraph's sheet"));
+        let subgraph = &mut self.subgraphs[sg];
+        subgraph.driver = driver;
+        subgraph.strong_driver |= highest >= Priority::HierLabel;
+        subgraph.local_driver = highest < Priority::GlobalPowerPin;
+        subgraph.multiple_drivers |= strong_drivers.len() > 1;
+        if subgraph.strong_driver {
+            subgraph.drivers = strong_drivers;
         }
-        if self.subgraphs[sg].strong_driver {
-            self.subgraphs[sg].drivers = strong_drivers;
+        if conn.is_some() || !subgraph.is_bus_member {
+            subgraph.driver_connection = conn;
         }
-        if let Some(driver) = self.subgraphs[sg].driver {
-            let sheet = self.subgraphs[sg].sheet;
-            let conn = self.connection(driver, sheet).expect("a driver has a connection on its subgraph's sheet");
-            self.subgraphs[sg].driver_connection = Some(conn);
+        if let (Some(driver), Some(conn)) = (driver, conn) {
             let name = self.name_for_driver(sg, driver);
             self.conns.configure_from_label(conn, &name);
             self.set_driver(conn, Some(driver));
-        } else if !self.subgraphs[sg].is_bus_member {
-            self.subgraphs[sg].driver_connection = None;
         }
-        self.subgraphs[sg].driver.is_some()
+        driver.is_some()
     }
 
     fn candidate_less(&self, sg: SgId, sheet: usize, a: ItemId, b: ItemId) -> bool {
@@ -171,24 +163,22 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     pub(super) fn resolve_all_drivers(&mut self) {
-        let dirty: Vec<SgId> = (0..self.subgraphs.len()).filter(|&sg| self.subgraphs[sg].dirty).collect();
-        for sg in dirty {
-            let items: Vec<ItemId> = self.subgraphs[sg].items.iter().copied().collect();
-            for item in items {
-                match self.table.items[item].ty {
-                    ItemType::NoConnect => self.subgraphs[sg].no_connect = Some(item),
-                    ItemType::BusWireEntry => self.subgraphs[sg].bus_entry = Some(item),
-                    ItemType::Pin => {
-                        if self.table.items[item].pin.as_ref().is_some_and(|p| p.electrical == PinType::Nc) {
-                            self.subgraphs[sg].no_connect = Some(item);
-                        }
-                    }
+        for sg in 0..self.subgraphs.len() {
+            let subgraph = &mut self.subgraphs[sg];
+            if !std::mem::take(&mut subgraph.dirty) {
+                continue;
+            }
+            for &id in &subgraph.items {
+                let item = &self.table.items[id];
+                match item.ty {
+                    ItemType::NoConnect => subgraph.no_connect = Some(id),
+                    ItemType::BusWireEntry => subgraph.bus_entry = Some(id),
+                    ItemType::Pin if item.pin.as_ref().is_some_and(|p| p.electrical == PinType::Nc) => subgraph.no_connect = Some(id),
                     _ => {}
                 }
             }
             self.resolve_drivers(sg);
-            self.subgraphs[sg].dirty = false;
         }
-        self.driver_subgraphs = (0..self.subgraphs.len()).filter(|&sg| self.subgraphs[sg].driver.is_some()).collect();
+        self.driver_subgraphs = (0..).zip(&self.subgraphs).filter(|(_, subgraph)| subgraph.driver.is_some()).map(|(sg, _)| sg).collect();
     }
 }

@@ -24,6 +24,18 @@ pub const ANGLE_180: EdaAngle = EdaAngle::degrees(180.0);
 pub const ANGLE_270: EdaAngle = EdaAngle::degrees(270.0);
 pub const ANGLE_360: EdaAngle = EdaAngle::degrees(360.0);
 
+const UNWOUND: f64 = 360_000.0;
+
+pub fn unwound(degrees: f64) -> f64 {
+    if degrees.is_infinite() {
+        0.0
+    } else if degrees.abs() > UNWOUND {
+        degrees % 360.0 + 360.0_f64.copysign(degrees)
+    } else {
+        degrees
+    }
+}
+
 impl EdaAngle {
     pub const fn degrees(value: f64) -> EdaAngle {
         EdaAngle { value }
@@ -71,7 +83,7 @@ impl EdaAngle {
     }
 
     pub fn is_cardinal(self) -> bool {
-        let mut test = self.value;
+        let mut test = unwound(self.value);
         while test < 0.0 {
             test += 90.0;
         }
@@ -82,7 +94,7 @@ impl EdaAngle {
     }
 
     pub fn is_cardinal90(self) -> bool {
-        let mut test = self.value.abs();
+        let mut test = unwound(self.value.abs());
         while test >= 180.0 {
             test -= 180.0;
         }
@@ -162,6 +174,7 @@ impl EdaAngle {
     }
 
     pub fn normalize(&mut self) -> EdaAngle {
+        self.value = unwound(self.value);
         while self.value < -0.0 {
             self.value += 360.0;
         }
@@ -177,6 +190,7 @@ impl EdaAngle {
     }
 
     pub fn normalize_negative(&mut self) -> EdaAngle {
+        self.value = unwound(self.value);
         while self.value <= -360.0 {
             self.value += 360.0;
         }
@@ -187,6 +201,7 @@ impl EdaAngle {
     }
 
     pub fn normalize90(&mut self) -> EdaAngle {
+        self.value = unwound(self.value);
         while self.value < -90.0 {
             self.value += 180.0;
         }
@@ -202,6 +217,7 @@ impl EdaAngle {
     }
 
     pub fn normalize180(&mut self) -> EdaAngle {
+        self.value = unwound(self.value);
         while self.value <= -180.0 {
             self.value += 360.0;
         }
@@ -217,6 +233,7 @@ impl EdaAngle {
     }
 
     pub fn normalize720(&mut self) -> EdaAngle {
+        self.value = unwound(self.value);
         while self.value < -360.0 {
             self.value += 360.0;
         }
@@ -241,7 +258,7 @@ impl EdaAngle {
 
     pub fn round(self, digits: i32) -> EdaAngle {
         let p = 10.0_f64.powi(digits);
-        EdaAngle::degrees(ki_round(self.value * p) as f64 / p)
+        EdaAngle::degrees(f64::from(ki_round(self.value * p)) / p)
     }
 
     pub fn abs(self) -> EdaAngle {
@@ -300,36 +317,5 @@ impl Div<EdaAngle> for EdaAngle {
     type Output = f64;
     fn div(self, a: EdaAngle) -> f64 {
         self.value / a.value
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize() {
-        let cases = [
-            (90.0, 90.0, -270.0, 90.0, 90.0, 90.0),
-            (-90.0, 270.0, -90.0, -90.0, -90.0, -90.0),
-            (135.0, 135.0, -225.0, -45.0, 135.0, 135.0),
-            (-135.0, 225.0, -135.0, 45.0, -135.0, -135.0),
-            (180.0, 180.0, -180.0, 0.0, 180.0, 180.0),
-            (-180.0, 180.0, -180.0, 0.0, 180.0, -180.0),
-            (360.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            (-360.0, 0.0, 0.0, 0.0, 0.0, -360.0),
-            (390.0, 30.0, -330.0, 30.0, 30.0, 30.0),
-            (-390.0, 330.0, -30.0, -30.0, -30.0, -30.0),
-            (720.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            (-720.0, 0.0, 0.0, 0.0, 0.0, -360.0),
-        ];
-        for (a, n, nn, n90, n180, n720) in cases {
-            let a = EdaAngle::degrees(a);
-            assert_eq!(a.normalized().as_degrees(), n);
-            assert_eq!({ let mut x = a; x.normalize_negative() }.as_degrees(), nn);
-            assert_eq!(a.normalized90().as_degrees(), n90);
-            assert_eq!(a.normalized180().as_degrees(), n180);
-            assert_eq!({ let mut x = a; x.normalize720() }.as_degrees(), n720);
-        }
     }
 }

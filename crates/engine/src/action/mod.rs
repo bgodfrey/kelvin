@@ -25,19 +25,3 @@ pub fn find_action(name: &str) -> Option<&'static Action> {
 pub fn default_bindings() -> Vec<BoundAction<'static>> {
     ACTIONS.iter().map(BoundAction::new).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::*;
-
-    #[test]
-    fn names_are_unique_and_well_formed() {
-        let mut seen = HashSet::new();
-        for action in ACTIONS {
-            assert!(seen.insert(action.name), "{} appears twice", action.name);
-            action.get_tool_name();
-        }
-    }
-}

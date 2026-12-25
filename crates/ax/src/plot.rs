@@ -97,7 +97,7 @@ pub fn run(args: &[String]) -> Outcome {
                 set_option(&mut opts, name, setting)
             }),
             path if !path.starts_with("--") && board.is_none() => {
-                board = Some(path.to_string());
+                board = Some(path.to_owned());
                 Ok(())
             }
             _ => Err(format!("unknown argument {arg}\n{USAGE}")),
@@ -125,7 +125,7 @@ pub fn run(args: &[String]) -> Outcome {
 }
 
 pub fn run_drill(args: &[String]) -> Outcome {
-    let (mut offset, mut format_unset, mut rest) = (None, false, vec!["kicad-cli".to_string(), "pcb".into(), "export".into(), "drill".into()]);
+    let (mut offset, mut format_unset, mut rest) = (None, false, vec!["kicad-cli".to_owned(), "pcb".into(), "export".into(), "drill".into()]);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {

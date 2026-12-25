@@ -202,7 +202,7 @@ fn place_track(commit: &mut Commit, args: &Args, mid: Option<V2>) -> Result<(), 
     }
     let (start, end) = (point(args, "start")?, point(args, "end")?);
     if start == end {
-        return Err(CommandError::argument("end", "the end is the start: the router places nothing".to_string()));
+        return Err(CommandError::bad_argument("end", "the end is the start: the router places nothing"));
     }
     let board = commit.design().pcb();
     let start_item = pick_single_item(board, start, layer, 0);
@@ -248,7 +248,7 @@ fn add_track_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mid = point(args, "mid")?;
     let (start, end) = (point(args, "start")?, point(args, "end")?);
     if Seg::new(start, end).side(mid) == 0 {
-        return Err(CommandError::argument("mid", "the three points lie on one line".to_string()));
+        return Err(CommandError::bad_argument("mid", "the three points lie on one line"));
     }
     place_track(commit, args, Some(mid))
 }

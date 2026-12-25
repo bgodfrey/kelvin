@@ -2,7 +2,7 @@ use super::*;
 
 impl Scene {
     pub(super) fn knows(&self, handle: Handle) -> bool {
-        (handle.0 as usize) < self.slots.len()
+        handle.index() < self.slots.len()
     }
 
     pub fn translate(&mut self, handle: Handle, by: V2) {
@@ -55,7 +55,7 @@ impl Scene {
         let mut points: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
         let mut chunks = Vec::new();
         for h in handles {
-            let layer = self.slots[h.0 as usize].layer() as usize;
+            let layer = self.slots[h.index()].layer().index();
             if let Some(b) = self.slot_bounds(h.0) {
                 boxes[layer] = Some(boxes[layer].map_or(b, |known| join(known, b)));
             }
@@ -66,7 +66,7 @@ impl Scene {
             }
             chunks.extend(self.chunk_boxes(h.0).map(|(chunk, b)| (h.0, chunk, b)));
         }
-        let listed = |all: Vec<Option<(V2, V2)>>| all.into_iter().enumerate().filter_map(|(layer, b)| Some((layer as u32, b?))).collect();
+        let listed = |all: Vec<Option<(V2, V2)>>| all.into_iter().enumerate().filter_map(|(layer, b)| Some((LayerId::at(layer), b?))).collect();
         self.moving = Some(Moving { ids: handles.iter().map(|h| h.0).collect(), by: V2::ZERO, boxes: listed(boxes), points: listed(points), chunks });
         true
     }
@@ -82,7 +82,7 @@ impl Scene {
     pub(super) fn damage_moving(&mut self, before: V2) {
         let (Some(moving), Some(_)) = (&self.moving, &self.damage) else { return };
         let shift = |(lo, hi): (V2, V2), by: V2| (lo + by, hi + by);
-        let few: Vec<(u32, (V2, V2))> = if moving.ids.len() <= FEW_MOVING { moving.ids.iter().filter_map(|&id| Some((self.slots[id as usize].layer(), self.slot_bounds(id)?))).collect() } else { Vec::new() };
+        let few: Vec<(LayerId, (V2, V2))> = if moving.ids.len() <= FEW_MOVING { moving.ids.iter().filter_map(|&id| Some((self.slots[id as usize].layer(), self.slot_bounds(id)?))).collect() } else { Vec::new() };
         let list = self.damage.as_mut().expect("damage is listed here");
         if moving.ids.len() <= FEW_MOVING {
             for (layer, b) in few {
@@ -114,32 +114,32 @@ impl Scene {
         SlotsStamp(self.slots.clone())
     }
 
-    pub(crate) fn moving_points(&self) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
+    pub(crate) fn moving_points(&self) -> impl Iterator<Item = (LayerId, (V2, V2))> + '_ {
         self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
     }
 
     pub(super) fn shift_slot(&mut self, id: u32, by: V2) {
         let slot = self.slot(id);
-        let Some(layer) = self.layers.get_mut(slot.layer as usize) else { return };
-        let shift = |p: &mut [i32; 2]| {
-            p[0] = p[0].saturating_add(by.x);
-            p[1] = p[1].saturating_add(by.y);
+        let Some(layer) = self.layers.get_mut(slot.layer.index()) else { return };
+        let shift = |[x, y]: &mut [i32; 2]| {
+            *x = x.saturating_add(by.x);
+            *y = y.saturating_add(by.y);
         };
-        for prim in &mut Arc::make_mut(&mut layer.prims.items)[slot.prims.start as usize..slot.prims.end as usize] {
+        for prim in layer.prims.slice_mut(&slot.prims) {
             match prim.kind & 0xFF {
                 KIND_SEGMENT | KIND_EDGE => [&mut prim.p0, &mut prim.p1].into_iter().for_each(shift),
                 KIND_ARC => [&mut prim.p0, &mut prim.p1, &mut prim.p2].into_iter().for_each(shift),
                 _ => shift(&mut prim.p0),
             }
         }
-        for tri in &mut Arc::make_mut(&mut layer.tris.items)[slot.tris.start as usize..slot.tris.end as usize] {
+        for tri in layer.tris.slice_mut(&slot.tris) {
             tri.v.iter_mut().for_each(shift);
         }
         if !slot.prims.is_empty() {
-            layer.prims.mark(slot.prims.clone());
+            layer.prims.mark(slot.prims);
         }
         if !slot.tris.is_empty() {
-            layer.tris.mark(slot.tris.clone());
+            layer.tris.mark(slot.tris);
         }
         for placed in layer.images.iter_mut().filter(|p| p.handle == id) {
             placed.min += by;
@@ -150,18 +150,19 @@ impl Scene {
     }
 
     pub(super) fn is_moving(&self, id: u32) -> bool {
-        self.emphasis.items.get(id as usize / 4).is_some_and(|&word| (word >> ((id % 4) * 8)) & MOVING != 0)
+        EmphasisByte::of(id).read(&self.emphasis.items) & MOVING != 0
     }
 
     fn set_moving(&mut self, id: u32, on: bool) {
-        let (word, bit) = ((id / 4) as usize, MOVING << ((id % 4) * 8));
-        let Some(&current) = self.emphasis.items.get(word) else { return };
+        let EmphasisByte { word, shift } = EmphasisByte::of(id);
+        let bit = MOVING << shift;
+        let Some(&current) = self.emphasis.items.get(word as usize) else { return };
         let value = if on { current | bit } else { current & !bit };
         if value != current {
             if current == 0 {
-                self.note_lit(word as u32);
+                self.note_lit(word);
             }
-            self.emphasis.write(word as u32, value);
+            self.emphasis.write(word, value);
         }
     }
 

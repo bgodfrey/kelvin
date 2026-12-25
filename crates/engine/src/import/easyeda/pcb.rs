@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::geom::util::ki_round;
 use crate::import::common::board::set_layer_name;
 use crate::import::common::wx_log::WxLog;
@@ -24,9 +25,9 @@ use super::base::{at, convert, wx_atoi, wx_split};
 use crate::import::common::render_cache::fill_render_caches;
 use super::pcb_parser::{layer_to_ki, PcbParser};
 use super::structs::{json_optional_string_map, DocType, Document};
-use super::{zip, IoError};
+use super::zip;
 
-pub fn find_board_in_stream(name: &str, bytes: &[u8]) -> Result<Option<(Value, Document)>, IoError> {
+pub fn find_board_in_stream(name: &str, bytes: &[u8], log: &mut WxLog) -> Result<Option<(Value, Document)>, IoError> {
     let lower = name.to_lowercase();
     if lower.ends_with(".json") {
         let Ok(json) = serde_json::from_slice::<Value>(strip_bom(bytes)) else { return Ok(None) };
@@ -37,7 +38,10 @@ pub fn find_board_in_stream(name: &str, bytes: &[u8]) -> Result<Option<(Value, D
     } else if lower.ends_with(".zip") {
         let Ok(entries) = zip::read_entries(bytes) else { return Ok(None) };
         for entry in entries {
-            if let Some(found) = find_board_in_stream(&entry.name, &entry.data)? {
+            if let Some(found) = find_board_in_stream(&entry.name, &entry.data, log)? {
+                if let Some(warning) = &entry.warning {
+                    log.message(warning);
+                }
                 return Ok(Some(found));
             }
         }
@@ -59,7 +63,7 @@ pub fn can_read_board(path: &Path) -> bool {
     if !lower.ends_with(".json") && !lower.ends_with(".zip") {
         return false;
     }
-    std::fs::read(path).ok().is_some_and(|bytes| matches!(find_board_in_stream(&name, &bytes), Ok(Some(_))))
+    std::fs::read(path).ok().is_some_and(|bytes| matches!(find_board_in_stream(&name, &bytes, &mut WxLog::default()), Ok(Some(_))))
 }
 
 struct DocumentPcb {
@@ -70,15 +74,15 @@ struct DocumentPcb {
 impl DocumentPcb {
     fn from_json(json: &Value) -> Result<DocumentPcb, IoError> {
         let c_para = json_optional_string_map(json.get("c_para"))?;
-        let layers = json.get("layers").ok_or_else(|| IoError("[json.exception.out_of_range.403] key 'layers' not found".into()))?;
+        let layers = json.get("layers").ok_or_else(|| IoError::new("[json.exception.out_of_range.403] key 'layers' not found"))?;
         let Value::Array(items) = layers else {
-            return Err(IoError("[json.exception.type_error.302] type must be array".into()));
+            return Err(IoError::new("[json.exception.type_error.302] type must be array"));
         };
         let layers = items
             .iter()
             .map(|item| item.as_str().map(str::to_string))
             .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| IoError("[json.exception.type_error.302] type must be string".into()))?;
+            .ok_or_else(|| IoError::new("[json.exception.type_error.302] type must be string"))?;
         Ok(DocumentPcb { c_para, layers })
     }
 }
@@ -112,17 +116,17 @@ pub(crate) fn move_board(board: &mut Board, delta: V2) {
     }
 }
 
-pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
-    load_board(path, log).map_err(|error| error.0)
+pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
+    load_board(path, log)
 }
 
 pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let name = file_name(path);
-    let bytes = std::fs::read(path).map_err(|error| IoError(format!("Unable to read '{name}': {error}")))?;
-    let wrap = |error: IoError| IoError(format!("Error loading board '{name}': {}", error.0));
-    let (json, doc) = find_board_in_stream(&name, &bytes)
+    let bytes = std::fs::read(path).map_err(|error| IoError::new(format!("Unable to read '{name}': {error}")))?;
+    let wrap = |error: IoError| IoError::new(format!("Error loading board '{name}': {error}"));
+    let (json, doc) = find_board_in_stream(&name, &bytes, log)
         .map_err(wrap)?
-        .ok_or_else(|| IoError(format!("Unable to find a valid board in '{name}'")))?;
+        .ok_or_else(|| IoError::new(format!("Unable to find a valid board in '{name}'")))?;
     let pcb_doc = DocumentPcb::from_json(&json).map_err(wrap)?;
 
     let mut board = Board::default();
@@ -191,22 +195,22 @@ impl LibShape {
         }
         let mut package_name = format!("Unknown_{}_{}", params_root[1], params_root[2]);
         let mut params = BTreeMap::new();
-        for pair in wx_split(&params_root[3], '`').chunks_exact(2) {
-            if pair[0] == "package" {
-                package_name = pair[1].clone();
+        for [name, value] in wx_split(&params_root[3], '`').as_chunks().0 {
+            if name == "package" {
+                package_name.clone_from(value);
             }
-            params.insert(pair[0].clone(), pair[1].clone());
+            params.insert(name.clone(), value.clone());
         }
         Some(LibShape { params_root, package_name, params, children: parts })
     }
 }
 
-fn library_document(path: &Path, wrap: impl Fn(IoError) -> IoError) -> Result<(Value, Document), IoError> {
+fn library_document(path: &Path, log: &mut WxLog, wrap: impl Fn(IoError) -> IoError) -> Result<(Value, Document), IoError> {
     let name = file_name(path);
     let bytes = std::fs::read(path).unwrap_or_default();
-    find_board_in_stream(&name, &bytes)
+    find_board_in_stream(&name, &bytes, log)
         .map_err(wrap)?
-        .ok_or_else(|| IoError(format!("Unable to find valid footprints in '{name}'")))
+        .ok_or_else(|| IoError::new(format!("Unable to find valid footprints in '{name}'")))
 }
 
 fn component_package(pcb_doc: DocumentPcb, doc: &Document) -> (String, Option<BTreeMap<String, String>>) {
@@ -215,10 +219,10 @@ fn component_package(pcb_doc: DocumentPcb, doc: &Document) -> (String, Option<BT
     (package.unwrap_or_else(|| "Unknown_Unknown".to_string()), c_para)
 }
 
-pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> {
+pub fn footprint_enumerate(library_path: &Path, log: &mut WxLog) -> Result<Vec<String>, IoError> {
     let name = file_name(library_path);
-    let wrap = |error: IoError| IoError(format!("Error enumerating footprints in library '{name}': {}", error.0));
-    let (json, doc) = library_document(library_path, wrap)?;
+    let wrap = |error: IoError| IoError::new(format!("Error enumerating footprints in library '{name}': {error}"));
+    let (json, doc) = library_document(library_path, log, wrap)?;
     Ok(match doc.head.doc_type {
         DocType::Pcb | DocType::PcbModule => doc.shape.iter().filter_map(|shape| LibShape::parse(shape)).map(|lib| lib.package_name).collect(),
         DocType::PcbComponent => vec![component_package(DocumentPcb::from_json(&json).map_err(wrap)?, &doc).0],
@@ -229,8 +233,8 @@ pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> 
 pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Option<Footprint>, IoError> {
     let name = file_name(library_path);
     let wrap =
-        |error: IoError| IoError(format!("Error reading footprint '{footprint_name}' from library '{name}': {}", error.0));
-    let (json, doc) = library_document(library_path, wrap)?;
+        |error: IoError| IoError::new(format!("Error reading footprint '{footprint_name}' from library '{name}': {error}"));
+    let (json, doc) = library_document(library_path, &mut WxLog::default(), wrap)?;
     let mut parser = PcbParser::new();
     let mut footprints = BTreeMap::new();
     let footprint = match doc.head.doc_type {

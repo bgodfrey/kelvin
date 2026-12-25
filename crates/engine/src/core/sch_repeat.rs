@@ -159,7 +159,7 @@ fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let mut ids = Vec::new();
             for target in targets {
                 let Target::Item(id) = target else {
-                    return Err(CommandError::argument("ids", "a sheet pin is not repeated by this command".to_string()));
+                    return Err(CommandError::bad_argument("ids", "a sheet pin is not repeated by this command"));
                 };
                 ids.push(id);
             }
@@ -176,7 +176,7 @@ fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             (doc, sources)
         }
         None => {
-            let name = args.opt_text("document").ok_or_else(|| CommandError::argument("ids", "give ids or a document".to_string()))?;
+            let name = args.opt_text("document").ok_or_else(|| CommandError::bad_argument("ids", "give ids or a document"))?;
             let doc = commit.design().document(name)?;
             if !matches!(doc, DocId::Screen(_)) {
                 return Err(CommandError::argument("document", format!("{name} is not a schematic")));
@@ -207,7 +207,7 @@ fn item_save_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let mut saved = Vec::new();
     for target in targets {
         let Target::Item(id) = target else {
-            return Err(CommandError::argument("ids", "a sheet pin is not saved for repeat".to_string()));
+            return Err(CommandError::bad_argument("ids", "a sheet pin is not saved for repeat"));
         };
         saved.push(saved_copy(commit, doc, find_item(commit, doc, id)?));
     }

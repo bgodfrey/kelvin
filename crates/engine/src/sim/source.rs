@@ -245,30 +245,30 @@ pub fn pin_names(device_type: DeviceType) -> Vec<&'static str> {
 struct Infos(Vec<ParamInfo>);
 
 impl Infos {
-    fn add(&mut self, name: &str, value_type: ValueType, unit: &str, default: &str, description: &str) {
+    fn add(&mut self, name: &'static str, value_type: ValueType, unit: &'static str, default: &'static str, description: &'static str) {
         self.0.push(ParamInfo {
-            name: name.to_string(),
+            name: name.into(),
             value_type,
-            unit: unit.to_string(),
+            unit: unit.into(),
             category: Category::Principal,
-            default_value: default.to_string(),
-            description: description.to_string(),
+            default_value: default.into(),
+            description: description.into(),
             ..ParamInfo::default()
         });
     }
 
-    fn float(&mut self, name: &str, unit: &str, default: &str, description: &str) {
+    fn float(&mut self, name: &'static str, unit: &'static str, default: &'static str, description: &'static str) {
         self.add(name, ValueType::Float, unit, default, description);
     }
 
-    fn finish(mut self, unit: &str) -> Vec<Arc<ParamInfo>> {
+    fn finish(mut self, unit: &'static str) -> Vec<Arc<ParamInfo>> {
         for (name, info_unit, description) in [("ac", unit, "AC magnitude"), ("ph", "°", "AC phase")] {
             self.0.push(ParamInfo {
-                name: name.to_string(),
-                unit: info_unit.to_string(),
+                name: name.into(),
+                unit: info_unit.into(),
                 category: Category::Ac,
-                default_value: "0".to_string(),
-                description: description.to_string(),
+                default_value: "0".into(),
+                description: description.into(),
                 ..ParamInfo::default()
             });
         }
@@ -277,11 +277,11 @@ impl Infos {
                 [("portnum", ValueType::Int, "", "Port number"), ("z0", ValueType::Float, "Ohm", "Internal impedance")]
             {
                 self.0.push(ParamInfo {
-                    name: name.to_string(),
+                    name: name.into(),
                     value_type,
-                    unit: info_unit.to_string(),
+                    unit: info_unit.into(),
                     category: Category::SParam,
-                    description: description.to_string(),
+                    description: description.into(),
                     ..ParamInfo::default()
                 });
             }
@@ -290,14 +290,14 @@ impl Infos {
     }
 }
 
-fn controlled(gain_unit: &str, current_controlled: bool) -> Vec<Arc<ParamInfo>> {
-    let mut infos = vec![ParamInfo { name: "gain".to_string(), id: 1, unit: gain_unit.to_string(), description: "Gain".to_string(), ..ParamInfo::default() }];
+fn controlled(gain_unit: &'static str, current_controlled: bool) -> Vec<Arc<ParamInfo>> {
+    let mut infos = vec![ParamInfo { name: "gain".into(), id: 1, unit: gain_unit.into(), description: "Gain".into(), ..ParamInfo::default() }];
     if current_controlled {
         infos.push(ParamInfo {
-            name: "control".to_string(),
+            name: "control".into(),
             id: 2,
             value_type: ValueType::String,
-            description: "Controlling voltage source".to_string(),
+            description: "Controlling voltage source".into(),
             ..ParamInfo::default()
         });
     }
@@ -363,8 +363,8 @@ pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
         IVcl => return controlled("S", false),
         ICcl => return controlled("", true),
         VPwl | IPwl => {
-            let description = if unit == "V" { "Time-voltage points" } else { "Time-current points" };
-            p.add("pwl", ValueType::String, &format!("s,{unit}"), "", description);
+            let (units, description) = if unit == "V" { ("s,V", "Time-voltage points") } else { ("s,A", "Time-current points") };
+            p.add("pwl", ValueType::String, units, "", description);
         }
         VWhitenoise | IWhitenoise => {
             p.float("rms", unit, "0", "White noise RMS amplitude");

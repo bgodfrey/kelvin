@@ -127,6 +127,15 @@ MUTATIONS = {
     "ratsnest-not-as-built": [
         (PROVIDERS + "job.rs", "connectivity.rebuild_ratsnest_as_built(&mut board);", "connectivity.rebuild_ratsnest(&mut board);"),
     ],
+    "parity-netlist-only-in-full-runs": [
+        (DRC + "mod.rs", "    drc.state.netlist = source.netlist.and_then(|netlist| netlist());\n", "    drc.state.netlist = source.netlist.filter(|_| narrowing.is_none()).and_then(|netlist| netlist());\n"),
+    ],
+    "parity-findings-kept-as-items": [
+        (DRC + "merge.rs", '"track_width" | "via_diameter"', '"schematic_parity" | "track_width" | "via_diameter"'),
+    ],
+    "mixed-order-provider-merged": [
+        (DRC + "merge.rs", "        if merged.iter().any(|noted| ordered.contains(&noted.violation.provider) && self.order(&noted.violation, expr).is_none()) {\n            return None;\n        }\n", ""),
+    ],
 }
 
 

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::core::pcb_item::move_footprint;
 use crate::core::pcb_transform::{flip_item, mirror_item, set_footprint_orientation, FlipContext};
 use crate::core::pcb_item::BoardItem;
@@ -20,7 +21,6 @@ use crate::geom::V2;
 use crate::import::common::board::set_layer_name;
 use crate::import::easyeda::common::set_poly_shape;
 use crate::import::easyeda::pcb_parser::connect_drawing_shapes;
-use crate::import::easyeda::IoError;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::footprint::Footprint;
@@ -92,7 +92,7 @@ fn value_string(json: &Value, name: &str, default: &str) -> Result<String, IoErr
 fn string_map(json: &Value) -> Result<BTreeMap<String, String>, IoError> {
     match json {
         Value::Object(map) => map.iter().map(|(name, value)| Ok((name.clone(), string(value)?))).collect(),
-        other => Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(other)))),
+        other => Err(IoError::new(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(other)))),
     }
 }
 
@@ -383,7 +383,7 @@ pub fn parse_board(
                     has_data = !mime.is_empty() && !data.is_empty() && mime != "image/svg+xml";
                 }
                 if has_data {
-                    return Err(IoError("EasyEDA Pro reference images are not ported".into()));
+                    return Err(IoError::new("EasyEDA Pro reference images are not ported"));
                 }
             }
             "STRING" => {
@@ -404,7 +404,7 @@ pub fn parse_board(
                 text.base.pos = to_v2(scale_pos(location));
                 text.knockout = inverted != 0;
                 text.base.stroke_width = scale_size(strokew) as i32;
-                text.base.set_text_size(V2::new(scale_size(height * 0.6) as i32, scale_size(height * 0.7) as i32));
+                text.base.set_text_size(V2D::new(scale_size(height * 0.6), scale_size(height * 0.7)).to_v2());
                 if font != "default" {
                     fonts.get_font(&font);
                     text.base.font_name = font;
@@ -488,7 +488,7 @@ fn parse_image(board: &mut Board, line: &Value) -> Result<(), IoError> {
         let mut contour = contour;
         for i in 0..contour.point_count() {
             let pt = contour.cpoint(i);
-            contour.set_point(i, V2::new((f64::from(pt.x) * scale.x) as i32, (f64::from(pt.y) * scale.y) as i32));
+            contour.set_point(i, V2D::new(f64::from(pt.x) * scale.x, f64::from(pt.y) * scale.y).to_v2());
         }
         poly_set.add_outline(&contour);
     }
@@ -632,7 +632,7 @@ fn place_component(
                     field.text.knockout = attr.inverted != 0;
                     let text = &mut field.text.base;
                     text.stroke_width = scale_size(attr.stroke_width) as i32;
-                    text.set_text_size(V2::new(scale_size(attr.height * 0.55) as i32, scale_size(attr.height * 0.6) as i32));
+                    text.set_text_size(V2D::new(scale_size(attr.height * 0.55), scale_size(attr.height * 0.6)).to_v2());
                     align_text(text, attr.text_origin);
                 }
             }
@@ -689,7 +689,7 @@ fn fill_pour<'a>(board: &mut Board, zone_index: usize, poured: impl Iterator<Ite
         fill.boolean_add(&thermal_spokes);
         fill.fracture(true);
         let zone = &mut board.zones[zone_index];
-        let layer = zone.layers.seq()[0];
+        let layer = zone.layers.first();
         set_filled_polys(zone, layer, &fill);
         zone.is_filled = true;
     }

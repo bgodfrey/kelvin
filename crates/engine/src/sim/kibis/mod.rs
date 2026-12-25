@@ -8,7 +8,8 @@ pub mod waveform;
 #[cfg(test)]
 mod tests;
 
-use crate::sim::{Reporter, Severity, SimError};
+use crate::io_error::IoError;
+use crate::sim::{Reporter, Severity};
 
 use ibis_parser::IbisParser;
 use ibis_types::*;
@@ -317,7 +318,7 @@ impl KibisModel {
         pair: (&IbisWaveform, &IbisWaveform),
         param: &KibisParameter,
         reporter: &mut Reporter,
-    ) -> Result<String, SimError> {
+    ) -> Result<String, IoError> {
         let supply = param.supply;
         let rising_wf = self.trim_waveform(pair.0, reporter);
         let falling_wf = self.trim_waveform(pair.1, reporter);
@@ -363,8 +364,8 @@ impl KibisModel {
     }
 }
 
-fn out_of_range() -> SimError {
-    SimError("invalid vector subscript".to_string())
+fn out_of_range() -> IoError {
+    IoError::new("invalid vector subscript")
 }
 
 #[derive(Debug, Clone, PartialEq)]

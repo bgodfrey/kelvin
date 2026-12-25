@@ -51,7 +51,7 @@ pub fn run(s: &mut State, open: Open, file: &Path) {
             Some(Explorer::Directory(directory)) => files::launch(&directory),
             Some(Explorer::Command(command)) => {
                 if let Err(error) = spawn(&command) {
-                    let program = kelvin_engine::command_line::command(&command).map(|started| started.get_program().to_string_lossy().into_owned()).unwrap_or_else(|| command.clone());
+                    let program = kelvin_engine::command_line::command(&command).map_or_else(|| command, |started| started.get_program().to_string_lossy().into_owned());
                     s.say(Kind::Refusal { near: None }, "File explorer", format!("Could not start the file explorer program '{program}': {error}"));
                 }
             }

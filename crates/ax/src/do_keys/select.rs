@@ -396,7 +396,7 @@ pub(super) fn briefs_hint(full: &str) -> Option<String> {
 mod tests {
     use serde_json::{Value, json};
 
-    use crate::do_keys::{Keys, Selection, take_kept};
+    use crate::do_keys::{Keys, Selection};
 
     fn brief(summary: Value, details: Value) -> Value {
         json!({"$kelvin": "brief", "summary": summary, "details": details})
@@ -417,24 +417,6 @@ mod tests {
 
     fn used(page: &Value, asked: &str) -> Value {
         page["resolved"][asked].clone()
-    }
-
-    #[test]
-    fn a_path_that_skips_a_brief_wrapper_reads_its_details_and_names_the_path_used() {
-        let rules = json!([{"rule": "clearance", "n": 2}]);
-        let exact = read(&nested(), "/check/details/drc/rules").unwrap();
-        assert_eq!(exact["result"], rules);
-        assert!(exact.get("resolved").is_none(), "{exact}");
-        for asked in ["/check/drc/rules", "/drc/rules", "/result/check/drc/rules", "/snapshot/check/drc/rules", "/params/snapshot/check/drc/rules", "/result/check/details/drc/rules"] {
-            let page = read(&nested(), asked).unwrap();
-            assert_eq!(page["result"], rules, "{asked}");
-            assert_eq!(page["select"], asked);
-            assert_eq!(used(&page, asked), json!("/check/details/drc/rules"), "{page}");
-        }
-        let twin = read(&nested(), "/check/drc/errors").unwrap();
-        assert_eq!((&twin["result"], used(&twin, "/check/drc/errors")), (&json!(1), json!("/check/details/drc/errors")), "{twin}");
-        let only_summary = read(&nested(), "/check/drc/count").unwrap();
-        assert_eq!(used(&only_summary, "/check/drc/count"), json!("/check/summary/drc/count"), "{only_summary}");
     }
 
     #[test]
@@ -498,39 +480,4 @@ mod tests {
         assert!(empty.get("resolved").is_none(), "{empty}");
     }
 
-    #[test]
-    fn the_details_of_a_top_level_brief_answer_the_shapes_the_reply_suggested_and_never_its_lost_summary() {
-        let details = json!({"drc": {"rules": [{"rule": "clearance"}]}});
-        let mut reply = json!({"result": {"drc": {"rules": [{"rule": "clearance"}]}}, "detail_bytes": 40, "result_kept": details.to_string()});
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        assert!(reply["hint"].as_str().unwrap().contains("select:\"/drc/rules\""), "{reply}");
-        for asked in ["/details/drc/rules", "/result/drc/rules", "/result/details/drc/rules"] {
-            let page = keys.read_kept("r1", 0, Some(&Selection::One(asked.to_owned()))).unwrap();
-            assert_eq!(page["result"], json!([{"rule": "clearance"}]), "{asked}");
-            assert_eq!(page["resolved"][asked], json!("/drc/rules"));
-        }
-        let lost = keys.read_kept("r1", 0, Some(&Selection::One("/summary/drc".to_owned()))).unwrap_err();
-        assert!(lost.contains("keeps the details of a brief") && lost.ends_with(": drc"), "{lost}");
-        let plain = read(&details, "/details/drc/rules").unwrap_err();
-        assert!(plain.contains("has no /details/drc/rules. At root: drc"), "{plain}");
-    }
-
-    #[test]
-    fn a_nested_brief_hint_names_the_select_paths_and_the_snapshot_path_and_keeps_the_original() {
-        let full = nested();
-        let mut reply = json!({"result": {"check": {"drc": {"errors": 1}}}, "result_bytes": 900, "nested_briefs": true, "result_kept": full.to_string()});
-        let mut keys = Keys::default();
-        take_kept(&mut reply, &mut keys);
-        let hint = reply["hint"].as_str().unwrap();
-        for part in ["/check is a brief", "/check/details (keys: drc, erc)", "/check/details/drc or the shorter /check/drc", "params.snapshot.check.details", "snapshot:\"r1\""] {
-            assert!(hint.contains(part), "{part}: {hint}");
-        }
-        assert!(reply.get("nested_briefs").is_none() && reply.get("result_kept").is_none(), "{reply}");
-        assert_eq!(keys.snapshot("r1").unwrap(), full);
-        let mut quoted = json!({"nested_briefs": true, "result_kept": json!({"rows": [{"a b": brief(json!(1), json!({"x": 1}))}]}).to_string()});
-        take_kept(&mut quoted, &mut keys);
-        let hint = quoted["hint"].as_str().unwrap();
-        assert!(hint.contains("/rows/0/a b is a brief") && hint.contains("params.snapshot.rows[0][\"a b\"].details"), "{hint}");
-    }
 }

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/edit_tool.cpp (EDIT_TOOL::Init: the entries that the edit tool adds to the context menu of the selection tool, and the Position, Shape Modification and Attributes submenus).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
@@ -9,6 +9,7 @@ use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_DIM_ALIGNED_T, PCB_DIM_CENTER_T, P
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
 
+use super::picked;
 use super::{Condition, Entry, Kind, always, board_has_items, board_properties, more_than_one, not_empty, tool_active};
 use crate::shell::{State, View};
 
@@ -89,10 +90,8 @@ pub(super) fn board_of(s: &State) -> Option<&Board> {
 
 pub(super) fn parts(s: &State) -> Vec<Part> {
     let Some(board) = board_of(s) else { return Vec::new() };
-    let wanted: HashSet<Kiid> = s.shown_selection().into_iter().collect();
-    item::all_items(board)
-        .into_iter()
-        .filter(|id| wanted.contains(&id.uuid(board)))
+    picked::board_items(s)
+        .iter()
         .map(|id| Part { kind: id.kicad_type(board), shape: if let ItemRef::PcbShape(shape) = id.view(board) { Some(shape.base.shape) } else { None } })
         .collect()
 }
@@ -152,12 +151,15 @@ fn group_mirrorable(board: &Board, kinds: &HashMap<Kiid, i32>, members: &[Kiid],
 
 fn selection_mirrorable(s: &State) -> bool {
     let Some(board) = board_of(s) else { return false };
-    let wanted: HashSet<Kiid> = s.shown_selection().into_iter().collect();
-    let kinds: HashMap<Kiid, i32> = item::all_items(board).into_iter().map(|id| (id.uuid(board), id.kicad_type(board))).collect();
-    wanted.iter().any(|id| match kinds.get(id) {
-        Some(&PCB_GROUP_T) => board.groups.iter().find(|group| group.uuid == *id).is_some_and(|group| group_mirrorable(board, &kinds, &group.members, 0)),
-        Some(kind) => MIRRORABLE_TYPES.contains(kind),
-        None => false,
+    let found = picked::board_items(s);
+    let mut kinds: Option<HashMap<Kiid, i32>> = None;
+    found.iter().any(|id| match id.kicad_type(board) {
+        PCB_GROUP_T => {
+            let uuid = id.uuid(board);
+            let kinds = kinds.get_or_insert_with(|| item::all_items(board).into_iter().map(|id| (id.uuid(board), id.kicad_type(board))).collect());
+            board.groups.iter().find(|group| group.uuid == uuid).is_some_and(|group| group_mirrorable(board, kinds, &group.members, 0))
+        }
+        kind => MIRRORABLE_TYPES.contains(&kind),
     })
 }
 

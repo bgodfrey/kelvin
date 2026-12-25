@@ -139,7 +139,7 @@ impl Draft {
             };
             row().gap(8.0).items_center().child(row().w(CHECK_W).child(check)).child(name).child(kind)
         });
-        let rows: Vec<El> = rows.collect();
+        let rows = rows;
         let full = self.layers.iter().filter(|l| l.id.starts_with("User.")).count() >= USER_LAYERS;
         col()
             .gap(8.0)

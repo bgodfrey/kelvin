@@ -11,7 +11,7 @@ use crate::core::sch_item::move_item;
 use crate::font::strings::{escape_string, unescape_string, EscapeContext};
 use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
-use crate::geom::{V2, V2L};
+use crate::geom::{V2, V2D, V2L};
 use crate::kiid::Kiid;
 use crate::sch::bounding_box::{
     bus_entry_bbox, field_drawn_pos, field_shown_text, junction_bbox, label_bbox, line_bbox, shape_bbox, symbol_bbox,
@@ -139,7 +139,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
         loader.load_drawing(drawing, &mut imported)?;
     }
     let saved = write_symbol_lib(&cache_library(&loader.cache));
-    imported.library = parse_symbol_lib(&saved).map_err(|error| EagleError::Io(error.to_string()))?;
+    imported.library = parse_symbol_lib(&saved).map_err(|error| EagleError::Io(error.to_string().into()))?;
     update_symbol_links(&mut imported);
     imported.schematic.refresh_hierarchy();
     Ok(imported)
@@ -275,7 +275,7 @@ impl Loader<'_> {
         let name = esheet.description.as_ref().map_or_else(|| file_stem.clone(), |description| description.text.clone());
         let file_name = format!("{}.kicad_sch", replace_illegal_file_name_chars_hex(&file_stem).replace(' ', "_"));
         if !esheet.moduleinsts.is_empty() {
-            return Err(EagleError::Io("Eagle module instances are not ported: no file of the corpus has one.".to_string()));
+            return Err(EagleError::Io("Eagle module instances are not ported: no file of the corpus has one.".into()));
         }
         if let Some(plain) = &esheet.plain {
             for polygon in &plain.polygons {
@@ -489,7 +489,7 @@ impl Loader<'_> {
         }
         symbol.field_mut(FieldId::Reference).set_text(&reference);
         let Some(&user_value) = self.user_value.get(&lib_id_symbol_name) else {
-            return Err(EagleError::Io(format!("map::at: no user value for '{lib_id_symbol_name}'")));
+            return Err(EagleError::Io(format!("map::at: no user value for '{lib_id_symbol_name}'").into()));
         };
         if unit_count > 1 {
             self.eagle_symbol_field_attributes(instance, ">NAME", &mut symbol, FieldId::Reference);
@@ -561,7 +561,7 @@ impl Loader<'_> {
         for (name, evariant) in &epart.variants {
             let mut variant = Variant { name: name.clone(), dnp: evariant.populate == Some(false), ..Variant::default() };
             if let Some(value) = &evariant.value {
-                variant.fields.insert(FieldId::Value.canonical_name(), value.clone());
+                variant.fields.insert(FieldId::Value.canonical_name().to_owned(), value.clone());
             }
             if let Some(technology) = &evariant.technology {
                 let Some(attributes) = self.technology_attributes(epart, technology) else { continue };
@@ -748,7 +748,7 @@ const MARKER_SHAPE_SIZE: i64 = 13;
 
 pub(crate) fn page_size_iu(screen: &Screen) -> V2 {
     let (width, height) = page_size_mils(screen);
-    V2::new((width * IU_PER_MILS) as i32, (height * IU_PER_MILS) as i32)
+    V2D::new(width * IU_PER_MILS, height * IU_PER_MILS).to_v2()
 }
 
 fn page_size_mils(screen: &Screen) -> (f64, f64) {

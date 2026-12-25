@@ -1,60 +1,39 @@
 // Port of KiCad 10.0.8 plugins/3d/vrml/wrlfacet.cpp.
 
+use crate::geom::xyz::{add, cross, dot, sub};
+
 const LOWER_LIMIT: f64 = 1e-12;
 
 type Vec3 = [f32; 3];
 
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(x: Vec3, y: Vec3) -> Vec3 {
-    [x[1] * y[2] - y[1] * x[2], x[2] * y[0] - y[2] * x[0], x[0] * y[1] - y[0] * x[1]]
-}
-
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn scale(v: Vec3, s: f32) -> Vec3 {
-    [v[0] * s, v[1] * s, v[2] * s]
-}
-
-fn negate(v: Vec3) -> Vec3 {
-    [-v[0], -v[1], -v[2]]
-}
-
-fn degenerate(pts: &[Vec3; 3]) -> bool {
+fn degenerate([a, b, c]: [Vec3; 3]) -> bool {
     let d2 = |a: Vec3, b: Vec3| {
-        let dx = f64::from(b[0]) - f64::from(a[0]);
-        let dy = f64::from(b[1]) - f64::from(a[1]);
-        let dz = f64::from(b[2]) - f64::from(a[2]);
-        dx * dx + dy * dy + dz * dz
+        let d = sub(b.map(f64::from), a.map(f64::from));
+        dot(d, d)
     };
-    d2(pts[0], pts[1]) < LOWER_LIMIT || d2(pts[0], pts[2]) < LOWER_LIMIT || d2(pts[1], pts[2]) < LOWER_LIMIT
+    d2(a, b) < LOWER_LIMIT || d2(a, c) < LOWER_LIMIT || d2(b, c) < LOWER_LIMIT
 }
 
 fn calc_tri_norm(p1: Vec3, p2: Vec3, p3: Vec3) -> Vec3 {
-    let pts = [p1, p2, p3];
-    if degenerate(&pts) {
+    if degenerate([p1, p2, p3]) {
         return [0.0; 3];
     }
-    let mut tri = cross(sub(pts[2], pts[0]), sub(pts[1], pts[0]));
-    let dn = (tri[0] * tri[0] + tri[1] * tri[1] + tri[2] * tri[2]).sqrt();
+    let mut tri = cross(sub(p3, p1), sub(p2, p1));
+    let dn = dot(tri, tri).sqrt();
     if f64::from(dn) > LOWER_LIMIT {
-        tri = [tri[0] / dn, tri[1] / dn, tri[2] / dn];
+        tri = tri.map(|c| c / dn);
     }
     tri
 }
 
 fn calc_cos_angle(p1: Vec3, p2: Vec3, p3: Vec3) -> f32 {
     let d = sub(p2, p1);
-    let p12 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let p12 = dot(d, d);
     let l12 = p12.sqrt();
     let d = sub(p3, p2);
-    let p23 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let p23 = dot(d, d);
     let d = sub(p3, p1);
-    let p13 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let p13 = dot(d, d);
     let l13 = p13.sqrt();
     let dn = 2.0 * l12 * l13;
     if f64::from(dn) < LOWER_LIMIT {
@@ -113,7 +92,7 @@ impl Facet {
 
     fn push_weight(&mut self, a1: f32, p: [Vec3; 3], max_v: &mut f32) {
         let a2 = calc_cos_angle(p[1], p[0], p[2]).acos();
-        let wnorm = scale(self.face_normal, a1 * a2);
+        let wnorm = self.face_normal.map(|c| c * (a1 * a2));
         self.vnweight.push(wnorm);
         for c in wnorm {
             if c.abs() > *max_v {
@@ -131,13 +110,12 @@ impl Facet {
         self.face_normal = calc_tri_norm(p[1], p[0], p[2]);
         self.vnweight.clear();
         let mut sum = [0.0_f32; 3];
-        for i in 1..nv {
-            let c = cross(self.vertices[i - 1], self.vertices[i]);
-            sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2]];
+        for (&a, &b) in self.vertices.iter().zip(&self.vertices[1..]) {
+            sum = add(sum, cross(a, b));
         }
         let a1 = dot(self.face_normal, sum).abs();
         let a2 = calc_cos_angle(p[1], p[0], p[2]).acos();
-        let wnorm = scale(self.face_normal, a1 * a2);
+        let wnorm = self.face_normal.map(|c| c * (a1 * a2));
         self.vnweight.push(wnorm);
         let mut max_v = wnorm[0].abs();
         for c in [wnorm[1], wnorm[2]] {
@@ -174,15 +152,15 @@ impl Facet {
             let thrs = calc_cos_angle([0.0; 3], self.face_normal, fp1);
             if crease_limit <= thrs {
                 if let Some(weighted) = facet.weighted_normal(index) {
-                    norm = [norm[0] + weighted[0], norm[1] + weighted[1], norm[2] + weighted[2]];
+                    norm = add(norm, weighted);
                 }
             }
         }
-        let dn = (norm[0] * norm[0] + norm[1] * norm[1] + norm[2] * norm[2]).sqrt();
+        let dn = dot(norm, norm).sqrt();
         if f64::from(dn) > LOWER_LIMIT {
-            norm = [norm[0] / dn, norm[1] / dn, norm[2] / dn];
+            norm = norm.map(|c| c / dn);
         }
-        if norm[0].abs() < 0.5 && norm[1].abs() < 0.5 && norm[2].abs() < 0.5 {
+        if norm.iter().all(|c| c.abs() < 0.5) {
             norm = self.face_normal;
         }
         self.norms[idx] = norm;
@@ -207,7 +185,7 @@ impl Facet {
             return;
         }
         for w in &mut self.vnweight {
-            *w = [w[0] / max_value, w[1] / max_value, w[2] / max_value];
+            *w = w.map(|c| c / max_value);
         }
     }
 
@@ -223,7 +201,7 @@ impl Facet {
             if ccw {
                 out.normals.extend([self.norms[a], self.norms[b], self.norms[c]]);
             } else {
-                out.normals.extend([negate(self.norms[a]), negate(self.norms[b]), negate(self.norms[c])]);
+                out.normals.extend([self.norms[a], self.norms[b], self.norms[c]].map(|norm| norm.map(|c| -c)));
             }
             if !self.colors.is_empty() {
                 out.colors.extend([color(a), color(b), color(c)]);
@@ -266,10 +244,10 @@ pub fn calc_shape(facets: &mut [Facet], ccw: bool, crease_limit: f32) -> Option<
             }
         }
     }
-    for (index, list) in flist.iter().enumerate() {
+    for (index, list) in (0..).zip(flist.iter()) {
         for &f in list {
             let mut facet = std::mem::take(&mut facets[f]);
-            facet.calc_vertex_normal(index as i32, facets, list, f, crease_limit);
+            facet.calc_vertex_normal(index, facets, list, f, crease_limit);
             facets[f] = facet;
         }
     }

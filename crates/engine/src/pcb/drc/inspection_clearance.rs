@@ -41,7 +41,7 @@ impl Inspector<'_> {
 
     fn single_pad(&self, footprint: ItemId) -> ItemId {
         let ItemId::Footprint(index) = footprint else { return footprint };
-        let fp = &self.board.board.footprints[index as usize];
+        let fp = self.board.board.footprint(index);
         let mut found: Option<usize> = None;
         for (pad_index, pad) in fp.pads.iter().enumerate() {
             match found {
@@ -87,7 +87,7 @@ impl Inspector<'_> {
             let layer = if zone.is_on_layer(board, active) {
                 active
             } else if zone.layer_set(board).count() > 0 {
-                zone.layer_set(board).seq()[0]
+                zone.layer_set(board).first()
             } else {
                 UNDEFINED_LAYER
             };
@@ -159,7 +159,7 @@ impl Inspector<'_> {
             if copper_intersection.contains(active) {
                 layers.push(active);
             }
-            layers.extend(copper_intersection.seq().into_iter().filter(|&layer| layer != active));
+            layers.extend(copper_intersection.seq().filter(|&layer| layer != active));
             let fill = |layer: PcbLayerId, lines: &mut Vec<String>| {
                 self.report_header(lines, "Clearance resolution for:", &[a, b], Some(layer));
                 if same_net {
@@ -201,7 +201,7 @@ impl Inspector<'_> {
                 let dp_intersection = ac.layer_set(board).and(bc.layer_set(board)).and(Lset::all_cu());
                 let mut dp_layer = active;
                 if !dp_intersection.contains(dp_layer) && dp_intersection.any() {
-                    dp_layer = dp_intersection.seq()[0];
+                    dp_layer = dp_intersection.first();
                 }
                 let mut page = ReportPage::new("Diff Pair");
                 let lines = &mut page.lines;

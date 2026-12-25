@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sch_io/cadstar/cadstar_sch_archive_loader.cpp (loadSheets, loadHierarchicalSheetPins,
 // loadSheetAndChildSheets, loadChildSheets, findOrphanSheets, getSheetNumber, getFigureExtentsKiCad).
 
+use crate::io_error::IoError;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::common::KiidPath;
@@ -14,7 +15,7 @@ use crate::sch::text::Text;
 use crate::sch::transform::sheet_autoplace_fields;
 
 use super::super::common::string_utils::replace_illegal_file_name_chars_hex;
-use super::archive::{IoError, Result};
+use super::archive::Result;
 use super::archive_items::Figure;
 use super::sch_load::{ItemRef, PinRef, SchLoad, SheetRef};
 use super::sch_loader_symdef::TextKind;
@@ -43,11 +44,11 @@ impl SchLoad<'_> {
             self.sheet_paths.insert(root_sheet_id.clone(), root_path.clone());
             self.load_child_sheets(root_sheet_id, 0, &root_path)?;
         } else if self.l.a.header.format.type_ == "SYMBOL" {
-            return Err(IoError(
-                "The selected file is a CADSTAR symbol library. It does not contain a schematic design so cannot be imported/opened in this way.".to_string(),
+            return Err(IoError::new(
+                "The selected file is a CADSTAR symbol library. It does not contain a schematic design so cannot be imported/opened in this way.",
             ));
         } else {
-            return Err(IoError("The CADSTAR schematic might be corrupt: there is no root sheet.".to_string()));
+            return Err(IoError::new("The CADSTAR schematic might be corrupt: there is no root sheet."));
         }
         Ok(())
     }
@@ -97,7 +98,7 @@ impl SchLoad<'_> {
         if self.sheet_map.contains_key(cadstar_sheet_id) {
             return Ok(());
         }
-        let name = self.l.a.sheets.sheet_names.get(cadstar_sheet_id).cloned().ok_or_else(|| IoError("invalid map<K, T> key".to_string()))?;
+        let name = self.l.a.sheets.sheet_names.get(cadstar_sheet_id).cloned().ok_or_else(|| IoError::new("invalid map<K, T> key"))?;
         let sheet_num = self.get_sheet_number(cadstar_sheet_id);
         let filename = format!("{}.kicad_sch", replace_illegal_file_name_chars_hex(&format!("{}_{:02}", self.file_stem, sheet_num)));
 
@@ -142,7 +143,7 @@ impl SchLoad<'_> {
             }
             if block.assoc_layer_id == "NO_LINK" {
                 if !block.figures.is_empty() {
-                    let sheet_name = self.l.a.sheets.sheet_names.get(cadstar_sheet_id).cloned().ok_or_else(|| IoError("invalid map<K, T> key".to_string()))?;
+                    let sheet_name = self.l.a.sheets.sheet_names.get(cadstar_sheet_id).cloned().ok_or_else(|| IoError::new("invalid map<K, T> key"))?;
                     self.log.error(&format!(
                         "The block ID {} (Block name: '{}') is drawn on sheet '{}' but is not linked to another sheet in the design. KiCad requires all sheet symbols to be associated to a sheet, so the block was not loaded.",
                         block.id, block.name, sheet_name
@@ -151,7 +152,7 @@ impl SchLoad<'_> {
                 continue;
             }
             let Some(first_figure) = block.figures.values().next() else {
-                return Err(IoError(format!(
+                return Err(IoError::new(format!(
                     "The CADSTAR schematic might be corrupt: Block {} references a child sheet but has no Figure defined.",
                     block.id
                 )));

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::io_error::IoError;
 use super::block_types::{Block, RawBoard};
 use super::blocks::{BlockParser, Parsed};
 use super::header::{parse_header, sentinel_keys};
@@ -40,9 +41,9 @@ fn counts_as_object(block_type: u8) -> bool {
     )
 }
 
-fn wrap_error(message: String, position: usize, magic: Option<u32>) -> String {
+fn wrap_error(error: &IoError, position: usize, magic: Option<u32>) -> IoError {
     let magic = magic.map_or_else(|| "Unknown".to_string(), |magic| alt_hex(u64::from(magic), 10));
-    format!("Error parsing Allegro file: {message}\nStream position: {}\nFile magic: {magic}\n", alt_hex(position as u64, 10))
+    IoError::new(format!("Error parsing Allegro file: {error}\nStream position: {}\nFile magic: {magic}\n", alt_hex(position as u64, 10)))
 }
 
 fn read_objects(stream: &mut FileStream, board: &mut RawBoard, x27_end: usize) -> R<()> {
@@ -67,7 +68,7 @@ fn read_objects(stream: &mut FileStream, board: &mut RawBoard, x27_end: usize) -
                 }
                 if next_byte > 0x00 && next_byte <= 0x3E {
                     let mut block_start = scan_pos;
-                    if block_start % 4 != 0 {
+                    if !block_start.is_multiple_of(4) {
                         block_start -= block_start % 4;
                     }
                     stream.seek(block_start)?;
@@ -83,12 +84,12 @@ fn read_objects(stream: &mut FileStream, board: &mut RawBoard, x27_end: usize) -
         }
         match parsed {
             Parsed::Unknown => {
-                return Err(format!(
+                return Err(IoError::new(format!(
                     "Do not have parser for block index {} type {} available at offset {}",
                     object_keys.len() + 1,
                     alt_hex(u64::from(block_type_byte), 2),
                     alt_hex(offset as u64, 10)
-                ));
+                )));
             }
             Parsed::Block(block) => {
                 if counts_as_object(block.block_type) {
@@ -109,14 +110,14 @@ pub fn parse(data: &[u8]) -> R<RawBoard> {
     let mut stream = FileStream::new(data);
     let (header, fmt_ver) = match parse_header(&mut stream) {
         Ok(parsed) => parsed,
-        Err(message) => return Err(wrap_error(message, stream.position(), None)),
+        Err(error) => return Err(wrap_error(&error, stream.position(), None)),
     };
     if fmt_ver == FmtVer::PreV16 {
         let version = wx(&header.allegro_version);
-        return Err(format!(
+        return Err(IoError::new(format!(
             "This file was created with {}, which uses a binary format that predates Allegro 16.0 and is not supported by this importer.\n\nTo import this design, open it in Cadence Allegro PCB Editor version 16.0 or later and re-save, then import the resulting file.",
             version.trim()
-        ));
+        )));
     }
     let magic = header.magic;
     let string_count = header.string_count;
@@ -140,6 +141,6 @@ pub fn parse(data: &[u8]) -> R<RawBoard> {
     })();
     match result {
         Ok(()) => Ok(board),
-        Err(message) => Err(wrap_error(message, stream.position(), Some(magic))),
+        Err(error) => Err(wrap_error(&error, stream.position(), Some(magic))),
     }
 }

@@ -64,26 +64,3 @@ fn open_window(app: &str, project: Option<&PathBuf>, adapter: &str) -> Opened {
     let _ = child.wait();
     opened
 }
-
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app interactive_bench_first_presented_frame_on_both_adapters -- --ignored: opens kelvin-app windows on the desktop: run from the user's session (run-interactive-tests.cmd one interactive_bench)"]
-fn interactive_bench_first_presented_frame_on_both_adapters() {
-    let app = std::env::var("KELVIN_BENCH_APP").unwrap_or_else(|_| DEFAULT_APP.to_owned());
-    let board = std::env::var_os("KELVIN_BENCH_BOARD").map_or_else(|| PathBuf::from(crate::test_ref::demo("jetson-agx-thor-baseboard")), PathBuf::from);
-    let scratch = crate::test_ref::scratch("interactive-bench");
-    let project = copy_board(&board, &scratch.join("board"));
-    let present = std::env::var("RUNE_PRESENT_MODE").unwrap_or_else(|_| "unset (AutoVsync)".to_owned());
-    println!("interactive_bench: app {app}, board {}, RUNE_PRESENT_MODE {present}", project.display());
-    for adapter in ADAPTERS {
-        for run in 1..=RUNS {
-            let start = open_window(&app, None, adapter);
-            println!("interactive_bench: {adapter} run {run}: no board: first frame {:?} ms after start (app clock), {:.0} ms wall from spawn; GPU {}", start.first_frame_ms, start.wall_ms, start.gpu);
-            let opened = open_window(&app, Some(&project), adapter);
-            println!(
-                "interactive_bench: {adapter} run {run}: board: first frame {:?} ms, first full frame {:?} ms after start (app clock), {:.0} ms wall from spawn; GPU {}",
-                opened.first_frame_ms, opened.full_frame_ms, opened.wall_ms, opened.gpu
-            );
-        }
-    }
-    let _ = std::fs::remove_dir_all(&scratch);
-}

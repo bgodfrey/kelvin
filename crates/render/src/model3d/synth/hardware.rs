@@ -3,7 +3,7 @@ use super::chips::distance;
 use super::leaded::{gull_wing, side_of};
 use super::local::{Local, LocalPad, Rect};
 use super::marking::{print, shown, upright_reading, Reading};
-use super::mesh::{circle, rounded_rect, shift, triangulate, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, rounded_rect, shift, triangulate, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette::{self, Finish};
 
@@ -27,12 +27,12 @@ fn or_estimate(builder: &mut Builder, known: Option<f32>, guess: f32) -> f32 {
 fn metal_pads(builder: &mut Builder, local: &Local, body: Rect, height: f32) {
     for pad in local.electrical() {
         if pad.through_hole {
-            leg(builder, local, [pad.at[0], pad.at[1], 0.3], pad.at, lead_radius(pad).min(0.45));
+            leg(builder, local, at_height(pad.at, 0.3), pad.at, lead_radius(pad).min(0.45));
         } else if let Some(side) = side_of(pad, body) {
             gull_wing(builder, body.center(), &side, 0.02, height.min(1.4), 0.2);
         } else {
             let area = pad.area.inflated(-0.05);
-            builder.boxed(palette::TIN, &Frame::IDENTITY, [area.min[0], area.min[1], 0.0], [area.max[0], area.max[1], 0.1]);
+            builder.boxed(palette::TIN, &Frame::IDENTITY, at_height(area.min, 0.0), at_height(area.max, 0.1));
         }
     }
 }
@@ -75,16 +75,16 @@ pub fn can_crystal(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opt
     }
     let tall = name.labelled("H").unwrap_or(if name.has("4h") || name.has("-s") { 4.1 } else { 13.4 });
     let centre = body.center();
-    let size = body.size();
+    let [width, height] = body.size();
     let stadium = |inset: f32| {
-        let (w, h) = (size[0] - 2.0 * inset, size[1] - 2.0 * inset);
+        let (w, h) = (width - 2.0 * inset, height - 2.0 * inset);
         shift(&rounded_rect(w, h, w.min(h) / 2.0, 12), centre)
     };
     builder.loft(palette::STEEL, &Frame::IDENTITY, &[(stadium(0.0), 0.35), (stadium(0.0), 0.85)], true, true);
     builder.loft(palette::ALUMINIUM, &Frame::IDENTITY, &[(stadium(0.28), 0.85), (stadium(0.28), tall - 0.25), (stadium(0.55), tall)], false, true);
     body_label(builder, local, palette::PLASTIC_DARK, body.inflated(-0.9), tall + 0.01, 0.3);
     for pad in pads {
-        leg(builder, local, [pad.at[0], pad.at[1], 0.5], pad.at, 0.22);
+        leg(builder, local, at_height(pad.at, 0.5), pad.at, 0.22);
     }
     Some(())
 }
@@ -109,14 +109,14 @@ pub fn tact_switch(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opt
 pub fn usb_receptacle(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
     let body = local.body()?;
     let pads = local.pad_bounds()?;
-    let toward = [body.center()[0] - pads.center()[0], body.center()[1] - pads.center()[1]];
-    let horizontal = toward[0].abs() > toward[1].abs();
-    let direction: V2f = if horizontal { [toward[0].signum(), 0.0] } else { [0.0, if toward[1] > 0.0 { 1.0 } else { -1.0 }] };
+    let [toward_x, toward_y] = [body.center()[0] - pads.center()[0], body.center()[1] - pads.center()[1]];
+    let horizontal = toward_x.abs() > toward_y.abs();
+    let direction: V2f = if horizontal { [toward_x.signum(), 0.0] } else { [0.0, if toward_y > 0.0 { 1.0 } else { -1.0 }] };
     let (depth, across) = if horizontal { (body.width(), body.height()) } else { (body.height(), body.width()) };
     let type_c = name.has("type-c") || name.has("usb-c") || name.has("usb_c") || name.has("typec");
     let tall = or_estimate(builder, name.labelled("H"), if type_c { 3.3 } else if name.has("micro") { 2.9 } else { (across * 0.55).clamp(3.0, 8.0) });
-    let centre = body.center();
-    let frame = Frame::side([centre[0], centre[1], 0.0], direction);
+    let [centre_x, centre_y] = body.center();
+    let frame = Frame::side([centre_x, centre_y, 0.0], direction);
     let outline = |w: f32, h: f32, z: f32, r: f32| shift(&rounded_rect(h, w, r, 8), [z, 0.0]);
     let radius = if type_c { tall * 0.46 } else { 0.35 };
     let shell = outline(across, tall, tall / 2.0 + 0.05, radius);
@@ -155,19 +155,19 @@ pub fn connector(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Optio
         }
         let inner = body.inflated(-wall);
         if inner.width() > 0.2 && inner.height() > 0.2 {
-            builder.boxed(palette::CAVITY, &Frame::IDENTITY, [inner.min[0], inner.min[1], tall * 0.4], [inner.max[0], inner.max[1], tall * 0.4 + 0.012]);
+            builder.boxed(palette::CAVITY, &Frame::IDENTITY, at_height(inner.min, tall * 0.4), at_height(inner.max, tall * 0.4 + 0.012));
         }
-        let contacts: Vec<&LocalPad> = local.electrical().collect();
-        for pad in &contacts {
-            let at = inner.nearest_inside(pad.at, 0.15);
+        let contacts = local.electrical();
+        for pad in contacts {
+            let [at_x, at_y] = inner.nearest_inside(pad.at, 0.15);
             let thin = (pad.size()[0].min(pad.size()[1]) * 0.35).clamp(0.08, 0.5);
-            builder.boxed(palette::GOLD, &Frame::IDENTITY, [at[0] - thin / 2.0, at[1] - thin / 2.0, tall * 0.4], [at[0] + thin / 2.0, at[1] + thin / 2.0, tall * 0.82]);
+            builder.boxed(palette::GOLD, &Frame::IDENTITY, [at_x - thin / 2.0, at_y - thin / 2.0, tall * 0.4], [at_x + thin / 2.0, at_y + thin / 2.0, tall * 0.82]);
         }
     } else {
         builder.body(finish, &Frame::IDENTITY, body.center(), body.size(), [tall * 0.4, tall], 0.2, 0.12);
         if cage {
             let inner = body.inflated(-wall);
-            builder.boxed(palette::CAVITY, &Frame::IDENTITY, [inner.min[0], inner.min[1], tall], [inner.max[0], inner.max[1], tall + 0.012]);
+            builder.boxed(palette::CAVITY, &Frame::IDENTITY, at_height(inner.min, tall), at_height(inner.max, tall + 0.012));
         }
     }
     metal_pads(builder, local, body, tall * 0.35);
@@ -180,12 +180,12 @@ pub fn spacer(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
     let ring = local.pads.iter().map(|pad| pad.size()[0].min(pad.size()[1])).fold(0.0f32, f32::max);
     let outer = (if ring > drill + 0.5 { ring * 0.88 } else { drill + 2.0 }) / 2.0;
     let inner = (drill / 2.0).min(outer - 0.3);
-    let centre = local.pads.first().map_or([0.0, 0.0], |pad| pad.at);
-    let frame = Frame::at([centre[0], centre[1], 0.0]);
+    let [centre_x, centre_y] = local.pads.first().map_or([0.0, 0.0], |pad| pad.at);
+    let frame = Frame::at([centre_x, centre_y, 0.0]);
     let profile = [[inner, 0.0], [outer - 0.15, 0.0], [outer, 0.15], [outer, tall - 0.15], [outer - 0.15, tall], [inner, tall], [inner, 0.0]];
-    for pair in profile.windows(2) {
+    for &[a, b] in profile.array_windows() {
         let ring_of = |p: V2f| (circle(p[0], 36), p[1]);
-        builder.loft(palette::BRASS, &frame, &[ring_of(pair[0]), ring_of(pair[1])], false, false);
+        builder.loft(palette::BRASS, &frame, &[ring_of(a), ring_of(b)], false, false);
     }
     Some(())
 }
@@ -213,14 +213,14 @@ pub fn trimmer(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<
     let label = if along_x { Rect { min: [centre[0] - long / 2.0 + radius * 3.0, centre[1] - short / 2.0], max: [centre[0] + long / 2.0, centre[1] + short / 2.0] } } else { Rect { min: [centre[0] - short.min(long) / 2.0, centre[1] - short / 2.0 + radius * 3.0], max: [centre[0] + long / 2.0, centre[1] + short / 2.0] } };
     body_label(builder, local, palette::MARKING, label, tall + 0.009, 0.3);
     for pad in pads {
-        leg(builder, local, [pad.at[0], pad.at[1], 0.6], pad.at, lead_radius(pad).min(0.35));
+        leg(builder, local, at_height(pad.at, 0.6), pad.at, lead_radius(pad).min(0.35));
     }
     Some(())
 }
 
 fn screw(builder: &mut Builder, at: V2f, radius: f32, z: f32) {
-    builder.revolve(palette::BRASS, &Frame::at([at[0], at[1], 0.0]), &[[radius, z], [radius, z + 0.5], [radius * 0.85, z + 0.65]], 28);
-    builder.boxed(palette::CAVITY, &Frame::rotated([at[0], at[1], 0.0], 0.8), [-radius * 0.82, -radius * 0.17, z + 0.65], [radius * 0.82, radius * 0.17, z + 0.665]);
+    builder.revolve(palette::BRASS, &Frame::at(at_height(at, 0.0)), &[[radius, z], [radius, z + 0.5], [radius * 0.85, z + 0.65]], 28);
+    builder.boxed(palette::CAVITY, &Frame::rotated(at_height(at, 0.0), 0.8), [-radius * 0.82, -radius * 0.17, z + 0.65], [radius * 0.82, radius * 0.17, z + 0.665]);
 }
 
 pub fn terminal_block(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
@@ -238,15 +238,15 @@ pub fn terminal_block(builder: &mut Builder, local: &Local, name: &Name<'_>) -> 
     let radius = ((if along_x { body.width() } else { body.height() }) / pads.len() as f32 * 0.3).clamp(0.8, 2.0);
     for pad in &pads {
         let at = if along_x { [pad.at[0], cy] } else { [cx, pad.at[1]] };
-        builder.revolve(palette::STEEL, &Frame::at([at[0], at[1], 0.0]), &[[radius, tall], [radius, tall + 0.25], [radius * 0.8, tall + 0.4]], 28);
-        builder.boxed(palette::CAVITY, &Frame::rotated([at[0], at[1], 0.0], 0.6), [-radius * 0.85, -radius * 0.14, tall + 0.4], [radius * 0.85, radius * 0.14, tall + 0.415]);
+        builder.revolve(palette::STEEL, &Frame::at(at_height(at, 0.0)), &[[radius, tall], [radius, tall + 0.25], [radius * 0.8, tall + 0.4]], 28);
+        builder.boxed(palette::CAVITY, &Frame::rotated(at_height(at, 0.0), 0.6), [-radius * 0.85, -radius * 0.14, tall + 0.4], [radius * 0.85, radius * 0.14, tall + 0.415]);
         let face = if along_x {
             Frame { origin: [at[0], body.min[1] - 0.012, tall * 0.32], x: [1.0, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, -1.0, 0.0] }
         } else {
             Frame { origin: [body.max[0] + 0.012, at[1], tall * 0.32], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0], z: [1.0, 0.0, 0.0] }
         };
         builder.flat(palette::CAVITY, &face, &triangulate(&rounded_rect(radius * 1.5, tall * 0.3, 0.3, 4)), 0.0);
-        leg(builder, local, [pad.at[0], pad.at[1], 0.4], pad.at, lead_radius(pad));
+        leg(builder, local, at_height(pad.at, 0.4), pad.at, lead_radius(pad));
     }
     Some(())
 }
@@ -263,7 +263,7 @@ pub fn module(builder: &mut Builder, local: &Local) -> Option<()> {
     body_label(builder, local, palette::PLASTIC_DARK, inner, lift + 3.21, 0.12);
     if lift > 1.0 {
         for pad in local.pads.iter().filter(|pad| pad.drill_diameter() > 2.0) {
-            builder.revolve(palette::BRASS, &Frame::at([pad.at[0], pad.at[1], 0.0]), &[[2.4, 0.0], [2.4, lift]], 24);
+            builder.revolve(palette::BRASS, &Frame::at(at_height(pad.at, 0.0)), &[[2.4, 0.0], [2.4, lift]], 24);
         }
     }
     metal_pads(builder, local, body, 0.8);
@@ -334,12 +334,12 @@ pub fn buzzer(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
     let diameter = name.disc().map(|(diameter, _)| diameter).or_else(|| name.labelled("D")).unwrap_or_else(|| body.width().min(body.height()));
     let tall = or_estimate(builder, name.labelled("H").or_else(|| name.disc().map(|(_, height)| height)), 10.0);
     let radius = diameter.clamp(2.0, 50.0) / 2.0;
-    let centre = body.center();
-    let frame = Frame::at([centre[0], centre[1], 0.0]);
+    let [centre_x, centre_y] = body.center();
+    let frame = Frame::at([centre_x, centre_y, 0.0]);
     builder.revolve(palette::PLASTIC_BLACK, &frame, &[[radius - 0.2, 0.05], [radius, 0.25], [radius, tall - 0.3], [radius - 0.3, tall]], 40);
     builder.flat(palette::CAVITY, &frame, &triangulate(&circle(radius * 0.16, 20)), tall + 0.008);
     for pad in local.electrical().filter(|pad| pad.through_hole) {
-        leg(builder, local, [pad.at[0], pad.at[1], 0.4], pad.at, lead_radius(pad).min(0.4));
+        leg(builder, local, at_height(pad.at, 0.4), pad.at, lead_radius(pad).min(0.4));
     }
     metal_pads(builder, local, body, 0.8);
     Some(())

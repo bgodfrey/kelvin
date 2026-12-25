@@ -189,12 +189,6 @@ fn interactive_closing_the_window_during_the_tour_ends_the_program_and_changes_n
 }
 
 #[test]
-#[ignore = "interactive: as the close test, and finishes the circuit with the keyboard (Show on board, Search, drc, Route from R1, Preview, Connect) before the close; run C:/kelvin-build/run-interactive-tests.cmd one interactive_closing_after_a_committed_repair"]
-fn interactive_closing_after_a_committed_repair_ends_the_program_and_changes_no_board_or_schematic_file() {
-    drive(Scenario::CloseAfterRepair);
-}
-
-#[test]
 #[ignore = "interactive: as the repair test, with the original project made dirty first (Ctrl+A, Delete); the close ends the tour, asks about the original, Escape cancels, and the program must stay open; run C:/kelvin-build/run-interactive-tests.cmd one interactive_cancelling_the_close_question"]
 fn interactive_cancelling_the_close_question_after_a_tour_keeps_the_program_open_and_changes_no_file() {
     drive(Scenario::CancelTheCloseQuestion);

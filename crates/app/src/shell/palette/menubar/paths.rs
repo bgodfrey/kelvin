@@ -43,19 +43,3 @@ pub(in crate::shell::palette) fn path_of(s: &State, action: Action) -> Option<St
         cell.as_ref().and_then(|(_, _, paths)| paths.get(&action).cloned())
     })
 }
-
-#[cfg(test)]
-pub(crate) fn bar_picks(s: &State) -> Vec<Pick> {
-    fn walk_rows(rows: &[Row], out: &mut Vec<Pick>) {
-        for row in rows {
-            match row {
-                Row::Item { pick, .. } => out.push(pick.clone()),
-                Row::Submenu { rows, .. } => walk_rows(rows, out),
-                Row::Separator | Row::Project(_) | Row::Heading(_) => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk_rows(&bar_rows(s), &mut out);
-    out
-}

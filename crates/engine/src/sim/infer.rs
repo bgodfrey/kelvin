@@ -29,14 +29,14 @@ static SOURCE_VAL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("the source value pattern is valid")
 });
 
-fn convert_notation(units: &str, notation: Notation) -> String {
+fn convert_notation(units: &str, notation: Notation) -> &str {
     if units == "µ" || units == "μ" {
-        return "u".to_string();
+        return "u";
     }
     match notation {
-        Notation::Spice if units == "M" => "Meg".to_string(),
-        Notation::Si if capitalize(units) == "Meg" => "M".to_string(),
-        _ => units.to_string(),
+        Notation::Spice if units == "M" => "Meg",
+        Notation::Si if capitalize(units) == "Meg" => "M",
+        _ => units,
     }
 }
 

@@ -68,7 +68,7 @@ fn selected_footprint(commit: &Commit, args: &Args) -> Result<Kiid, CommandError
         .iter()
         .copied()
         .find(|id| commit.design().pcb().footprints.iter().any(|footprint| footprint.uuid == *id))
-        .ok_or_else(|| CommandError::argument("selection", "no footprint is selected".to_string()))
+        .ok_or_else(|| CommandError::bad_argument("selection", "no footprint is selected"))
 }
 
 fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

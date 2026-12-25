@@ -44,7 +44,7 @@ impl PcadNet {
         let mut at = doc.find(node, "node");
         while let Some(index) = at {
             doc.attribute(index, &mut s2);
-            s2 = s2.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')).to_string();
+            s2 = s2.trim_start_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']).to_string();
             let split = s2.find(' ').unwrap_or(s2.len());
             let s1 = s2[..split].to_string();
             s2 = s2[split..].to_string();

@@ -241,9 +241,9 @@ impl<T: Params + Default> JsonSettings<T> {
         let mut migrated = false;
 
         if !path.exists() {
-            outcome = Err(SettingsError::Missing(path.clone()));
+            outcome = Err(SettingsError::Missing(path));
         } else {
-            if fs::metadata(&path).map(|meta| meta.permissions().readonly()).unwrap_or(false) {
+            if fs::metadata(&path).is_ok_and(|meta| meta.permissions().readonly()) {
                 self.write_file = false;
             }
             match fs::read_to_string(&path).map_err(|error| SettingsError::Io(path.clone(), error)).and_then(|text| json::parse(&text).map_err(|error| SettingsError::Parse(path.clone(), error))) {
@@ -314,7 +314,7 @@ impl<T: Params + Default> JsonSettings<T> {
         if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty() && !parent.is_dir()) && fs::create_dir(parent).is_err() {
             return Ok(false);
         }
-        if path.is_file() && fs::metadata(&path).map(|meta| meta.permissions().readonly()).unwrap_or(false) {
+        if path.is_file() && fs::metadata(&path).is_ok_and(|meta| meta.permissions().readonly()) {
             return Ok(false);
         }
 

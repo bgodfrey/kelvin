@@ -59,12 +59,12 @@ pub fn chosen(s: &mut State, lib_id: String) {
 }
 
 pub fn placing_status(s: &State) -> String {
-    let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...").to_owned();
+    let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...");
     format!("{name} · click to place · Esc puts it back")
 }
 
 pub fn status(s: &State) -> String {
-    let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...").to_owned();
+    let name = s.keymap.binding(Action::PlaceFootprint).name.trim_end_matches("...");
     format!("{name} · click to choose a footprint · Esc ends")
 }
 

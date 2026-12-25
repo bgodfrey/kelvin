@@ -176,7 +176,7 @@ fn op_raw(rng: &mut Rng, engine: &Engine, pads: &[(u32, &'static str)]) -> (Stri
         }
         3 | 4 => (format!("board.autoroute_selected {index} {mode}"), vec![call("board.autoroute_selected", json!({ "items": [pad_id(index)], "mode": mode }))], false),
         5 | 6 => (format!("board.autoroute {net}"), vec![call("board.autoroute", json!({ "nets": [net] }))], false),
-        7 => (format!("board.autoroute all"), vec![call("board.autoroute", json!({}))], false),
+        7 => ("board.autoroute all".to_string(), vec![call("board.autoroute", json!({}))], false),
         8 => {
             let (dx, dy) = ((rng.below(8) as i64 - 4) * 1_000_000, (rng.below(8) as i64 - 4) * 1_000_000);
             (format!("item.move fp{index} {dx} {dy}"), vec![call("item.move", json!({ "ids": [fp_id(index)], "dx": dx, "dy": dy }))], false)
@@ -230,7 +230,7 @@ fn run_sequence(seed: u64, steps: usize) -> Result<(), String> {
         } else {
             (shared.apply_batch(&calls).map(|_| ()).map_err(|e| e.error.to_string()), fresh.apply_batch(&calls_fresh).map(|_| ()).map_err(|e| e.error.to_string()))
         };
-        if !undo && !preview && !label.starts_with("interactive") && !calls.is_empty() && a.is_ok() && skipped("never") == false && std::env::var("ATTACK_UNDOCHECK").is_ok() {
+        if !undo && !preview && !label.starts_with("interactive") && !calls.is_empty() && a.is_ok() && !skipped("never") && std::env::var("ATTACK_UNDOCHECK").is_ok() {
             let after = snap(&shared);
             if after != before_step {
                 shared.undo().ok_or("undo missing")?;

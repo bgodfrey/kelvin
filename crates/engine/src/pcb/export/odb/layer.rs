@@ -174,10 +174,10 @@ impl Odb<'_> {
         let units = &self.units;
         let thickness = prms.thickness;
         if thickness > 0 {
-            out.push_str(&format!(".layer_dielectric={}\n", units.data2string(thickness as f64)));
+            out.push_str(&format!(".layer_dielectric={}\n", units.data2string(f64::from(thickness))));
         }
         if item.item_type == StackupItemType::Copper {
-            let mm = thickness as f64 / mm_to_iu(1.0) as f64;
+            let mm = f64::from(thickness) / f64::from(mm_to_iu(1.0));
             let weight = if units.units_str == "MM" { mm * 1000.0 } else { mm / 0.035 };
             out.push_str(&format!(".copper_weight={}\n", units.double2string(weight)));
         }

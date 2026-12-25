@@ -196,7 +196,7 @@ impl State {
 
     pub fn fp_equ_toggle(&mut self) {
         let files = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.equivalence_files()).unwrap_or_default();
-        let substitutions = equ_paths::substitutions(self.engine.as_ref().map(|engine| engine.design().dir.as_path()).unwrap_or_else(|| std::path::Path::new("")));
+        let substitutions = equ_paths::substitutions(self.engine.as_ref().map_or_else(|| std::path::Path::new(""), |engine| engine.design().dir.as_path()));
         let assign = tool(self);
         assign.equ = if assign.equ.is_some() { None } else { Some(EquFiles { files, input: TextEdit::new(""), substitutions }) };
     }
@@ -324,7 +324,7 @@ impl State {
     pub fn fp_refresh(&mut self, follow_assignment: bool) {
         let assign = tool(self);
         let component = assign.model.netlist.components.get(assign.cursor);
-        let text = assign.search.text.trim().to_owned();
+        let text = assign.search.text.trim();
         let found = assign.model.candidates(component, &assign.library, &text, assign.filters);
         assign.total = found.len();
         assign.status = if assign.loading.is_some() { assign.loading_line() } else { filter_status(assign.filters, component, &assign.library, &text, found.len()) };
@@ -416,8 +416,8 @@ impl State {
 
     fn fp_associate(&mut self, index: usize, footprint: &str, first: bool) {
         let assign = tool(self);
-        if let Err(message) = assign.model.associate_footprint(&Association::new(index, footprint), first, true) {
-            assign.message = Some(message);
+        if let Err(error) = assign.model.associate_footprint(&Association::new(index, footprint), first, true) {
+            assign.message = Some(error.into());
         }
     }
 

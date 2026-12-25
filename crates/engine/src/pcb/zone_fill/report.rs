@@ -29,7 +29,7 @@ impl FillReport {
 }
 
 pub(super) fn unread_reason(board: &Board, zone: &Zone) -> Option<String> {
-    blocks_fill(&board.unread(), &zone.layers.seq())
+    blocks_fill(&board.unread(), zone.layers)
 }
 
 pub fn kept_zone_warning(board: &Board, zone: Kiid) -> String {

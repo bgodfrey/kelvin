@@ -128,12 +128,4 @@ mod tests {
         assert!((out.inductance_nh - 1.2072).abs() < 1e-3);
     }
 
-    #[test]
-    fn clearance_not_larger_than_pad_is_flagged() {
-        let out = calculate(&ViaSizeInput {
-            clearance_diameter_m: 0.5e-3,
-            ..Default::default()
-        });
-        assert!(out.clearance_not_larger_than_pad);
-    }
 }

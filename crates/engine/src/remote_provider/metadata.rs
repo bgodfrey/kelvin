@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use super::utils::{default_schema_path, json_string, normalized_url_origin, validate_against_schema, validate_remote_url_security};
 
 const SCHEMA_FILE: &str = "kicad-remote-provider-metadata-v1.schema.json";
@@ -45,13 +46,13 @@ pub struct RemoteProviderMetadata {
     pub allow_insecure_localhost: bool,
 }
 
-fn required_string(json: &Value, key: &str) -> Result<String, String> {
-    json.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("key '{key}' not found"))
+fn required_string(json: &Value, key: &str) -> Result<String, IoError> {
+    json.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| IoError::new(format!("key '{key}' not found")))
 }
 
-fn string_list(json: &Value, key: &str) -> Result<Vec<String>, String> {
-    let items = json.get(key).and_then(Value::as_array).ok_or_else(|| format!("key '{key}' not found"))?;
-    items.iter().map(|item| item.as_str().map(str::to_owned).ok_or_else(|| format!("type must be string, but is {item}"))).collect()
+fn string_list(json: &Value, key: &str) -> Result<Vec<String>, IoError> {
+    let items = json.get(key).and_then(Value::as_array).ok_or_else(|| IoError::new(format!("key '{key}' not found")))?;
+    items.iter().map(|item| item.as_str().map(str::to_owned).ok_or_else(|| IoError::new(format!("type must be string, but is {item}")))).collect()
 }
 
 impl RemoteProviderMetadata {
@@ -59,23 +60,23 @@ impl RemoteProviderMetadata {
         default_schema_path(SCHEMA_FILE)
     }
 
-    pub fn from_json_default(json: &Value) -> Result<RemoteProviderMetadata, String> {
+    pub fn from_json_default(json: &Value) -> Result<RemoteProviderMetadata, IoError> {
         match RemoteProviderMetadata::default_schema_path() {
             Some(schema) => RemoteProviderMetadata::from_json(json, &schema),
-            None => Err(format!("Remote provider metadata schema '{SCHEMA_FILE}' is not readable.")),
+            None => Err(IoError::new(format!("Remote provider metadata schema '{SCHEMA_FILE}' is not readable."))),
         }
     }
 
-    pub fn from_json(json: &Value, schema_file: &Path) -> Result<RemoteProviderMetadata, String> {
+    pub fn from_json(json: &Value, schema_file: &Path) -> Result<RemoteProviderMetadata, IoError> {
         validate_against_schema(json, schema_file, "metadata")?;
         let mut metadata = RemoteProviderMetadata::default();
-        metadata.read_fields(json).map_err(|error| format!("Unable to parse remote provider metadata: {error}"))?;
+        metadata.read_fields(json).map_err(|error| IoError::new(format!("Unable to parse remote provider metadata: {error}")))?;
         metadata.read_capabilities(json)?;
         metadata.check()?;
         Ok(metadata)
     }
 
-    fn read_fields(&mut self, json: &Value) -> Result<(), String> {
+    fn read_fields(&mut self, json: &Value) -> Result<(), IoError> {
         self.provider_name = required_string(json, "provider_name")?;
         self.provider_version = required_string(json, "provider_version")?;
         self.api_base_url = required_string(json, "api_base_url")?;
@@ -99,13 +100,13 @@ impl RemoteProviderMetadata {
         Ok(())
     }
 
-    fn read_capabilities(&mut self, json: &Value) -> Result<(), String> {
+    fn read_capabilities(&mut self, json: &Value) -> Result<(), IoError> {
         let capabilities = json.get("capabilities").and_then(Value::as_object).ok_or("Unable to parse remote provider metadata: key 'capabilities' not found")?;
         for (name, value) in capabilities {
             if !SUPPORTED_CAPABILITIES.contains(&name.as_str()) {
-                return Err(format!("Unsupported provider capability '{name}'."));
+                return Err(IoError::new(format!("Unsupported provider capability '{name}'.")));
             }
-            let enabled = value.as_bool().ok_or_else(|| format!("Unable to parse remote provider metadata: type must be boolean, but is {value}"))?;
+            let enabled = value.as_bool().ok_or_else(|| IoError::new(format!("Unable to parse remote provider metadata: type must be boolean, but is {value}")))?;
             match name.as_str() {
                 "web_ui_v1" => self.web_ui_v1 = enabled,
                 "parts_v1" => self.parts_v1 = enabled,
@@ -119,23 +120,23 @@ impl RemoteProviderMetadata {
         Ok(())
     }
 
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), IoError> {
         if !self.web_ui_v1 {
-            return Err("Remote provider metadata must enable web_ui_v1.".to_owned());
+            return Err(IoError::new("Remote provider metadata must enable web_ui_v1."));
         }
         if !self.direct_downloads_v1 && !self.inline_payloads_v1 {
-            return Err("Remote provider metadata must enable direct_downloads_v1, inline_payloads_v1, or both.".to_owned());
+            return Err(IoError::new("Remote provider metadata must enable direct_downloads_v1, inline_payloads_v1, or both."));
         }
         let oauth = self.auth.kind == AuthType::Oauth2;
         if oauth && self.session_bootstrap_url.is_empty() {
-            return Err("Remote provider metadata must define session_bootstrap_url for oauth2.".to_owned());
+            return Err(IoError::new("Remote provider metadata must define session_bootstrap_url for oauth2."));
         }
         let insecure = self.allow_insecure_localhost;
         validate_remote_url_security(&self.api_base_url, insecure, "api_base_url")?;
         validate_remote_url_security(&self.panel_url, insecure, "panel_url")?;
         validate_remote_url_security(&self.session_bootstrap_url, insecure, "session_bootstrap_url")?;
         if oauth && normalized_url_origin(&self.panel_url) != normalized_url_origin(&self.session_bootstrap_url) {
-            return Err("session_bootstrap_url must share the same origin as panel_url.".to_owned());
+            return Err(IoError::new("session_bootstrap_url must share the same origin as panel_url."));
         }
         if oauth {
             validate_remote_url_security(&self.auth.metadata_url, insecure, "auth.metadata_url")?;

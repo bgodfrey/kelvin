@@ -252,7 +252,7 @@ impl State {
     fn frame_args(&self, mut args: Value, layer: bool) -> Value {
         let object = args.as_object_mut().expect("the arguments are an object");
         if layer {
-            let name = self.doc.layer(self.doc.active_layer).map(|l| l.name.clone()).unwrap_or_else(|| "F.Cu".to_owned());
+            let name = self.doc.layer(self.doc.active_layer).map_or_else(|| "F.Cu".to_owned(), |l| l.name.clone());
             object.insert("layer".to_owned(), json!(name));
         }
         object.insert("units".to_owned(), json!(match self.doc.cursor.units {

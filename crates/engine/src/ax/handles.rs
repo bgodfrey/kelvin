@@ -1,4 +1,6 @@
 
+use rayon::prelude::*;
+
 use crate::core::Engine;
 use crate::kiid::Kiid;
 use crate::pcb::expr::item::all_items;
@@ -60,8 +62,8 @@ impl HandleIndex {
     }
 
     pub(super) fn from_ids(ids: Vec<Kiid>) -> HandleIndex {
-        let mut keys: Vec<(String, Kiid)> = ids.iter().map(|uuid| (key(*uuid), *uuid)).collect();
-        keys.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.to_string().cmp(&right.1.to_string())));
+        let mut keys: Vec<(String, Kiid)> = ids.par_iter().map(|uuid| (key(*uuid), *uuid)).collect();
+        keys.par_sort_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.to_string().cmp(&right.1.to_string())));
         keys.dedup();
         HandleIndex { keys }
     }

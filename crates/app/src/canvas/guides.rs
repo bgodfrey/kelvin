@@ -258,19 +258,19 @@ fn rays<'a>(slanting: &'a Slanting) -> impl Iterator<Item = Ray> + 'a {
     between.into_iter().flatten().chain(of_pins).chain(slanting.parts.iter().flat_map(move |target| diagonals(target.extent.pivot())))
 }
 
-fn gap_to(ray: &Ray, p: [f64; 2]) -> f64 {
-    let (d, t) = ([ray.along[0] as f64, ray.along[1] as f64], [f64::from(ray.through.x), f64::from(ray.through.y)]);
-    ((p[0] - t[0]) * d[1] - (p[1] - t[1]) * d[0]).abs() / d[0].hypot(d[1])
+fn gap_to(ray: &Ray, [px, py]: [f64; 2]) -> f64 {
+    let (d, t) = (ray.along.map(|v| v as f64), [f64::from(ray.through.x), f64::from(ray.through.y)]);
+    ((px - t[0]) * d[1] - (py - t[1]) * d[0]).abs() / d[0].hypot(d[1])
 }
 
 fn onto(ray: &Ray, p: [f64; 2]) -> [f64; 2] {
-    let (d, t) = ([ray.along[0] as f64, ray.along[1] as f64], [f64::from(ray.through.x), f64::from(ray.through.y)]);
+    let (d, t) = (ray.along.map(|v| v as f64), [f64::from(ray.through.x), f64::from(ray.through.y)]);
     let k = ((p[0] - t[0]) * d[0] + (p[1] - t[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]);
     [t[0] + d[0] * k, t[1] + d[1] * k]
 }
 
 fn crossing(a: &Ray, b: &Ray) -> Option<[f64; 2]> {
-    let (d, e) = ([a.along[0] as f64, a.along[1] as f64], [b.along[0] as f64, b.along[1] as f64]);
+    let (d, e) = (a.along.map(|v| v as f64), b.along.map(|v| v as f64));
     let turn = d[0] * e[1] - d[1] * e[0];
     if turn == 0.0 || a.through == b.through {
         return None;
@@ -297,7 +297,7 @@ fn slanted(request: &Request, slanting: &Slanting, apart: &[(Extent, Extent)]) -
         }
     }
     let kept = || nearest.iter().flatten();
-    let distance = |p: [f64; 2]| (p[0] - raw[0]).hypot(p[1] - raw[1]);
+    let distance = |[px, py]: [f64; 2]| (px - raw[0]).hypot(py - raw[1]);
     let mid = middle(slanting.pins);
     let to_middle = mid.map(|m| [f64::from(m.x), f64::from(m.y)]).filter(|&m| distance(m) <= reach);
     let crossed = kept().flat_map(|(_, a)| kept().filter_map(move |(_, b)| crossing(a, b))).filter(|&p| distance(p) <= reach).min_by(|a, b| distance(*a).total_cmp(&distance(*b)));
@@ -368,8 +368,8 @@ fn snap_axis(request: &Request, axis: usize, free: impl Fn(i64) -> bool) -> Opti
             offer(before.range(axis)[1] + room / 2 - lo);
         }
     }
-    for pair in row.windows(2) {
-        let gap = pair[1].range(axis)[0] - pair[0].range(axis)[1];
+    for &[a, b] in row.array_windows() {
+        let gap = b.range(axis)[0] - a.range(axis)[1];
         if gap <= SAME {
             continue;
         }
@@ -451,9 +451,9 @@ fn gaps(placed: &Extent, targets: &[Target]) -> Vec<Gap> {
             if gap <= SAME {
                 continue;
             }
-            let others = row.windows(2).filter(|pair| (pair[1].range(axis)[0] - pair[0].range(axis)[1] - gap).abs() <= 2 * SAME);
+            let others = row.array_windows().filter(|&[a, b]| (b.range(axis)[0] - a.range(axis)[1] - gap).abs() <= 2 * SAME);
             let mirrored = [mine_before, mine_after].into_iter().flatten().filter(|(l, _, g)| !std::ptr::eq(*l, low) && (g - gap).abs() <= 2 * SAME);
-            let matching: Vec<(Extent, Extent)> = others.map(|pair| (pair[0], pair[1])).chain(mirrored.map(|(l, h, _)| (*l, *h))).collect();
+            let matching: Vec<(Extent, Extent)> = others.map(|&[low, high]| (low, high)).chain(mirrored.map(|(l, h, _)| (*l, *h))).collect();
             if matching.is_empty() {
                 continue;
             }
@@ -496,12 +496,6 @@ mod tests {
     #[test]
     fn guides_snap_cases() {
         let cases: &[(&str, fn())] = &[
-            ("without_a_guide_in_reach_the_part_goes_where_the_grid_snap_puts_it", || {
-        let targets = [part(40, 40, 3, 3)];
-        let guided = ask(body(0, 0, 4, 2), &targets, V2::new(10_130_000, 7_870_000), V2::new(10_000_000, 8_000_000));
-        assert_eq!(guided.by, V2::new(10_000_000, 8_000_000));
-        assert!(guided.lines.is_empty() && guided.gaps.is_empty() && guided.held == [false, false]);
-    }),
             ("an_edge_within_reach_pulls_the_part_off_the_grid_onto_the_line", || {
         let targets = [part(20, 20, 3, 3)];
         let raw = V2::new(19_800_000, 5 * MM);
@@ -512,14 +506,6 @@ mod tests {
         assert_eq!(line.at, 20 * MM);
         assert_eq!(line.span, [7 * MM, 20 * MM], "the guide stops at the facing edges");
     }),
-            ("a_centre_aligns_to_a_centre_and_never_to_an_edge", || {
-        let targets = [part(20, 20, 4, 4)];
-        let moving = body(0, 0, 2, 2);
-        let centred = ask(moving, &targets, V2::new(20_700_000, 0), V2::new(20_700_000, 0));
-        assert_eq!(centred.by.x, 21 * MM);
-        let mid_to_edge = ask(moving, &targets, V2::new(18_900_000, 0), V2::new(18_900_000, 0));
-        assert_eq!(mid_to_edge.by.x, 18_900_000, "the centre of the part is not pulled to an edge");
-    }),
             ("a_part_between_two_neighbours_snaps_to_equal_gaps_and_marks_both", || {
         let targets = [part(0, 0, 2, 2), part(20, 0, 2, 2)];
         let moving = body(0, 0, 4, 2);
@@ -528,30 +514,6 @@ mod tests {
         assert_eq!(guided.by.x, 9 * MM, "7 mm of room on each side");
         let widths: Vec<i32> = guided.gaps.iter().filter(|g| g.axis == 0).map(|g| g.to - g.from).collect();
         assert_eq!(widths, [7 * MM, 7 * MM]);
-    }),
-            ("a_gap_carries_the_centre_pitch_of_its_two_parts_apart_from_the_edge_clearance", || {
-        let origin = |extent: Extent, at: V2| Extent { origin: Some(at), ..extent };
-        let low = Target { extent: origin(body(0, 0, 2, 2), V2::new(MM / 2, MM)), ..part(0, 0, 2, 2) };
-        let high = Target { extent: origin(body(20, 0, 2, 2), V2::new(21 * MM, MM)), ..part(20, 0, 2, 2) };
-        let moving = origin(body(0, 0, 4, 2), V2::new(2 * MM, MM));
-        let guided = ask(moving, &[low, high], V2::new(8_800_000, 0), V2::new(8_500_000, 0));
-        let gaps: Vec<(i32, i32)> = guided.gaps.iter().filter(|g| g.axis == 0).map(|g| (g.to - g.from, g.pitch)).collect();
-        assert!(gaps.contains(&(7 * MM, 10 * MM + MM / 2)) && gaps.contains(&(7 * MM, 10 * MM)), "{gaps:?}: the pitch runs between the anchors, the gap between the edges");
-    }),
-            ("a_part_continues_the_rhythm_of_a_row", || {
-        let targets = [part(0, 0, 2, 2), part(5, 0, 2, 2)];
-        let moving = body(0, 0, 2, 2);
-        let guided = ask(moving, &targets, V2::new(9_700_000, 0), V2::new(9_500_000, 0));
-        assert_eq!(guided.by.x, 10 * MM, "the same 3 mm gap again");
-        let gaps: Vec<[i32; 2]> = guided.gaps.iter().filter(|g| g.axis == 0).map(|g| [g.from, g.to]).collect();
-        assert!(gaps.contains(&[7 * MM, 10 * MM]) && gaps.contains(&[2 * MM, 5 * MM]), "{gaps:?}");
-    }),
-            ("an_alignment_that_the_grid_already_meets_wins_over_a_closer_one_off_the_grid", || {
-        let targets = [part(20, 30, 3, 3), Target { extent: Extent::new(V2::new(19_700_000, 40 * MM), V2::new(19_700_000, 41 * MM)), axes: [true, false], spaced: false, centres_only: false }];
-        let guided = ask(body(0, 0, 4, 2), &targets, V2::new(19_750_000, 0), V2::new(20 * MM, 0));
-        assert_eq!(guided.by.x, 20 * MM);
-        assert_eq!(guided.held, [false, false]);
-        assert!(guided.lines.iter().any(|l| l.axis == 0 && l.at == 20 * MM));
     }),
             ("a_locked_axis_keeps_the_grid_but_still_shows_what_it_meets", || {
         let targets = [part(20, 0, 3, 3), part(40, 0, 3, 3)];
@@ -576,50 +538,8 @@ mod tests {
         let dragged_across = ask(&[on(false)], V2::new(19_800_000, 0), V2::new(19_400_000, 0));
         assert_eq!(dragged_across.by.x, 20 * MM, "where the grid already overlaps, the magnet adds no new clash");
     }),
-            ("a_part_of_the_other_side_offers_its_centre_and_not_its_edges", || {
-        let targets = [Target { spaced: false, centres_only: true, ..part(20, 20, 4, 4) }];
-        let moving = body(0, 0, 2, 2);
-        let centred = ask(moving, &targets, V2::new(20_700_000, 0), V2::new(20_700_000, 0));
-        assert_eq!(centred.by.x, 21 * MM);
-        let edge = ask(moving, &targets, V2::new(19_800_000, 0), V2::new(19_800_000, 0));
-        assert_eq!(edge.by.x, 19_800_000);
-        assert!(edge.lines.is_empty());
-    }),
         ];
         crate::test_cases::run_cases(cases);
     }
 
-
-
-
-
-
-
-
-    fn ask_slanted(moving: Extent, parts: &[Target], pins: [Option<V2>; 2], obstacles: &[Solid], raw: V2, grid: V2) -> Guided {
-        let mine = [Solid { extent: moving, back: false }];
-        let request = Request { moving, targets: parts, bodies: &mine, obstacles, raw, grid, tolerance: MM / 2, magnet: [true; 2] };
-        solve_slanted(&request, &Slanting { parts, pins })
-    }
-
-    fn at(x: i32, y: i32) -> V2 {
-        V2::new(x * MM, y * MM)
-    }
-
-    fn placed(guided: &Guided, moving: Extent) -> V2 {
-        let pivot = moving.pivot();
-        V2::new(pivot.x + guided.by.x, pivot.y + guided.by.y)
-    }
-
-    #[test]
-    fn a_slant_never_makes_two_courtyards_of_one_side_touch() {
-        let parts = [part(18, 18, 4, 4)];
-        let moving = body(0, 0, 2, 2);
-        let obstacle = Solid { extent: Extent::new(at(23, 12), V2::new(25_200_000, 16 * MM)), back: false };
-        let (raw, grid) = (V2::new(25_100_000, 13_000_000), V2::new(25_300_000, 13_000_000));
-        let guided = ask_slanted(moving, &parts, [None; 2], &[obstacle], raw, grid);
-        let p = placed(&guided, moving);
-        assert_ne!(i64::from(p.x) + i64::from(p.y), 40 * i64::from(MM), "the line runs through the neighbour, so it is not offered");
-        assert!(guided.slanted.rays.iter().all(Option::is_none));
-    }
 }

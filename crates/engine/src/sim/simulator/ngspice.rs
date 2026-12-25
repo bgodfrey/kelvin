@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::sim::{SimError, files, includes};
+use crate::io_error::IoError;
+use crate::sim::{files, includes, strict};
 
 use super::SimType;
 use super::raw::{Data, RawPlot, Vector};
@@ -182,6 +183,7 @@ static FINISHED: AtomicBool = AtomicBool::new(false);
 static EXITED: AtomicBool = AtomicBool::new(false);
 static LOCKED: OnceLock<Ngspice> = OnceLock::new();
 static EXITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+static RESTRICTED: AtomicBool = AtomicBool::new(false);
 
 const EXIT_SETTLE: Duration = Duration::from_secs(1);
 const HALT_SETTLE: Duration = Duration::from_millis(500);
@@ -241,24 +243,24 @@ fn candidate_folders(directory: Option<PathBuf>, path: Option<OsString>) -> Vec<
     folders
 }
 
-fn locate_from_env(env: impl Fn(&str) -> Option<OsString>, names: &[&str]) -> Result<Ngspice, SimError> {
+fn locate_from_env(env: impl Fn(&str) -> Option<OsString>, names: &[&str]) -> Result<Ngspice, IoError> {
     let mut directory = None;
     if let Some(library) = env("KELVIN_NGSPICE").map(PathBuf::from) {
         if library.is_dir() {
             directory = Some(library);
         } else if library.extension().is_some_and(|ext| !ext.eq_ignore_ascii_case("exe")) {
-            return if library.is_file() { Ok(Ngspice { library }) } else { Err(SimError(format!("KELVIN_NGSPICE names '{}', which is not a file", library.display()))) };
+            return if library.is_file() { Ok(Ngspice { library }) } else { Err(IoError::new(format!("KELVIN_NGSPICE names '{}', which is not a file", library.display()))) };
         }
     }
     lookup(candidate_folders(directory, env("PATH")), names)
 }
 
-fn lookup(folders: Vec<PathBuf>, names: &[&str]) -> Result<Ngspice, SimError> {
+fn lookup(folders: Vec<PathBuf>, names: &[&str]) -> Result<Ngspice, IoError> {
     folders.into_iter()
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| candidate.is_file())
         .map(|library| Ngspice { library })
-        .ok_or_else(|| SimError(NOT_FOUND.to_string()))
+        .ok_or_else(|| IoError::new(NOT_FOUND.to_string()))
 }
 
 #[cfg(target_os = "linux")]
@@ -270,23 +272,23 @@ fn load_bundled_openmp(path: &Path) {
     });
 }
 
-fn open_library(path: &Path) -> Result<libloading::Library, SimError> {
+fn open_library(path: &Path) -> Result<libloading::Library, IoError> {
     #[cfg(target_os = "linux")]
     load_bundled_openmp(path);
     #[cfg(windows)]
     let library = unsafe { libloading::os::windows::Library::load_with_flags(path, 0x0000_0008).map(libloading::Library::from) };
     #[cfg(not(windows))]
     let library = unsafe { libloading::Library::new(path) };
-    library.map_err(|_| SimError(LOAD_FAILED.to_string()))
+    library.map_err(|_| IoError::new(LOAD_FAILED.to_string()))
 }
 
-fn refuse_working_folder_init(folder: &Path, homes: &[OsString]) -> Result<(), SimError> {
+fn refuse_working_folder_init(folder: &Path, homes: &[OsString]) -> Result<(), IoError> {
     let Some(name) = WORKING_FOLDER_INIT_FILES.iter().find(|name| folder.join(name).exists()) else { return Ok(()) };
     let here = std::fs::canonicalize(folder).ok();
     if here.is_some() && homes.iter().any(|home| std::fs::canonicalize(home).ok() == here) {
         return Ok(());
     }
-    Err(SimError(format!("The simulator was not started: ngspice would run '{name}' from the current folder. Remove or rename that file, or start Kelvin from another folder.")))
+    Err(IoError::new(format!("The simulator was not started: ngspice would run '{name}' from the current folder. Remove or rename that file, or start Kelvin from another folder.")))
 }
 
 fn run_text(loaded: &Loaded, command: &str) -> bool {
@@ -338,13 +340,13 @@ fn realloc_locks(find: impl Fn(&[u8]) -> Option<ReallocLock>) -> Option<(Realloc
     find(b"ngSpice_LockRealloc\0").zip(find(b"ngSpice_UnlockRealloc\0"))
 }
 
-fn load(path: &Path) -> Result<Loaded, SimError> {
+fn load(path: &Path) -> Result<Loaded, IoError> {
     let homes: Vec<OsString> = ["HOME", "USERPROFILE"].into_iter().filter_map(std::env::var_os).collect();
     refuse_working_folder_init(Path::new("."), &homes)?;
     let library = open_library(path)?;
     macro_rules! symbol {
         ($name:literal) => {
-            *unsafe { library.get(concat!($name, "\0").as_bytes()) }.map_err(|_| SimError(LOAD_FAILED.to_string()))?
+            *unsafe { library.get(concat!($name, "\0").as_bytes()) }.map_err(|_| IoError::new(LOAD_FAILED.to_string()))?
         };
     }
     let init: unsafe extern "C" fn(Option<SendChar>, Option<SendChar>, Option<ControlledExit>, Option<drive::SendData>, Option<drive::SendInitData>, Option<BgThreadRunning>, *mut c_void) -> c_int = symbol!("ngSpice_Init");
@@ -523,12 +525,12 @@ impl Loaded {
         }
     }
 
-    fn wait(&self, launched: bool, cancel: Option<&AtomicBool>, timeout: Option<Duration>, live: &Live<SimResults>) -> Result<(), SimError> {
+    fn wait(&self, launched: bool, cancel: Option<&AtomicBool>, timeout: Option<Duration>, live: &Live<SimResults>) -> Result<(), IoError> {
         let started = Instant::now();
         let mut refreshed = started;
         let stop = |message: String| {
             self.halt(launched);
-            Err(SimError(message))
+            Err(IoError::new(message))
         };
         loop {
             if self.run_ended(launched) {
@@ -558,44 +560,55 @@ impl Ngspice {
         &self.library
     }
 
-    pub fn locate() -> Result<Ngspice, SimError> {
+    pub fn restrict() {
+        RESTRICTED.store(true, Ordering::SeqCst);
+    }
+
+    pub fn locate() -> Result<Ngspice, IoError> {
         Ngspice::locate_with(None)
     }
 
-    pub fn load_before_lock(library: &Path) -> Result<(), SimError> {
+    pub fn load_before_lock(library: &Path) -> Result<(), IoError> {
         let ngspice = Ngspice { library: library.to_path_buf() };
         *INSTANCE.lock().unwrap_or_else(PoisonError::into_inner) = Some(load(library)?);
-        LOCKED.set(ngspice).map_err(|_| SimError("ngspice is loaded already".to_string()))
+        LOCKED.set(ngspice).map_err(|_| IoError::new("ngspice is loaded already"))
     }
 
-    pub fn locate_with(named: Option<&str>) -> Result<Ngspice, SimError> {
+    pub fn locate_with(named: Option<&str>) -> Result<Ngspice, IoError> {
         if let Some(loaded) = LOCKED.get() {
             return Ok(loaded.clone());
         }
         if let Some(path) = named.filter(|path| !path.trim().is_empty()) {
             let library = PathBuf::from(path.trim());
-            return if library.is_file() { Ok(Ngspice { library }) } else { Err(SimError(format!("'{}' is not a file.", library.display()))) };
+            return if library.is_file() { Ok(Ngspice { library }) } else { Err(IoError::new(format!("'{}' is not a file.", library.display()))) };
         }
         locate_from_env(|key| std::env::var_os(key), LIBRARY_NAMES)
     }
 
-    pub fn run(&self, session: &Session) -> Result<SimResults, SimError> {
+    pub fn run(&self, session: &Session) -> Result<SimResults, IoError> {
         self.run_with(session, None)
     }
 
-    pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, SimError> {
+    pub fn run_with(&self, session: &Session, cancel: Option<&AtomicBool>) -> Result<SimResults, IoError> {
         let expanded = match files::served() {
             true => Some(includes::inline(&session.netlist, session.input_dir.as_deref(), includes::LibLines::of(&session.before))?),
             false => None,
         };
         let netlist = expanded.as_deref().unwrap_or(&session.netlist);
+        if RESTRICTED.load(Ordering::SeqCst) {
+            if expanded.is_none() {
+                return Err(IoError::new(format!("{}: the simulator is not locked.", strict::REFUSED)));
+            }
+            strict::netlist(netlist)?;
+            session.before.iter().chain(&session.after_load).chain(&session.after_run).try_for_each(|line| strict::command(line))?;
+        }
         let mut guard = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
         if EXITED.swap(false, Ordering::SeqCst) {
             unload(guard.take());
         }
         if guard.is_none() {
             if LOCKED.get().is_some() {
-                return Err(SimError(RAN_QUIT.to_string()));
+                return Err(IoError::new(RAN_QUIT.to_string()));
             }
             *guard = Some(load(&self.library)?);
         }
@@ -707,23 +720,6 @@ mod discovery_tests {
     use super::*;
 
     #[test]
-    fn kelvin_ngspice_directory_wins_over_path() {
-        let root = std::env::temp_dir().join(crate::kiid::Kiid::random().to_string());
-        let dir = root.join("ngspice.bundle");
-        std::fs::create_dir_all(&dir).unwrap();
-        let expected = dir.join("libngspice.dylib");
-        std::fs::write(&expected, []).unwrap();
-        std::fs::write(root.join("libngspice.dylib"), []).unwrap();
-        let found = locate_from_env(|key| match key {
-            "KELVIN_NGSPICE" => Some(dir.clone().into_os_string()),
-            "PATH" => Some(root.clone().into_os_string()),
-            _ => None,
-        }, MAC_NAMES);
-        std::fs::remove_dir_all(root).unwrap();
-        assert_eq!(found.unwrap().library, expected);
-    }
-
-    #[test]
     fn contract_an_init_file_in_the_working_folder_stops_the_simulator_unless_the_folder_is_home() {
         let root = std::env::temp_dir().join(crate::kiid::Kiid::random().to_string());
         let folder = root.join("project");
@@ -743,8 +739,8 @@ mod discovery_tests {
         assert_eq!(clean, Ok(()));
         assert_eq!(at_home, Ok(()));
         for (name, result) in refused {
-            let error = result.expect_err(name).0;
-            assert!(error.contains(&format!("'{name}'")), "{error}");
+            let error = result.expect_err(name);
+            assert!(error.message().contains(&format!("'{name}'")), "{error}");
         }
     }
 

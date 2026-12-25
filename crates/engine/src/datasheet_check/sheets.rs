@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::io_error::IoError;
 use crate::http_lib::transport::{Reply, get_public_hop, resolve_location};
 use crate::parts::datasheet::text::{Page, pages};
 use crate::settings::settings_manager::{Platform, calculate_user_settings_path};
@@ -208,7 +209,7 @@ pub fn remember_sites(project: &Path, urls: &[String]) -> Result<Vec<String>, Ch
     Ok(known)
 }
 
-fn within<T>(stop: &AtomicBool, until: Instant, work: impl FnOnce(&AtomicBool) -> Result<T, String>) -> Result<T, String> {
+fn within<T>(stop: &AtomicBool, until: Instant, work: impl FnOnce(&AtomicBool) -> Result<T, IoError>) -> Result<T, IoError> {
     let cut = AtomicBool::new(stop.load(Ordering::Relaxed) || Instant::now() >= until);
     let (working, ended) = channel::<()>();
     let done = std::thread::scope(|scope| {
@@ -224,7 +225,7 @@ fn within<T>(stop: &AtomicBool, until: Instant, work: impl FnOnce(&AtomicBool) -
         drop(working);
         done
     });
-    done.map_err(|why| if Instant::now() >= until { "the download took longer than 2 minutes".to_owned() } else { why })
+    done.map_err(|why| if Instant::now() >= until { IoError::new("the download took longer than 2 minutes") } else { why })
 }
 
 pub fn fetch(project: &Path, urls: &[String], stop: &AtomicBool) -> Result<Vec<Fetched>, CheckError> {
@@ -262,12 +263,12 @@ pub fn fetch(project: &Path, urls: &[String], stop: &AtomicBool) -> Result<Vec<F
     Ok(done)
 }
 
-fn download(project: &Path, url: &str, mut get: impl FnMut(&str) -> Result<Reply, String>) -> Result<Vec<u8>, CheckError> {
+fn download(project: &Path, url: &str, mut get: impl FnMut(&str) -> Result<Reply, IoError>) -> Result<Vec<u8>, CheckError> {
     let mut current = url.to_owned();
     for _ in 0..=MOST_REDIRECTS {
         host_of(&current)?;
         remember_sites(project, std::slice::from_ref(&current))?;
-        let failed = |why: String| CheckError::Url(current.clone(), why);
+        let failed = |why: IoError| CheckError::Url(current.clone(), why.into());
         let (status, headers, body) = get(&current).map_err(failed)?;
         if matches!(status, 301 | 302 | 303 | 307 | 308)
             && let Some((_, location)) = headers.iter().find(|(name, _)| name == "location")
@@ -276,11 +277,11 @@ fn download(project: &Path, url: &str, mut get: impl FnMut(&str) -> Result<Reply
             continue;
         }
         if !(200..300).contains(&status) {
-            return Err(failed(format!("the site answered HTTP {status}")));
+            return Err(failed(format!("the site answered HTTP {status}").into()));
         }
-        let bytes = body.ok_or_else(|| failed("the file is too large".to_owned()))?;
+        let bytes = body.ok_or_else(|| failed("the file is too large".into()))?;
         if !bytes.starts_with(b"%PDF-") {
-            return Err(failed("the site sent something that is not a PDF".to_owned()));
+            return Err(failed("the site sent something that is not a PDF".into()));
         }
         return Ok(bytes);
     }
@@ -365,10 +366,10 @@ mod tests {
                 assert!(started.elapsed() < Duration::from_secs(10), "the download was never cut");
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Err::<(), _>("the download was stopped".to_owned())
+            Err::<(), _>(IoError::new("the download was stopped"))
         };
         let found = within(&AtomicBool::new(false), Instant::now() + Duration::from_millis(300), trickle);
-        assert_eq!(found.unwrap_err(), "the download took longer than 2 minutes");
+        assert_eq!(found.unwrap_err().message(), "the download took longer than 2 minutes");
         let stop = AtomicBool::new(false);
         let found = std::thread::scope(|scope| {
             scope.spawn(|| {
@@ -377,7 +378,7 @@ mod tests {
             });
             within(&stop, Instant::now() + Duration::from_secs(60), trickle)
         });
-        assert_eq!(found.unwrap_err(), "the download was stopped");
+        assert_eq!(found.unwrap_err().message(), "the download was stopped");
     }
 
     #[test]

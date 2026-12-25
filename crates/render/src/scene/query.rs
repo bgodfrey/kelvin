@@ -57,7 +57,7 @@ impl Scene {
         let near = |(lo, hi): (V2, V2)| lo.x.saturating_sub(margin) <= target.x && target.x <= hi.x.saturating_add(margin) && lo.y.saturating_sub(margin) <= target.y && target.y <= hi.y.saturating_add(margin);
         for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer() as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
+            if !self.layers[self.slots[id as usize].layer().index()].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
                 continue;
             }
             let (at, by) = if self.is_moving(id) { (target - moved, moved) } else { (target, V2::ZERO) };
@@ -89,9 +89,9 @@ impl Scene {
     }
 
     pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
-        let overlaps = |(a, b): (V2, V2)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;
+        let overlaps = |b: (V2, V2)| hit::overlap(b, (lo, hi));
         let meets = |id: u32| {
-            if !self.layers[self.slots[id as usize].layer() as usize].style.visible || self.zoomed_out(id) {
+            if !self.layers[self.slots[id as usize].layer().index()].style.visible || self.zoomed_out(id) {
                 return false;
             }
             if self.is_run_of_shapes(id) {
@@ -129,8 +129,8 @@ fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
         }
     }
     if merged.len() > LIT_RANGES {
-        let (start, end) = (merged[0].start, merged[merged.len() - 1].end);
-        return vec![start..end];
+        let whole = merged[0].start..merged[merged.len() - 1].end;
+        return vec![whole];
     }
     merged
 }

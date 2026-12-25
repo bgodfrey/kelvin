@@ -11,10 +11,11 @@ use crate::geom::direction45::CornerMode;
 use crate::pcb::board::Board;
 use crate::pcb::layer::PcbLayerId;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
+use crate::router::part_dragger::Blocked;
 use crate::router::pns_kicad_iface::{DiffPairSize, SizeChoice};
 use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_via::ViaType;
-use crate::router::router_tool::{LayerEvent, RouterTool};
+use crate::router::router_tool::{GhostEffort, LayerEvent, RoutePatience, RouterTool};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_route::{copper_layer, mode, net, point, refusal, size, RouterInputs, Warm};
@@ -42,6 +43,7 @@ pub(super) struct RouteSession {
     pub(super) generation: u64,
     pub(super) inputs: Option<RouterInputs>,
     tracks: Option<usize>,
+    patience: Option<RoutePatience>,
 }
 
 impl std::fmt::Debug for RouteSession {
@@ -91,10 +93,13 @@ impl RouteLoan {
         if let Some(settings) = self.settings.take() {
             tool.change_settings(|current| *current = settings);
         }
-        self.ran = find_route_step(name)
+        let ran = find_route_step(name)
             .ok_or_else(|| CommandError::UnknownCommand(name.to_string()))
             .and_then(|def| Ok((def, Args::parse(def.args, args)?)))
             .and_then(|(def, args)| (def.run)(tool, &self.board, &args));
+        if name != "route.ghost" {
+            self.ran = ran;
+        }
     }
 
     pub fn fail(&mut self, why: &str) {
@@ -113,6 +118,20 @@ fn discard(router: impl Send + 'static) {
     let _ = std::thread::Builder::new().name("kelvin-router-drop".into()).spawn(move || drop(router));
 }
 
+fn blocked_words(tool: &mut RouterTool, board: &Board) -> Option<String> {
+    if let Some(blocked) = tool.ribbon_blocked() {
+        return Some(format!("{blocked}."));
+    }
+    tool.drag_blocked_by().map(|blocked| match blocked {
+        Blocked::ByPart(uuid) => {
+            let part = board.footprints.iter().find(|footprint| footprint.uuid == uuid);
+            part.map_or_else(|| "Another part is in the way here.".to_string(), |part| format!("{} is in the way here.", part.reference()))
+        }
+        Blocked::ByCopper(_) => "Locked copper or the board edge is in the way here.".to_string(),
+        Blocked::NoRoom => "The traces have no room here.".to_string(),
+    })
+}
+
 impl RouteSession {
     pub(super) fn lend(&mut self, board: Arc<Board>) -> Option<RouteLoan> {
         if self.lent.is_some() || !self.tool.as_mut()?.routing_in_progress() {
@@ -122,7 +141,13 @@ impl RouteSession {
         self.size_choice = Some(tool.size_choice());
         self.layer_pairs = Some(tool.layer_pairs());
         self.lent_settings = Some(self.settings.clone().unwrap_or_else(|| tool.settings()));
+        self.patience = Some(tool.patience());
+        self.patience.iter().for_each(RoutePatience::renew);
         Some(self.loan(board, Some(tool), None))
+    }
+
+    pub(super) fn hurry(&self) {
+        self.patience.iter().for_each(RoutePatience::end);
     }
 
     pub(super) fn lend_new(&mut self, board: Arc<Board>, inputs: RouterInputs) -> Option<RouteLoan> {
@@ -347,6 +372,20 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         },
     },
     StepDef {
+        name: "route.start_ribbon",
+        title: "Start a ribbon of traces",
+        description: "Starts one trace for each net of the pads and vias `items` and of the `nets`, from the end nearest `at`. All follow route.move side by side in an order that keeps them from crossing, and turn together. route.fix fixes the ribbon at a point, route.place_via and route.switch_layer drop one via for each trace, and route.attempt_finish fans the ribbon out onto the pads at the other ends. The whole ribbon is one transaction.",
+        args: &[
+            AT,
+            ArgDef::new("items", ArgKind::Ids, "The ids of the pads, vias and unfinished tracks to start from. For two pads of one net, the one nearest `at` counts."),
+            ArgDef::new("nets", ArgKind::Texts, "Net names. Each net starts from its pad nearest `at`."),
+            ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
+            ArgDef::new("mode", ArgKind::Text, "How obstacles are handled: walkaround leads the ribbon around them, shove may move other tracks and vias.").default("\"walkaround\"").values(&["walkaround", "shove"]),
+        ],
+        kicad_actions: &[],
+        run: start_ribbon,
+    },
+    StepDef {
         name: "route.drag",
         title: "Drag tracks",
         description: "Starts dragging the track segments, arcs and vias `items`, or the footprints `items`, as the drag of a track or a footprint does: the router                       starts at the point of them nearest `at`. A footprint drag takes the pads of the footprint as solids, so the tracks on them follow; a drag of footprints takes no other item, and the free angle does not change it. With one footprint, the drag starts at `at`, or at the anchor of the footprint when `warp_cursor` is set. A locked first item is unlocked for the drag. The steps route.move, route.drag_fix and route.cancel                       take the drag on.",
@@ -356,6 +395,7 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             ArgDef::new("layer", ArgKind::Text, "The active copper layer, such as F.Cu.").default("\"F.Cu\""),
             ArgDef::new("free_angle", ArgKind::Bool, "Drag a joint with no limit on the angle of the tracks it joins.").default("false"),
             ArgDef::new("warp_cursor", ArgKind::Bool, "Start the drag of a single footprint at its anchor, as the setting Move Warps Cursor does.").default("false"),
+            ArgDef::new("pair", ArgKind::Bool, "Drag as one bundle: a track or via of a differential pair takes the other net beside it along, and parallel tracks of one layer keep their spacing.").default("false"),
             ArgDef::new("mode", ArgKind::Text, "The router mode.").default("\"walkaround\"").values(&["walkaround", "shove", "mark_obstacles"]),
         ],
         kicad_actions: &["pcbnew.InteractiveRouter.InlineDrag", "pcbnew.InteractiveRouter.Drag45Degree", "pcbnew.InteractiveRouter.DragFreeAngle"],
@@ -383,12 +423,24 @@ pub static ROUTE_STEPS: &[StepDef] = &[
     StepDef {
         name: "route.move",
         title: "Move the head",
-        description: "Moves the end of the head to `at`, as a mouse motion does while routing.",
-        args: &[AT],
+        description: "Moves the end of the head to `at`, as a mouse motion does while routing. While footprints are dragged, their tracks follow and tracks in the way make room; with `push_parts` the footprints in the way move aside too. A place where that is impossible leaves the last possible one.",
+        args: &[AT, ArgDef::new("push_parts", ArgKind::Bool, "Push other footprints aside while footprints are dragged.").default("false")],
         kicad_actions: &[],
-        run: |tool, _, args| {
+        run: |tool, board, args| {
+            tool.push_parts(args.bool("push_parts"));
             tool.move_to(point(args, "at")?);
-            Ok(None)
+            Ok(blocked_words(tool, board))
+        },
+    },
+    StepDef {
+        name: "route.settle",
+        title: "Finish the last move",
+        description: "Finishes a `route.move` of dragged footprints or of a ribbon that stopped at its limit of work and left the last possible place. Does nothing after a move that was complete. `route.drag_fix` does the same before it commits; `route.fix` lays a ribbon as it is, so call this first.",
+        args: &[],
+        kicad_actions: &[],
+        run: |tool, board, _| {
+            tool.settle();
+            Ok(blocked_words(tool, board))
         },
     },
     StepDef {
@@ -436,6 +488,28 @@ pub static ROUTE_STEPS: &[StepDef] = &[
             Ok(_) => Ok(None),
             Err(failure) => Ok(Some(format!("{}: the head reached [{}, {}]", failure.reason, failure.at.x, failure.at.y))),
         },
+    },
+    StepDef {
+        name: "route.ghost",
+        title: "Show the completion",
+        description: "Finds the best way from the end of the head to the nearest unrouted item of its net, over all copper layers, and keeps it as the ghost of the route. The ghost keeps every rule and moves nothing. The note gives its length and its vias, or says that there is none. Any step that changes the route drops it.",
+        args: &[ArgDef::new("glance", ArgKind::Bool, "Only look when the search from the target already reaches here, for use beside each mouse move.").default("false")],
+        kicad_actions: &[],
+        run: |tool, _, args| {
+            let effort = if args.bool("glance") { GhostEffort::Glance } else { GhostEffort::Full };
+            Ok(Some(match tool.find_ghost(effort) {
+                Some((length, vias)) => format!("The ghost ends the route in {:.3} mm with {vias} vias.", length as f64 / 1e6),
+                None => "There is no completion from here.".to_string(),
+            }))
+        },
+    },
+    StepDef {
+        name: "route.take_ghost",
+        title: "Take the completion",
+        description: "Lays the head and the ghost of route.ghost exactly as shown and commits the route.",
+        args: &[],
+        kicad_actions: &[],
+        run: |tool, _, _| Ok((!tool.take_ghost()).then(|| "There is no completion to take.".to_string())),
     },
     StepDef {
         name: "route.continue_from_end",
@@ -697,11 +771,25 @@ fn start(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Str
     Ok(None)
 }
 
+fn start_ribbon(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let at = point(args, "at")?;
+    let layer = copper_layer(board, args.text("layer"))?;
+    let missing = |name: &String| super::pcb_net_query::missing_net(board, "nets", name);
+    let nets = args.opt_texts("nets").unwrap_or_default().iter().map(|name| board.find_net_by_name(name).ok_or_else(|| missing(name))).collect::<Result<Vec<i32>, _>>()?;
+    no_route_in_progress(tool)?;
+    tool.set_mode(mode(args.text("mode")));
+    tool.set_active_layer(layer);
+    tool.start_ribbon(at, args.opt_ids("items").unwrap_or_default(), &nets).map(|()| None).map_err(refusal)
+}
+
 fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
     let at = point(args, "at")?;
     let layer = copper_layer(board, args.text("layer"))?;
-    let items = args.ids("items");
+    let mut items = args.ids("items").to_vec();
     no_route_in_progress(tool)?;
+    if items.len() == 1 && args.bool("pair") {
+        items.extend(tool.other_of_pair(items[0], at));
+    }
     if items.len() > 1 {
         let selected: std::collections::BTreeSet<_> = items.iter().copied().collect();
         let mut vias = board.tracks.iter().filter_map(|track| match track {
@@ -714,7 +802,7 @@ fn drag(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<Stri
     }
     tool.set_mode(mode(args.text("mode")));
     tool.set_active_layer(layer);
-    tool.start_drag(at, &items, args.bool("free_angle"), args.bool("warp_cursor")).map(|()| None).map_err(refusal)
+    tool.start_drag(at, &items, args.bool("free_angle"), args.bool("warp_cursor"), args.bool("pair")).map(|()| None).map_err(refusal)
 }
 
 fn break_track(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<String>, CommandError> {
@@ -748,11 +836,11 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
             let resulting = (via_diameter.unwrap_or(current.custom_via_size.diameter), via_drill.unwrap_or(current.custom_via_size.drill));
             for (name, value) in [("width", width), ("via_diameter", via_diameter), ("via_drill", via_drill)] {
                 if value.is_some_and(|value| value < MIN_CUSTOM_SIZE) {
-                    return Err(CommandError::argument(name, "A size is at least 0.01 mm.".to_string()));
+                    return Err(CommandError::bad_argument(name, "A size is at least 0.01 mm."));
                 }
             }
             if resulting.0 <= resulting.1 {
-                return Err(CommandError::argument(if via_drill.is_some() { "via_drill" } else { "via_diameter" }, "Via hole size must be smaller than via diameter.".to_string()));
+                return Err(CommandError::bad_argument(if via_drill.is_some() { "via_drill" } else { "via_diameter" }, "Via hole size must be smaller than via diameter."));
             }
             tool.change_sizes(|choice| choice.use_custom_sizes(width, via_diameter, via_drill));
         }
@@ -792,7 +880,7 @@ fn set_sizes(tool: &mut RouterTool, _: &Board, args: &Args) -> Result<Option<Str
 
 fn pair_layer(board: &Board, argument: &str, layer: &str) -> Result<PcbLayerId, CommandError> {
     copper_layer(board, layer).map_err(|error| match error {
-        CommandError::Argument { reason, .. } => CommandError::argument(argument, reason),
+        CommandError::Argument { reason, .. } => CommandError::Argument { name: argument.to_string(), reason },
         other => other,
     })
 }
@@ -804,7 +892,7 @@ fn set_layer_pair(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<O
 }
 
 fn set_layer_pairs(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
-    let items = args.json("pairs").as_array().ok_or_else(|| CommandError::argument("pairs", "A list of layer pairs is needed.".to_string()))?;
+    let items = args.json("pairs").as_array().ok_or_else(|| CommandError::bad_argument("pairs", "A list of layer pairs is needed."))?;
     let mut infos = Vec::new();
     for item in items {
         let layer = |key: &str| {

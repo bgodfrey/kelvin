@@ -58,10 +58,10 @@ pub fn value_text(value: f64, e_series: Option<ESeries>) -> String {
         table.sort_by(f64::total_cmp);
         table.dedup();
         for decade in [1.0, 10.0, 100.0] {
-            for pair in table.windows(2) {
-                if normalized < (pair[0] + pair[1]) * decade / 2.0 {
+            for &[a, b] in table.array_windows() {
+                if normalized < (a + b) * decade / 2.0 {
                     let precision = usize::from(decade == 1.0) + usize::from(e_extended && decade != 100.0);
-                    return format!("{:.*}{prefix}", precision, pair[0] * decade);
+                    return format!("{:.*}{prefix}", precision, a * decade);
                 }
             }
         }
@@ -86,9 +86,9 @@ impl Tuner {
             e_series: None,
             multi: false,
             steps: 5,
-            value_edit: TextEdit::new(&value_text(value, None)),
-            min_edit: TextEdit::new(&SpiceValue::new(min, PFX_NONE).to_spice_string()),
-            max_edit: TextEdit::new(&SpiceValue::new(max, PFX_NONE).to_spice_string()),
+            value_edit: TextEdit::new(value_text(value, None)),
+            min_edit: TextEdit::new(SpiceValue::new(min, PFX_NONE).to_spice_string()),
+            max_edit: TextEdit::new(SpiceValue::new(max, PFX_NONE).to_spice_string()),
             steps_edit: TextEdit::new("5"),
             was_focused: [false; 4],
         }
@@ -119,7 +119,7 @@ impl Tuner {
         if self.value < value {
             self.set_value(value);
         }
-        self.min_edit = TextEdit::new(&spice.to_orig_string());
+        self.min_edit = TextEdit::new(spice.to_orig_string());
         true
     }
 
@@ -132,7 +132,7 @@ impl Tuner {
         if self.value > value {
             self.set_value(value);
         }
-        self.max_edit = TextEdit::new(&spice.to_orig_string());
+        self.max_edit = TextEdit::new(spice.to_orig_string());
         true
     }
 
@@ -147,7 +147,7 @@ impl Tuner {
     }
 
     fn update_value_text(&mut self) {
-        self.value_edit = TextEdit::new(&value_text(self.value, self.e_series));
+        self.value_edit = TextEdit::new(value_text(self.value, self.e_series));
     }
 
     pub fn update_value(&mut self) {
@@ -156,19 +156,19 @@ impl Tuner {
 
     pub fn update_min(&mut self) {
         if !self.set_min(SpiceValue::parse(self.min_edit.text.trim())) {
-            self.min_edit = TextEdit::new(&SpiceValue::new(self.min, PFX_NONE).to_spice_string());
+            self.min_edit = TextEdit::new(SpiceValue::new(self.min, PFX_NONE).to_spice_string());
         }
     }
 
     pub fn update_max(&mut self) {
         if !self.set_max(SpiceValue::parse(self.max_edit.text.trim())) {
-            self.max_edit = TextEdit::new(&SpiceValue::new(self.max, PFX_NONE).to_spice_string());
+            self.max_edit = TextEdit::new(SpiceValue::new(self.max, PFX_NONE).to_spice_string());
         }
     }
 
     pub fn update_steps(&mut self) {
         self.steps = self.steps_edit.text.trim().parse::<i64>().map_or(self.steps, |steps| steps.clamp(2, 100) as i32).max(2);
-        self.steps_edit = TextEdit::new(&self.steps.to_string());
+        self.steps_edit = TextEdit::new(self.steps.to_string());
     }
 }
 
@@ -195,7 +195,7 @@ impl State {
 
     pub fn simulator_tuner_steps(&mut self, reference: &str, delta: i32) {
         let Some(tuner) = sim(self).tuners.iter_mut().find(|tuner| tuner.reference == reference) else { return };
-        tuner.steps_edit = TextEdit::new(&(tuner.step_count() + delta).to_string());
+        tuner.steps_edit = TextEdit::new((tuner.step_count() + delta).to_string());
         tuner.update_steps();
         self.simulator_run();
     }

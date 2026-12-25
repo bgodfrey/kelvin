@@ -49,9 +49,9 @@ fn mul_vec4(m: &DMat4, v: [f64; 4]) -> [f64; 4] {
     std::array::from_fn(|row| (m[0][row] * v[0] + m[1][row] * v[1]) + (m[2][row] * v[2] + m[3][row] * v[3]))
 }
 
-fn translate(v: [f64; 3]) -> DMat4 {
+fn translate([x, y, z]: [f64; 3]) -> DMat4 {
     let mut m = IDENTITY;
-    m[3] = [v[0], v[1], v[2], 1.0];
+    m[3] = [x, y, z, 1.0];
     m
 }
 
@@ -65,7 +65,7 @@ fn scale(v: [f64; 3]) -> DMat4 {
 
 fn rotate(angle: f64, v: [f64; 3]) -> DMat4 {
     let (c, s) = (angle.cos(), angle.sin());
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let length = crate::geom::xyz::length(v);
     let axis = v.map(|x| x / length);
     let temp = axis.map(|x| (1.0 - c) * x);
     [
@@ -168,13 +168,13 @@ impl Preparer<'_> {
         if vertices.len() < 3 {
             return;
         }
-        let position = |p: [f64; 3]| {
-            let pt = mul_vec4(transform, [p[0], p[1], p[2], 1.0]);
-            [pt[0] as f32, pt[1] as f32, pt[2] as f32]
+        let position = |[x, y, z]: [f64; 3]| {
+            let [x, y, z, _] = mul_vec4(transform, [x, y, z, 1.0]);
+            [x, y, z].map(|value| value as f32)
         };
-        let normal = |n: [f64; 3]| {
-            let pt = mul_vec4(transform, [n[0], n[1], n[2], 0.0]);
-            [pt[0] as f32, pt[1] as f32, pt[2] as f32]
+        let normal = |[x, y, z]: [f64; 3]| {
+            let [x, y, z, _] = mul_vec4(transform, [x, y, z, 0.0]);
+            [x, y, z].map(|value| value as f32)
         };
         self.meshes.push(SMesh {
             positions: vertices.iter().map(|&v| position(coords[v])).collect(),

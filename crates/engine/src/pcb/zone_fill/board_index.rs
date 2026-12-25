@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/zone_filler.cpp (the item boxes and knockout drawings that ZONE_FILLER::Fill gathers once).
 
+use crate::pcb::board::indices;
 use std::collections::HashMap;
 
 use rayon::prelude::*;
@@ -18,24 +19,24 @@ pub(super) struct BoardIndex {
 
 impl BoardIndex {
     pub(super) fn new(board: &Board, worker: &Worker) -> BoardIndex {
-        let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
-        items.extend((0..board.drawings.len() as u32).map(ItemId::Drawing));
-        for (f, fp) in board.footprints.iter().enumerate() {
-            let footprint = f as u32;
+        let mut items: Vec<ItemId> = indices(&board.tracks).map(ItemId::Track).collect();
+        items.extend(indices(&board.drawings).map(ItemId::Drawing));
+        for (f, fp) in (0..).zip(board.footprints.iter()) {
+            let footprint = f;
             items.push(ItemId::Footprint(footprint));
-            items.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
-            items.extend((0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
-            items.extend((0..fp.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint, drawing }));
+            items.extend(indices(&fp.pads).map(|pad| ItemId::Pad { footprint, pad }));
+            items.extend(indices(&fp.fields).map(|field| ItemId::Field { footprint, field }));
+            items.extend(indices(&fp.drawings).map(|drawing| ItemId::FpDrawing { footprint, drawing }));
         }
         let boxes: Vec<Vec<(ItemId, Box2I)>> =
             items.par_chunks(64).map(|chunk| chunk.iter().map(|&item| (item, worker.expr.bounding_box(item))).collect()).collect();
-        let knockout_layers: Vec<PcbLayerId> = Lset::all_cu().seq().into_iter().chain([EDGE_CUTS, MARGIN]).collect();
+        let knockout_layers: Vec<PcbLayerId> = Lset::all_cu().seq().chain([EDGE_CUTS, MARGIN]).collect();
         let copper_drawings = board
             .footprints
             .par_iter()
             .enumerate()
             .map(|(f, fp)| {
-                (0..fp.drawings.len() as u32)
+                indices(&fp.drawings)
                     .filter(|&drawing| {
                         let item = ItemId::FpDrawing { footprint: f as u32, drawing };
                         knockout_layers.iter().any(|&layer| item.is_on_layer(board, layer))

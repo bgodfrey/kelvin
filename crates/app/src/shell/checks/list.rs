@@ -82,7 +82,7 @@ fn group_row(key: String, title: String, count: u32, first: Option<u32>, width: 
         .pb(step::HALF)
         .role("heading")
         .label(format!("{title}, {count}"))
-        .child(cut(text(title.clone()).font(ty::LABEL).color(c.ink_muted), &title, Cut::Tail).shrink())
+        .child(cut(text(&title).font(ty::LABEL).color(c.ink_muted), &title, Cut::Tail).shrink())
         .child(spacer())
         .child(text(count.to_string()).font(ty::FIGURE).color(c.ink));
     match first {
@@ -107,11 +107,11 @@ fn ignored_row(s: &State, index: usize, c: &Colors) -> El {
         .radius(radius::ROW)
         .hover(c.hover).press(c.pressed)
         .role("option")
-        .label(title.clone())
+        .label(&title)
         .on_secondary_press(move |s: &mut State, at, _| super::edit::ignored_menu(s, index, [at.x, at.y]))
         .help("Right-click to change the severity of this test")
         .child(el().size(step::S2H, step::S2H).center().child(el().size(6.0, 1.5).radius(radius::FULL).fill(c.ink_muted)))
-        .child(cut(text(title.clone()).font(ty::LABEL).color(c.ink_muted), &title, Cut::Tail).shrink())
+        .child(cut(text(&title).font(ty::LABEL).color(c.ink_muted), &title, Cut::Tail).shrink())
 }
 
 fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -> El {
@@ -120,13 +120,13 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
     let under_group = grouped_with_previous(s, index, v);
     let objects = subtitle(s, v);
     let measure = measure_of(&v.message);
-    let detail = measure.as_ref().map(|m| format!("{} of {} {}", m.actual, m.limit, m.bound.word())).unwrap_or_else(|| without_severity(&v.message).to_owned());
+    let detail = measure.as_ref().map_or_else(|| without_severity(&v.message).to_owned(), |m| format!("{} of {} {}", m.actual, m.limit, m.bound.word()));
     let (title, second) = if let Some(cliff) = super::price_cliffs::row_texts(v) {
         cliff
     } else if under_group && !objects.is_empty() {
-        (objects.clone(), if detail == v.rule { location(s, v) } else { detail })
+        (objects, if detail == v.rule { location(s, v) } else { detail })
     } else {
-        (v.rule.clone(), if objects.is_empty() { location(s, v) } else { objects.clone() })
+        (v.rule.clone(), if objects.is_empty() { location(s, v) } else { objects })
     };
     let excluded = v.severity == Severity::Exclusion;
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
@@ -151,7 +151,7 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
         .role("option")
         .checked(selected)
         .label(format!("{severity}, {title}: {second}"))
-        .help(v.message.clone())
+        .help(&v.message)
         .children(super::super::tour::Cue::Finding(id).mark(s))
         .on_press_tx(move |s: &mut State, tx| {
             let mods = tx.mods();
@@ -171,8 +171,8 @@ fn finding_row(s: &State, index: usize, v: &Violation, width: f32, c: &Colors) -
         .child(el().w(MARK_CELL).center().child(severity_mark(v.severity, c)))
         .child(
             col().grow(1.0).shrink().min_w(0.0)
-                .child(cut(text(title.clone()).font(if selected { ty::BODY_MEDIUM } else { ty::BODY }).color(title_color), &title, Cut::Tail))
-                .child(cut(text(second.clone()).font(ty::LABEL).color(c.ink_muted), &second, Cut::Tail)),
+                .child(cut(text(&title).font(if selected { ty::BODY_MEDIUM } else { ty::BODY }).color(title_color), &title, Cut::Tail))
+                .child(cut(text(&second).font(ty::LABEL).color(c.ink_muted), &second, Cut::Tail)),
         )
         .children(commented.then(|| icon(&icons::ANNOTATE, 12.0).color(c.ink_muted).a11y_hidden()))
         .children(trailing.map(|actual| text(actual).font(ty::FIGURE).color(c.ink_muted)))

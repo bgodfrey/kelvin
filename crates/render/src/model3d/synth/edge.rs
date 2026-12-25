@@ -1,7 +1,7 @@
 use super::axial::{lead_radius, leg};
 use super::local::{Local, LocalPad, Rect};
 use super::marking::{print, shown};
-use super::mesh::{circle, rounded_rect, shift, triangulate, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, rounded_rect, shift, triangulate, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette;
 
@@ -15,12 +15,12 @@ struct Facing {
 fn facing(local: &Local) -> Option<Facing> {
     let body = local.body()?;
     let pads = Rect::around(local.pads.iter().map(|pad| pad.at))?;
-    let toward = [body.center()[0] - pads.center()[0], body.center()[1] - pads.center()[1]];
-    let horizontal = toward[0].abs() > toward[1].abs();
-    let direction: V2f = if horizontal { [if toward[0] > 0.0 { 1.0 } else { -1.0 }, 0.0] } else { [0.0, if toward[1] > 0.0 { 1.0 } else { -1.0 }] };
+    let [toward_x, toward_y] = [body.center()[0] - pads.center()[0], body.center()[1] - pads.center()[1]];
+    let horizontal = toward_x.abs() > toward_y.abs();
+    let direction: V2f = if horizontal { [if toward_x > 0.0 { 1.0 } else { -1.0 }, 0.0] } else { [0.0, if toward_y > 0.0 { 1.0 } else { -1.0 }] };
     let (depth, width) = if horizontal { (body.width(), body.height()) } else { (body.height(), body.width()) };
-    let centre = body.center();
-    let frame = Frame::side([centre[0], centre[1], 0.0], direction);
+    let [centre_x, centre_y] = body.center();
+    let frame = Frame::side([centre_x, centre_y, 0.0], direction);
     let cross = Frame { origin: frame.origin, x: frame.z, y: frame.y, z: frame.x };
     Some(Facing { cross, near: -depth / 2.0, far: depth / 2.0, width })
 }
@@ -31,13 +31,13 @@ fn through(local: &Local) -> impl Iterator<Item = &LocalPad> {
 
 fn legs(builder: &mut Builder, local: &Local, from: f32) {
     for pad in through(local) {
-        leg(builder, local, [pad.at[0], pad.at[1], from], pad.at, lead_radius(pad).min(0.45));
+        leg(builder, local, at_height(pad.at, from), pad.at, lead_radius(pad).min(0.45));
     }
 }
 
-fn slab(builder: &mut Builder, finish: palette::Finish, facing: &Facing, along: [f32; 2], width: f32, height: [f32; 2], radius: f32) {
-    let ring = shift(&rounded_rect(width, height[1] - height[0], radius, 6), [0.0, (height[0] + height[1]) / 2.0]);
-    builder.loft(finish, &facing.cross, &[(ring.clone(), along[0]), (ring, along[1])], true, true);
+fn slab(builder: &mut Builder, finish: palette::Finish, facing: &Facing, [near, far]: [f32; 2], width: f32, [low, high]: [f32; 2], radius: f32) {
+    let ring = shift(&rounded_rect(width, high - low, radius, 6), [0.0, (low + high) / 2.0]);
+    builder.loft(finish, &facing.cross, &[(ring.clone(), near), (ring, far)], true, true);
 }
 
 fn d_shape(width: f32, height: f32, centre: f32) -> Vec<V2f> {
@@ -45,7 +45,7 @@ fn d_shape(width: f32, height: f32, centre: f32) -> Vec<V2f> {
     let slant = h * 0.35;
     [[-w + slant, -h], [w - slant, -h], [w - slant * 0.4, -h + slant * 0.4], [w, h - slant * 0.4], [w - slant * 0.4, h], [-w + slant * 0.4, h], [-w, h - slant * 0.4], [-w + slant * 0.4, -h + slant * 0.4]]
         .iter()
-        .map(|p| [p[0], p[1] + centre])
+        .map(|&[px, py]| [px, py + centre])
         .collect()
 }
 
@@ -100,7 +100,7 @@ pub fn coax(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
     if upright {
         let centre = body.center();
         builder.body(finish, &Frame::IDENTITY, centre, [side, side], [0.05, side * 0.35], 0.5, 0.2);
-        let frame = Frame::at([centre[0], centre[1], 0.0]);
+        let frame = Frame::at(at_height(centre, 0.0));
         let radius = side * 0.33;
         builder.revolve_open(finish, &frame, &[[radius, side * 0.35], [radius, side * 1.15], [radius * 0.72, side * 1.15]], 32);
         builder.revolve_open(palette::ALUMINA, &frame, &[[radius * 0.72, side * 1.15], [radius * 0.72, side * 1.1], [radius * 0.2, side * 1.1]], 32);
@@ -150,8 +150,8 @@ pub fn cage(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()>
 }
 
 pub fn resistor_network(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<()> {
-    let pads: Vec<&LocalPad> = through(local).collect();
-    let row = Rect::around(pads.iter().map(|pad| pad.at))?;
+    let pads = through(local);
+    let row = Rect::around(pads.map(|pad| pad.at))?;
     let along_x = row.width() >= row.height();
     let length = if along_x { row.width() } else { row.height() } + 2.2;
     builder.estimate();

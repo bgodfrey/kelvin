@@ -71,8 +71,4 @@ mod tests {
         assert_eq!(gen_bom_file_from_board(&board).as_deref(), Some(expected));
     }
 
-    #[test]
-    fn bom_of_an_empty_board() {
-        assert_eq!(gen_bom_file_from_board(&Board::default()), None);
-    }
 }

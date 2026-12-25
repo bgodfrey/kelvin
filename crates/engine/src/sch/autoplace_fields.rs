@@ -50,7 +50,7 @@ const SIDE_LEFT: V2 = V2::new(-1, 0);
 const SIDE_RIGHT: V2 = V2::new(1, 0);
 
 fn round_n(value: i32, n: i32, round_up: bool) -> i32 {
-    if value % n != 0 { n * (value / n + if round_up { 1 } else { 0 }) } else { value }
+    if value % n != 0 { n * (value / n + i32::from(round_up)) } else { value }
 }
 
 fn wire_v_spacing() -> i32 {
@@ -92,7 +92,7 @@ struct Autoplacer<'a> {
     options: AutoplaceOptions,
 }
 
-impl<'a> Autoplacer<'a> {
+impl Autoplacer<'_> {
     fn field_box(&self, symbol: &Symbol, field: &Field, angle: f64) -> Box2I {
         let mut field = field.clone();
         field.text.angle = angle;
@@ -172,7 +172,7 @@ impl<'a> Autoplacer<'a> {
     fn possible_collisions(&mut self, symbol: &Symbol, screen: &[ScreenItemBox]) {
         let symbol_box = symbol_body_bbox(symbol, self.lib, true, self.settings.max_error);
         for side in self.preferred_sides(symbol) {
-            let mut bbox = Box2I::new(self.field_box_placement(symbol, side), V2L::new(self.fbox_size.x as i64, self.fbox_size.y as i64));
+            let mut bbox = Box2I::new(self.field_box_placement(symbol, side), V2L::new(i64::from(self.fbox_size.x), i64::from(self.fbox_size.y)));
             bbox.merge(&symbol_box);
             for item in screen.iter().filter(|item| item.bbox.intersects(&bbox)) {
                 self.colliders.extend(item.field_boxes.iter().map(|&field_box| Collider { bbox: field_box, line: None }));
@@ -190,7 +190,7 @@ impl<'a> Autoplacer<'a> {
         let mut colliding = Vec::new();
         for side in [SIDE_RIGHT, SIDE_TOP, SIDE_LEFT, SIDE_BOTTOM] {
             let side_and_pins = SideAndPins { side, pins: self.pins_on_side(symbol, side) };
-            let bbox = Box2I::new(self.field_box_placement(symbol, side_and_pins), V2L::new(self.fbox_size.x as i64, self.fbox_size.y as i64));
+            let bbox = Box2I::new(self.field_box_placement(symbol, side_and_pins), V2L::new(i64::from(self.fbox_size.x), i64::from(self.fbox_size.y)));
             let mut collision = Collision::None;
             if check_drawable_area && !self.drawable_area.contains_box(&bbox) {
                 collision = Collision::Objects;
@@ -358,7 +358,7 @@ impl<'a> Autoplacer<'a> {
     fn do_autoplace(&mut self, symbol: &mut Symbol, algo: AutoplaceAlgo) {
         let side_and_pins = self.choose_side_for_fields(symbol, algo == AutoplaceAlgo::Manual);
         let field_side = side_and_pins.side;
-        let mut field_box = Box2I::new(self.field_box_placement(symbol, side_and_pins), V2L::new(self.fbox_size.x as i64, self.fbox_size.y as i64));
+        let mut field_box = Box2I::new(self.field_box_placement(symbol, side_and_pins), V2L::new(i64::from(self.fbox_size.x), i64::from(self.fbox_size.y)));
         let force_wire_spacing = algo == AutoplaceAlgo::Manual && self.fit_fields_between_wires(symbol, &mut field_box, field_side);
         let mut last_y = field_box.top();
         for index in self.fields.clone() {

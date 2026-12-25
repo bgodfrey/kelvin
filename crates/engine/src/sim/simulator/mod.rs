@@ -9,6 +9,7 @@ pub mod ngspice;
 pub mod plot_tab;
 pub mod queries;
 pub mod raw;
+pub mod text_run;
 pub mod workbook;
 #[cfg(test)]
 mod tests;

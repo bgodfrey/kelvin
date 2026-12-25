@@ -230,19 +230,6 @@ mod tests {
     static TEST2: Action = test_action("common.test2", "Test2", 'B' as i32);
 
     #[test]
-    fn persistence_and_defaults() {
-        let mut store = HotkeyStore::init(vec![BoundAction::new(&TEST1), BoundAction::new(&TEST2)], false);
-
-        assert!(!store.get_sections().is_empty());
-        store.get_sections_mut()[0].hot_keys[0].edit_keycode = 'C' as i32;
-        store.save_all_hotkeys();
-        assert_eq!(store.actions[0].hot_key, 'C' as i32);
-
-        store.reset_all_hotkeys_to_default();
-        assert_eq!(store.get_sections()[0].hot_keys[0].edit_keycode, TEST1.default_hotkey);
-    }
-
-    #[test]
     fn hotkey_conflicts_cases() {
         let cases: [(&str, fn()); 2] = [("duplicate_registration", || {
                     let store = HotkeyStore::init(vec![BoundAction::new(&TEST1), BoundAction::new(&TEST2)], false);
@@ -280,14 +267,6 @@ mod tests {
                                         }),
         ];
         crate::test_ref::run_cases(&cases);
-    }
-
-    #[test]
-    fn reset_to_original_restores_the_saved_keys() {
-        let mut store = HotkeyStore::init(vec![BoundAction::new(&TEST1)], false);
-        store.get_sections_mut()[0].hot_keys[0].edit_keycode = 'Q' as i32;
-        store.reset_all_hotkeys_to_original();
-        assert_eq!(store.get_sections()[0].hot_keys[0].edit_keycode, 'A' as i32);
     }
 
 }

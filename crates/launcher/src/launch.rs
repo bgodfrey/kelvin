@@ -268,16 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn a_version_that_was_never_installed_by_an_update_starts_at_once_with_the_arguments_and_without_a_watch() {
-        let setup = setup("trusted");
-        setup.version("0.2.1", None, &setup.records("0.2.1"), "exit 0");
-        setup.version("0.2.0", None, &setup.records("0.2.0"), "exit 0");
-        let code = start(&setup.root, Role::Gui, &["a b".into(), "c".into()], &QUICK).unwrap();
-        assert_eq!((code, setup.started()), (0, "0.2.1 watch= args=a b c\n".to_owned()));
-        let _ = std::fs::remove_dir_all(&setup.root);
-    }
-
-    #[test]
     fn a_version_that_the_launcher_starts_never_inherits_the_watch_or_the_wait_of_the_start_that_made_the_launcher() {
         let setup = setup("inherit");
         let echo = format!("echo \"watch=$KELVIN_UPDATE_LAUNCH after=$KELVIN_UPDATE_AFTER\" >> '{}'", setup.report.display());
@@ -477,8 +467,7 @@ mod tests {
         setup.version("0.2.1", None, "exit 0", "exit 2");
         std::fs::set_permissions(setup.root.join("app-0.2.1/bin/kelvin"), std::fs::Permissions::from_mode(0o644)).unwrap();
         setup.version("0.2.0", None, "exit 0", "exit 4");
-        let exclusive = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(false).open(layout::presence(&setup.state(), "0.3.0")).unwrap();
-        exclusive.lock().unwrap();
+        std::fs::create_dir(layout::presence(&setup.state(), "0.3.0")).unwrap();
         assert_eq!(start(&setup.root, Role::Cli, &[], &QUICK).unwrap(), 4);
         let _ = std::fs::remove_dir_all(&setup.root);
     }

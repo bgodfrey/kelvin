@@ -42,7 +42,7 @@ impl Parser<'_> {
             match token.as_str() {
                 "at" => {
                     let v = xyz(self)?;
-                    let inch = 25.4f32 as f64;
+                    let inch = f64::from(25.4f32);
                     model.offset = [v[0] * inch, v[1] * inch, v[2] * inch];
                 }
                 "hide" => model.show = !self.parse_maybe_absent_bool(true)?,

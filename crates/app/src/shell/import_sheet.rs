@@ -65,7 +65,7 @@ impl State {
     }
 
     fn toast_cannot_use(&mut self, file: &std::path::Path) {
-        let name = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| file.to_string_lossy().into_owned());
+        let name = file.file_name().map_or_else(|| file.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
         self.say(Kind::Refusal { near: None }, "Kelvin cannot use this file here.", format!("{name} is not a file that this view can import. Open a project with Open Project."));
     }
 

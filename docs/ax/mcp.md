@@ -22,6 +22,16 @@ If you know the library, pass its exact nickname. For example, `kelvin.lib.find(
 
 For a single footprint library, use `kelvin.query("footprint.candidates", {by_library:true, library:"Resistor_SMD", limit:5})`. The shell also accepts that query. Use `kelvin.query("library.items", {kind:"footprint", library:"Resistor_SMD", limit:5})` for a library's own list. The read-only shell excludes operations such as `library.items` that can contact a library server. In scripts, pass `next_offset` back as `offset`.
 
+## Who is allowed what
+
+`kelvin mcp` starts at level `project`, and `--level` or `KELVIN_LEVEL` can only lower it. At level `project` an agent edits the design, writes files in the project folder, simulates, and imports a design whose files are inside that folder. gEDA, LTspice and Altium schematics name other files, so their import needs level `all`.
+
+To register Kelvin in an agent program, run `kelvin ax setup --install CLIENT`. `CLIENT` is `claude-code`, `codex`, `droid`, `opencode`, `cursor`, `claude-desktop`, `vscode`, `windsurf`, `gemini` or `zed`. The agent bar inside Kelvin starts OpenCode with its own private settings and Kelvin's tools only. Your MCP registration does not apply there.
+
+## Replies while a person works
+
+An attached reply can start with two lines. `here:` gives the view, and the selected parts with value, footprint, place, pins and nets. `person:` gives what the person moved, changed, added or removed since this session's last call, with the `kelvin.board.reroute` call when moved parts left connections open. Each line is sent only when it is new.
+
 ## Cancelling a call
 
 A client sends `notifications/cancelled` with the `requestId` of the running call. The server discards the call's job and sends no reply for that request. Discarding is not stopping: nothing of the call is kept where the command checks its job between steps.
@@ -96,7 +106,7 @@ The app answers more names than `tools/list` shows. They are part of the wire, a
 
 `render` with `to: "window"` shows in the person's open Kelvin window instead of making a picture. The attached surface lists the argument; an unattached `kelvin mcp` refuses it. It takes `view` (board or schematic), `focus`, `sheet`, `box`, `violation` and `marks`, and frames the window to the same box a picture of those arguments would show. The window switches to the board or the sheet, flies to that box, and draws each mark (point, line or box with its label) as a temporary overlay. The overlay is not saved, is not in undo and is in no file. It goes when the person presses Esc or its Clear control, when `render {to: "window", marks: []}` runs, when the next show replaces it, or when another project opens. A show needs only the `read` level and no review: nothing in the design changes, and the reply is `{view, sheet, box_mm, marks, outside}` with no picture. `outside` names the marks that lie beyond the framed box.
 
-`kelvin.sim.run` in a script and the queries `sim.run`, `sim.signals` and `sim.trace` simulate the schematic that is open, unsaved edits included. They need level `all`. The app hands the schematic to a separate `kelvin` process that gives up its access to files, programs and the network before it reads the circuit, so a command in the circuit cannot use them. The rules for an attached agent:
+`kelvin.sim.run` in a script and the queries `sim.run`, `sim.signals` and `sim.trace` simulate the schematic that is open, unsaved edits included. `kelvin.sim.run` also takes SPICE text as `netlist`, with no schematic. It needs level `project`, and at that level every line of the text that the simulator gets must be on a list of safe commands, so a command that reads a file outside the project or runs a program is refused, and the refusal names the line. The other `sim.*` operations need level `all`. The app hands the schematic to a separate `kelvin` process that gives up its access to files, programs and the network before it reads the circuit, so a command in the circuit cannot use them. The rules for an attached agent:
 
 - Model files are read from the project folder, the KiCad library folders and `SPICE_LIB_DIR`: at most 16 MiB for one file and 64 MiB for one run. A file or folder whose name starts with a dot is not read below those folders; the hidden attribute of the operating system is not checked. Links and files with a second name on the disk (hard links) are not read. A model file from another place must be copied into the project first. When a run fails, the reply can name up to three files that were not read, each with up to 200 characters of its path and the reason. A run that succeeds names none.
 - `timeout` bounds one analysis: 1 to 300 s. Left out, it is 300 s for the queries and 30 s for `kelvin.sim.run`, which has to fit in the time that the script gets in all: 120 s, or 900 s for a plugin that is built into Kelvin. When the circuit steps a value through several runs, each run gets the whole `timeout`.
@@ -166,3 +176,7 @@ A call that carries `params._meta.progressToken` gets `notifications/progress` a
 The attached surface marks its `open` read-only instead: it only reads the digest of the design the app has open, and has no `discard`. The legacy surface carries titles. In `--full-tools`, queries with no declared effects or output paths have a read-only hint. Clients should treat annotations as untrusted.
 
 In `--full-tools`, `tools/list` returns 32 tools by default. Send the returned `nextCursor` as `cursor` until the server omits it. The first request can supply `_meta["dev.trykelvin/tools"]` with a name `prefix` or a `limit` from 1 to 500. Clients that fetch all pages still load the entire catalogue.
+
+## Usage data
+
+When a client connects, `kelvin mcp` reads the `name` in `clientInfo` and maps it to a known agent, or to `other`. It sends that agent's name once a day and a daily total of its tool calls and tool errors, without an ID, unless **Share anonymous usage data** is off in Preferences. One anonymous count a day that a copy is in use is always sent. Tool calls, prompts and designs are never sent. `KELVIN_OFFLINE=1` and `CI` stop both. The [manual](../manual/window.md#usage-data) lists every field.

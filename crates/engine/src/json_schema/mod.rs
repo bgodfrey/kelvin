@@ -141,7 +141,7 @@ impl JsonSchemaValidator {
     fn make(&mut self, schema: &mut Value, keys: &[&str], mut uris: Vec<JsonUri>) -> Result<usize, SchemaError> {
         uris.retain(|uri| uri.identifier().is_empty());
         for key in keys {
-            for uri in uris.iter_mut() {
+            for uri in &mut uris {
                 *uri = uri.append(key);
             }
         }

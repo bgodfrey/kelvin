@@ -56,7 +56,7 @@ Start with an empty project. **Importing replaces the current board or schematic
 - In the **board editor**, choose **File**, then **Import**, then **Import Non-KiCad Board File...**. Check the layer mapping before you continue.
 - In the **schematic editor**, choose **File**, then **Import**, then **Non-KiCad Schematic...**.
 
-Kelvin saves the imported design in KiCad format. Check the nets, layers and design rules before sending a board to fabrication.
+Kelvin saves the imported design in KiCad format. Check the nets, layers and design rules before sending a board to fabrication. If a file is damaged, Kelvin reports an error instead of closing. Agents and scripts can also import a folder or zip of Gerber and drill files as a board.
 
 ### Files by editor
 

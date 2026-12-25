@@ -1,0 +1,53 @@
+version = "0.2.4"
+
+[[item]]
+id = "whole-board-router"
+title = "A new autorouter"
+sentence = "It plans the whole board at once, up to eight layers, with BGA exits and differential pairs. You choose which nets to keep."
+button = "Autoroute"
+action = "pcbnew.InteractiveRouter.Autoroute"
+view = "board"
+
+[[item]]
+id = "ribbon-routing"
+title = "Route a whole bus"
+sentence = "Select pads on two or more nets and start a track. The traces move together, and F lays the dashed path."
+button = "Route tracks"
+action = "pcbnew.InteractiveRouter.SingleTrack"
+view = "board"
+
+[[item]]
+id = "drag-parts"
+title = "Drag parts with their tracks"
+sentence = "Select a footprint and drag it. Its tracks follow, and copper in the way moves aside."
+button = "Drag part"
+action = "pcbnew.InteractiveRouter.Drag45Degree"
+view = "board"
+
+[[item]]
+id = "opencode"
+title = "OpenCode in the agent bar"
+sentence = "Pick OpenCode beside Claude and Codex, with the providers and models you already set up."
+button = "Open agent bar"
+action = "kelvin.Agent.bar"
+
+[[item]]
+id = "work-together"
+title = "Your agent sees what you do"
+sentence = "It is told what you selected and what you changed, so you can say this resistor."
+button = "Open agent bar"
+action = "kelvin.Agent.bar"
+
+[[item]]
+id = "studio-stills"
+title = "Studio pictures"
+sentence = "Capture a 4K still with soft shadows and reflections, of the whole board or one chip."
+button = "Capture picture"
+action = "kelvin.3DViewer.captureStill"
+
+[[item]]
+id = "close-project"
+title = "Close a project"
+sentence = "On a Mac, Cmd+W now closes the project and leaves Kelvin open."
+button = "Close project"
+action = "kicad.Control.closeProject"

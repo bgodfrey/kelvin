@@ -123,7 +123,7 @@ pub fn fixup_junctions_after_import(screen: &mut Screen) -> usize {
 
 pub fn set_page_size(screen: &mut Screen, width: i64, height: i64) -> (f64, f64) {
     let iu_to_mils = |iu: i64| {
-        let mils = iu as i32 as f64 / IU_PER_MILS;
+        let mils = f64::from(iu as i32) / IU_PER_MILS;
         f64::from((if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32)
     };
     let page = &mut screen.page;

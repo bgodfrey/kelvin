@@ -7,6 +7,7 @@ use super::exact::ExactModel;
 use super::mesh::{Point, Triangle};
 use super::model::{Body, Material, Solid};
 use super::prism::{prism_faces, triangle_specs, ArcEdge, Corner, Cylinder, FaceSpec};
+use crate::geom::xyz::{length, sub};
 use crate::geom::V2;
 use crate::pcb::export::DateTime;
 
@@ -26,6 +27,11 @@ impl Writer {
         self.next += 1;
         self.text.push_str(&format!("#{id}={entity};\n"));
         id
+    }
+
+    fn triple(&mut self, entity: &str, values: Point) -> usize {
+        let [x, y, z] = values.map(number);
+        self.add(&format!("{entity}('',({x},{y},{z}))"))
     }
 }
 
@@ -64,7 +70,7 @@ impl<'a> Topology<'a> {
         if let Some(&id) = self.vertices.get(&key(point)) {
             return id;
         }
-        let cartesian = self.writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(point[0]), number(point[1]), number(point[2])));
+        let cartesian = self.writer.triple("CARTESIAN_POINT", point);
         let id = self.writer.add(&format!("VERTEX_POINT('',#{cartesian})"));
         self.vertices.insert(key(point), id);
         id
@@ -75,7 +81,7 @@ impl<'a> Topology<'a> {
         if let Some(&id) = self.directions.get(&k) {
             return id;
         }
-        let id = self.writer.add(&format!("DIRECTION('',({},{},{}))", number(vector[0]), number(vector[1]), number(vector[2])));
+        let id = self.writer.triple("DIRECTION", vector);
         self.directions.insert(k, id);
         id
     }
@@ -87,10 +93,10 @@ impl<'a> Topology<'a> {
             return (edge, forward);
         }
         let (start, end) = if forward { (a, b) } else { (b, a) };
-        let delta = [end[0] - start[0], end[1] - start[1], end[2] - start[2]];
-        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
-        let unit = if length > 0.0 { [delta[0] / length, delta[1] / length, delta[2] / length] } else { [1.0, 0.0, 0.0] };
-        let origin = self.writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(start[0]), number(start[1]), number(start[2])));
+        let delta = sub(end, start);
+        let length = length(delta);
+        let unit = if length > 0.0 { delta.map(|value| value / length) } else { [1.0, 0.0, 0.0] };
+        let origin = self.writer.triple("CARTESIAN_POINT", start);
         let direction = self.direction(unit);
         let vector = self.writer.add(&format!("VECTOR('',#{direction},{})", number(length)));
         let line = self.writer.add(&format!("LINE('',#{origin},#{vector})"));
@@ -101,7 +107,7 @@ impl<'a> Topology<'a> {
     }
 
     fn axis_placement(&mut self, origin: Point) -> usize {
-        let location = self.writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(origin[0]), number(origin[1]), number(origin[2])));
+        let location = self.writer.triple("CARTESIAN_POINT", origin);
         let axis = self.direction([0.0, 0.0, 1.0]);
         let reference = self.direction([1.0, 0.0, 0.0]);
         self.writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{axis},#{reference})"))
@@ -136,7 +142,7 @@ impl<'a> Topology<'a> {
     }
 
     fn plane(&mut self, origin: Point, normal: Point, reference: Point) -> usize {
-        let location = self.writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(origin[0]), number(origin[1]), number(origin[2])));
+        let location = self.writer.triple("CARTESIAN_POINT", origin);
         let axis = self.direction(normal);
         let direction = self.direction(reference);
         let placement = self.writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{axis},#{direction})"));
@@ -317,9 +323,9 @@ pub fn write_step(bodies: &[Body], origin: V2, names: &StepNames<'_>, generator:
         let placement = match matrix {
             None => identity,
             Some(m) => {
-                let location = writer.add(&format!("CARTESIAN_POINT('',({},{},{}))", number(m[0][3]), number(m[1][3]), number(m[2][3])));
-                let z = writer.add(&format!("DIRECTION('',({},{},{}))", number(m[0][2]), number(m[1][2]), number(m[2][2])));
-                let x = writer.add(&format!("DIRECTION('',({},{},{}))", number(m[0][0]), number(m[1][0]), number(m[2][0])));
+                let location = writer.triple("CARTESIAN_POINT", m.map(|row| row[3]));
+                let z = writer.triple("DIRECTION", m.map(|row| row[2]));
+                let x = writer.triple("DIRECTION", m.map(|row| row[0]));
                 writer.add(&format!("AXIS2_PLACEMENT_3D('',#{location},#{z},#{x})"))
             }
         };

@@ -91,11 +91,7 @@ impl<'a> PlacefileGerberWriter<'a> {
             let orientation = map_rotation_angle(footprint.orient.0, layer == B_CU);
             let mount_type = if footprint.attributes & FP_THROUGH_HOLE != 0 {
                 2
-            } else if footprint.attributes & FP_SMD != 0 {
-                1
-            } else {
-                0
-            };
+            } else { usize::from(footprint.attributes & FP_SMD != 0) };
             let fp_value = unescape_string(&footprint.field_value_for_variant(&self.variant, "Value"));
             let pnp = format_cmp_pnp_metadata(
                 &convert_not_allowed_chars_in_gerber(&footprint.fpid.item, allow_utf8, quote_option),
@@ -228,7 +224,7 @@ fn fp_pads_local_bbox(board: &Board, footprint: &Footprint) -> Box2I {
     let mut bbox = Box2I::default();
     for pad in &footprint.pads {
         let mut local = pad.clone();
-        local.pos = local.pos - footprint.pos;
+        local.pos -= footprint.pos;
         local.rotate(V2::default(), -footprint.orient);
         if footprint.layer == B_CU {
             crate::pcb::footprint_flip::flip_pad(board, &mut local, V2::default());

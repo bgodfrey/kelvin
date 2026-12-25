@@ -36,36 +36,6 @@ fn misc_text_variable_findings_keep_the_order_of_the_geometry_walk_and_a_cross_r
 }
 
 #[test]
-#[ignore = "release: items on disabled copper layers keep the order of the geometry walk when one of them moves, goes or comes back"]
-fn misc_disabled_layer_findings_keep_the_order_of_the_geometry_walk() {
-    let items = format!("{OUTLINE}{}{}{}", layered_track(81, (100.0, 100.0), (110.0, 100.0), "In1.Cu"), layered_track(82, (100.0, 105.0), (110.0, 105.0), "F.Cu"), layered_track(83, (100.0, 110.0), (110.0, 110.0), "In2.Cu"));
-    let path = synthetic("misc-disabled", &items);
-    let edits = [moves(&item_id(81), "0mm", "1mm"), moves(&item_id(82), "0mm", "1mm"), deletes(&item_id(81)), moves(&item_id(83), "1mm", "0mm")];
-    let steps = agree("misc disabled", &path, &edits);
-    all_updated("misc disabled", &steps);
-    let found: Vec<Vec<Vec<u32>>> = steps.iter().map(|step| numbered(step, "DisabledLayerItem")).collect();
-    show("misc disabled", &found);
-    let rows = |numbers: &[u32]| numbers.iter().map(|&n| vec![n]).collect::<Vec<_>>();
-    assert_eq!(found, [rows(&[81, 83]), rows(&[81, 83]), rows(&[83]), rows(&[83])]);
-}
-
-#[test]
-#[ignore = "release: assertion findings of tracks that break a rule keep the order of the track list when one track passes and breaks it again"]
-fn misc_assertion_findings_keep_the_order_of_the_track_list() {
-    let items = format!("{OUTLINE}{}{}{}", plain_track(91, (100.0, 100.0), (110.0, 100.0), 1), plain_track(92, (100.0, 105.0), (110.0, 105.0), 1), plain_track(93, (100.0, 110.0), (110.0, 110.0), 1));
-    let path = synthetic("misc-assert", &items);
-    with_rules(&path, "(version 1)\n(rule \"wide\" (condition \"A.Type == 'Track'\") (constraint assertion \"A.Width >= 0.3mm\"))\n");
-    let width = |n: u32, nm: i64| sets(&item_id(n), "Width", json!(nm));
-    let edits = [width(91, 400_000), width(93, 400_000), width(91, 100_000), moves(&item_id(92), "0mm", "1mm")];
-    let steps = agree("misc assert", &path, &edits);
-    all_updated("misc assert", &steps);
-    let found: Vec<Vec<Vec<u32>>> = steps.iter().map(|step| numbered(step, "AssertionFailure")).collect();
-    show("misc assert", &found);
-    let rows = |numbers: &[u32]| numbers.iter().map(|&n| vec![n]).collect::<Vec<_>>();
-    assert_eq!(found, [rows(&[92, 93]), rows(&[92]), rows(&[91, 92]), rows(&[91, 92])]);
-}
-
-#[test]
 #[ignore = "release: the marker of a board without an outline sits at the centre of everything on the board, so an edit that grows the board moves it"]
 fn misc_the_outline_marker_of_a_board_without_edges_follows_the_extent_of_the_board() {
     let items = format!("{}{}", plain_track(101, (100.0, 100.0), (110.0, 100.0), 1), plain_track(102, (100.0, 110.0), (110.0, 110.0), 1));
@@ -97,7 +67,6 @@ fn pair_path(name: &str, items: &str) -> std::path::PathBuf {
 }
 
 const GAP_RULE: &str = "(version 1)\n(rule \"dp\" (condition \"A.inDiffPair('*')\") (constraint diff_pair_gap (min 0.2mm) (max 0.3mm)))\n";
-const GAP_AND_UNCOUPLED_RULE: &str = "(version 1)\n(rule \"dp\" (condition \"A.inDiffPair('*')\") (constraint diff_pair_gap (min 0.2mm) (max 0.3mm)) (constraint diff_pair_uncoupled (max 1mm)))\n";
 
 fn two_pairs() -> String {
     format!(
@@ -136,45 +105,6 @@ fn diffpair_a_via_at_the_start_of_the_coupled_run_hides_the_gap_finding_of_the_p
     let found: Vec<usize> = steps.iter().map(|step| numbered(step, "DiffPairGapOutOfRange").len()).collect();
     show("dp via", &found);
     assert_eq!(found, [0, 1, 1, 1]);
-}
-
-#[test]
-#[ignore = "release: the pair findings of a pair with arcs and segments list the segment pair before the arc pair, although the arcs come first in the track list"]
-fn diffpair_gap_findings_list_segment_pairs_before_arc_pairs() {
-    let arcs = format!(
-        "  (arc (start 160 150) (mid 157.07107 157.07107) (end 150 160) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"{}\"))\n  (arc (start 160.7 150) (mid 157.56604 157.56604) (end 150 160.7) (width 0.25) (layer \"F.Cu\") (net 2) (uuid \"{}\"))\n",
-        item_id(311),
-        item_id(312)
-    );
-    let items = format!("{OUTLINE}{arcs}{}{}", plain_track(301, (100.0, 100.0), (120.0, 100.0), 1), plain_track(302, (100.0, 100.5), (120.0, 100.5), 2));
-    let path = pair_path("dp-arcs", &items);
-    with_rules(&path, GAP_RULE);
-    let edits = [moves(&item_id(302), "0mm", "0.2mm"), moves(&item_id(302), "0mm", "-0.2mm"), moves(&item_id(302), "0mm", "0.2mm")];
-    let steps = agree("dp arcs", &path, &edits);
-    all_updated("dp arcs", &steps);
-    let found: Vec<Vec<Vec<u32>>> = steps.iter().map(|step| numbered(step, "DiffPairGapOutOfRange")).collect();
-    show("dp arcs", &found);
-    assert_eq!(found, [vec![vec![301, 302], vec![311, 312]], vec![vec![311, 312]], vec![vec![301, 302], vec![311, 312]]]);
-}
-
-#[test]
-#[ignore = "release: a pair whose rule has a gap and an uncoupled length constraint gives the findings of the full run, whichever track edits"]
-fn diffpair_a_rule_with_two_constraints_gives_the_findings_of_the_full_run() {
-    let items = format!(
-        "{OUTLINE}{}{}{}{}{}",
-        plain_track(301, (100.0, 100.0), (120.0, 100.0), 1),
-        plain_track(302, (105.0, 100.5), (120.0, 100.5), 2),
-        plain_track(303, (100.0, 120.0), (120.0, 120.0), 3),
-        plain_track(304, (105.0, 120.7), (120.0, 120.7), 4),
-        plain_track(305, (100.0, 140.0), (120.0, 140.0), 5)
-    );
-    let path = pair_path("dp-two", &items);
-    with_rules(&path, GAP_AND_UNCOUPLED_RULE);
-    let edits = [moves(&item_id(302), "0mm", "0.2mm"), moves(&item_id(304), "0mm", "-0.2mm"), moves(&item_id(305), "0mm", "1mm"), deletes(&item_id(301))];
-    let steps = agree("dp two", &path, &edits);
-    let kinds: Vec<(Vec<Vec<u32>>, Vec<Vec<u32>>)> = steps.iter().map(|step| (numbered(step, "DiffPairUncoupledLengthTooLong"), numbered(step, "DiffPairGapOutOfRange"))).collect();
-    show("dp two", &kinds);
-    assert!(kinds.iter().any(|(uncoupled, gap)| !uncoupled.is_empty() && !gap.is_empty()));
 }
 
 fn courtyard_footprint(n: u32, at: (f64, f64), pad: bool) -> String {

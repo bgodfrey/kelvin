@@ -426,7 +426,7 @@ fn project_sheet_count(text: &str) -> Option<usize> {
 
 pub(crate) fn file_version(source: &str) -> Result<i32, String> {
     let root = sexpr::parse(source).map_err(|e| e.to_string())?;
-    let version = root.child("version").and_then(|v| v.atom(0)).and_then(|a| a.i64()).unwrap_or(20200310);
+    let version = root.child("version").and_then(|v| v.atom(0)).and_then(kelvin_engine::sexpr::Atom::i64).unwrap_or(20200310);
     Ok(version as i32)
 }
 
@@ -477,7 +477,7 @@ fn upgraded(path: &Path, subcommand: &[&str]) -> Result<String, String> {
 
 pub(crate) fn upgraded_schematic(path: &Path) -> Result<String, String> {
     let oracle = oracle_root().join("upgrade");
-    let relative = path.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
+    let relative = path.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file")?;
     let expected = oracle.join(relative).with_extension("kicad_sch.expected");
     if !expected.exists() {
         let work_root = crate::private_work(oracle.join("work"));

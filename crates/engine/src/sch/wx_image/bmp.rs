@@ -195,7 +195,10 @@ fn load_data(desc: &Desc, stream: &mut Stream) -> Option<(Canvas, Option<Vec<u8>
             [0x00ff_0000, 0x0000_ff00, 0x0000_00ff]
         };
         if alpha_mask == 0xff00_0000 {
-            alpha = Some(vec![0u8; width * height]);
+            let mut levels = Vec::new();
+            levels.try_reserve_exact(width * height).ok()?;
+            levels.resize(width * height, 0u8);
+            alpha = Some(levels);
         }
         channels = masks.map(Channel::new);
     }

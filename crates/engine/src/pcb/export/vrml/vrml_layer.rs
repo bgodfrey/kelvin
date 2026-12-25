@@ -169,11 +169,9 @@ impl VrmlLayer {
 
     pub fn ensure_winding(&mut self, contour: usize, hole: bool) {
         let cp = &self.contours[contour];
-        if cp.len() < 3 {
-            return;
-        }
-        let vp0 = self.vertices[*cp.last().expect("three vertices") as usize];
-        let vp1 = self.vertices[cp[0] as usize];
+        let [first, _, .., last] = cp.as_slice() else { return };
+        let vp0 = self.vertices[*last as usize];
+        let vp1 = self.vertices[*first as usize];
         let dir = self.areas[contour] + (vp1.x - vp0.x) * (vp1.y + vp0.y);
         if (hole && dir < 0.0) || (!hole && dir > 0.0) {
             self.contours[contour].reverse();
@@ -419,24 +417,26 @@ impl VrmlLayer {
                 self.solid.push(area <= 0.0);
             }
             PrimitiveKind::TriangleFan => {
-                for i in 2..vlist.len() {
-                    self.add_triplet(&vlist[0], &vlist[i - 1], &vlist[i]);
+                if let [centre, rim @ ..] = vlist {
+                    for [a, b] in rim.array_windows() {
+                        self.add_triplet(centre, a, b);
+                    }
                 }
             }
             PrimitiveKind::TriangleStrip => {
                 let mut flip = false;
-                for i in 2..vlist.len() {
+                for [a, b, c] in vlist.array_windows() {
                     if flip {
-                        self.add_triplet(&vlist[i - 1], &vlist[i - 2], &vlist[i]);
+                        self.add_triplet(b, a, c);
                     } else {
-                        self.add_triplet(&vlist[i - 2], &vlist[i - 1], &vlist[i]);
+                        self.add_triplet(a, b, c);
                     }
                     flip = !flip;
                 }
             }
             PrimitiveKind::Triangles => {
-                for i in (2..vlist.len()).step_by(3) {
-                    self.add_triplet(&vlist[i - 2], &vlist[i - 1], &vlist[i]);
+                for [a, b, c] in vlist.as_chunks().0 {
+                    self.add_triplet(a, b, c);
                 }
             }
         }
@@ -462,11 +462,9 @@ impl VrmlLayer {
         if !self.fix {
             for i in 0..self.contours.len() {
                 let contour = &self.contours[i];
-                if contour.len() < 3 {
-                    continue;
-                }
-                let vp0 = self.vertices[*contour.last().expect("three vertices") as usize];
-                let vp1 = self.vertices[contour[0] as usize];
+                let [first, _, .., last] = contour.as_slice() else { continue };
+                let vp0 = self.vertices[*last as usize];
+                let vp1 = self.vertices[*first as usize];
                 self.areas[i] += (vp1.x - vp0.x) * (vp1.y + vp0.y);
             }
         }
@@ -540,7 +538,7 @@ impl VrmlLayer {
         let holes_only = self.triplets.is_empty();
         if !holes_only {
             result.plane.extend(self.triplets.iter().flatten());
-            result.plane.extend(self.triplets.iter().flat_map(|t| [t[1] + vsize, t[0] + vsize, t[2] + vsize]));
+            result.plane.extend(self.triplets.iter().flat_map(|[a, b, c]| [b + vsize, a + vsize, c + vsize]));
         }
         let mut wall = |cur: i32, last: i32| {
             if holes_only {
@@ -550,13 +548,11 @@ impl VrmlLayer {
             }
         };
         for contour in &self.outline {
-            if contour.len() < 3 {
-                continue;
+            let [first, _, .., last] = contour.as_slice() else { continue };
+            for &[a, b] in contour.array_windows() {
+                wall(b, a);
             }
-            for pair in contour.windows(2) {
-                wall(pair[1], pair[0]);
-            }
-            wall(contour[0], *contour.last().expect("three points"));
+            wall(*first, *last);
         }
         Some(result)
     }
@@ -573,7 +569,7 @@ impl VrmlLayer {
         let plane = if top_plane {
             self.triplets.iter().flatten().copied().collect()
         } else {
-            self.triplets.iter().flat_map(|t| [t[1], t[0], t[2]]).collect()
+            self.triplets.iter().flat_map(|&[a, b, c]| [b, a, c]).collect()
         };
         Some((vertices, plane))
     }
@@ -618,10 +614,10 @@ impl VrmlLayer {
 
     pub fn write_indices(&self, top: bool, out: &mut String) {
         let mut i = 1;
-        for (k, t) in self.triplets.iter().enumerate() {
-            let (a, b) = if top { (t[0], t[1]) } else { (t[1], t[0]) };
+        for (k, &[a, b, c]) in self.triplets.iter().enumerate() {
+            let (a, b) = if top { (a, b) } else { (b, a) };
             let separator = if k == 0 { "" } else if wraps(&mut i, 7, 4) { ",\n" } else { ", " };
-            let _ = write!(out, "{separator}{a}, {b}, {}, -1", t[2]);
+            let _ = write!(out, "{separator}{a}, {b}, {c}, -1");
         }
     }
 
@@ -635,11 +631,11 @@ impl VrmlLayer {
         let mut mark = ' ';
         if !holes_only {
             mark = ',';
-            let top = self.triplets.iter().map(|t| [t[0], t[1], t[2]]);
-            let bottom = self.triplets.iter().map(|t| [t[1] + idx2, t[0] + idx2, t[2] + idx2]);
-            for (k, t) in top.chain(bottom).enumerate() {
+            let top = self.triplets.iter().copied();
+            let bottom = self.triplets.iter().map(|[a, b, c]| [b + idx2, a + idx2, c + idx2]);
+            for (k, [a, b, c]) in top.chain(bottom).enumerate() {
                 let separator = if k == 0 { "" } else if wraps(&mut i, 7, 4) { ",\n" } else { ", " };
-                let _ = write!(out, "{separator}{}, {}, {}, -1", t[0], t[1], t[2]);
+                let _ = write!(out, "{separator}{a}, {b}, {c}, -1");
             }
         }
         let wall = |out: &mut String, separator: &str, cur: i32, last: i32| {
@@ -651,20 +647,18 @@ impl VrmlLayer {
         };
         i = 2;
         for (contour, points) in self.outline.iter().enumerate() {
-            if points.len() < 3 {
+            let [first, _, .., last] = points.as_slice() else { continue };
+            if !self.solid[contour] && self.vertex(holes, self.vertex_by_index(self.ordmap[*first as usize], holes)).pth {
                 continue;
             }
-            if !self.solid[contour] && self.vertex(holes, self.vertex_by_index(self.ordmap[points[0] as usize], holes)).pth {
-                continue;
-            }
-            for pair in points.windows(2) {
+            for &[a, b] in points.array_windows() {
                 let separator = if wraps(&mut i, 3, 2) { format!("{mark}\n") } else { format!("{mark} ") };
-                wall(out, &separator, pair[1], pair[0]);
+                wall(out, &separator, b, a);
                 mark = ',';
             }
             let separator = if i & 3 == 2 { ",\n" } else { ", " };
             i += 1;
-            wall(out, separator, points[0], *points.last().expect("three points"));
+            wall(out, separator, *first, *last);
         }
     }
 }

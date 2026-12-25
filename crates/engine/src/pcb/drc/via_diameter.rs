@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_via_diameter.cpp.
 
+use crate::pcb::board::indices;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
@@ -14,7 +15,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     let board = run.board.board;
-    let tracks: Vec<u32> = (0..board.tracks.len() as u32).collect();
+    let tracks: Vec<u32> = indices(&board.tracks).collect();
     run.for_each_unit(&tracks, |run, &index| {
         if !run.report_progress_every(index as usize, board.tracks.len(), 500) {
             return;
@@ -40,7 +41,7 @@ pub fn run(run: &mut DrcRun) -> bool {
                 }
             };
             let Some(OutOfRange { bound, limit, source }) = run.out_of_range(&constraint, actual) else { continue };
-            let (limit, actual) = (limit as f64, actual as f64);
+            let (limit, actual) = (f64::from(limit), f64::from(actual));
             let msg = if via.padstack.mode == PadstackMode::Normal {
                 run.format_msg(&format!("(%s {bound} diameter %s; actual %s)"), &source, limit, actual)
             } else {

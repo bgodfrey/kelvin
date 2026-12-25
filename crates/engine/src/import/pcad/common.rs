@@ -120,7 +120,7 @@ fn strtod(text: &str) -> Option<(f64, usize)> {
         }
         let mut value = 0.0;
         for b in bytes[at + 2..end].iter().filter(|b| **b != b'.') {
-            value = value * 16.0 + (*b as char).to_digit(16).expect("hex digit") as f64;
+            value = value * 16.0 + f64::from((*b as char).to_digit(16).expect("hex digit"));
         }
         value /= 16f64.powi(frac_digits as i32);
         if matches!(bytes.get(end), Some(b'p' | b'P')) {
@@ -189,7 +189,7 @@ fn str_to_double_precision_units(text: &str, axe: char, actual_conversion: &str)
         to_c_double(&number, &mut i);
         if unit == 'm' {
             let iu = i * IU_PER_MM;
-            i = (if iu < 0.0 { iu - 0.5 } else { iu + 0.5 }) as i32 as f64;
+            i = f64::from((if iu < 0.0 { iu - 0.5 } else { iu + 0.5 }) as i32);
         } else {
             i *= IU_PER_MILS;
         }
@@ -222,7 +222,7 @@ pub fn str_to_int1_units(text: &str) -> i32 {
 }
 
 pub fn tenths_angle(text: &str) -> EdaAngle {
-    EdaAngle(str_to_int1_units(text) as f64 / 10.0)
+    EdaAngle(f64::from(str_to_int1_units(text)) / 10.0)
 }
 
 pub fn validate_name(name: &str) -> String {
@@ -323,9 +323,9 @@ pub fn set_font_property(doc: &XDoc, node: usize, value: &mut TextValue, default
         set_width(&doc.content(height), default_measurement_unit, &mut value.text_height, actual_conversion);
     }
     if value.is_true_type {
-        value.textstroke_width = (TRUETYPE_THICK_PER_HEIGHT * value.text_height as f64) as i32;
+        value.textstroke_width = (TRUETYPE_THICK_PER_HEIGHT * f64::from(value.text_height)) as i32;
         if value.is_bold {
-            value.textstroke_width = (value.textstroke_width as f64 * TRUETYPE_BOLD_THICK_MUL) as i32;
+            value.textstroke_width = (f64::from(value.textstroke_width) * TRUETYPE_BOLD_THICK_MUL) as i32;
         }
     } else if let Some(stroke) = doc.find(font, "strokeWidth") {
         set_width(&doc.content(stroke), default_measurement_unit, &mut value.textstroke_width, actual_conversion);
@@ -347,14 +347,14 @@ pub fn set_text_justify(text: &mut EdaText, justify: TextJustify) {
 }
 
 fn calculate_text_length_size(value: &TextValue) -> i32 {
-    ki_round(value.text.encode_utf16().count() as f64 * value.text_height as f64 * TEXT_WIDTH_TO_SIZE_AVERAGE)
+    ki_round(value.text.encode_utf16().count() as f64 * f64::from(value.text_height) * TEXT_WIDTH_TO_SIZE_AVERAGE)
 }
 
 pub fn correct_text_position(value: &mut TextValue) {
     use TextJustify::*;
     let cm = if value.mirror { -1 } else { 1 };
-    let cl = ki_round(calculate_text_length_size(value) as f64 / 2.0);
-    let ch = ki_round(value.text_height as f64 / 2.0);
+    let cl = ki_round(f64::from(calculate_text_length_size(value)) / 2.0);
+    let ch = ki_round(f64::from(value.text_height) / 2.0);
     let mut pos = V2::default();
     match value.justify {
         LowerLeft | Left | UpperLeft => pos.x += cl * cm,
@@ -372,12 +372,12 @@ pub fn correct_text_position(value: &mut TextValue) {
 }
 
 pub fn set_text_size_from_stroke_font_height(text: &mut EdaText, height: i32) {
-    let height = height as f64;
+    let height = f64::from(height);
     text.set_text_size(V2 { x: ki_round(height * STROKE_WIDTH_TO_SIZE), y: ki_round(height * STROKE_HEIGHT_TO_SIZE) });
 }
 
 pub fn set_text_size_from_true_type_font_height(text: &mut EdaText, height: i32) {
-    let height = height as f64;
+    let height = f64::from(height);
     text.set_text_size(V2 { x: ki_round(height * TRUETYPE_WIDTH_TO_SIZE), y: ki_round(height * TRUETYPE_HEIGHT_TO_SIZE) });
 }
 

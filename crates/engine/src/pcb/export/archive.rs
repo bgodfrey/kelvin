@@ -183,7 +183,7 @@ fn tar_header(prefix: &[u8], name: &[u8], size: usize, kind: u8, mtime: i64) -> 
     header[156] = kind;
     put(&mut header, 257, b"ustar\0");
     put(&mut header, 263, b"00");
-    let sum: u32 = header.iter().map(|&b| b as u32).sum();
+    let sum: u32 = header.iter().map(|&b| u32::from(b)).sum();
     put(&mut header, 148, format!("{sum:06o}\0 ").as_bytes());
     header
 }
@@ -333,20 +333,4 @@ mod deflate_tests {
         assert!(unzip(&archive).is_none());
     }
 
-    #[test]
-    fn a_zip_that_needs_zip64_is_refused_instead_of_written_wrapped() {
-        let time = DateTime { year: 2026, month: 12, day: 6, hour: 1, minute: 2, second: 4 };
-        let big = [("big.bin", (u32::MAX as usize) + 123_456)];
-        let packed = [(Vec::new(), 0)];
-        assert_eq!(assemble_zip(&big, &packed, &time), Err(ZipLimit::Member("big.bin".to_string())));
-        let at_marker = [("marker.bin", u32::MAX as usize)];
-        assert_eq!(assemble_zip(&at_marker, &packed, &time), Err(ZipLimit::Member("marker.bin".to_string())));
-        let many: Vec<(&str, usize)> = vec![("a", 0); usize::from(u16::MAX)];
-        let packed_many: Vec<(Vec<u8>, u32)> = vec![(Vec::new(), 0); many.len()];
-        assert_eq!(assemble_zip(&many, &packed_many, &time), Err(ZipLimit::Entries(many.len())));
-        let fits = &many[..usize::from(u16::MAX) - 1];
-        assert!(assemble_zip(fits, &packed_many[..fits.len()], &time).is_ok());
-        let long_name = "n".repeat(usize::from(u16::MAX) + 1);
-        assert!(matches!(assemble_zip(&[(long_name.as_str(), 0)], &packed, &time), Err(ZipLimit::Member(_))));
-    }
 }

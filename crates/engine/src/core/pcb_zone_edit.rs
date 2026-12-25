@@ -94,7 +94,7 @@ fn edit_zone(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let ids: Vec<Kiid> = args.opt_ids("selection").unwrap_or_default().iter().copied().filter(|id| board.zones.iter().any(|zone| zone.uuid == *id)).collect();
     if ids.is_empty() {
-        return Err(CommandError::argument("selection", "no zone is selected".to_string()));
+        return Err(CommandError::bad_argument("selection", "no zone is selected"));
     }
     edit_zones(commit, args, ids)
 }
@@ -109,7 +109,7 @@ pub(super) fn layers_argument(board: &Board, args: &Args) -> Result<Option<Lset>
         set = set.or(Lset::of(&[layer]));
     }
     if !set.any() {
-        return Err(CommandError::argument("layers", "No layer selected.".to_string()));
+        return Err(CommandError::bad_argument("layers", "No layer selected."));
     }
     Ok(Some(set))
 }
@@ -118,14 +118,14 @@ pub(super) fn net_argument(board: &Board, args: &Args) -> Result<Option<i32>, Co
     match args.opt_text("net") {
         None => Ok(None),
         Some("") => Ok(Some(0)),
-        Some(name) => board.find_net_by_name(name).map(Some).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name)),
+        Some(name) => super::pcb_net_query::named_net(board, name).map(Some).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name)),
     }
 }
 
 pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Result<(), CommandError> {
     let sourced = args.opt_text("placement_source").is_some_and(|source| !source.is_empty());
     if sourced && !matches!(args.opt_text("placement"), Some("sheet" | "component_class" | "group")) {
-        return Err(CommandError::argument("placement_source", "give placement sheet, component_class or group with placement_source".to_string()));
+        return Err(CommandError::bad_argument("placement_source", "give placement sheet, component_class or group with placement_source"));
     }
     let board = commit.design().pcb();
     let layers = layers_argument(board, args)?;
@@ -136,12 +136,12 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             for (name, point) in rows {
                 let layer = layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer) && Lset::all_cu().contains(layer)).ok_or_else(|| CommandError::argument("hatch_offsets", format!("{name:?} is not an enabled copper layer of the board")))?;
                 let [x, y] = point.as_array().and_then(|pair| Some([pair.first()?.as_i64()?, pair.get(1)?.as_i64()?])).ok_or_else(|| CommandError::argument("hatch_offsets", format!("the offset of {name:?} is [x, y] in nanometres")))?;
-                let at = V2::new(i32::try_from(x).map_err(|_| CommandError::argument("hatch_offsets", "an offset is out of range".to_string()))?, i32::try_from(y).map_err(|_| CommandError::argument("hatch_offsets", "an offset is out of range".to_string()))?);
+                let at = V2::new(i32::try_from(x).map_err(|_| CommandError::bad_argument("hatch_offsets", "an offset is out of range"))?, i32::try_from(y).map_err(|_| CommandError::bad_argument("hatch_offsets", "an offset is out of range"))?);
                 offsets.push((layer, at));
             }
             Some(offsets)
         }
-        Some(_) => return Err(CommandError::argument("hatch_offsets", "an object from layer name to [x, y]".to_string())),
+        Some(_) => return Err(CommandError::bad_argument("hatch_offsets", "an object from layer name to [x, y]")),
     };
     let net = net_argument(board, args)?;
     let clearance = args.opt_int("clearance").map(|value| within("clearance", value, 0, mm_to_iu(ZONE_CLEARANCE_MAX_VALUE_MM), "The clearance is from 0 to 25 mm.")).transpose()?;
@@ -162,7 +162,7 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
             if (0.0..=1.0).contains(&value) {
                 Ok(value)
             } else {
-                Err(CommandError::argument("smoothing_value", "The smoothing value is from 0 to 1.".to_string()))
+                Err(CommandError::bad_argument("smoothing_value", "The smoothing value is from 0 to 1."))
             }
         })
         .transpose()?;
@@ -170,13 +170,13 @@ pub(super) fn edit_zones(commit: &mut Commit, args: &Args, ids: Vec<Kiid>) -> Re
         let current = board.zones.iter().find(|zone| zone.uuid == *id).expect("the zone was listed above");
         let minimum = min_width.unwrap_or(current.min_thickness);
         if spoke_width.unwrap_or(current.thermal_spoke_width) < minimum {
-            return Err(CommandError::argument("spoke_width", "Thermal spoke width cannot be smaller than the minimum width.".to_string()));
+            return Err(CommandError::bad_argument("spoke_width", "Thermal spoke width cannot be smaller than the minimum width."));
         }
         let hatched = args.opt_text("fill_mode").map_or(current.fill_mode == ZoneFillMode::HatchPattern, |mode| mode == "hatched");
         if hatched {
             for (argument, held, given) in [("hatch_width", current.hatch_thickness, hatch_width), ("hatch_gap", current.hatch_gap, hatch_gap)] {
                 if given.unwrap_or(held) < minimum {
-                    return Err(CommandError::argument(argument, "The hatch width and gap are at least the minimum width.".to_string()));
+                    return Err(CommandError::bad_argument(argument, "The hatch width and gap are at least the minimum width."));
                 }
             }
         }

@@ -63,7 +63,7 @@ pub(in super::super) fn row(footprint: &Footprint, field: &Field) -> Value {
     let base = &field.text.base;
     let offset = relative(footprint, base.pos);
     json!({
-        "id": field.text.uuid.to_string(),
+        "id": field.text.uuid,
         "name": field.name(),
         "text": base.text,
         "mandatory": field.is_mandatory(),

@@ -58,7 +58,7 @@ fn alias(entry: &Value) -> Result<(String, Vec<String>), CommandError> {
 }
 
 fn bus_aliases_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let entries = args.json("aliases").as_array().ok_or_else(|| CommandError::argument("aliases", "the aliases are a list".to_string()))?;
+    let entries = args.json("aliases").as_array().ok_or_else(|| CommandError::bad_argument("aliases", "the aliases are a list"))?;
     for (row, entry) in entries.iter().enumerate() {
         refuse_unknown(entry, &["name", "members"], &format!("aliases[{row}]"))?;
     }

@@ -106,8 +106,8 @@ impl Renderer {
             serial: self.serial,
             device: device.clone(),
             queue: queue.clone(),
-            layer_layout: self.layer_layout.clone(),
-            list_layout: self.list_layout.clone(),
+            layer_layout: self.pipelines.layer_layout.clone(),
+            list_layout: self.pipelines.list_layout.clone(),
             empty: self.empty.clone(),
             max_binding: self.max_binding,
         }

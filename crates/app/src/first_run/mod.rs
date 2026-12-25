@@ -87,6 +87,7 @@ pub struct FirstRun {
     pub see_missing: bool,
     pub folder_error: bool,
     pub ai: bool,
+    pub improve: bool,
     pub agents: Agents,
     pub step: Step,
     pub boards: Vec<Board>,
@@ -128,7 +129,8 @@ impl FirstRun {
     fn build(dir: PathBuf, environment: Environment, agents: Agents, again: bool) -> FirstRun {
         let missing = invalid_global_tables(&dir);
         let needs_settings = settings_need_user_input(&dir);
-        let has_ledger = carry_over::read_ledger(&dir).map(|ledger| ledger.is_some()).unwrap_or(false);
+        let has_ledger = carry_over::read_ledger(&dir).is_ok_and(|ledger| ledger.is_some());
+        let improve = crate::usage::choices(&dir).1;
         FirstRun {
             dir,
             environment,
@@ -149,6 +151,7 @@ impl FirstRun {
             see_missing: false,
             folder_error: false,
             ai: true,
+            improve,
             agents,
             step: Step::Kicad,
             boards: Vec::new(),
@@ -420,6 +423,11 @@ impl State {
         sample_agents(self);
     }
 
+    pub fn first_run_improve(&mut self) {
+        let open = run(self);
+        open.improve = !open.improve;
+    }
+
     pub fn first_run_pick_board(&mut self, at: usize) {
         let open = run(self);
         if at < open.boards.len() {
@@ -521,7 +529,7 @@ impl State {
         let dir = open.dir.clone();
         let keys_came = match &open.report {
             Some(ledger) => ledger.parts.keys,
-            None => carry_over::read_ledger(&dir).map(|ledger| ledger.map_or(false, |ledger| ledger.parts.keys)).unwrap_or(false),
+            None => carry_over::read_ledger(&dir).is_ok_and(|ledger| ledger.map_or(false, |ledger| ledger.parts.keys)),
         };
         match carry_over::undo(&dir) {
             Ok(report) => {
@@ -537,7 +545,7 @@ impl State {
                 let failures = report.failed.iter().map(|(path, cause)| format!("{}: {cause}", path.display())).collect::<Vec<_>>().join("\n");
                 self.say(Kind::Refusal { near: None }, "Some files were not removed", failures);
                 let open = run(self);
-                open.has_ledger = carry_over::read_ledger(&dir).map(|ledger| ledger.is_some()).unwrap_or(false);
+                open.has_ledger = carry_over::read_ledger(&dir).is_ok_and(|ledger| ledger.is_some());
                 if let Ok(Some(ledger)) = carry_over::read_ledger(&dir) {
                     open.report = Some(ledger);
                 }
@@ -561,7 +569,7 @@ impl State {
     }
 
     pub fn first_run_gate_primary(&mut self, tx: &mut Tx) {
-        match run(self).blocked.clone() {
+        match run(self).blocked {
             Some(Blocked::Unreadable) => self.first_run_browse_folder(tx),
             Some(_) => self.first_run_gate_open_project(),
             None => {}
@@ -613,7 +621,7 @@ impl State {
             let skill = kelvin_ax::ax::shell::skill();
             let agents = clients.into_iter().flat_map(|(machine, exe, clients)| {
                 clients.into_iter().map(|(client, config)| {
-                    let result = kelvin_ax::ax::connect(&machine, client, &exe, &skill, false).map(|_| ()).map_err(|error| error.cause.to_string());
+                    let result = kelvin_ax::ax::connect(&machine, client, &exe, &skill, false).map(|_| ()).map_err(|error| error.cause);
                     (client, config, result)
                 }).collect::<Vec<_>>()
             }).collect();
@@ -702,7 +710,7 @@ impl State {
         }
         if again || project.is_none() {
             let open = run(self);
-            let name = open.source().map(|found| found.name.clone()).unwrap_or_else(|| "KiCad".to_owned());
+            let name = open.source().map_or_else(|| "KiCad".to_owned(), |found| found.name.clone());
             let agents = match (open.ai, open.added) {
                 (false, _) => "AI is off".to_owned(),
                 (true, 0) => String::new(),
@@ -729,6 +737,9 @@ impl State {
 
     fn close_first_run(&mut self) {
         let Some(open) = self.first_run.take() else { return };
+        if open.improve != crate::usage::choices(&open.dir).1 {
+            crate::usage::save(&open.dir, "improve", open.improve);
+        }
         self.agent_bar = if self.ui.ai { open.held_bar } else { Default::default() };
         self.start_agent_listener();
         if crate::project_manager::welcome_shown(self) {
@@ -737,6 +748,7 @@ impl State {
         if let Some(waker) = self.waker.clone() {
             crate::update_notice::start(&mut self.updates, waker);
         }
+        crate::usage::start(&mut self.usage);
     }
 }
 

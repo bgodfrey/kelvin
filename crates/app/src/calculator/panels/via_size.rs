@@ -149,7 +149,7 @@ fn load(form: &mut Form, s: &PcbCalculatorSettings) {
         &s.via_size_pulse_rise_time,
     ];
     for (field, text) in texts.into_iter().enumerate() {
-        form.set_text(field, text.clone());
+        form.set_text(field, text);
     }
     for (field, unit) in units.into_iter().enumerate() {
         form.fields[field].unit = usize::try_from(unit).unwrap_or(0);

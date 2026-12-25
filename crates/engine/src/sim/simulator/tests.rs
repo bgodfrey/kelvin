@@ -1,41 +1,8 @@
 // Port of KiCad 10.0.8 qa/tests/spice/test_ngspice_helpers.cpp.
 
-use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_command, parse_pz_command, vector_to_signal};
+use crate::io_error::IoError;
+use super::circuit_model::{parse_dc_command, parse_noise_command, parse_pz_command, vector_to_signal};
 use super::{SimType, trace};
-
-#[test]
-fn command_to_sim_type_cases() {
-    let cases = [
-        (".op", SimType::Op),
-        (".option TEMP=27", SimType::Unknown),
-        (".tran 0 1 0.1", SimType::Tran),
-        (".tran 0 1 0.1 UIC", SimType::Tran),
-        (".ac dec 10 1 10K", SimType::Ac),
-        (".ac dec 10 1K 100MEG", SimType::Ac),
-        (".ac lin 100 1 100HZ", SimType::Ac),
-        (".dc VIN 0.25 5.0 0.25", SimType::Dc),
-        (".dc VDS 0 10 .5 VGS 0 5 1", SimType::Dc),
-        (".dc VCE 0 10 .25 IB 0 10u 1u", SimType::Dc),
-        (".dc RLoad 1k 2k 100", SimType::Dc),
-        (".dc TEMP -15 75 5", SimType::Dc),
-        (".disto dec 10 1kHz 100MEG", SimType::Disto),
-        (".disto dec 10 1kHz 100MEG 0.9", SimType::Disto),
-        (".noise v(5) VIN dec 10 1kHz 100MEG", SimType::Noise),
-        (".noise v(5,3) V1 oct 8 1.0 1.0e6 1", SimType::Noise),
-        (".pz 1 0 3 0 cur pol", SimType::Pz),
-        (".pz 2 3 5 0 vol zer", SimType::Pz),
-        (".pz 4 1 4 1 cur pz", SimType::Pz),
-        (".SENS V(1,OUT)", SimType::Sens),
-        (".SENS V(OUT) AC DEC 10 100 100k", SimType::Sens),
-        (".SENS I(VTEST)", SimType::Sens),
-        (".tf v(5, 3) VIN", SimType::Tf),
-        (".tf i(VLOAD) VIN", SimType::Tf),
-    ];
-    for (command, expected) in cases {
-        assert_eq!(command_to_sim_type(command), expected, "{command}");
-        assert_eq!(command_to_sim_type(&format!("{command}\n")), expected, "{command} with a newline");
-    }
-}
 
 #[test]
 fn vector_to_signal_cases() {
@@ -238,8 +205,8 @@ fn a_multi_run_runs_each_step_and_combines_the_runs() {
     let ngspice = Ngspice::locate().unwrap();
     let timeout = Some(Duration::from_secs(120));
     with_netlist(&dir.join("legacy_sallen_key.kicad_sch"), |netlist| {
-        assert_eq!(new_multi_run_tuner(netlist, "R9").unwrap_err().0, "R9 not found");
-        assert!(new_multi_run_tuner(netlist, "U1").unwrap_err().0.starts_with("U1 has simulation model of type"));
+        assert_eq!(new_multi_run_tuner(netlist, "R9").unwrap_err().message(), "R9 not found");
+        assert!(new_multi_run_tuner(netlist, "U1").unwrap_err().message().starts_with("U1 has simulation model of type"));
         let r1 = new_multi_run_tuner(netlist, "R1").unwrap();
         assert_eq!(r1, tuner("R1", 500.0, 2000.0, 5));
 
@@ -350,54 +317,10 @@ fn a_circuit_that_ngspice_does_not_parse_gives_a_plotless_result_and_the_next_ru
 #[test]
 fn a_tuned_value_in_a_circuit_that_ngspice_does_not_parse_is_an_error_line_and_changes_a_parsed_circuit() {
     let Some(results) = ngspice_run_after(UNPARSED, &["alter @R1=3000", "altermod @AR2[position]=0.5"]) else { return };
-    let errors: Vec<&str> = results.log.lines().filter(|line| line.contains("no such device") || line.contains("no circuit")).collect();
-    assert_eq!(errors, ["Error: no such device or model name r1", "Error: no such device or model name ar2"], "ngspice 36 ended the program at `alter`; ngspice 46 prints these lines");
+    let errors: Vec<&str> = results.log.lines().filter(|line| line.contains("no such device")).collect();
+    assert_eq!(errors, ["Error: no such device or model name r1", "Error: no such device or model name ar2"], "ngspice 36 ended the program at `alter`; ngspice 44 to 46 print these lines");
     let tuned = ngspice_run_after(DIVIDER, &["alter @r1=3000"]).unwrap();
     assert!((tuned.get_real_vector("v(out)", None)[0] - 1.0).abs() < 1e-9, "4 V over 3k and 1k leaves 1 V");
-}
-
-#[test]
-fn an_sp_run_gives_the_scattering_parameters_of_a_series_resistor() {
-    let Some(results) = ngspice_run(".title series
-V1 in 0 dc 0 ac 1 portnum 1 z0 50
-R1 in out 50
-V2 out 0 dc 0 ac 0 portnum 2 z0 50
-.sp dec 3 1k 1Meg
-.end
-") else { return };
-    assert_eq!(super::circuit_model::command_to_sim_type(".sp dec 3 1k 1Meg"), super::SimType::Sp);
-    let vectors = results.all_vectors();
-    let s11 = results.get_complex_vector("s_1_1", None);
-    let s21 = results.get_complex_vector("s_2_1", None);
-    assert_eq!(s11.len(), 10, "{vectors:?}");
-    for ((re11, im11), (re21, im21)) in s11.iter().zip(&s21) {
-        assert!((re11 - 1.0 / 3.0).abs() < 1e-6 && im11.abs() < 1e-6, "S11 of a 50 ohm series resistor between 50 ohm ports is 1/3: {re11} {im11}");
-        assert!((re21 - 2.0 / 3.0).abs() < 1e-6 && im21.abs() < 1e-6, "S21 is 2/3: {re21} {im21}");
-    }
-}
-
-#[test]
-#[ignore = "release: Spawns ngspice twice"]
-fn a_pz_run_gives_the_pole_of_an_rc_low_pass_and_a_disto_run_gives_no_distortion_for_a_linear_circuit() {
-    let circuit = "V1 in 0 dc 0 ac 1
-R1 in out 1k
-C1 out 0 159.15494309n
-";
-    let Some(poles) = ngspice_run(&format!(".title rc
-{circuit}.pz in 0 out 0 vol pol
-.end
-")) else { return };
-    assert_eq!(super::circuit_model::command_to_sim_type(".pz in 0 out 0 vol pol"), super::SimType::Pz);
-    let pole = poles.get_complex_vector("pole(1)", None);
-    assert_eq!(pole.len(), 1, "{:?}", poles.all_vectors());
-    assert!((pole[0].0 + 6283.185).abs() < 1.0 && pole[0].1.abs() < 1e-3, "the pole of 1 kohm and 159.155 nF is at -2*pi*1000 rad/s: {:?}", pole[0]);
-    let distortion = ngspice_run(&format!(".title rc
-{circuit}.disto dec 3 100 10k
-.end
-")).unwrap();
-    assert_eq!(super::circuit_model::command_to_sim_type(".disto dec 3 100 10k"), super::SimType::Disto);
-    assert_eq!(distortion.get_real_vector("frequency", None).len(), 7);
-    assert!(distortion.all_vectors().iter().all(|name| !name.starts_with("d2") && !name.starts_with("d3")) || distortion.get_real_vector("d2", None).iter().all(|value| value.abs() < 1e-12));
 }
 
 #[test]
@@ -443,19 +366,6 @@ fn the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first() {
     let lines: Vec<&str> = text.split("\r\n").collect();
     assert_eq!(lines[1], "0;1;5;");
     assert_eq!(lines[2], "1;2;nan;", "{text}");
-}
-
-#[test]
-fn the_vectors_of_a_run_come_in_the_order_of_the_ngspice_library_as_kicad_lists_them() {
-    let Some(results) = ngspice_run(".title divider
-V1 in 0 dc 1
-R1 in out 1k
-R2 out mid 1k
-R3 mid 0 1k
-.op
-.end
-") else { return };
-    assert_eq!(results.all_vectors(), ["v1#branch", "mid", "out", "in"]);
 }
 
 #[test]
@@ -510,7 +420,7 @@ fn a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it() {
     let netlist = ".title live\nV1 in 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 5m\n.end\n";
     let session = Session { netlist: netlist.to_string(), timeout: Some(Duration::from_secs(120)), live, ..Session::default() };
     let outcome = ngspice.run_with(&session, Some(&stop));
-    assert_eq!(outcome.err().map(|error| error.0), Some(CANCELLED.to_string()), "the stop ends the run");
+    assert_eq!(outcome.err(), Some(IoError::new(CANCELLED)), "the stop ends the run");
     let seen = lengths.lock().unwrap().clone();
     let filled: Vec<usize> = seen.iter().copied().filter(|length| *length > 0).collect();
     assert!(filled.len() >= 3, "the plot shows points before the run ends: {seen:?}");

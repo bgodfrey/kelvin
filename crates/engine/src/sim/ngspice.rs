@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
-use super::SimError;
+use crate::io_error::IoError;
 use super::model::{Category, Kind, ParamInfo, SimModel};
 use super::ngspice_data::{MODELS, ModelData, ModelType, P};
 use super::types::{DeviceType, Type};
@@ -17,14 +17,14 @@ pub struct ModelInfo {
 
 fn param_info(p: &P) -> Arc<ParamInfo> {
     Arc::new(ParamInfo {
-        name: p.0.to_string(),
+        name: p.0.into(),
         id: p.1,
         dir: p.2,
         value_type: p.3,
-        unit: p.4.to_string(),
+        unit: p.4.into(),
         category: p.5,
-        default_value: p.6.to_string(),
-        description: p.8.to_string(),
+        default_value: p.6.into(),
+        description: p.8.into(),
         is_spice_instance_param: p.9,
         ..ParamInfo::default()
     })
@@ -96,7 +96,7 @@ pub fn get_model_type(model_type: Type) -> ModelType {
 }
 
 impl SimModel {
-    pub fn set_param_from_spice_code(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), SimError> {
+    pub fn set_param_from_spice_code(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), IoError> {
         if !matches!(self.kind, Kind::Ngspice) {
             return self.set_param_value_by_name(name, value, notation);
         }
@@ -134,7 +134,7 @@ impl SimModel {
         if self.can_silently_ignore_param(name) {
             return Ok(());
         }
-        Err(SimError(format!("Unknown simulation model parameter '{name}'")))
+        Err(IoError::new(format!("Unknown simulation model parameter '{name}'")))
     }
 
     fn can_silently_ignore_param(&self, name: &str) -> bool {

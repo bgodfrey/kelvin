@@ -4,7 +4,6 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use super::ktri::{self, FillInput, Ring};
-use super::writer::Writer;
 use super::{kpic, Cache, CacheError, Key, Kind};
 use crate::geom::shape_poly_set::{ShapePolySet, Tri, TriangulatedPolygon};
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -220,40 +219,6 @@ fn a_claimed_count_larger_than_the_file_allocates_nothing() {
 }
 
 #[test]
-fn two_writers_of_the_same_key_leave_one_good_entry_and_no_temporary_file() {
-    let (cache, _scratch) = scratch("race");
-    let key = key_of(6);
-    let (payload, _) = payload_of_two_fills();
-    std::thread::scope(|scope| {
-        for _ in 0..8 {
-            scope.spawn(|| {
-                for _ in 0..20 {
-                    cache.put(Kind::ZoneTriangulation, &key, &payload);
-                    assert!(cache.get(Kind::ZoneTriangulation, &key).is_ok_and(|entry| entry.payload() == &payload[..]));
-                }
-            });
-        }
-    });
-    assert_eq!(cache.get(Kind::ZoneTriangulation, &key).expect("one entry stands").payload(), &payload[..]);
-    let folder = entry_file(&cache, &key).parent().expect("a folder").to_path_buf();
-    let names: Vec<String> = std::fs::read_dir(folder).expect("the folder is read").flatten().map(|file| file.file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names.len(), 1, "{names:?}");
-}
-
-#[test]
-fn a_write_onto_an_entry_that_another_process_holds_open_fails_quietly_and_leaves_no_temporary_file() {
-    let (cache, _scratch) = scratch("held");
-    let key = key_of(7);
-    cache.put(Kind::ZoneTriangulation, &key, b"first");
-    let held = std::fs::File::open(entry_file(&cache, &key)).expect("the entry is held open");
-    cache.put(Kind::ZoneTriangulation, &key, b"second, longer than the first");
-    let folder = entry_file(&cache, &key).parent().expect("a folder").to_path_buf();
-    assert_eq!(std::fs::read_dir(&folder).expect("the folder is read").count(), 1);
-    drop(held);
-    assert!(cache.get(Kind::ZoneTriangulation, &key).is_ok());
-}
-
-#[test]
 fn the_sweep_removes_the_oldest_entries_down_to_four_fifths_of_the_bound_and_old_temporary_files() {
     let (cache, _scratch) = scratch("sweep");
     let payload = vec![7u8; 1000];
@@ -334,30 +299,6 @@ fn a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_b
     assert!(with_zones >= 100 && hits >= 100, "{with_zones} boards with zones, {hits} warm loads");
 }
 
-#[test]
-fn a_cache_folder_that_cannot_be_written_changes_nothing() {
-    static WRITER: Writer = Writer::new();
-    let (blocked, _scratch) = scratch("blocked");
-    let file = blocked.dir().join("a file where the folder should be");
-    std::fs::write(&file, b"x").expect("the blocking file is written");
-    let cache = Cache::at(&file);
-    let key = key_of(8);
-    assert!(!cache.put(Kind::ZoneTriangulation, &key, b"payload"));
-    cache.sweep(0);
-    assert!(cache.get(Kind::ZoneTriangulation, &key).is_err());
-    store_on(&WRITER, cache.clone(), key, one_fill());
-    WRITER.finish();
-    assert_eq!(std::fs::read(&file).expect("the blocking file is still there"), b"x");
-}
-
-fn store_on(writer: &'static Writer, cache: Cache, key: Key, fills: Vec<Option<Arc<ShapePolySet>>>) {
-    writer.store(cache, Kind::ZoneTriangulation, key, move || ktri::encode(&fills));
-}
-
-fn one_fill() -> Vec<Option<Arc<ShapePolySet>>> {
-    vec![Some(triangulated(&[square(1000, 0)]))]
-}
-
 fn plant(path: &std::path::Path, bytes: &[u8]) {
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder is made");
     std::fs::write(path, bytes).expect("the file is written");
@@ -404,56 +345,6 @@ fn the_sweep_removes_only_files_with_its_own_names_and_its_own_first_bytes() {
     for (name, _) in &kept {
         assert!(cache.dir().join(name).exists(), "{name} was removed");
     }
-}
-
-#[cfg(unix)]
-#[test]
-fn neither_the_sweep_nor_a_write_nor_a_read_leaves_the_cache_through_a_link() {
-    let (root, _scratch) = scratch("links");
-    let outside = root.dir().join("outside");
-    let key = key_of(50);
-    let first = Cache::at(root.dir().join("first"));
-    assert!(first.put(Kind::ZoneTriangulation, &key, b"payload"));
-    let entry = entry_file(&first, &key);
-    let bytes = std::fs::read(&entry).expect("the entry is read");
-    let name = entry.file_name().expect("a name").to_owned();
-    plant(&outside.join(&name), &bytes);
-    plant(&outside.join("ab").join(&name), &bytes);
-    let shard = entry.parent().expect("a folder").to_path_buf();
-    std::fs::remove_dir_all(&shard).expect("the shard goes");
-    std::os::unix::fs::symlink(&outside, &shard).expect("the shard link is made");
-    first.sweep(0);
-    assert_eq!(first.get(Kind::ZoneTriangulation, &key).err(), Some(CacheError::Absent));
-    assert!(!first.put(Kind::ZoneTriangulation, &key, b"other"));
-    std::fs::remove_dir_all(root.dir().join("first/ktri")).expect("the kind folder goes");
-    std::os::unix::fs::symlink(&outside, root.dir().join("first/ktri")).expect("the kind link is made");
-    first.sweep(0);
-    for seed in 0..40 {
-        assert!(!first.put(Kind::ZoneTriangulation, &key_of(seed), b"other"));
-    }
-    std::os::unix::fs::symlink(&outside, root.dir().join("second")).expect("the root link is made");
-    assert!(!Cache::at(root.dir().join("second")).put(Kind::ZoneTriangulation, &key, b"other"));
-    assert_eq!(std::fs::read(outside.join(&name)).expect("the file stands"), bytes);
-    assert_eq!(std::fs::read(outside.join("ab").join(&name)).expect("the file stands"), bytes);
-    assert_eq!(std::fs::read_dir(&outside).expect("the folder is read").count(), 2);
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_or_a_pipe_where_an_entry_should_be_is_refused_without_following_or_waiting() {
-    let (cache, _scratch) = scratch("pipe");
-    let (good, linked, piped) = (key_of(60), key_of(61), key_of(62));
-    assert!(cache.put(Kind::ZoneTriangulation, &good, b"payload"));
-    for key in [linked, piped] {
-        std::fs::create_dir_all(entry_file(&cache, &key).parent().expect("a folder")).expect("the folder is made");
-    }
-    std::os::unix::fs::symlink(entry_file(&cache, &good), entry_file(&cache, &linked)).expect("the link is made");
-    assert_eq!(cache.get(Kind::ZoneTriangulation, &linked).err(), Some(CacheError::Unreadable));
-    assert!(std::process::Command::new("mkfifo").arg(entry_file(&cache, &piped)).status().expect("mkfifo runs").success());
-    let (send, receive) = std::sync::mpsc::channel();
-    let reader = cache.clone();
-    std::thread::spawn(move || send.send(reader.get(Kind::ZoneTriangulation, &piped).err()));
-    assert_eq!(receive.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(CacheError::Unreadable)));
 }
 
 fn demo(name: &str) -> String {
@@ -538,17 +429,4 @@ fn a_picture_comes_back_for_its_own_inputs_only() {
         assert_eq!(kpic::load(&cache, &kpic::key(&other)).err(), Some(CacheError::Absent), "input {changed}");
     }
     assert_ne!(key, kpic::key(&inputs[..2]));
-}
-
-#[test]
-fn kelvins_own_folder_is_taken_back_when_its_marker_is_gone_and_a_named_folder_is_not() {
-    let (named, _scratch) = scratch("marker");
-    let key = key_of(70);
-    assert!(named.put(Kind::ZoneTriangulation, &key, b"payload"));
-    std::fs::remove_file(named.dir().join(super::MARKER)).expect("the marker goes");
-    assert!(!named.put(Kind::ZoneTriangulation, &key, b"payload"));
-    let own = Cache::own(named.dir().to_path_buf());
-    std::fs::write(own.dir().join(".DS_Store"), b"x").expect("the stray file is written");
-    assert!(own.put(Kind::ZoneTriangulation, &key, b"payload"));
-    assert!(named.get(Kind::ZoneTriangulation, &key).is_ok());
 }

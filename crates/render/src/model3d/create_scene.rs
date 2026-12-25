@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp.
 
+use crate::model3d::glm::at_height;
 use std::collections::BTreeMap;
 
 use kelvin_engine::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
@@ -9,6 +10,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::footprint_hull::transform_hole_to_polygon;
 use kelvin_engine::pcb::layer::*;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::resolver::model_key;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::model3d::viewer::brd_items::has_hole;
 use kelvin_engine::pcb::model3d::viewer::object_2d::{convert_polygon_to_triangles, Object2d, RoundSegment2d, Sfvec2f};
@@ -51,8 +53,8 @@ pub(crate) fn is_physical_layer(layer: PcbLayerId) -> bool {
 }
 
 fn add_top_and_bottom_triangles(dst: &mut TriangleDisplayList, v0: Sfvec2f, v1: Sfvec2f, v2: Sfvec2f, top: f32, bot: f32) {
-    dst.layer_bot_triangles.add_triangle([v0[0], v0[1], bot], [v1[0], v1[1], bot], [v2[0], v2[1], bot]);
-    dst.layer_top_triangles.add_triangle([v2[0], v2[1], top], [v1[0], v1[1], top], [v0[0], v0[1], top]);
+    dst.layer_bot_triangles.add_triangle(at_height(v0, bot), at_height(v1, bot), at_height(v2, bot));
+    dst.layer_top_triangles.add_triangle(at_height(v2, top), at_height(v1, top), at_height(v0, top));
 }
 
 fn add_filled_circle(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z_top: f32, z_bot: f32) {
@@ -73,9 +75,9 @@ pub(super) fn generate_ring(center: Sfvec2f, inner_radius: f32, outer_radius: f3
     let mut ii = 0;
     while ii < 3600 {
         let angle = (if invert_order { 3600 - ii } else { ii }) as f32 * 2.0 * std::f32::consts::PI / 3600.0;
-        let rotated_dir = [angle.cos(), angle.sin()];
-        inner.push([center[0] + rotated_dir[0] * inner_radius, center[1] + rotated_dir[1] * inner_radius]);
-        outer.push([center[0] + rotated_dir[0] * outer_radius, center[1] + rotated_dir[1] * outer_radius]);
+        let [rotated_dir_x, rotated_dir_y] = [angle.cos(), angle.sin()];
+        inner.push([center[0] + rotated_dir_x * inner_radius, center[1] + rotated_dir_y * inner_radius]);
+        outer.push([center[0] + rotated_dir_x * outer_radius, center[1] + rotated_dir_y * outer_radius]);
         ii += delta;
     }
     inner.push(inner[0]);
@@ -86,8 +88,8 @@ pub(super) fn generate_ring(center: Sfvec2f, inner_radius: f32, outer_radius: f3
 fn add_ring_quads(dst: &mut TriangleDisplayList, inner: &[Sfvec2f], outer: &[Sfvec2f], z_top: f32, z_bot: f32) {
     for i in 0..inner.len() - 1 {
         let (vi0, vi1, vo0, vo1) = (inner[i], inner[i + 1], outer[i], outer[i + 1]);
-        dst.layer_top_triangles.add_quad([vi1[0], vi1[1], z_top], [vi0[0], vi0[1], z_top], [vo0[0], vo0[1], z_top], [vo1[0], vo1[1], z_top]);
-        dst.layer_bot_triangles.add_quad([vi1[0], vi1[1], z_bot], [vo1[0], vo1[1], z_bot], [vo0[0], vo0[1], z_bot], [vi0[0], vi0[1], z_bot]);
+        dst.layer_top_triangles.add_quad(at_height(vi1, z_top), at_height(vi0, z_top), at_height(vo0, z_top), at_height(vo1, z_top));
+        dst.layer_bot_triangles.add_quad(at_height(vi1, z_bot), at_height(vo1, z_bot), at_height(vo0, z_bot), at_height(vi0, z_bot));
     }
 }
 
@@ -111,7 +113,7 @@ fn add_round_segment(dst: &mut TriangleDisplayList, seg: &RoundSegment2d, z_top:
     dst.layer_top_segment_ends.add_triangle(a(left_end, factor_e, z_top), a(right_start, factor_s, z_top), tip(end, right_dir, z_top));
     dst.layer_bot_segment_ends.add_triangle(a(left_start, factor_e, z_bot), a(right_end, factor_s, z_bot), tip(start, left_dir, z_bot));
     dst.layer_bot_segment_ends.add_triangle(a(right_start, factor_s, z_bot), a(left_end, factor_e, z_bot), tip(end, right_dir, z_bot));
-    let p = |v: Sfvec2f, z: f32| [v[0], v[1], z];
+    let p = |v: Sfvec2f, z: f32| at_height(v, z);
     dst.layer_top_triangles.add_quad(p(right_end, z_top), p(right_start, z_top), p(left_end, z_top), p(left_start, z_top));
     dst.layer_bot_triangles.add_quad(p(right_end, z_bot), p(left_start, z_bot), p(left_end, z_bot), p(right_start, z_bot));
 }
@@ -129,7 +131,7 @@ fn generate_disk(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z:
         let (a0, a1) = (delta * i as f32, delta * (i + 1) as f32);
         let p0 = [center[0] + a0.cos() * radius, center[1] + a0.sin() * radius, z];
         let p1 = [center[0] + a1.cos() * radius, center[1] + a1.sin() * radius, z];
-        let c = [center[0], center[1], z];
+        let c = at_height(center, z);
         if top {
             dst.layer_top_triangles.add_triangle(p1, p0, c);
         } else {
@@ -140,7 +142,7 @@ fn generate_disk(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z:
 
 fn generate_dimple(dst: &mut TriangleDisplayList, center: Sfvec2f, radius: f32, z: f32, depth: f32, nr_sides: u32, top: bool) {
     let delta = 2.0 * std::f32::consts::PI / nr_sides as f32;
-    let c = [center[0], center[1], if top { z - depth } else { z + depth }];
+    let c = at_height(center, if top { z - depth } else { z + depth });
     for i in 0..nr_sides {
         let (a0, a1) = (delta * i as f32, delta * (i + 1) as f32);
         let p0 = [center[0] + a0.cos() * radius, center[1] + a0.sin() * radius, z];
@@ -378,15 +380,15 @@ pub fn load_3d_models(adapter: &BoardAdapter, cache: &mut ModelCache) -> BTreeMa
         return models;
     }
     let material_mode = MaterialMode::from_setting(render.render_material_mode);
-    cache.load_embedded(&adapter.board);
     for footprint in &adapter.board.footprints {
-        let footprint_base_path = cache.footprint_library_path(footprint);
+        let origin = cache.origin(&adapter.board, footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            if models.contains_key(&model.filename) {
+            let key = model_key(&adapter.board, footprint, &model.filename);
+            if models.contains_key(key) {
                 continue;
             }
-            if let Some(loaded) = cache.get_model(&model.filename, &footprint_base_path) {
-                models.insert(model.filename.clone(), Model3d::new(loaded, material_mode));
+            if let Some(loaded) = cache.get_model(&model.filename, &origin) {
+                models.insert(key.to_owned(), Model3d::new(loaded, material_mode));
             }
         }
     }

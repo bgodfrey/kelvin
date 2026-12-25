@@ -15,6 +15,7 @@ variant.set_field	different resistance value only in one build|per assembly opti
 zone.fill	repour all copper|recalculate every ground plane after edits
 zone.merge_filled	commit fills computed in the background
 symbol.place	drop a component from the library onto the sheet|insert a ground or supply symbol
+schematic.tidy	draw the schematic so people can read it|wire the symbols instead of rows of labels
 symbol.add_power_flag	fix input power pin not driven error|tell ERC this rail has a source
 wire.add	draw electrical connection through corner points|run a line between schematic points
 bus.add	draw a thick multi signal bundle
@@ -55,6 +56,9 @@ item.autoplace_fields	tidy messy reference and value text around symbols
 item.set_attribute	mark parts DNP do not populate|exclude from BOM board or simulation
 field.set	change a resistor value or footprint property on a symbol|hide or move a symbol's text
 sheet.set_page_number	change which page number a child sheet shows
+board.footprint_pins	list footprints with the pads, pin functions and nets of each|read what a schematic for the board needs
+board.link_symbols	connect each footprint to the symbol with the same reference|write symbol links only, keep the copper
+schematic.create	start an empty root sheet for a board that has none|lost schematic, add one beside the pcb
 schematic.set_page_settings	paper size A4 and title block revision date company on the schematic
 sheet.cleanup_pins	remove stale ports that have no matching hierarchical label
 sheet.autoplace_pins	generate all missing ports on a child page block from its labels
@@ -63,6 +67,8 @@ sheet.add_labels	create the matching labels inside the child page for its ports
 sheet.save_copy	write one schematic page out to a separate file
 label.convert	turn a local label into a global one|change text into a net label
 net.rename	call a signal something else on every page
+reference.rename	rename a part designator on the schematic and board together|renumber parts to a given list|swap two reference designators
+board.rename_nets	give nets of a board without a schematic new names|rename a net on the pcb only
 text.justify	left centre or right align schematic text
 schematic.edit_text_and_graphics	bulk restyle font size and colour across all schematic pages
 text.increment	bump the number at the end of labels D0 D1
@@ -73,6 +79,7 @@ item.duplicate	clone schematic parts next to the originals
 item.align	line up symbols by their left or top edge
 item.move_to_sheet	push selected parts down into a child page
 item.swap	exchange the places of two schematic objects
+pin.connect	put a schematic pin on a named net or free it|rewire a part by pin name and net name
 pin.swap_labels	exchange which signals two pins connect to
 symbol.swap_unit_labels	exchange signals between opamp channels or gate units
 pin.helper	add short stubs or labels to many pins at once
@@ -109,6 +116,9 @@ ds_preview.set	sample title block data for previewing the page frame
 ds_sheet.append	merge another .kicad_wks page layout file
 board.route	lay a copper trace from one pad to another|wire two points on the PCB
 board.route_diff_pair	lay a matched USB LVDS or ethernet pair together
+board.route_pairs	draw every differential pair of the board side by side|all USB LVDS PCIe HDMI pairs at once
+board.match_lengths	equalise DDR byte lanes|even out delay of a bus|lengthen short traces with meanders
+board.route_ribbon	run a whole bus of traces side by side along one path
 item.drag	move a schematic part keeping its wires attached|rubber band the connections
 wire.break	add a bend point in a wire and pull it
 wire.slice	cut a wire into two disconnected pieces
@@ -167,6 +177,7 @@ board_item.intersect_polygons	keep only the overlapping area of shapes
 board_item.delete	remove selected layout objects
 board_item.fillet_tracks	curve the bends of routed traces|smooth arcs instead of sharp angles
 board_item.outset	offset courtyard or silk outline around pads
+board.arrange	place parts well: connectors at the edge, short wires, few crossings, room to route
 board.autoplace_selected	automatically arrange chosen components
 board.autoplace_offboard	auto position parts left beside the board after import
 board.place_footprints	apply computed positions to many components at once
@@ -181,9 +192,10 @@ board_item.convert_to_zone	make a copper pour in the shape I drew
 board_item.convert_to_rule_area	make a keepout in the shape I drew
 board_item.create_array	grid or circular pattern of copies|LED ring matrix
 board_item.pack_footprints	bunch footprints together tightly
-board.place_footprint	add a component or mounting hole directly on the PCB|drop a fiducial or test point
+board.place_footprint	add a component or mounting hole directly on the PCB|add a fiducial, logo or test point without a symbol
 board.add_via	drill a plated hole connecting layers at a point
 board.stitch_vias	ground via fence around the perimeter|many vias to tie pours together
+board.escape	bring BGA balls out to free space|break out dense chips before routing
 board.fanout	escape power and ground pads down to their plane|BGA breakout vias
 board_stackup.apply_preset	use a manufacturer's standard 4 layer build
 fab.apply_house	adopt the board house capability limits|JLCPCB design rules
@@ -220,6 +232,7 @@ board.step_sizes	bump to the next wider preset trace
 board.remove_unused_pad_layers	strip inner layer annular rings that connect nothing
 board.edit_zone	change pour clearance thermal relief or priority net|adjust keepout restrictions
 board.edit_teardrops	strengthen pad and via junctions with teardrop fillets
+board.set_paste	reduce the paste on a thermal pad|window pane stencil opening|remove paste from test points
 board.set_pad_properties	change hole size or shape of a pad on one placed part
 board.edit_footprint_fields	rename a reference or value on the layout|restyle one component's silkscreen text
 board.patch_fields	hide the designator printed next to a part|turn value text visible
@@ -240,7 +253,7 @@ board.add_track	place a raw straight copper segment without routing checks
 board.add_track_arc	place a curved copper segment
 board.add_polygon	solid filled freeform shape on a layer
 board.add_zone	create a ground plane or power pour|copper fill region
-board.add_rule_area	restricted region where nothing may be placed|no copper under antenna
+board.add_rule_area	restricted region where nothing may be placed|no copper under antenna|keepout area on the board
 board.add_zone_cutout	punch a void in an existing pour
 board.add_point	mark a coordinate on a layer
 board.add_table	grid of cells on the fabrication drawing
@@ -284,7 +297,7 @@ constraints.set	smallest spacing width and hole the fab can manufacture|minimum 
 predefined_sizes.set	the dropdown list of preset widths and via dimensions
 teardrops.set	default teardrop shape
 tuning_patterns.set	default meander amplitude and spacing
-mask_paste.set	solder mask expansion and stencil paste shrink|via tenting
+mask_paste.set	solder mask expansion and stencil paste shrink|via tenting|solder paste margin
 board_formatting.set	dash pattern ratios on the PCB
 plot_settings.set	gerber output options and plot directory
 component_classes.set	group components into classes by condition
@@ -334,7 +347,7 @@ board.swap_pad_nets	exchange signals on two pads to ease routing
 board.swap_gate_nets	exchange logic gate connections in one chip on the layout
 board.regenerate_generators	recompute length matching serpentines
 board.move_tuning_pattern	slide a serpentine along its trace
-board.place_tuning_pattern	length match by adding meanders|delay or skew tuning wiggles
+board.place_tuning_pattern	length match by adding meanders|delay or skew tuning wiggles|length matching of a pair
 board.update_from_schematic	sync the PCB with netlist changes|forward annotate new components onto the board
 board.import_netlist	apply a netlist file from another schematic tool
 board.exchange_footprints	replace a package with a different one|refresh parts from the library on the PCB
@@ -502,6 +515,7 @@ drc.markers	run layout checks and get each violation with its key|is the PCB cle
 board.route_selected_anchors	start and end points still open for selected pads
 board.autoroute_intent	what order and constraints would the router use per signal
 board.autoroute_failed	why some connections could not be routed|router failure cause for a blocked net
+board.paste	how much of each pad gets solder paste|stencil aperture area ratio|will the paste release from the stencil
 pcb.courtyard_conflicts	would components collide if moved there|overlap check during placement
 board.multichannel_areas	do the channel placement regions match
 board.rule_area_sources	what sheets or classes can make placement regions
@@ -564,6 +578,7 @@ board.search	table of parts zones nets or drill sizes matching a query
 board.nets	signals with number of unconnected pads each
 board.net_items	every pad track and via on one signal
 board.ratsnest	airwires still to be routed|missing connections
+board.crosstalk	noise a clock trace puts on an analog input|parasitic extraction of two parallel traces|mutual capacitance and inductance between tracks as a SPICE model
 board.select_unconnected	parts at the other end of airwires
 board.migrate_3d_models_missing	which package shapes cannot be found
 board.unresolved_wrl_references	how many vrml files are missing
@@ -655,15 +670,19 @@ pcm.install_file	sideload an add-on from a zip
 pcm.uninstall	remove an extension
 pcm.pin	stop an add-on from auto updating
 route.start	begin an interactive trace at a pad like clicking the router
+route.start_ribbon	begin drawing a whole bus of traces together by hand
 route.set_mode	shove neighbours or walk around obstacles while routing
 route.drag	push an existing trace segment with the router
 route.break_track	split a trace in two
 route.drag_fix	drop the dragged trace here
 route.move	steer the trace being drawn toward a point
+route.settle	wait until the traces of a dragged part are fully tidied
 route.fix	click to anchor a corner of the trace in progress
 route.finish	end the current trace where it is
 route.cancel	escape out of the unfinished trace
 route.attempt_finish	auto complete the current trace to its target
+route.ghost	preview the best completion for the trace in progress
+route.take_ghost	accept the previewed completion and lay it
 route.continue_from_end	switch to routing from the opposite pad
 route.undo_segment	step back the last corner while drawing a trace
 route.flip_posture	swap whether the diagonal comes first

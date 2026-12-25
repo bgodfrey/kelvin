@@ -31,6 +31,7 @@ pub struct Machine {
     pub app_data: PathBuf,
     pub claude_config: Option<PathBuf>,
     pub codex_home: Option<PathBuf>,
+    pub xdg_config: Option<PathBuf>,
     pub programs: Vec<PathBuf>,
     pub applications: Option<PathBuf>,
 }
@@ -46,7 +47,7 @@ fn app_data_of(os: Os, home: &Path) -> PathBuf {
 impl Machine {
     pub fn at(home: &Path) -> Machine {
         let os = Os::current();
-        Machine { os, home: home.to_path_buf(), app_data: app_data_of(os, home), claude_config: None, codex_home: None, programs: Vec::new(), applications: None }
+        Machine { os, home: home.to_path_buf(), app_data: app_data_of(os, home), claude_config: None, codex_home: None, xdg_config: None, programs: Vec::new(), applications: None }
     }
 
     pub fn here() -> Option<Machine> {
@@ -60,9 +61,14 @@ impl Machine {
         }
         machine.claude_config = var("CLAUDE_CONFIG_DIR");
         machine.codex_home = var("CODEX_HOME");
+        machine.xdg_config = var("XDG_CONFIG_HOME");
         machine.programs = search_dirs(std::env::var_os("PATH").as_deref(), Some(&home));
         machine.applications = (machine.os == Os::Mac).then(|| PathBuf::from("/Applications"));
         Some(machine)
+    }
+
+    fn opencode_folder(&self) -> PathBuf {
+        self.xdg_config.clone().unwrap_or_else(|| self.home.join(".config")).join("opencode")
     }
 
     pub fn shown(&self, path: &Path) -> String {
@@ -113,6 +119,7 @@ pub enum Client {
     ClaudeCode,
     Codex,
     Droid,
+    OpenCode,
     Cursor,
     ClaudeDesktop,
     VsCode,
@@ -137,13 +144,14 @@ pub struct Seen {
 }
 
 impl Client {
-    pub const ALL: [Client; 9] = [Client::ClaudeCode, Client::Codex, Client::Droid, Client::Cursor, Client::ClaudeDesktop, Client::VsCode, Client::Windsurf, Client::Gemini, Client::Zed];
+    pub const ALL: [Client; 10] = [Client::ClaudeCode, Client::Codex, Client::Droid, Client::OpenCode, Client::Cursor, Client::ClaudeDesktop, Client::VsCode, Client::Windsurf, Client::Gemini, Client::Zed];
 
     pub fn id(self) -> &'static str {
         match self {
             Client::ClaudeCode => "claude-code",
             Client::Codex => "codex",
             Client::Droid => "droid",
+            Client::OpenCode => "opencode",
             Client::Cursor => "cursor",
             Client::ClaudeDesktop => "claude-desktop",
             Client::VsCode => "vscode",
@@ -158,6 +166,7 @@ impl Client {
             Client::ClaudeCode => "Claude Code",
             Client::Codex => "Codex",
             Client::Droid => "Droid",
+            Client::OpenCode => "OpenCode",
             Client::Cursor => "Cursor",
             Client::ClaudeDesktop => "Claude Desktop",
             Client::VsCode => "VS Code",
@@ -176,6 +185,7 @@ impl Client {
             Client::ClaudeCode => Some("claude"),
             Client::Codex => Some("codex"),
             Client::Droid => Some("droid"),
+            Client::OpenCode => Some("opencode"),
             Client::Cursor => Some("cursor"),
             Client::ClaudeDesktop => None,
             Client::VsCode => Some("code"),
@@ -192,7 +202,7 @@ impl Client {
             Client::VsCode => Some("Visual Studio Code.app"),
             Client::Windsurf => Some("Windsurf.app"),
             Client::Zed => Some("Zed.app"),
-            Client::ClaudeCode | Client::Codex | Client::Droid | Client::Gemini => None,
+            Client::ClaudeCode | Client::Codex | Client::Droid | Client::OpenCode | Client::Gemini => None,
         }
     }
 
@@ -206,6 +216,11 @@ impl Client {
             Client::ClaudeCode => machine.claude_config.as_ref().unwrap_or(home).join(".claude.json"),
             Client::Codex => machine.codex_home.clone().unwrap_or_else(|| home.join(".codex")).join("config.toml"),
             Client::Droid => home.join(".factory/mcp.json"),
+            Client::OpenCode => {
+                let folder = machine.opencode_folder();
+                let commented = folder.join("opencode.jsonc");
+                if commented.is_file() { commented } else { folder.join("opencode.json") }
+            }
             Client::Cursor => home.join(".cursor/mcp.json"),
             Client::ClaudeDesktop => machine.app_data.join("Claude/claude_desktop_config.json"),
             Client::VsCode => machine.app_data.join("Code/User/mcp.json"),
@@ -227,6 +242,7 @@ impl Client {
             },
             Client::Codex => home.join(".agents/skills/kelvin/SKILL.md"),
             Client::Droid => home.join(".factory/skills/kelvin/SKILL.md"),
+            Client::OpenCode => machine.opencode_folder().join("skills/kelvin/SKILL.md"),
             _ => return None,
         })
     }
@@ -240,8 +256,9 @@ impl Client {
 
     pub(super) fn shape(self) -> Shape {
         match self {
-            Client::VsCode => Shape { servers: "servers", stdio_type: true, comments: true },
-            Client::Zed => Shape { servers: "context_servers", stdio_type: false, comments: true },
+            Client::VsCode => Shape { servers: "servers", stdio_type: true, comments: true, command_list: false },
+            Client::Zed => Shape { servers: "context_servers", stdio_type: false, comments: true, command_list: false },
+            Client::OpenCode => Shape { servers: "mcp", stdio_type: false, comments: true, command_list: true },
             _ => MCP_SERVERS,
         }
     }
@@ -260,13 +277,17 @@ impl Client {
                 let shape = self.shape();
                 install::parsed(&text, shape).ok().and_then(|config| {
                     let entry = config.get(shape.servers)?.get("kelvin")?;
-                    if install::incompatible(entry) {
+                    if install::incompatible(entry, shape) {
                         let description = if entry["disabled"] == true { "disabled entry" } else { "non-stdio entry" };
                         return Some((description.to_owned(), Vec::new()));
                     }
+                    let words = |key: &str| entry.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+                    if shape.command_list {
+                        let mut command = words("command").into_iter();
+                        return Some((command.next().unwrap_or_default(), command.collect()));
+                    }
                     let command = entry.get("command").and_then(Value::as_str).unwrap_or_default().to_owned();
-                    let args = entry.get("args").and_then(Value::as_array).map(|args| args.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
-                    Some((command, args))
+                    Some((command, words("args")))
                 })
             }
         };
@@ -394,15 +415,4 @@ mod tests {
         assert_eq!(Client::Zed.entry_link(&machine, EXE), Link::Connected);
     }
 
-    #[test]
-    fn codex_reads_its_toml_entry_and_a_skill_of_your_own_counts_as_different() {
-        let machine = home("codex-toml");
-        let config = Client::Codex.config(&machine);
-        put(&config, &format!("model = \"x\"\n\n[mcp_servers.kelvin]\ncommand = \"{EXE}\"\nargs = [\"mcp\"]\n\n[mcp_servers.other]\ncommand = \"y\"\n"));
-        assert_eq!(Client::Codex.entry_link(&machine, EXE), Link::Connected);
-        assert!(matches!(Client::Codex.entry_link(&machine, "/elsewhere"), Link::Different(_)));
-        put(&config, "model = \"x\"\n");
-        put(&Client::Codex.skill(&machine).unwrap(), "my own notes");
-        assert!(matches!(Client::Codex.see(&machine, EXE, "generated").link, Link::Different(_)));
-    }
 }

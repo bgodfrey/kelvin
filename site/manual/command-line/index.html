@@ -15,7 +15,7 @@
 <h1>Command line</h1>
 <p class="doc-lead">This page is the reference for <code>kelvin</code>, the command-line program bundled with Kelvin. Use it to run DRC, ERC, diffs, simulations, exports, autorouting, plugins, and AI agent sessions from a terminal or CI without opening the desktop app.</p>
 <p><code>kelvin</code> accepts KiCad&#39;s <code>kicad-cli</code> commands (<code>fp</code>, <code>jobset</code>, <code>pcb</code>, <code>sch</code>, <code>sym</code>, and <code>version</code>) with the same arguments, and adds Kelvin&#39;s own commands. Run <code>kelvin --help</code> to list all commands, and <code>kelvin COMMAND --help</code> for the flags of a single command.</p>
-<p>The binary is at <code>/Applications/Kelvin.app/Contents/MacOS/kelvin</code> on macOS, <code>Kelvin\kelvin-cli.exe</code> inside the Windows folder, and <code>Kelvin/kelvin-cli</code> on Linux. The installer does not add it to your <code>PATH</code>. Run <code>kelvin version</code> to print the version, or pass <code>--format commit</code> or <code>--format about</code> for additional build details.</p>
+<p>The binary is at <code>/Applications/Kelvin.app/Contents/MacOS/kelvin</code> on macOS, <code>Kelvin\kelvin-cli.exe</code> inside the Windows folder, and <code>Kelvin/kelvin-cli</code> on Linux. With the Linux AppImage, run the file itself with a command: <code>./Kelvin-linux-x86_64.AppImage version</code>. The installer does not add it to your <code>PATH</code>. Run <code>kelvin version</code> to print the version, or pass <code>--format commit</code> or <code>--format about</code> for additional build details.</p>
 <h2 id="run-checks-and-exports-without-the-app">Run checks and exports without the app</h2>
 <p>Every command in this section reads and writes files directly without needing the app open.</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Task</th><th scope="col">Command</th></tr></thead><tbody>
@@ -55,7 +55,7 @@ kelvin sim netlist filter.cir --signal 'V(out)' --analysis '.ac dec 100 10 1Meg'
 <tr><th scope="row">PDF, SVG, DXF, PostScript</th><td><code>kelvin pcb export pdf</code>, <code>svg</code>, <code>dxf</code>, <code>ps</code></td></tr>
 <tr><th scope="row">One image of several layers</th><td><code>kelvin pcb plot --output FILE --layers F.Cu,Edge.Cuts BOARD</code></td></tr>
 <tr><th scope="row">3D</th><td><code>kelvin pcb export step</code>, <code>glb</code>, <code>brep</code>, <code>xao</code>, <code>ply</code>, <code>stl</code>, <code>stpz</code>, <code>u3d</code>, <code>3dpdf</code>, <code>vrml</code>, <code>pcb3d</code></td></tr>
-<tr><th scope="row">3D picture</th><td><code>kelvin pcb render BOARD</code>, <code>kelvin pcb render --studio BOARD</code></td></tr>
+<tr><th scope="row">3D picture</th><td><code>kelvin pcb render BOARD</code>, <code>kelvin pcb render --studio BOARD</code> (see <a href="/manual/3d/">3D view</a>)</td></tr>
 <tr><th scope="row">Board house package</th><td><code>kelvin pcb fab BOARD --preset jlcpcb|pcbway|oshpark</code></td></tr>
 <tr><th scope="row">Interactive HTML BOM</th><td><code>kelvin pcb ibom BOARD</code></td></tr>
 <tr><th scope="row">Check a fab folder</th><td><code>kelvin fab check PROJECT FOLDER</code></td></tr>

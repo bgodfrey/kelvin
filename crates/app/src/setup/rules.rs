@@ -205,7 +205,7 @@ impl Draft {
                 .items_center()
                 .cursor(Cursor::Pointer)
                 .role("option")
-                .label(item.clone())
+                .label(item)
                 .fill(if chosen { c.accent_wash } else { Color::TRANSPARENT })
                 .on_press(move |s: &mut State| {
                     let d = draft(s);
@@ -214,7 +214,7 @@ impl Draft {
                     }
                     d.accept();
                 })
-                .child(Cut::Tail.text(item.clone()).font(ty::MONO).color(c.ink).max_lines(1))
+                .child(Cut::Tail.text(item).font(ty::MONO).color(c.ink).max_lines(1))
         });
         Some(col().key("rules-complete").w(LIST_W).padding(4.0).radius(radius::TIP).fill(c.well).border(1.0, c.edge).pin(None, None, Some(16.0), Some(12.0)).children(rows))
     }
@@ -249,7 +249,7 @@ impl Draft {
                         ),
                     ),
             );
-        let messages = self.messages.iter().map(|(error, message)| text(message.clone()).font(ty::LABEL).color(if *error { c.error } else { c.ink_muted }));
+        let messages = self.messages.iter().map(|(error, message)| text(message).font(ty::LABEL).color(if *error { c.error } else { c.ink_muted }));
         let starter = self.edit.text.trim().is_empty().then(|| {
             Button::new("Add rule")
                 .variant(ButtonVariant::Submit)

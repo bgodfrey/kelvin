@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 include/settings/parameters.h and common/settings/parameters.cpp.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
@@ -253,7 +254,7 @@ pub trait Spec {
 }
 
 pub struct Param<T: ParamValue> {
-    path: String,
+    path: Cow<'static, str>,
     default: T,
     limits: Option<(T, T)>,
     clear_unknown_keys: bool,
@@ -261,7 +262,7 @@ pub struct Param<T: ParamValue> {
 }
 
 impl<T: ParamValue> Param<T> {
-    pub fn new(path: impl Into<String>, default: T) -> Param<T> {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: T) -> Param<T> {
         Param { path: path.into(), default, limits: None, clear_unknown_keys: false, reset_if_empty: false }
     }
 
@@ -278,6 +279,12 @@ impl<T: ParamValue> Param<T> {
     pub fn reset_if_empty(mut self) -> Param<T> {
         self.reset_if_empty = true;
         self
+    }
+}
+
+impl Param<String> {
+    pub fn text(path: impl Into<Cow<'static, str>>, default: &str) -> Param<String> {
+        Param::new(path, default.to_owned())
     }
 }
 
@@ -330,14 +337,14 @@ impl<T: ParamValue> Spec for Param<T> {
 }
 
 pub struct ParamEnum {
-    path: String,
+    path: Cow<'static, str>,
     default: i32,
     min: i32,
     max: i32,
 }
 
 impl ParamEnum {
-    pub fn new(path: impl Into<String>, default: i32, min: i32, max: i32) -> ParamEnum {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: i32, min: i32, max: i32) -> ParamEnum {
         ParamEnum { path: path.into(), default, min, max }
     }
 }
@@ -374,14 +381,14 @@ impl Spec for ParamEnum {
 }
 
 pub struct ParamScaled {
-    path: String,
+    path: Cow<'static, str>,
     default: i32,
     limits: Option<(i32, i32)>,
     inv_scale: f64,
 }
 
 impl ParamScaled {
-    pub fn new(path: impl Into<String>, default: i32, scale: f64) -> ParamScaled {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: i32, scale: f64) -> ParamScaled {
         ParamScaled { path: path.into(), default, limits: None, inv_scale: 1.0 / scale }
     }
 
@@ -439,12 +446,12 @@ fn from_file_format(path: &str) -> String {
 }
 
 pub struct ParamPath {
-    path: String,
+    path: Cow<'static, str>,
     default: String,
 }
 
 impl ParamPath {
-    pub fn new(path: impl Into<String>, default: &str) -> ParamPath {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: &str) -> ParamPath {
         ParamPath { path: path.into(), default: default.to_string() }
     }
 }
@@ -481,12 +488,12 @@ impl Spec for ParamPath {
 }
 
 pub struct ParamPathList {
-    path: String,
+    path: Cow<'static, str>,
     default: Vec<String>,
 }
 
 impl ParamPathList {
-    pub fn new(path: impl Into<String>, default: &[&str]) -> ParamPathList {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: &[&str]) -> ParamPathList {
         ParamPathList { path: path.into(), default: default.iter().map(|item| item.to_string()).collect() }
     }
 }
@@ -533,7 +540,7 @@ impl Spec for ParamPathList {
 }
 
 pub struct Lambda<T: Clone> {
-    path: String,
+    path: Cow<'static, str>,
     default: T,
     get: fn(&T) -> Value,
     set: fn(&Value) -> T,
@@ -541,7 +548,7 @@ pub struct Lambda<T: Clone> {
 }
 
 impl<T: Clone> Lambda<T> {
-    pub fn new(path: impl Into<String>, default: T, get: fn(&T) -> Value, set: fn(&Value) -> T) -> Lambda<T> {
+    pub fn new(path: impl Into<Cow<'static, str>>, default: T, get: fn(&T) -> Value, set: fn(&Value) -> T) -> Lambda<T> {
         Lambda { path: path.into(), default, get, set, clear_unknown_keys: false }
     }
 
@@ -551,7 +558,7 @@ impl<T: Clone> Lambda<T> {
     }
 }
 
-pub fn lambda_json(path: impl Into<String>, default: Value) -> Lambda<Value> {
+pub fn lambda_json(path: impl Into<Cow<'static, str>>, default: Value) -> Lambda<Value> {
     Lambda::new(path, default, Value::clone, |json| json.clone())
 }
 

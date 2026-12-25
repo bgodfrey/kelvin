@@ -40,22 +40,3 @@ fn position_relative_puts_the_top_left_footprint_at_the_reference_plus_the_offse
     assert_eq!((position_of(&engine).1.x, position_of(&engine).1.y), (1_000_000, 1_000_000), "the grid origin is the default reference");
     assert!(engine.apply_batch(&[call("board_item.position_relative", json!({ "ids": [FOOTPRINT], "reference": "item" }))]).is_err(), "the reference item is required");
 }
-
-#[test]
-fn offset_moves_the_items_by_the_vector_and_one_undo_step_takes_it_back() {
-    let items = [footprint(""), line(20.0, 30.0)].join("\n");
-    let mut engine = board("offset-move", &items);
-    let before = engine.design().render(DocId::Board);
-    let at = engine.design().pcb().footprints[0].pos;
-    engine.apply_batch(&[call("board_item.offset", json!({ "ids": [FOOTPRINT, LINE], "dx": 1_500_000, "dy": -2_000_000 }))]).unwrap();
-    let moved = engine.design().pcb().footprints[0].pos;
-    assert_eq!((moved.x - at.x, moved.y - at.y), (1_500_000, -2_000_000));
-    let line_start = engine.design().pcb().drawings.iter().find_map(|drawing| match drawing {
-        crate::pcb::item::Drawing::Shape(shape) => Some(shape.base.start),
-        _ => None,
-    });
-    assert_eq!((line_start.unwrap().x, line_start.unwrap().y), (21_500_000, 28_000_000));
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before);
-    assert!(engine.apply_batch(&[call("board_item.offset", json!({ "ids": [] }))]).is_err(), "no item, no move");
-}

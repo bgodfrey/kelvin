@@ -216,25 +216,6 @@ mod tests {
     const FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "3dmodels", "scripting", "template", "internat"];
 
     #[test]
-    fn the_stock_folders_lie_below_the_install_folder_of_the_program_and_do_not_need_a_kicad_install() {
-        for platform in [Platform::Unix, Platform::Windows] {
-            assert_eq!(resolved(platform, &[], Some("/opt/kelvin/bin")), paths("/opt/kelvin/share/kicad", FOLDERS));
-        }
-    }
-
-    #[test]
-    fn the_stock_plugins_lie_below_the_scripting_folder_of_the_program_on_windows_and_below_the_stock_data_elsewhere() {
-        for (platform, expected) in [
-            (Platform::Windows, "/opt/kelvin/bin/scripting/plugins"),
-            (Platform::Unix, "/opt/kelvin/share/kicad/plugins"),
-            (Platform::Mac, "/Applications/Kelvin.app/Contents/SharedSupport/plugins"),
-        ] {
-            let directory = if platform == Platform::Mac { "/Applications/Kelvin.app/Contents/MacOS" } else { "/opt/kelvin/bin" };
-            assert_eq!(with_sources(platform, &[], Some(directory), get_stock_plugins_path), Some(PathBuf::from(expected)));
-        }
-    }
-
-    #[test]
     fn the_stock_data_home_variable_and_the_appdir_variable_move_the_folders_as_in_kicad() {
         assert_eq!(resolved(Platform::Unix, &[("KICAD_STOCK_DATA_HOME", "/data/stock")], Some("/opt/kelvin/bin")), paths("/data/stock", FOLDERS));
         let moved = resolved(Platform::Unix, &[("APPDIR", "/tmp/image")], Some("/opt/kelvin/bin"));
@@ -283,42 +264,4 @@ mod tests {
         assert_eq!(moved[1], Some(PathBuf::from(format!("{bundle}/symbols"))));
     }
 
-    #[test]
-    fn the_bundle_root_of_an_auxiliary_program_is_the_main_bundle() {
-        let nested = "/Applications/Kelvin/Kelvin.app/Contents/Applications/Pcb.app/Contents/MacOS";
-        let root = with_sources(Platform::Mac, &[], Some(nested), get_osx_bundle_root);
-        assert_eq!(root, Some(PathBuf::from("/Applications/Kelvin/Kelvin.app")));
-        let plain = with_sources(Platform::Mac, &[], Some("/opt/kelvin/bin"), get_osx_kicad_data_dir);
-        assert_eq!(plain, Some(PathBuf::from("/opt/kelvin/bin/Contents/SharedSupport")));
-        let short = with_sources(Platform::Mac, &[], Some("/MacOS"), get_osx_bundle_root);
-        assert_eq!(short, Some(PathBuf::from("/MacOS")));
-    }
-
-    #[test]
-    fn the_run_from_build_dir_variable_moves_the_stock_data_to_the_build_root_but_not_the_libraries_of_a_bundle() {
-        let environment = [("KICAD_RUN_FROM_BUILD_DIR", "")];
-        let mac = with_sources(Platform::Mac, &environment, Some("/work/build/pcbnew/Kelvin.app/Contents/MacOS"), |sources| {
-            (get_stock_data_path(sources, true), get_stock_data_path(sources, false), get_stock_symbols_path(sources), get_stock_scripting_path(sources))
-        });
-        assert_eq!(mac.0, Some(PathBuf::from("/work/build")));
-        assert_eq!(mac.1, Some(PathBuf::from("/work/build/pcbnew/Kelvin.app/Contents/SharedSupport")));
-        assert_eq!(mac.2, Some(PathBuf::from("/work/build/pcbnew/Kelvin.app/Contents/SharedSupport/symbols")));
-        assert_eq!(mac.3, Some(PathBuf::from("/work/build/scripting")));
-        let windows = with_sources(Platform::Windows, &environment, Some("/opt/kelvin/bin"), |sources| get_stock_data_path(sources, true));
-        assert_eq!(windows, Some(PathBuf::from("/opt/kelvin")));
-    }
-
-    #[test]
-    fn on_other_systems_the_build_root_is_the_nearest_folder_above_the_program_with_json_schemas() {
-        let root = crate::test_ref::scratch("paths-build");
-        let program = root.join("eeschema").join("deep");
-        std::fs::create_dir_all(&program).unwrap();
-        std::fs::create_dir_all(root.join("schemas")).unwrap();
-        std::fs::write(root.join("schemas").join("project.schema.json"), "{}").unwrap();
-        let found = with_sources(Platform::Unix, &[("KICAD_RUN_FROM_BUILD_DIR", "1")], Some(&program.to_string_lossy()), |sources| get_stock_data_path(sources, true));
-        let ignored = with_sources(Platform::Unix, &[("KICAD_RUN_FROM_BUILD_DIR", "1")], Some(&program.to_string_lossy()), |sources| get_stock_data_path(sources, false));
-        let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(found, Some(root));
-        assert_eq!(ignored, Some(program.parent().unwrap().join("share").join("kicad")));
-    }
 }

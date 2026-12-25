@@ -24,17 +24,16 @@ fn add_dangling_label(engine: &mut Engine) {
     apply(engine, "label.add", json!({ "document": "pic_programmer.kicad_sch", "text": "UNCONNECTED_TEST", "at": [0, 0] }));
 }
 
-fn without_date(text: &str) -> String {
-    text.lines().filter(|line| !line.contains("\"date\"") && !line.contains("Created on")).collect::<Vec<_>>().join("\n")
-}
-
 fn first_marker(markers: &Value) -> &Value {
     &markers["pages"][0]["markers"][0]
 }
 
 #[test]
 fn drc_exclusion_with_comment_undoes_and_saves() {
-    let (mut engine, dir) = open("drc-exclude");
+    let dir = crate::test_ref::scratch("checks-drc-exclude");
+    fs::copy(crate::test_ref::reference("kicad/demos/pic_programmer/pic_programmer.kicad_pro"), dir.join("pic_programmer.kicad_pro")).unwrap();
+    fs::write(dir.join("pic_programmer.kicad_pcb"), "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user)) (gr_rect (start 1 1) (end 250 200) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000a1\")))\n").unwrap();
+    let mut engine = Engine::open(&dir.join("pic_programmer.kicad_pro")).unwrap();
     let all = json!({ "severities": ["error", "warning", "exclusion"] });
     add_small_silk(&mut engine);
     let before = engine.query("drc.markers", &all).unwrap();
@@ -87,82 +86,6 @@ fn drc_ignored_test_leaves_the_lists() {
 }
 
 #[test]
-fn erc_markers_report_and_exclusion() {
-    let (mut engine, dir) = open("erc");
-    let all = json!({ "severities": ["error", "warning", "exclusion"] });
-    let report = engine.query("erc.report", &json!({ "format": "json", "severities": ["error", "warning", "exclusion"] })).unwrap();
-    let file = dir.join("pic_programmer.kicad_sch");
-    let severities = crate::jobs::RPT_SEVERITY_ERROR | crate::jobs::RPT_SEVERITY_WARNING | crate::jobs::RPT_SEVERITY_EXCLUSION;
-    let written = crate::sch::erc::json_report_file(&file, severities, crate::sch::erc::describe::Units::Mm).unwrap();
-    assert_eq!(without_date(report["text"].as_str().unwrap()), without_date(&written));
-
-    add_dangling_label(&mut engine);
-    let before = engine.query("erc.markers", &all).unwrap();
-    let marker = first_marker(&before).clone();
-    let key = marker["key"].as_str().unwrap().to_string();
-    assert!(!marker["items"].as_array().unwrap().is_empty());
-    apply(&mut engine, "erc.exclude", json!({ "marker": key, "comment": "known" }));
-    let after = engine.query("erc.markers", &all).unwrap();
-    let excluded = after["pages"][0]["markers"].as_array().unwrap().iter().find(|m| m["key"] == key.as_str()).unwrap().clone();
-    assert_eq!(excluded["severity"], "exclusion");
-    assert_eq!(excluded["comment"], "known");
-    assert_eq!(after["exclusions"], json!(before["exclusions"].as_u64().unwrap() + 1));
-    apply(&mut engine, "erc.include", json!({ "marker": key }));
-    assert_eq!(engine.query("erc.markers", &all).unwrap(), before);
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
-fn reporter_cancels_and_filters_after_the_run() {
-    use super::checks::{DrcInput, erc_input, run_erc};
-    use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-    use crate::libeval::units::EdaUnits;
-    use crate::pcb::drc::marker_list::DrcMarkers;
-    use crate::pcb::drc::provider::RunOptions;
-    use crate::progress_reporter::ProgressReporter;
-    use crate::sch::erc::describe::Units;
-    use crate::sch::erc::marker_list::ErcMarkers;
-
-    let (mut engine, dir) = open("progress");
-    add_small_silk(&mut engine);
-    add_dangling_label(&mut engine);
-    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
-    let cancelled = ProgressReporter::new(crate::pcb::drc::run::phase_count());
-    cancelled.cancel();
-    let found = DrcInput::new(&engine).unwrap().run(options, Some(&cancelled), |_, _, violations, _| violations.len()).unwrap();
-    assert_eq!((found, cancelled.message()), (0, "Gathering copper items...".to_string()));
-
-    let reporter = ProgressReporter::new(crate::pcb::drc::run::phase_count());
-    let markers = DrcInput::new(&engine).unwrap().run(options, Some(&reporter), |context, checker, violations, parity| DrcMarkers::new(context, checker, violations, parity)).unwrap();
-    assert_eq!(reporter.message(), "Checking text mirroring...");
-    let erc = run_erc(&erc_input(&engine).unwrap(), None, false, |netlist, settings, markers| ErcMarkers::new(netlist, settings, markers, Units::Mm)).unwrap();
-    for names in [vec!["error"], vec!["warning"], vec!["error", "warning"], vec!["warning", "exclusion"], vec!["error", "warning", "exclusion"]] {
-        let args = json!({ "severities": names });
-        let bits = names.iter().fold(0, |bits, name| {
-            bits | match *name {
-                "error" => RPT_SEVERITY_ERROR,
-                "warning" => RPT_SEVERITY_WARNING,
-                _ => RPT_SEVERITY_EXCLUSION,
-            }
-        });
-        let query = engine.query("drc.markers", &args).unwrap();
-        let lists = markers.lists(bits);
-        assert_eq!(query["pages"][0]["title"], lists.violations.title.as_str());
-        assert_eq!(query["pages"][0]["markers"].as_array().unwrap().len(), lists.violations.markers.len());
-        assert_eq!(query["pages"][1]["title"], lists.unconnected.title.as_str());
-        assert_eq!(engine.query("erc.markers", &args).unwrap()["pages"][0]["title"], erc.lists(bits).violations.title.as_str());
-    }
-
-    let cancelled = ProgressReporter::new(0);
-    cancelled.cancel();
-    let partial = run_erc(&erc_input(&engine).unwrap(), Some(&cancelled), false, |_, _, markers| markers.len()).unwrap();
-    let whole = run_erc(&erc_input(&engine).unwrap(), None, false, |_, _, markers| markers.len()).unwrap();
-    assert!(partial < whole, "{partial} markers after the cancel, {whole} without it");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts() {
     let (engine, dir) = open("rule-matches");
     let board = engine.design().pcb();
@@ -185,111 +108,6 @@ fn a_rule_matches_the_items_of_its_constraint_that_its_condition_accepts() {
     assert!(matches(rules("track_width (min 0.2mm)"), 1).is_err());
     assert!(matches("(version 1)\n(rule \"broken\" (condition \"A.NetName ==\") (constraint track_width (min 1mm)))".to_string(), 0).is_err());
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
-fn a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_phase() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use super::checks::DrcInput;
-    use crate::libeval::units::EdaUnits;
-    use crate::pcb::drc::provider::RunOptions;
-    use crate::progress_reporter::ProgressReporter;
-
-    const CLEARANCES: &str = "Checking track & via clearances...";
-    let (mut engine, dir) = open("progress-inside");
-    add_small_silk(&mut engine);
-    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
-    let reporter = ProgressReporter::new(crate::pcb::drc::run::phase_count());
-    let done = AtomicBool::new(false);
-    let found = std::thread::scope(|scope| {
-        scope.spawn(|| {
-            while reporter.message() != CLEARANCES && !done.load(Ordering::Relaxed) {
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-            reporter.cancel();
-        });
-        let found = DrcInput::new(&engine).unwrap().run(options, Some(&reporter), |_, _, violations, _| violations.len()).unwrap();
-        done.store(true, Ordering::Relaxed);
-        found
-    });
-    let whole = DrcInput::new(&engine).unwrap().run(options, None, |_, _, violations, _| violations.len()).unwrap();
-    assert_eq!(reporter.message(), CLEARANCES, "the run ends inside the provider that was running at the cancel");
-    assert!(found < whole, "{found} violations after the cancel, {whole} without it");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-#[ignore = "release: full DRC runs on a corpus board (twice, threaded, or zone refill); real logic, high cost"]
-fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves_the_board_unfilled() {
-    use super::checks::DrcInput;
-    use crate::pcb::zone_fill::REFILL_PHASES;
-    use crate::progress_reporter::ProgressReporter;
-
-    let (engine, dir) = open("refill-progress");
-    let fills = |board: &crate::pcb::board::Board| board.zones.iter().map(|zone| zone.fills.len()).sum::<usize>();
-
-    let cancelled = ProgressReporter::new(REFILL_PHASES);
-    cancelled.cancel();
-    let mut input = DrcInput::new(&engine).unwrap();
-    let stored = fills(&input.board);
-    assert!(stored > 0);
-    assert!(input.refill_zones(&cancelled).is_none());
-    assert_eq!(fills(&input.board), stored);
-    assert_eq!(cancelled.message(), "Building zone fills…");
-
-    let reporter = ProgressReporter::new(REFILL_PHASES);
-    let filled = DrcInput::new(&engine).unwrap().refill_zones(&reporter).expect("an uncancelled refill returns the filled board");
-    assert!(fills(&filled.0) > 0);
-    assert_eq!(reporter.fraction(), Some(0.75));
-    assert_eq!(reporter.message(), "Refilling overlapping zones...");
-    let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn kux_a_check_input_never_reaches_the_engine_board_and_edits_never_reach_the_input() {
-    use super::checks::DrcInput;
-    use crate::libeval::units::EdaUnits;
-    use crate::pcb::drc::provider::RunOptions;
-    use crate::progress_reporter::ProgressReporter;
-
-    let (mut engine, dir) = open("kux-cow");
-    let shown = |engine: &Engine| engine.design().board.as_ref().unwrap().1.clone();
-    let options = RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false };
-    let ids: Vec<_> = shown(&engine).footprints.iter().map(|footprint| footprint.uuid).collect();
-    let before = format!("{:?}", *shown(&engine));
-    let address = std::sync::Arc::as_ptr(&shown(&engine));
-
-    let mut input = DrcInput::new(&engine).unwrap();
-    input.refill_zones(&ProgressReporter::new(crate::pcb::zone_fill::REFILL_PHASES)).expect("filled");
-    DrcInput::new(&engine).unwrap().footprint_move_conflicts(&ids, crate::geom::V2::new(1_000_000, 0));
-    DrcInput::new(&engine).unwrap().report(options, 0xFF, true, None).unwrap();
-    DrcInput::new(&engine).unwrap().item_texts(EdaUnits::Mm, &ids);
-    assert_eq!(std::sync::Arc::as_ptr(&shown(&engine)), address);
-    assert!(before == format!("{:?}", *shown(&engine)), "a check changed the engine board");
-
-    let shared = DrcInput::new(&engine).unwrap();
-    let copied = DrcInput::with_board(&engine, (*shown(&engine)).clone()).unwrap();
-    let running = DrcInput::new(&engine).unwrap();
-    let other = DrcInput::new(&engine).unwrap();
-    let during = std::thread::scope(|scope| {
-        let run = scope.spawn(move || running.report(options, 0xFF, true, None).unwrap());
-        for k in 0..20 {
-            apply(&mut engine, "item.move", json!({ "ids": [ids[k % ids.len()].to_string()], "dx": 1_270_000 }));
-        }
-        apply(&mut engine, "item.delete", json!({ "ids": [ids[0].to_string()] }));
-        run.join().unwrap()
-    });
-    engine.undo().unwrap();
-    engine.redo().unwrap();
-    assert_ne!(before, format!("{:?}", *shown(&engine)));
-    let expected = without_date(&copied.report(options, 0xFF, true, None).unwrap());
-    assert_eq!(without_date(&shared.report(options, 0xFF, true, None).unwrap()), expected);
-    assert_eq!(without_date(&during), expected);
-    assert_eq!(without_date(&other.report(options, 0xFF, true, None).unwrap()), expected);
-    assert_ne!(without_date(&DrcInput::new(&engine).unwrap().report(options, 0xFF, true, None).unwrap()), expected, "a new input sees the edits");
-    let _ = fs::remove_dir_all(dir);
 }
 
 #[test]

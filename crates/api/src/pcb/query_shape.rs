@@ -633,7 +633,7 @@ pub(super) fn answer(arguments: &Value) -> Result<Value, Failure> {
         other => Err(bad_request(format!("no shape class {other}"))),
     }))
     .map_err(|payload| {
-        let reason = payload.downcast_ref::<String>().cloned().or_else(|| payload.downcast_ref::<&str>().map(|text| text.to_string())).unwrap_or_default();
+        let reason = payload.downcast_ref::<String>().cloned().or_else(|| payload.downcast_ref::<&str>().map(std::string::ToString::to_string)).unwrap_or_default();
         bad_request(format!("the call {class}.{method} failed on the given shape: {reason}"))
     })??;
     Ok(json!({ "state": outcome.0, "result": outcome.1 }))

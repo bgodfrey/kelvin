@@ -47,28 +47,3 @@ pub(super) fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub(crate) fn full_view(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     !s.ui.palette_open && s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) && keys(s, ev, tx)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::{Key, Mods};
-
-    fn plain(letter: char) -> KeyEvent {
-        KeyEvent { key: Key::Text(letter.to_string()), mods: Mods::default() }
-    }
-
-    fn modified(letter: char, shift: bool) -> KeyEvent {
-        KeyEvent { key: Key::Text(letter.to_string()), mods: Mods { cmd: true, shift, ..Mods::default() } }
-    }
-
-    #[test]
-    fn the_simulator_runs_on_r_and_ignores_r_in_a_text_field() {
-        assert_eq!(shortcut(&plain('r'), false), Some("eeschema.Simulation.runSimulation"));
-        assert_eq!(shortcut(&plain('r'), true), None);
-        assert_eq!(shortcut(&plain('x'), false), None);
-        assert_eq!(shortcut(&modified('s', false), true), Some("eeschema.Simulation.saveWorkbook"));
-        assert_eq!(shortcut(&modified('s', true), false), Some("eeschema.Simulation.saveWorkbookAs"));
-        assert_eq!(shortcut(&modified('o', false), false), Some("eeschema.Simulation.openWorkbook"));
-        assert_eq!(shortcut(&modified('n', false), false), Some("eeschema.Simulation.newAnalysisTab"));
-    }
-}

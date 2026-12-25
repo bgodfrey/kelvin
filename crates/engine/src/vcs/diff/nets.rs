@@ -24,7 +24,7 @@ struct Use {
 
 fn uses(board: &Board) -> BTreeMap<&str, Use> {
     let mut nets: BTreeMap<&str, Use> = BTreeMap::new();
-    for footprint in board.footprints.iter() {
+    for footprint in &board.footprints {
         for pad in &footprint.pads {
             let name = board.net_name(pad.net);
             if name.is_empty() {
@@ -37,7 +37,7 @@ fn uses(board: &Board) -> BTreeMap<&str, Use> {
             net.area = joined(net.area, Some(pad_bbox(pad, board.design.max_error)));
         }
     }
-    for track in board.tracks.iter() {
+    for track in &board.tracks {
         let (code, via) = match track {
             BoardTrack::Track(track) => (track.net, false),
             BoardTrack::Via(via) => (via.net, true),
@@ -54,7 +54,7 @@ fn uses(board: &Board) -> BTreeMap<&str, Use> {
         }
         net.items.push(track.uuid());
     }
-    for zone in board.zones.iter() {
+    for zone in &board.zones {
         let name = board.net_name(zone.net);
         if !name.is_empty() {
             let net = nets.entry(name).or_default();
@@ -214,7 +214,7 @@ pub(super) fn setup_changes(boards: &Boards) -> Vec<Change> {
     compare("solder mask expansion", length(before.design.solder_mask_expansion), length(after.design.solder_mask_expansion));
     compare("minimum mask web", length(before.design.solder_mask_min_width), length(after.design.solder_mask_min_width));
     compare("solder paste margin", length(before.design.solder_paste_margin), length(after.design.solder_paste_margin));
-    let names = |board: &Board| board.enabled_layers.seq().iter().map(|&layer| super::board::layer_name(board, layer)).collect::<BTreeSet<_>>();
+    let names = |board: &Board| board.enabled_layers.seq().map(|layer| super::board::layer_name(board, layer)).collect::<BTreeSet<_>>();
     let (a, b) = (names(before), names(after));
     if a != b {
         let join = |set: Vec<&String>| set.into_iter().cloned().collect::<Vec<_>>().join(", ");

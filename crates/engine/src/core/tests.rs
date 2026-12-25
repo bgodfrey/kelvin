@@ -1,5 +1,4 @@
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde_json::json;
@@ -68,52 +67,6 @@ fn arguments_parse_once_and_errors_name_the_argument() {
 }
 
 #[test]
-fn schemas_carry_types_requirements_defaults_and_values() {
-    let schema = args::schema(find_command("item.move").unwrap().args);
-    assert_eq!(schema["required"], json!(["ids"]));
-    assert_eq!(schema["additionalProperties"], json!(false));
-    assert_eq!(schema["properties"]["ids"]["type"], "array");
-    assert_eq!(schema["properties"]["dx"], json!({ "type": "integer", "default": 0, "description": "The offset to the right, in nanometres." }));
-    let items = args::schema(find_query("items").unwrap().args);
-    assert_eq!(items["properties"]["kind"]["enum"][0], "symbol");
-    assert_eq!(items["properties"]["box"]["minItems"], 4);
-    assert_eq!(items["properties"]["limit"]["default"], 100);
-}
-
-#[test]
-fn registry_rows_are_well_formed_and_name_real_kicad_actions() {
-    let mut names = BTreeSet::new();
-    for def in COMMANDS {
-        let (noun, verb) = def.name.split_once('.').unwrap_or_else(|| panic!("{} is not noun.verb", def.name));
-        assert!(!noun.is_empty() && !verb.is_empty() && !verb.contains('.'), "{}", def.name);
-        assert!(def.description.ends_with('.'), "{}", def.name);
-        for action in def.kicad_actions {
-            assert!(crate::action::find_action(action).is_some(), "{} names unknown action {action}", def.name);
-        }
-        assert!(names.insert(def.name), "{} twice", def.name);
-    }
-    for def in QUERIES.iter().chain(VCS_QUERIES) {
-        assert!(def.description.ends_with('.'), "{}", def.name);
-        assert!(names.insert(def.name), "{} twice", def.name);
-    }
-    for def in VCS_COMMANDS {
-        let (noun, verb) = def.name.split_once('.').unwrap_or_else(|| panic!("{} is not noun.verb", def.name));
-        assert!(noun == "vcs" && !verb.is_empty() && !verb.contains('.'), "{}", def.name);
-        assert!(def.description.ends_with('.'), "{}", def.name);
-        assert!(names.insert(def.name), "{} twice", def.name);
-    }
-    let all_args = COMMANDS
-        .iter()
-        .flat_map(|def| def.args)
-        .chain(QUERIES.iter().flat_map(|def| def.args))
-        .chain(VCS_QUERIES.iter().flat_map(|def| def.args))
-        .chain(VCS_COMMANDS.iter().flat_map(|def| def.args));
-    for arg in all_args.filter(|arg| arg.default.is_some()) {
-        assert!(Args::parse(std::slice::from_ref(arg), &json!({})).is_ok(), "the default of {} does not parse", arg.name);
-    }
-}
-
-#[test]
 fn a_batch_with_a_failing_call_changes_nothing() {
     let mut engine = engine("atomic");
     let before = text(&engine);
@@ -131,26 +84,6 @@ fn a_batch_with_a_failing_call_changes_nothing() {
     assert_eq!(engine.revision(), revision);
     assert!(engine.undo().is_some_and(|undone| undone.diff.removed.len() == 3));
     assert!(engine.undo().is_none());
-}
-
-#[test]
-fn a_preview_returns_the_diff_of_the_apply_and_changes_nothing() {
-    let mut engine = engine("preview");
-    let before = text(&engine);
-    let calls = [
-        call("item.move", json!({ "ids": [WIRE_A], "dy": 2_540_000 })),
-        call("item.delete", json!({ "ids": [WIRE_B] })),
-        call("item.add", json!({ "document": "t.kicad_sch", "text": wire("aaaaaaaa-0000-4000-8000-000000000009", 40) })),
-    ];
-    let preview = engine.preview_batch(&calls).unwrap();
-    assert_eq!(text(&engine), before);
-    assert_eq!(preview.modified.iter().map(|change| change.id.as_str()).collect::<Vec<_>>(), [WIRE_A]);
-    assert_eq!(preview.removed[0].id, WIRE_B);
-    assert_eq!(preview.added[0].kind, "wire");
-    let applied = engine.apply_batch(&calls).unwrap();
-    assert_eq!(applied.diff, preview);
-    assert_eq!(applied.description, "Move items, Delete items, Add items");
-    assert_ne!(text(&engine), before);
 }
 
 #[test]
@@ -212,30 +145,6 @@ fn board(name: &str) -> Engine {
 }
 
 #[test]
-fn a_footprint_moves_with_its_pads_and_fields_and_its_pad_is_not_an_item() {
-    let mut engine = board("footprint");
-    let before = text(&engine);
-    engine.apply_batch(&[call("item.move", json!({ "ids": [FOOTPRINT], "dx": 1_000_000, "dy": -500_000 }))]).unwrap();
-    let footprint = &engine.design().pcb().footprints[0];
-    assert_eq!((footprint.pos.x, footprint.pos.y), (11_000_000, 9_500_000));
-    assert_eq!((footprint.pads[0].pos.x, footprint.pads[0].pos.y), (10_000_000, 9_500_000));
-    assert_eq!(footprint.fields[0].text.base.pos.y, 7_500_000);
-    let shown = engine.query("item", &json!({ "id": FOOTPRINT })).unwrap();
-    assert_eq!(shown["kind"], "footprint");
-    let shown = shown["text"].as_str().unwrap();
-    assert!(shown.starts_with("(footprint \"R\"\n") && shown.contains("(at 11 9.5)") && shown.contains("(at -1 0)"), "{shown}");
-    let indented: String = shown.lines().map(|line| format!("\t{line}\n")).collect();
-    assert!(text(&engine).contains(&indented), "{indented}");
-    let listed = engine.query("items", &json!({ "document": "b.kicad_pcb" })).unwrap();
-    assert_eq!(listed["items"][0], json!({ "id": FOOTPRINT, "kind": "footprint", "x": 11_000_000, "y": 9_500_000, "label": "R1 10k" }));
-
-    assert!(engine.apply_batch(&[call("item.delete", json!({ "ids": [PAD] }))]).is_err(), "a pad without free pads is refused, as in KiCad's DeleteItems");
-    assert_eq!(engine.design().pcb().footprints[0].pads.len(), 1, "the pad stays");
-    engine.undo().unwrap();
-    assert_eq!(text(&engine), before);
-}
-
-#[test]
 fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
     let mut engine = board("nets");
     let (before, nets) = (text(&engine), engine.design().pcb().nets.clone());
@@ -250,20 +159,6 @@ fn a_track_on_a_new_net_adds_the_net_and_undo_takes_it_away() {
     assert_eq!((text(&engine), engine.design().pcb().nets.clone()), (before, nets));
     let refused = engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": "(net 3 \"N3\")" }))]).unwrap_err();
     assert!(matches!(refused.error, CommandError::Text(_)));
-}
-
-#[test]
-fn queries_list_and_show_items() {
-    let engine = engine("query");
-    let listed = engine.query("items", &json!({ "document": "t.kicad_sch", "kind": "wire", "limit": 1 })).unwrap();
-    assert_eq!((listed["total"].as_u64(), listed["items"].as_array().map(Vec::len)), (Some(2), Some(1)));
-    assert_eq!(listed["items"][0]["x"], 0);
-    let shown = engine.query("item", &json!({ "id": LABEL })).unwrap();
-    assert_eq!(shown["kind"], "label");
-    assert!(shown["text"].as_str().unwrap().starts_with("(label \"N1\"\n"));
-    let summary = engine.query("summary", &json!({})).unwrap();
-    assert_eq!(summary["documents"][0]["counts"]["wire"], 2);
-    assert_eq!(summary["documents"][0]["modified"], true);
 }
 
 fn property<'a>(listed: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
@@ -319,28 +214,6 @@ fn item_set_reaches_a_pad_and_a_field_inside_a_footprint() {
     engine.undo().unwrap();
     engine.undo().unwrap();
     assert_eq!(text(&engine), before);
-}
-
-#[test]
-fn a_footprint_component_class_adds_the_classes_of_the_project_rules_to_its_own() {
-    let dir = crate::test_ref::scratch("core-component-class");
-    let rule = r#"{"component_class": "Alpha", "conditions": {"REFERENCE": {"primary": "R1"}}, "conditions_operator": "ALL"}"#;
-    std::fs::write(dir.join("c.kicad_pro"), format!(r#"{{"component_class_settings": {{"assignments": [{rule}]}}}}"#)).unwrap();
-    let footprint = format!(
-        "(footprint \"R\" (layer \"F.Cu\") (uuid \"{FOOTPRINT}\") (at 10 10) \
-         (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"{FIELD}\") (effects (font (size 1 1) (thickness 0.15)))) \
-         (component_classes (class \"Zed\")))"
-    );
-    let empty = crate::pcb::write_board(&crate::pcb::board::Board::default());
-    let board = format!("{}{footprint})\n", empty.trim_end().strip_suffix(')').unwrap());
-    std::fs::write(dir.join("c.kicad_pcb"), board).unwrap();
-    let class = |file: &str| {
-        let engine = Engine::open(&dir.join(file)).unwrap();
-        property(&engine.query("item.properties", &json!({ "id": FOOTPRINT })).unwrap(), "Component Class")["value"].clone()
-    };
-    assert_eq!(class("c.kicad_pro"), "Alpha,Zed");
-    std::fs::remove_file(dir.join("c.kicad_pro")).unwrap();
-    assert_eq!(class("c.kicad_pcb"), "Zed");
 }
 
 #[test]

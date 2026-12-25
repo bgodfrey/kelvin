@@ -5,7 +5,7 @@ use kelvin_engine::pcb::track::BoardTrack;
 
 pub(super) fn fingerprint(board: &Board) -> u64 {
     let mut h = DefaultHasher::new();
-    for track in board.tracks.iter() {
+    for track in &board.tracks {
         match track {
             BoardTrack::Track(t) => (t.start.x, t.start.y, t.end.x, t.end.y, t.mid.map(|mid| (mid.x, mid.y)), t.width, t.layer.0, t.net).hash(&mut h),
             BoardTrack::Via(v) => {
@@ -36,5 +36,5 @@ pub(super) fn fingerprint(board: &Board) -> u64 {
 }
 
 pub(super) fn unfilled_zones(board: &Board) -> usize {
-    board.zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.seq().iter().any(|layer| layer.is_copper()) && !zone.is_filled).count()
+    board.zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.seq().any(|layer| layer.is_copper()) && !zone.is_filled).count()
 }

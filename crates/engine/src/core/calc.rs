@@ -155,7 +155,7 @@ pub fn spacing_iec60664(_: &Engine, args: &Args) -> Result<Value, CommandError> 
 
 pub fn eseries(_: &Engine, args: &Args) -> Result<Value, CommandError> {
     let series: eseries::ESeries = serde_json::from_value(json!(args.text("series"))).map_err(refused)?;
-    let exponent = i32::try_from(args.int("decade_exponent")).map_err(|_| CommandError::argument("decade_exponent", "out of range".to_string()))?;
+    let exponent = i32::try_from(args.int("decade_exponent")).map_err(|_| CommandError::bad_argument("decade_exponent", "out of range"))?;
     Ok(json!({ "values_ohm": eseries::eseries_in_decade(series, exponent), "mantissas": eseries::eseries_values(series) }))
 }
 
@@ -171,7 +171,7 @@ pub fn board_class(_: &Engine, _: &Args) -> Result<Value, CommandError> {
 pub fn galvanic_corrosion(_: &Engine, args: &Args) -> Result<Value, CommandError> {
     let threshold_mv = match args.json("inputs").get("threshold_mv") {
         None => 0.0,
-        Some(value) => value.as_f64().ok_or_else(|| CommandError::argument("inputs", "threshold_mv is a number in millivolts".to_string()))?,
+        Some(value) => value.as_f64().ok_or_else(|| CommandError::bad_argument("inputs", "threshold_mv is a number in millivolts"))?,
     };
     let entries = &galvanic_corrosion::CORROSION_ENTRIES;
     let cells: Vec<Vec<Value>> =

@@ -76,7 +76,7 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let Ok(input) = DrcInput::new(engine) else { return };
         let (of, revision, nonce) = (engine.stamp(), engine.revision(), self.engine_nonce);
-        let wanted = Wanted { units: self.report_units().0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, refill: self.checks.refill_zones };
+        let wanted = Wanted { units: self.report_units().0, report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors, refill: self.checks.refill_zones, parity: false, every: false };
         let base = self.checks.after_edit.base.take();
         let waker = self.waker.clone();
         let (send, result) = channel();

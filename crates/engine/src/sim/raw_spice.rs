@@ -12,10 +12,10 @@ pub fn param_infos() -> Vec<Arc<ParamInfo>> {
         .into_iter()
         .map(|(name, description)| {
             Arc::new(ParamInfo {
-                name: name.to_string(),
+                name: name.into(),
                 value_type: ValueType::String,
                 category: Category::Principal,
-                description: description.to_string(),
+                description: description.into(),
                 is_spice_instance_param: true,
                 ..ParamInfo::default()
             })

@@ -74,6 +74,10 @@ impl Seat {
         Ok(answer)
     }
 
+    fn news(&self) -> Option<String> {
+        self.owner.news()
+    }
+
     pub(crate) fn cancel(&self) {
         self.owner.end(End::Cancelled);
         (self.waker)();
@@ -310,8 +314,12 @@ fn greeting(line: &[u8], expected: &str) -> Greeting {
     }
 }
 
+fn send_line(writer: &mut TcpStream, line: &Value) -> io::Result<()> {
+    writer.write_all(format!("{line}\n").as_bytes())
+}
+
 fn turn_away(writer: &mut TcpStream, reader: &mut BufReader<TcpStream>) {
-    if writeln!(writer, "{}", json!({ "error": OUTDATED })).and_then(|()| writer.shutdown(Shutdown::Write)).is_ok() && reader.get_ref().set_read_timeout(None).is_ok() {
+    if send_line(writer, &json!({ "error": OUTDATED })).and_then(|()| writer.shutdown(Shutdown::Write)).is_ok() && reader.get_ref().set_read_timeout(None).is_ok() {
         let _ = io::copy(reader, &mut io::sink());
     }
 }
@@ -369,6 +377,7 @@ fn next_line(reader: &mut BufReader<TcpStream>, partial: &mut Vec<u8>) -> Option
 }
 
 fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Waiting, &Arc<AtomicUsize>), (send, owners): (&Sender<Event>, &Arc<Owners>), waker: &Waker) {
+    let _ = stream.set_nodelay(true);
     let Ok(mut writer) = stream.try_clone() else { return };
     let mut reader = BufReader::new(stream);
     let Some(line) = read_line(&mut reader, Some(Instant::now() + HANDSHAKE_TIME)) else { return };
@@ -384,7 +393,7 @@ fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Wai
     if reader.get_ref().set_read_timeout(None).is_err() {
         return;
     }
-    let mut say = |line: Value| writeln!(writer, "{line}").and_then(|()| writer.flush()).is_ok();
+    let mut say = |line: Value| send_line(&mut writer, &line).is_ok();
     let seat = match Seat::take(owners, send, waker, session, hello) {
         Ok(seat) => seat,
         Err(why) => {
@@ -400,7 +409,7 @@ fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Wai
             continue;
         }
         let [tool, args] = CALL_FIELDS.map(|field| &message[field]);
-        let response = match seat.call(tool.as_str().unwrap_or_default(), args.clone()) {
+        let mut response = match seat.call(tool.as_str().unwrap_or_default(), args.clone()) {
             Err(why) => json!({ "error": why.words() }),
             Ok(answer) => loop {
                 match answer.recv_timeout(Duration::from_millis(100)) {
@@ -420,6 +429,9 @@ fn serve(session: u64, stream: TcpStream, expected: &str, (waiting, open): (&Wai
                 }
             },
         };
+        if let Some(news) = seat.news() {
+            response["note"] = json!(news);
+        }
         if !say(response) {
             return;
         }

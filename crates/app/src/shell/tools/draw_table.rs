@@ -119,8 +119,8 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     if let Some(first) = d.points.first() {
         let wide = dimension_label("", f64::from((d.end.x - first.x).abs()), units(s), true);
         let tall = dimension_label("", f64::from((d.end.y - first.y).abs()), units(s), true);
-        let at = to_screen(d.end);
-        out.push(draw_marks::value_pill(s, format!("{wide} \u{d7} {tall} \u{b7} {name}"), [at[0] + 10.0, at[1] + 10.0]));
+        let [at_x, at_y] = to_screen(d.end);
+        out.push(draw_marks::value_pill(s, format!("{wide} \u{d7} {tall} \u{b7} {name}"), [at_x + 10.0, at_y + 10.0]));
     }
     out
 }

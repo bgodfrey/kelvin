@@ -455,7 +455,7 @@ pub fn ask_template_folder(s: &mut State) {
 fn report(s: &mut State, title: &str, result: Result<serde_json::Value, kelvin_engine::core::CommandError>, done: impl FnOnce(&serde_json::Value) -> String) {
     match result {
         Ok(value) => {
-            let errors: Vec<String> = value["report"].as_array().into_iter().flatten().filter(|r| r["severity"] == "error").filter_map(|r| r["message"].as_str().map(str::to_string)).collect();
+            let errors: Vec<String> = value["report"].as_array().into_iter().flatten().filter(|r| r["severity"] == "error").filter_map(|r| r["message"].as_str().map(str::to_owned)).collect();
             if errors.is_empty() {
                 s.say(Kind::Info, title, done(&value));
             } else {

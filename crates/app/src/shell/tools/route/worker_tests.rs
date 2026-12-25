@@ -22,6 +22,25 @@ fn routing(name: &str) -> (State, V2, V2) {
     (s, from, to)
 }
 
+fn two_pads() -> (State, V2, V2) {
+    let pads: String = [10, 30]
+        .into_iter()
+        .map(|x| format!(r#" (footprint "P" (layer "F.Cu") (uuid "eeeeeeee-0001-4000-8000-0000000000{x}") (at {x} 10) (property "Reference" "TP{x}" (at 0 -2 0) (layer "F.Fab") (uuid "eeeeeeee-0002-4000-8000-0000000000{x}") (effects (font (size 1 1) (thickness 0.15)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "N1") (uuid "eeeeeeee-0003-4000-8000-0000000000{x}")))"#))
+        .collect();
+    let text = format!(r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0") (general (thickness 1.6)) (paper "A4") (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user)) (setup (pad_to_mask_clearance 0)) (net 0 "") (net 1 "N1"){pads} (gr_rect (start 0 0) (end 40 20) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "eeeeeeee-0005-4000-8000-000000000001")))"#);
+    let folder = crate::test_ref::scratch("route-worker-two-pads");
+    std::fs::write(folder.join("b.kicad_pcb"), text).unwrap();
+    std::fs::write(folder.join("b.kicad_pro"), "{}").unwrap();
+    let mut s = crate::shell::test_support::opened(folder.join("b.kicad_pro"));
+    s.ui.view = crate::shell::View::Board;
+    let edge = s.engine.as_ref().unwrap().design().connectivity().unwrap().unconnected_edges().into_iter().next().unwrap();
+    start(&mut s, false);
+    let point = super::screen(&s, edge.source_pos);
+    prime(&mut s, point, Mods::default());
+    assert!(route(&mut s).is_some_and(|r| r.routing), "a route starts on the pad");
+    (s, edge.source_pos, edge.target_pos)
+}
+
 fn woken(s: &mut State) -> Arc<AtomicUsize> {
     let woken = Arc::new(AtomicUsize::new(0));
     let counted = woken.clone();
@@ -216,7 +235,7 @@ fn escape_and_undo_while_a_click_is_away_end_as_on_the_ui_thread() {
     let mut ends = Vec::new();
     for lent_path in [true, false] {
         for undo in [false, true] {
-            let (mut s, from, to) = routing(&format!("esc-{lent_path}-{undo}"));
+            let (mut s, from, to) = two_pads();
             s.loads_wait = false;
             if lent_path {
                 woken(&mut s);

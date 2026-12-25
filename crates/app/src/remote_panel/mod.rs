@@ -18,6 +18,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use kelvin_engine::io_error::IoError;
 use kelvin_engine::oauth::token_store::{MemorySecretBackend, OauthTokenSet, SecureTokenStore};
 use kelvin_engine::project::library_table::LibraryTableType;
 use kelvin_engine::project::start_wizard::table_file_name;
@@ -102,8 +103,8 @@ pub struct Prepared {
 
 pub enum Work {
     Prepared(Result<Prepared, String>),
-    LoginStarted(LoginRequest, Result<(), String>),
-    SignedIn(Result<OauthTokenSet, String>),
+    LoginStarted(LoginRequest, Result<(), IoError>),
+    SignedIn(Result<OauthTokenSet, IoError>),
 }
 
 pub struct Finished {
@@ -154,7 +155,7 @@ impl RemotePanel {
     fn registrar(&self) -> LibraryRegistrar {
         let (settings, project_dir, settings_dir) = (self.settings.clone(), self.project_dir.clone(), self.settings_dir.clone());
         Box::new(move |table_type, path, nickname| {
-            let table = table_path(&settings, project_dir.as_ref(), settings_dir.as_ref(), table_type).ok_or_else(|| "Unable to access the library table.".to_owned())?;
+            let table = table_path(&settings, project_dir.as_ref(), settings_dir.as_ref(), table_type).ok_or("Unable to access the library table.")?;
             ensure_remote_library_entry(&table, table_type, nickname, &path.to_string_lossy())
         })
     }
@@ -360,17 +361,13 @@ impl State {
                 let reply = panel.session.reply(&request.command, request.message_id, json!({ "authenticated": false, "started": true }));
                 panel.post(reply);
             }
-            Work::LoginStarted(request, Err(message)) => {
-                let reply = panel.session.error(&request.command, request.message_id, "LOGIN_FAILED", &message);
+            Work::LoginStarted(request, Err(error)) => {
+                let reply = panel.session.error(&request.command, request.message_id, "LOGIN_FAILED", error.message());
                 panel.post(reply);
-                panel.notice = Some((message, true));
+                panel.notice = Some((error.into(), true));
             }
             Work::SignedIn(result) => {
-                let stored = match result {
-                    Ok(tokens) => store_signed_in(&mut panel.tokens, &provider_id, tokens),
-                    Err(message) => Err(message),
-                };
-                match stored {
+                match result.and_then(|tokens| store_signed_in(&mut panel.tokens, &provider_id, tokens)) {
                     Ok(()) => {
                         if let Some(entry) = panel.settings.providers.iter_mut().find(|entry| entry.provider_id == provider_id) {
                             entry.last_account_label = ACCOUNT.to_owned();
@@ -383,7 +380,7 @@ impl State {
                             panel_reload(self);
                         }
                     }
-                    Err(message) => panel.notice = Some((message, true)),
+                    Err(error) => panel.notice = Some((error.into(), true)),
                 }
             }
         }
@@ -433,8 +430,8 @@ impl State {
         work(move || {
             let client = client();
             let started = start_interactive_login(&client, &provider).and_then(|pending| {
-                let pending = pending.ok_or_else(|| "This provider does not need a sign-in.".to_owned())?;
-                if browser(&pending.authorization_url()) { Ok(pending) } else { Err("Unable to open the system browser for sign-in.".to_owned()) }
+                let pending = pending.ok_or("This provider does not need a sign-in.")?;
+                if browser(&pending.authorization_url()) { Ok(pending) } else { Err("Unable to open the system browser for sign-in.".into()) }
             });
             match started {
                 Err(message) => {

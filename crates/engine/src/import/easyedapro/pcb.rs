@@ -5,10 +5,10 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::import::common::render_cache::fill_render_caches;
 use crate::import::common::pcbnew_jobs_handler::{LoadError, UnhandledException};
 use crate::import::common::wx_log::WxLog;
-use crate::import::easyeda::IoError;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 
@@ -60,10 +60,10 @@ pub struct ProjectData {
 
 pub fn entry_error(name: &str, error: IoError) -> IoError {
     let name = if cfg!(windows) { name.replace('/', "\\") } else { name.to_string() };
-    if error.0.starts_with("[json.exception") {
-        IoError(format!("JSON error reading '{name}': {}", error.0))
+    if error.message().starts_with("[json.exception") {
+        IoError::new(format!("JSON error reading '{name}': {error}"))
     } else {
-        IoError(format!("Error reading '{name}': {}", error.0))
+        IoError::new(format!("Error reading '{name}': {error}"))
     }
 }
 
@@ -72,6 +72,7 @@ pub fn load_all_data_from_project(project_path: &Path, project: &Value, log: &mu
     let stem = project_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let fp_lib_name = shorten_lib_name(&stem);
     for entry in zip_entries(project_path)? {
+        log.extend(entry.warning);
         let name = entry.name.as_str();
         if !name.ends_with(".efoo") && !name.ends_with(".eblob") && !name.ends_with(".ecop") {
             continue;
@@ -147,7 +148,7 @@ pub fn load_board_with_pcb_id(path: &Path, pcb_id: Option<&str>, log: &mut WxLog
         log.message(message);
     }
     result.map_err(|failure| match failure {
-        LoadFailure::Io(error) => LoadError::Io(error.0),
+        LoadFailure::Io(error) => LoadError::Io(error),
         LoadFailure::NoBoard => LoadError::NoBoard,
         LoadFailure::ChooserNotSet => LoadError::Unhandled(BAD_FUNCTION_CALL),
     })
@@ -207,7 +208,7 @@ fn load_into(board: &mut Board, path: &Path, pcb_id: Option<&str>, fonts: &mut F
         None => {
             let pcbs = key(&project, "pcbs")?;
             let Value::Object(pcbs) = pcbs else {
-                return Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(pcbs))).into());
+                return Err(IoError::new(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(pcbs))).into());
             };
             if pcbs.len() != 1 {
                 return Err(LoadFailure::ChooserNotSet);
@@ -279,7 +280,7 @@ pub fn footprint_enumerate(library_path: &Path) -> Result<Vec<String>, IoError> 
                 continue;
             }
             let js: Value = serde_json::from_slice(crate::import::easyeda::pcb::strip_bom(line.as_bytes()))
-                .map_err(|error| IoError(format!("[json.exception.parse_error.101] {error}")))?;
+                .map_err(|error| IoError::new(format!("[json.exception.parse_error.101] {error}")))?;
             if *at(&js, 0)? == "ATTR" && *at(&js, 7)? == "Footprint" {
                 names.push(string(at(&js, 8)?)?);
             }
@@ -331,7 +332,7 @@ pub fn footprint_load(library_path: &Path, footprint_name: &str) -> Result<Optio
             }
         }
         let Some(fp_uuid) = fp_uuid else {
-            return Err(IoError(format!(
+            return Err(IoError::new(format!(
                 "Footprint '{footprint_name}' not found in project '{}'",
                 library_path.to_string_lossy()
             )));

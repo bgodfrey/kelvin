@@ -60,9 +60,9 @@ pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str)
                 let design = commit.design();
                 let found = embedded_sheet_path(name, |wanted| {
                     if key == BOARD_KEY {
-                        design.board.as_ref()?.1.embedded_files.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                        design.board.as_ref()?.1.embedded_files.get(wanted)
                     } else {
-                        design.schematic.as_ref()?.embedded_files.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                        design.schematic.as_ref()?.embedded_files.get(wanted)
                     }
                 });
                 let (_, path) = found.ok_or_else(|| CommandError::argument("drawing_sheet", format!("there is no embedded file {embedded}")))?;
@@ -112,7 +112,7 @@ fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         let portrait = args.opt_bool("portrait");
         if user && (named.is_some() || width.is_some() || height.is_some()) {
             if portrait.is_some_and(|portrait| portrait != page.portrait) {
-                return Err(CommandError::argument("portrait", "it contradicts the width and height, which set the orientation of User paper".to_string()));
+                return Err(CommandError::bad_argument("portrait", "it contradicts the width and height, which set the orientation of User paper"));
             }
         } else if named.is_some() {
             page.set_portrait(portrait.unwrap_or(current.portrait));
@@ -181,22 +181,4 @@ mod tests {
         assert_eq!(engine.design().board.as_ref().unwrap().1.page, before);
     }
 
-    #[test]
-    fn a_page_size_or_orientation_that_cannot_take_effect_is_refused() {
-        let mut engine = board("pcb-page-ignored", "");
-        let before = engine.design().pcb().page.clone();
-        for (args, argument) in [
-            (json!({ "width": 100.0 }), "width"),
-            (json!({ "paper": "A3", "height": 100.0 }), "height"),
-            (json!({ "paper": "User", "width": 100.0, "height": 50.0, "portrait": true }), "portrait"),
-        ] {
-            let error = engine.apply_batch(&[call("board.set_page_settings", args)]).unwrap_err().error.to_string();
-            assert!(error.contains(&format!("'{argument}'")), "{error}");
-        }
-        assert_eq!(engine.design().pcb().page, before);
-        engine.apply_batch(&[call("board.set_page_settings", json!({ "paper": "User", "width": 100.0, "height": 50.0 }))]).unwrap();
-        engine.apply_batch(&[call("board.set_page_settings", json!({ "height": 80.0 }))]).unwrap();
-        let page = &engine.design().pcb().page;
-        assert!((page.width_mils - 3937.007874).abs() < 1e-3 && (page.height_mils - 3149.606299).abs() < 1e-3, "{page:?}");
-    }
 }

@@ -12,7 +12,7 @@ use crate::pcb::text::{HAlign, VAlign};
 use crate::sch::common::Color;
 
 use super::buffer::{Buffer, ImportedShape, ImportedStroke};
-use super::tinyspline::{BSpline, BSplineType, SplineError, TS_POINT_EPSILON};
+use super::tinyspline::{BSpline, SplineError, TS_POINT_EPSILON};
 use super::dxflib::{
     ArcData, Attributes, CircleData, ControlPointData, Creation, EllipseData, Extrusion, InsertData, LineData, MTextData, ObjectType, PointData, PolylineData, SplineData, StyleData,
     TextData, VertexData,
@@ -97,6 +97,8 @@ pub struct DxfPlugin {
     attributes: Attributes,
     extrusion: Extrusion,
     pub messages: Vec<String>,
+    pub only_layer: Option<String>,
+    left_out: Buffer,
 }
 
 impl DxfPlugin {
@@ -120,6 +122,8 @@ impl DxfPlugin {
             attributes: Attributes::default(),
             extrusion: Extrusion::default(),
             messages: Vec::new(),
+            only_layer: None,
+            left_out: Buffer::default(),
         }
     }
 
@@ -176,7 +180,14 @@ impl DxfPlugin {
         self.line_weight_to_width(self.attributes.width, layer)
     }
 
+    pub fn layer_names(&self) -> Vec<String> {
+        self.layers.iter().skip(1).map(|layer| layer.name.clone()).collect()
+    }
+
     fn buffer(&mut self) -> &mut Buffer {
+        if self.only_layer.as_ref().is_some_and(|wanted| !wanted.eq_ignore_ascii_case(&self.attributes.layer)) {
+            return &mut self.left_out;
+        }
         match self.current_block {
             Some(index) => &mut self.blocks[index].buffer,
             None => &mut self.internal,
@@ -794,40 +805,26 @@ fn to_native_string(data: &str) -> String {
 
 impl DxfPlugin {
     fn insert_spline(&mut self, width: f64) {
-        let imax = self.curr_entity.spline_control_points.len();
-        if imax < 2 {
+        if self.curr_entity.spline_control_points.len() < 2 {
             return;
         }
-        let mut ctrlp = Vec::with_capacity(imax * 2);
-        for point in &self.curr_entity.spline_control_points {
-            ctrlp.push(point.x);
-            ctrlp.push(point.y);
-        }
-        let degree = self.curr_entity.spline_degree as usize;
-        let knots = &self.curr_entity.spline_knots;
         let beziers = (|| -> Result<BSpline, SplineError> {
-            let mut spline = BSpline::new(imax, 2, degree, BSplineType::Clamped)?;
-            spline.set_control_points(&ctrlp)?;
-            spline.set_knots(knots)?;
-            if spline.deg < 3 {
-                spline = spline.elevate_degree(3 - spline.deg, TS_POINT_EPSILON)?;
-            }
-            spline.to_beziers()
+            let entity = &self.curr_entity;
+            let degree = entity.spline_degree as usize;
+            let points = entity.spline_control_points.iter().map(|p| V2D::new(p.x, p.y)).collect();
+            let spline = BSpline::new(points, degree, entity.spline_knots.clone())?;
+            spline.elevate_degree(3_usize.saturating_sub(degree), TS_POINT_EPSILON)?.to_beziers()
         })();
         let Ok(beziers) = beziers else {
             self.messages.push("Invalid spline definition encountered".to_string());
             return;
         };
-        let coords = &beziers.ctrlp;
-        let order = beziers.order();
-        let dim = beziers.dim;
-        let num_beziers = (coords.len() / dim) / order;
-        for i in 0..num_beziers {
-            let ii = i * dim * order;
-            let start = V2D::new(self.map_x(coords[ii]), self.map_y(coords[ii + 1]));
-            let bezier_control1 = V2D::new(self.map_x(coords[ii + 2]), self.map_y(coords[ii + 3]));
-            let bezier_control2 = if ii + 5 >= coords.len() { bezier_control1 } else { V2D::new(self.map_x(coords[ii + 4]), self.map_y(coords[ii + 5])) };
-            let end = if ii + 7 >= coords.len() { bezier_control2 } else { V2D::new(self.map_x(coords[ii + 6]), self.map_y(coords[ii + 7])) };
+        for bezier in beziers.control_points().chunks_exact(beziers.order()) {
+            let &[start, bezier_control1, ref rest @ ..] = bezier else { return };
+            let bezier_control2 = rest.first().copied().unwrap_or(bezier_control1);
+            let end = rest.get(1).copied().unwrap_or(bezier_control2);
+            let [start, bezier_control1, bezier_control2, end] =
+                [start, bezier_control1, bezier_control2, end].map(|p| V2D::new(self.map_x(p.x), self.map_y(p.y)));
             self.buffer().add_spline(start, bezier_control1, bezier_control2, end, ImportedStroke::width(width));
         }
     }

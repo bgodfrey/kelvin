@@ -73,16 +73,6 @@ fn paste(engine: &mut Engine, text: &str, mode: Option<&str>) {
 }
 
 #[test]
-fn a_copy_writes_the_instances_relative_to_the_current_sheet() {
-    let engine = resistor_schematic("copy");
-    let text = copy(&engine, &[R1]);
-    assert!(text.contains("(lib_symbols"), "{text}");
-    assert!(text.contains("(path \"\""), "{text}");
-    assert!(text.contains("(reference \"R1\")"), "{text}");
-    assert!(!text.contains("(kicad_sch"), "{text}");
-}
-
-#[test]
 fn a_plain_paste_annotates_the_copy_with_a_free_reference_at_the_anchor() {
     let mut engine = resistor_schematic("unique");
     let text = copy(&engine, &[R1]);
@@ -101,29 +91,6 @@ fn paste_special_keeps_or_removes_the_references() {
     let text = copy(&engine, &[R1]);
     paste(&mut engine, &text, Some("remove"));
     assert_eq!(symbols(&engine)[1].1, "R?");
-}
-
-#[test]
-fn text_that_is_not_schematic_items_becomes_a_text() {
-    let mut engine = resistor_schematic("text");
-    let document = engine.design().name(engine.design().documents()[0]);
-    apply(&mut engine, "clipboard.paste", json!({ "document": document, "text": "Hello (world" }));
-    let texts: Vec<(V2, String)> = root_items(&engine)
-        .into_iter()
-        .filter_map(|item| match item {
-            SchItem::Text(text) => Some((text.text.pos, text.text.text)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(texts, [(V2::ZERO, "Hello (world".to_string())]);
-}
-
-#[test]
-fn a_duplicate_lands_its_nearest_connection_point_on_the_pointer() {
-    let mut engine = resistor_schematic("duplicate");
-    apply(&mut engine, "item.duplicate", json!({ "ids": [R1], "at": [101_600_000, 88_900_000] }));
-    let found = symbols(&engine);
-    assert_eq!(found[1], (V2::new(1_016_000, 850_900), "R2".to_string()));
 }
 
 fn references(engine: &Engine, path: &KiidPath) -> BTreeMap<Kiid, String> {

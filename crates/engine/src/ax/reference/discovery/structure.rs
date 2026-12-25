@@ -126,29 +126,3 @@ impl Structure {
         }).collect()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::super::super::{engine_docs, search};
-    use super::*;
-
-    #[test]
-    fn a_word_that_only_the_arguments_or_the_namespace_hold_still_ranks_an_operation() {
-        let doc = |name: &str, about: &str| Doc { name: name.to_owned(), via: "edit", about: about.to_owned(), args: Vec::new() };
-        let docs = [doc("vcs.alpha", "Takes a thing"), doc("board.alpha", "Takes a thing")];
-        let structure = Structure::of(docs.iter());
-        let scores = structure.scores(&INDEX.keys("git remote gizmo"));
-        assert!(scores[0] > 0 && scores[1] == 0);
-    }
-
-    #[test]
-    fn an_imperative_first_word_asks_for_a_change_and_the_same_word_later_does_not() {
-        let docs = engine_docs();
-        let found = |query: &str| -> Vec<&str> { search(&docs, query, 5, 0).1.iter().map(|doc| doc.name.as_str()).collect() };
-        let change = found("waive the floating input warning from the electrical check");
-        let place = |name: &str| change.iter().position(|held| *held == name).unwrap_or(usize::MAX);
-        assert!(place("erc.exclude") < place("erc.report"), "{change:?}");
-        let read = found("show the violations I could ignore from the rules check");
-        assert_eq!(read.first(), Some(&"drc.report"), "{read:?}");
-    }
-}

@@ -158,7 +158,7 @@ impl State {
 
     pub fn close_embedded_files_ok(&mut self) {
         let Some(dialog) = self.embedded_files.as_ref() else { return };
-        let target = dialog.target.clone();
+        let target = &dialog.target;
         let mut calls: Vec<Call> = dialog.ops.iter().map(|op| op_call(&target, op)).collect();
         calls.extend(dialog.fonts.filter(|embed| self.engine_embedded_fonts(&target) != Some(*embed)).and_then(|embed| embedded_fonts_call(&target, embed)));
         match self.engine_apply_all(&calls) {
@@ -276,11 +276,11 @@ pub(crate) fn stage_remove(ops: &mut Vec<Op>, name: String) {
 
 pub(crate) fn extract_status(engine: &kelvin_engine::core::Engine, target: &Target, ops: &[Op], name: &str, path: &Path) -> (String, bool) {
     let staged = ops.iter().rev().find_map(|op| match op {
-        Op::Add(source) if file_name(source) == name => Some(source.clone()),
+        Op::Add(source) if file_name(source) == name => Some(source),
         _ => None,
     });
     let result = if let Some(source) = staged {
-        std::fs::copy(&source, path).map(|_| ()).map_err(|error| format!("Could not write '{}': {error}", path.display()))
+        std::fs::copy(source, path).map(|_| ()).map_err(|error| format!("Could not write '{}': {error}", path.display()))
     } else {
         match target {
             Target::Board => engine.extract_board_embedded_file(name, path),

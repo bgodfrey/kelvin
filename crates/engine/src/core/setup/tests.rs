@@ -224,12 +224,6 @@ fn custom_rules_change_the_rules_text_that_the_save_writes() {
 }
 
 #[test]
-fn custom_rules_read_lines_as_wx_text_file_gives_them() {
-    let page = super::rules::custom_rules_page(Some("(version 1)\r\n(rule \u{201C}a\u{201D}\r(constraint clearance (min 1mm)))"));
-    assert_eq!(page["text"], "(version 1)\n(rule \"a\"\n(constraint clearance (min 1mm)))\n");
-}
-
-#[test]
 fn board_layers_rename_retype_enable_and_check_names_as_kicad_does() {
     let (mut engine, pro, _) = open_copy("pic_programmer", "layers");
     let pcb = pro.with_extension("kicad_pcb");

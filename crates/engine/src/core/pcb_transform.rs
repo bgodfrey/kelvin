@@ -553,7 +553,7 @@ fn flip_zone(zone: &mut Zone, centre: V2, direction: FlipDirection, context: &Fl
     if flipped.any() {
         if zone.layers != flipped {
             zone.is_filled = false;
-            zone.fills = flipped.seq().into_iter().map(|layer| (layer, ZoneFill { outlines: Vec::new(), islands: BTreeSet::new() })).collect();
+            zone.fills = flipped.seq().map(|layer| (layer, ZoneFill { outlines: Vec::new(), islands: BTreeSet::new() })).collect();
             zone.layer_properties.retain(|layer, _| flipped.contains(*layer));
         }
         zone.layers = flipped;

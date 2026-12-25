@@ -323,7 +323,7 @@ fn sync_table(s: &State, page: &Page) -> El {
             .cursor(Cursor::Pointer)
             .role("checkbox")
             .checked(lit)
-            .label(name.clone())
+            .label(name)
             .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
             .hover(c.hover).press(c.pressed)
             .on_press(move |s: &mut State| match kind {
@@ -331,10 +331,10 @@ fn sync_table(s: &State, page: &Page) -> El {
                 SyncRow::Label(k) => toggle_label(s, k),
                 SyncRow::Pin(k) => toggle_pin(s, k),
             })
-            .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink)))
-            .child(el().w(COL_PIN).child(text(pin_side.clone()).font(ty::LABEL).color(c.ink_muted)))
-            .child(el().w(COL_LABEL).child(text(label_side.clone()).font(ty::LABEL).color(c.ink_muted)))
-            .child(el().w(COL_STATE).child(text(state.clone()).font(ty::LABEL).color(c.ink_muted)))
+            .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(name).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink)))
+            .child(el().w(COL_PIN).child(text(pin_side).font(ty::LABEL).color(c.ink_muted)))
+            .child(el().w(COL_LABEL).child(text(label_side).font(ty::LABEL).color(c.ink_muted)))
+            .child(el().w(COL_STATE).child(text(state).font(ty::LABEL).color(c.ink_muted)))
     });
     let empty = rows.is_empty().then(|| row().px(8.0).py(8.0).child(text("No sheet pins or hierarchical labels on this sheet.".to_owned()).font(ty::LABEL).color(c.ink_muted)));
     col().key("sheet-sync-table").w_full().gap(2.0)
@@ -360,7 +360,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             .cursor(Cursor::Pointer)
             .fill(if on { c.accent_wash } else { c.well })
             .on_press(move |s: &mut State| goto(s, i))
-            .child(text(other.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+            .child(text(&other.name).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
     });
     let labels_chosen = !page.labels_on.is_empty();
     let pins_chosen = !page.pins_on.is_empty();

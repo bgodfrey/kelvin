@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use crate::io_error::IoError;
 use super::generator::SpiceItem;
 use super::kibis::waveform::{KibisWaveform, KibisWaveformKind};
 use super::kibis::{Kibis, KibisParameter, corner_from_string};
@@ -10,31 +11,31 @@ use super::library::{LIBRARY_FIELD, NAME_FIELD, SimLibrary};
 use super::model::{Category, IBIS_DIFF_FIELD, IBIS_MODEL_FIELD, IBIS_PIN_FIELD, IbisData, Kind, ParamInfo, SimModel, SimModelPin, get_field_value};
 use super::types::Type;
 use super::value::{ValueType, to_double, to_int};
-use super::{Reporter, Severity, SimError};
+use super::{Reporter, Severity};
 
-fn info(name: &str, value_type: ValueType, unit: &str, category: Category, default: &str, description: &str, enum_values: &[&str]) -> Arc<ParamInfo> {
+fn info(name: &'static str, value_type: ValueType, unit: &'static str, category: Category, default: &'static str, description: &'static str, enum_values: &'static [&'static str]) -> Arc<ParamInfo> {
     Arc::new(ParamInfo {
-        name: name.to_string(),
+        name: name.into(),
         value_type,
-        unit: unit.to_string(),
+        unit: unit.into(),
         category,
-        default_value: default.to_string(),
-        description: description.to_string(),
-        enum_values: enum_values.iter().map(|v| v.to_string()).collect(),
+        default_value: default.into(),
+        description: description.into(),
+        enum_values,
         ..ParamInfo::default()
     })
 }
 
 fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
-    let corners = ["typ", "min", "max"];
+    let corners: &[&str] = &["typ", "min", "max"];
     let string = ValueType::String;
     let principal = Category::Principal;
     let waveform = Category::Waveform;
     let mut infos = vec![
-        info("vcc", string, "", principal, "typ", "Power supply", &corners),
-        info("rpin", string, "", principal, "typ", "Parasitic pin resistance", &corners),
-        info("lpin", string, "", principal, "typ", "Parasitic pin inductance", &corners),
-        info("cpin", string, "", principal, "typ", "Parasitic pin capacitance", &corners),
+        info("vcc", string, "", principal, "typ", "Power supply", corners),
+        info("rpin", string, "", principal, "typ", "Parasitic pin resistance", corners),
+        info("lpin", string, "", principal, "typ", "Parasitic pin inductance", corners),
+        info("cpin", string, "", principal, "typ", "Parasitic pin capacitance", corners),
     ];
     match model_type {
         Type::KibisDriverDc => infos.push(info("dc", string, "", waveform, "hi-Z", "DC Value", &["hi-Z", "low", "high"])),
@@ -92,7 +93,7 @@ pub fn read_library(library: &mut SimLibrary, reporter: &mut Reporter) {
     }
 }
 
-pub fn ibis_device(model: &SimModel, item: &SpiceItem, lib_mgr: &SimLibMgr, cache_dir: &str, reporter: &mut Reporter) -> Result<String, SimError> {
+pub fn ibis_device(model: &SimModel, item: &SpiceItem, lib_mgr: &SimLibMgr, cache_dir: &str, reporter: &mut Reporter) -> Result<String, IoError> {
     let field = |name: &str| get_field_value(Some(&item.fields), name, None, 0);
     let ibis_lib_filename = field(LIBRARY_FIELD);
     let ibis_comp_name = field(NAME_FIELD);
@@ -102,20 +103,20 @@ pub fn ibis_device(model: &SimModel, item: &SpiceItem, lib_mgr: &SimLibMgr, cach
     let mut path_reporter = Reporter::default();
     let path = lib_mgr.resolve_library_path(&ibis_lib_filename, &mut path_reporter);
     if path_reporter.has_message() {
-        return Err(SimError(path_reporter.text()));
+        return Err(IoError::new(path_reporter.text()));
     }
     let mut kibis = Kibis::new(&path, &mut Reporter::default());
     kibis.cache_dir = cache_dir.to_string();
     if !kibis.valid {
-        return Err(SimError(format!("Invalid IBIS file '{ibis_lib_filename}'")));
+        return Err(IoError::new(format!("Invalid IBIS file '{ibis_lib_filename}'")));
     }
     let kcomp = kibis.get_component(&ibis_comp_name).map(|index| &kibis.components[index]);
-    let Some(kcomp) = kcomp else { return Err(SimError(format!("Could not find IBIS component '{ibis_comp_name}'"))) };
+    let Some(kcomp) = kcomp else { return Err(IoError::new(format!("Could not find IBIS component '{ibis_comp_name}'"))) };
     let Some(kpin) = kcomp.get_pin(&ibis_pin_name).map(|index| &kcomp.pins[index]) else {
-        return Err(SimError(format!("Could not find IBIS pin '{ibis_pin_name}' in component '{ibis_comp_name}'")));
+        return Err(IoError::new(format!("Could not find IBIS pin '{ibis_pin_name}' in component '{ibis_comp_name}'")));
     };
     let Some(kmodel) = kibis.get_model(&ibis_model_name).map(|index| &kibis.models[index]) else {
-        return Err(SimError(format!("Could not find IBIS model '{ibis_model_name}'")));
+        return Err(IoError::new(format!("Could not find IBIS model '{ibis_model_name}'")));
     };
     let param = |name: &str| model.find_param(name).map(|param| param.value.as_str());
     let mut kparams = KibisParameter::default();

@@ -145,7 +145,7 @@ fn build_package(board: &Board, fp: &Footprint, package_index: usize) -> Package
     } else if front.outline_count() > 0 {
         front
     } else {
-        bounding_hull(board, fp).unwrap_or_else(ShapePolySet::new)
+        bounding_hull(board, fp).unwrap_or_default()
     };
     let outlines = (0..outline.outline_count()).map(|index| Outline(SurfaceData::new(outline.cpolygon(index), FillType::FilledShape))).collect();
     let pins = fp.pads.iter().enumerate().map(|(index, pad)| make_pin(board, fp, pad, index)).collect();
@@ -153,10 +153,10 @@ fn build_package(board: &Board, fp: &Footprint, package_index: usize) -> Package
         index: package_index,
         name,
         pitch,
-        xmin: bbox.position().x as i64,
-        ymin: bbox.position().y as i64,
-        xmax: bbox.end().x as i64,
-        ymax: bbox.end().y as i64,
+        xmin: i64::from(bbox.position().x),
+        ymin: i64::from(bbox.position().y),
+        xmax: i64::from(bbox.end().x),
+        ymax: i64::from(bbox.end().y),
         outlines,
         pins,
     }
@@ -305,7 +305,7 @@ impl EdaData {
                     SubnetKind::Trace => out.push_str("TRC"),
                     SubnetKind::Plane => out.push_str("PLN S E 0"),
                     SubnetKind::Toeprint { bottom, comp_num, toep_num } => {
-                        out.push_str(&format!("TOP {} {comp_num} {toep_num}", if bottom { "B" } else { "T" }))
+                        out.push_str(&format!("TOP {} {comp_num} {toep_num}", if bottom { "B" } else { "T" }));
                     }
                 }
                 out.push('\n');

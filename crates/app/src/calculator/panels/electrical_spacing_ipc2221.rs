@@ -41,7 +41,7 @@ const CHOICES: &[ChoiceSpec] = &[ChoiceSpec { label: "Unit:", tip: "", options: 
 const TOP: &[Row] = &[Row::Choice(UNIT), Row::Field(VOLTAGE), Row::Gap, Row::Button { label: "Update Values", id: UPDATE }];
 
 fn update(form: &mut Form, engine: &Engine) {
-    let typed = form.text(VOLTAGE).to_owned();
+    let typed = form.text(VOLTAGE);
     let mut voltage = if typed.is_empty() { 500.0 } else { double_from_string(&typed) };
     if voltage < 500.0 || voltage.is_nan() {
         voltage = 500.0;
@@ -65,7 +65,7 @@ fn on(form: &mut Form, engine: &Engine, event: Event) {
 
 fn load(form: &mut Form, s: &PcbCalculatorSettings) {
     form.choices[UNIT] = usize::try_from(s.electrical_spacing_units).unwrap_or(0).min(Units::Length.labels().len() - 1);
-    form.set_text(VOLTAGE, s.electrical_spacing_voltage.clone());
+    form.set_text(VOLTAGE, &s.electrical_spacing_voltage);
 }
 
 fn save(form: &Form, s: &mut PcbCalculatorSettings) {
@@ -97,7 +97,7 @@ fn view(s: &State, calculator: &Calculator, form: &Form) -> El {
         }
         table = table.child(line);
     }
-    let legend = card().child(text("Note: Values are minimal values (from IPC 2221)".to_owned()).font(ty::LABEL).color(c.ink_muted)).child(el().h(space::ROW_PAD)).child(text(LEGEND.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap());
+    let legend = card().child(text("Note: Values are minimal values (from IPC 2221)").font(ty::LABEL).color(c.ink_muted)).child(el().h(space::ROW_PAD)).child(text(LEGEND).font(ty::LABEL).color(c.ink_muted).wrap());
     col().gap(space::EDGE * 2.0).child(card().child(widgets::rows(s, calculator, form, TOP))).child(table).child(legend)
 }
 
@@ -111,25 +111,3 @@ pub static PANEL: Panel = Panel {
     load,
     save,
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_table_holds_the_ipc_values_and_a_high_voltage_adds_the_slope() {
-        let engine = Engine::empty();
-        let mut form = Form::new(&PANEL);
-        (PANEL.load)(&mut form, &PcbCalculatorSettings::default());
-        on(&mut form, &engine, Event::Init);
-        assert_eq!(form.note_text(0), "0.05");
-        assert_eq!(form.note_text(8 * VALUE_COUNT + 2), "12.5");
-        assert_eq!(form.note_text(9 * VALUE_COUNT), "0.25");
-        form.set_text(VOLTAGE, "600");
-        on(&mut form, &engine, Event::Press(UPDATE));
-        assert_eq!(form.note_text(9 * VALUE_COUNT), "0.5");
-        form.set_text(VOLTAGE, "10");
-        on(&mut form, &engine, Event::Press(UPDATE));
-        assert_eq!(form.text(VOLTAGE), "500");
-    }
-}

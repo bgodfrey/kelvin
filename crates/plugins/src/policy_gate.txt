@@ -1,22 +1,22 @@
-board.add_embedded_file | reads - | refused file | alone false |  | file:Path | project
-board.add_footprint_embedded_file | reads - | refused file | alone false |  | file:Path | project
-board.add_microwave_polygon | reads - | refused file | alone false |  | file:Path | project
-board.add_reference_image | reads - | refused file | alone false |  | file:Path | project
-board.append_board | reads - | refused file | alone false |  | file:Path | project
+board.add_embedded_file | reads - | refused - | alone false |  | file:Path | project
+board.add_footprint_embedded_file | reads - | refused - | alone false |  | file:Path | project
+board.add_microwave_polygon | reads - | refused - | alone false |  | file:Path | project
+board.add_reference_image | reads - | refused - | alone false |  | file:Path | project
+board.append_board | reads - | refused - | alone false |  | file:Path | project
 board.auto_migrate_3d_models | reads - | refused - | alone false |  | directories:Reads | project
 board.export_specctra_dsn | reads board.read | refused file | alone false |  | path:TextPath | read
-board.export_table_csv | reads - | refused file | alone true | ExportsCsv | path:Path | project
+board.export_table_csv | reads - | refused - | alone true | StagesFiles,ExportsCsv | path:Path | project
 board.export_vrml | reads board.read | refused file | alone false | CopiesModelFiles | models_dir:Target,path:TextPath | read
-board.import_graphics | reads - | refused file | alone false |  | file:Path | project
+board.import_graphics | reads - | refused - | alone false |  | file:Path | project
 board.import_layers | reads board.read | refused - | alone false |  | input:Reads | read
 board.import_netlist | reads - | refused - | alone false |  | netlist:Reads | project
 board.migrate_3d_models | reads - | refused - | alone false |  | directories:Reads | project
 board.migrate_3d_models_missing | reads board.read | refused - | alone false |  | directories:Reads | read
 board.set_page_settings | reads - | refused - | alone false |  | drawing_sheet:Worksheet,drawing_sheet_embed:Reads | design
-design_block.create_library | reads - | refused file | alone false | StagesFiles | path:Path | project
+design_block.create_library | reads - | refused - | alone false | StagesFiles | path:Path | project
 design_block.delete | reads - | refused - | alone false | StagesFiles |  | project
 design_block.place | reads - | refused - | alone false | StagesFiles |  | project
-design_block.place_as_sheet | reads - | refused file | alone false | StagesFiles | file:Path | project
+design_block.place_as_sheet | reads - | refused - | alone false | StagesFiles | file:Path | project
 design_block.place_linked | reads - | refused - | alone false | StagesFiles |  | project
 design_block.save_board | reads - | refused - | alone false | StagesFiles |  | project
 design_block.save_selection | reads - | refused - | alone false | StagesFiles |  | project
@@ -26,43 +26,44 @@ design_block.set_properties | reads - | refused - | alone false | StagesFiles | 
 design_block.update_from_board | reads - | refused - | alone false | StagesFiles |  | project
 design_block.update_from_selection | reads - | refused - | alone false | StagesFiles |  | project
 design_block.update_from_sheet | reads - | refused - | alone false | StagesFiles |  | project
-ds_item.add | reads - | refused file | alone false |  | file:Path | project
-ds_sheet.append | reads - | refused file | alone false |  | file:Path | project
-footprint.add_embedded_file | reads - | refused file | alone false |  | file:Path | project
+ds_item.add | reads - | refused - | alone false |  | file:Path | project
+ds_sheet.append | reads - | refused - | alone false |  | file:Path | project
+footprint.add_embedded_file | reads - | refused - | alone false |  | file:Path | project
 footprint.auto_associate | reads board.read | refused - | alone false |  | equivalence_files:Reads | read
-footprint.import | reads - | refused file | alone false |  | file:Path | project
+footprint.import | reads - | refused - | alone false |  | file:Path | project
 footprint.set_equivalence_files | reads - | refused - | alone false |  | files:Reads | project
-footprint_library.add | reads - | refused file | alone false | StagesFiles | path:Path | project
-footprint_library.create | reads - | refused file | alone false | StagesFiles | path:Path | project
-graphics.import | reads - | refused file | alone false |  | file:Path | project
-image.add | reads - | refused file | alone false |  | file:Path | project
-lib_graphics.import | reads - | refused file | alone false |  | file:Path | project
-lib_pin.import_table | reads - | refused file | alone false |  | path:Path | project
+footprint_library.add | reads - | refused - | alone false | StagesFiles | path:Path | project
+footprint_library.create | reads - | refused - | alone false | StagesFiles | path:Path | project
+graphics.import | reads - | refused - | alone false |  | file:Path | project
+image.add | reads - | refused - | alone false |  | file:Path | project
+lib_graphics.import | reads - | refused - | alone false |  | file:Path | project
+lib_pin.import_table | reads - | refused - | alone false |  | path:Path | project
 lib_pin.parse_table | reads any | refused file | alone false |  | path:Path | project
-lib_symbol.add_embedded_file | reads - | refused file | alone false |  | file:Path | project
-lib_symbol.export | reads - | refused file | alone true | StagesFiles,ExportsSymbolFile | path:Path | project
-lib_symbol.export_svg | reads - | refused file | alone true | ExportsPictures | directory:Path,file:Path | project
+lib_symbol.add_embedded_file | reads - | refused - | alone false |  | file:Path | project
+lib_symbol.export | reads - | refused - | alone true | StagesFiles,ExportsSymbolFile | path:Path | project
+lib_symbol.export_svg | reads - | refused - | alone true | ExportsPictures | directory:Path,file:Path | project
 lib_symbol.file_symbols | reads schematic.read | refused file | alone false |  | path:Path | project
-lib_symbol.import | reads - | refused file | alone false |  | path:Path | project
+lib_symbol.import | reads - | refused - | alone false |  | path:Path | project
 library.item | reads any | refused - | alone false | ContactsLibraryServer |  | read
 library.items | reads any | refused - | alone false | ContactsLibraryServer |  | read
 library.search | reads any | refused - | alone false | ContactsLibraryServer |  | read
 part.import | reads - | refused download | alone true | StagesFiles,DownloadsPart |  | all
 part.search | reads network | refused - | alone false | SearchesParts |  | all
 plot_settings.set | reads - | refused - | alone false |  | output_directory:Target | project
-project.copy_setup | reads - | refused file | alone false |  | from:Path | project
+project.copy_setup | reads - | refused - | alone false |  | from:Path | project
 project.create | reads - | refused - | alone false | StagesFiles |  | project
 project.remap_symbols | reads - | refused - | alone false | StagesFiles |  | project
 project.rescue_candidates | reads schematic.read | refused - | alone false | ContactsLibraryServer |  | read
 project.rescue_symbols | reads - | refused - | alone false | StagesFiles,ContactsLibraryServer |  | project
-sch.add_embedded_file | reads - | refused file | alone false |  | file:Path | project
+sch.add_embedded_file | reads - | refused - | alone false |  | file:Path | project
 sch.bom_generator | reads schematic.read | refused file | alone false |  | path:Path | project
 schematic.set_page_settings | reads - | refused - | alone false |  | drawing_sheet:Worksheet,drawing_sheet_embed:Reads | design
+schematic.tidy | reads - | refused - | alone false | ContactsLibraryServer |  | design
 schematic.update_symbol_fields | reads schematic.read | refused - | alone false | ContactsLibraryServer |  | read
-sheet.add | reads - | refused file | alone false | StagesFiles | file:Path | project
-sheet.add_from_file | reads - | refused file | alone false | StagesFiles | source:Reads,file:Path | project
-sheet.import | reads - | refused file | alone false | StagesFiles | file:Path | project
-sheet.save_copy | reads - | refused file | alone true | StagesFiles,ExportsSheetCopy | path:Path | project
+sheet.add | reads - | refused - | alone false | StagesFiles | file:Path | project
+sheet.add_from_file | reads - | refused - | alone false | StagesFiles | source:Reads,file:Path | project
+sheet.import | reads - | refused - | alone false | StagesFiles | file:Path | project
+sheet.save_copy | reads - | refused - | alone true | StagesFiles,ExportsSheetCopy | path:Path | project
 sim.command_build | reads any | refused simulator | alone false | RunsSimulator |  | all
 sim.command_form | reads any | refused simulator | alone false | RunsSimulator |  | all
 sim.library_model_editor | reads any | refused simulator | alone false | RunsSimulator |  | all
@@ -80,16 +81,16 @@ sim.workbook | reads any | refused simulator | alone false | RunsSimulator | fil
 sim.workbook_text | reads any | refused simulator | alone false | RunsSimulator |  | all
 symbol.add_power_flag | reads - | refused - | alone false | ContactsLibraryServer |  | design
 symbol.auto_assign_footprints | reads - | refused - | alone false |  | equivalence_files:Reads | project
-symbol.import_footprint_assignments | reads - | refused file | alone false |  | file:Path | project
+symbol.import_footprint_assignments | reads - | refused - | alone false |  | file:Path | project
 symbol.library_links | reads schematic.read | refused - | alone false | ContactsLibraryServer |  | read
 symbol.place | reads - | refused - | alone false | ContactsLibraryServer |  | design
 symbol.set_library_links | reads - | refused - | alone false | ContactsLibraryServer |  | design
 symbol.set_unit | reads - | refused - | alone false | ContactsLibraryServer |  | design
 symbol.update | reads - | refused - | alone false | ContactsLibraryServer |  | design
-symbol_library.add | reads - | refused file | alone false | StagesFiles | path:Path | project
-symbol_library.create | reads - | refused file | alone false |  | path:Path | project
-symbol_library.save_as | reads - | refused file | alone false | StagesFiles | path:Path | project
-table.export_csv | reads - | refused file | alone true | ExportsCsv | path:Path | project
+symbol_library.add | reads - | refused - | alone false | StagesFiles | path:Path | project
+symbol_library.create | reads - | refused - | alone false |  | path:Path | project
+symbol_library.save_as | reads - | refused - | alone false | StagesFiles | path:Path | project
+table.export_csv | reads - | refused - | alone true | StagesFiles,ExportsCsv | path:Path | project
 vcs.add | reads - | refused git | alone false | RunsGit |  | all
 vcs.amend | reads - | refused git | alone false | RunsGit |  | all
 vcs.branch | reads - | refused git | alone false | RunsGit |  | all

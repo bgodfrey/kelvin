@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::pcb::netlist_reader::read_netlist;
 use crate::sch::netlist::xml::{GNL_ALL, GNL_OPT_KICAD, XmlExporter};
 use crate::sch::netlist::xnode::Syntax;
@@ -15,7 +16,7 @@ pub struct Schematic {
 }
 
 impl Schematic {
-    pub fn read(path: &Path) -> Result<Schematic, String> {
+    pub fn read(path: &Path) -> Result<Schematic, IoError> {
         crate::sch::netlist::with_netlist(path, |netlist| {
             let mut found = Schematic::default();
             for (name, pins) in netlist.sorted_net_pins(str::to_string, |_| true) {
@@ -26,7 +27,7 @@ impl Schematic {
                     found.power_nets.insert(name);
                 }
             }
-            let list = read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| error.0)?;
+            let list = read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| IoError::new(error.0))?;
             for component in list.components {
                 for net in &component.nets {
                     let pin = (component.reference.clone(), net.pin_name.clone());

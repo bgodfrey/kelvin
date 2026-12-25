@@ -35,6 +35,7 @@ fn project(name: &str) -> (Engine, PathBuf) {
 #[test]
 fn export_saves_a_rotated_back_side_footprint_as_the_library_holds_it_and_relinks_the_board() {
     let (mut engine, dir) = project("back");
+    std::fs::write(dir.join("other.pretty").join("R.kicad_mod"), R).unwrap();
     let run = |engine: &mut Engine, command: &str, args: serde_json::Value| engine.apply_batch(&[call(command, args)]);
     run(&mut engine, "board.place_footprint", json!({ "footprint": "Test:R", "at": [5_000_000, 6_000_000] })).unwrap();
     let id = engine.design().pcb().footprints[0].uuid.to_string();

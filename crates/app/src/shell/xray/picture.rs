@@ -16,7 +16,7 @@ pub(super) enum Unit {
     Celsius,
 }
 
-pub(super) fn rounded(value: f64, places: i32) -> f64 {
+pub(in crate::shell) fn rounded(value: f64, places: i32) -> f64 {
     let scale = 10f64.powi(places);
     (value * scale).round() / scale
 }
@@ -71,20 +71,20 @@ impl Patch {
         (((at - low) / (high - low).max(1.0) * BUCKETS as f64).max(0.0) as usize).min(BUCKETS - 1)
     }
 
-    fn value_at(&self, at: [f64; 2]) -> Option<f64> {
+    fn value_at(&self, [at_x, at_y]: [f64; 2]) -> Option<f64> {
         let [x0, y0, x1, y1] = self.bounds.map(f64::from);
-        if at[0] < x0 || at[0] > x1 || at[1] < y0 || at[1] > y1 {
+        if at_x < x0 || at_x > x1 || at_y < y0 || at_y > y1 {
             return None;
         }
-        self.buckets[self.bucket(1, at[1]) * BUCKETS + self.bucket(0, at[0])].iter().find_map(|&index| {
+        self.buckets[self.bucket(1, at_y) * BUCKETS + self.bucket(0, at_x)].iter().find_map(|&index| {
             let corners = &self.triangles[index as usize];
             let [a, b, c] = corners.map(|index| self.points[index as usize].map(f64::from));
             let twice = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
             if twice == 0.0 {
                 return None;
             }
-            let v = ((at[0] - a[0]) * (c[1] - a[1]) - (at[1] - a[1]) * (c[0] - a[0])) / twice;
-            let w = ((b[0] - a[0]) * (at[1] - a[1]) - (b[1] - a[1]) * (at[0] - a[0])) / twice;
+            let v = ((at_x - a[0]) * (c[1] - a[1]) - (at_y - a[1]) * (c[0] - a[0])) / twice;
+            let w = ((b[0] - a[0]) * (at_y - a[1]) - (b[1] - a[1]) * (at_x - a[0])) / twice;
             let u = 1.0 - v - w;
             (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| {
                 let [i, j, k] = corners.map(|index| self.values[index as usize]);

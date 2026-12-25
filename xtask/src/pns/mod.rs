@@ -77,5 +77,5 @@ pub fn regressions(kicad7: bool) -> ExitCode {
 
     println!("SUMMARY: {passed}/{} tests cases PASSED", names.len());
     println!("STRICT SUMMARY: {strict_passed}/{} commits equal the log", names.len());
-    if passed == names.len() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if passed == names.len() && (kicad7 || strict_passed == names.len()) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

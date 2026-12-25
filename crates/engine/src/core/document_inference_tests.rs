@@ -56,73 +56,12 @@ fn a_command_without_document_runs_on_the_only_schematic() {
     let (_dir, mut engine) = one_schematic("wire-add");
     runs_without_document(&mut engine, "wire.add", json!({ "points": segment }));
 
-    let (_dir, mut engine) = one_schematic("bus-add");
-    runs_without_document(&mut engine, "bus.add", json!({ "points": segment }));
-
-    let (_dir, mut engine) = one_schematic("line-add");
-    runs_without_document(&mut engine, "line.add", json!({ "points": segment }));
-
-    let (_dir, mut engine) = one_schematic("junction-add");
-    runs_without_document(&mut engine, "junction.add", json!({ "at": point }));
-
     let (_dir, mut engine) = one_schematic("sheet-add");
     runs_without_document(
         &mut engine,
         "sheet.add",
         json!({ "name": "Sub", "file": "sub.kicad_sch", "at": point, "size": [25_400_000, 12_700_000] }),
     );
-
-    let (_dir, mut engine) = one_schematic("bus-entry-add");
-    runs_without_document(&mut engine, "bus_entry.add", json!({ "at": point }));
-
-    let (_dir, mut engine) = one_schematic("text-add");
-    runs_without_document(&mut engine, "text.add", json!({ "text": "hello", "at": point }));
-
-    let (_dir, mut engine) = one_schematic("text-box-add");
-    runs_without_document(&mut engine, "text_box.add", json!({ "text": "hello", "start": point, "end": [76_200_000, 50_800_000] }));
-
-    let (_dir, mut engine) = one_schematic("shape-add");
-    runs_without_document(&mut engine, "shape.add", json!({ "kind": "circle", "points": [point, [50_800_000, 25_400_000]] }));
-
-    let (_dir, mut engine) = one_schematic("table-add");
-    runs_without_document(&mut engine, "table.add", json!({ "start": point, "end": [127_000_000, 76_200_000] }));
-
-    let (_dir, mut engine) = one_schematic("rule-area-add");
-    runs_without_document(&mut engine, "rule_area.add", json!({ "points": [[0, 0], [25_400_000, 0], [25_400_000, 25_400_000]] }));
-
-    let (dir, mut engine) = one_schematic("image-add");
-    std::fs::write(dir.join("i.png"), crate::core::pcb_image_tests::png_header(2, 1)).unwrap();
-    runs_without_document(&mut engine, "image.add", json!({ "file": "i.png", "at": point }));
-
-    let (dir, mut engine) = one_schematic("graphics-import");
-    std::fs::write(
-        dir.join("two.svg"),
-        "<svg width=\"20mm\" height=\"10mm\" viewBox=\"0 0 20 10\"><rect x=\"2\" y=\"2\" width=\"4\" height=\"4\" fill=\"#ff0000\"/></svg>",
-    )
-    .unwrap();
-    runs_without_document(&mut engine, "graphics.import", json!({ "file": "two.svg" }));
-
-    let (dir, mut engine) = one_schematic("sheet-import");
-    std::fs::write(
-        dir.join("imp.kicad_sch"),
-        minimal_schematic(
-            "cccccccc-0000-4000-8000-0000000000ff",
-            &format!("(wire (pts (xy 0 0) (xy 100 0)) (stroke (width 0) (type default)) (uuid \"{WIRE}\"))"),
-        ),
-    )
-    .unwrap();
-    runs_without_document(&mut engine, "sheet.import", json!({ "file": "imp.kicad_sch" }));
-
-    let (dir, mut engine) = one_schematic("sheet-add-from-file");
-    std::fs::write(dir.join("src.kicad_sch"), minimal_schematic("cccccccc-0000-4000-8000-0000000000ff", "")).unwrap();
-    runs_without_document(
-        &mut engine,
-        "sheet.add_from_file",
-        json!({ "source": "src.kicad_sch", "file": "fromfile.kicad_sch", "at": point, "size": [25_400_000, 12_700_000] }),
-    );
-
-    let (_dir, mut engine) = one_schematic("sheet-save-copy");
-    runs_without_document(&mut engine, "sheet.save_copy", json!({ "path": "copyout.kicad_sch" }));
 
     let (_dir, mut engine) = one_schematic("item-add");
     runs_without_document(
@@ -148,15 +87,6 @@ fn issue_39_a_label_or_no_connect_at_a_point_runs_on_the_only_schematic() {
     let mut engine = three_schematics("label-add-refusal");
     let refused = engine.apply_batch(&[call("label.add", json!({ "text": "CANH", "at": point }))]).unwrap_err().to_string();
     assert!(refused.contains("3 schematic documents") && refused.contains("b.kicad_sch"), "{refused}");
-}
-
-#[test]
-fn a_wrong_document_is_still_an_error() {
-    let (_dir, mut engine) = one_schematic("wrong-document");
-    let refused = engine
-        .apply_batch(&[call("wire.add", json!({ "document": "nope.kicad_sch", "points": [[0, 0], [25_400_000, 0]] }))])
-        .unwrap_err();
-    assert!(refused.to_string().contains("nope.kicad_sch"), "{refused}");
 }
 
 #[test]

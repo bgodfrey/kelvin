@@ -39,7 +39,7 @@ pub(super) fn region(row:&serde_json::Value,key:&str)->Result<Box2I,CommandError
 
 pub(super) fn nets(board: &Board, args: &Args, key: &str) -> Result<BTreeSet<i32>, CommandError> {
     args.opt_texts(key).unwrap_or_default().iter().map(|name| {
-        board.find_net_by_name(name).ok_or_else(|| super::pcb_net_query::missing_net(board, key, name))
+        super::pcb_net_query::named_net(board, name).ok_or_else(|| super::pcb_net_query::missing_net(board, key, name))
     }).collect()
 }
 

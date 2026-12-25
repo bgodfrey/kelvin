@@ -1,7 +1,11 @@
+use std::path::Path;
+
 use kelvin_engine::core::{Args, CommandError, Engine, find_query};
 use kelvin_engine::sch::eeschema_helpers::LoadedSchematic;
 use kelvin_engine::sim::simulator::queries::{WORKER_QUERIES, worker_query};
+use kelvin_engine::sim::strict;
 use kelvin_engine::sim::worker::{self, Limits, Request, Stop, Worker, longest_wait};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::error::Failure;
@@ -10,18 +14,20 @@ use crate::sim::{self, SimRun, TARGET};
 
 pub use kelvin_engine::sim::worker::ARGUMENT as SIM_WORKER;
 
-pub(crate) const OWN_SIMULATOR: &str = "an attached agent runs only the simulator that Kelvin found";
+pub(crate) const OWN_SIMULATOR: &str = "an agent runs only the simulator that Kelvin found";
 
 pub fn sim_worker(words: &[String]) -> i32 {
     worker::serve(words, answer)
 }
 
-fn answer(loaded: &LoadedSchematic, name: &str, args: &Value) -> Result<Value, Value> {
+fn answer(loaded: Option<LoadedSchematic>, folder: &Path, name: &str, args: &Value) -> Result<Value, Value> {
+    let missing = || json!({ "refused": "the project has no schematic" });
     if name == TARGET {
-        let args: SimRun = serde_json::from_value(args.clone()).map_err(|error| json!(sim::failure(error.to_string())))?;
-        return sim::run_on(|| Ok(loaded), args, || false).map_err(|failure| json!(failure));
+        let args = SimRun::deserialize(args).map_err(|error| json!(sim::failure(error.to_string())))?;
+        return sim::run_on(|| loaded.ok_or_else(|| sim::failure(missing().to_string())), folder, args, || false).map_err(|failure| json!(failure));
     }
-    worker_query(loaded, name, args).map_err(|error| match error {
+    let loaded = loaded.ok_or_else(missing)?;
+    worker_query(&loaded, name, args).map_err(|error| match error {
         CommandError::Argument { name, reason } => json!({ "argument": name, "reason": reason }),
         other => json!({ "refused": other.to_string() }),
     })
@@ -55,7 +61,7 @@ pub fn query(engine: &Engine, name: &str, args: &Value, stop: &dyn Fn() -> bool)
     let asked = asked_timeout(name, &args)?;
     let limits = timed(&mut args, asked);
     let request = Request::of(engine, name, args)?;
-    let worker = Worker::installed().map_err(CommandError::Refused)?;
+    let worker = Worker::installed()?;
     worker.run(&request, &engine.design().dir, limits, stop).map_err(|stopped| match stopped {
         Stop::Cancelled => CommandError::Refused("the simulation was stopped".to_owned()),
         Stop::Broken(why) => CommandError::Refused(why),
@@ -68,7 +74,7 @@ pub fn query(engine: &Engine, name: &str, args: &Value, stop: &dyn Fn() -> bool)
 
 impl Host<'_> {
     pub(crate) fn simulate(&mut self, args: SimRun) -> Result<Value, Failure> {
-        if self.state.attached {
+        if self.state.simulates_apart("sim_run") {
             return self.state.simulated.take().unwrap_or_else(|| Err(sim::failure("the simulation did not start".to_owned())));
         }
         let (clock, interrupt, job) = (self.state.clock.clone(), self.state.interrupt.clone(), self.engine.run_job());
@@ -76,16 +82,23 @@ impl Host<'_> {
     }
 }
 
-pub(crate) fn script(engine: &Engine, args: SimRun, given: Value) -> Result<impl FnOnce(&dyn Fn() -> bool) -> Result<Value, Failure> + Send + use<>, Failure> {
+pub(crate) fn script(engine: &Engine, args: SimRun, given: Value, strict: bool) -> Result<impl FnOnce(&dyn Fn() -> bool) -> Result<Value, Failure> + Send + use<>, Failure> {
     if args.ngspice.is_some() {
-        return Err(Failure::new("not allowed for an attached agent", TARGET, OWN_SIMULATOR, "leave ngspice out"));
+        return Err(Failure::new("not allowed for an agent", TARGET, OWN_SIMULATOR, "leave ngspice out"));
+    }
+    if strict && let Some(command) = &args.command && let Err(refused) = strict::netlist(&format!("title\n{command}")) {
+        return Err(sim::failed(refused.to_string(), None));
     }
     let mut given = if given.is_null() { Value::Object(Map::new()) } else { given };
     let limits = timed(&mut given, args.timeout.unwrap_or(sim::DEFAULT_TIMEOUT));
-    let request = Request::of(engine, TARGET, given).map_err(|error| sim::failure(error.to_string()))?;
+    let mut request = match args.netlist {
+        Some(_) => Request::without_schematic(engine, TARGET, given),
+        None => Request::of(engine, TARGET, given).map_err(|error| sim::failure(error.to_string()))?,
+    };
+    request.strict = strict;
     let project = engine.design().dir.clone();
     Ok(move |stop: &dyn Fn() -> bool| {
-        Worker::installed().map_err(Stop::Broken).and_then(|worker| worker.run(&request, &project, limits, stop)).or_else(|stopped| match stopped {
+        Worker::installed().map_err(|error| Stop::Broken(error.into())).and_then(|worker| worker.run(&request, &project, limits, stop)).or_else(|stopped| match stopped {
             Stop::Cancelled => Ok(sim::cancelled(args.command.as_deref(), &["cancelled".to_owned()])),
             Stop::Broken(why) => Err(sim::failure(why)),
             Stop::Failed(found) => {

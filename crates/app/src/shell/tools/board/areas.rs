@@ -8,9 +8,18 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
     let taken = area_items(s, area);
     let groups = Groups::of_board(host.board);
     let entered = s.tools.select.entered;
+    let mut owners: HashMap<Kiid, Kiid> = HashMap::new();
+    if !host.footprint_editor {
+        for fp in &host.board.footprints {
+            for pad in &fp.pads {
+                owners.entry(pad.uuid).or_insert(fp.uuid);
+            }
+        }
+    }
     let mut kept: Vec<Kiid> = Vec::new();
+    let mut seen: HashSet<Kiid> = HashSet::new();
     for id in taken {
-        let start = if host.footprint_editor { id } else { host.board.footprints.iter().find(|fp| fp.pads.iter().any(|pad| pad.uuid == id)).map_or(id, |fp| fp.uuid) };
+        let start = owners.get(&id).copied().unwrap_or(id);
         if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
             continue;
         }
@@ -18,7 +27,7 @@ pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
             Some(top) if top != id => top,
             _ => id,
         };
-        if !kept.contains(&promoted) {
+        if seen.insert(promoted) {
             kept.push(promoted);
         }
     }

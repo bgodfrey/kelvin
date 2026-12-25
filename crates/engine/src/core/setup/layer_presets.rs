@@ -40,7 +40,7 @@ pub const LAYER_PRESETS: CommandDef = CommandDef {
 };
 
 fn layer_presets_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let refused = || CommandError::argument("presets", "is a list of objects with a name, an active layer, a flip, layers and render layers".to_string());
+    let refused = || CommandError::bad_argument("presets", "is a list of objects with a name, an active layer, a flip, layers and render layers");
     let Some(Value::Array(items)) = args.opt_json("presets") else { return Err(refused()) };
     let mut presets: Vec<LayerPreset> = Vec::new();
     for (row, item) in items.iter().enumerate() {

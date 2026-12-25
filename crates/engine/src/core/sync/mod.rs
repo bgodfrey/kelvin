@@ -17,19 +17,21 @@ mod updater_nets;
 mod updater_parameters;
 mod updater_variants;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::netlist_reader::Netlist;
 use crate::pcb::netlist_reader::kicad_netlist_reader::parse_netlist;
 use crate::project::Project;
 use crate::sch::annotate;
-use crate::sch::eeschema_helpers::{LoadedSchematic, same_file};
+use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_texts, same_file};
+use crate::sch::write_schematic;
 use crate::sch::hierarchy::{Schematic, compare_page_num, project_top_level_sheets};
 use crate::sch::items::LineLayer;
 use crate::sch::label::LabelKind;
@@ -78,6 +80,7 @@ pub(super) const UPDATE_FROM_SCHEMATIC: CommandDef = CommandDef {
         ArgDef::new("apply_design_block_layouts", ArgKind::Bool, "Apply the layouts of design blocks; not ported, so true is refused.")
             .default("false"),
         ArgDef::new("dry_run", ArgKind::Bool, "Report what the update would do and change nothing.").default("false"),
+        ArgDef::new("references", ArgKind::Texts, "Update only the footprints of these symbols, e.g. [\"R1\",\"C4\"]; every other footprint, net and group stays. Omitted: the whole board."),
     ],
     kicad_actions: &["common.Control.updatePcbFromSchematic"],
     run: update_from_schematic,
@@ -147,9 +150,16 @@ pub fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<Lo
 }
 
 fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, CommandError> {
-    let loaded = loaded_schematic(design, project)?;
-    refuse_unread_netlist(&loaded).map_err(CommandError::Refused)?;
-    with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr).to_sexpr())).map_err(CommandError::Refused)
+    loaded_netlist_text(&loaded_schematic(design, project)?)
+}
+
+fn loaded_netlist_text(loaded: &LoadedSchematic) -> Result<String, CommandError> {
+    refuse_unread_netlist(loaded).map_err(CommandError::from)?;
+    with_loaded(loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr).to_sexpr())).map_err(CommandError::from)
+}
+
+pub fn schematic_for_netlist(engine: &crate::core::Engine) -> Result<LoadedSchematic, CommandError> {
+    loaded_schematic(engine.design(), engine.project.as_ref())
 }
 
 pub(super) const ITEM_NAME: QueryDef = QueryDef {
@@ -213,8 +223,12 @@ fn item_name(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 }
 
 pub(super) fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
-    let text = netlist_text(design, project)?;
-    let mut netlist = parse_netlist(&text).map_err(|error| CommandError::Refused(error.to_string()))?;
+    netlist_of_loaded(&loaded_schematic(design, project)?)
+}
+
+pub fn netlist_of_loaded(loaded: &LoadedSchematic) -> Result<Netlist, CommandError> {
+    let text = loaded_netlist_text(loaded)?;
+    let mut netlist = parse_netlist(&text).map_err(crate::core::refused)?;
     netlist.sort_by_reference();
     Ok(netlist)
 }
@@ -230,6 +244,87 @@ pub(super) fn push_new_links(commit: &mut Commit) -> Result<(), CommandError> {
     let mut board = std::mem::take(&mut updater.board);
     spread_new_footprints(&mut board, &added)?;
     stage_board(commit, board)
+}
+
+fn netlist_as_reread(design: &Design) -> Result<Netlist, CommandError> {
+    let schematic = design.loaded_schematic()?;
+    let root = std::path::absolute(design.file(DocId::Screen(0))).map_err(|error| CommandError::Refused(error.to_string()))?;
+    let text = write_schematic(&schematic.screens[schematic.top_levels[0].screen].screen);
+    let loaded = load_schematic_texts(&root, None, BTreeMap::from([(root.clone(), text.into_bytes())])).map_err(|error| CommandError::Refused(error.to_string()))?;
+    let text = with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr).to_sexpr()))?;
+    parse_netlist(&text).map_err(crate::core::refused)
+}
+
+pub(super) fn link_board(commit: &mut Commit) -> Result<(usize, usize), CommandError> {
+    let mut netlist = netlist_of_schematic(commit.design(), commit.project())?;
+    let reread = netlist_as_reread(commit.design())?;
+    for component in netlist.components.iter_mut().filter(|component| component.kiids.len() > 1) {
+        if let Some(saved) = reread.components.iter().find(|saved| saved.reference == component.reference) {
+            component.kiids = saved.kiids.clone();
+        }
+    }
+    let options = UpdateOptions { lookup_by_timestamp: false, replace_footprints: false, ..UpdateOptions::default() };
+    let project = commit.project();
+    let text_style = |layer| text_defaults(project, layer);
+    let mut updater = Updater::new(commit.design(), options, false, &text_style);
+    let added = updater.update_netlist(&netlist);
+    updater.finish();
+    let updated = std::mem::take(&mut updater.board);
+    if !added.is_empty() {
+        return Err(CommandError::Refused("the schematic holds parts that the board does not".to_string()));
+    }
+    let (nets, footprints, renamed) = relinked(commit.design().pcb(), &updated)?;
+    commit.set_nets(nets);
+    for footprint in footprints {
+        replace_item(commit, footprint.uuid, BoardItem::Footprint(footprint))?;
+    }
+    Ok((netlist.components.len(), renamed))
+}
+
+fn relinked(board: &Board, updated: &Board) -> Result<(Vec<String>, Vec<Footprint>, usize), CommandError> {
+    let mut nets = board.nets.clone();
+    let mut named: BTreeMap<i32, &str> = BTreeMap::new();
+    let mut footprints = Vec::new();
+    let mut pins: BTreeMap<i32, BTreeSet<(Kiid, &str)>> = BTreeMap::new();
+    for footprint in &board.footprints {
+        for pad in &footprint.pads {
+            pins.entry(pad.net).or_default().insert((footprint.uuid, pad.number.as_str()));
+        }
+    }
+    for (old, new) in board.footprints.iter().zip(&updated.footprints) {
+        let mut footprint = Footprint::clone(new);
+        for (pad, was) in footprint.pads.iter_mut().zip(&old.pads) {
+            let (name, wanted) = (board.net_name(was.net), updated.net_name(pad.net));
+            pad.net = if name != wanted && !wanted.is_empty() && (name.is_empty() || name.starts_with("unconnected-(") && pins[&was.net].len() == 1) {
+                let at = nets.iter().position(|net| net == wanted).unwrap_or_else(|| {
+                    nets.push(wanted.to_string());
+                    nets.len() - 1
+                });
+                i32::try_from(at).map_err(|_| CommandError::Refused("the board has too many nets".to_string()))?
+            } else {
+                if !name.is_empty() && *named.entry(was.net).or_insert(wanted) != wanted {
+                    return Err(CommandError::Refused(format!("linking would split net {name}; the board and the schematic do not agree")));
+                }
+                was.net
+            };
+        }
+        if footprint != **old {
+            footprints.push(footprint);
+        }
+    }
+    let mut renamed = 0;
+    for (code, wanted) in named {
+        let slot = usize::try_from(code).ok().and_then(|code| nets.get_mut(code));
+        if let Some(slot) = slot.filter(|name| name.as_str() != wanted) {
+            renamed += 1;
+            *slot = wanted.to_string();
+        }
+    }
+    let mut taken = BTreeSet::new();
+    if let Some(name) = nets.iter().find(|name| !name.is_empty() && !taken.insert(name.as_str())) {
+        return Err(CommandError::Refused(format!("linking would join two nets as {name}; the board and the schematic do not agree")));
+    }
+    Ok((nets, footprints, renamed))
 }
 
 fn options(args: &Args, lookup_by_timestamp: bool) -> UpdateOptions {
@@ -311,11 +406,16 @@ fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> 
 
 fn update_from_schematic(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if args.bool("apply_design_block_layouts") {
-        return Err(CommandError::argument("apply_design_block_layouts", "applying design block layouts is not ported".to_string()));
+        return Err(CommandError::bad_argument("apply_design_block_layouts", "applying design block layouts is not ported"));
     }
     commit.design().loaded_board()?;
     let netlist = schematic_netlist(commit.design(), commit.project())?;
-    update_board(commit, args, update_options(args), &netlist, Vec::new())
+    let named = args.texts("references");
+    if let Some(unknown) = named.iter().find(|name| netlist.component_by_reference(name).is_none()) {
+        return Err(CommandError::argument("references", format!("no symbol of the schematic is {unknown}")));
+    }
+    let only = (!named.is_empty()).then(|| named.iter().cloned().collect());
+    update_board(commit, args, update_options(args), &netlist, Vec::new(), only)
 }
 
 fn update_options(args: &Args) -> UpdateOptions {
@@ -349,23 +449,24 @@ fn import_netlist(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     commit.design().loaded_board()?;
     let file = std::path::Path::new(args.text("netlist"));
     if !file.is_file() {
-        return Err(CommandError::argument("netlist", "The netlist file does not exist.".to_string()));
+        return Err(CommandError::bad_argument("netlist", "The netlist file does not exist."));
     }
-    let netlist = crate::pcb::netlist_reader::netlist_reader::read_netlist_file(file).map_err(|error| CommandError::Refused(error.to_string()))?;
+    let netlist = crate::pcb::netlist_reader::netlist_reader::read_netlist_file(file).map_err(crate::core::refused)?;
     let by_timestamp = args.text("match") != "reference";
     let how = if !by_timestamp { "Using reference designators to match symbols and footprints." } else { "Using tstamps (unique IDs) to match symbols and footprints." };
     let head = vec![
         json!({ "severity": "info", "kind": "head", "message": format!("Reading netlist file '{}'.", file.display()) }),
         json!({ "severity": "info", "kind": "head", "message": how }),
     ];
-    update_board(commit, args, options(args, by_timestamp), &netlist, head)
+    update_board(commit, args, options(args, by_timestamp), &netlist, head, None)
 }
 
-fn update_board(commit: &mut Commit, args: &Args, options: UpdateOptions, netlist: &Netlist, head: Vec<Value>) -> Result<(), CommandError> {
+fn update_board(commit: &mut Commit, args: &Args, options: UpdateOptions, netlist: &Netlist, head: Vec<Value>, only: Option<BTreeSet<String>>) -> Result<(), CommandError> {
     let project = commit.project();
     let dry_run = args.bool("dry_run");
     let text_style = |layer| text_defaults(project, layer);
     let mut updater = Updater::new(commit.design(), options, dry_run, &text_style);
+    updater.only = only;
     let added = updater.update_netlist(netlist);
     updater.finish();
     let rows = std::mem::take(&mut updater.rows);

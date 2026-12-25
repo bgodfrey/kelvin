@@ -163,8 +163,7 @@ impl<'a> Reader<'a> {
                     let const1 = self.need_symbol_or_number()?;
                     let const2 = self.need_symbol_or_number()?;
                     self.need_right()?;
-                    growth.constants.push(const1);
-                    growth.constants.push(const2);
+                    growth.constants.push((const1, const2));
                 }
                 T::write_resolution => loop {
                     let tok = self.next()?;

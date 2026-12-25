@@ -4,27 +4,23 @@
 pub fn write_lines(rows: &[Vec<String>]) -> String {
     let mut text = String::new();
     for row in rows {
-        let cells: Vec<String> = row.iter().map(|cell| format!("\"{}\"", cell.replace('"', "\"\""))).collect();
-        text.push_str(&cells.join(","));
+        for (at, cell) in row.iter().enumerate() {
+            text += if at == 0 { "\"" } else { ",\"" };
+            text += &cell.replace('"', "\"\"");
+            text.push('"');
+        }
         text.push('\n');
     }
     text
 }
 
-use crate::ctext::is_c_space as is_space;
+use crate::ctext::{is_c_space, trim_c_space};
 
-fn trim(cell: &[u8]) -> &[u8] {
-    let start = cell.iter().position(|&byte| !is_space(byte)).unwrap_or(cell.len());
-    let end = cell.iter().rposition(|&byte| !is_space(byte)).map_or(start, |last| last + 1);
-    &cell[start..end]
-}
-
-fn unquote(cell: &[u8]) -> Vec<u8> {
-    if cell.len() >= 2 && cell[0] == b'"' && cell[cell.len() - 1] == b'"' {
-        let inner = String::from_utf8_lossy(&cell[1..cell.len() - 1]).replace("\"\"", "\"");
-        return inner.into_bytes();
+fn unquote(cell: &[u8]) -> String {
+    match cell {
+        [b'"', inner @ .., b'"'] => String::from_utf8_lossy(inner).replace("\"\"", "\""),
+        _ => String::from_utf8_lossy(cell).into_owned(),
     }
-    cell.to_vec()
 }
 
 pub fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
@@ -34,7 +30,7 @@ pub fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
     let mut cell: Vec<u8> = Vec::new();
     let mut quoted = false;
     fn end_cell(cell: &mut Vec<u8>, row: &mut Vec<String>) {
-        row.push(String::from_utf8_lossy(&unquote(trim(cell))).into_owned());
+        row.push(unquote(trim_c_space(cell)));
         cell.clear();
     }
     fn end_row(row: &mut Vec<String>, data: &mut Vec<Vec<String>>) {
@@ -46,8 +42,7 @@ pub fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
     for &byte in input {
         match byte {
             b'"' => {
-                let first_quote = cell.iter().position(|&c| c == b'"').unwrap_or(cell.len());
-                if cell.first().is_none_or(|&c| c == b'"') || cell[..first_quote].iter().all(|&c| is_space(c)) {
+                if cell.iter().take_while(|&&c| c != b'"').all(|&c| is_c_space(c)) {
                     quoted = !quoted;
                 }
                 cell.push(byte);
@@ -73,14 +68,10 @@ pub fn parse_csv(input: &[u8], separator: u8) -> Vec<Vec<String>> {
 
 pub fn auto_decode_csv(input: &str) -> Option<Vec<Vec<String>>> {
     let separator = if input.contains('\t') { b'\t' } else { b',' };
-    let rows = parse_csv(input.as_bytes(), separator);
+    let mut rows = parse_csv(input.as_bytes(), separator);
     let col_count = rows.first().map_or(0, Vec::len);
-    let data: Vec<Vec<String>> = rows
-        .into_iter()
-        .map(|mut row| {
-            row.resize(col_count, String::new());
-            row
-        })
-        .collect();
-    (!data.is_empty() && col_count > 0).then_some(data)
+    for row in &mut rows {
+        row.resize(col_count, String::new());
+    }
+    (col_count > 0).then_some(rows)
 }

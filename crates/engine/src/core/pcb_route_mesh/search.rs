@@ -1,0 +1,431 @@
+use rustc_hash::FxHashMap;
+
+use super::super::job::Job;
+use super::distance::Distance;
+use super::heap::RadixHeap;
+use super::lattice::{DX, DY, Lattice, TILE_NODES};
+use super::stubs::Stub;
+use super::walls::{OPEN, Walls};
+
+pub(super) const STEP: u32 = 100;
+pub(super) const DIAGONAL: u32 = 141;
+const HARD_TURN: u32 = 400;
+const NECK: u32 = 200;
+const SMALL: u32 = 800;
+const START: u8 = 255;
+const MANY: u32 = 4;
+const LOOK_BACK: [usize; 2] = [3_000, 300_000];
+const LONG: usize = 1_000_000;
+const BESIDE: i32 = 2;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bounds {
+    pub(super) low: (i32, i32),
+    pub(super) high: (i32, i32),
+}
+
+impl Bounds {
+    pub(super) fn at(x: i32, y: i32) -> Bounds {
+        Bounds { low: (x, y), high: (x, y) }
+    }
+
+    pub(super) fn with(self, other: Bounds) -> Bounds {
+        Bounds { low: (self.low.0.min(other.low.0), self.low.1.min(other.low.1)), high: (self.high.0.max(other.high.0), self.high.1.max(other.high.1)) }
+    }
+
+    pub(super) fn grown(self, by: i32) -> Bounds {
+        Bounds { low: (self.low.0 - by, self.low.1 - by), high: (self.high.0 + by, self.high.1 + by) }
+    }
+
+    pub(super) fn span(self) -> i32 {
+        (self.high.0 - self.low.0).max(self.high.1 - self.low.1)
+    }
+
+    pub(super) fn holds(self, x: i32, y: i32) -> bool {
+        x >= self.low.0 && y >= self.low.1 && x <= self.high.0 && y <= self.high.1
+    }
+
+    pub(super) fn meets(self, other: Bounds) -> bool {
+        self.low.0 <= other.high.0 && other.low.0 <= self.high.0 && self.low.1 <= other.high.1 && other.low.1 <= self.high.1
+    }
+
+    pub(super) fn within(self, lattice: &Lattice) -> Bounds {
+        Bounds { low: (self.low.0.max(0), self.low.1.max(0)), high: (self.high.0.min(lattice.nx as i32 - 1), self.high.1.min(lattice.ny as i32 - 1)) }
+    }
+
+    pub(super) fn apart(self, other: Bounds) -> i32 {
+        (self.low.0 - other.high.0).max(other.low.0 - self.high.0).max(0) + (self.low.1 - other.high.1).max(other.low.1 - self.high.1).max(0)
+    }
+}
+
+pub(super) struct Terrain<'a> {
+    pub(super) lattice: &'a Lattice,
+    pub(super) walls: &'a Walls,
+    pub(super) crowd: [&'a [u8]; 2],
+    pub(super) history: &'a [u16],
+    pub(super) layer_cost: &'a [u32],
+    pub(super) allowed: u32,
+    pub(super) net: u16,
+    pub(super) present: u32,
+    pub(super) job: &'a Job,
+    pub(super) via_cost: u32,
+    pub(super) lone: u32,
+    pub(super) soft: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Errand<'a> {
+    pub(super) sources: &'a [(u32, u32)],
+    pub(super) goals: &'a [u32],
+    pub(super) doors: &'a FxHashMap<u32, u32>,
+    pub(super) pool: &'a [u32],
+    pub(super) window: Bounds,
+    pub(super) lands: &'a dyn Fn(u32) -> bool,
+    pub(super) via_clear: &'a dyn Fn(i32, i32) -> bool,
+}
+
+const GOAL: u8 = 1;
+const DOOR: u8 = 2;
+const SETTLED: u8 = 4;
+const THROUGH: u32 = 1 << 31;
+pub(super) const MOST_NODES: usize = THROUGH as usize;
+const LOOK_UP: usize = 1 << 14;
+
+#[derive(Clone, Copy)]
+struct Cell {
+    cost: u32,
+    from: u8,
+    mark: u8,
+}
+
+const FRESH: Cell = Cell { cost: u32::MAX, from: START, mark: 0 };
+
+struct TooLong;
+
+struct Cells {
+    pages: Vec<(u32, u32)>,
+    cells: Vec<Cell>,
+    used: u32,
+    epoch: u32,
+}
+
+impl Cells {
+    fn over(lattice: &Lattice) -> Cells {
+        Cells { pages: vec![(0, 0); lattice.nodes() / TILE_NODES], cells: Vec::new(), used: 0, epoch: 0 }
+    }
+
+    fn renew(&mut self) {
+        self.used = 0;
+        self.epoch += 1;
+    }
+
+    fn at(&mut self, node: u32) -> &mut Cell {
+        let (tile, at) = (node as usize / TILE_NODES, node as usize % TILE_NODES);
+        let page = &mut self.pages[tile];
+        if page.0 != self.epoch {
+            *page = (self.epoch, self.used);
+            let start = self.used as usize * TILE_NODES;
+            self.used += 1;
+            if self.cells.len() < start + TILE_NODES {
+                self.cells.resize(start + TILE_NODES, FRESH);
+            }
+            self.cells[start..start + TILE_NODES].fill(FRESH);
+        }
+        &mut self.cells[page.1 as usize * TILE_NODES + at]
+    }
+}
+
+pub(super) struct Scratch {
+    front: Cells,
+    back: Cells,
+    heap: RadixHeap,
+    distance: Distance,
+    pub(super) expanded: usize,
+}
+
+impl Scratch {
+    pub(super) fn new(lattice: &Lattice) -> Scratch {
+        Scratch { front: Cells::over(lattice), back: Cells::over(lattice), heap: RadixHeap::new(), distance: Distance::unset(), expanded: 0 }
+    }
+
+    fn cell(&mut self, node: u32) -> &mut Cell {
+        self.front.at(node)
+    }
+
+    fn improve(&mut self, node: u32, cost: u32, from: u8, left: u32) {
+        let cell = self.cell(node);
+        if cost < cell.cost {
+            (cell.cost, cell.from) = (cost, from);
+            cell.mark &= !SETTLED;
+            self.heap.push(cost.saturating_add(left), node);
+        }
+    }
+
+    pub(super) fn find(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>) -> Option<Vec<u32>> {
+        let mut distance = std::mem::replace(&mut self.distance, Distance::unset());
+        let found = if errand.pool.is_empty() {
+            let mut found = Err(TooLong);
+            for (back, most) in LOOK_BACK.into_iter().zip([LONG, usize::MAX]) {
+                if found.is_err() {
+                    let open = self.look_back(terrain, errand, &mut distance, back);
+                    found = if open { self.reach(terrain, errand, &distance, most) } else { Ok(None) };
+                }
+            }
+            found.unwrap_or(None)
+        } else {
+            let lattice = terrain.lattice;
+            distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+            errand.goals.iter().chain(errand.doors.keys()).chain(errand.pool).for_each(|&node| distance.seed(lattice, node, 0));
+            distance.spread();
+            self.reach(terrain, errand, &distance, usize::MAX).unwrap_or(None)
+        };
+        self.distance = distance;
+        found
+    }
+
+    fn reach(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>, distance: &Distance, most: usize) -> Result<Option<Vec<u32>>, TooLong> {
+        let lattice = terrain.lattice;
+        let window = errand.window;
+        let last = self.expanded.saturating_add(most);
+        self.front.renew();
+        self.heap.clear();
+        let left = |layer: usize, x: i32, y: i32| distance.left(layer, x, y);
+        let inside = |node: u32| {
+            let (layer, x, y) = lattice.split(node);
+            window.holds(x, y).then(|| (node, left(layer, x, y)))
+        };
+        for (goal, _) in errand.goals.iter().copied().filter_map(inside) {
+            self.cell(goal).mark |= GOAL;
+        }
+        for (door, _) in errand.doors.keys().copied().filter_map(inside) {
+            self.cell(door).mark |= DOOR;
+        }
+        for &(source, cost) in errand.sources {
+            if let Some((source, left)) = inside(source) {
+                self.improve(source, cost, START, left);
+            }
+        }
+        while let Some((_, node)) = self.heap.pop() {
+            if node & THROUGH != 0 {
+                return Ok(Some(self.trace(lattice, node ^ THROUGH)));
+            }
+            let (layer, x, y) = lattice.split(node);
+            let cell = self.cell(node);
+            let Cell { cost, from, mark } = *cell;
+            if mark & SETTLED != 0 {
+                continue;
+            }
+            cell.mark |= SETTLED;
+            if mark & GOAL != 0 || (errand.lands)(node) {
+                return Ok(Some(self.trace(lattice, node)));
+            }
+            if mark & DOOR != 0 {
+                self.heap.push(cost.saturating_add(errand.doors[&node]), node | THROUGH);
+            }
+            self.expanded += 1;
+            if self.expanded.is_multiple_of(LOOK_UP) && terrain.job.cancelled() {
+                return Ok(None);
+            }
+            if self.expanded > last {
+                return Err(TooLong);
+            }
+            if terrain.allowed >> layer & 1 == 1 {
+                for direction in 0..8u8 {
+                    let turn = if from < 8 {
+                        let bend = (direction + 8 - from) % 8;
+                        match bend.min(8 - bend) {
+                            0 => 0,
+                            1 => terrain.soft,
+                            2 => HARD_TURN,
+                            _ => continue,
+                        }
+                    } else {
+                        0
+                    };
+                    let (tx, ty) = (x + DX[direction as usize], y + DY[direction as usize]);
+                    if !window.holds(tx, ty) {
+                        continue;
+                    }
+                    let next = lattice.node(layer, tx, ty);
+                    let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
+                    let reached = cost.saturating_add(base * terrain.layer_cost[layer] / STEP + turn);
+                    if self.cell(next).cost <= reached {
+                        continue;
+                    }
+                    let Some(ground) = terrain.ground(next) else { continue };
+                    let alone = if alone(lattice, terrain.crowd[0], next, usize::from(direction)) { base * terrain.lone / STEP } else { 0 };
+                    self.improve(next, reached.saturating_add(ground + alone), direction, left(layer, tx, ty));
+                }
+            }
+            if from < 8 || from == START {
+                self.dive(terrain, errand, (layer, x, y), cost, distance);
+            }
+        }
+        Ok(None)
+    }
+
+    fn look_back(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>, distance: &mut Distance, most: usize) -> bool {
+        let lattice = terrain.lattice;
+        self.back.renew();
+        self.heap.clear();
+        let seeds = errand.goals.iter().map(|&goal| (goal, 0)).chain(errand.doors.iter().map(|(&door, &cost)| (door, cost)));
+        for (node, cost) in seeds {
+            let (_, x, y) = lattice.split(node);
+            if errand.window.holds(x, y) {
+                self.fall_back(node, cost, GOAL);
+            }
+        }
+        let mut settled: Vec<(u32, u32)> = Vec::new();
+        while settled.len() < most {
+            if settled.len() % LOOK_UP == LOOK_UP - 1 && terrain.job.cancelled() {
+                return false;
+            }
+            let Some((cost, node)) = self.heap.pop() else { break };
+            let cell = self.back.at(node);
+            if cost > cell.cost {
+                continue;
+            }
+            let goal = std::mem::replace(&mut cell.from, SETTLED) == GOAL;
+            settled.push((node, cost));
+            self.step_back(terrain, errand.window, node, cost, goal);
+        }
+        let sealed = settled.len() < most && !errand.sources.iter().any(|&(source, _)| self.back.at(source).from == SETTLED);
+        distance.start(errand.window, home(lattice, errand), terrain.via_cost);
+        while let Some((cost, node)) = self.heap.pop() {
+            if self.back.at(node).from != SETTLED {
+                distance.seed(lattice, node, cost);
+            }
+        }
+        distance.spread();
+        settled.into_iter().for_each(|(node, cost)| distance.seed(lattice, node, cost));
+        !sealed
+    }
+
+    fn step_back(&mut self, terrain: &Terrain<'_>, window: Bounds, node: u32, cost: u32, goal: bool) {
+        let lattice = terrain.lattice;
+        let (layer, x, y) = lattice.split(node);
+        let ground = terrain.ground(node);
+        if let Some(ground) = ground.filter(|_| terrain.allowed >> layer & 1 == 1) {
+            for direction in 0..8 {
+                let (tx, ty) = (x - DX[direction], y - DY[direction]);
+                if window.holds(tx, ty) {
+                    let base = if direction % 2 == 0 { STEP } else { DIAGONAL };
+                    self.fall_back(lattice.node(layer, tx, ty), cost.saturating_add(base * terrain.layer_cost[layer] / STEP + ground), START);
+                }
+            }
+        }
+        let spot = lattice.spot(x, y);
+        if let Some((hole, _)) = terrain.hole(spot).filter(|_| goal || (ground.is_some() && terrain.allowed >> layer & 1 == 1)) {
+            for other in (0..lattice.layers.len()).filter(|&other| other != layer) {
+                self.fall_back(lattice.node(other, x, y), cost.saturating_add(terrain.via_cost + hole), START);
+            }
+        }
+    }
+
+    fn fall_back(&mut self, node: u32, cost: u32, from: u8) {
+        let cell = self.back.at(node);
+        if cost < cell.cost && cell.from != SETTLED {
+            (cell.cost, cell.from) = (cost, from);
+            self.heap.push(cost, node);
+        }
+    }
+
+    fn dive(&mut self, terrain: &Terrain<'_>, errand: &Errand<'_>, (layer, x, y): (usize, i32, i32), cost: u32, distance: &Distance) {
+        let lattice = terrain.lattice;
+        let spot = lattice.spot(x, y);
+        let Some((hole, _)) = terrain.hole(spot).filter(|_| (errand.via_clear)(x, y)) else { return };
+        let cost = cost.saturating_add(terrain.via_cost + hole);
+        for other in (0..lattice.layers.len()).filter(|&other| other != layer) {
+            let node = lattice.node(other, x, y);
+            if self.cell(node).cost <= cost {
+                continue;
+            }
+            let goal = self.cell(node).mark & (GOAL | DOOR) != 0 || (errand.lands)(node);
+            if goal || (terrain.allowed >> other & 1 == 1 && terrain.ground(node).is_some()) {
+                self.improve(node, cost, 8 + layer as u8, distance.left(other, x, y));
+            }
+        }
+    }
+
+    fn trace(&mut self, lattice: &Lattice, end: u32) -> Vec<u32> {
+        let mut path = vec![end];
+        loop {
+            let node = path[path.len() - 1];
+            let (layer, x, y) = lattice.split(node);
+            path.push(match self.cell(node).from {
+                START => break,
+                from @ 0..8 => lattice.node(layer, x - DX[from as usize], y - DY[from as usize]),
+                from => lattice.node(usize::from(from - 8), x, y),
+            });
+        }
+        path.reverse();
+        path
+    }
+}
+
+fn home(lattice: &Lattice, errand: &Errand<'_>) -> Option<usize> {
+    let mut layers = errand.goals.iter().chain(errand.doors.keys()).chain(errand.pool).map(|&node| lattice.split(node).0);
+    let first = layers.next()?;
+    layers.all(|layer| layer == first).then_some(first)
+}
+
+pub(super) fn alone(lattice: &Lattice, crowd: &[u8], node: u32, direction: usize) -> bool {
+    let (layer, x, y) = lattice.split(node);
+    let (dx, dy) = (DX[(direction + 2) % 8], DY[(direction + 2) % 8]);
+    (1..=BESIDE).flat_map(|far| [far, -far]).all(|far| {
+        let (x, y) = (x + dx * far, y + dy * far);
+        !lattice.holds(x, y) || crowd[lattice.node(layer, x, y) as usize] == 0
+    })
+}
+
+impl Terrain<'_> {
+    fn passes(&self, wall: u16) -> bool {
+        wall == OPEN || wall == self.net
+    }
+
+    fn pressure(&self, crowd: &[u8], at: usize) -> u32 {
+        self.present * u32::from(crowd[at]).min(MANY) + u32::from(self.history[at])
+    }
+
+    pub(super) fn through(&self, stub: &Stub, astride: impl Fn(bool, [u32; 2]) -> usize) -> u32 {
+        let crowd = self.crowd[usize::from(stub.thin)];
+        let pressures = stub.beside.iter().map(|&ends| {
+            let [taken, history] = [ends.map(|end| u32::from(crowd[end as usize])), ends.map(|end| u32::from(self.history[end as usize]))].map(|[a, b]| a.min(b));
+            let others = if taken > 0 { astride(stub.thin, ends) as u32 } else { 0 };
+            self.present * others.min(MANY) + history
+        });
+        pressures.fold(stub.cost, u32::saturating_add)
+    }
+
+    pub(super) fn hole(&self, spot: usize) -> Option<(u32, bool)> {
+        let at = self.lattice.nodes() + spot;
+        let wide = self.passes(self.walls.via[spot]).then(|| (self.pressure(self.crowd[0], at), false));
+        let small = self.walls.small.as_ref().filter(|small| self.passes(small[spot])).map(|_| (SMALL + self.pressure(self.crowd[1], at), true));
+        wide.into_iter().chain(small).min()
+    }
+
+    fn wide(&self, at: usize) -> Option<u32> {
+        self.passes(self.walls.track[at]).then(|| self.pressure(self.crowd[0], at))
+    }
+
+    fn thin(&self, at: usize) -> Option<u32> {
+        self.walls.neck.as_ref().filter(|neck| self.passes(neck[at])).map(|_| NECK + self.pressure(self.crowd[1], at))
+    }
+
+    fn ground(&self, node: u32) -> Option<u32> {
+        let at = node as usize;
+        match self.wide(at) {
+            Some(wide) if wide <= NECK => Some(wide),
+            Some(wide) => Some(self.thin(at).map_or(wide, |thin| thin.min(wide))),
+            None => self.thin(at),
+        }
+    }
+
+    pub(super) fn narrows(&self, node: u32) -> bool {
+        let at = node as usize;
+        match (self.wide(at), self.thin(at)) {
+            (Some(wide), Some(thin)) => thin < wide,
+            (wide, _) => wide.is_none(),
+        }
+    }
+}

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use crate::io_error::IoError;
 use super::metadata::RemoteProviderMetadata;
 use super::models::{PartAsset, PartManifest};
 use super::settings::RemoteProviderSettings;
@@ -30,7 +31,7 @@ pub struct FetchedAsset {
     pub payload: Vec<u8>,
 }
 
-pub type FetchHandler = Box<dyn Fn(&str) -> Result<FetchResponse, String>>;
+pub type FetchHandler = Box<dyn Fn(&str) -> Result<FetchResponse, IoError>>;
 
 pub struct SymbolDownloadManager {
     handler: Option<FetchHandler>,
@@ -38,7 +39,7 @@ pub struct SymbolDownloadManager {
 
 const ASSET_LIMIT: u64 = 1 << 30;
 
-fn default_fetch(url: &str, declared_size: u64) -> Result<FetchResponse, String> {
+fn default_fetch(url: &str, declared_size: u64) -> Result<FetchResponse, IoError> {
     let headers = [("User-Agent".to_owned(), "KiCad-RemoteProvider/1.0".to_owned())];
     let (status_code, received, within_limit) = get_with_headers(url, &headers, false, declared_size.min(ASSET_LIMIT))?;
     let payload = within_limit.unwrap_or_default();
@@ -46,14 +47,14 @@ fn default_fetch(url: &str, declared_size: u64) -> Result<FetchResponse, String>
     Ok(FetchResponse { status_code, content_type, payload })
 }
 
-fn validate_asset_url(provider: &RemoteProviderMetadata, url: &str) -> Result<(), String> {
+fn validate_asset_url(provider: &RemoteProviderMetadata, url: &str) -> Result<(), IoError> {
     validate_remote_url_security(url, provider.allow_insecure_localhost, "Remote asset URL")?;
     let asset_origin = normalized_url_origin(url);
     let api_origin = normalized_url_origin(&provider.api_base_url);
     let panel_origin = normalized_url_origin(&provider.panel_url);
     let allowed = (!api_origin.is_empty() && asset_origin == api_origin) || (!panel_origin.is_empty() && asset_origin == panel_origin);
     if asset_origin.is_empty() || !allowed {
-        return Err("Remote asset URL origin must match the selected provider.".to_owned());
+        return Err(IoError::new("Remote asset URL origin must match the selected provider."));
     }
     Ok(())
 }
@@ -69,35 +70,35 @@ impl SymbolDownloadManager {
         SymbolDownloadManager { handler: Some(handler) }
     }
 
-    pub fn download_and_verify(&self, provider: &RemoteProviderMetadata, asset: &PartAsset, remaining_budget: i64) -> Result<FetchedAsset, String> {
+    pub fn download_and_verify(&self, provider: &RemoteProviderMetadata, asset: &PartAsset, remaining_budget: i64) -> Result<FetchedAsset, IoError> {
         if asset.size_bytes <= 0 {
-            return Err("Remote asset manifest declared an invalid size.".to_owned());
+            return Err(IoError::new("Remote asset manifest declared an invalid size."));
         }
         if asset.sha256.is_empty() {
-            return Err("Remote asset manifest must declare sha256 for URL-based downloads.".to_owned());
+            return Err(IoError::new("Remote asset manifest must declare sha256 for URL-based downloads."));
         }
         validate_asset_url(provider, &asset.download_url)?;
         if remaining_budget >= 0 && asset.size_bytes > remaining_budget {
-            return Err("Remote asset exceeds the provider download limit.".to_owned());
+            return Err(IoError::new("Remote asset exceeds the provider download limit."));
         }
         let response = match &self.handler {
             Some(handler) => handler(&asset.download_url),
             None => default_fetch(&asset.download_url, asset.size_bytes as u64),
         }?;
         if !(200..300).contains(&response.status_code) {
-            return Err(format!("Remote download failed with HTTP {}.", response.status_code));
+            return Err(IoError::new(format!("Remote download failed with HTTP {}.", response.status_code)));
         }
         if response.content_type != asset.content_type {
-            return Err("Remote asset content type did not match the manifest.".to_owned());
+            return Err(IoError::new("Remote asset content type did not match the manifest."));
         }
         if response.payload.len() as i64 != asset.size_bytes {
-            return Err("Remote asset size did not match the manifest.".to_owned());
+            return Err(IoError::new("Remote asset size did not match the manifest."));
         }
         if remaining_budget >= 0 && response.payload.len() as i64 > remaining_budget {
-            return Err("Remote asset exceeds the remaining download limit.".to_owned());
+            return Err(IoError::new("Remote asset exceeds the remaining download limit."));
         }
         if !asset.sha256.is_empty() && !sha256_hex(&response.payload).eq_ignore_ascii_case(&asset.sha256) {
-            return Err("Remote asset digest did not match the manifest.".to_owned());
+            return Err(IoError::new("Remote asset digest did not match the manifest."));
         }
         Ok(FetchedAsset { content_type: response.content_type, payload: response.payload })
     }
@@ -115,15 +116,15 @@ pub fn remote_library_prefix(settings: &RemoteProviderSettings) -> String {
     sanitize_remote_file_component(&prefix, "remote", true)
 }
 
-pub fn write_remote_binary_file(output: &Path, payload: &[u8]) -> Result<(), String> {
+pub fn write_remote_binary_file(output: &Path, payload: &[u8]) -> Result<(), IoError> {
     if payload.is_empty() {
-        return Err("Payload was empty.".to_owned());
+        return Err(IoError::new("Payload was empty."));
     }
     if let Some(directory) = output.parent().filter(|directory| !directory.is_dir()) {
-        std::fs::create_dir_all(directory).map_err(|_| format!("Unable to create '{}'.", directory.display()))?;
+        std::fs::create_dir_all(directory).map_err(|_| IoError::new(format!("Unable to create '{}'.", directory.display())))?;
     }
-    let mut file = std::fs::File::create(output).map_err(|_| format!("Unable to open '{}' for writing.", output.display()))?;
-    std::io::Write::write_all(&mut file, payload).map_err(|_| format!("Failed to write '{}'.", output.display()))
+    let mut file = std::fs::File::create(output).map_err(|_| IoError::new(format!("Unable to open '{}' for writing.", output.display())))?;
+    std::io::Write::write_all(&mut file, payload).map_err(|_| IoError::new(format!("Failed to write '{}'.", output.display())))
 }
 
 fn normalized(path: &Path) -> PathBuf {
@@ -141,30 +142,30 @@ fn normalized(path: &Path) -> PathBuf {
     clean
 }
 
-pub fn ensure_remote_destination_root(settings: &RemoteProviderSettings, variables: &BTreeMap<String, String>) -> Result<PathBuf, String> {
+pub fn ensure_remote_destination_root(settings: &RemoteProviderSettings, variables: &BTreeMap<String, String>) -> Result<PathBuf, IoError> {
     let destination = if settings.destination_dir.is_empty() { RemoteProviderSettings::default_destination_dir() } else { settings.destination_dir.clone() };
     let destination = expand_env_substitutions(&destination, variables);
     let destination = destination.trim();
     if destination.is_empty() {
-        return Err("Destination directory is not configured.".to_owned());
+        return Err(IoError::new("Destination directory is not configured."));
     }
     let directory = normalized(Path::new(destination));
     if !directory.is_dir() {
-        std::fs::create_dir_all(&directory).map_err(|_| format!("Unable to create directory '{}'.", directory.display()))?;
+        std::fs::create_dir_all(&directory).map_err(|_| IoError::new(format!("Unable to create directory '{}'.", directory.display())))?;
     }
     Ok(directory)
 }
 
-pub fn ensure_remote_library_entry(table_file: &Path, table_type: LibraryTableType, nickname: &str, library_path: &str) -> Result<(), String> {
+pub fn ensure_remote_library_entry(table_file: &Path, table_type: LibraryTableType, nickname: &str, library_path: &str) -> Result<(), IoError> {
     let mut table = if table_file.is_file() {
-        LibraryTable::read(table_file, table_type).map_err(|error| error.to_string())?
+        LibraryTable::read(table_file, table_type)?
     } else {
         LibraryTable { table_type, version: None, rows: Vec::new() }
     };
     if let Some(row) = table.rows.iter_mut().find(|row| row.nickname == nickname) {
         if row.uri != library_path {
             row.uri = library_path.to_owned();
-            crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| "Failed to update the library table.".to_owned())?;
+            crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| IoError::new("Failed to update the library table."))?;
         }
         return Ok(());
     }
@@ -176,13 +177,13 @@ pub fn ensure_remote_library_entry(table_file: &Path, table_type: LibraryTableTy
         description: "Remote download".to_owned(),
         ..LibraryTableRow::default()
     });
-    crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| "Failed to save the library table.".to_owned())
+    crate::atomic_file::write_text(table_file, &table.write()).map_err(|_| IoError::new("Failed to save the library table."))
 }
 
-pub fn save_remote_symbol_to_library(library_file: &Path, symbol: LibSymbol) -> Result<(), String> {
+pub fn save_remote_symbol_to_library(library_file: &Path, symbol: LibSymbol) -> Result<(), IoError> {
     let mut library = if library_file.is_file() {
-        let text = std::fs::read_to_string(library_file).map_err(|_| "Unable to save the downloaded symbol.".to_owned())?;
-        parse_symbol_lib(&text).map_err(|_| "Unable to save the downloaded symbol.".to_owned())?
+        let text = std::fs::read_to_string(library_file).map_err(|_| IoError::new("Unable to save the downloaded symbol."))?;
+        parse_symbol_lib(&text).map_err(|_| IoError::new("Unable to save the downloaded symbol."))?
     } else {
         SymbolLib { version: crate::backplane::symbol_lib_file_version(), generator_version: crate::backplane::generator_version().to_owned(), symbols: Vec::new(), kicad11: None }
     };
@@ -191,17 +192,17 @@ pub fn save_remote_symbol_to_library(library_file: &Path, symbol: LibSymbol) -> 
         None => library.symbols.push(symbol),
     }
     if let Some(directory) = library_file.parent().filter(|directory| !directory.is_dir()) {
-        std::fs::create_dir_all(directory).map_err(|_| format!("Unable to create '{}'.", library_file.display()))?;
+        std::fs::create_dir_all(directory).map_err(|_| IoError::new(format!("Unable to create '{}'.", library_file.display())))?;
     }
-    crate::atomic_file::write_text(library_file, &write_symbol_lib(&library)).map_err(|_| "Unable to save the downloaded symbol.".to_owned())
+    crate::atomic_file::write_text(library_file, &write_symbol_lib(&library)).map_err(|_| IoError::new("Unable to save the downloaded symbol."))
 }
 
-pub fn load_remote_symbol_from_payload(payload: &[u8], lib_item_name: &str) -> Result<LibSymbol, String> {
+pub fn load_remote_symbol_from_payload(payload: &[u8], lib_item_name: &str) -> Result<LibSymbol, IoError> {
     if payload.is_empty() {
-        return Err("Symbol payload was empty.".to_owned());
+        return Err(IoError::new("Symbol payload was empty."));
     }
-    let library = parse_symbol_lib(&String::from_utf8_lossy(payload)).map_err(|error| format!("Unable to decode the symbol payload: {error}"))?;
-    library.symbol(lib_item_name).cloned().ok_or_else(|| "Symbol payload did not include the expected symbol.".to_owned())
+    let library = parse_symbol_lib(&String::from_utf8_lossy(payload)).map_err(|error| IoError::new(format!("Unable to decode the symbol payload: {error}")))?;
+    library.symbol(lib_item_name).cloned().ok_or(IoError::new("Symbol payload did not include the expected symbol."))
 }
 
 pub fn build_remote_lib_id(prefix: &str, resolved_library: &str, resolved_item_name: &str) -> LibId {
@@ -221,19 +222,19 @@ pub fn apply_footprint_links(symbol: &mut LibSymbol, links: &[LibId]) {
     }
 }
 
-fn validate_symbol_payload(payload: &[u8], expected_symbol_name: &str) -> Result<(), String> {
+fn validate_symbol_payload(payload: &[u8], expected_symbol_name: &str) -> Result<(), IoError> {
     if expected_symbol_name.is_empty() {
         return Ok(());
     }
     if payload.is_empty() {
-        return Err("Downloaded symbol payload was empty.".to_owned());
+        return Err(IoError::new("Downloaded symbol payload was empty."));
     }
     let text = String::from_utf8_lossy(payload);
     if !text.contains("(kicad_symbol_lib") {
-        return Err("Downloaded symbol payload was not a KiCad symbol library.".to_owned());
+        return Err(IoError::new("Downloaded symbol payload was not a KiCad symbol library."));
     }
     if !text.contains(&format!("(symbol \"{expected_symbol_name}\"")) {
-        return Err(format!("Downloaded symbol payload did not include expected symbol '{expected_symbol_name}'."));
+        return Err(IoError::new(format!("Downloaded symbol payload did not include expected symbol '{expected_symbol_name}'.")));
     }
     Ok(())
 }
@@ -250,7 +251,7 @@ pub struct ImportedSymbol {
     pub symbol_name: String,
 }
 
-pub type LibraryRegistrar = Box<dyn FnMut(LibraryTableType, &Path, &str) -> Result<(), String>>;
+pub type LibraryRegistrar = Box<dyn FnMut(LibraryTableType, &Path, &str) -> Result<(), IoError>>;
 
 pub struct ImportJob {
     pub downloader: SymbolDownloadManager,
@@ -260,7 +261,7 @@ pub struct ImportJob {
 }
 
 impl ImportJob {
-    pub fn import(&mut self, provider: &RemoteProviderMetadata, context: &ImportContext, manifest: &PartManifest, place_symbol: bool) -> Result<Option<ImportedSymbol>, String> {
+    pub fn import(&mut self, provider: &RemoteProviderMetadata, context: &ImportContext, manifest: &PartManifest, place_symbol: bool) -> Result<Option<ImportedSymbol>, IoError> {
         let base_dir = ensure_remote_destination_root(&self.settings, &self.variables)?;
         let mut remaining_budget = provider.max_download_bytes;
         let prefix = remote_library_prefix(&self.settings);
@@ -272,7 +273,7 @@ impl ImportJob {
         let others: Vec<usize> = (0..manifest.assets.len()).filter(|index| !footprints.contains(index) && !symbols.contains(index)).collect();
         let mut footprint_links: Vec<LibId> = Vec::new();
 
-        let download = |index: usize, remaining: &mut i64, downloader: &SymbolDownloadManager| -> Result<FetchedAsset, String> {
+        let download = |index: usize, remaining: &mut i64, downloader: &SymbolDownloadManager| -> Result<FetchedAsset, IoError> {
             let fetched = downloader.download_and_verify(provider, &manifest.assets[index], *remaining)?;
             *remaining -= manifest.assets[index].size_bytes;
             Ok(fetched)
@@ -325,7 +326,7 @@ impl ImportJob {
             loaded.name = symbol_name.clone();
             loaded.lib_id = LibId { lib_nickname: nickname.clone(), item_name: symbol_name.clone() };
             apply_footprint_links(&mut loaded, &footprint_links);
-            std::fs::create_dir_all(&symbol_dir).map_err(|_| format!("Unable to create '{}'.", symbol_dir.display()))?;
+            std::fs::create_dir_all(&symbol_dir).map_err(|_| IoError::new(format!("Unable to create '{}'.", symbol_dir.display())))?;
             if let Some(registrar) = self.registrar.as_mut() {
                 registrar(LibraryTableType::Symbol, &out_file, &nickname)?;
                 save_remote_symbol_to_library(&out_file, loaded)?;
@@ -339,7 +340,7 @@ impl ImportJob {
         }
 
         if place_symbol && imported.is_none() {
-            return Err("No symbol asset was available to place.".to_owned());
+            return Err(IoError::new("No symbol asset was available to place."));
         }
         Ok(imported)
     }

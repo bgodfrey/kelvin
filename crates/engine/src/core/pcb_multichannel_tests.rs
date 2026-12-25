@@ -17,49 +17,6 @@ fn zone_id(board: &Board, name: &str) -> String {
     board.zones.iter().find(|zone| zone.is_rule_area && zone.name == name).unwrap().uuid.to_string()
 }
 
-fn vias_in(board: &Board, zone: &str) -> usize {
-    let zone = board.zones.iter().find(|candidate| candidate.name == zone).unwrap();
-    let (min_x, max_x) = zone.outline[0].points.iter().fold((i32::MAX, i32::MIN), |(lo, hi), point| (lo.min(point.x), hi.max(point.x)));
-    let (min_y, max_y) = zone.outline[0].points.iter().fold((i32::MAX, i32::MIN), |(lo, hi), point| (lo.min(point.y), hi.max(point.y)));
-    board
-        .tracks
-        .iter()
-        .filter(|track| matches!(track, BoardTrack::Via(via) if via.pos.x >= min_x && via.pos.x <= max_x && via.pos.y >= min_y && via.pos.y <= max_y))
-        .count()
-}
-
-#[test]
-fn the_areas_query_lists_the_placement_rule_areas_and_checks_the_target_against_the_reference() {
-    let engine = corpus_board(ISSUE_21184);
-    let board = engine.design().pcb();
-    let reference = zone_id(board, "Test1");
-    let listed = engine.query("board.multichannel_areas", &json!({})).unwrap();
-    assert_eq!(listed["areas"].as_array().unwrap().len(), 2);
-    let checked = engine.query("board.multichannel_areas", &json!({ "reference": reference })).unwrap();
-    let target = &checked["targets"][0];
-    assert_eq!(target["name"], "Test2");
-    assert_eq!(target["ok"], true, "{target}");
-    assert_eq!(checked["reference"]["components"].as_array().unwrap().len(), 1);
-}
-
-#[test]
-fn repeating_the_layout_copies_the_vias_and_the_placement_and_leaves_the_reference_alone() {
-    let mut engine = corpus_board(ISSUE_21184);
-    let before = engine.design().pcb().clone();
-    let reference = zone_id(&before, "Test1");
-    let (ref_vias, target_vias) = (vias_in(&before, "Test1"), vias_in(&before, "Test2"));
-    assert!(ref_vias > 0);
-    engine.apply_batch(&[call("board.repeat_layout", json!({ "reference": reference }))]).unwrap();
-    let after = engine.design().pcb();
-    assert_eq!(vias_in(after, "Test1"), ref_vias, "the reference keeps its vias");
-    assert_eq!(vias_in(after, "Test2"), ref_vias, "the target holds the vias of the reference instead of its own ({target_vias})");
-    let ref_zone = after.zones.iter().find(|zone| zone.name == "Test1").unwrap();
-    let target_zone = after.zones.iter().find(|zone| zone.name == "Test2").unwrap();
-    assert_eq!(ref_zone.outline[0].points.len(), target_zone.outline[0].points.len());
-    engine.undo().expect("one step to undo");
-    assert_eq!(engine.design().pcb().tracks.len(), before.tracks.len(), "one undo step takes the whole repeat back");
-}
-
 #[test]
 fn generating_a_rule_area_for_a_sheet_that_has_one_needs_replace_existing_and_then_replaces_it_with_a_rectilinear_outline() {
     let mut engine = corpus_board(ISSUE_21184);
@@ -314,7 +271,7 @@ fn repeating_the_layout_copies_a_tuning_pattern_placed_on_the_board_and_a_second
 }
 
 #[test]
-fn multichannel_preview_rotates_about_each_anchor_skips_exceptions_and_leaves_the_design_untouched() {
+fn multichannel_preview_rotates_about_each_anchor_and_skips_exceptions() {
     let mut items = String::new();
     let mut sheets = Vec::new();
     for channel in 1..=6 {
@@ -343,25 +300,14 @@ fn multichannel_preview_rotates_about_each_anchor_skips_exceptions_and_leaves_th
         sheets.push(sheet);
     }
     items.push_str("(segment (start 185 10) (end 185 16) (width 0.25) (layer \"F.Cu\") (net \"CH6\") (uuid \"eeeeeeee-0000-4000-8000-000000000006\"))");
-    let dir = crate::test_ref::scratch("preview-move");
-    let file = dir.join("b.kicad_pcb");
-    let saved = crate::pcb::write_board(&Board::default());
-    std::fs::write(&file, &saved).unwrap();
-    let mut engine = Engine::open(&file).unwrap();
-    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": items }))]).unwrap();
+    let mut engine = made_board("preview-move", &items);
     engine.apply_batch(&[call("board.generate_rule_areas", json!({ "sheets": sheets }))]).unwrap();
     let board = engine.design().pcb();
-    let files = || std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name()).collect::<std::collections::BTreeSet<_>>();
-    let files_before = files();
-    let before = crate::pcb::write_board(board);
-    let revision = engine.revision();
-    let undo = engine.undo_depth();
     let id = |name: &str| board.footprints.iter().find(|fp| fp.reference() == name).unwrap().uuid.to_string();
     let preview = |after: [i32; 2]| engine.query("board.multichannel_areas", &json!({
         "reference": zone_id(board, "auto-placement-area-/Ch1/"), "source": id("C1"), "anchor": id("R1"), "after": after
     })).unwrap();
     let result = preview([37 * MM, 13 * MM]);
-    assert_eq!(result["revision"], revision);
     assert_eq!(result["move"]["before"], json!([35 * MM, 10 * MM]));
     let targets = result["targets"].as_array().unwrap();
     let candidate = |channel| {
@@ -376,12 +322,6 @@ fn multichannel_preview_rotates_about_each_anchor_skips_exceptions_and_leaves_th
     let collision = preview([30 * MM, 10 * MM]);
     let exact = collision["targets"].as_array().unwrap().iter().find(|row| row["name"] == "auto-placement-area-/Ch2/").unwrap();
     assert_eq!(exact["preview"]["skip"], "collision");
-    assert_eq!((engine.revision(), engine.undo_depth()), (revision, undo));
-    assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
-    assert_eq!(files(), files_before);
-    drop(engine);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

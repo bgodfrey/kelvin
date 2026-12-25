@@ -31,7 +31,7 @@ impl FieldText {
         if let Some(nm) = args.opt_int("size")
             && !(MIN_TEXT_SIZE..=MAX_TEXT_SIZE).contains(&nm)
         {
-            return Err(CommandError::argument("size", "must be from 1 mil to 10 inches".to_string()));
+            return Err(CommandError::bad_argument("size", "must be from 1 mil to 10 inches"));
         }
         Ok(FieldText {
             show_name: args.opt_bool("show_name"),

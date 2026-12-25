@@ -190,7 +190,7 @@ pub fn regrade(folder: &Path) -> Result<Value, String> {
     let text = fs::read_to_string(folder.join("job.json")).map_err(|e| format!("read {}: {e}", folder.join("job.json").display()))?;
     let job: Job = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", folder.join("job.json").display()))?;
     let kept = fs::read_to_string(folder.join("run.json")).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    let stop = kept.as_ref().and_then(|record| record["stop"].as_str()).unwrap_or("success").to_string();
+    let stop = kept.as_ref().and_then(|record| record["stop"].as_str()).unwrap_or("success");
     let graded = grade(folder, &job, &stop)?;
     if let Some(mut record) = kept {
         record["grade"] = graded.clone();

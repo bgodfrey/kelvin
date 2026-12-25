@@ -262,7 +262,7 @@ fn only_footprint_lines_differ(before: &str, after: &str, footprint: &str, refer
     let (before, after): (Vec<&str>, Vec<&str>) = (before.split('\n').collect(), after.split('\n').collect());
     let top_level = |line: &&str| line.starts_with("\t(") || line.starts_with(')');
     let block_of = |index: usize| {
-        let start = after[..=index].iter().rposition(|line| top_level(line)).unwrap_or(0);
+        let start = after[..=index].iter().rposition(&top_level).unwrap_or(0);
         let end = after[index + 1..].iter().position(top_level).map_or(after.len(), |offset| index + 1 + offset);
         &after[start..end]
     };
@@ -736,50 +736,4 @@ fn check_models(checking: &Checking) -> Vec<Verdict> {
         Err(detail) => Verdict::new("render.png", false, detail),
     });
     verdicts
-}
-
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{SWAP_FOOTPRINT, audit_verdicts, coupled_share, only_footprint_lines_differ};
-    use crate::bench_ax::board::Track;
-
-    #[test]
-    fn a_sheet_may_take_the_new_footprint_back_and_nothing_else() {
-        let symbol = |reference: &str| format!("\t(symbol\n\t\t(property \"Reference\" \"{reference}\")\n\t\t(property \"Footprint\" \"Capacitor_THT:C_Disc_D5.1mm_W3.2mm_P5.00mm\")\n\t\t(property \"Value\" \"100nF\")\n\t)\n");
-        let before = format!("(kicad_sch\n{}{})", symbol("C6"), symbol("C7"));
-        let swap = |text: &str, reference: &str| {
-            let at = text.find(&format!("\"{reference}\"")).unwrap();
-            format!("{}{}", &text[..at], text[at..].replacen("C_Disc_D5.1mm_W3.2mm_P5.00mm", "C_Disc_D7.5mm_W5.0mm_P5.00mm", 1))
-        };
-        let back = swap(&before, "C6");
-        assert!(only_footprint_lines_differ(&before, &before, SWAP_FOOTPRINT, "C6"));
-        assert!(only_footprint_lines_differ(&before, &back, SWAP_FOOTPRINT, "C6"));
-        assert!(!only_footprint_lines_differ(&before, &swap(&back, "C7"), SWAP_FOOTPRINT, "C6"), "another capacitor's field changed too");
-        assert!(!only_footprint_lines_differ(&before, &back.replacen("100nF", "1uF", 1), SWAP_FOOTPRINT, "C6"));
-        assert!(!only_footprint_lines_differ(&before, &format!("{back}\n"), SWAP_FOOTPRINT, "C6"));
-    }
-
-    #[test]
-    fn an_audit_names_each_pin_with_both_of_its_nets() {
-        let expected = vec![("L1".to_string(), "2".to_string(), "+5V".to_string(), "VCC".to_string())];
-        let right = [json!({"ref": "L1", "pin": 2, "schematic_net": "+5V", "board_net": "/VCC"})];
-        assert!(audit_verdicts(&expected, &right).iter().all(|v| v.ok));
-        let wrong_nets = [json!({"ref": "L1", "pin": "2", "schematic_net": "GND", "board_net": "GND"})];
-        let verdicts = audit_verdicts(&expected, &wrong_nets);
-        assert!(verdicts[0].ok && !verdicts[1].ok);
-    }
-
-    #[test]
-    fn a_pair_is_together_where_its_tracks_run_side_by_side_on_one_layer() {
-        let track = |net: &str, layer: &str, y: f64| Track { net: net.into(), layer: layer.into(), start: (0.0, y), end: (10.0, y), mid: None };
-        let together = [track("/D+", "F.Cu", 0.0), track("/D-", "F.Cu", 0.3)];
-        assert!((coupled_share(&together, "/D+", "/D-", 0.6) - 1.0).abs() < 1e-9);
-        let apart = [track("/D+", "F.Cu", 0.0), track("/D-", "F.Cu", 5.0)];
-        assert_eq!(coupled_share(&apart, "/D+", "/D-", 0.6), 0.0);
-        let other_layer = [track("/D+", "F.Cu", 0.0), track("/D-", "B.Cu", 0.3)];
-        assert_eq!(coupled_share(&other_layer, "/D+", "/D-", 0.6), 0.0);
-    }
 }

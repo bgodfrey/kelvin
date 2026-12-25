@@ -467,7 +467,7 @@ fn columns(s: &State, pane: &SearchPane) -> El {
     let mut line = row().h(ROW_H).px(8.0).pr(16.0).gap(8.0).items_center();
     for (index, name) in pane.shown.iter().map(|&index| (index, &pane.columns[index])) {
         let sorted = pane.sort == Some(index);
-        let label = row().gap(crate::theme::step::HALF).items_center().min_w(0.0).child(Cut::Middle.text(name.clone()).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, pane.ascending)));
+        let label = row().gap(crate::theme::step::HALF).items_center().min_w(0.0).child(Cut::Middle.text(name).font(ty::LABEL_STRONG).color(if sorted { c.ink } else { c.ink_muted }).min_w(0.0)).children(sorted.then(|| super::chrome::sort_mark(c, pane.ascending)));
         line = line.child(slot(pane.view, pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));
     }
     line

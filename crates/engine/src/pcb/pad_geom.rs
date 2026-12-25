@@ -72,7 +72,7 @@ impl Padstack {
 
     pub fn round_rect_radius(&self, layer: PcbLayerId) -> i32 {
         let shape = &self.copper_layer(layer).shape;
-        ki_round(shape.size.x.min(shape.size.y) as f64 * shape.round_rect_radius_ratio)
+        ki_round(f64::from(shape.size.x.min(shape.size.y)) * shape.round_rect_radius_ratio)
     }
 }
 
@@ -274,7 +274,7 @@ impl Pad {
             }
         }
         let drill = self.padstack.drill.size;
-        radius.max(ki_round(drill.x as f64 / 2.0)).max(ki_round(drill.y as f64 / 2.0))
+        radius.max(ki_round(f64::from(drill.x) / 2.0)).max(ki_round(f64::from(drill.y) / 2.0))
     }
 
     pub fn hit_test_on_layer(&self, position: V2, accuracy: i32, layer: PcbLayerId, max_error: i32) -> bool {

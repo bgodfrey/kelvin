@@ -83,22 +83,6 @@ fn a_half_millimetre_entry_leaves_the_rest_of_the_wide_track_unchanged() {
 }
 
 #[test]
-fn silk_and_hole_penalties_are_independent_and_end_at_the_keepout_boundary() {
-    let (engine, _) = on_disk(
-        "dfm-silk",
-        r#"
-        (footprint "Package_Test:Hole" (layer "F.Cu") (at 100 100) (uuid "31876543-0000-4000-8000-000000000004")
-        (property "Reference" "H1" (at 4 0) (layer "F.SilkS") (effects (font (size 0.5 0.5)(thickness 0.1))))
-        (pad "" np_thru_hole circle (at 0 0) (size 1 1) (drill 1) (layers "*.Cu") (uuid "31876543-0000-4000-8000-000000000005")))"#,
-        "",
-        "{}",
-    );
-    let map = keepouts::Keepouts::new(engine.design().pcb());
-    let cost = |x| map.extra(V2::new(x, 100_000_000));
-    assert_eq!([cost(100_999_999), cost(101_000_000), cost(104_000_000), cost(106_000_000)], [8, 0, 6, 0]);
-}
-
-#[test]
 fn a_silk_via_moves_both_legs_one_grid_step_outside_the_reference() {
     let (engine, _) = on_disk(
         "dfm-via-move",

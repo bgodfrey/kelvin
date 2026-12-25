@@ -127,7 +127,7 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 fn place_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
     let [x, y] = args.point("at");
-    let at = commit.design().offset(doc, x, y).map_err(|_| CommandError::argument("at", "the point is out of range".to_string()))?;
+    let at = commit.design().offset(doc, x, y).map_err(|_| CommandError::bad_argument("at", "the point is out of range"))?;
     let (kind, size, drill) = (args.opt_text("type"), extent(args, "size")?, extent(args, "drill")?);
     let state = commit.design().footprint_editor.clone();
     let original = commit.design().library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved.clone());
@@ -140,7 +140,7 @@ fn place_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         set_new_pad(&mut pad, kind, size, drill)?;
         match args.opt_text("number") {
             Some(number) if !number.is_empty() && !pad.can_have_number() => {
-                return Err(CommandError::argument("number", "a pad of this type has no number".to_string()));
+                return Err(CommandError::bad_argument("number", "a pad of this type has no number"));
             }
             Some(number) => pad.number = number.to_string(),
             None if pad.can_have_number() => pad.number = next_pad_number(footprint, args.text("last_pad_number")),
@@ -159,7 +159,7 @@ fn extent(args: &Args, name: &str) -> Result<Option<V2>, CommandError> {
     args.opt_point(name)
         .map(|[x, y]| match (i32::try_from(x), i32::try_from(y)) {
             (Ok(x), Ok(y)) if x > 0 && y > 0 => Ok(V2::new(x, y)),
-            _ => Err(CommandError::argument(name, "expected [width, height] above zero".to_string())),
+            _ => Err(CommandError::bad_argument(name, "expected [width, height] above zero")),
         })
         .transpose()
 }
@@ -180,18 +180,18 @@ fn set_new_pad(pad: &mut Pad, kind: Option<&str>, size: Option<V2>, drill: Optio
     let has_hole = matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth);
     if let Some(drill) = drill {
         if !has_hole {
-            return Err(CommandError::argument("drill", "only through_hole and npth pads have a hole".to_string()));
+            return Err(CommandError::bad_argument("drill", "only through_hole and npth pads have a hole"));
         }
         pad.padstack.drill.size = drill;
         pad.padstack.drill.shape = if drill.x == drill.y { DrillShape::Circle } else { DrillShape::Oblong };
     }
     if kind.is_some() && has_hole && pad.padstack.drill.size.x <= 0 {
-        return Err(CommandError::argument("drill", "a pad of this type needs a hole".to_string()));
+        return Err(CommandError::bad_argument("drill", "a pad of this type needs a hole"));
     }
     if let Some(size) = size {
         for layer in pad.padstack.unique_layers() {
             if pad.shape(layer) == PadShape::Circle && size.x != size.y {
-                return Err(CommandError::argument("size", "a circular pad takes equal width and height".to_string()));
+                return Err(CommandError::bad_argument("size", "a circular pad takes equal width and height"));
             }
             pad.padstack.set_size(size, layer);
         }
@@ -212,7 +212,7 @@ fn renumber_pads(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = args.ids("ids");
     pad_ids(commit, ids)?;
     let doc = children_document(commit.design(), ids)?;
-    let number = |name: &str| i32::try_from(args.int(name)).map_err(|_| CommandError::argument(name, "the number is out of range".to_string()));
+    let number = |name: &str| i32::try_from(args.int(name)).map_err(|_| CommandError::bad_argument(name, "the number is out of range"));
     let params = SequentialPadEnumeration { start: number("start")?, step: number("step")?, prefix: args.text("prefix").to_string() };
     modify_footprint(commit, doc, |footprint| {
         enumerate_pads(footprint, ids, &params);

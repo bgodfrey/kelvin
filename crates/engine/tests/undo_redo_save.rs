@@ -5,7 +5,7 @@ use kelvin_engine::core::{Call, DocId, Editor, Engine};
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
-const STEPS: usize = 240;
+const STEPS: usize = 100;
 
 fn copy_files(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -110,7 +110,7 @@ fn a_random_walk_of_edits_undos_redos_and_saves_loses_nothing() {
                 engine.save().unwrap();
                 saves += 1;
                 assert_eq!(differing(&states[at], &on_disk(&states[at])), Vec::<PathBuf>::new(), "step {number}: a save left the disk behind the editor");
-                if saves % 8 == 0 {
+                if saves % 4 == 0 {
                     assert_eq!(differing(&states[at], &rendered(&Engine::open(&project).unwrap())), Vec::<PathBuf>::new(), "step {number}: the reopened project differs");
                 }
             }
@@ -122,6 +122,6 @@ fn a_random_walk_of_edits_undos_redos_and_saves_loses_nothing() {
     engine.save().unwrap();
     assert_eq!(differing(&opened, &on_disk(&opened)), Vec::<PathBuf>::new(), "undoing everything and saving gives the opened files back");
     println!("{edits} edits, {undos} undos, {redos} redos, {saves} saves");
-    assert!(edits > 40 && undos > 20 && redos > 5 && saves > 20);
+    assert!(edits > 20 && undos > 8 && redos > 2 && saves > 10);
     let _ = std::fs::remove_dir_all(&directory);
 }

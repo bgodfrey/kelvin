@@ -342,6 +342,10 @@ impl Plan {
             return None;
         }
         merged.extend(taken);
+        let ordered: HashSet<u8> = merged.iter().filter(|noted| self.order(&noted.violation, expr).is_some()).map(|noted| noted.violation.provider).collect();
+        if merged.iter().any(|noted| ordered.contains(&noted.violation.provider) && self.order(&noted.violation, expr).is_none()) {
+            return None;
+        }
         merged.sort_by_key(|noted| self.order(&noted.violation, expr).unwrap_or((noted.violation.provider, 0, i32::MIN, 0, 0)));
         Some(merged)
     }

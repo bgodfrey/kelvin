@@ -13,7 +13,7 @@ use super::pns_joint::{HashTag, Joint};
 use super::pns_layerset::PnsLayerRange;
 use super::pns_line::Line;
 use super::pns_link_holder::LinkHolder;
-use super::pns_node::{CollisionSearchOptions, NodeId, World};
+use super::pns_node::{NodeId, World};
 use super::pns_router::RouterIface;
 
 const FOLLOW_BRANCH_TIMEOUT_MS: u64 = 500;
@@ -326,7 +326,6 @@ impl<'r> Topology<'r> {
     ) -> Cluster {
         let mut cluster = Cluster::default();
         let mut pending = VecDeque::new();
-        let opts = CollisionSearchOptions { different_nets_only: false, override_clearance: 0, ..CollisionSearchOptions::default() };
 
         pending.push_back(start);
         let mut cluster_bbox: Box2I =
@@ -336,18 +335,14 @@ impl<'r> Topology<'r> {
         let mut processed = BTreeSet::new();
 
         while let Some(top) = pending.pop_front() {
-            let mut obstacles = BTreeSet::new();
             if !processed.contains(&top) {
                 cluster.items.push(top);
             }
             processed.insert(top);
 
             let top_ref = world.item(top);
-            world.query_colliding(self.node, top_ref, &mut obstacles, &opts);
-
-            for obs in &obstacles {
-                let obs_item = world.resolve(obs.item, top_ref);
-                let obs_id = obs_item.id.expect("cluster obstacle is a stored item");
+            for obs_id in world.touching(self.node, top) {
+                let obs_item = world.item(obs_id);
 
                 let track_on_track =
                     obs_item.net() != top_ref.net() && obs_item.of_kind(SEGMENT_T) && top_ref.of_kind(SEGMENT_T);
@@ -358,17 +353,19 @@ impl<'r> Topology<'r> {
                     continue;
                 }
 
-                if obs_item.of_kind(SEGMENT_T | ARC_T) && obs_item.layers().overlaps_layer(layer) {
-                    let line = world.assemble_line(self.node, obs_id);
-                    cluster_bbox.merge(&line.line.bbox(0));
-                } else {
-                    cluster_bbox.merge(&obs_item.shape(layer).expect("obstacle has no shape on the layer").bbox(0));
-                }
+                if area_expansion_limit > 0.0 {
+                    if obs_item.of_kind(SEGMENT_T | ARC_T) && obs_item.layers().overlaps_layer(layer) {
+                        let line = world.assemble_line(self.node, obs_id);
+                        cluster_bbox.merge(&line.line.bbox(0));
+                    } else {
+                        cluster_bbox.merge(&obs_item.shape(layer).expect("obstacle has no shape on the layer").bbox(0));
+                    }
 
-                let current_area = cluster_bbox.area();
-                let area_ratio = current_area as f64 / (initial_area + 1) as f64;
-                if area_expansion_limit > 0.0 && area_ratio > area_expansion_limit {
-                    break;
+                    let current_area = cluster_bbox.area();
+                    let area_ratio = current_area as f64 / (initial_area + 1) as f64;
+                    if area_ratio > area_expansion_limit {
+                        break;
+                    }
                 }
 
                 if !processed.contains(&obs_id)

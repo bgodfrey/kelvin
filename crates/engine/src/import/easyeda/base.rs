@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/io/easyeda/easyeda_parser_base.cpp.
 
-use crate::font::bezier::flatten;
+use crate::io_error::IoError;
+use crate::font::bezier::cubic_points;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::util::ki_round;
@@ -9,7 +10,6 @@ use crate::geom::V2;
 use crate::pcb::text::EdaText;
 use crate::pcb::trigo::{rotate_point, EdaAngle};
 
-use super::IoError;
 
 pub fn to_c_double(value: &str) -> Option<f64> {
     let text = value.trim_start();
@@ -20,7 +20,7 @@ pub fn to_c_double(value: &str) -> Option<f64> {
 }
 
 pub fn convert(value: &str) -> Result<f64, IoError> {
-    to_c_double(value).ok_or_else(|| IoError(format!("Failed to parse number from '{value}'")))
+    to_c_double(value).ok_or_else(|| IoError::new(format!("Failed to parse number from '{value}'")))
 }
 
 pub fn wx_atoi(value: &str) -> i32 {
@@ -45,7 +45,7 @@ pub fn wx_split(text: &str, separator: char) -> Vec<String> {
 }
 
 pub fn at(parts: &[String], index: usize) -> &str {
-    parts.get(index).map(String::as_str).unwrap_or("")
+    parts.get(index).map_or("", String::as_str)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -187,15 +187,11 @@ impl ParserBase {
                 for field in &mut fields {
                     read_number(&data, &mut pos, field);
                 }
-                let pt1 = V2D::new(convert(&fields[0])?, convert(&fields[1])?);
-                let pt2 = V2D::new(convert(&fields[2])?, convert(&fields[3])?);
-                let pt3 = V2D::new(convert(&fields[4])?, convert(&fields[5])?);
-                let control: Vec<crate::font::V2D> = [prev_pt, pt1, pt2, pt3]
-                    .iter()
-                    .map(|&p| self.rel_pos_i(p))
-                    .map(|p| crate::font::V2D { x: p.x as f64, y: p.y as f64 })
-                    .collect();
-                let points: Vec<V2> = flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect();
+                let [x1, y1, x2, y2, x3, y3] = &fields;
+                let pt1 = V2D::new(convert(x1)?, convert(y1)?);
+                let pt2 = V2D::new(convert(x2)?, convert(y2)?);
+                let pt3 = V2D::new(convert(x3)?, convert(y3)?);
+                let points = cubic_points([prev_pt, pt1, pt2, pt3].map(|p| self.rel_pos_i(p)), max_error);
                 chain.append_chain(&ShapeLineChain::from_points(&points, false));
                 prev_pt = pt3;
             }
@@ -228,7 +224,7 @@ pub fn to_v2(value: V2D) -> V2 {
 }
 
 pub fn transform_text_to_baseline(text: &mut EdaText, baseline_align: &str) {
-    text.pos = text.pos + baseline_offset(text.size.y, text.angle, baseline_align);
+    text.pos += baseline_offset(text.size.y, text.angle, baseline_align);
 }
 
 pub fn baseline_offset(size_y: i32, angle: EdaAngle, baseline_align: &str) -> V2 {

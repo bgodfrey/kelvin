@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub use ipc::{Density, Range};
-pub(crate) use land::{explicit_land, package_land};
-pub use land::{Package, paste_windows};
+pub(crate) use land::{Outline, copper_layers, explicit_land, keepout_zone, package_land};
+pub use land::{KeepoutArea, Package, paste_windows};
 pub use schematic::Side;
 
 use self::schematic::Draft;
@@ -62,6 +62,7 @@ pub struct PinSpec {
     #[serde(default)]
     pub group: String,
     pub unit: Option<i32>,
+    pub visible: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -167,7 +168,7 @@ fn drafts(pins: &[PinSpec], footprint: &Footprint) -> Result<(Vec<Draft>, BTreeS
         if !(1..=MOST_UNITS).contains(&unit) {
             return Err(bad(format!("pin {number} has the unit {unit}; units run from 1 to {MOST_UNITS}")));
         }
-        drafted.push(Draft { number: number.to_string(), name: pin.name.trim().to_string(), kind, side: pin.side, group: pin.group.clone(), unit });
+        drafted.push(Draft { number: number.to_string(), name: pin.name.trim().to_string(), kind, visible: pin.visible, side: pin.side, group: pin.group.clone(), unit });
     }
     if !repeated.is_empty() {
         return Err(bad(format!("pin numbers appear twice: {}", listed(&repeated))));

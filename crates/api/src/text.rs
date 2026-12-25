@@ -15,14 +15,14 @@ use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
 use crate::server::status;
 use crate::utils::{OutOfRange, pack_shape, pack_vector2, unpack_text, unpack_vector2};
 
-fn deserialize(text: &ct::Text) -> Result<EdaText, OutOfRange> {
+fn deserialize(text: ct::Text) -> Result<EdaText, OutOfRange> {
     let mut base = EdaText::default();
     unpack_text(&mut base, text)?;
     Ok(base)
 }
 
-pub fn handle_get_text_extents(request: &cmd::GetTextExtents) -> Result<ct::Box2, ApiResponseStatus> {
-    let base = deserialize(&request.text.clone().unwrap_or_default())?;
+pub fn handle_get_text_extents(request: cmd::GetTextExtents) -> Result<ct::Box2, ApiResponseStatus> {
+    let base = deserialize(request.text.unwrap_or_default())?;
     let bbox = text_extents(&base);
     Ok(ct::Box2 { position: pack_vector2(bbox.position()), size: Some(ct::Vector2 { x_nm: bbox.width(), y_nm: bbox.height() }) })
 }
@@ -45,10 +45,10 @@ fn border_segment(start: kelvin_engine::geom::V2, end: kelvin_engine::geom::V2, 
     }
 }
 
-pub fn handle_get_text_as_shapes(request: &cmd::GetTextAsShapes) -> Result<cmd::GetTextAsShapesResponse, ApiResponseStatus> {
+pub fn handle_get_text_as_shapes(request: cmd::GetTextAsShapes) -> Result<cmd::GetTextAsShapesResponse, ApiResponseStatus> {
     use cmd::text_or_text_box::Inner;
     let mut reply = cmd::GetTextAsShapesResponse::default();
-    for message in &request.text {
+    for message in request.text {
         let (text, textbox) = match &message.inner {
             Some(Inner::Textbox(textbox)) => {
                 let text = ct::Text { text: textbox.text.clone(), attributes: textbox.attributes.clone(), ..ct::Text::default() };
@@ -57,9 +57,9 @@ pub fn handle_get_text_as_shapes(request: &cmd::GetTextAsShapes) -> Result<cmd::
             Some(Inner::Text(text)) => (text.clone(), None),
             None => (ct::Text::default(), None),
         };
-        let base = deserialize(&text)?;
+        let base = deserialize(text)?;
         if get_font(&base.font_name, base.bold, base.italic, &[]).is_outline() {
-            return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin does not return the outlines of an outline font as shapes yet".to_string()));
+            return Err(status(ApiStatusCode::AsUnimplemented, "Kelvin does not return the outlines of an outline font as shapes yet"));
         }
         let shown = unescape_string(&base.text);
         let compound = effective_shown_text_shape(&base, &shown, base.angle.normalized());
@@ -85,7 +85,7 @@ pub fn handle_get_text_as_shapes(request: &cmd::GetTextAsShapes) -> Result<cmd::
             shapes.push(border_segment(bottom_right, bottom_left, width));
             shapes.push(border_segment(bottom_left, top_left, width));
         }
-        reply.text_with_shapes.push(cmd::TextWithShapes { text: Some(message.clone()), shapes: Some(ct::CompoundShape { shapes }) });
+        reply.text_with_shapes.push(cmd::TextWithShapes { text: Some(message), shapes: Some(ct::CompoundShape { shapes }) });
     }
     Ok(reply)
 }

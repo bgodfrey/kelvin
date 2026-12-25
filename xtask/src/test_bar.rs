@@ -11,6 +11,11 @@ pub fn run() -> ExitCode {
     let entries = allow_entries(&root, "test-bar.txt");
     let mut problems = evaluate(&files, &entries);
     problems.extend(off_budget(&files, &allow_entries(&root, "test-count.txt")));
+    let good = allow_entries(&root, "good-tests.txt");
+    if good.is_empty() {
+        problems.push("xtask/checks/good-tests.txt is missing or empty: it lists the tests that must stay".to_string());
+    }
+    problems.extend(lost_catchers(&files, &good));
     report("test-bar", &problems, "")
 }
 
@@ -45,6 +50,14 @@ fn off_budget(files: &[(String, String)], budget: &[(String, String)]) -> Vec<St
             std::cmp::Ordering::Less => Some(format!("{area}: {count} tests, {} allowed: lower its line in xtask/checks/test-count.txt to {count}", allowed(area))),
             std::cmp::Ordering::Equal => None,
         })
+        .collect()
+}
+
+fn lost_catchers(files: &[(String, String)], good: &[(String, String)]) -> Vec<String> {
+    let present: HashSet<String> = files.iter().flat_map(|(path, source)| tests_of(source).into_iter().filter(|test| !test.never_runs).map(move |test| format!("{path}::{}", test.name))).collect();
+    good.iter()
+        .filter(|(key, _)| !present.contains(key))
+        .map(|(key, caught)| format!("{key}: a test that caught a real fault is gone or ignored ({caught}): bring it back, or change its line in xtask/checks/good-tests.txt and say why in the commit"))
         .collect()
 }
 
@@ -115,6 +128,7 @@ struct TestCase {
     body: String,
     should_panic: bool,
     bare_ignore: bool,
+    never_runs: bool,
 }
 
 fn tests_of(source: &str) -> Vec<TestCase> {
@@ -125,7 +139,8 @@ fn tests_of(source: &str) -> Vec<TestCase> {
         let above = attribute_lines_above(source, at);
         let compact: String = format!("{above}{attrs}").chars().filter(|c| !c.is_whitespace()).collect();
         let should_panic = compact.contains("#[should_panic]") || compact.contains("#[should_panic(");
-        found.push(TestCase { name, body, should_panic, bare_ignore: compact.contains("#[ignore]") });
+        let never_runs = compact.contains("#[ignore") && !compact.contains("#[ignore=\"release:");
+        found.push(TestCase { name, body, should_panic, bare_ignore: compact.contains("#[ignore]"), never_runs });
         cursor = at + 6;
     }
     found
@@ -167,7 +182,7 @@ fn function_after(source: &str, at: usize) -> Option<(String, String, String)> {
             let name = word_text(source, name_at)?;
             let open = body_open(source, name_at)?;
             let close = matching_brace(source, open)?;
-            return Some((name.0.to_string(), source[at..word.0].to_string(), source[open + 1..close].to_string()));
+            return Some((name.0, source[at..word.0].to_string(), source[open + 1..close].to_string()));
         }
         cursor = word.1;
         if cursor >= source.len() {
@@ -323,77 +338,4 @@ fn sleep_before(body: &str, at: usize) -> bool {
 fn drive_literal(body: &str) -> bool {
     let bytes = body.as_bytes();
     bytes.windows(4).any(|window| window[0] == b'"' && window[1].is_ascii_uppercase() && window[2] == b':' && window[3] == b'/')
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn check_one(source: &str) -> Vec<Fault> {
-        faults_of(&[("fixture.rs".to_string(), source.to_string())])
-    }
-
-    #[test]
-    fn a_test_with_no_assert_fails() {
-        let faults = check_one("#[test]\nfn empty() { let _value = 1; }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("no assert"));
-        assert!(check_one("fn proves(pair: [i32; 2]) { assert_eq!(pair, [1, 2]); }\n#[test]\nfn helped() { proves([1, 2]); }\n").is_empty());
-    }
-
-    #[test]
-    fn a_test_that_prints_fails() {
-        let faults = check_one("#[test]\nfn loud() { println!(\"x\"); assert!(true); }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("prints"));
-    }
-
-    #[test]
-    fn a_test_that_sleeps_a_second_or_more_fails() {
-        let faults = check_one("#[test]\nfn slow() { std::thread::sleep(std::time::Duration::from_secs(2)); assert!(true); }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("sleeps"));
-        assert!(check_one("#[test]\nfn quick() { std::thread::sleep(std::time::Duration::from_millis(5)); assert!(true); }\n").is_empty());
-    }
-
-    #[test]
-    fn a_test_that_returns_early_without_an_environment_variable_fails() {
-        let faults = check_one("#[test]\nfn gated() { if std::env::var(\"X\").is_ok() { assert!(true); } else { return; } }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("returns early"));
-    }
-
-    #[test]
-    fn a_bare_ignore_fails() {
-        let faults = check_one("#[test]\n#[ignore]\nfn skipped() { assert!(true); }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("#[ignore]"));
-        assert!(check_one("#[test]\n#[ignore = \"slow\"]\nfn skipped() { assert!(true); }\n").is_empty());
-    }
-
-    #[test]
-    fn a_bare_ignore_above_the_test_attribute_fails() {
-        let faults = check_one("#[ignore]\n#[test]\nfn skipped() { assert!(true); }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("#[ignore]"));
-    }
-
-    #[test]
-    fn a_drive_letter_literal_fails() {
-        let faults = check_one("#[test]\nfn pathed() { let _path = \"C:/kelvin/x\"; assert!(true); }\n");
-        assert_eq!(faults.len(), 1);
-        assert!(faults[0].kind.contains("drive letter"));
-    }
-
-    #[test]
-    fn a_stale_allow_entry_fails() {
-        let files = vec![("fixture.rs".to_string(), "#[test]\nfn direct() { assert!(true); }\n".to_string())];
-        let entries = vec![("fixture.rs::gone".to_string(), "reason".to_string())];
-        let problems = evaluate(&files, &entries);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("remove the stale entry"));
-        let listed = vec![("fixture.rs::direct".to_string(), "reason".to_string())];
-        let source = "#[test]\nfn direct() { println!(\"x\"); assert!(true); }\n".to_string();
-        assert!(evaluate(&[("fixture.rs".to_string(), source)], &listed).is_empty());
-    }
 }

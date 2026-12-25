@@ -44,7 +44,7 @@ pub fn save_symbol(w: &mut Writer, symbol: &LibSymbol, lib_name: Option<&str>, l
     }
     let (name, unit_name) = match lib_name {
         Some(lib_name) => {
-            let item_name = LibId::parse(lib_name).map(|id| id.item_name).unwrap_or_else(|_| symbol.lib_id.item_name.clone());
+            let item_name = LibId::parse(lib_name).map_or_else(|_| symbol.lib_id.item_name.clone(), |id| id.item_name);
             (lib_name.to_string(), item_name)
         }
         None => (symbol.lib_id.item_name.clone(), symbol.lib_id.item_name.clone()),

@@ -214,7 +214,7 @@ fn project_inputs(source: Source, filter: Option<&str>) -> Vec<Input> {
             .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).filter(|f| f.ends_with(".kicad_pro")).min())
             .ok()
             .flatten();
-        let stem = project.as_deref().map(|p| p.trim_end_matches(".kicad_pro").to_string());
+        let stem = project.as_deref().map(|p| p.trim_end_matches(".kicad_pro"));
         let file = stem.map(|stem| format!("{stem}.{extension}")).filter(|file| files.contains(file)).or_else(|| files.first().cloned());
         let Some(file) = file else { continue };
         if filter.is_some_and(|f| !name.contains(f)) {
@@ -267,7 +267,7 @@ pub(super) fn cases(job_filter: Option<&str>, project_filter: Option<&str>) -> V
                 if missing && spec.source == Source::Pcb && position >= FAILING_SET_BOARDS {
                     continue;
                 }
-                let mut arguments: Vec<String> = spec.words.iter().map(|word| word.to_string()).collect();
+                let mut arguments: Vec<String> = spec.words.iter().map(std::string::ToString::to_string).collect();
                 let input_name = if missing { format!("missing-{}", input.file) } else { input.file.clone() };
                 arguments.extend(set.iter().map(|argument| argument.replace("{input}", &input_name)));
                 arguments.push(input_name);
@@ -418,11 +418,11 @@ const JOBSET_SETS: &[(&str, &[&str])] = &[
 fn jobset_cases(project_filter: Option<&str>) -> Vec<Case> {
     let mut cases = Vec::new();
     for input in project_inputs(Source::Pcb, project_filter) {
-        let stem = input.file.trim_end_matches(".kicad_pcb").to_string();
+        let stem = input.file.trim_end_matches(".kicad_pcb");
         let has_schematic = input.source_directory.join(format!("{stem}.kicad_sch")).exists();
         for (label, set) in JOBSET_SETS {
             let mut arguments: Vec<String> = vec!["jobset".into(), "run".into()];
-            arguments.extend(set.iter().map(|argument| argument.to_string()));
+            arguments.extend(set.iter().map(std::string::ToString::to_string));
             arguments.extend(["-f".to_string(), JOBSET_FILE.to_string()]);
             arguments.push(if label.starts_with("missing") { format!("missing-{stem}.kicad_pro") } else { format!("{stem}.kicad_pro") });
             cases.push(Case {

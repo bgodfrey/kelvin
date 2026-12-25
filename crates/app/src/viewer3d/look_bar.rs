@@ -20,6 +20,7 @@ const NAVIGATION: &str = if cfg!(target_os = "macos") {
 };
 const SIDES: [Action; 9] = [Action::ZoomFit, Action::V3dViewFront, Action::V3dViewBack, Action::V3dViewLeft, Action::V3dViewRight, Action::V3dViewTop, Action::V3dViewBottom, Action::V3dFlip, Action::V3dToggleOrtho];
 const ROTATE: &[Action] = &[Action::V3dRotateXcw, Action::V3dRotateXccw, Action::V3dRotateYcw, Action::V3dRotateYccw, Action::V3dRotateZcw, Action::V3dRotateZccw];
+const SHOTS: &[Action] = &[Action::V3dProduct, Action::V3dHero, Action::V3dMacro, Action::V3dEditorial];
 const MOVE: &[Action] = &[Action::V3dMoveLeft, Action::V3dMoveRight, Action::V3dMoveUp, Action::V3dMoveDown];
 const ZOOM: &[Action] = &[Action::V3dZoomInCenter, Action::V3dZoomOutCenter, Action::ZoomRedraw];
 
@@ -76,8 +77,8 @@ fn swatch(s: &State, preset: Preset, on: bool) -> El {
         .focus_ring(stroke::RING, 1.0, c.focus_ring)
         .role("radio")
         .checked(on)
-        .label(format!("{} lighting", preset.name()))
-        .help(format!("{} lighting", preset.name()))
+        .label(preset.name())
+        .help(preset.name())
         .on_press(move |s: &mut State| s.run(action))
         .child(ring)
 }
@@ -100,7 +101,7 @@ fn view_menu(s: &State) -> El {
         .label("View".to_owned())
         .help(NAVIGATION)
         .focusable(true)
-        .on_press(|s: &mut State| menu::toggle_viewer(s, VIEW_MENU, &SIDES, &[("Rotate", ROTATE), ("Pan", MOVE), ("Zoom", ZOOM)]))
+        .on_press(|s: &mut State| menu::toggle_viewer(s, VIEW_MENU, &SIDES, &[("Studio shots", SHOTS), ("Rotate", ROTATE), ("Pan", MOVE), ("Zoom", ZOOM)]))
         .child(text("View").font(ty::LABEL_STRONG).color(c.ink))
         .child(choice_mark(c, open))
 }
@@ -128,7 +129,7 @@ pub(super) fn look_bar(s: &State, room: f32) -> El {
     let layers = !custom && room >= 88.0 + 2.0 * slot;
     let camera = !custom && room >= 88.0 + 3.0 * slot;
     let styles = !custom && room >= 244.0 + 3.0 * slot;
-    let lighting = styles && room >= 256.0 + 6.0 * slot;
+    let lighting = styles && room >= 256.0 + (3 + Preset::ALL.len()) as f32 * slot;
     let mut bar = pill(&s.theme.c)
         .key("viewer3d-tools")
         .px(space::STRIP_PAD)
@@ -181,7 +182,7 @@ pub(super) fn look_bar(s: &State, room: f32) -> El {
             }
             let presets = Preset::ALL.map(lighting_action);
             if !lighting {
-                groups.push(("Lighting", &presets));
+                groups.push(("Studio looks", &presets));
             }
             menu::toggle_viewer(s, MORE, &hidden, &groups);
         }))

@@ -42,7 +42,7 @@ pub(crate) fn edit(request: BoardEdit, command: &str, describe: fn(&Value) -> Re
         Ok(opened) => opened,
         Err(outcome) => return outcome,
     };
-    let call = Call { command: command.to_string(), args: Value::Object(request.args) };
+    let call = Call { command: command.to_owned(), args: Value::Object(request.args) };
     let Report { mut code, text: mut stdout, changed } = match gate::board_edit(&mut engine, call) {
         Ok(report) => describe(&report),
         Err(error) => return Outcome::failed(1, error),

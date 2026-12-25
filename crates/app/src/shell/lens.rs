@@ -61,8 +61,8 @@ pub fn missing_models(board: &Board, directory: &Path, project: Option<&Project>
 }
 
 fn lacks_model(board: &Board, footprint: &Footprint, cache: &ModelCache) -> bool {
-    let base_path = cache.footprint_library_path(footprint);
-    let names_a_missing_file = footprint.models.iter().any(|model| model.show && !model.filename.is_empty() && cache.not_found(&model.filename, &base_path).is_some());
+    let origin = cache.origin(board, footprint);
+    let names_a_missing_file = footprint.models.iter().any(|model| model.show && !model.filename.is_empty() && cache.not_found(&model.filename, &origin).is_some());
     names_a_missing_file || synth::unresolved(board, footprint, cache).is_some()
 }
 

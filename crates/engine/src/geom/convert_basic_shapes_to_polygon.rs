@@ -43,7 +43,7 @@ pub fn transform_circle_to_line_chain(
     min_seg_count: i32,
 ) {
     let num_segs = circle_seg_count(radius, error, min_seg_count);
-    let delta = ANGLE_360 / num_segs as f64;
+    let delta = ANGLE_360 / f64::from(num_segs);
     let radius = corrected_radius(radius, num_segs, error_loc);
     let mut angle = delta / 2.0;
     while angle < ANGLE_360 {
@@ -69,7 +69,7 @@ pub fn transform_circle_to_polygon_min_segs(
     min_seg_count: i32,
 ) {
     let num_segs = circle_seg_count(radius, error, min_seg_count);
-    let delta = ANGLE_360 / num_segs as f64;
+    let delta = ANGLE_360 / f64::from(num_segs);
     let radius = corrected_radius(radius, num_segs, error_loc);
     buffer.new_outline();
     let mut angle = delta / 2.0;
@@ -97,7 +97,7 @@ pub fn transform_oval_to_polygon(
 ) {
     let radius = width / 2;
     let num_segs = circle_seg_count(radius, error, min_seg_count);
-    let delta = ANGLE_360 / num_segs as f64;
+    let delta = ANGLE_360 / f64::from(num_segs);
     let radius = corrected_radius(radius, num_segs, error_loc);
     let mut endp = end - start;
     let mut startp = start;
@@ -182,19 +182,19 @@ pub fn corner_list_to_polygon(
                 end_angle = ANGLE_90;
                 tan_angle2 = 1.0;
             } else {
-                let cos_num = incoming.x as f64 * outgoing.x as f64 + incoming.y as f64 * outgoing.y as f64;
-                let cos_den = incoming.euclidean_norm() as f64 * outgoing.euclidean_norm() as f64;
+                let cos_num = f64::from(incoming.x) * f64::from(outgoing.x) + f64::from(incoming.y) * f64::from(outgoing.y);
+                let cos_den = f64::from(incoming.euclidean_norm()) * f64::from(outgoing.euclidean_norm());
                 let angle = (cos_num / cos_den).acos();
                 tan_angle2 = ((PI - angle) / 2.0).tan();
                 end_angle = EdaAngle::radians(angle);
             }
             if inflate != 0 && tan_angle2 != 0.0 {
                 radius += inflate;
-                corner_position += incoming.resize((inflate as f64 / tan_angle2) as i32)
+                corner_position += incoming.resize((f64::from(inflate) / tan_angle2) as i32)
                     + incoming.perpendicular().resize(-inflate);
             }
             let num_segs = 16.max(get_arc_to_segment_count(radius, error, FULL_CIRCLE));
-            let ang_delta = ANGLE_360 / num_segs as f64;
+            let ang_delta = ANGLE_360 / f64::from(num_segs);
             let mut last_seg = end_angle;
             if last_seg > ANGLE_0 {
                 while last_seg > ang_delta {
@@ -206,7 +206,7 @@ pub fn corner_list_to_polygon(
                 }
             }
             let mut ang_pos = if last_seg.is_zero() { ang_delta } else { (ang_delta + last_seg) / 2.0 };
-            let arc_transition_distance = if tan_angle2 > 0.0 { radius as f64 / tan_angle2 } else { 0.0 };
+            let arc_transition_distance = if tan_angle2 > 0.0 { f64::from(radius) / tan_angle2 } else { 0.0 };
             let mut arc_start = corner_position - incoming.resize(arc_transition_distance as i32);
             let arc_center = arc_start + incoming.perpendicular().resize(radius);
             let arc_end;
@@ -288,24 +288,24 @@ pub fn transform_trapezoid_to_polygon(
             size.x = 1.max(size.x + inflate);
             size.y = 1.max(size.y + inflate);
         } else if delta_x != 0 {
-            let slope = delta_x as f64 / size.x as f64;
-            let y_shrink = ki_round(((size.x as f64).hypot(delta_x as f64) * inflate as f64) / size.x as f64);
+            let slope = f64::from(delta_x) / f64::from(size.x);
+            let y_shrink = ki_round((f64::from(size.x).hypot(f64::from(delta_x)) * f64::from(inflate)) / f64::from(size.x));
             size.y = 1.max(size.y + y_shrink);
             size.x = 1.max(size.x + inflate);
-            delta_x = ki_round(size.x as f64 * slope);
+            delta_x = ki_round(f64::from(size.x) * slope);
             if delta_x > size.y {
                 corners.push(RoundedCorner::new(-size.x, -size.y - delta_x));
-                corners.push(RoundedCorner::new(ki_round(size.y as f64 / slope), 0));
+                corners.push(RoundedCorner::new(ki_round(f64::from(size.y) / slope), 0));
                 corners.push(RoundedCorner::new(-size.x, size.y + delta_x));
             }
         } else {
-            let slope = delta_y as f64 / size.y as f64;
-            let x_shrink = ki_round(((size.y as f64).hypot(delta_y as f64) * inflate as f64) / size.y as f64);
+            let slope = f64::from(delta_y) / f64::from(size.y);
+            let x_shrink = ki_round((f64::from(size.y).hypot(f64::from(delta_y)) * f64::from(inflate)) / f64::from(size.y));
             size.x = 1.max(size.x + x_shrink);
             size.y = 1.max(size.y + inflate);
-            delta_y = ki_round(size.y as f64 * slope);
+            delta_y = ki_round(f64::from(size.y) * slope);
             if delta_y > size.x {
-                corners.push(RoundedCorner::new(0, -ki_round(size.x as f64 / slope)));
+                corners.push(RoundedCorner::new(0, -ki_round(f64::from(size.x) / slope)));
                 corners.push(RoundedCorner::new(size.x + delta_y, size.y));
                 corners.push(RoundedCorner::new(-size.x - delta_y, size.y));
             }
@@ -351,7 +351,7 @@ pub fn transform_round_chamfered_rect_to_polygon(
     if inflate < 0 {
         size.x = 1.max(size.x + inflate);
         size.y = 1.max(size.y + inflate);
-        chamfer_deduct = inflate as f64 * (2.0 - SQRT_2);
+        chamfer_deduct = f64::from(inflate) * (2.0 - SQRT_2);
         corner_radius = 0.max(corner_radius + inflate);
         inflate = 0;
     }
@@ -363,7 +363,7 @@ pub fn transform_round_chamfered_rect_to_polygon(
     ];
     if chamfer_corners != 0 {
         let shorter_side = size_full.x.min(size_full.y);
-        let chamfer = 0.max(ki_round(chamfer_ratio * shorter_side as f64 + chamfer_deduct));
+        let chamfer = 0.max(ki_round(chamfer_ratio * f64::from(shorter_side) + chamfer_deduct));
         let cham_id = [RECT_CHAMFER_TOP_LEFT, RECT_CHAMFER_TOP_RIGHT, RECT_CHAMFER_BOTTOM_RIGHT, RECT_CHAMFER_BOTTOM_LEFT];
         let sign = [0, 1, -1, 0, 0, -1, 1, 0];
         let mut pos = 0usize;
@@ -417,7 +417,7 @@ pub fn convert_arc_to_polyline(
         polyline.append(end, false);
         return 0;
     }
-    let max_coord = i32::MAX as f64;
+    let max_coord = f64::from(i32::MAX);
     let append_point = |polyline: &mut ShapeLineChain, alpha: f64, effective_radius: f64| -> bool {
         let u_offset = effective_radius * alpha.sin();
         let n_offset = params.center_offset() - effective_radius * alpha.cos();
@@ -436,34 +436,34 @@ pub fn convert_arc_to_polyline(
     let arc_angle_eda = EdaAngle::radians(arc_angle);
     let mut n = 2;
     let radius_for_seg = ki_round(effective_radius.abs().min(max_coord));
-    if radius_for_seg as f64 >= accuracy {
+    if f64::from(radius_for_seg) >= accuracy {
         n = get_arc_to_segment_count(radius_for_seg, accuracy as i32, arc_angle_eda) + 1;
     }
     let half_angle = arc_angle / 2.0;
-    let delta = arc_angle / n as f64;
+    let delta = arc_angle / f64::from(n);
     if error_loc == ErrorLoc::Inside {
         for i in 0..=n {
-            if !append_point(polyline, -half_angle + delta * i as f64, effective_radius) {
+            if !append_point(polyline, -half_angle + delta * f64::from(i), effective_radius) {
                 return 0;
             }
         }
     } else {
-        let seg360 = ki_round(n as f64 * 360.0 / arc_angle_eda.as_degrees()).wrapping_abs();
+        let seg360 = ki_round(f64::from(n) * 360.0 / arc_angle_eda.as_degrees()).wrapping_abs();
         if seg360 <= 0 {
             for i in 0..=n {
-                if !append_point(polyline, -half_angle + delta * i as f64, effective_radius) {
+                if !append_point(polyline, -half_angle + delta * f64::from(i), effective_radius) {
                     return 0;
                 }
             }
             return n;
         }
         let delta_radius = circle_to_end_segment_delta_radius(radius_for_seg, seg360);
-        let error_radius = effective_radius + delta_radius as f64;
+        let error_radius = effective_radius + f64::from(delta_radius);
         if !append_point(polyline, -half_angle, effective_radius) {
             return 0;
         }
         for i in 0..n {
-            if !append_point(polyline, -half_angle + delta * (i as f64 + 0.5), error_radius) {
+            if !append_point(polyline, -half_angle + delta * (f64::from(i) + 0.5), error_radius) {
                 return 0;
             }
         }
@@ -484,12 +484,12 @@ pub fn convert_arc_to_polyline_center(
     error_loc: ErrorLoc,
 ) -> i32 {
     let mut n = 2;
-    if radius as f64 >= accuracy {
+    if f64::from(radius) >= accuracy {
         n = get_arc_to_segment_count(radius, accuracy as i32, arc_angle) + 1;
     }
-    let delta = arc_angle / n as f64;
+    let delta = arc_angle / f64::from(n);
     let at = |r: i32, a: EdaAngle| {
-        (ki_round(center.x as f64 + r as f64 * a.cos()), ki_round(center.y as f64 + r as f64 * a.sin()))
+        (ki_round(f64::from(center.x) + f64::from(r) * a.cos()), ki_round(f64::from(center.y) + f64::from(r) * a.sin()))
     };
     if error_loc == ErrorLoc::Inside {
         let mut rot = start_angle;
@@ -499,7 +499,7 @@ pub fn convert_arc_to_polyline_center(
             rot += delta;
         }
     } else {
-        let seg360 = ki_round(n as f64 * 360.0 / arc_angle.as_degrees()).wrapping_abs();
+        let seg360 = ki_round(f64::from(n) * 360.0 / arc_angle.as_degrees()).wrapping_abs();
         let actual_delta_radius = circle_to_end_segment_delta_radius(radius, seg360);
         let error_radius = radius + actual_delta_radius;
         let (x, y) = at(radius, start_angle);
@@ -533,7 +533,7 @@ pub fn transform_arc_to_polygon(
     }
     let start_to_mid = mid - start;
     let start_to_end_vec = end - start;
-    let cross = start_to_mid.x as i64 * start_to_end_vec.y as i64 - start_to_mid.y as i64 * start_to_end_vec.x as i64;
+    let cross = i64::from(start_to_mid.x) * i64::from(start_to_end_vec.y) - i64::from(start_to_mid.y) * i64::from(start_to_end_vec.x);
     let (mut p0, mut p1) = (start, end);
     if cross < 0 {
         std::mem::swap(&mut p0, &mut p1);
@@ -546,18 +546,18 @@ pub fn transform_arc_to_polygon(
     let start_angle = params.start_angle();
     let end_angle = params.end_angle();
     let radial_offset = width / 2;
-    let arc_inner_radius = params.radius() - radial_offset as f64;
+    let arc_inner_radius = params.radius() - f64::from(radial_offset);
     let error_loc_inner = if error_loc == ErrorLoc::Inside { ErrorLoc::Outside } else { ErrorLoc::Inside };
     let error_loc_outer = if error_loc == ErrorLoc::Inside { ErrorLoc::Inside } else { ErrorLoc::Outside };
     let mut polyshape = ShapePolySet::new();
     polyshape.new_outline();
     let outline = polyshape.outline_mut(0);
-    let err = error as f64;
+    let err = f64::from(error);
     convert_arc_to_polyline_center(outline, p0, radial_offset, start_angle - ANGLE_180, ANGLE_180, err, error_loc);
-    convert_arc_to_polyline(outline, p0, mid, p1, err, error_loc_outer, radial_offset as f64);
+    convert_arc_to_polyline(outline, p0, mid, p1, err, error_loc_outer, f64::from(radial_offset));
     convert_arc_to_polyline_center(outline, p1, radial_offset, end_angle, ANGLE_180, err, error_loc);
     if arc_inner_radius > 0.0 {
-        convert_arc_to_polyline(outline, p1, mid, p0, err, error_loc_inner, -(radial_offset as f64));
+        convert_arc_to_polyline(outline, p1, mid, p0, err, error_loc_inner, -f64::from(radial_offset));
     }
     buffer.append_set(&polyshape);
 }

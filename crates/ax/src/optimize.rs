@@ -26,10 +26,10 @@ fn options(args: &[String]) -> Result<BoardEdit, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
-            "--net" => nets.push(value()?.clone()),
-            "--track" => tracks.push(value()?.clone()),
-            "--effort" => drop(call.insert("effort".to_string(), json!(value()?))),
-            "--remove-loops" => drop(call.insert("remove_loops".to_string(), json!(true))),
+            "--net" => nets.push(value()?),
+            "--track" => tracks.push(value()?),
+            "--effort" => drop(call.insert("effort".to_owned(), json!(value()?))),
+            "--remove-loops" => drop(call.insert("remove_loops".to_owned(), json!(true))),
             "-o" | "--output" => output = Some(PathBuf::from(value()?)),
             "--dry-run" => dry_run = true,
             "--force" => force = true,
@@ -38,10 +38,10 @@ fn options(args: &[String]) -> Result<BoardEdit, String> {
         }
     }
     if !nets.is_empty() {
-        call.insert("nets".to_string(), json!(nets));
+        call.insert("nets".to_owned(), json!(nets));
     }
     if !tracks.is_empty() {
-        call.insert("items".to_string(), json!(tracks));
+        call.insert("items".to_owned(), json!(tracks));
     }
     Ok(BoardEdit { board: board.ok_or("no board given")?, output, args: call, dry_run, force })
 }

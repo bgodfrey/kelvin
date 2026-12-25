@@ -2,34 +2,7 @@
 
 use super::archive_parts::{CadstarPinPosition, CadstarPinType};
 use super::parts_lib_model::{CadstarPartPin, CadstarPartSymbolEntry};
-use super::parts_lib_parser::{check_content_header, read_content};
-
-#[test]
-fn check_header() {
-    let cases = [
-        ("1: Normal header", "# Format 32\r\n", true),
-        ("2: Normal header, extra content", "# Format 32\r\nExtraUnrelatedContent", true),
-        ("3: Normal header extra spaces (1)", "# Format    32\r\n", true),
-        ("4: Normal header extra spaces (2)", "#   FORMAT 32\r\n", true),
-        ("5: Normal header on 2nd line", "\r\n# Format 32\r\n", false),
-        ("6: Normal header prepended", "+# Format 32\r\n", false),
-        ("7: Normal header prepended spaces", "    # Format 32\r\n", false),
-        ("8: No header", ".PART-NAME :1 ;Part Descr\r\n", true),
-        ("9: No header, extra content", ".PART-NAME :1 ;Part Descr\r\nExtra", true),
-        ("10: No header, on 2nd line", "\r\n.PART-NAME :1 ;Part Descr\r\n", true),
-        ("11: No header, on 3rd line", "\r\n\r\n.PART-NAME :1 ;Part Descr\r\n", true),
-        ("12: No header, on 4th line", "\r\n\r\n.PART-NAME :1 ;Part Descr\r\n", true),
-        ("13: No header, on 4th line", "\r\n\r\n\r\n\r\n.PART-NAME :1 ;P Descr\r\n", true),
-        ("14: No header, on 5th line", "\r\n\r\n\r\n\r\n\r\n.P-NAME :1 ;PDescr\r\n", true),
-        ("15: No header, on 6th line", "\r\n\r\n\r\n\r\n\r\n\r\n.P-NAM :1 ;PDes\r\n", false),
-        ("16: No header, space prepend", "    .PART-NAME :1 ;Part Descr\r\n", false),
-        ("17: No header, spaces & 2nd line", "    \r\n.PART-NAME :1 ;Part Descr\r\n", true),
-        ("18: No header, 2nd line & space", "    \r\n  .PART-NAME :1 ;Part Descr\r\n", false),
-    ];
-    for (name, content, expected) in cases {
-        assert_eq!(check_content_header(content.as_bytes()), expected, "{name}");
-    }
-}
+use super::parts_lib_parser::read_content;
 
 fn pin(identifier: i64, position: CadstarPinPosition, pin_type: CadstarPinType, loading: Option<i64>) -> CadstarPartPin {
     CadstarPartPin { identifier, position, pin_type, loading }

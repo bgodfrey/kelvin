@@ -6,6 +6,7 @@ use std::fmt::Write;
 
 use serde::Serialize;
 
+use crate::geom::xyz::{cross, dot, sub};
 use crate::plot::fmt::general;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -135,22 +136,20 @@ pub fn sg_vector(x: f64, y: f64, z: f64) -> [f64; 3] {
     [x / dv2, y / dv2, z / dv2]
 }
 
-fn degenerate(pts: &[[f64; 3]; 3]) -> bool {
+fn degenerate([a, b, c]: [[f64; 3]; 3]) -> bool {
     let d2 = |a: [f64; 3], b: [f64; 3]| {
-        let (dx, dy, dz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-        dx * dx + dy * dy + dz * dz
+        let d = sub(b, a);
+        dot(d, d)
     };
-    d2(pts[0], pts[1]) < 1e-15 || d2(pts[0], pts[2]) < 1e-15 || d2(pts[1], pts[2]) < 1e-15
+    d2(a, b) < 1e-15 || d2(a, c) < 1e-15 || d2(b, c) < 1e-15
 }
 
 pub fn calc_tri_norm(p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]) -> [f64; 3] {
-    let pts = [p1, p2, p3];
-    if degenerate(&pts) {
+    if degenerate([p1, p2, p3]) {
         return sg_vector(0.0, 0.0, 1.0);
     }
-    let a = [p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]];
-    let b = [p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]];
-    sg_vector(a[1] * b[2] - b[1] * a[2], a[2] * b[0] - b[2] * a[0], a[0] * b[1] - b[0] * a[1])
+    let [x, y, z] = cross(sub(p2, p1), sub(p3, p1));
+    sg_vector(x, y, z)
 }
 
 pub fn calc_triangle_normals(coords: &[[f64; 3]], index: &[i32]) -> Option<Vec<[f64; 3]>> {
@@ -163,12 +162,11 @@ pub fn calc_triangle_normals(coords: &[[f64; 3]], index: &[i32]) -> Option<Vec<[
         for (point, &i) in points.iter_mut().zip(triangle) {
             *point = *coords.get(usize::try_from(i).ok()?)?;
         }
-        let triad = if degenerate(&points) {
+        let triad = if degenerate(points) {
             [0.0; 3]
         } else {
-            let a = [points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]];
-            let b = [points[2][0] - points[0][0], points[2][1] - points[0][1], points[2][2] - points[0][2]];
-            [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+            let [a, b, c] = points;
+            cross(sub(b, a), sub(c, a))
         };
         for &i in triangle {
             for (sum, component) in sums[i as usize].iter_mut().zip(triad) {
@@ -195,7 +193,7 @@ pub fn format_float(value: f64) -> String {
 }
 
 fn format_triplet(v: [f64; 3]) -> String {
-    format!("{} {} {}", format_float(v[0]), format_float(v[1]), format_float(v[2]))
+    v.map(format_float).join(" ")
 }
 
 fn format_orientation(axis: [f64; 3], rotation: f64) -> String {
@@ -203,7 +201,7 @@ fn format_orientation(axis: [f64; 3], rotation: f64) -> String {
 }
 
 fn to_vrml_units(p: [f64; 3]) -> [f64; 3] {
-    [p[0] / 2.54, p[1] / 2.54, p[2] / 2.54]
+    p.map(|value| value / 2.54)
 }
 
 const TXFM: usize = 0;
@@ -333,7 +331,7 @@ impl Writer<'_> {
         let _ = writeln!(self.out, " appearance DEF {name} Appearance {{");
         self.out.push_str("  material Material {\n");
         let app = &self.scene.appearances[a];
-        let luminance = |c: [f32; 3]| (0.212671 * f64::from(c[0]) + 0.71516 * f64::from(c[1]) + 0.072169 * f64::from(c[2])) as f32;
+        let luminance = |c: [f32; 3]| dot([0.212671, 0.71516, 0.072169], c.map(f64::from)) as f32;
         let mut amb = luminance(app.ambient);
         let mut den = luminance(app.diffuse);
         if den < 0.004 {
@@ -343,7 +341,7 @@ impl Writer<'_> {
         if amb > 1.0 {
             amb = 1.0;
         }
-        let color = |c: [f32; 3]| format_triplet([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+        let color = |c: [f32; 3]| format_triplet(c.map(f64::from));
         let _ = writeln!(self.out, "   ambientIntensity {}", format_float(f64::from(amb)));
         let _ = writeln!(self.out, "   diffuseColor {}", color(app.diffuse));
         let _ = writeln!(self.out, "   emissiveColor {}", color(app.emissive));
@@ -373,7 +371,7 @@ impl Writer<'_> {
             self.write_list(NORM, normals.index(), &vectors, "  normal", "Normal { vector");
         }
         if let Some(colors) = face_set.colors {
-            let color = |c: &[f32; 3]| format_triplet([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]);
+            let color = |c: &[f32; 3]| format_triplet(c.map(f64::from));
             let values: Vec<String> = self.scene.colors[colors.index()].iter().map(color).collect();
             self.write_list(COL, colors.index(), &values, "color", "Color { color");
         }

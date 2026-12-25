@@ -11,10 +11,9 @@ const DETRAND_TABLE: [u8; 256] = [
     1, 0, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0,
 ];
 
-fn detrand(x: i32, y: i32) -> i32 {
-    let mut z = ((0x04b3e375u32.wrapping_mul(x as u32)) ^ (y as u32)).wrapping_mul(0x05a8ef93);
-    z = (DETRAND_TABLE[(z & 0xff) as usize] ^ DETRAND_TABLE[((z >> 8) & 0xff) as usize] ^ DETRAND_TABLE[((z >> 16) & 0xff) as usize] ^ DETRAND_TABLE[((z >> 24) & 0xff) as usize]) as u32;
-    z as i32
+fn detrand(x: i32, y: i32) -> u8 {
+    let z = 0x04b3e375i32.wrapping_mul(x) ^ y;
+    z.wrapping_mul(0x05a8ef93).to_le_bytes().iter().fold(0, |parity, &byte| parity ^ DETRAND_TABLE[usize::from(byte)])
 }
 
 struct BBox {
@@ -60,11 +59,9 @@ fn xor_to_ref(bm: &mut Bitmap, x: i32, y: i32, xa: i32) {
 }
 
 fn xor_path(bm: &mut Bitmap, p: &PrivPath) {
-    if p.pt.is_empty() {
-        return;
-    }
-    let mut y1 = p.pt[p.pt.len() - 1].1;
-    let xa = p.pt[0].0 & -WORDBITS;
+    let (Some(first), Some(last)) = (p.pt.first(), p.pt.last()) else { return };
+    let mut y1 = last.1;
+    let xa = first.0 & -WORDBITS;
     for &(x, y) in &p.pt {
         if y != y1 {
             xor_to_ref(bm, x, y.min(y1), xa);
@@ -93,7 +90,7 @@ fn findpath(bm: &Bitmap, x0: i32, y0: i32, sign: Sign, turnpolicy: TurnPolicy) -
         pt.push((x, y));
         x += dirx;
         y += diry;
-        area = area.wrapping_add((x as u64).wrapping_mul(diry as i64 as u64));
+        area = area.wrapping_add_signed(i64::from(x) * i64::from(diry));
         if x == x0 && y == y0 {
             break;
         }
@@ -107,25 +104,17 @@ fn findpath(bm: &Bitmap, x0: i32, y0: i32, sign: Sign, turnpolicy: TurnPolicy) -
                 || (turnpolicy == TurnPolicy::Majority && majority(bm, x, y))
                 || (turnpolicy == TurnPolicy::Minority && !majority(bm, x, y));
             if right {
-                let tmp = dirx;
-                dirx = diry;
-                diry = -tmp;
+                (dirx, diry) = (diry, -dirx);
             } else {
-                let tmp = dirx;
-                dirx = -diry;
-                diry = tmp;
+                (dirx, diry) = (-diry, dirx);
             }
         } else if c {
-            let tmp = dirx;
-            dirx = diry;
-            diry = -tmp;
+            (dirx, diry) = (diry, -dirx);
         } else if !d {
-            let tmp = dirx;
-            dirx = -diry;
-            diry = tmp;
+            (dirx, diry) = (-diry, dirx);
         }
     }
-    PrivPath::new(pt, if area <= i32::MAX as u64 { area as i32 } else { i32::MAX }, sign)
+    PrivPath { pt, area: i32::try_from(area).unwrap_or(i32::MAX), sign }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -278,7 +267,7 @@ fn findnext(bm: &Bitmap, xp: i32, yp: i32) -> Option<(i32, i32)> {
     None
 }
 
-pub fn bm_to_pathlist(bm: &Bitmap, params: &Params) -> Vec<PrivPath> {
+pub(super) fn bm_to_pathlist(bm: &Bitmap, params: &Params) -> Vec<PrivPath> {
     let mut bm1 = bm.clone();
     let mut paths: Vec<PrivPath> = Vec::new();
     let mut x = 0;

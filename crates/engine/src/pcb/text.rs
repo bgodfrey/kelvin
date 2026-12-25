@@ -102,12 +102,12 @@ impl EdaText {
     pub fn effective_pen_width(&self) -> i32 {
         let mut pen = self.stroke_width;
         if pen <= 1 {
-            pen = if self.bold { ki_round(self.size.x as f64 / 5.0) } else { ki_round(self.size.x as f64 / 8.0) };
+            pen = if self.bold { ki_round(f64::from(self.size.x) / 5.0) } else { ki_round(f64::from(self.size.x) / 8.0) };
         } else {
             pen = crate::backplane::bold_pen_width(pen, self.bold, !self.is_outline_font());
         }
         let size = self.size.x.abs().min(self.size.y.abs());
-        pen.min(ki_round(size as f64 * 0.25))
+        pen.min(ki_round(f64::from(size) * 0.25))
     }
 
     pub fn is_outline_font(&self) -> bool {
@@ -136,11 +136,11 @@ impl EdaText {
         }
         test!(self.h_align as i32, other.h_align as i32);
         test!(self.v_align as i32, other.v_align as i32);
-        test!(self.italic as i32, other.italic as i32);
-        test!(self.bold as i32, other.bold as i32);
-        test!(self.mirrored as i32, other.mirrored as i32);
-        test!(self.multiline as i32, other.multiline as i32);
-        test!(self.keep_upright as i32, other.keep_upright as i32);
+        test!(i32::from(self.italic), i32::from(other.italic));
+        test!(i32::from(self.bold), i32::from(other.bold));
+        test!(i32::from(self.mirrored), i32::from(other.mirrored));
+        test!(i32::from(self.multiline), i32::from(other.multiline));
+        test!(i32::from(self.keep_upright), i32::from(other.keep_upright));
         test!(self.pos.x, other.pos.x);
         test!(self.pos.y, other.pos.y);
         ordering_to_int(self.text.cmp(&other.text))

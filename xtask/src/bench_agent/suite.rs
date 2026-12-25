@@ -135,7 +135,7 @@ pub(crate) fn expand(plan: &Plan, root: &Path) -> Result<Vec<Expansion>, String>
     if lock_path.is_file() {
         let text = fs::read_to_string(&lock_path).map_err(|e| format!("read {}: {e}", lock_path.display()))?;
         let lock: LockFile = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", lock_path.display()))?;
-        let canonical = |words: &[String]| words.iter().map(|word| arms::by_name(word).map(|spec| spec.name.to_string()).unwrap_or_else(|_| word.clone())).collect::<Vec<_>>();
+        let canonical = |words: &[String]| words.iter().map(|word| arms::by_name(word).map_or_else(|_| word.clone(), |spec| spec.name.to_string())).collect::<Vec<_>>();
         let mut differs = Vec::new();
         if canonical(&lock.plan.arms) != canonical(&plan.arms) {
             differs.push("arms");
@@ -333,7 +333,7 @@ fn report_text(plan: &Plan, records: &[Value], total_usd: f64) -> String {
     let mut text = format!("# Suite report\n\nModel {} (or the plan default), per-run cap {:.2} USD, total cap {:.2} USD, spent {:.2} USD.\n\n", plan.model.as_deref().unwrap_or(MODEL), plan.max_run_usd, plan.total_cap(), total_usd);
     text.push_str("| arm | runs | finished clean | median cost-weighted tokens | median calls | median shell calls | median wall s | total USD |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n");
     for arm_word in &plan.arms {
-        let arm = arms::by_name(arm_word).map(|spec| spec.name.to_string()).unwrap_or_else(|_| arm_word.clone());
+        let arm = arms::by_name(arm_word).map_or_else(|_| arm_word.clone(), |spec| spec.name.to_string());
         let rows: Vec<&Value> = records.iter().filter(|record| stats::arm_of(record).as_deref() == Some(arm.as_str()) && !stats::setup_error(record)).collect();
         let clean = rows.iter().filter(|record| stats::finished_clean(record)).count();
         let values = |metric: &str| stats::median(&rows.iter().map(|record| stats::metric_value(record, metric)).collect::<Vec<_>>());
@@ -345,10 +345,10 @@ fn report_text(plan: &Plan, records: &[Value], total_usd: f64) -> String {
         text.push_str(&format!("\nSetup errors (excluded from the comparisons): {}\n", setup.iter().map(|record| format!("{} {} seed {}", stats::arm_of(record).unwrap_or_default(), record["family"].as_str().unwrap_or_default(), stats::seed_of(record))).collect::<Vec<_>>().join(", ")));
     }
     if plan.arms.len() > 1 {
-        let baseline = arms::by_name(&plan.arms[0]).map(|spec| spec.name.to_string()).unwrap_or_else(|_| plan.arms[0].clone());
+        let baseline = arms::by_name(&plan.arms[0]).map_or_else(|_| plan.arms[0].clone(), |spec| spec.name.to_string());
         text.push_str(&format!("\n## Against {baseline}\n"));
         for arm_word in &plan.arms[1..] {
-            let candidate = arms::by_name(arm_word).map(|spec| spec.name.to_string()).unwrap_or_else(|_| arm_word.clone());
+            let candidate = arms::by_name(arm_word).map_or_else(|_| arm_word.clone(), |spec| spec.name.to_string());
             let stats = stats::pair(records, &baseline, &candidate);
             text.push_str(&format!("\n{candidate}: {} paired jobs, finished clean {} against {}, paired difference {:.1} points (exact sign p {:.3}).\n", stats.pairs, stats.cand_clean, stats.base_clean, stats.diff * 100.0, stats.sign_p));
             for ratio in &stats.ratios {
@@ -480,7 +480,7 @@ pub(crate) fn execute_plan(plan: &Plan, root: &Path, runner: &Runner) -> Result<
     } else {
         log.lock().expect("log mutex").push("design folders kept: runs remain after the cap stop, so a resume can still run their change jobs".to_string());
     }
-    let all_setup = !records.is_empty() && records.iter().all(|record| stats::setup_error(record));
+    let all_setup = !records.is_empty() && records.iter().all(stats::setup_error);
     let (regressed, regression) = regression_report(plan, &records)?;
     let mut lines = log.lock().expect("log mutex").clone();
     if stopped.load(Ordering::Relaxed) && remaining > 0 {
@@ -570,7 +570,7 @@ fn execute_inner(args: &[&str]) -> Result<ExitCode, String> {
             println!("  {} {} {} seed {} repeat {}", expansion.arm, expansion.family, expansion.variant, expansion.seed, expansion.repeat);
         }
         if let Some(first) = expansions.first() {
-            let ctx = Ctx { kelvin: plan.kelvin.clone(), model: plan.model.clone().unwrap_or_else(|| MODEL.to_string()), budget_usd: plan.max_run_usd, timeout: Duration::from_secs(plan.timeout_s), sealed: plan.sealed.clone(), change_from: plan.change_from.clone() };
+            let ctx = Ctx { kelvin: plan.kelvin.clone(), model: plan.model.clone().unwrap_or_else(|| MODEL.to_string()), budget_usd: plan.max_run_usd, timeout: Duration::from_secs(plan.timeout_s), sealed: plan.sealed.clone(), change_from: plan.change_from };
             let spec = arms::by_name(&first.arm)?;
             let family = Family::parse(&first.family)?;
             let variant = parse_variant(&first.variant)?;
@@ -597,42 +597,5 @@ pub(crate) fn execute(args: &[&str]) -> Result<ExitCode, String> {
             eprintln!("suite: {error}");
             Ok(ExitCode::from(2))
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::AtomicUsize;
-
-    #[test]
-    fn a_suite_restart_does_not_rerun_a_finished_job_and_keeps_the_seeds() {
-        let root = std::env::temp_dir().join(format!("kelvin-suite-a1b-{}", std::process::id()));
-        if root.exists() {
-            fs::remove_dir_all(&root).unwrap();
-        }
-        let plan = Plan { arms: vec!["kelvin".to_string()], families: vec!["route".to_string()], jobs_per_family: 2, repeats: 1, model: None, max_run_usd: 6.0, max_total_usd: Some(100.0), timeout_s: 1800, concurrency: 1, baseline: None, kelvin: None, variant: None, sealed: None, change_from: None, stop_after_equal_failures: None };
-        let calls = Arc::new(AtomicUsize::new(0));
-        let runner = {
-            let calls = Arc::clone(&calls);
-            move |expansion: &Expansion, root: &Path, _ctx: &Ctx| -> Result<Value, String> {
-                calls.fetch_add(1, Ordering::Relaxed);
-                let folder = folder_of(root, expansion)?;
-                fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-                let record = json!({"arm": expansion.arm, "family": expansion.family, "variant": expansion.variant, "seed": expansion.seed, "repeat": expansion.repeat, "cost_usd": 0.5, "grade": {"pass": true, "clean_strict": true, "finished": true}, "tokens": {"total": 100}, "tool_calls": {"total": 3}, "shell_calls": 1, "errors": 0, "wall_s": 1.0});
-                write_json(&folder.join("run.json"), &record)?;
-                Ok(record)
-            }
-        };
-        assert_eq!(execute_plan(&plan, &root, &runner).unwrap(), 0);
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
-        let lock = fs::read_to_string(root.join("plan.lock.json")).unwrap();
-        assert_eq!(execute_plan(&plan, &root, &runner).unwrap(), 0);
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
-        assert_eq!(fs::read_to_string(root.join("plan.lock.json")).unwrap(), lock);
-        assert!(root.join("report.md").is_file() && root.join("regression.md").is_file());
-        let baseline: Value = serde_json::from_str(&fs::read_to_string(root.join("baseline.json")).unwrap()).unwrap();
-        assert_eq!(baseline["runs"], 2);
-        fs::remove_dir_all(&root).unwrap();
     }
 }

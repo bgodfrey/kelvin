@@ -80,7 +80,7 @@ pub fn read(design: &Design, ids: &HashSet<Kiid>) -> HashMap<Kiid, Snapshot> {
                     ("Exclude from BOM".to_owned(), yes(symbol.excluded_from_bom)),
                     ("Exclude from board".to_owned(), yes(symbol.excluded_from_board)),
                 ];
-                rows.extend(symbol.fields.iter().map(|field| (field.display_name(), field.text.text.clone())));
+                rows.extend(symbol.fields.iter().map(|field| (field.display_name().into_owned(), field.text.text.clone())));
                 let label = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map_or_else(String::new, |field| field.text.text.clone());
                 out.insert(symbol.uuid, Snapshot { label, rows });
             }

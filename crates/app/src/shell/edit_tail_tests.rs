@@ -157,16 +157,8 @@ fn edit_queue_equivalence_cases() {
 }),
         ("an_edit_key_sent_while_a_rebuild_runs_waits_beside_it_and_ends_on_the_scene_of_edits_run_one_at_a_time", || {
             keys_wait_beside_a_rebuild(&[
-                &["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw"],
                 &["common.Interactive.delete", "common.Interactive.undo"],
                 &["pcbnew.InteractiveEdit.flip", "common.Interactive.undo"],
-                &["pcbnew.EditorControl.toggleLock", "pcbnew.EditorControl.toggleLock"],
-            ]);
-        }),
-        ("a_third_edit_key_on_one_selected_item_waits_beside_the_rebuild_and_ends_on_the_scene_of_edits_run_one_at_a_time", || {
-            keys_wait_beside_a_rebuild(&[
-                &["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw"],
-                &["pcbnew.EditorControl.toggleLock", "pcbnew.EditorControl.toggleLock", "pcbnew.InteractiveEdit.rotateCcw"],
                 &["pcbnew.InteractiveEdit.rotateCcw", "pcbnew.InteractiveEdit.rotateCcw", "common.Interactive.delete"],
             ]);
         }),

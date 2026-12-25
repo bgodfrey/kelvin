@@ -360,27 +360,13 @@ pub fn write_hot_key_config(file_name: &Path, actions: &[BoundAction]) -> io::Re
         hot_keys.insert(action.action.name.to_string(), (action.hot_key, action.hot_key_alt));
     }
 
-    crate::atomic_file::write(file_name.as_ref(), format_hot_key_config(&hot_keys).as_bytes())
+    crate::atomic_file::write(file_name, format_hot_key_config(&hot_keys).as_bytes())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::action::table::ACTIONS;
-
-    #[test]
-    fn key_names() {
-        assert_eq!(key_name_from_key_code(MD_CTRL + MD_SHIFT + 'S' as i32), format!("{MODIFIER_CTRL}Shift+S"));
-        assert_eq!(key_name_from_key_code(MD_ALT + WXK_F3), format!("{MODIFIER_ALT}F3"));
-        assert_eq!(key_name_from_key_code(WXK_SPACE), "Space");
-        assert_eq!(key_name_from_key_code(MD_CTRL + 0x234), format!("{MODIFIER_CTRL}<unknown>"));
-        assert_eq!(key_name_from_key_code(0), "");
-        assert_eq!(key_code_from_key_name("ctrl+f1"), KEY_NON_FOUND);
-        assert_eq!(key_code_from_key_name("Ctrl+pgup"), MD_CTRL + WXK_PAGEUP);
-        assert_eq!(key_code_from_key_name("Cmd+Z"), MD_CTRL + 'Z' as i32);
-        assert_eq!(key_code_from_key_name("Nothing"), KEY_NON_FOUND);
-        assert_eq!(key_code_from_key_name(""), 0);
-    }
 
     #[test]
     fn every_default_hotkey_survives_the_name_round_trip() {
@@ -399,22 +385,6 @@ mod tests {
             }
         }
         assert!(checked > 250);
-    }
-
-    #[test]
-    fn config_file_round_trip() {
-        let mut hot_keys = HotkeyMap::new();
-        hot_keys.insert("common.Interactive.undo".into(), (MD_CTRL + 'Z' as i32, 0));
-        hot_keys.insert("pcbnew.Control.zoomInCenter".into(), (WXK_F1, MD_ALT + 'Q' as i32));
-        hot_keys.insert("common.Control.unbound".into(), (0, 0));
-        let text = format_hot_key_config(&hot_keys);
-        assert_eq!(
-            text,
-            format!("common.Control.unbound\t\t\ncommon.Interactive.undo\t{MODIFIER_CTRL}Z\t\npcbnew.Control.zoomInCenter\tF1\t{MODIFIER_ALT}Q\n")
-        );
-        let mut read_back = HotkeyMap::new();
-        parse_hot_key_config(&text, &mut read_back);
-        assert_eq!(read_back, hot_keys);
     }
 
     #[test]

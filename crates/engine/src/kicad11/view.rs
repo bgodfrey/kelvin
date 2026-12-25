@@ -76,6 +76,12 @@ pub(super) fn tree(source: &str) -> Result<List<'_>, ParseError> {
     }
 }
 
+pub(super) fn net_chains(root: &List) -> Vec<Vec<String>> {
+    let chains = root.child("net_chains").into_iter().flat_map(|chains| chains.children().filter(|chain| chain.name() == "net_chain"));
+    let members = |chain: &List| chain.child("members").into_iter().flat_map(|members| members.children().filter_map(|net| Some(net.atom(0)?.text().into_owned()))).collect();
+    chains.map(members).collect()
+}
+
 pub(super) fn apply(source: &str, mut edits: Vec<(Range<usize>, String)>) -> String {
     edits.sort_by_key(|(span, _)| span.start);
     let mut out = String::with_capacity(source.len());

@@ -35,7 +35,7 @@ pub(super) fn supply_question(s: &State, k: &Kit, c: &Colors) -> El {
         }
         let picked = asking.chosen == Some(index);
         let net = net_said(s, &candidate.net);
-        let shown_net = net.clone();
+        let shown_net = &net;
         let pins = candidate.pins.iter().map(|pin| pin.pad.as_str()).collect::<Vec<_>>().join(", ");
         rows = rows.child(
             col()
@@ -58,7 +58,7 @@ pub(super) fn supply_question(s: &State, k: &Kit, c: &Colors) -> El {
                     row()
                         .gap(step::S2)
                         .items_center()
-                        .child(text(candidate.part.clone()).font(ty::LABEL_STRONG).color(c.ink))
+                        .child(text(&candidate.part).font(ty::LABEL_STRONG).color(c.ink))
                         .child(cut(text(shown_net.clone()).font(ty::LABEL).color(c.ink).shrink().min_w(0.0), shown_net, Cut::Tail))
                         .child(el().grow(1.0))
                         .child(cut(text(format!("pin {pins}")).font(ty::LABEL).color(c.ink).shrink().min_w(0.0), format!("pin {pins}"), Cut::Tail)),
@@ -69,7 +69,7 @@ pub(super) fn supply_question(s: &State, k: &Kit, c: &Colors) -> El {
             let asked = format!("How many volts come in at {} on {net}?", candidate.part);
             let mut form = col().gap(step::S2).px(space::ROW_PAD).pb(step::S3).child(question(s, k, c, asked, format!("volts-{index}"), format!("volts-source-{index}"), "", "V", |s| s.answer_supply()));
             if let Some(refused) = &s.xray.refused {
-                form = form.child(text(refused.clone()).font(ty::LABEL).color(c.error).wrap().role("alert"));
+                form = form.child(text(refused).font(ty::LABEL).color(c.error).wrap().role("alert"));
             }
             rows = rows.child(form);
         }

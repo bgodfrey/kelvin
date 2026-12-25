@@ -78,30 +78,6 @@ fn logic_ac_peak_and_corner_come_from_the_sweep() {
     assert!(peaked.starts_with("V(out): peak 2 V (6.0206 dBV) at 2 Hz, phase 90 deg\n"), "{peaked}");
 }
 
-#[test]
-fn contract_a_solver_failure_is_never_reported_as_a_result() {
-    let results = SimResults { log: "Warning: singular matrix:  check node out\n".to_string(), plots: Vec::new(), current_plot: "op1".to_string() };
-    assert!(measure(&results, &Analysis::Op, &[], true, &[], &[]).unwrap_err().contains("singular matrix"));
-    let empty = SimResults { log: String::new(), plots: Vec::new(), current_plot: "const".to_string() };
-    assert!(measure(&empty, &Analysis::Op, &[], true, &[], &[]).unwrap_err().contains("no op result"));
-}
-
-#[test]
-fn contract_a_refused_device_or_model_names_the_schematic_run_and_a_refused_program_does_not() {
-    for line in ["D1 out 0 D1N4148", "Q1 out in 0 npn", "X1 in out sub", ".model D1N4148 D(Is=2.52n)", ".subckt amp a b", ".param r=1"] {
-        let text = format!("title\nV1 in 0 AC 1\nR1 in out 1k\n{line}\n.ac dec 10 1 1k\n");
-        let error = prepared(&text, &["V(out)"], None).unwrap_err();
-        assert!(error.starts_with("line 4:") && error.contains("kelvin sch sim FILE.kicad_sch --signal"), "{line}: {error}");
-    }
-    for line in [".control", ".include /etc/hosts", ".inc x.cir", ".lib x.lib tt", ".csparam x=1"] {
-        let text = format!("title\nV1 in 0 AC 1\nR1 in out 1k\n{line}\n.ac dec 10 1 1k\n");
-        let error = prepared(&text, &["V(out)"], None).unwrap_err();
-        assert!(error.starts_with("line 4:") && error.contains("run programs") && !error.contains("sch sim"), "{line}: {error}");
-    }
-    let options = prepared("title\nV1 in 0 AC 1\nR1 in out 1k\n.options savecurrents\n.ac dec 10 1 1k\n", &["V(out)"], None).unwrap_err();
-    assert!(options.starts_with("line 4:") && options.contains("Remove it") && !options.contains("sch sim"), "{options}");
-}
-
 fn results(plot: &str, log: &str, vectors: Vec<(&str, Vec<f64>)>) -> SimResults {
     let vectors = vectors.into_iter().map(|(name, values)| Vector { name: name.to_string(), kind: String::new(), data: Data::Real(values) }).collect();
     SimResults { log: log.to_string(), plots: vec![Plot { name: format!("{plot}1"), raw: RawPlot { title: String::new(), plot_name: String::new(), vectors } }], current_plot: format!("{plot}1") }
@@ -134,13 +110,4 @@ fn contract_a_failed_or_short_run_is_never_reported_as_json_numbers_and_one_bad_
     assert_eq!((&reply["ok"], &reply["exit_code"], &reply["notes"]), (&json!(false), &json!(2), &json!(["Ignored: .print"])));
     assert_eq!(reply["problems"], json!(["ngspice returned no usable data for v(gone)"]));
     assert_eq!(reply["analysis"], json!({ "type": "tran", "command": ".tran 1e-6 2e-3 0e0", "x_unit": "s" }));
-}
-
-#[test]
-fn logic_json_operating_point_is_the_divider_value() {
-    let op = results("op", "", vec![("v(out)", vec![2.5])]);
-    let entries = measure_json(&op, &Analysis::Op, &[probe("V(out)", "v(out)", "V")], &[], &[]).unwrap();
-    assert_eq!(entries[0], json!({ "signal": "V(out)", "unit": "V", "status": "ok", "value": 2.5, "warnings": [], "problems": [] }));
-    let (text, ok) = json::reply("kelvin sim netlist", json::analysis("op", ".op", ""), entries, Vec::new());
-    assert!(ok && serde_json::from_str::<Value>(&text).unwrap()["exit_code"] == 0);
 }

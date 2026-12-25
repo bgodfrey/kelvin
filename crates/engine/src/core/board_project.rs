@@ -17,7 +17,7 @@ use crate::pcb::net_settings::NetSettings;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
-use super::{DocId, Engine, SaveError};
+use super::{DocId, Engine, OpenError, SaveError};
 use super::project_import_settings::{apply_loaded_net_settings, legacy_rules};
 
 const DESIGN_SETTINGS: &str = "board.design_settings";
@@ -119,7 +119,39 @@ pub(super) fn new_project_files(board: &Board, stem: &str, legacy_project: Optio
 }
 
 impl Engine {
-    pub(super) fn save_board_project_into(&mut self, mut later: Option<&mut super::save::LaterWrites>) -> Result<Vec<PathBuf>, SaveError> {
+    pub(crate) fn holds_unwritten_project(&self) -> bool {
+        self.board_project_pending && self.project.is_some()
+    }
+
+    pub fn open_again(&self, path: &Path) -> Result<Engine, OpenError> {
+        let mut again = Engine::open(path)?;
+        if self.holds_unwritten_project() {
+            again.start_board_project();
+        }
+        Ok(again)
+    }
+
+    pub fn start_board_project(&mut self) {
+        if !self.board_project_pending || self.project.is_some() {
+            return;
+        }
+        let board_file = self.design.file(DocId::Board).to_path_buf();
+        let project_file = board_file.with_extension("kicad_pro");
+        if project_file.exists() {
+            return;
+        }
+        let Some(board) = self.design.board_snapshot() else { return };
+        let stem = board_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        let (text, _) = new_project_files(&board, &stem, None);
+        if !board_file.with_extension("pro").exists()
+            && let Ok(project) = crate::project::Project::unwritten(&project_file, &text)
+        {
+            super::read_project_settings(&mut self.design, &project.file);
+            self.project = Some(project);
+        }
+    }
+
+    pub(super) fn save_board_project_into(&mut self, later: Option<&mut super::save::LaterWrites>) -> Result<Vec<PathBuf>, SaveError> {
         let mut written = Vec::new();
         if self.local_settings_moved
             && let Some(project) = &mut self.project
@@ -128,7 +160,7 @@ impl Engine {
             let path = project.path.with_extension("kicad_prl");
             local.apply_defaults();
             let text = local.write();
-            match later.as_deref_mut() {
+            match later {
                 Some(later) => later.push_text(super::save::TextKind::Local, path.clone(), text),
                 None => {
                     crate::atomic_file::write(&path, text.as_bytes()).map_err(|error| SaveError { path: path.clone(), error })?;
@@ -141,7 +173,7 @@ impl Engine {
         let board_file = self.design.file(DocId::Board).to_path_buf();
         let project_file = board_file.with_extension("kicad_pro");
         if self.board_project_pending
-            && self.project.is_none()
+            && !(self.project.is_some() && self.project_modified)
             && !project_file.exists()
             && let Some(board) = self.design.board_snapshot()
         {
@@ -154,11 +186,11 @@ impl Engine {
             crate::atomic_file::write(&local_file, local_text.as_bytes()).map_err(|error| SaveError { path: local_file.clone(), error })?;
             self.disk.note([project_file.as_path(), local_file.as_path()]);
             self.adopt_created_project_warn(&project_file);
-            written.extend([project_file, local_file]);
+            written.extend([project_file.clone(), local_file]);
         } else if self.board_project_pending && self.project.is_none() && project_file.exists() {
             self.adopt_created_project_warn(&project_file);
         }
-        self.board_project_pending &= self.project.is_none();
+        self.board_project_pending &= self.project.is_none() || !project_file.exists();
         Ok(written)
     }
 }

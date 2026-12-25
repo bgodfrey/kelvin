@@ -15,7 +15,7 @@ impl Inspector<'_> {
     pub fn diff_footprint(&self, item: ItemId) -> Result<Vec<ReportPage>, InspectError> {
         let ItemId::Footprint(index) = item else { return Err(InspectError::NoReport) };
         let board = self.board.board;
-        let footprint = &board.footprints[index as usize];
+        let footprint = board.footprint(index);
         let lib_name = &footprint.fpid.library;
         let fp_name = &footprint.fpid.item;
         let mut page = ReportPage::new("Summary");

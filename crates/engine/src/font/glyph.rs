@@ -31,8 +31,8 @@ impl StrokeGlyph {
                 if tilt != 0.0 {
                     point.x -= point.y * tilt;
                 }
-                point.x += offset.x as f64;
-                point.y += offset.y as f64;
+                point.x += f64::from(offset.x);
+                point.y += f64::from(offset.y);
                 if mirror {
                     point.x = origin_d.x - (point.x - origin_d.x);
                 }

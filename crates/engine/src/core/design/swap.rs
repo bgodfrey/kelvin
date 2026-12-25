@@ -87,6 +87,15 @@ impl Design {
         }
     }
 
+    pub(crate) fn swap_schematic(&mut self, schematic: Option<Box<crate::sch::Schematic>>) -> Option<Box<crate::sch::Schematic>> {
+        self.uuid_index_mut().screens.clear();
+        std::mem::replace(&mut self.schematic, schematic.map(|schematic| *schematic)).map(Box::new)
+    }
+
+    pub(crate) fn holds_document(&self, doc: DocId) -> bool {
+        self.schematic.is_some() || !matches!(doc, DocId::Screen(_))
+    }
+
     pub(crate) fn swap_bus_aliases(&mut self, aliases: Vec<crate::sch::items::BusAlias>) -> Vec<crate::sch::items::BusAlias> {
         std::mem::replace(&mut self.schematic_mut().bus_aliases, aliases)
     }

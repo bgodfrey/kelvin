@@ -8,34 +8,23 @@ mod pad;
 mod pcb;
 mod xnode;
 
-use std::fmt;
 use std::fs;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PcadError(pub String);
-
-impl fmt::Display for PcadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for PcadError {}
 
 pub fn can_read_board(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pcb")) && fs::read(path).is_ok_and(|bytes| bytes.starts_with(b"ACCEL_ASCII"))
 }
 
-pub fn load_board_file(path: &Path, _log: &mut WxLog) -> Result<Board, String> {
-    let bytes = fs::read(path).map_err(|_| format!("Unable to open file: {}", path.display()))?;
-    load_board(&bytes).map_err(|error| error.0)
+pub fn load_board_file(path: &Path, _log: &mut WxLog) -> Result<Board, IoError> {
+    let bytes = fs::read(path).map_err(|_| IoError::new(format!("Unable to open file: {}", path.display())))?;
+    load_board(&bytes)
 }
 
-pub fn load_board(bytes: &[u8]) -> Result<Board, PcadError> {
+pub fn load_board(bytes: &[u8]) -> Result<Board, IoError> {
     let doc = xnode::XDoc::load(bytes)?;
     let mut board = Board::default();
     let mut pcb = pcb::PcadPcb::new();

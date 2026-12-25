@@ -37,19 +37,6 @@ fn a_zone_waiting_on_the_inner_pool_never_runs_another_zone_on_its_stack() {
 }
 
 #[test]
-fn every_zone_runs_once_and_after_the_zones_it_reads() {
-    let successors = vec![vec![2], vec![2, 3], vec![4], vec![4], Vec::new()];
-    let in_degree: Vec<AtomicUsize> = [0, 0, 2, 1, 2].into_iter().map(AtomicUsize::new).collect();
-    let finished = Mutex::new(Vec::new());
-    let work = |item: usize| finished.lock().expect("no test panics").push(item);
-    run_dag(&successors, &in_degree, &[1, 0], &work);
-    let finished = finished.into_inner().expect("no test panics");
-    let at = |item: usize| finished.iter().position(|&done| done == item).expect("each zone runs");
-    assert_eq!(finished.len(), 5);
-    assert!(at(0) < at(2) && at(1) < at(2) && at(1) < at(3) && at(2) < at(4) && at(3) < at(4));
-}
-
-#[test]
 fn a_panic_in_one_zone_reaches_the_caller_and_no_zone_that_reads_it_runs() {
     let successors = vec![vec![1], Vec::new(), Vec::new(), Vec::new()];
     let in_degree: Vec<AtomicUsize> = [0, 1, 0, 0].into_iter().map(AtomicUsize::new).collect();

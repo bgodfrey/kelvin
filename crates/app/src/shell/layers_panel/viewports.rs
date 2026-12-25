@@ -57,9 +57,9 @@ pub fn mru(s: &State) -> Vec<String> {
 
 pub fn apply(s: &mut State, name: &str) {
     let Some(viewport) = stored(s).into_iter().find(|viewport| viewport.name == name) else { return };
-    let size = s.canvases[BOARD].viewport();
-    if viewport.w > 0.0 && viewport.h > 0.0 && size[0] > 0.0 && size[1] > 0.0 {
-        let zoom = (size[0] / viewport.w).min(size[1] / viewport.h);
+    let [width, height] = s.canvases[BOARD].viewport();
+    if viewport.w > 0.0 && viewport.h > 0.0 && width > 0.0 && height > 0.0 {
+        let zoom = (width / viewport.w).min(height / viewport.h);
         s.canvases[BOARD].jump_to(([viewport.x + viewport.w / 2.0, viewport.y + viewport.h / 2.0], zoom));
     }
     use_viewport(s, name);

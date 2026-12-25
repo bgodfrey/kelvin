@@ -173,7 +173,7 @@ fn best_in_family(database: &fontdb::Database, family: &str, bold: bool, italic:
             continue;
         }
         for style in face_styles(database, face) {
-            let style_score = if pattern_styles.is_empty() || style.names.iter().any(|name| pattern_styles.contains(&normalised(name).as_str())) { 0 } else { 1 };
+            let style_score = u32::from(!(pattern_styles.is_empty() || style.names.iter().any(|name| pattern_styles.contains(&normalised(name).as_str()))));
             let score = (style_score, (slant(face.style) - 0).abs(), (fc_weight(style.weight) - 80).abs());
             if best.as_ref().is_none_or(|current| score < current.score) {
                 best = Some(Candidate { id: face.id, style, score });
@@ -260,24 +260,4 @@ pub fn list_fonts(embedded_files: &[PathBuf]) -> Vec<String> {
         }
     }
     families.into_iter().collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_remembered_font_match_equals_a_fresh_match() {
-        let mut names: Vec<String> = list_fonts(&[]).into_iter().take(60).collect();
-        names.extend(["KiCad Font", "Arial", "Arial Bold", "Helvetica Neue", "Noto Sans", "sans-serif", "monospace", "No Such Font 7"].map(String::from));
-        for name in &names {
-            for (bold, italic) in [(false, false), (true, false), (false, true), (true, true)] {
-                let first = format!("{:?}", find_font(name, bold, italic, &[]));
-                let again = format!("{:?}", find_font(name, bold, italic, &[]));
-                let fresh = format!("{:?}", search(&fonts(&[]).database, name, bold, italic));
-                assert_eq!(first, fresh, "{name} bold {bold} italic {italic}");
-                assert_eq!(again, fresh, "{name} bold {bold} italic {italic}");
-            }
-        }
-    }
 }

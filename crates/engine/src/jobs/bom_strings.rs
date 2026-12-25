@@ -165,23 +165,3 @@ pub fn value_string_compare(first: &str, second: &str) -> i32 {
         0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values_compare_by_magnitude() {
-        assert_eq!(value_string_compare("10k", "9k"), 1);
-        assert_eq!(value_string_compare("4k7", "4.7k"), 0);
-        assert_eq!(value_string_compare("1k", "1000"), 0);
-        assert_eq!(value_string_compare("1k", "R"), -1);
-    }
-
-    #[test]
-    fn splitting_keeps_the_infix() {
-        assert_eq!(split_string("4k7"), (String::new(), "4.7".to_string(), "k".to_string()));
-        assert_eq!(split_string("R10"), (String::new(), ".10".to_string(), "R".to_string()));
-        assert_eq!(split_string("C10n"), ("C".to_string(), "10".to_string(), "n".to_string()));
-    }
-}

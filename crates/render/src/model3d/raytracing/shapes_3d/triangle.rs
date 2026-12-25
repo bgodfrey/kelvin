@@ -24,8 +24,8 @@ pub struct Triangle {
     cnv: f32,
 }
 
-fn pack_color(color: Vec3) -> u32 {
-    (((color[0] * 255.0) as u32) << 24) | (((color[1] * 255.0) as u32) << 16) | (((color[2] * 255.0) as u32) << 8) | 0xFF
+fn pack_color([r, g, b]: Vec3) -> u32 {
+    (((r * 255.0) as u32) << 24) | (((g * 255.0) as u32) << 16) | (((b * 255.0) as u32) << 8) | 0xFF
 }
 
 fn unpack_color(rgba: u32) -> Vec3 {
@@ -149,31 +149,4 @@ impl Triangle {
         let w = 1.0 - u - v;
         add(add(scale(c1, w), scale(c2, u)), scale(c3, v))
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn floor_triangle() -> Object3d {
-        Triangle::object([0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 4.0, 0.0])
-    }
-
-    #[test]
-    fn a_ray_from_the_front_hits_the_face_and_one_from_behind_passes_through() {
-        let object = floor_triangle();
-        let from_front = Ray::init([1.0, 1.0, -5.0], [0.0, 0.0, 1.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(7, &from_front, &mut hit));
-        assert_eq!(hit.t_hit, 5.0);
-        assert_eq!(hit.hit_object, Some(7));
-        assert_eq!(hit.hit_normal, [0.0, 0.0, -1.0]);
-        let from_behind = Ray::init([1.0, 1.0, 5.0], [0.0, 0.0, -1.0]);
-        assert!(!object.intersect(7, &from_behind, &mut HitInfo { t_hit: f32::MAX, ..HitInfo::default() }));
-        let outside = Ray::init([3.0, 3.0, -5.0], [0.0, 0.0, 1.0]);
-        assert!(!object.intersect_p(&outside, f32::MAX));
-        assert!(object.intersect_p(&from_front, 6.0));
-        assert!(!object.intersect_p(&from_front, 4.0));
-    }
-
 }

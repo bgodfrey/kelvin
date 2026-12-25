@@ -1,4 +1,5 @@
 mod board;
+mod brief;
 mod entries;
 mod footprint;
 mod identity;
@@ -19,6 +20,7 @@ use crate::geom::box2::Box2I;
 use crate::kiid::Kiid;
 
 pub use board::{diff_boards, layer_name};
+pub use brief::{brief_boards, brief_cross, brief_schematics};
 pub use report::{json_report, markdown_report, text_report, NO_CHANGES};
 pub use schematic::diff_schematics;
 pub use source::{absent_sides, named_design, resolve_pair, DocKind, Pair, Revision, Side, Version};

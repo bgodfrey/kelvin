@@ -54,7 +54,7 @@ fn levels(value: &Value) -> Option<Vec<Vec<i64>>> {
 }
 
 fn pin_map_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let map = levels(args.json("pin_map")).ok_or_else(|| CommandError::argument("pin_map", "the map is 12 rows of 12 levels from 0 to 3".to_string()))?;
+    let map = levels(args.json("pin_map")).ok_or_else(|| CommandError::bad_argument("pin_map", "the map is 12 rows of 12 levels from 0 to 3"))?;
     commit.edit_project(|file| {
         file.set(PIN_MAP, json!(map));
         Ok(())

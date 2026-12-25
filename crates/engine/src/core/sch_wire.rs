@@ -216,7 +216,7 @@ pub fn break_segment(commit: &mut Commit, doc: DocId, id: Kiid, point: V2) -> Re
     let Item::Sch(SchItem::Line(line)) = commit.design().get(doc, slot) else {
         return Err(CommandError::Refused(format!("item {id} is not a wire, a bus, or a graphic line")));
     };
-    let mut duplicate = line.clone();
+    let mut duplicate = line;
     duplicate.uuid = Kiid::random();
     duplicate.start = point;
     let new_id = duplicate.uuid;

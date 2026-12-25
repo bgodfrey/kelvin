@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::json_schema::JsonSchemaValidator;
 use crate::project::env_vars::stock_data_dir;
 
@@ -55,7 +56,7 @@ fn parse_uri(url: &str) -> Uri {
     Uri { scheme: scheme.to_owned(), server, port }
 }
 
-pub fn validate_remote_url_security(url: &str, allow_insecure_localhost: bool, label: &str) -> Result<(), String> {
+pub fn validate_remote_url_security(url: &str, allow_insecure_localhost: bool, label: &str) -> Result<(), IoError> {
     if url.is_empty() {
         return Ok(());
     }
@@ -64,7 +65,7 @@ pub fn validate_remote_url_security(url: &str, allow_insecure_localhost: bool, l
     if scheme == "https" || (scheme == "http" && allow_insecure_localhost && is_loopback_host(&uri.server)) {
         return Ok(());
     }
-    Err(format!("{label} must use HTTPS unless allow_insecure_localhost is enabled for a loopback URL."))
+    Err(IoError::new(format!("{label} must use HTTPS unless allow_insecure_localhost is enabled for a loopback URL.")))
 }
 
 pub fn normalized_url_origin(url: &str) -> String {
@@ -88,14 +89,14 @@ pub fn default_schema_path(file_name: &str) -> Option<PathBuf> {
     Some(stock_data_dir()?.join("schemas").join(file_name))
 }
 
-pub fn validate_against_schema(json: &Value, schema_file: &Path, what: &str) -> Result<(), String> {
+pub fn validate_against_schema(json: &Value, schema_file: &Path, what: &str) -> Result<(), IoError> {
     if !schema_file.is_file() {
-        return Err(format!("Remote provider {what} schema '{}' is not readable.", schema_file.display()));
+        return Err(IoError::new(format!("Remote provider {what} schema '{}' is not readable.", schema_file.display())));
     }
-    let validator = JsonSchemaValidator::from_file(schema_file).map_err(|error| error.to_string())?;
-    let errors = validator.validate(json, "#").map_err(|error| error.to_string())?;
+    let validator = JsonSchemaValidator::from_file(schema_file)?;
+    let errors = validator.validate(json, "#")?;
     match errors.first() {
-        Some(first) => Err(format!("Remote provider {what} failed schema validation: {}: {}", first.pointer, first.message)),
+        Some(first) => Err(IoError::new(format!("Remote provider {what} failed schema validation: {}: {}", first.pointer, first.message))),
         None => Ok(()),
     }
 }

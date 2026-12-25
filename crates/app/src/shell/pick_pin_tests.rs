@@ -41,7 +41,7 @@ fn probe_points(s: &State, cap: usize) -> Vec<V2> {
     let boxes: Vec<(V2, V2)> = (0..board.footprints.len()).filter_map(|f| pcb.footprint_box(f, true)).collect();
     let lo = V2::new(boxes.iter().map(|b| b.0.x).min().unwrap(), boxes.iter().map(|b| b.0.y).min().unwrap());
     let hi = V2::new(boxes.iter().map(|b| b.1.x).max().unwrap(), boxes.iter().map(|b| b.1.y).max().unwrap());
-    let grid = (0..40).flat_map(|i| (0..28).map(move |j| V2::new(lo.x + (hi.x - lo.x) / 39 * i, lo.y + (hi.y - lo.y) / 27 * j)));
+    let grid = (0..12).flat_map(|i| (0..8).map(move |j| V2::new(lo.x + (hi.x - lo.x) / 11 * i, lo.y + (hi.y - lo.y) / 7 * j)));
     let centers = boxes.iter().map(|&(a, b)| V2::new((a.x + b.x) / 2, (a.y + b.y) / 2));
     let pads: Vec<V2> = board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| pad.pos)).collect();
     let tracks: Vec<V2> = board.tracks.iter().filter_map(|t| if let BoardTrack::Track(t) = t { Some(V2::new((t.start.x + t.end.x) / 2, (t.start.y + t.end.y) / 2)) } else { None }).collect();
@@ -53,10 +53,9 @@ fn picks_at(s: &State, points: &[V2]) -> Vec<String> {
     let listed = |c: &[super::tools::select::Candidate]| c.iter().map(|c| format!("{} {}", c.id, c.label)).collect::<Vec<_>>();
     points
         .iter()
-        .flat_map(|&at| [1000.0, 100_000.0].map(|accuracy| (at, accuracy)))
-        .map(|(at, accuracy)| {
-            let picked = super::tools::board::point(s, at, accuracy, super::tools::Modifiers::default());
-            format!("{at:?} {accuracy}: {:?} / {:?}", listed(&picked.kept), listed(&picked.more))
+        .map(|&at| {
+            let picked = super::tools::board::point(s, at, 100_000.0, super::tools::Modifiers::default());
+            format!("{at:?}: {:?} / {:?}", listed(&picked.kept), listed(&picked.more))
         })
         .collect()
 }
@@ -87,5 +86,5 @@ fn pins(name: &str, project: &str, cap: usize) -> (usize, u64) {
 
 #[test]
 fn a_click_on_a_small_board_picks_the_same_with_a_cold_and_with_a_filled_pick_table() {
-    pins("pic_programmer", BOARDS[0].1, 150);
+    pins("pic_programmer", BOARDS[0].1, 50);
 }

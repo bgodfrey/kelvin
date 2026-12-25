@@ -37,7 +37,7 @@ pub fn build(component: &Component, fields: &SymbolFields, notes: &mut Vec<Strin
         let unit = index as i32 + 1;
         let parsed = SchParser::default()
             .parse_symbol(sheet.origin, &component.params, &sheet.shapes)
-            .map_err(|error| PartError::BadResponse { what: format!("the symbol of {}", fields.number), message: error.0 })?;
+            .map_err(|error| PartError::BadResponse { what: format!("the symbol of {}", fields.number), message: error.into() })?;
         for pin in sheet.pins() {
             source_codes.insert((unit, pin.number), pin.code);
         }
@@ -99,7 +99,7 @@ fn category_text(component: &Component, category: &str) -> String {
 }
 
 pub fn reference_prefix(component: &Component, category: &str) -> String {
-    let raw: String = component.params.get("pre").map(String::as_str).unwrap_or("").chars().take_while(|c| c.is_ascii_alphabetic() || *c == '#').collect();
+    let raw: String = component.params.get("pre").map_or("", String::as_str).chars().take_while(|c| c.is_ascii_alphabetic() || *c == '#').collect();
     let category = category_text(component, category);
     let mapped = match raw.to_ascii_uppercase().as_str() {
         "LED" => "D",
@@ -180,7 +180,7 @@ fn assign_pin_types(symbol: &mut LibSymbol, class: PartClass, codes: &BTreeMap<(
     let judged = matches!(class, PartClass::Integrated | PartClass::Regulator);
     let mut taken = 0;
     for pin in pins_mut(symbol) {
-        let code = codes.get(&(pin.unit, pin.number.clone())).map(String::as_str).unwrap_or("0");
+        let code = codes.get(&(pin.unit, pin.number.clone())).map_or("0", String::as_str);
         let known = match stock.map(|stock| stock_answer(stock, &pin.number, &pin.name)) {
             Some(StockAnswer::Type(kind)) => Some(kind),
             Some(StockAnswer::Contradicts) | None => None,

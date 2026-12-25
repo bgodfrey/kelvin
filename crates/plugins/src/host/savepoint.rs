@@ -61,19 +61,14 @@ return [kelvin.changes("before").differences, missing.ok, kelvin.changes("after"
     }
 
     #[test]
-    fn a_checkpoint_made_after_a_savepoint_does_not_survive_a_thrown_edit() {
-        let mut engine = engine("checkpoint-throw");
+    fn a_document_that_only_a_rejected_attempt_changed_is_not_written_by_the_next_save() {
+        let mut engine = engine("attempt-unsaved");
         let script = r#"
-const result = kelvin.attempt(() => {
-    kelvin.checkpoint("at-start");
-    kelvin.apply("item.move", {ids:["R1"], dx:mm(3)});
-    kelvin.checkpoint("moved");
-    kelvin.apply("item.delete", {ids:["missing-item"]});
-});
-return [result.ok, toMm(kelvin.footprint("R1").x)];
+kelvin.apply("drc_rules.set", {text: "(version 1)\n"});
+kelvin.attempt(() => { kelvin.apply("item.move", {ids:["R1"], dx:mm(3)}); return false; });
 "#;
-        assert_eq!(value(go(&mut engine, script, Mode::Apply)), json!([false, 110.13]));
-        assert_eq!(engine.checkpoint_names().count(), 0);
-        assert_eq!(engine.undo_depth(), 0);
+        assert_eq!(value(go(&mut engine, script, Mode::Apply)), json!(null));
+        assert_eq!(engine.ax().summary().unsaved.iter().filter(|name| name.ends_with(".kicad_pcb")).count(), 0);
+        assert!(!engine.ax().summary().unsaved.is_empty());
     }
 }

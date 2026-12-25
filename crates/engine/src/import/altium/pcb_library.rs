@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::io_error::IoError;
 use crate::geom::shape::{ErrorLoc, ShapeRef, ARC_HIGH_DEF};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
@@ -27,12 +28,11 @@ use super::pcb_board::{field_mut, set_field_text};
 use super::pcb_compound_file::AltiumPcbCompoundFile;
 use super::pcb_fold::{altium_make_pad_layer_custom, altium_set_footprint_stackup};
 use super::props_utils::read_string;
-use super::AltiumError;
 
 const ALL_LAYERS: PcbLayerId = F_CU;
 
-fn file_not_found(path: &[&str]) -> AltiumError {
-    AltiumError(format!("File not found: '{}'.", format_path(path)))
+fn file_not_found(path: &[&str]) -> IoError {
+    IoError::new(format!("File not found: '{}'.", format_path(path)))
 }
 
 impl AltiumPcb<'_> {
@@ -43,7 +43,7 @@ impl AltiumPcb<'_> {
         }
     }
 
-    pub fn parse_footprint(&mut self, lib_file: &mut AltiumPcbCompoundFile, footprint_name: &str) -> Result<Footprint, AltiumError> {
+    pub fn parse_footprint(&mut self, lib_file: &mut AltiumPcbCompoundFile, footprint_name: &str) -> Result<Footprint, IoError> {
         let footprint = self.board.footprints.len();
         self.board.footprints.push(Footprint::new().into());
         self.unicode_strings.clear();
@@ -57,7 +57,7 @@ impl AltiumPcb<'_> {
         self.helper_fill_mechanical_layer_assignments(&lib_data.stackup);
 
         let Some((fp_dir_name, footprint_stream)) = lib_file.find_lib_footprint_dir_name(footprint_name)? else {
-            return Err(AltiumError(format!("Footprint directory not found: '{footprint_name}'.")));
+            return Err(IoError::new(format!("Footprint directory not found: '{footprint_name}'.")));
         };
         let stream_name = [fp_dir_name.as_str(), "Data"];
         let footprint_data =
@@ -97,7 +97,7 @@ impl AltiumPcb<'_> {
         let mut primitive_index = 0;
         while parser.get_remaining_bytes() >= 4 {
             let record_type = parser.peek_u8();
-            match record_type as i32 {
+            match i32::from(record_type) {
                 record::ARC => {
                     let arc = AArc6::read(&mut parser)?;
                     self.note_layer(&mut drawn_copper, arc.layer);
@@ -140,7 +140,7 @@ impl AltiumPcb<'_> {
                     let component_body = AComponentBody6::read(&mut parser)?;
                     self.convert_component_body6_to_footprint_item(lib_file, footprint, &component_body);
                 }
-                _ => return Err(AltiumError(format!("Record of unknown type: '{record_type}'."))),
+                _ => return Err(IoError::new(format!("Record of unknown type: '{record_type}'."))),
             }
             primitive_index += 1;
         }
@@ -153,10 +153,10 @@ impl AltiumPcb<'_> {
         altium_set_footprint_stackup(&mut fp, drawn_copper, 2);
 
         if parser.has_parsing_error() {
-            return Err(AltiumError(format!("{} stream was not parsed correctly", format_path(&stream_name))));
+            return Err(IoError::new(format!("{} stream was not parsed correctly", format_path(&stream_name))));
         }
         if parser.get_remaining_bytes() != 0 {
-            return Err(AltiumError(format!("{} stream is not fully parsed", format_path(&stream_name))));
+            return Err(IoError::new(format!("{} stream is not fully parsed", format_path(&stream_name))));
         }
         Ok(fp)
     }
@@ -244,7 +244,7 @@ fn fold_region_pads(footprint: &mut Footprint) {
                 continue;
             }
             let delta = named_pad.pos - region_pad.pos;
-            let dist_sq = delta.x as i64 * delta.x as i64 + delta.y as i64 * delta.y as i64;
+            let dist_sq = i64::from(delta.x) * i64::from(delta.x) + i64::from(delta.y) * i64::from(delta.y);
             if dist_sq < best_dist_sq {
                 best_dist_sq = dist_sq;
                 best_named = Some(named_index);

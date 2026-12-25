@@ -183,8 +183,8 @@ impl SpecctraExporter<'_> {
             shape @ (PadShape::ChamferedRect | PadShape::RoundRect) => {
                 const CIRCLE_TO_SEGMENTS_COUNT: i32 = 36;
                 let mut rradius = pad.padstack.round_rect_radius(F_CU);
-                let correction_factor = (std::f64::consts::PI / CIRCLE_TO_SEGMENTS_COUNT as f64).cos();
-                let extra_clearance = crate::pcb::units::ki_round(rradius as f64 * (1.0 - correction_factor));
+                let correction_factor = (std::f64::consts::PI / f64::from(CIRCLE_TO_SEGMENTS_COUNT)).cos();
+                let extra_clearance = crate::pcb::units::ki_round(f64::from(rradius) * (1.0 - correction_factor));
                 let psize = V2::new(pad_size.x + extra_clearance * 2, pad_size.y + extra_clearance * 2);
                 rradius += extra_clearance;
                 let do_chamfer = shape == PadShape::ChamferedRect;
@@ -330,7 +330,7 @@ impl SpecctraExporter<'_> {
                     let mut path = Path::new(T::path);
                     path.aperture_width = scale(base.width());
                     let mut polyline = ShapeLineChain::new();
-                    convert_arc_to_polyline_center(&mut polyline, base.start, base.radius(), ANGLE_0, ANGLE_360, ARC_HIGH_DEF as f64, ErrorLoc::Inside);
+                    convert_arc_to_polyline_center(&mut polyline, base.start, base.radius(), ANGLE_0, ANGLE_360, f64::from(ARC_HIGH_DEF), ErrorLoc::Inside);
                     path.points = polyline.cpoints().iter().map(|&corner| map_pt_fp(corner, footprint)).collect();
                     path
                 }

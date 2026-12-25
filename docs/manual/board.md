@@ -88,6 +88,25 @@ You can also switch router modes directly with **Router Shove Mode**, **Router W
 
 To route a selected connection directly, press `Shift+X` (**Route Selected**), or press `Shift+E` to route it from the other end. To adjust an existing track, select it and press `D` (**Drag 45 Degree Mode**) or `G` (**Drag Free Angle**). To remove copper from a selected track, press `Backspace` (**Unroute Segment**) or `Shift+Delete` (**Delete Full Track**).
 
+### Route several traces at once
+
+Select pads, or the loose ends of tracks, on two or more nets and press `X`. The traces leave together as one ribbon of 2 to 64 traces, in an order in which none of them cross, and follow the pointer with the spacing your rules ask for.
+
+- **Draw the path:** Each click fixes a point of the path. `Backspace` takes the last point back.
+- **Change layer:** Press `V`. Every trace gets its via in a staggered bank, and the click that places the bank carries the ribbon on to the other layer.
+- **Finish:** While you hold still, Kelvin draws the rest of the way as a dashed path. Press `F` to lay exactly what is shown, or bring the ribbon to its pads and click.
+
+A ribbon is laid as a whole or not at all, and one undo removes it. When it cannot reach its pads, the readout says why: there is no room, the pads are on another layer, or they are in another order and traces would cross. In shove mode the ribbon pushes other tracks aside once you hold still.
+
+The dashed path also appears for a single track, and `F` takes it there too. Scripts and agents route a ribbon with the command `board.route_ribbon`.
+
+### Drag parts and pairs with their tracks
+
+- **A part:** Select a footprint and press `D`. Its tracks follow, and tracks and vias in the way move aside. Hold `Alt` to push other parts aside as well. Locked items stay where they are.
+- **A differential pair:** Press `D` on one of its tracks. Both tracks move together and keep their gap. To drag only one of them, press `G`.
+
+If there is no room, the drag stops at the last position that keeps your rules. Kelvin also checks the copper when you hold still and before you drop it. If the drag would have broken a clearance or opened a connection, it goes back to the last clean position.
+
 ### Tune length
 
 Run **Route > Tune Length of a Single Track** (`7`), **Tune Length of a Differential Pair** (`8`), or **Tune Skew of a Differential Pair** (`9`) to add meanders to a track. Press `1` and `2` to increase and decrease meander spacing, and `3` and `4` to increase and decrease amplitude. Run **Length Tuning Settings** (`Ctrl+L`) to open the tuner settings.
@@ -106,7 +125,9 @@ Differential pair lines, lines with arcs and locked tracks stay as they are. One
 
 Run **Attempt Finish Selected (Autoroute)** (`Shift+F`) to open the **Autoroute** tab in the bottom panel. It routes the whole board, the selected items, or a list of nets in the background. You can stop a run while it is working, inspect routed and failed connections, choose which nets to keep, and press **Keep** (`Ctrl+Enter`) or **Discard** (`Ctrl+Backspace`). One undo removes everything the run added. Existing tracks and vias stay in place unless you allow Kelvin to move them.
 
-The autorouter uses through vias and targets small and medium two-layer boards and selected nets. Dense or multilayer boards can leave connections open, and Kelvin does not plan BGA escapes. Check its report, refill zones, and run DRC before fabrication. See the [router guide](https://github.com/hridaya423/kelvin/blob/main/docs/release/0.2.0-router.md) for the full checks and limits.
+When you route the whole board, Kelvin plans every net together and lets nets trade places until none of them overlap. It plans the way out of BGA and QFN chips and keeps differential pairs side by side. Every route passes Kelvin's design rules before you see it.
+
+Very dense boards can still leave connections open, and boards with thousands of connections can run into the time limit. Kelvin uses through vias only. Check the report, refill zones, and run DRC before fabrication. See the [router guide](https://github.com/hridaya423/kelvin/blob/main/docs/release/0.2.4-router.md) for the full checks and limits.
 
 ## Zones
 
@@ -142,6 +163,16 @@ Open the **Layers** tab of the appearance panel (`Alt+L`) in the left sidebar to
 - **Clearances, constraints, and counts:** Open **Inspect > Clearance Resolution** to see why two items have a given clearance, **Inspect > Constraints Resolution** to see which constraints apply to an item, and **Inspect > Show Board Statistics** to count board items. Edit custom rules in **Tools > DRC Rule Editor**.
 - **Footprints and libraries:** Run **Inspect > Compare Footprint with Library** to check a placed footprint against its library, or **Tools > Update Footprints from Library...** to refresh footprints. Press `Ctrl+E` (**Open in Footprint Editor**) to open the selected footprint in the footprint editor.
 - **Ratsnest:** The ratsnest shows unrouted connections as thin lines. Control it with **Show Ratsnest**, **Curved Ratsnest Lines**, and **Local Ratsnest** (for one footprint). Run **Hide Net in Ratsnest** and **Show Net in Ratsnest** to hide or restore one net's lines.
+
+## Crosstalk between two traces
+
+Select a trace that switches, `Shift`-click a quiet one, and press **Estimate Crosstalk** in the inspector. Kelvin finds where the two run side by side, marks those stretches on the board, and estimates the noise that arrives at the quiet trace's input. **Swap** estimates the other direction.
+
+- **Your circuit:** The voltage step, rise time, drivers and input capacitance start as guesses. Type the values from your datasheets and the estimate follows. A slower edge or a wider gap lowers the noise.
+- **SPICE model:** **Save SPICE Model...** writes the coupled traces as a subcircuit for ngspice. `A1` and `A2` are the ends of the switching trace, `B1` and `B2` the ends of the quiet one, and `REF` is the plane.
+- **What it covers:** Straight tracks on the top or bottom layer over one poured plane. Vias, arcs, inner layers and stretches with other copper between the traces are left out, and the inspector says how much. Solder mask and pours beside the traces are left out too.
+
+An agent or script asks for the same numbers with `kelvin.query("board.crosstalk", {aggressor: "CLK", victim: "ADC_IN"})`.
 
 ## X-ray: voltage loss, current and heat
 

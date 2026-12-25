@@ -221,7 +221,7 @@ pub fn panel(s: &State) -> Option<El> {
         .child(path_field(c, "gerber-print-output", output_input, &print.output, PathKind::Save, print_output, browse_output));
     let fallback = print.output.text.trim().is_empty().then(|| {
         let file = s.gerbview.mru.join(OUTPUT_FILE);
-        cut(text(shown(&file)).font(ty::LABEL).color(c.ink), &file.display().to_string(), Cut::Middle).min_w(0.0).shrink()
+        cut(text(shown(&file)).font(ty::LABEL).color(c.ink), file.display().to_string(), Cut::Middle).min_w(0.0).shrink()
     });
     let footer = row()
         .px(8.0)

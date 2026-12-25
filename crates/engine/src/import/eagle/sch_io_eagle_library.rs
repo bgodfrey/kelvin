@@ -20,13 +20,13 @@ pub fn can_read_library(path: &Path) -> bool {
 
 pub(super) fn load_xml_document(path: &Path, log: &mut WxLog) -> Result<XmlNode> {
     let shown = path.display().to_string();
-    let bytes = fs::read(path).map_err(|_| EagleError::Io(format!("Unable to read file '{shown}'.")))?;
+    let bytes = fs::read(path).map_err(|_| EagleError::Io(format!("Unable to read file '{shown}'.").into()))?;
     let text = String::from_utf8_lossy(&bytes);
     let first_line = text.split('\n').next().unwrap_or("").trim_end_matches('\r');
     if !first_line.starts_with("<?xml") && !first_line.starts_with("<!--") && !first_line.starts_with("<eagle ") {
         return Err(EagleError::Io(format!(
             "'{shown}' is an Eagle binary-format file; only Eagle XML-format files can be imported."
-        )));
+        ).into()));
     }
     match parse_document(&text) {
         Ok(doc) => Ok(doc),
@@ -35,7 +35,7 @@ pub(super) fn load_xml_document(path: &Path, log: &mut WxLog) -> Result<XmlNode>
             let retried = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE eagle SYSTEM \"eagle.dtd\">\n{text}");
             parse_document(&retried).map_err(|error| {
                 log.error(&error.to_string());
-                EagleError::Io(format!("Unable to read file '{shown}'."))
+                EagleError::Io(format!("Unable to read file '{shown}'.").into())
             })
         }
     }

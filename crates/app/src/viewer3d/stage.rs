@@ -179,7 +179,16 @@ pub fn stage(s: &State) -> El {
 
 fn failed(s: &State, message: &str) -> El {
     let detail = if message.ends_with('.') { message.to_owned() } else { format!("{message}.") };
-    notice(s, "viewer3d-notice", "The 3D view was not built".into(), detail, false)
+    let k = &s.theme.kit;
+    let stopped = s.viewer3d.drawing_error.is_some();
+    let report = stopped.then(|| button(k, "viewer3d-report", "Review report", Weight::Secondary).on_press(|s: &mut State| crate::crash::report_3d(s)));
+    let reload = button(k, "viewer3d-reload", "Reload 3D view", Weight::Primary).on_press(|s: &mut State| s.start_3d_build(true));
+    col()
+        .key("viewer3d-failed")
+        .gap(space::EDGE)
+        .items_center()
+        .child(notice(s, "viewer3d-notice", if stopped { "The 3D view stopped".into() } else { "The 3D view was not built".into() }, detail, false))
+        .child(row().gap(space::BUTTON_GAP).children(report).child(reload))
 }
 
 fn ground(s: &State) -> rune::Color {

@@ -83,25 +83,25 @@ impl Track {
         xmax = xmax.wrapping_add(radius);
         ymin = ymin.wrapping_sub(radius);
         xmin = xmin.wrapping_sub(radius);
-        box2i_safe_pos_size(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
+        box2i_safe_pos_size(V2::new(xmin, ymin), V2L::new(i64::from(xmax) - i64::from(xmin) + 1, i64::from(ymax) - i64::from(ymin) + 1))
     }
 
     pub fn hit_test(&self, position: V2, accuracy: i32) -> bool {
         let Some(mid) = self.mid else {
             return test_segment_hit(position, self.start, self.end, accuracy + self.width / 2);
         };
-        let max_dist = accuracy as f64 + self.width as f64 / 2.0;
+        let max_dist = f64::from(accuracy) + f64::from(self.width) / 2.0;
         if self.start.distance(position) <= max_dist || self.end.distance(position) <= max_dist {
             return true;
         }
         let center = calc_arc_center(self.start, mid, self.end);
-        let relpos = V2L::new(position.x as i64 - center.x as i64, position.y as i64 - center.y as i64);
+        let relpos = V2L::new(i64::from(position.x) - i64::from(center.x), i64::from(position.y) - i64::from(center.y));
         let dist = relpos.euclidean_norm();
-        let radius = center.distance(self.start).min(i32::MAX as f64 / 2.0);
+        let radius = center.distance(self.start).min(f64::from(i32::MAX) / 2.0);
         if (dist as f64 - radius).abs() > max_dist {
             return false;
         }
-        let angle_of = |p: V2| GeomAngle::from_vector_d(V2D::new(p.x as f64 - center.x as f64, p.y as f64 - center.y as f64));
+        let angle_of = |p: V2| GeomAngle::from_vector_d(V2D::new(f64::from(p.x) - f64::from(center.x), f64::from(p.y) - f64::from(center.y)));
         let arc_angle = (angle_of(mid) - angle_of(self.start)).normalized180() + (angle_of(self.end) - angle_of(mid)).normalized180();
         let arc_angle_start = angle_of(self.start).normalized();
         let hittest = (GeomAngle::from_vector_d(V2D::new(relpos.x as f64, relpos.y as f64)) - arc_angle_start).normalized();
@@ -201,14 +201,14 @@ impl Via {
         let radius = (widest + 1) / 2;
         let (xmin, ymin) = (self.pos.x.wrapping_sub(radius), self.pos.y.wrapping_sub(radius));
         let (xmax, ymax) = (self.pos.x.wrapping_add(radius), self.pos.y.wrapping_add(radius));
-        box2i_safe_pos_size(V2::new(xmin, ymin), V2L::new(xmax as i64 - xmin as i64 + 1, ymax as i64 - ymin as i64 + 1))
+        box2i_safe_pos_size(V2::new(xmin, ymin), V2L::new(i64::from(xmax) - i64::from(xmin) + 1, i64::from(ymax) - i64::from(ymin) + 1))
     }
 
     pub fn hit_test(&self, position: V2, accuracy: i32) -> bool {
         self.padstack.unique_layers().into_iter().any(|l| {
-            let max_dist = (accuracy + self.width(l) / 2) as f64;
-            let dx = position.x as f64 - self.pos.x as f64;
-            let dy = position.y as f64 - self.pos.y as f64;
+            let max_dist = f64::from(accuracy + self.width(l) / 2);
+            let dx = f64::from(position.x) - f64::from(self.pos.x);
+            let dy = f64::from(position.y) - f64::from(self.pos.y);
             dx * dx + dy * dy <= max_dist * max_dist
         })
     }

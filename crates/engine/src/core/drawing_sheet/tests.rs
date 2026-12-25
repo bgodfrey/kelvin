@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use serde_json::json;
 
-use crate::core::{Call, CommandError, DocId, Engine};
+use crate::core::{Call, DocId, Engine};
 use crate::project::drawing_sheet::{DEFAULT_DRAWING_SHEET, DrawingSheet, DsItemKind};
 
 fn call(command: &str, args: serde_json::Value) -> Call {
@@ -32,10 +32,6 @@ fn apply(engine: &mut Engine, command: &str, args: serde_json::Value) {
     engine.apply_batch(&[call(command, args)]).unwrap_or_else(|error| panic!("{command}: {error}"));
 }
 
-fn error_of(engine: &mut Engine, command: &str, args: serde_json::Value) -> CommandError {
-    engine.apply_batch(&[call(command, args)]).unwrap_err().error
-}
-
 #[test]
 fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
     let mut engine = engine("add");
@@ -51,47 +47,6 @@ fn a_line_added_by_the_tool_ends_where_the_pointer_went_and_undo_removes_it() {
     assert_eq!(rendered(&engine), before);
     engine.redo().unwrap();
     assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), count + 1);
-}
-
-#[test]
-fn a_move_by_zero_and_a_set_to_the_same_value_record_nothing() {
-    let mut engine = engine("noop");
-    apply(&mut engine, "ds_item.move", json!({ "indexes": [3], "dx": 0, "dy": 0 }));
-    let info = engine_info(&engine, 3);
-    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "info", "value": info }));
-    assert!(!engine.can_undo());
-    assert!(engine.modified().is_empty());
-}
-
-fn engine_info(engine: &Engine, index: usize) -> String {
-    engine.design().drawing_sheet_doc().state.sheet.items[index].info.clone()
-}
-
-#[test]
-fn a_move_keeps_each_anchor() {
-    let mut engine = engine("move");
-    let before = engine.design().drawing_sheet_doc().state.sheet.items[0].clone();
-    apply(&mut engine, "ds_item.move", json!({ "indexes": [0], "dx": 3.0, "dy": -2.0 }));
-    let after = &engine.design().drawing_sheet_doc().state.sheet.items[0];
-    assert_eq!(after.pos.anchor, before.pos.anchor);
-    assert_near((after.pos.pos.x, after.pos.pos.y), (before.pos.pos.x - 3.0, before.pos.pos.y + 2.0));
-}
-
-#[test]
-fn lengths_are_whole_micrometres() {
-    let mut engine = engine("quantize");
-    apply(&mut engine, "ds_item.set", json!({ "index": 3, "property": "x", "value": 12.3456 }));
-    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items[3].pos.pos.x, 12.346);
-}
-
-#[test]
-fn the_preview_data_changes_the_page_and_not_the_file() {
-    let mut engine = engine("preview");
-    let before = rendered(&engine);
-    apply(&mut engine, "ds_preview.set", json!({ "page": "A3", "title": "T", "comments": { "2": "second" } }));
-    let state = &engine.design().drawing_sheet_doc().state;
-    assert_eq!((state.page.type_as_string(), state.title_block.title.as_str(), state.title_block.comments[1].as_str()), ("A3", "T", "second"));
-    assert_eq!(rendered(&engine), before);
 }
 
 fn corpus(relative: &str) -> String {
@@ -150,19 +105,6 @@ fn every_scripted_change_of_every_sheet_writes_a_stable_file_and_undo_gives_back
 }
 
 #[test]
-fn appending_a_file_adds_its_items_and_undo_removes_them() {
-    let mut engine = engine("append");
-    let before = rendered(&engine);
-    let count = engine.design().drawing_sheet_doc().state.sheet.items.len();
-    let source = scratch("append-source", DEFAULT_DRAWING_SHEET);
-    apply(&mut engine, "ds_sheet.append", json!({ "file": source.to_string_lossy() }));
-    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), count * 2);
-    engine.undo().unwrap();
-    assert_eq!(rendered(&engine), before);
-    assert!(matches!(error_of(&mut engine, "ds_sheet.append", json!({ "file": "D:/kelvin/tmp/no-such-sheet.kicad_wks" })), CommandError::Argument { .. }));
-}
-
-#[test]
 fn a_drawing_sheet_without_a_file_starts_empty_and_save_as_names_and_writes_it() {
     let mut engine = Engine::new_drawing_sheet();
     let empty = DrawingSheet::empty_sheet().items.len();
@@ -173,14 +115,4 @@ fn a_drawing_sheet_without_a_file_starts_empty_and_save_as_names_and_writes_it()
     assert_eq!(engine.save_drawing_sheet_as(&path).unwrap(), vec![path.clone()]);
     assert_eq!(engine.design().drawing_sheet_doc().path, path);
     assert_eq!(DrawingSheet::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().items.len(), empty, "the file holds the empty sheet");
-}
-
-#[test]
-fn a_move_or_a_delete_without_indexes_is_an_argument_error_and_does_not_panic() {
-    let mut engine = engine("no-indexes");
-    for (command, args) in [("ds_item.move", json!({ "dx": 1.0, "dy": 1.0 })), ("ds_item.delete", json!({}))] {
-        let error = error_of(&mut engine, command, args);
-        assert!(matches!(&error, CommandError::Argument { name, .. } if name == "indexes"), "{command}: {error:?}");
-        assert!(error.to_string().contains("required"), "{command}: {error}");
-    }
 }

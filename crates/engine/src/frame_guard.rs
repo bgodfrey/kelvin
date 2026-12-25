@@ -19,20 +19,3 @@ pub fn watching<T>(work: impl FnOnce() -> T) -> (T, Vec<String>) {
     let found = TOUCHES.with(|touches| std::mem::replace(&mut *touches.borrow_mut(), kept));
     (result, found)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_touch_is_recorded_only_while_the_thread_is_watched_and_other_threads_are_not() {
-        touch("file", || "unwatched".into());
-        let ((), found) = watching(|| {
-            touch("file", || "a.txt".into());
-            std::thread::spawn(|| touch("file", || "elsewhere".into())).join().unwrap();
-        });
-        assert_eq!(found, vec!["file: a.txt".to_string()]);
-        let ((), none) = watching(|| ());
-        assert!(none.is_empty());
-    }
-}

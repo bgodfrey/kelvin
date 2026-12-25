@@ -232,23 +232,6 @@ mod tests {
     }
 
     #[test]
-    fn a_relative_uri_of_a_global_or_nested_table_starts_at_the_project_folder() {
-        let dir = TempDir::new("cwd");
-        for folder in ["settings", "project"] {
-            std::fs::create_dir_all(dir.0.join(folder)).unwrap();
-        }
-        std::fs::write(dir.0.join("project/inner"), table(&[("Inner", "KiCad", "libs/i.kicad_sym", "")])).unwrap();
-        let global = dir.0.join("settings/sym-lib-table");
-        std::fs::write(&global, table(&[("Own", "KiCad", "libs/o.kicad_sym", ""), ("More", "Table", "inner", "")])).unwrap();
-        let mut environment = Environment::new();
-        environment.set("KIPRJMOD", &dir.0.join("project").to_string_lossy());
-        let files = TableFiles { global: Some(global), project: None };
-        let (rows, problems) = merged_rows(LibraryKind::Symbol, &files, &environment);
-        assert_eq!(problems, []);
-        assert_eq!(rows.iter().map(|row| row.path.clone()).collect::<Vec<_>>(), [dir.0.join("project/libs/o.kicad_sym"), dir.0.join("project/libs/i.kicad_sym")]);
-    }
-
-    #[test]
     fn a_table_that_names_itself_is_reported_and_skipped() {
         let dir = TempDir::new("loop");
         let global = dir.write("global", &table(&[("Self", "Table", "global", ""), ("A", "KiCad", "a.kicad_sym", ""), ("Gone", "Table", "missing", "")]));

@@ -1,5 +1,6 @@
 use std::sync::mpsc::channel;
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{State, View};
@@ -39,7 +40,7 @@ pub(in crate::shell) fn sheet(s: &mut State) {
     s.set_view(View::Board);
     let Some(framed) = shown(s, json!({ "to": "window", "view": "schematic", "focus": "U1", "format": "json" })) else { return };
     let text = framed["text"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
-    let Some([x1, y1, x2, y2]) = text.and_then(|text| serde_json::from_value::<[f64; 4]>(text["box_mm"].clone()).ok()) else { return };
+    let Some([x1, y1, x2, y2]) = text.and_then(|text| <[f64; 4]>::deserialize(&text["box_mm"]).ok()) else { return };
     let (w, h) = ((x2 - x1) / 8.0, (y2 - y1) / 8.0);
     shown(s, json!({ "to": "window", "view": "schematic", "focus": "U1", "marks": [{ "box": [x1 + 2.5 * w, y1 + 2.5 * h, x2 - 2.5 * w, y2 - 2.5 * h], "label": "check this part" }] }));
 }

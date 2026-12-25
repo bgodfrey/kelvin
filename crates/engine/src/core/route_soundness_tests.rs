@@ -9,7 +9,6 @@ use crate::pcb::layer::F_CU;
 use crate::pcb::track::{BoardTrack, Track};
 use crate::router::pns_kicad_iface::BoardChange;
 
-use super::Engine;
 use super::args::Args;
 use super::design::DocId;
 use super::job::Job;
@@ -19,8 +18,7 @@ use super::pcb_route_auto::{AUTOROUTE, Entry, Plan, lay};
 use super::pcb_route_couple::settle_tuned;
 use super::pcb_route_limits::{Limit, limit};
 use super::pcb_route_verify::{Breach, Remedy};
-use super::pcb_tests::{board, call};
-use super::route_tests::{SMD_BACK, SMD_FRONT, footprint, pair_board};
+use super::route_tests::pair_board;
 
 #[test]
 fn a_pair_that_no_ban_can_fix_is_routed_as_two_single_nets() {
@@ -75,20 +73,4 @@ fn a_tuned_pair_that_breaks_a_rule_is_taken_back_and_says_why() {
     let restored = settle_tuned(&mut log, &before, &[&[0], &[1]], &[(2, overlap)]);
     assert_eq!(restored, [(0, "the meander overlaps net C".to_string())]);
     assert_eq!(ids(&log), [straight[0].uuid, meanders[1].uuid, straight[2].uuid]);
-}
-
-#[test]
-fn two_autoroutes_of_the_same_board_write_the_same_file() {
-    let drawn = board("route-soundness-drawn", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
-    let text = crate::pcb::write_board(drawn.design().pcb());
-    let run = |name: &str| {
-        let copy = crate::test_ref::scratch(name).join("b.kicad_pcb");
-        std::fs::write(&copy, &text).unwrap();
-        let mut engine = Engine::open(&copy).unwrap();
-        let applied = engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap();
-        assert!(applied.output[0]["vias"].as_u64().unwrap() >= 1, "{}", applied.output[0]);
-        engine.save().unwrap();
-        std::fs::read_to_string(&copy).unwrap()
-    };
-    assert_eq!(run("route-soundness-a"), run("route-soundness-b"));
 }

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_cache_generator.cpp, with BOARD::GetMaxClearanceValue and
 // BOARD_DESIGN_SETTINGS::GetBiggestClearanceValue.
 
+use crate::pcb::board::indices;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
@@ -56,7 +57,7 @@ pub struct DrcCaches {
     zone_bboxes: HashMap<ItemId, Box2I>,
     copper_items: OnceLock<Arc<DrcRtree>>,
     copper_zone_queries: OnceMap<ItemId, Option<Arc<CopperZone>>>,
-    copper_slivers: OnceLock<Vec<Vec<V2>>>,
+    copper_slivers: OnceLock<Vec<Arc<Vec<V2>>>>,
     sliver_layers: Lset,
     run_caches: Option<Arc<RunCaches>>,
 }
@@ -82,6 +83,24 @@ fn digest_write(writer: &mut DigestWriter, args: std::fmt::Arguments) {
     std::fmt::Write::write_fmt(writer, args).expect("a digest takes every write");
 }
 
+fn digest_poly_set(writer: &mut DigestWriter, poly: &ShapePolySet) {
+    digest_write(writer, format_args!("F{};", poly.outline_count()));
+    for polygon in poly.cpolygons() {
+        digest_write(writer, format_args!("{};", polygon.len()));
+        for chain in polygon {
+            if chain.arc_count() > 0 {
+                digest_write(writer, format_args!("A{chain:?};"));
+                continue;
+            }
+            digest_write(writer, format_args!("{} {} {};", chain.cpoints().len(), chain.is_closed(), chain.width()));
+            for point in chain.cpoints() {
+                writer.0.update(&point.x.to_le_bytes());
+                writer.0.update(&point.y.to_le_bytes());
+            }
+        }
+    }
+}
+
 fn copper_digest(items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32) -> blake3::Hash {
     let mut writer = DigestWriter(blake3::Hasher::new());
     digest_write(&mut writer, format_args!("{max_error} {epsilon} {widths:?} {};", items.len()));
@@ -90,23 +109,7 @@ fn copper_digest(items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i
             CopperRef::Pad(footprint, pad) => digest_write(&mut writer, format_args!("P{:?};", footprint.pads[*pad])),
             CopperRef::Track(track) => digest_write(&mut writer, format_args!("T{track:?};")),
             CopperRef::Fill(None) => digest_write(&mut writer, format_args!("N;")),
-            CopperRef::Fill(Some(poly)) => {
-                digest_write(&mut writer, format_args!("F{};", poly.outline_count()));
-                for polygon in poly.cpolygons() {
-                    digest_write(&mut writer, format_args!("{};", polygon.len()));
-                    for chain in polygon {
-                        if chain.arc_count() > 0 {
-                            digest_write(&mut writer, format_args!("A{chain:?};"));
-                            continue;
-                        }
-                        digest_write(&mut writer, format_args!("{} {} {};", chain.cpoints().len(), chain.is_closed(), chain.width()));
-                        for point in chain.cpoints() {
-                            writer.0.update(&point.x.to_le_bytes());
-                            writer.0.update(&point.y.to_le_bytes());
-                        }
-                    }
-                }
-            }
+            CopperRef::Fill(Some(poly)) => digest_poly_set(&mut writer, poly),
         }
     }
     writer.0.finalize()
@@ -132,9 +135,23 @@ pub struct RunCaches {
     generation: AtomicU64,
     narrow_spots: Mutex<HashMap<(i32, PcbLayerId), Arc<NarrowSpots>>>,
     text_shapes: RwLock<HashMap<Kiid, Arc<TextShape>>>,
+    slivers: Mutex<HashMap<PcbLayerId, (blake3::Hash, Arc<Vec<V2>>)>>,
 }
 
 impl RunCaches {
+    pub fn slivers(&self, layer: PcbLayerId, input: ShapePolySet, find: impl FnOnce(ShapePolySet) -> Vec<V2>) -> Arc<Vec<V2>> {
+        let mut writer = DigestWriter(blake3::Hasher::new());
+        digest_poly_set(&mut writer, &input);
+        let digest = writer.0.finalize();
+        let cached = self.slivers.lock().unwrap_or_else(PoisonError::into_inner).get(&layer).cloned();
+        if let Some((_, found)) = cached.filter(|(cached, _)| *cached == digest) {
+            return found;
+        }
+        let found = Arc::new(find(input));
+        self.slivers.lock().unwrap_or_else(PoisonError::into_inner).insert(layer, (digest, found.clone()));
+        found
+    }
+
     fn narrow_spots(&self, key: (i32, PcbLayerId), items: &[CopperRef], max_error: i32, widths: &[i32], epsilon: i32, find: impl FnOnce() -> Vec<Spots>) -> Arc<Vec<Spots>> {
         let digest = copper_digest(items, max_error, widths, epsilon);
         let cached = self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
@@ -172,12 +189,14 @@ impl RunCaches {
             .map(|entry| std::mem::size_of::<NarrowSpots>() + entry.spots.capacity() * std::mem::size_of::<Spots>() + entry.spots.iter().map(|spots| spots.capacity() * std::mem::size_of::<(V2, V2)>()).sum::<usize>())
             .sum();
         let texts: usize = self.text_shapes.read().unwrap_or_else(PoisonError::into_inner).values().map(|entry| std::mem::size_of::<TextShape>() + entry.shown.capacity() + shape_bytes(&entry.shape)).sum();
-        spots + texts
+        let slivers: usize = self.slivers.lock().unwrap_or_else(PoisonError::into_inner).values().map(|(_, found)| found.capacity() * std::mem::size_of::<V2>()).sum();
+        spots + texts + slivers
     }
 
     pub fn clear(&self) {
         self.narrow_spots.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.text_shapes.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.slivers.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
     pub fn between_checks(&self, keep_narrow_spots: bool) {
@@ -253,9 +272,9 @@ pub fn max_clearance_value(engine: &DrcEngine, board: &ExprBoard) -> i32 {
     for zone in &pcb.zones {
         worst = worst.max(zone_clearance(zone));
     }
-    for (f, fp) in pcb.footprints.iter().enumerate() {
-        for pad in 0..fp.pads.len() as u32 {
-            if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f as u32, pad }) {
+    for (f, fp) in (0..).zip(pcb.footprints.iter()) {
+        for pad in indices(&fp.pads) {
+            if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f, pad }) {
                 worst = worst.max(value);
             }
         }
@@ -325,12 +344,12 @@ impl DrcCaches {
         let mut copper_zones = Vec::new();
         let mut copper_zone_boxes = Vec::new();
         let mut zone_bboxes = HashMap::new();
-        let board_zones = (0..pcb.zones.len() as u32).map(ItemId::Zone);
+        let board_zones = indices(&pcb.zones).map(ItemId::Zone);
         let footprint_zones = pcb
             .footprints
             .iter()
             .enumerate()
-            .flat_map(|(f, fp)| (0..fp.zones.len() as u32).map(move |zone| ItemId::FpZone { footprint: f as u32, zone }));
+            .flat_map(|(f, fp)| indices(&fp.zones).map(move |zone| ItemId::FpZone { footprint: f as u32, zone }));
         for item in board_zones.chain(footprint_zones) {
             if matches!(item, ItemId::Zone(index) if board.zone_hidden(index as usize)) {
                 continue;
@@ -369,9 +388,9 @@ impl DrcCaches {
             let mut worst = design.min_clearance.max(design.hole_clearance);
             worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::Clearance));
             worst = worst.max(engine.worst_clearance_between_items(DrcConstraintType::HoleClearance));
-            for (f, fp) in pcb.footprints.iter().enumerate() {
-                for pad in 0..fp.pads.len() as u32 {
-                    if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f as u32, pad }) {
+            for (f, fp) in (0..).zip(pcb.footprints.iter()) {
+                for pad in indices(&fp.pads) {
+                    if let Some((value, _)) = clearance_overrides(pcb, ItemId::Pad { footprint: f, pad }) {
                         worst = worst.max(value);
                     }
                 }
@@ -390,11 +409,11 @@ impl DrcCaches {
         self.zone_bboxes[&zone]
     }
 
-    pub fn copper_slivers(&self, board: &ExprBoard) -> &Vec<Vec<V2>> {
+    pub fn copper_slivers(&self, board: &ExprBoard) -> &Vec<Arc<Vec<V2>>> {
         if let Some(found) = self.copper_slivers.get() {
             return found;
         }
-        let found = super::sliver_checker::find_slivers(board, self.sliver_layers);
+        let found = super::sliver_checker::find_slivers(board, self.sliver_layers, self.run_caches.as_deref());
         self.copper_slivers.get_or_init(|| found)
     }
 

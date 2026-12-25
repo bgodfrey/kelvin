@@ -20,7 +20,7 @@ pub(super) fn coverage(name: &str, bytes: &[u8], board: &Board, compact: bool, p
     };
     let rows = kelvin_engine::csv::parse_csv(text.trim_start_matches('\u{feff}').as_bytes(), b',');
     let Some((header, data)) = rows.split_first() else {
-        problems.push(problem("empty_assembly_file", format!("{name} has no header"), "regenerate the assembly files".into()));
+        problems.push(problem("empty_assembly_file", &format!("{name} has no header"), "regenerate the assembly files"));
         return unchecked("empty CSV");
     };
     let mut row = json!({"file": name, "rows":data.len()});
@@ -50,7 +50,7 @@ pub(super) fn coverage(name: &str, bytes: &[u8], board: &Board, compact: bool, p
     if !missing.is_empty() {
         missing.sort_unstable();
         let shown = &missing[..missing.len().min(8)];
-        problems.push(problem("missing_placements", format!("{name} lacks {} fitted SMD placements including {}", missing.len(), shown.join(", ")), "check the assembly variant and re-export positions".into()));
+        problems.push(problem("missing_placements", &format!("{name} lacks {} fitted SMD placements including {}", missing.len(), shown.join(", ")), "check the assembly variant and re-export positions"));
         if compact && shown.len() < missing.len() {
             row["more"] = json!(missing.len() - shown.len());
             missing.truncate(8);

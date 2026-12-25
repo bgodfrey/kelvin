@@ -272,7 +272,7 @@ pub fn add_user_signal(s: &mut State) {
     if s.simulator.is_some() {
         s.simulator_bottom(super::Bottom::UserSignals);
         let Some(signal) = sim(s).chosen.first().cloned() else { return };
-        sim(s).signal_input = rune::TextEdit::new(&format!("{signal} * 2"));
+        sim(s).signal_input = rune::TextEdit::new(format!("{signal} * 2"));
         s.simulator_add_user_signal();
     }
 }

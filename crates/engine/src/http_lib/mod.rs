@@ -5,4 +5,3 @@ pub mod settings;
 mod tests;
 pub mod transport;
 
-pub use crate::database::IoError;

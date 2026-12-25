@@ -29,7 +29,7 @@ fn quick(key: String, label: &'static str, on: bool, c: &Colors) -> El {
 }
 
 fn item(key: String, label: &str, swatch: Option<Color>, on: bool, kit: &Kit, index: usize, name: &'static str, at: usize, c: &Colors) -> El {
-    row().key(key.clone())
+    row().key(&key)
         .w(ITEM_W)
         .h(28.0)
         .px(crate::theme::step::S1H)
@@ -41,9 +41,9 @@ fn item(key: String, label: &str, swatch: Option<Color>, on: bool, kit: &Kit, in
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .on_press(move |s: &mut State| flip(s, index, name, at))
-        .child(Checkbox::new(on).label(label.to_owned()).hide_label().on_toggle(move |s: &mut State| flip(s, index, name, at)).build(kit).key(format!("{key}-box")))
+        .child(Checkbox::new(on).label(label).hide_label().on_toggle(move |s: &mut State| flip(s, index, name, at)).build(kit).key(format!("{key}-box")))
         .child(el().size(8.0, 8.0).radius(radius::FULL).fill(swatch.unwrap_or(Color::TRANSPARENT)))
-        .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+        .child(text(label).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 
 fn set_all(s: &mut State, index: usize, name: &'static str, on: impl Fn(&str) -> bool) {
@@ -125,7 +125,7 @@ pub fn stackup_order(s: &mut State, index: usize, name: &'static str) {
     if let Some(form) = s.palette.form.as_mut() {
         let field = &mut form.fields[index];
         let layers: Vec<PcbLayerId> = field.picks.iter().filter_map(|pick| PcbLayerId::name_to_layer(&pick.value)).collect();
-        let order: Vec<String> = seq_stackup_for_plotting(Lset::of(&layers)).iter().map(|layer| layer.name().to_owned()).collect();
+        let order: Vec<String> = seq_stackup_for_plotting(Lset::of(&layers)).iter().map(|layer| layer.name()).collect();
         arrange(field, &order);
     }
     remember_order(s, index, name);
@@ -174,10 +174,10 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], kit: &Kit, c: &C
             .child(arrow(format!("arg-{name}-up-{i}"), &glyphs::CHEVRON_UP, "Move up", i > 0, c).on_press(move |s: &mut State| shift(s, index, name, i, true)))
             .child(arrow(format!("arg-{name}-down-{i}"), &glyphs::CHEVRON_DOWN, "Move down", i < last, c).on_press(move |s: &mut State| shift(s, index, name, i, false)))
         });
-        return col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(crate::shell::chrome::scrolled(col().key(format!("arg-{name}-list")).max_h(196.0)).children(rows));
+        return col().role("group").label(&field.label).gap(8.0).w_full().child(quick_row).child(crate::shell::chrome::scrolled(col().key(format!("arg-{name}-list")).max_h(196.0)).children(rows));
     }
     let items = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
         item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, kit, index, name, i, c)
     });
-    col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(crate::theme::step::HALF).children(items))
+    col().role("group").label(&field.label).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(crate::theme::step::HALF).children(items))
 }

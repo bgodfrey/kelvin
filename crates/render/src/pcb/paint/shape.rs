@@ -1,8 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (draw PCB_SHAPE), common/eda_shape.cpp (makeEffectiveShapes, GetRectCorners,
 // bezier points), common/stroke_params.cpp (STROKE_PARAMS::Stroke), and pcbnew/pcb_shape.cpp (ViewGetLayers, ViewGetLOD).
 
-use kelvin_engine::font::bezier::flatten;
-use kelvin_engine::font::V2D;
+use kelvin_engine::font::bezier::cubic_points;
 use kelvin_engine::geom::convert_basic_shapes_to_polygon::{transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon};
 use kelvin_engine::geom::corner_strategy::CornerStrategy;
 use kelvin_engine::geom::shape::ErrorLoc;
@@ -78,11 +77,7 @@ pub fn rect_corners(shape: &EdaShape) -> [V2; 4] {
 }
 
 pub fn bezier_points(shape: &EdaShape, max_error: i32) -> Vec<V2> {
-    let d = |p: V2| V2D::new(f64::from(p.x), f64::from(p.y));
-    flatten(vec![d(shape.start), d(shape.bezier_c1), d(shape.bezier_c2), d(shape.end)], f64::from(max_error))
-        .into_iter()
-        .map(|p| V2::new(p.x.round() as i32, p.y.round() as i32))
-        .collect()
+    cubic_points([shape.start, shape.bezier_c1, shape.bezier_c2, shape.end], max_error)
 }
 
 pub fn poly_outlines(shape: &EdaShape) -> Vec<(Vec<V2>, Vec<Vec<V2>>)> {
@@ -146,8 +141,8 @@ pub fn effective_parts(shape: &EdaShape, max_error: i32) -> Vec<Part> {
         }
         ShapeType::Bezier => {
             let pts = bezier_points(shape, max_error);
-            for p in pts.windows(2) {
-                out.push(Part::Segment { a: p[0], b: p[1], w });
+            for &[from, to] in pts.array_windows() {
+                out.push(Part::Segment { a: from, b: to, w });
             }
         }
     }
@@ -249,8 +244,8 @@ pub fn dashed_outline(shape: &EdaShape, style: LineStyle, width: i32, max_error:
         }
         ShapeType::Bezier => {
             let pts = bezier_points(shape, max_error);
-            for p in pts.windows(2) {
-                stroke_segment(p[0], p[1], &pattern, &mut out);
+            for &[a, b] in pts.array_windows() {
+                stroke_segment(a, b, &pattern, &mut out);
             }
         }
     }

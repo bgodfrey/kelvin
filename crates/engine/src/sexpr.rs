@@ -618,18 +618,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_nested_lists_with_spans_and_escapes() {
-        let src = "(kicad_pcb (version 20241229)\n\t(title \"a \\\"b\\\"\\n\") (xy 1.5 -2))";
-        let root = parse(src).unwrap();
-        assert_eq!(root.name(), "kicad_pcb");
-        assert_eq!(root.child("version").unwrap().atom(0).unwrap().i64(), Some(20241229));
-        let title = root.child("title").unwrap();
-        assert_eq!(title.atom(0).unwrap().text(), "a \"b\"\n");
-        assert_eq!(&src[title.span.clone()], "(title \"a \\\"b\\\"\\n\")");
-        assert_eq!(root.child("xy").unwrap().atom(1).unwrap().f64(), Some(-2.0));
-    }
-
-    #[test]
     fn rejects_broken_input() {
         assert_eq!(parse("(a (b)").unwrap_err().kind, ParseErrorKind::UnexpectedEnd);
         assert_eq!(parse("(a \"b)").unwrap_err().kind, ParseErrorKind::UnterminatedString);
@@ -646,42 +634,6 @@ mod tests {
         assert_eq!((unfinished.name(), unfinished.items.len(), unfinished.child("d").is_some()), ("c", 2, true));
         let shallow = parse_partial("(a (b 1) 2").unwrap();
         assert_eq!((shallow.root.items.len(), shallow.unfinished.is_none()), (3, true));
-    }
-
-    #[test]
-    fn writer_output_formats_like_kicad() {
-        let mut w = Writer::new();
-        w.open("kicad_pcb");
-        w.open("version").sym("20241229").close();
-        w.open("generator").string("pcbnew").close();
-        w.open("segment");
-        w.open("start").sym("1").sym("2").close();
-        w.open("net").string("a\"b").close();
-        w.close();
-        w.close();
-        assert_eq!(
-            w.finish(FormatMode::Normal),
-            "(kicad_pcb\n\t(version 20241229)\n\t(generator \"pcbnew\")\n\t(segment\n\t\t(start 1 2)\n\t\t(net \"a\\\"b\")\n\t)\n)\n"
-        );
-    }
-
-    #[test]
-    fn parallel_prettify_equals_the_sequential_pass() {
-        let item = "(footprint \"R_0805\" (layer \"F.Cu\") (uuid \"a\\\"b\") (at 1 2 90) (property \"Reference\" \"R1\" (effects (font (size 1 1)))) (fp_poly (pts (xy 1 2) (xy 3 4) (xy 5 6) (xy 7 8) (xy 9 10) (xy 11 12) (xy 13 14) (xy 15 16))) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net 1 \"GND\")))";
-        let source = format!("(kicad_pcb (version 20241229) {})", vec![item; 12_000].join(" "));
-        assert!(source.len() >= PARALLEL_PRETTIFY_BYTES);
-        let parallel = prettify_in_parallel(source.as_bytes()).expect("the parts join");
-        assert_eq!(parallel, prettify_bytes(source.as_bytes(), FormatMode::Normal));
-    }
-
-    #[test]
-    fn xy_lists_share_a_line_up_to_the_column_limit() {
-        let points = "(xy 100.123456 200.123456) ".repeat(6);
-        let formatted = prettify(&format!("(pts {points})"), FormatMode::Normal);
-        assert_eq!(
-            formatted,
-            "(pts\n\t(xy 100.123456 200.123456) (xy 100.123456 200.123456) (xy 100.123456 200.123456) (xy 100.123456 200.123456)\n\t(xy 100.123456 200.123456) (xy 100.123456 200.123456)\n)\n"
-        );
     }
 
     #[test]

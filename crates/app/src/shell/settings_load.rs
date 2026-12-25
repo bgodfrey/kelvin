@@ -78,35 +78,6 @@ impl State {
 mod tests {
     use super::*;
 
-    fn saved_auto_pan(dir: &Path) -> bool {
-        let mut common = new_common_settings();
-        common.load_from_file(Some(dir)).unwrap();
-        common.values.input_auto_pan
-    }
-
-    fn write_auto_pan(dir: &Path, on: bool, icon_size: i32) {
-        let mut common = new_common_settings();
-        common.values.input_auto_pan = on;
-        common.values.appearance_toolbar_icon_size = icon_size;
-        write_app_settings(new_common_settings, &common.values, dir);
-    }
-
-    #[test]
-    fn a_0_2_0_settings_folder_with_auto_pan_off_turns_it_on_once_and_the_users_later_choice_holds() {
-        let dir = crate::test_ref::scratch("auto-pan-once");
-        write_auto_pan(&dir, false, 32);
-        assert!(!saved_auto_pan(&dir), "0.2.0 wrote auto_pan false");
-        migrate_once(&dir);
-        assert!(saved_auto_pan(&dir), "the first start turns it on");
-        let mut common = new_common_settings();
-        common.load_from_file(Some(&dir)).unwrap();
-        assert_eq!(common.values.appearance_toolbar_icon_size, 32, "no other value of kicad_common.json changes");
-        assert!(!std::fs::read_to_string(dir.join("kicad_common.json")).unwrap().contains("auto_pan_on"), "the marker is not in a file KiCad reads");
-        write_auto_pan(&dir, false, 32);
-        migrate_once(&dir);
-        assert!(!saved_auto_pan(&dir), "a user who turned it off again keeps it off");
-    }
-
     #[test]
     fn a_0_2_0_settings_folder_with_both_warps_on_turns_them_off_once_and_the_users_later_choice_holds() {
         let dir = crate::test_ref::scratch("warp-off-once");

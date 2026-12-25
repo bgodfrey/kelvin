@@ -221,7 +221,7 @@ impl Translator<'_> {
             });
             facets[f].add_vertex(coords[idx as usize], idx);
             let Some(colors) = colors else { continue };
-            let (position, index_list) = if face_set.color_per_vertex { (i_coord, idx as i64) } else { (cidx, cidx as i64) };
+            let (position, index_list) = if face_set.color_per_vertex { (i_coord, i64::from(idx)) } else { (cidx, cidx as i64) };
             let tc = if face_set.color_index.is_empty() {
                 get_color(colors, index_list)
             } else if position < face_set.color_index.len() {

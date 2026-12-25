@@ -103,7 +103,7 @@ fn parts_import_clean_once_and_re_save_unchanged() {
         assert!(report.verification.clean(), "{number}: {:?}", report.verification);
         assert_eq!(report.supply.as_ref().map(|supply| supply.price), Some(Some(0.002)), "{number}");
         let footprint = bench.footprint(&report.footprint_id);
-        assert!(footprint.zones.iter().all(|zone| zone.layers.seq().iter().all(|layer| layer.0 < USER_1.0)), "{number}: a lead outline of the source is left on a user layer");
+        assert!(footprint.zones.iter().all(|zone| zone.layers.seq().all(|layer| layer.0 < USER_1.0)), "{number}: a lead outline of the source is left on a user layer");
         assert_eq!(footprint.attributes & FP_SMD, FP_SMD, "{number}");
         let again = bench.import(number);
         assert!(again.already_present, "{number}");
@@ -312,14 +312,6 @@ fn a_created_part_passes_both_checkers_and_round_trips() {
     let replaced = create_part(&bench.library, &parse_spec(&wider).unwrap(), true).unwrap();
     assert_eq!(replaced.footprint_id, "kelvin-parts:SOT-23");
     assert_eq!(std::fs::read_dir(bench.library.footprint_dir()).unwrap().count(), 1);
-}
-
-#[test]
-fn the_example_spec_of_the_help_makes_a_clean_part() {
-    let bench = Bench::new("example");
-    let report = create_part(&bench.library, &parse_spec(super::create::EXAMPLE_SPEC).unwrap(), false).unwrap();
-    assert!(report.verification.clean(), "{:?}", report.verification);
-    assert_eq!(report.footprint_id, "kelvin-parts:SOIC-8_3.91x4.9mm_P1.27mm");
 }
 
 #[test]

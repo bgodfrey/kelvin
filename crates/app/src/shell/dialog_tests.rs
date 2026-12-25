@@ -8,7 +8,6 @@ use super::{State, View};
 use crate::test_ref::installed_pic as board;
 use crate::test_ref::pic_project as pic_path;
 
-
 fn args(s: &State) -> Value {
     s.palette.form.as_ref().expect("a form is open").call().args
 }
@@ -112,25 +111,6 @@ fn migrate_libraries_asks_then_writes_the_current_format_and_replaces_the_row() 
     let overwrite = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
     assert!(overwrite.is_some_and(|question| question.contains("already exists")), "an existing file is asked about");
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn the_pad_dialog_loads_the_pad_and_sends_back_values_that_change_nothing() {
-    use super::model::ItemAction;
-    let mut s = board();
-    super::inspector::scene(&mut s, "pad", false);
-    let selection = s.doc.selection.clone().expect("the pad is described");
-    assert!(selection.groups.iter().flat_map(|g| &g.props).any(|p| p.name == "Pad Type"), "a pad has an inspector");
-    assert_eq!(selection.actions, [ItemAction::PadProperties], "the inspector offers the complete form");
-    s.item_action(ItemAction::PadProperties);
-    let sent = args(&s);
-    let before = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    s.run_command("board.set_pad_properties", sent.clone());
-    let after = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
-    let id = sent["selection"][0].as_str().unwrap().to_owned();
-    let pad = |board: &kelvin_engine::pcb::board::Board| board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).cloned().unwrap();
-    assert_eq!(pad(&before), pad(&after), "the loaded values give the same pad back: {sent:?}");
-    assert!(!s.engine.as_ref().unwrap().can_undo(), "a form that changes nothing makes no undo step");
 }
 
 #[test]

@@ -15,4 +15,3 @@ mod topology;
 mod tuning_path;
 mod tuning_placers;
 mod walkaround_arcs;
-mod world;

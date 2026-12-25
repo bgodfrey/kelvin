@@ -70,7 +70,7 @@ fn table_row(commit: &Commit, folder: &Path, global: bool) -> Result<FileOp, Com
     let design = commit.design();
     let nickname = nickname_of(folder);
     if nickname.is_empty() {
-        return Err(CommandError::argument("path", "the folder has no name".to_string()));
+        return Err(CommandError::bad_argument("path", "the folder has no name"));
     }
     if design.library_manager.row(LibraryKind::Footprint, &nickname).is_ok() {
         return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
@@ -79,18 +79,18 @@ fn table_row(commit: &Commit, folder: &Path, global: bool) -> Result<FileOp, Com
         let path = design
             .library_manager
             .global_table_file(LibraryKind::Footprint)
-            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?;
+            .ok_or_else(|| CommandError::bad_argument("table", "the global table needs the user's settings directory"))?;
         (path, None)
     } else {
         let Some(project) = commit.project() else {
-            return Err(CommandError::argument("table", "the project table needs an open project".to_string()));
+            return Err(CommandError::bad_argument("table", "the project table needs an open project"));
         };
         let path = project.path.with_file_name("fp-lib-table");
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
         (path, Some(dir))
     };
     let mut table = if table_path.is_file() {
-        LibraryTable::read(&table_path, LibraryTableType::Footprint).map_err(|error| CommandError::Refused(error.to_string()))?
+        LibraryTable::read(&table_path, LibraryTableType::Footprint).map_err(crate::core::refused)?
     } else {
         LibraryTable { table_type: LibraryTableType::Footprint, version: None, rows: Vec::new() }
     };

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::import::common::imported_schematic::imported_schematic;
 use crate::core::sch_item::move_item;
 use crate::geom::box2::Box2I;
@@ -24,7 +25,7 @@ use crate::sch::{parse_symbol_lib, write_symbol_lib, SymbolLib};
 use super::super::common::sch_screen::{fixup_junctions_after_import, set_page_size};
 use super::super::common::string_utils::fix_illegal_library_name_chars;
 use super::super::common::wx_log::WxLog;
-use super::archive::{wx_log_lines, IoError, Result};
+use super::archive::{wx_log_lines, Result};
 use super::archive_parser::{cadstar_to_kicad_field, GridType, TextFieldName};
 use super::sch_loader::CadstarSchArchiveLoader;
 use super::sch_parser::CadstarSchArchive;
@@ -80,7 +81,7 @@ pub(super) struct SchLoad<'a> {
 }
 
 pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> Result<LoadedSchematic> {
-    let bytes = std::fs::read(path).map_err(|_| IoError(format!("Unable to open file '{}'", path.display())))?;
+    let bytes = std::fs::read(path).map_err(|_| IoError::new(format!("Unable to open file '{}'", path.display())))?;
     let archive = CadstarSchArchive::parse(&bytes)?;
     wx_log_lines(&archive.context.log, log);
     let file_stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -125,7 +126,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
         generator_version: crate::backplane::generator_version().to_string(),
         symbols: saved.into_values().collect(),
     });
-    let library = parse_symbol_lib(&text).map_err(|error| IoError(error.to_string()))?;
+    let library = parse_symbol_lib(&text)?;
     for loaded in &mut load.screens {
         for item in &mut loaded.screen.items {
             if let SchItem::Symbol(symbol) = item && symbol.lib_id.lib_nickname.is_empty() {
@@ -166,7 +167,7 @@ impl SchLoad<'_> {
 
         let a = &self.l.a;
         if !a.schematic.variant_hierarchy.variants.is_empty() {
-            let master = a.schematic.variant_hierarchy.variants.get("V0").map(|variant| variant.name.clone()).ok_or_else(|| IoError("invalid map<K, T> key".to_string()))?;
+            let master = a.schematic.variant_hierarchy.variants.get("V0").map(|variant| variant.name.clone()).ok_or_else(|| IoError::new("invalid map<K, T> key"))?;
             self.log.warning(&format!(
                 "The CADSTAR design contains variants which has no KiCad equivalent. Only the master variant ('{master}') was loaded."
             ));
@@ -225,13 +226,13 @@ impl SchLoad<'_> {
         let grids = &self.l.a.assignments.grids;
         let mut grid = grids.screen_grid.param1 as i32;
         if grids.screen_grid.type_ == GridType::FractionalGrid {
-            grid = (grid as i64 / grids.screen_grid.param2) as i32;
-        } else if grids.screen_grid.param2 > grid as i64 {
+            grid = (i64::from(grid) / grids.screen_grid.param2) as i32;
+        } else if grids.screen_grid.param2 > i64::from(grid) {
             grid = grids.screen_grid.param2 as i32;
         }
-        let grid = self.l.get_kicad_length(grid as i64);
+        let grid = self.l.get_kicad_length(i64::from(grid));
         if grid == 0 {
-            return Err(IoError("Integer division by zero".to_string()));
+            return Err(IoError::new("Integer division by zero"));
         }
         let round_to_nearest_grid = |number: i32| {
             let error = number % grid;
@@ -239,10 +240,10 @@ impl SchLoad<'_> {
         };
 
         let size = sheet_bounding_box.size();
-        let mut target_sheet_size = V2::new(size.x as i32, size.y as i32);
+        let mut target_sheet_size = size.to_v2();
         let longest_side = target_sheet_size.x.max(target_sheet_size.y);
-        let margin = round_to_nearest_grid((longest_side as f64 * 0.03) as i32);
-        target_sheet_size = target_sheet_size + V2::new(margin * 2, margin * 2);
+        let margin = round_to_nearest_grid((f64::from(longest_side) * 0.03) as i32);
+        target_sheet_size += V2::new(margin * 2, margin * 2);
 
         let screen = &mut self.screens[screen_index].screen;
         let (width_mils, height_mils) = set_page_size(screen, i64::from(target_sheet_size.x), i64::from(target_sheet_size.y));
@@ -265,7 +266,7 @@ impl SchLoad<'_> {
         let max_design_size_kicad = i64::from(i32::MAX);
         if design_size_x_kicad > max_design_size_kicad || design_size_y_kicad > max_design_size_kicad {
             let iu_per_mm = crate::sch::format::IU_PER_MM;
-            return Err(IoError(format!(
+            return Err(IoError::new(format!(
                 "The design is too large and cannot be imported into KiCad. \nPlease reduce the maximum design size in CADSTAR by navigating to: \nDesign Tab -> Properties -> Design Options -> Maximum Design Size. \nCurrent Design size: {:.2}, {:.2} millimeters. \nMaximum permitted design size: {:.2}, {:.2} millimeters.\n",
                 design_size_x_kicad as f64 / iu_per_mm,
                 design_size_y_kicad as f64 / iu_per_mm,
@@ -309,7 +310,7 @@ impl SchLoad<'_> {
             "ALL_SHEETS" => {
                 let sheet_ids: Vec<String> = self.l.a.sheets.sheet_names.keys().cloned().collect();
                 for sheet_id in sheet_ids {
-                    let screen = self.sheet_map.get(&sheet_id).ok_or_else(|| IoError("invalid map<K, T> key".to_string()))?.screen;
+                    let screen = self.sheet_map.get(&sheet_id).ok_or_else(|| IoError::new("invalid map<K, T> key"))?.screen;
                     self.screens[screen].screen.items.push(duplicate(&item));
                 }
             }

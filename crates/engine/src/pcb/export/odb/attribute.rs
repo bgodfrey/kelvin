@@ -5,13 +5,13 @@ use std::fmt::Write;
 
 use super::util::{gen_legal_entity_name, CheckOnce};
 
-#[derive(Debug, Clone)]
-pub enum Attr {
+#[derive(Debug, Clone, Copy)]
+pub enum Attr<'a> {
     Smd,
     TearDrop,
     NoPop,
-    String(String),
-    Geometry(String),
+    String(&'a str),
+    Geometry(&'a str),
     Drill(Drill),
     PadUsage(PadUsage),
     CompMountType(CompMountType),
@@ -89,6 +89,7 @@ impl TextIndex {
 pub struct AttrManager {
     names: TextIndex,
     texts: TextIndex,
+    text_numbers: HashMap<String, u32>,
     name_ids: Vec<(&'static str, usize)>,
 }
 
@@ -98,8 +99,8 @@ impl AttrManager {
             Attr::Smd => ("SMD", NO_VALUE),
             Attr::TearDrop => ("TEAR_DROP", NO_VALUE),
             Attr::NoPop => ("NO_POP", NO_VALUE),
-            Attr::String(text) => ("STRING", self.text_number(&text)),
-            Attr::Geometry(text) => ("GEOMETRY", self.text_number(&text)),
+            Attr::String(text) => ("STRING", self.text_number(text)),
+            Attr::Geometry(text) => ("GEOMETRY", self.text_number(text)),
             Attr::Drill(value) => ("DRILL", value as u32),
             Attr::PadUsage(value) => ("PAD_USAGE", value as u32),
             Attr::CompMountType(value) => ("COMP_MOUNT_TYPE", value as u32),
@@ -116,7 +117,12 @@ impl AttrManager {
     }
 
     fn text_number(&mut self, text: &str) -> u32 {
-        self.texts.index(gen_legal_entity_name(text).to_uppercase()) as u32
+        if let Some(&number) = self.text_numbers.get(text) {
+            return number;
+        }
+        let number = self.texts.index(gen_legal_entity_name(text).to_uppercase()) as u32;
+        self.text_numbers.insert(text.to_string(), number);
+        number
     }
 
     pub fn write_attributes(&self, out: &mut String) {

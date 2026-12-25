@@ -48,18 +48,6 @@ fn a_file_is_embedded_under_its_name_and_type_then_extracted_and_removed() {
     assert_eq!(engine.design().pcb().embedded_files.len(), 2);
 }
 
-#[test]
-fn the_embed_fonts_flag_of_the_board_is_set_written_and_undone() {
-    let (dir, mut engine) = engine("fonts");
-    assert!(!engine.design().pcb().embedded_fonts);
-    assert!(run(&mut engine, "board.set_embedded_fonts", json!({ "embed": true })));
-    assert!(engine.design().pcb().embedded_fonts);
-    assert!(engine.design().render(DocId::Board).contains("(embedded_fonts yes)"));
-    engine.undo().unwrap();
-    assert!(!engine.design().pcb().embedded_fonts);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
 const EMPTY_WORKSHEET_DATA: &str = "(data |KLUv/SDtTQQA8kcaGIDLAwBiogoFsUFMFCJNEHJ/tI5rJHMpFsopt9T/SjD1kcMt5EX9sHKJb7Ti\nBH5wIT/9aeqKEx6vjvw+1N9SUkzzfeEbWGS2vs+OCsOWrS9t0z5aUm5g5gCAwKLVr22nJXWTJ05Z\neNICCyAQIoF8eJTajUPCXqolYFHFD/FgziWduMYHggI=|)";
 const EMPTY_WORKSHEET_SHA256: &str = "5461e2865dde077176852a4d6c1233db19de8539b47df9e1b3f4dae4360febf7";
 const EMPTY_WORKSHEET_MMH3_BY_KICAD: &str = "0D054F65E3E0563620A9E16BBBB777DD";

@@ -4,6 +4,8 @@ mod env;
 mod instances;
 mod presets;
 mod renderer;
+mod still;
+mod trace;
 pub mod scene;
 mod util;
 
@@ -12,6 +14,23 @@ pub use canvas::StudioCanvas;
 pub use instances::{Instances, instances, model_bounds};
 pub use renderer::{place_key, Backdrop, ModelArrays, PlaceKey, Studio, View, OUTPUT_FORMAT};
 pub use scene::StudioScene;
+pub use trace::{Photographer, PHOTO_SAMPLES};
+
+#[derive(Clone, Copy, Default)]
+pub struct Effects {
+    pub black_mask: bool,
+    pub glow: Option<bool>,
+}
+
+impl Effects {
+    fn mask(self, color: [f32; 4]) -> [f32; 4] {
+        if self.black_mask { [0.062, 0.066, 0.075, color[3]] } else { color }
+    }
+
+    pub fn png(self, rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
+        super::png_with_mask(rgba, size, Some(if self.black_mask { "Black" } else { "As built" }))
+    }
+}
 
 pub struct StudioHeadless {
     device: wgpu::Device,
@@ -24,7 +43,7 @@ pub struct StudioHeadless {
 
 impl StudioHeadless {
     pub fn new(scene: &StudioScene, models: ModelArrays, size: (u32, u32)) -> StudioHeadless {
-        let (device, queue) = crate::headless::headless_device();
+        let (device, queue) = crate::headless::studio_device();
         let started = std::time::Instant::now();
         let mut studio = Studio::new(&device, &queue);
         studio.load(&device, &queue, scene, models);

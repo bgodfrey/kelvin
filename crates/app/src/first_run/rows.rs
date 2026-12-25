@@ -101,8 +101,8 @@ fn missing_list(c: &Colors, missing: &[MissingLibrary]) -> El {
     let rows = missing.iter().take(NAMED_MISSING).enumerate().map(|(at, library)| {
         col().key(format!("first-run-missing-{at}"))
             .gap(space::STRIP_GAP)
-            .child(crate::shell::chrome::cut(text(library.nickname.clone()).font(ty::LABEL_STRONG).color(c.ink), &library.nickname, crate::shell::chrome::Cut::Tail))
-            .child(crate::shell::chrome::cut(text(home_relative(&library.expanded)).font(ty::MONO).color(c.ink_muted), &home_relative(&library.expanded), crate::shell::chrome::Cut::Middle))
+            .child(crate::shell::chrome::cut(text(&library.nickname).font(ty::LABEL_STRONG).color(c.ink), &library.nickname, crate::shell::chrome::Cut::Tail))
+            .child(crate::shell::chrome::cut(text(home_relative(&library.expanded)).font(ty::MONO).color(c.ink_muted), home_relative(&library.expanded), crate::shell::chrome::Cut::Middle))
             .child(text(reason(library)).font(ty::LABEL).color(c.warning))
     });
     let more = missing.len().saturating_sub(NAMED_MISSING);
@@ -177,18 +177,18 @@ fn sources(s: &State, open: &FirstRun) -> El {
             .center()
             .radius(radius::BUTTON)
             .role("radio")
-            .label(found.name.clone())
+            .label(&found.name)
             .checked(on)
             .cursor(Cursor::Pointer)
             .motion(motion::FAST)
             .focus_ring(2.0, 0.0, c.accent)
             .on_press(move |s: &mut State| s.first_run_pick_source(at))
-            .child(text(found.name.clone()).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }));
+            .child(text(&found.name).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }));
         if on { chip.border(stroke::RING, c.ink) } else { chip.border(stroke::HAIRLINE, c.edge).hover(c.hover).press(c.pressed) }
     });
     let used = open.source().and_then(used).map(|words| text(words).font(ty::LABEL).color(c.ink_muted));
     let chips = (open.found.len() > 1).then(|| row().gap(step::S1H).flex_wrap().role("radiogroup").label("KiCad version").children(chips));
-    let single = (open.found.len() == 1).then(|| text(open.found[0].name.clone()).font(ty::LABEL_STRONG).color(c.ink));
+    let single = (open.found.len() == 1).then(|| text(&open.found[0].name).font(ty::LABEL_STRONG).color(c.ink));
     row().gap(step::S2H).items_center().flex_wrap().children(chips).children(single).children(used)
 }
 

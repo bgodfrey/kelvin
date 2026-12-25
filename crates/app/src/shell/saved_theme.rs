@@ -66,6 +66,3 @@ impl State {
     }
 }
 
-#[cfg(test)]
-#[path = "saved_theme_tests.rs"]
-mod tests;

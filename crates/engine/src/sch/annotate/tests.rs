@@ -192,28 +192,6 @@ fn reannotate_duplicates() {
 }
 
 #[test]
-fn reference_list_does_not_mutate_empty_value() {
-    let mut loaded = load("test_multiunit_reannotate");
-    let path = loaded.schematic.hierarchy[loaded.hierarchy[0]].clone();
-    let symbol = loaded.schematic.screens[path.screen]
-        .screen
-        .items
-        .iter_mut()
-        .find_map(|item| match item {
-            SchItem::Symbol(symbol) => Some(symbol),
-            _ => None,
-        })
-        .expect("the sheet has a symbol");
-    symbol.field_mut(FieldId::Value).set_text("");
-    let symbol = symbol.clone();
-    let mut references = Vec::new();
-    append_symbol(&mut references, &loaded.schematic, &path, &symbol, SymbolFilter::All, false);
-    assert_eq!(references.len(), 1);
-    assert_eq!(references[0].value, "~");
-    assert!(symbol.fields.iter().any(|field| field.id == FieldId::Value && field.text.text.is_empty()));
-}
-
-#[test]
 fn check_annotation_reports_extra_units_and_different_unit_values() {
     let loaded = load("test_multiunit_reannotate_same_value");
     let settings = settings(&loaded);

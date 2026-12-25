@@ -38,28 +38,3 @@ fn pixels_per_metre(data: &[u8]) -> Option<u32> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-
-    fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
-        let mut bytes = (body.len() as u32).to_be_bytes().to_vec();
-        bytes.extend_from_slice(kind);
-        bytes.extend_from_slice(body);
-        bytes.extend_from_slice(&[0; 4]);
-        bytes
-    }
-
-    #[test]
-    fn reads_size_and_resolution() {
-        let mut png = SIGNATURE.to_vec();
-        png.extend(chunk(b"IHDR", &[0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0]));
-        png.extend(chunk(b"pHYs", &[0, 0, 0x2e, 0x23, 0, 0, 0x2e, 0x23, 1]));
-        png.extend(chunk(b"IDAT", &[]));
-        assert_eq!(PngHeader::read(&png), Some(PngHeader { width: 40, height: 20, ppi: 300, legacy_ppi: 300 }));
-        assert_eq!(PngHeader::read(b"not a png"), None);
-    }
-}

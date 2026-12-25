@@ -8,6 +8,7 @@ use kelvin_engine::pcb::length_delay::tuning_profiles::read_tuning_profiles;
 use kelvin_engine::settings::color4d::Color4d;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Combobox, ComboboxOption, ComboboxState, IconButton, IconButtonVariant, Kit, Select, SelectAppearance, TextInput, glyphs};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::fields::{INPUT_W, Length, input, unit_input, labelled_at, optional, units_label};
@@ -99,7 +100,7 @@ impl Draft {
     }
 
     pub fn load(value: &Value, units: EdaUnits, schematic: bool) -> Draft {
-        let rows: Vec<NetClassRow> = serde_json::from_value(value["classes"].clone()).expect("the setup query writes net class rows");
+        let rows: Vec<NetClassRow> = Vec::deserialize(&value["classes"]).expect("the setup query writes net class rows");
         let classes = rows
             .iter()
             .enumerate()
@@ -232,14 +233,14 @@ impl Draft {
                 .role("option")
                 .focusable(true)
                 .checked(on)
-                .label(label.to_owned())
+                .label(label)
                 .on_press(move |s: &mut State| {
                     dialog(s).fault = None;
                     draft(s).selected = i;
                 })
                 .child(swatch(c, color_value(css)))
-                .child(text(label.to_owned()).font(if name.is_empty() { ty::LABEL.italic() } else if on { ty::LABEL_STRONG } else { ty::LABEL })
-                    .color(if name.is_empty() { c.ink_muted } else { c.ink }).grow(1.0).min_w(0.0).truncate().help_when_truncated(label.to_owned()));
+                .child(text(label).font(if name.is_empty() { ty::LABEL.italic() } else if on { ty::LABEL_STRONG } else { ty::LABEL })
+                    .color(if name.is_empty() { c.ink_muted } else { c.ink }).grow(1.0).min_w(0.0).truncate().help_when_truncated(label));
             chrome::row_state(face, c, if on { chrome::RowState::Selected } else { chrome::RowState::Rest })
         });
         let default = selected == self.classes.len() - 1;
@@ -406,7 +407,7 @@ impl Draft {
                     .label("Net class")
                     .width(LIST_W)
                     .trigger(if assigned.is_empty() { hint } else { k })
-                    .help_when_truncated(assigned.to_owned());
+                    .help_when_truncated(assigned);
                 let netclass = Combobox::new(format!("pattern-class-{i}"), &p.picker, &options, move |s: &mut State| &mut draft(s).patterns[i].picker)
                     .width(LIST_W)
                     .trigger(trigger)
@@ -490,7 +491,7 @@ fn add_class(s: &mut State, pattern: Option<usize>, tx: &mut rune::Tx) {
     d.selected = at;
     let field = format!("classes[{at}].name");
     tx.scroll_into_view(format!("netclass-{at}"));
-    tx.scroll_into_view(field.clone());
+    tx.scroll_into_view(&field);
     tx.focus_when_shown(field, true);
 }
 
@@ -510,7 +511,7 @@ fn dialog_menu(s: &State) -> Option<&str> {
 
 fn color_field(c: &Colors, k: &Kit, css: &str, class: usize, schematic: bool) -> El {
     let color = color_value(css);
-    let label = if color.is_some() { text(css.to_owned()).font(ty::LABEL).color(c.ink) } else { text("Unspecified").font(ty::LABEL.italic()).color(c.ink_muted) };
+    let label = if color.is_some() { text(css).font(ty::LABEL).color(c.ink) } else { text("Unspecified").font(ty::LABEL.italic()).color(c.ink_muted) };
     row().gap(space::ROW_PAD).items_center()
         .child(swatch(c, color))
         .child(label)
@@ -520,7 +521,7 @@ fn color_field(c: &Colors, k: &Kit, css: &str, class: usize, schematic: bool) ->
 impl State {
     pub fn press_netclass_color(&mut self, class: usize, schematic: bool) {
         let d = draft(self);
-        let css = if schematic { d.classes[class].schematic_color.clone() } else { d.classes[class].pcb_color.clone() };
+        let css = if schematic { &d.classes[class].schematic_color } else { &d.classes[class].pcb_color };
         let current = if css.is_empty() { Color4d::UNSPECIFIED } else { Color4d::from_string(&css) };
         self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::NetClass(class, schematic))));
     }

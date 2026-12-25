@@ -448,7 +448,7 @@ fn geometry(text: &str) -> BTreeMap<String, MaterialGeometry> {
     let mut result: BTreeMap<String, MaterialGeometry> = BTreeMap::new();
     let mut pending: Vec<(usize, Affine)> = roots.into_iter().map(|root| (root, IDENTITY)).collect();
     while let Some((index, matrix)) = pending.pop() {
-        let node = parser.nodes[index].clone();
+        let node = &parser.nodes[index];
         match node.kind.as_str() {
             "Transform" | "Group" => {
                 let matrix = if node.kind == "Transform" { multiply(&matrix, &transform_matrix(&node)) } else { matrix };
@@ -692,7 +692,7 @@ pub fn compare(rest: &[&str]) -> ExitCode {
                 .iter()
                 .chain(options)
                 .chain(&["-o"])
-                .map(|s| s.to_string())
+                .map(std::string::ToString::to_string)
                 .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
                 .collect();
             kelvin_ax::cli::execute(&argv)

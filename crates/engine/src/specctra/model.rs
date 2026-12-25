@@ -68,7 +68,7 @@ pub struct Parser {
     pub routes_include_image_conductor: bool,
     pub via_rotate_first: bool,
     pub generated_by_freeroute: bool,
-    pub constants: Vec<String>,
+    pub constants: Vec<(String, String)>,
     pub host_cad: String,
     pub host_version: String,
 }
@@ -101,8 +101,8 @@ impl Parser {
         out.print(nest_level, &format!("(host_cad \"{}\")\n", self.host_cad));
         out.print(nest_level, &format!("(host_version \"{}\")\n", self.host_version));
 
-        for pair in self.constants.chunks(2) {
-            let text = format!("(constant {} {})\n", out.quote(&pair[0]), out.quote(&pair[1]));
+        for (name, value) in &self.constants {
+            let text = format!("(constant {} {})\n", out.quote(name), out.quote(value));
             out.print(nest_level, &text);
         }
 

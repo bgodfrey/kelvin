@@ -5,7 +5,7 @@
 use crate::geom::eda_angle::{EdaAngle as GeomAngle, FULL_CIRCLE};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_utils::make_regular_polygon_points_radius;
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::pcb::text::HAlign;
 use crate::pcb::trigo::{rotate_point_about, EdaAngle, ANGLE_0, ANGLE_360};
 use crate::pcb::units::ki_round;
@@ -30,21 +30,21 @@ fn split<'a>(text: &'a [u8], delimiters: &[u8]) -> Vec<&'a [u8]> {
 
 impl Fabmaster {
     fn process_line(data: &GraphicData, scale: f64) -> GraphicItem {
-        let mut line = GraphicItem::new(GraphicShape::Line { end_x: scaled(&data.graphic_data3, scale), end_y: -scaled(&data.graphic_data4, scale) });
-        line.start_x = scaled(&data.graphic_data1, scale);
-        line.start_y = -scaled(&data.graphic_data2, scale);
-        line.width = scaled(&data.graphic_data5, scale);
+        let [start_x, start_y, end_x, end_y, width, ..] = data.data.map(|text| scaled(text, scale));
+        let mut line = GraphicItem::new(GraphicShape::Line { end_x, end_y: -end_y });
+        line.start_x = start_x;
+        line.start_y = -start_y;
+        line.width = width;
         line
     }
 
     fn process_arc(data: &GraphicData, scale: f64) -> GraphicItem {
-        let start = V2::new(scaled(&data.graphic_data1, scale), -scaled(&data.graphic_data2, scale));
-        let end = V2::new(scaled(&data.graphic_data3, scale), -scaled(&data.graphic_data4, scale));
-        let center = V2::new(scaled(&data.graphic_data5, scale), -scaled(&data.graphic_data6, scale));
-        let radius = scaled(&data.graphic_data7, scale);
-        let width = scaled(&data.graphic_data8, scale);
-        let clockwise = data.graphic_data9 != b"COUNTERCLOCKWISE";
-        let vector = |p: V2| EdaAngle::from_vector((p.x - center.x) as f64, (p.y - center.y) as f64);
+        let [start_x, start_y, end_x, end_y, center_x, center_y, radius, width, _] = data.data.map(|text| scaled(text, scale));
+        let start = V2::new(start_x, -start_y);
+        let end = V2::new(end_x, -end_y);
+        let center = V2::new(center_x, -center_y);
+        let clockwise = data.data[8] != b"COUNTERCLOCKWISE";
+        let vector = |p: V2| EdaAngle::from_vector(f64::from(p.x - center.x), f64::from(p.y - center.y));
         let startangle = vector(start).normalized();
         let endangle = vector(end).normalized();
         let mut angle = endangle - startangle;
@@ -74,13 +74,13 @@ impl Fabmaster {
     }
 
     fn process_circle(&mut self, data: &GraphicData, scale: f64) -> Option<GraphicItem> {
-        let center = V2::new(scaled(&data.graphic_data1, scale), -scaled(&data.graphic_data2, scale));
-        let size = V2::new(scaled(&data.graphic_data3, scale), scaled(&data.graphic_data4, scale));
-        if size.x != size.y {
-            self.log.error(&format!("Circle with unequal x and y radii (x={}, y={})", size.x, size.y));
+        let [center_x, center_y, size_x, size_y, width, ..] = data.data.map(|text| scaled(text, scale));
+        let center = V2::new(center_x, -center_y);
+        if size_x != size_y {
+            self.log.error(&format!("Circle with unequal x and y radii (x={size_x}, y={size_y})"));
             return None;
         }
-        let radius = size.x / 2;
+        let radius = size_x / 2;
         let start = center - V2::new(radius, 0);
         let mid = center + V2::new(radius, 0);
         let arc = GraphicArc {
@@ -92,57 +92,47 @@ impl Fabmaster {
             result: ShapeArc::new(start, mid, start, 0),
         };
         let mut item = GraphicItem::new(GraphicShape::Circle(arc));
-        item.width = scaled(&data.graphic_data5, scale);
+        item.width = width;
         item.start_x = start.x;
         item.start_y = start.y;
         Some(item)
     }
 
     fn process_rectangle(data: &GraphicData, scale: f64) -> GraphicItem {
-        let mut rect = GraphicItem::new(GraphicShape::Rectangle {
-            end_x: scaled(&data.graphic_data3, scale),
-            end_y: -scaled(&data.graphic_data4, scale),
-            fill: data.graphic_data5 == b"1",
-        });
-        rect.start_x = scaled(&data.graphic_data1, scale);
-        rect.start_y = -scaled(&data.graphic_data2, scale);
+        let [start_x, start_y, end_x, end_y, ..] = data.data.map(|text| scaled(text, scale));
+        let mut rect = GraphicItem::new(GraphicShape::Rectangle { end_x, end_y: -end_y, fill: data.data[4] == b"1" });
+        rect.start_x = start_x;
+        rect.start_y = -start_y;
         rect
     }
 
     fn process_fig_rectangle(data: &GraphicData, scale: f64) -> GraphicItem {
-        let center_x = scaled(&data.graphic_data1, scale);
-        let center_y = -scaled(&data.graphic_data2, scale);
-        let size_x = scaled(&data.graphic_data3, scale);
-        let size_y = scaled(&data.graphic_data4, scale);
+        let [center_x, center_y, size_x, size_y, ..] = data.data.map(|text| scaled(text, scale));
         let mut rect = GraphicItem::new(GraphicShape::Rectangle {
             end_x: center_x + size_x / 2,
-            end_y: center_y - size_y / 2,
-            fill: data.graphic_data5 == b"1",
+            end_y: -center_y - size_y / 2,
+            fill: data.data[4] == b"1",
         });
         rect.start_x = center_x - size_x / 2;
-        rect.start_y = center_y + size_y / 2;
+        rect.start_y = -center_y + size_y / 2;
         rect
     }
 
     fn process_oblong(data: &GraphicData, scale: f64) -> GraphicItem {
-        let mut oblong = GraphicItem::new(GraphicShape::Oblong {
-            oblong_x: data.graphic_dataname == b"OBLONG_X",
-            size_x: scaled(&data.graphic_data3, scale),
-            size_y: scaled(&data.graphic_data4, scale),
-        });
-        oblong.start_x = scaled(&data.graphic_data1, scale);
-        oblong.start_y = -scaled(&data.graphic_data2, scale);
-        oblong.width = scaled(&data.graphic_data5, scale);
+        let [start_x, start_y, size_x, size_y, width, ..] = data.data.map(|text| scaled(text, scale));
+        let mut oblong = GraphicItem::new(GraphicShape::Oblong { oblong_x: data.name == b"OBLONG_X", size_x, size_y });
+        oblong.start_x = start_x;
+        oblong.start_y = -start_y;
+        oblong.width = width;
         oblong
     }
 
     fn process_polygon(data: &GraphicData, scale: f64) -> GraphicItem {
-        let c = (read_double(&data.graphic_data1) * scale, -read_double(&data.graphic_data2) * scale);
-        let size_x = read_double(&data.graphic_data3) * scale;
+        let [center_x, center_y, size_x, ..] = data.data.map(|text| read_double(text) * scale);
         let radius = (size_x / 2.0) as i32;
         let mut across_corners = true;
         let mut pt0_angle = GeomAngle::degrees(90.0);
-        let n_pts = match data.graphic_dataname.as_slice() {
+        let n_pts = match data.name {
             b"TRIANGLE_1" => 3,
             b"DIAMOND" => 4,
             b"HEXAGON_X" => {
@@ -156,51 +146,53 @@ impl Fabmaster {
                 8
             }
         };
-        let center = V2::new(c.0 as i32, c.1 as i32);
+        let center = V2D::new(center_x, -center_y).to_v2();
         let pts = make_regular_polygon_points_radius(center, n_pts, radius, across_corners, pt0_angle);
         let mut polygon = GraphicItem::new(GraphicShape::Polygon { pts });
-        polygon.width = scaled(&data.graphic_data5, scale);
+        polygon.width = scaled(data.data[4], scale);
         polygon
     }
 
     fn process_cross(data: &GraphicData, scale: f64) -> GraphicItem {
-        let mut cross = GraphicItem::new(GraphicShape::Cross { size_x: scaled(&data.graphic_data3, scale), size_y: scaled(&data.graphic_data4, scale) });
-        cross.start_x = scaled(&data.graphic_data1, scale);
-        cross.start_y = -scaled(&data.graphic_data2, scale);
-        cross.width = scaled(&data.graphic_data5, scale);
+        let [start_x, start_y, size_x, size_y, width, ..] = data.data.map(|text| scaled(text, scale));
+        let mut cross = GraphicItem::new(GraphicShape::Cross { size_x, size_y });
+        cross.start_x = start_x;
+        cross.start_y = -start_y;
+        cross.width = width;
         cross
     }
 
     fn process_text(&mut self, data: &GraphicData, scale: f64) -> GraphicItem {
-        let orient = match data.graphic_data5.as_slice() {
+        let [start_x, start_y, rotation, mirror, orient, font, text, ..] = data.data;
+        let orient = match orient {
             b"RIGHT" => HAlign::Right,
             b"CENTER" => HAlign::Center,
             _ => HAlign::Left,
         };
-        let toks = split(&data.graphic_data6, b" \t");
-        let (height, width, ital, thickness) = if toks.len() < 8 {
+        let toks = split(font, b" \t");
+        let (height, width, ital, thickness) = if let &[_, _, height, width, ital, _, _, thickness, ..] = toks.as_slice() {
+            (scaled(height, scale), scaled(width, scale), read_double(ital) != 0.0, scaled(thickness, scale))
+        } else {
             self.log.error(&format!("Invalid token count. Expected 8 but found {}.", toks.len()));
             (0, 0, false, 0)
-        } else {
-            (scaled(toks[2], scale), scaled(toks[3], scale), read_double(toks[4]) != 0.0, scaled(toks[7], scale))
         };
         let mut text = GraphicItem::new(GraphicShape::Text(GraphicText {
-            rotation: ki_round(read_double(&data.graphic_data3)) as f64,
-            mirror: data.graphic_data4 == b"YES",
+            rotation: f64::from(ki_round(read_double(rotation))),
+            mirror: mirror == b"YES",
             orient,
             height,
             thickness,
             ital,
-            text: data.graphic_data7.clone(),
+            text: text.to_vec(),
         }));
-        text.start_x = scaled(&data.graphic_data1, scale);
-        text.start_y = -scaled(&data.graphic_data2, scale);
+        text.start_x = scaled(start_x, scale);
+        text.start_y = -scaled(start_y, scale);
         text.width = width;
         text
     }
 
     pub fn process_graphic(&mut self, data: &GraphicData, scale: f64) -> Option<GraphicItem> {
-        match data.graphic_dataname.as_slice() {
+        match data.name {
             b"LINE" => Some(Self::process_line(data, scale)),
             b"ARC" => Some(Self::process_arc(data, scale)),
             b"CIRCLE" => self.process_circle(data, scale),

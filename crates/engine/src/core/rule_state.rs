@@ -3,17 +3,42 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::Engine;
+use super::design::Design;
+use super::part_limits::LIMITS;
 use crate::kiid::Kiid;
 use crate::library::manager::LibraryManager;
 use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
+use crate::libeval::drc_rule::{DrcConstraintType, Severity};
+use crate::pcb::drc::rule_editor;
 use crate::pcb::footprint::{FP_BOARD_ONLY, Footprint};
 use crate::pcb::pad::PadProp;
-use crate::pcb::padstack::ZONE_CONNECTION_INHERITED;
+use crate::pcb::layer::PcbLayerId;
+use crate::pcb::padstack::{ZONE_CONNECTION_FULL, ZONE_CONNECTION_INHERITED};
+use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
+use crate::sch::screen::SchItem;
 
 const PROJECT_SECTIONS: [&str; 7] = ["tuning_profiles.tuning_profiles_impedance_geometric", "erc", "schematic.connection_grid_size", "component_class_settings", "board.design_settings.rules", "board.design_settings.rule_severities", "board.design_settings.drc_exclusions"];
 const SAME_REACH_NM: i64 = 100;
+const MINIMUMS: [&str; 16] = [
+    "min_clearance",
+    "min_conn",
+    "track_min_width",
+    "vias_min_annular_width",
+    "vias_min_size",
+    "min_through_drill",
+    "micro_vias_min_size",
+    "micro_vias_min_drill",
+    "copper_edge_clearance",
+    "hole_clearance",
+    "hole_to_hole_min",
+    "silk_clearance",
+    "min_resolved_spokes",
+    "min_silk_text_height",
+    "min_silk_text_thickness",
+    "min_groove_width",
+];
 
 #[derive(Debug, Clone, Default)]
 struct PartRules {
@@ -36,6 +61,8 @@ struct Part {
     fpid: String,
     reference: String,
     rules: PartRules,
+    unwired: bool,
+    needs: [Option<i32>; LIMITS.len()],
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +70,8 @@ struct Pour {
     clearance: i32,
     name: String,
 }
+
+const BOARD_ONLY: &str = "allowed (false, false, true)";
 
 type Facts = BTreeMap<String, Value>;
 
@@ -88,6 +117,33 @@ impl Diff {
         }
     }
 
+    fn only_stricter(&self, rules: bool, board: bool, named_in_rules: bool, classes: bool, fits_a_new_part: impl Fn(&str, f64, f64) -> bool) -> bool {
+        self.0.iter().all(|(path, (before, after))| {
+            let name = path.rsplit('.').next().unwrap_or_default();
+            if path.starts_with("rule_area.") {
+                before.is_none() && !named_in_rules
+            } else if path.starts_with("net_classes[") || path == "net_classes.order" || path == "project.net_settings.netclass_patterns" {
+                classes && !named_in_rules
+            } else if path == "board_setup.enabled_layers" {
+                !named_in_rules && keeps_all(before.as_ref(), after.as_ref())
+            } else if path == "board_setup.has_stackup" || path.starts_with("board_setup.stackup") {
+                !named_in_rules
+            } else if path == "drc_rules" {
+                rules
+            } else if path.starts_with("project.board.design_settings.") {
+                board
+            } else if path.starts_with("board_settings.drc_severities.") {
+                severity(before.as_ref()).zip(severity(after.as_ref())).is_some_and(|(old, new)| new > old)
+            } else if name == "solder_paste_margin" || name == "solder_paste_margin_ratio" {
+                path.starts_with("board_settings.")
+            } else if path.starts_with("board_settings.") && MINIMUMS.contains(&name) {
+                before.as_ref().and_then(Value::as_f64).zip(after.as_ref().and_then(Value::as_f64)).is_some_and(|(old, new)| new > old || fits_a_new_part(name, old, new))
+            } else {
+                false
+            }
+        })
+    }
+
     fn described(self) -> Vec<Value> {
         let side = |value: &Option<Value>, other: &Option<Value>| match value {
             Some(value) => value.clone(),
@@ -96,6 +152,22 @@ impl Diff {
         };
         self.0.into_iter().map(|(path, (before, after))| json!({ "path": path, "before": side(&before, &after), "after": side(&after, &before) })).collect()
     }
+}
+
+fn severity(value: Option<&Value>) -> Option<usize> {
+    let name = value?.as_str()?.to_lowercase();
+    ["ignore", "warning", "error"].iter().position(|known| *known == name)
+}
+
+fn keeps_all(before: Option<&Value>, after: Option<&Value>) -> bool {
+    before.and_then(Value::as_array).zip(after.and_then(Value::as_array)).is_some_and(|(before, after)| before.iter().all(|layer| after.contains(layer)))
+}
+
+fn class_clearances(facts: &Facts) -> Option<(f64, f64)> {
+    let (_, classes) = named_classes(facts.get("project.net_settings.classes"))?;
+    classes.get("Default")?.get("clearance")?.as_f64()?;
+    let set = classes.values().filter_map(|class| class.get("clearance").filter(|clearance| !clearance.is_null())).map(Value::as_f64).collect::<Option<Vec<f64>>>()?;
+    Some((set.iter().copied().fold(f64::INFINITY, f64::min), set.iter().copied().fold(0.0, f64::max)))
 }
 
 fn named_classes(value: Option<&Value>) -> Option<(Vec<&str>, BTreeMap<&str, &Value>)> {
@@ -116,17 +188,22 @@ fn named_classes(value: Option<&Value>) -> Option<(Vec<&str>, BTreeMap<&str, &Va
 pub(crate) struct RuleState {
     shared: Facts,
     names_matter: bool,
+    stands_alone: bool,
     layer_names: Vec<String>,
     areas: BTreeMap<String, BTreeSet<String>>,
     parts: BTreeMap<Kiid, Part>,
     pours: BTreeMap<Kiid, Pour>,
 }
 
+fn no_symbols(design: &Design) -> bool {
+    design.schematic.as_ref().is_none_or(|schematic| schematic.screens.iter().all(|held| !held.screen.items.iter().any(|item| matches!(item, SchItem::Symbol(_)))))
+}
+
 impl RuleState {
     pub(crate) fn of(engine: &Engine) -> RuleState {
         let design = engine.design();
         let project = engine.project.as_ref().map(|project| &project.file);
-        let mut state = RuleState { names_matter: design.drc_rules.is_some(), ..RuleState::default() };
+        let mut state = RuleState { names_matter: design.drc_rules.is_some(), stands_alone: no_symbols(design), ..RuleState::default() };
         for section in PROJECT_SECTIONS {
             if let Some(value) = project.and_then(|file| file.get(section)) {
                 flatten(&mut state.shared, &format!("project.{section}"), value);
@@ -142,7 +219,8 @@ impl RuleState {
             state.shared.insert("drc_rules".to_owned(), json!(rules));
         }
         if let Some((_, board)) = &design.board {
-            fields(&mut state.shared, "board_settings", &pretty(&BoardDesignSettings::load(project, board)));
+            let settings = BoardDesignSettings::load(project, board);
+            fields(&mut state.shared, "board_settings", &pretty(&settings));
             let setup = &board.design;
             state.shared.insert("board_setup.allow_soldermask_bridges_in_fps".to_owned(), json!(setup.allow_soldermask_bridges_in_fps));
             state.shared.insert("board_setup.tent_vias_front".to_owned(), json!(setup.tent_vias_front));
@@ -152,32 +230,77 @@ impl RuleState {
                 .then(|| crate::pcb::board_stackup::build_default_stackup_list(board));
             state.shared.insert("board_setup.has_stackup".to_owned(), json!(setup.has_stackup));
             super::setup::stackup_facts(implicit.as_ref().unwrap_or(&setup.stackup), &mut state.shared);
-            state.layer_names = board.layers.iter().map(|layer| layer.user_name.clone()).collect();
-            state.read(board);
+            state.layer_names = board.layers.iter().enumerate().map(|(id, layer)| if layer.user_name == PcbLayerId(id as i32).standard_name() { String::new() } else { layer.user_name.clone() }).collect();
+            state.read(board, &settings);
         }
         state
     }
 
-    fn read(&mut self, board: &Board) {
+    fn read(&mut self, board: &Board, settings: &BoardDesignSettings) {
         for footprint in &board.footprints {
             let rules = part_rules(footprint);
-            let part = self.parts.entry(footprint.uuid).or_insert_with(|| Part { fpid: footprint.fpid.format(), reference: footprint.reference().to_owned(), rules: PartRules::default() });
+            let part = self.parts.entry(footprint.uuid).or_insert_with(|| Part { fpid: footprint.fpid.format(), reference: footprint.reference().to_owned(), rules: PartRules::default(), unwired: footprint.pads.iter().all(|pad| pad.net == 0), needs: [None; LIMITS.len()] });
+            for (need, limit) in part.needs.iter_mut().zip(&LIMITS).filter(|(_, limit)| limit.lowered(settings)) {
+                *need = limit.need(board, footprint);
+            }
             part.rules.text.push_str(&rules.text);
             part.rules.reach.extend(rules.reach);
         }
         for zone in board.zones.iter() {
             if zone.is_rule_area {
-                self.areas.entry(zone.uuid.to_string()).or_default().insert(format!("{} {:?} {:?} {:?}", zone.name, zone.layers, forbidden(zone), zone.outline));
+                self.areas.entry(zone.uuid.to_string()).or_default().insert(area_text(zone));
             } else if zone.teardrop_type == TeardropType::None {
                 self.pours.insert(zone.uuid, Pour { clearance: zone.clearance, name: zone.name.clone() });
             }
         }
     }
 
+    fn fits_a_new_part(&self, before: &RuleState, setting: &str, old: f64, new: f64) -> bool {
+        let Some((index, limit)) = LIMITS.iter().enumerate().find(|(_, limit)| limit.setting == setting) else { return false };
+        let need = self.parts.iter().filter(|(uuid, _)| !before.parts.contains_key(uuid)).filter_map(|(_, part)| part.needs[index]).min();
+        limit.is_usual(old) && need.is_some_and(|need| new >= f64::from(need))
+    }
+
+    fn only_adds_tighter_rules(&self, before: &RuleState) -> bool {
+        fn text(state: &RuleState) -> &str {
+            state.shared.get("drc_rules").and_then(Value::as_str).unwrap_or("(version 1)")
+        }
+        let (was, is) = (text(before), text(self));
+        let rules = |text: &str| rule_editor::parse_rules_text(text, "drc_rules").ok();
+        let (Some(old), Some(new)) = (rules(was), rules(is)) else { return false };
+        fn lines(text: &str) -> impl Iterator<Item = &str> {
+            text.lines().map(str::trim).filter(|line| !line.is_empty())
+        }
+        if !lines(is).zip(lines(was)).all(|(is, was)| is == was) || new.len() < old.len() {
+            return false;
+        }
+        let setting = |name: &str| before.shared.get(&format!("board_settings.{name}")).and_then(Value::as_f64);
+        let floor = |ty: DrcConstraintType| match ty {
+            DrcConstraintType::Clearance => setting("min_clearance").zip(class_clearances(&before.shared)).map(|(board, (_, class))| board.max(class * 1e6)),
+            DrcConstraintType::HoleClearance => setting("hole_clearance"),
+            DrcConstraintType::HoleToHole => setting("hole_to_hole_min"),
+            DrcConstraintType::EdgeClearance => setting("copper_edge_clearance"),
+            DrcConstraintType::SilkClearance => setting("silk_clearance"),
+            DrcConstraintType::TrackWidth => setting("track_min_width"),
+            DrcConstraintType::AnnularWidth => setting("vias_min_annular_width"),
+            DrcConstraintType::ViaDiameter => setting("vias_min_size"),
+            DrcConstraintType::Creepage | DrcConstraintType::PhysicalClearance | DrcConstraintType::PhysicalHoleClearance | DrcConstraintType::Disallow => Some(0.0),
+            _ => None,
+        };
+        let tightens = |constraint: &rule_editor::Constraint| {
+            let held = old.iter().flat_map(|rule| &rule.constraints).filter(|earlier| earlier.ty == constraint.ty);
+            let held = held.map(|earlier| if constraint.ty == DrcConstraintType::Disallow { f64::INFINITY } else { f64::from(earlier.value.min()) }).fold(0.0, f64::max);
+            floor(constraint.ty).is_some_and(|floor| f64::from(constraint.value.min()) >= floor.max(held))
+        };
+        new[old.len()..].iter().all(|rule| matches!(rule.severity, Severity::Undefined | Severity::Error) && rule.constraints.iter().all(tightens))
+    }
+
     pub(crate) fn changed_from(&self, before: &RuleState, libraries: &LibraryManager) -> (Vec<String>, Option<Vec<Value>>) {
         let mut changed = Vec::new();
         let mut diff = Diff::default();
-        let names_matter = self.names_matter || before.names_matter;
+        let tighter = self.only_adds_tighter_rules(before);
+        let both_alone = before.stands_alone && self.stands_alone;
+        let names_matter = before.names_matter || self.names_matter && !tighter;
         let renamed = names_matter && self.layer_names != before.layer_names;
         if self.shared != before.shared || renamed {
             changed.push("the design rules or board settings".to_owned());
@@ -204,8 +327,9 @@ impl RuleState {
             let old = before.parts.get(uuid);
             match old.filter(|old| old.fpid == part.fpid) {
                 Some(old) if old.rules.same(&part.rules) => continue,
+                None if old.is_some_and(|old| old.rules.same(&part.rules)) => continue,
                 Some(_) => changed.push(format!("the check settings of {}", part.reference)),
-                None if part.rules.is_plain() => continue,
+                None if part.rules.is_plain() || (part.unwired || both_alone) && part.rules.text == BOARD_ONLY && part.rules.reach.is_empty() => continue,
                 None if libraries.footprint(&part.fpid).is_ok_and(|original| part_rules(&original).same(&part.rules)) => continue,
                 None => changed.push(format!("{} carries check settings that its library footprint does not", part.reference)),
             }
@@ -221,6 +345,10 @@ impl RuleState {
         }
         if poured {
             changed.push("the clearance or name of a copper pour".to_owned());
+        }
+        let clearances = class_clearances(&before.shared).zip(class_clearances(&self.shared));
+        if diff.only_stricter(tighter, [before, self].iter().all(|side| side.shared.contains_key("board_settings.min_clearance")), names_matter, clearances.is_some_and(|((_, highest), (lowest, _))| lowest >= highest), |name, old, new| self.fits_a_new_part(before, name, old, new)) {
+            return (Vec::new(), None);
         }
         let described = (!changed.is_empty()).then(|| diff.described());
         (changed, described)
@@ -287,17 +415,31 @@ fn debug_fields(facts: &mut Facts, path: &str, lines: &[&str]) {
     facts.insert(path.to_owned(), serde_json::from_str(text).unwrap_or_else(|_| json!(text)));
 }
 
+fn area_text(zone: &Zone) -> String {
+    let banned = forbidden(zone).into_iter().zip(["tracks", "vias", "pads", "zone fills", "footprints"]).filter_map(|(on, name)| on.then_some(name)).collect::<Vec<_>>();
+    let layers = zone.layers.seq().into_iter().map(|layer| layer.standard_name()).collect::<Vec<_>>();
+    let corners = |chain: &LineChain| chain.points.iter().map(|point| format!("{},{}", f64::from(point.x) / 1e6, f64::from(point.y) / 1e6)).collect::<Vec<_>>().join(" ");
+    let outline = zone.outline.iter().map(corners).collect::<Vec<_>>().join(" / ");
+    let name = if zone.name.is_empty() { String::new() } else { format!("{:?} ", zone.name) };
+    format!("{name}on {} forbids {}, corners mm {outline}", layers.join(" "), if banned.is_empty() { "nothing".to_owned() } else { banned.join(" ") })
+}
+
 fn forbidden(zone: &Zone) -> [bool; 5] {
     [zone.do_not_allow_tracks, zone.do_not_allow_vias, zone.do_not_allow_pads, zone.do_not_allow_zone_fills, zone.do_not_allow_footprints]
 }
 
+fn harmless_connection(to: i32) -> bool {
+    matches!(to, ZONE_CONNECTION_INHERITED | ZONE_CONNECTION_FULL)
+}
+
 fn part_rules(footprint: &Footprint) -> PartRules {
     let mut text = Vec::new();
-    let own = (footprint.clearance, footprint.solder_mask_margin, (footprint.zone_connection != ZONE_CONNECTION_INHERITED).then_some(footprint.zone_connection));
+    let own = (footprint.clearance, footprint.solder_mask_margin, (!harmless_connection(footprint.zone_connection)).then_some(footprint.zone_connection));
     if own != (None, None, None) {
         text.push(format!("own {own:?}"));
     }
-    let allowed = (footprint.allow_solder_mask_bridges, footprint.allow_missing_courtyard, footprint.attributes & FP_BOARD_ONLY != 0);
+    let left_out_of_parity = footprint.attributes & FP_BOARD_ONLY != 0 && footprint.pads.iter().any(|pad| !pad.number.is_empty());
+    let allowed = (footprint.allow_solder_mask_bridges, footprint.allow_missing_courtyard, left_out_of_parity);
     if allowed != (false, false, false) {
         text.push(format!("allowed {allowed:?}"));
     }
@@ -308,7 +450,7 @@ fn part_rules(footprint: &Footprint) -> PartRules {
         .pads
         .iter()
         .filter_map(|pad| {
-            let mut layers: Vec<_> = pad.padstack.copper_props.values().map(|props| (props.clearance, props.zone_connection.filter(|&to| to != ZONE_CONNECTION_INHERITED))).filter(|props| *props != (None, None)).collect();
+            let mut layers: Vec<_> = pad.padstack.copper_props.values().map(|props| (props.clearance, props.zone_connection.filter(|&to| !harmless_connection(to)))).filter(|props| *props != (None, None)).collect();
             layers.sort();
             layers.dedup();
             let mut masks = [pad.padstack.solder_mask_margin, pad.padstack.back_solder_mask_margin];
@@ -360,4 +502,26 @@ fn a_setting_absent_on_one_side_and_null_on_the_other_keeps_the_rule_diff_approv
         json!({"path":"removed","before":null,"after":"(absent)"}),
         json!({"path":"width","before":null,"after":1}),
     ]);
+}
+
+#[test]
+fn a_rule_change_counts_as_stricter_only_when_no_error_can_disappear() {
+    let state = |clearance: f64, class: f64, severity: &str| RuleState {
+        shared: [
+            ("board_settings.min_clearance", json!(clearance)),
+            ("board_settings.drc_severities.Clearance", json!(severity)),
+            ("project.net_settings.classes", json!([{"name":"Default","clearance":0.2},{"name":"Power","clearance":class}])),
+        ].map(|(path, value)| (path.to_owned(), value)).into(),
+        ..RuleState::default()
+    };
+    let libraries = LibraryManager::new(Default::default(), None, None, None);
+    let held = |after: &RuleState, before: &RuleState| !after.changed_from(before, &libraries).0.is_empty();
+    let before = state(100.0, 0.2, "Warning");
+    assert!(!held(&state(150.0, 0.3, "Error"), &before));
+    for looser in [state(50.0, 0.3, "Error"), state(150.0, 0.1, "Error"), state(150.0, 0.3, "Ignore")] {
+        assert!(held(&looser, &before), "{:?}", looser.shared);
+    }
+    let mut kept_out = before.clone();
+    kept_out.areas.insert("area".into(), BTreeSet::from(["keepout".to_owned()]));
+    assert!(!held(&kept_out, &before) && held(&before, &kept_out));
 }

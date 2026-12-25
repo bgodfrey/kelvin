@@ -92,13 +92,13 @@ struct Frame {
 
 impl Frame {
     fn new(lo: V2, hi: V2, args: &Value, iu_per_mm: f64) -> Result<Frame, String> {
-        let span = [f64::from(hi.x - lo.x).max(1.0), f64::from(hi.y - lo.y).max(1.0)];
+        let [span_x, span_y] = [f64::from(hi.x - lo.x).max(1.0), f64::from(hi.y - lo.y).max(1.0)];
         let pixels_per_iu = match args["zoom"].as_f64() {
             Some(zoom) if zoom > 0.0 => zoom / iu_per_mm,
             Some(_) => return Err("argument `zoom`: expected a positive number".into()),
-            None => (FIT_PIXELS / span[0]).min(FIT_PIXELS / span[1]),
+            None => (FIT_PIXELS / span_x).min(FIT_PIXELS / span_y),
         };
-        let (width, height) = ((span[0] * pixels_per_iu).round(), (span[1] * pixels_per_iu).round());
+        let (width, height) = ((span_x * pixels_per_iu).round(), (span_y * pixels_per_iu).round());
         if width > MAX_PIXELS || height > MAX_PIXELS {
             return Err(format!("the picture would be {width} by {height} pixels; the limit is {MAX_PIXELS} on each side"));
         }

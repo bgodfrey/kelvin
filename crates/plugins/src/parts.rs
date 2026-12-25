@@ -104,10 +104,20 @@ pub(crate) fn import(engine: &mut Engine, written: &mut Outputs, args: ImportArg
     Ok(added(engine, written, &report, &files, true))
 }
 
+pub(crate) fn create_loose(engine: &mut Engine, folder: Option<&Path>, reach: &Reach, written: &mut Outputs, args: CreateArgs) -> Result<Value, Failure> {
+    const OP: &str = "kelvin.lib.create";
+    let folder = crate::policy::boundary(folder.unwrap_or(Path::new("")))
+        .ok_or_else(|| Failure::new("no design", OP, "no design is open and this session was not started in a project folder", "pass path, the folder for the library files"))?;
+    if args.spec.get("library").is_none() {
+        return Err(Failure::new("no design", OP, "without a project the part needs a library name", "give library and register:true; the files are <library>.kicad_sym and <library>.pretty in this folder"));
+    }
+    named::create(engine, reach, written, &args, Some(&folder))
+}
+
 pub(crate) fn create(engine: &mut Engine, reach: &Reach, written: &mut Outputs, args: CreateArgs) -> Result<Value, Failure> {
     const OP: &str = "kelvin.parts.create";
     if args.spec.get("library").is_some() {
-        return named::create(engine, reach, written, &args);
+        return named::create(engine, reach, written, &args, None);
     }
     let library = library(engine, OP)?;
     let spec = parse_spec(&args.spec.to_string()).map_err(|error| refused(OP, error))?;

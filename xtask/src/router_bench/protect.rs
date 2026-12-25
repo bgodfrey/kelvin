@@ -44,7 +44,7 @@ pub(super) fn run(slug: &str, source: &Path) -> Result<bool, String> {
     for pad in board.footprints.iter().flat_map(|fp| fp.pads.iter()) {
         *pads.entry(pad.net).or_insert(0) += 1;
     }
-    let candidates: BTreeSet<_> = board.tracks.iter().map(|item| item.net()).filter(|&code| {
+    let candidates: BTreeSet<_> = board.tracks.iter().map(kelvin_engine::pcb::track::BoardTrack::net).filter(|&code| {
         code > 0 && pads.get(&code) == Some(&2) && !rails.contains(board.net_name(code))
     }).collect();
     let codes: BTreeSet<_> = candidates.into_iter().take(5).collect();

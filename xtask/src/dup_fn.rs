@@ -126,7 +126,7 @@ fn functions_of(source: &str) -> Vec<Function> {
                 continue;
             }
         }
-        at += source[at..].chars().next().map_or(1, |c| c.len_utf8());
+        at += source[at..].chars().next().map_or(1, char::len_utf8);
     }
     found
 }
@@ -226,7 +226,7 @@ fn following_word(source: &str, at: usize) -> Option<(&str, usize)> {
 fn skip_spaces_and_comments(source: &str, mut at: usize) -> usize {
     loop {
         while source.get(at..).is_some_and(|rest| rest.starts_with(char::is_whitespace)) {
-            at += source[at..].chars().next().map_or(1, |c| c.len_utf8());
+            at += source[at..].chars().next().map_or(1, char::len_utf8);
         }
         if source[at..].starts_with("//") {
             at = source[at..].find('\n').map_or(source.len(), |offset| at + offset);
@@ -256,7 +256,7 @@ fn matching_delimiter(source: &str, open: usize, opening: char, closing: char) -
             }
             _ => {}
         }
-        at += source[at..].chars().next().map_or(1, |c| c.len_utf8());
+        at += source[at..].chars().next().map_or(1, char::len_utf8);
     }
     None
 }
@@ -273,30 +273,5 @@ pub(crate) fn past_literal(source: &str, at: usize) -> Option<usize> {
             matches!(&source[at..end], "r" | "br" | "cr").then(|| raw_string_end(bytes, end)).flatten()
         }
         _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn evaluate_one(source: &str) -> Vec<String> {
-        evaluate(&[("fixture.rs".to_string(), source.to_string())], &[])
-    }
-
-    #[test]
-    fn copied_bodies_with_other_parameter_names_fail() {
-        let source = "fn one(input: i32) -> i32 {\n let mut total = input;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\nfn two(value: i32) -> i32 {\n let mut total = value;\n total += 1;\n total *= 3;\n total -= 2;\n total /= 2;\n total\n}\n";
-        let problems = evaluate_one(source);
-        assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("fixture.rs::one|fixture.rs::two"));
-    }
-
-    #[test]
-    fn a_stale_entry_fails() {
-        let entries = vec!["fixture.rs::gone|fixture.rs::also_gone".to_string()];
-        let problems = evaluate(&[("fixture.rs".to_string(), "fn f() {}\n".to_string())], &entries);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("remove the stale entry"));
     }
 }

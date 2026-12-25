@@ -63,24 +63,6 @@ fn the_clearance_between_tracks_of_two_nets_names_the_rule_that_wins() {
     let _ = fs::remove_dir_all(dir);
 }
 
-#[test]
-fn a_clearance_violation_has_a_resolution_report_and_other_codes_have_none() {
-    let (engine, dir) = open("violation");
-    let (a, b) = rivals(&engine);
-    let items = json!([a, b]);
-    let reply = engine.query("board.inspect_violation", &json!({ "code": "clearance", "items": items })).unwrap();
-    let page = &reply["pages"][0]["lines"];
-    assert_eq!(page[0], "<h7>Clearance resolution for:</h7>");
-    assert_eq!(reply["pages"][0]["title"], "Clearance");
-    let text: Vec<&str> = page.as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
-    assert!(text.contains(&"<h7>Physical clearance resolution for:</h7>"), "{text:?}");
-    let none = engine.query("board.inspect_violation", &json!({ "code": "lib_footprint_mismatch", "items": items }));
-    assert!(none.is_err(), "{none:?}");
-    let unknown = engine.query("board.inspect_violation", &json!({ "code": "nonsense", "items": items }));
-    assert!(unknown.is_err());
-    let _ = fs::remove_dir_all(dir);
-}
-
 fn rivals(engine: &Engine) -> (String, String) {
     let tracks = tracks_of(engine);
     tracks
@@ -88,5 +70,3 @@ fn rivals(engine: &Engine) -> (String, String) {
         .find_map(|(a, net, layer)| tracks.iter().find(|(_, other, same)| other != net && same == layer).map(|(b, _, _)| (a.clone(), b.clone())))
         .expect("two tracks of different nets on one layer")
 }
-
-

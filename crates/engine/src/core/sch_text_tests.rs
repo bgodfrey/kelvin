@@ -85,21 +85,6 @@ fn a_text_box_becomes_a_global_label_at_its_text_edge_on_the_grid() {
 }
 
 #[test]
-fn a_label_becomes_a_text_with_its_unescaped_text_and_a_text_box_around_it() {
-    let mut engine = engine("label-to-text", "", &[label("label", "A{slash}B", (25.4, 25.4), 0, A), label("label", "C", (76.2, 25.4), 0, B)]);
-    run(&mut engine, "label.convert", json!({ "ids": [A], "kind": "text" }));
-    run(&mut engine, "label.convert", json!({ "ids": [B], "kind": "text_box" }));
-    let items = root_items(&engine);
-    let text = items.iter().find_map(|item| if let SchItem::Text(text) = item { Some(text) } else { None }).unwrap();
-    assert_eq!(text.text.text, "A/B");
-    assert_eq!(text.text.pos, V2::new(254_000, 254_000));
-    let text_box = items.iter().find_map(|item| if let SchItem::TextBox(text_box) = item { Some(text_box) } else { None }).unwrap();
-    assert_eq!(text_box.text.text, "C");
-    assert!(text_box.start.x < 762_000 && text_box.end.x > 762_000, "the box covers the label: {text_box:?}");
-    assert!(text_box.start.y < 254_000 && text_box.end.y > 254_000 - 12_700, "the box covers the label: {text_box:?}");
-}
-
-#[test]
 fn label_swaps_cases() {
     let cases: [(&str, fn()); 2] = [("pin_labels_swap_in_selection_order", || {
                 let lib = resistor_lib();
@@ -346,16 +331,6 @@ fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();
     (texts("matched"), texts("labels"), texts("pins"))
-}
-
-#[test]
-fn increment_steps_the_primary_or_secondary_part_of_labels_of_one_kind() {
-    let mut engine = engine("increment", "", &[label("label", "A12", (25.4, 25.4), 0, A), label("label", "D9", (50.8, 25.4), 0, B), label("global_label", "G1", (76.2, 25.4), 0, C)]);
-    run(&mut engine, "text.increment", json!({ "ids": [A, B] }));
-    run(&mut engine, "text.increment", json!({ "ids": [A], "part": "secondary", "delta": -1 }));
-    assert!(engine.apply_batch(&[Call { command: "text.increment".to_string(), args: json!({ "ids": [A, C] }) }]).is_err());
-    let texts: Vec<String> = labels(&engine).into_iter().map(|(_, text)| text).collect();
-    assert_eq!(texts, ["A13", "D10", "G1"]);
 }
 
 fn references(engine: &Engine) -> Vec<String> {

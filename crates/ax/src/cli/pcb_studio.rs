@@ -6,8 +6,9 @@ use kelvin_engine::pcb::export::jobs::{full_output_path, get_board};
 use kelvin_engine::pcb::export::{Reporter, Severity};
 use kelvin_engine::pcb::model3d::viewer::board_adapter::FOLLOW_PCB;
 use kelvin_render::model3d::pbr::scene::model_arrays;
-use kelvin_render::model3d::pbr::{instances, place_key, Backdrop, ModelArrays, Preset, StudioHeadless, StudioScene, View};
-use kelvin_render::model3d::encode_png;
+use kelvin_render::export::Composition;
+use kelvin_render::model3d::pbr::{instances, place_key, Backdrop, ModelArrays, Preset, StudioHeadless, StudioScene, View, PHOTO_SAMPLES};
+use kelvin_render::model3d::pbr::Effects;
 use kelvin_render::model3d::turntable::turntable_camera;
 
 use super::common::ERR_ARGS;
@@ -51,13 +52,69 @@ pub fn run(argv: &[String]) -> Outcome {
         Ok(preset) => preset,
         Err(message) => return Outcome::failed(ERR_ARGS, message),
     };
-    let missing = match argv.iter().position(|word| word == "--no-synth") {
-        Some(at) => {
-            argv.remove(at);
-            MissingModels::Installed
-        }
-        None => MissingModels::Synthesized,
+    let manual = argv.iter().any(|arg| matches!(arg.split('=').next(), Some("--side" | "--rotate" | "--pivot" | "--pan" | "--zoom" | "--perspective")));
+    let reference = match take_value(&mut argv, "--reference") {
+        Ok(name) => name,
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
     };
+    let paired = !manual && reference.is_none() && !argv.iter().any(|arg| matches!(arg.as_str(), "--shot" | "--bench" | "--turntable"));
+    let composition = match take_value(&mut argv, "--shot") {
+        Ok(None) if manual => None,
+        Ok(Some(_)) if manual => return Outcome::failed(ERR_ARGS, "Choose either --shot or manual camera options"),
+        Ok(None) if reference.is_some() => Some(Composition::Hero),
+        Ok(None) if paired || argv.iter().any(|arg| arg == "--turntable") => Some(Composition::Product),
+        Ok(None) => Some(Composition::for_preset(preset)),
+        Ok(Some(name)) => match name.as_str() {
+            "product" => Some(Composition::Product),
+            "hero" => Some(Composition::Hero),
+            "rim" => Some(Composition::Rim),
+            "macro" => Some(Composition::Macro),
+            "diagonal" => Some(Composition::Diagonal),
+            "editorial" => Some(Composition::Editorial),
+            _ => return Outcome::failed(ERR_ARGS, "Choose --shot product, hero, rim, macro, diagonal or editorial"),
+        },
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
+    };
+    if reference.is_some() && (composition != Some(Composition::Hero) || argv.iter().any(|arg| arg == "--turntable")) {
+        return Outcome::failed(ERR_ARGS, "--reference needs a hero still");
+    }
+    let fill = match take_value(&mut argv, "--fill") {
+        Ok(None) => Composition::DEFAULT_FILL,
+        Ok(Some(_)) if manual => return Outcome::failed(ERR_ARGS, "--fill needs an automatic camera"),
+        Ok(Some(value)) => match value.parse::<u8>() {
+            Ok(n @ 50..=95) => n,
+            _ => return Outcome::failed(ERR_ARGS, "--fill takes a percentage from 50 to 95"),
+        },
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
+    };
+    let samples = match take_value(&mut argv, "--samples") {
+        Ok(None) => PHOTO_SAMPLES,
+        Ok(Some(value)) => match value.parse::<u32>() {
+            Ok(n @ 1..=4096) => n,
+            _ => return Outcome::failed(ERR_ARGS, "--samples takes a number from 1 to 4096"),
+        },
+        Err(message) => return Outcome::failed(ERR_ARGS, message),
+    };
+    if argv.iter().any(|word| word == "--synth") && argv.iter().any(|word| word == "--no-synth") {
+        return Outcome::failed(ERR_ARGS, "Choose either --synth or --no-synth");
+    }
+    let missing = if argv.iter().any(|word| word == "--synth") { MissingModels::Synthesized } else { MissingModels::Installed };
+    let black_mask = match take_value(&mut argv, "--finish") {
+        Ok(None) => false,
+        Ok(Some(name)) if name == "as-built" || name == "black" => name == "black",
+        _ => return Outcome::failed(ERR_ARGS, "--finish takes as-built or black"),
+    };
+    let glow = match (argv.iter().any(|s| s == "--glow"), argv.iter().any(|s| s == "--no-glow")) {
+        (true, true) => return Outcome::failed(ERR_ARGS, "Choose either --glow or --no-glow"),
+        (false, false) => None,
+        (on, _) => Some(on),
+    };
+    if glow.is_some() && !paired && composition != Some(Composition::Hero) {
+        return Outcome::failed(ERR_ARGS, "Glow needs a Hero still");
+    }
+    let effects = Effects { black_mask, glow };
+    let dress_parts = !argv.iter().any(|arg| matches!(arg.as_str(), "--no-dress-parts" | "--no-chip-names"));
+    argv.retain(|arg| !matches!(arg.as_str(), "--no-dress-parts" | "--no-chip-names" | "--glow" | "--no-glow" | "--no-synth" | "--synth"));
     let ignored: Vec<&str> = CLASSIC_ONLY.into_iter().filter(|flag| argv.iter().any(|word| word == flag)).collect();
     let turntable = match take_value(&mut argv, "--turntable") {
         Ok(None) => None,
@@ -77,11 +134,14 @@ pub fn run(argv: &[String]) -> Outcome {
     };
     if !argv.iter().any(|word| word == "--preset") {
         argv.extend(["--preset".to_owned(), FOLLOW_PCB.to_owned()]);
+        if !argv.iter().any(|word| word == "--use-board-stackup-colors") {
+            argv.push("--use-board-stackup-colors".to_owned());
+        }
     }
     let (outcome, job) = execute_to_job(&argv);
     let Some(Job::PcbRender(job)) = job else { return outcome };
     let mut reporter = Reporter::default();
-    let code = render(&job, preset, missing, turntable, bench, &mut reporter);
+    let code = render(&job, preset, missing, composition, paired, reference.as_deref(), fill, turntable, bench, samples, dress_parts, effects, &mut reporter);
     let mut out = Outcome { code, ..Outcome::default() };
     if !ignored.is_empty() {
         out.stderr.push_str(&format!("Ignored with --studio, which has its own lighting and quality: {}\n", ignored.join(", ")));
@@ -99,7 +159,7 @@ fn frame_path(path: &Path, frame: u32) -> PathBuf {
     path.with_file_name(format!("{stem}-{frame:04}.png"))
 }
 
-fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Option<u32>, bench: Option<u32>, reporter: &mut Reporter) -> i32 {
+fn render(job: &PcbRender, preset: Preset, missing: MissingModels, composition: Option<Composition>, paired: bool, reference: Option<&str>, fill: u8, turntable: Option<u32>, bench: Option<u32>, samples: u32, dress_parts: bool, effects: Effects, reporter: &mut Reporter) -> i32 {
     if job.width <= 0 || job.height <= 0 || job.width > 7680 || job.height > 4320 {
         reporter.report("Image size must be from 1x1 to 7680x4320", Severity::Error);
         return ERR_ARGS;
@@ -111,6 +171,15 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Op
     let written = with_scene(job, &board, &board_file, missing, reporter, |adapter, scene, camera| {
         let started = Instant::now();
         let studio_scene = StudioScene::new(adapter, scene, None);
+        let placed = instances(adapter, &studio_scene, &[]);
+        let requested = adapter.board.footprints.iter()
+            .filter(|fp| adapter.is_footprint_shown(fp))
+            .flat_map(|fp| &fp.models)
+            .filter(|m| m.show && !m.filename.is_empty() && m.opacity > f64::from(f32::EPSILON))
+            .count();
+        if let Some(shot) = composition && let Err(reason) = shot.compose(camera, &studio_scene, &placed, fill, reference) {
+            return (Vec::new(), Err(reason));
+        }
         let scene_seconds = started.elapsed().as_secs_f64();
         let (vertices, indices) = model_arrays(scene);
         let mut headless = StudioHeadless::new(&studio_scene, ModelArrays { vertices: &vertices, indices: &indices }, size);
@@ -123,34 +192,74 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Op
             (studio_scene.board.len() + studio_scene.metal.len()) / 3,
             headless.bake_seconds() * 1000.0
         )];
+        lines.push(format!("Placed {} of {requested} visible 3D models", placed.data.len()));
         if let Some(frames) = bench {
-            let view = View { camera, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
+            let view = View { camera, effects, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
             let ms = headless.bench(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]), frames);
             lines.push(format!("Frame time over {frames} frames submitted back to back: {ms:.2} ms ({:.0} fps)", 1000.0 / ms));
         }
-        let frames = turntable.unwrap_or(1);
+        let frames = turntable.unwrap_or(if paired { 2 } else { 1 });
+        let hero = out_path.with_file_name(format!("{}-hero.png", out_path.file_stem().unwrap_or_default().to_string_lossy()));
+        if paired && hero.exists() {
+            return (lines, Err(format!("{} already exists. Choose a new output name or a single --shot.", hero.display())));
+        }
         if turntable.is_some() {
-            *camera = turntable_camera(camera.clone(), studio_scene.bounds_min, studio_scene.bounds_max, frames);
+            *camera = turntable_camera(camera.clone(), placed.bounds_min, placed.bounds_max, frames);
         }
         let mut paths = Vec::new();
         let mut times = Vec::new();
+        let mut photo = if bench.is_none() {
+            let arrays = ModelArrays { vertices: &vertices, indices: &indices };
+            match headless.photographer(&studio_scene, arrays, &placed, place_key(adapter, &studio_scene, &[]).layers, dress_parts && turntable.is_none()) {
+                Ok(photo) => {
+                    let traversal = if photo.ray_queries() { "ray queries" } else { "compute BVH" };
+                    lines.push(format!("Studio photo: {samples} samples, {traversal}"));
+                    Some(photo)
+                }
+                Err(reason) => return (lines, Err(reason)),
+            }
+        } else {
+            None
+        };
         for frame in 0..frames {
-            if frame > 0 {
+            let second = paired && frame == 1;
+            if second {
+                if let Err(reason) = Composition::Hero.compose(camera, &studio_scene, &placed, fill, None) {
+                    return (lines, Err(reason));
+                }
+            } else if frame > 0 {
                 camera.rotate_z(std::f32::consts::TAU / frames as f32);
             }
-            let view = View { camera, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
+            let view = View { camera, effects, preset, key: place_key(adapter, &studio_scene, &[]), backdrop, selection: [0.0; 3] };
             let drawn = Instant::now();
-            headless.draw(&studio_scene, &view, &|| instances(adapter, &studio_scene, &[]));
+            let rgba = if let Some(photo) = &mut photo {
+                let mut last = 0;
+                photo.picture(&view, if second { Some(Composition::Hero) } else { composition }, samples, |fraction| {
+                    let percent = (fraction * 100.0) as u32;
+                    if percent >= last + 10 {
+                        eprintln!("Studio {}/{}: {percent}%", frame + 1, frames);
+                        last = percent;
+                    }
+                    true
+                }).expect("uninterrupted exposure")
+            } else {
+                headless.draw(&studio_scene, &view, &|| placed.clone());
+                headless.rgba()
+            };
             let spent = drawn.elapsed().as_secs_f64() * 1000.0;
-            let rgba = headless.rgba();
             if frame == 0 {
                 lines.push(format!("First frame {spent:.0} ms"));
             } else {
                 times.push(spent);
             }
-            let path = if turntable.is_some() { frame_path(&out_path, frame + 1) } else { out_path.clone() };
-            if kelvin_engine::atomic_file::write(&path, &encode_png(&rgba, size)).is_err() {
-                return (lines, Err(path));
+            let path = if second { hero.clone() } else if turntable.is_some() { frame_path(&out_path, frame + 1) } else { out_path.clone() };
+            let png = effects.png(&rgba, size);
+            let failed = if second {
+                use std::io::Write;
+                std::fs::File::create_new(&path).and_then(|mut f| f.write_all(&png)).is_err()
+            } else { kelvin_engine::atomic_file::write(&path, &png).is_err() };
+            if failed {
+                return (lines, Err(format!("Could not write {}", path.display())));
             }
             paths.push(path);
         }
@@ -168,8 +277,8 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Op
     }
     let paths = match written {
         Ok(paths) => paths,
-        Err(path) => {
-            reporter.report(format!("Could not write {}", path.display()), Severity::Error);
+        Err(reason) => {
+            reporter.report(reason, Severity::Error);
             return 5;
         }
     };
@@ -180,7 +289,7 @@ fn render(job: &PcbRender, preset: Preset, missing: MissingModels, turntable: Op
             None => reporter.report("ffmpeg is not on the PATH: no MP4, the PNG frames are written", Severity::Info),
         }
     } else {
-        reporter.report(format!("Wrote {}", out_path.display()), Severity::Info);
+        for path in paths { reporter.report(format!("Wrote {}", path.display()), Severity::Info); }
     }
     0
 }
@@ -211,10 +320,10 @@ mod tests {
     #[test]
     fn studio_takes_an_optional_preset() {
         let mut argv = args(&["kelvin", "pcb", "render", "--studio", "board.kicad_pcb"]);
-        assert_eq!(take_preset(&mut argv), Ok(Preset::Porcelain));
+        assert_eq!(take_preset(&mut argv), Ok(Preset::Auto));
         assert_eq!(argv, args(&["kelvin", "pcb", "render", "board.kicad_pcb"]));
         let mut argv = args(&["kelvin", "pcb", "render", "board.kicad_pcb", "--studio"]);
-        assert_eq!(take_preset(&mut argv), Ok(Preset::Porcelain));
+        assert_eq!(take_preset(&mut argv), Ok(Preset::Auto));
         let mut argv = args(&["kelvin", "pcb", "render", "--studio", "dark", "-o", "x.png", "b.kicad_pcb"]);
         assert_eq!(take_preset(&mut argv), Ok(Preset::DarkLab));
         assert_eq!(argv, args(&["kelvin", "pcb", "render", "-o", "x.png", "b.kicad_pcb"]));

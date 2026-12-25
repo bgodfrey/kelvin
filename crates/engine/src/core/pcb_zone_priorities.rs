@@ -23,7 +23,7 @@ pub(super) const SET_ZONE_PRIORITIES: CommandDef = CommandDef {
 
 fn set_zone_priorities(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Some(requested) = args.json("priorities").as_object() else {
-        return Err(CommandError::argument("priorities", "Give an object from the uuid of a zone to its priority.".to_string()));
+        return Err(CommandError::bad_argument("priorities", "Give an object from the uuid of a zone to its priority."));
     };
     let board = commit.design().pcb();
     let mut changes: Vec<(Kiid, u32)> = Vec::new();

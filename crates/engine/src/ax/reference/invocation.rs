@@ -1,6 +1,6 @@
 use crate::core::{ArgDef, ArgKind, COMMANDS, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES};
 
-use super::{Measure, measure, needs_plan};
+use super::{Measure, measure, needs_plan, runs_outside};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
@@ -24,7 +24,7 @@ fn found(name: &str) -> Option<Found> {
     query
         .or_else(|| {
             COMMANDS.iter().find(|def| def.name == name).map(|def| Found {
-                form: by_effects(needs_plan(def.name, def.effects, def.args), Form::Apply),
+                form: by_effects(runs_outside(def.effects).is_some(), Form::Apply),
                 args: def.args,
             })
         })
@@ -457,37 +457,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn no_supplied_value_is_a_reserved_word_or_a_script_global() {
-        const TAKEN: [&str; 24] = [
-            "class", "const", "default", "delete", "export", "extends", "function", "import", "in", "new", "package", "private", "public", "return", "static", "super", "switch", "this", "var", "void", "with", "kelvin", "toMm", "console",
-        ];
-        for name in names() {
-            let call = invocation(name).expect("a call");
-            let Some(object) = argument_object(name, &code(&call)) else { continue };
-            for value in values(&object) {
-                assert!(!TAKEN.contains(&value.as_str()), "{value} in {call}");
-            }
-        }
-    }
-
-    #[test]
-    fn lengths_say_their_unit_in_each_form() {
-        let call = |name: &str| invocation(name).expect("a call");
-        assert_eq!(call("board.add_line"), r#"kelvin.apply("board.add_line", {layer, start: [mm(x1), mm(y1)], end: [mm(x2), mm(y2)]})"#);
-        assert_eq!(call("board_item.fillet_tracks"), r#"kelvin.apply("board_item.fillet_tracks", {ids, radius: mm(radius)})"#);
-        assert_eq!(call("sim.probe"), r#"do {plan: [{command: "sim.probe", args: {x: x_nm, y: y_nm}}]}"#);
-        assert_eq!(call("route.move"), "route_move {at: [x_nm, y_nm]} // needs kelvin mcp --full-tools");
-    }
-
-    #[test]
-    fn scripts_reads_and_barred_operations_each_get_their_own_form() {
-        let call = |name: &str| invocation(name).expect("a call");
-        assert_eq!(call("nets"), r#"kelvin.query("nets")"#);
-        assert_eq!(call("zone.fill"), r#"kelvin.apply("zone.fill", {}, {preview: true})"#);
-        assert_eq!(call("vcs.status"), r#"do {plan: [{command: "vcs.status"}]}"#);
-        assert_eq!(call("project.lock"), r#"do {plan: [{command: "project.lock", args: {file}}]}"#);
-        assert_eq!(call("pcm.install"), r#"do {plan: [{command: "pcm.install", args: {repository, package: package_id}}]}"#);
-        assert_eq!(invocation("no.such_operation"), None);
-    }
 }

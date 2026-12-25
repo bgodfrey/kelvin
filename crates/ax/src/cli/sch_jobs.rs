@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use kelvin_engine::io_error::IoError;
 use kelvin_engine::jobs::{ExportSchNetlist, ExportSchPythonBom, JobBase, RcFormat, RcUnits, SchErc, SchNetlistFormat};
 use kelvin_engine::sch::erc;
 use kelvin_engine::sch::erc::describe::Units;
@@ -35,8 +36,8 @@ pub fn export_netlist(job: &ExportSchNetlist, out: &mut Outcome) -> Result<i32, 
     });
     report_warnings(&warnings, out);
     let text = match written {
-        Err(messages) => {
-            out.err(&messages);
+        Err(error) => {
+            out.err(error.message());
             return Ok(ERR_UNKNOWN);
         }
         Ok(text) => text,
@@ -87,8 +88,8 @@ type Warnings = Vec<&'static str>;
 fn export_with_warnings(
     file: &Path,
     variant_names: &[String],
-    export: impl FnOnce(&mut netlist::Netlist) -> Result<String, String>,
-) -> Result<(Warnings, String), String> {
+    export: impl FnOnce(&mut netlist::Netlist) -> Result<String, IoError>,
+) -> Result<(Warnings, String), IoError> {
     netlist::with_variant_netlist(file, variant_names, |netlist| {
         let warnings = erc::annotation::export_job_warnings(netlist);
         export(netlist).map(|text| (warnings, text))
@@ -101,7 +102,7 @@ fn report_warnings(warnings: &Warnings, out: &mut Outcome) {
     }
 }
 
-fn load<T>(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<T, String>) -> Option<T> {
+fn load<T>(file: &str, out: &mut Outcome, export: impl FnOnce(&Path) -> Result<T, IoError>) -> Option<T> {
     match export(Path::new(file)) {
         Ok(text) => Some(text),
         Err(error) => {

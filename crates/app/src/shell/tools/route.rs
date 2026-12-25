@@ -23,7 +23,10 @@ use super::{Active, editor, route_hud, screen, world};
 use crate::shell::feedback::Kind;
 
 mod autoroute;
+mod bodies;
 pub(super) use autoroute::{apply_autoroute, commit_routes};
+mod ghost;
+mod ribbon;
 mod inspector;
 mod loan;
 mod scenes;
@@ -124,6 +127,10 @@ pub struct Route {
     closing: Option<&'static str>,
     generation: Option<u64>,
     bridge: Option<Preview>,
+    blocked: Option<String>,
+    ghost: Preview,
+    seeking: bool,
+    sought: bool,
 }
 
 impl Route {
@@ -168,6 +175,10 @@ impl Route {
         self.looping
     }
 
+    pub fn blocked(&self) -> Option<&str> {
+        self.blocked.as_deref().filter(|_| self.routing)
+    }
+
     pub fn from_end(&self) -> bool {
         self.from_end
     }
@@ -197,8 +208,9 @@ pub fn start(s: &mut State, diff_pair: bool) {
     if s.tour.is_some() {
         return;
     }
-    if let Some(point) = s.ui.pointer {
-        moved(s, point, Mods::default());
+    let Some(point) = s.ui.pointer else { return };
+    moved(s, point, Mods::default());
+    if diff_pair || !ribbon::begin(s) {
         begin(s);
     }
 }
@@ -420,7 +432,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
                     r.drag_footprints = footprints;
                     r.drag_origin = anchor.unwrap_or(at);
                 }
-                step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode, "warp_cursor": warp }))
+                step(s, "route.drag", json!({ "at": self::at(s, at), "items": items, "layer": layer, "free_angle": free_angle, "mode": mode, "warp_cursor": warp, "pair": !free_angle }))
             }
             _ => false,
         }
@@ -560,6 +572,10 @@ pub fn action(s: &mut State, a: Action) -> bool {
         }
         Action::Undo if routing => ("route.undo_segment", json!({})),
         Action::Undo if route(s).is_some() => return true,
+        Action::RouteAttemptFinish if ghost::is_shown(s) => {
+            ghost::take(s);
+            return true;
+        }
         Action::RouteAttemptFinish => ("route.attempt_finish", json!({})),
         Action::RouteContinueFromEnd => ("route.continue_from_end", json!({})),
         Action::RouteFinish => ("route.finish", json!({})),
@@ -651,9 +667,10 @@ pub fn session_step(s: &mut State, name: &str, args: Value, title: &str) -> Resu
             pcb.hide(&mut s.canvases[BOARD].scene, &preview.hidden);
         }
         if let Some(r) = route(s) {
-            r.preview = preview;
+            (r.preview, r.ghost, r.sought) = (preview, Preview::default(), false);
         }
     }
+    ghost::seek(s);
     refresh_hud(s);
     let shown_in_card = s.tools.pair_card && name == "route.set_layer_pair";
     if let Some(note) = step.note.filter(|_| !shown_in_card) {
@@ -701,7 +718,10 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
     if let Some(r) = route(s) {
         r.generation = Some(generation);
     }
-    shown(s, name, result, preview)
+    let done = shown(s, name, result, preview);
+    bodies::follow(s);
+    ghost::seek(s);
+    done
 }
 
 fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteStep, CommandError>, preview: Preview) -> bool {
@@ -737,8 +757,17 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
                     board_installed(s, true);
                 }
             }
-            if let Some(note) = step.note {
-                s.say(Kind::Info, "Routing", note);
+            let pushes = s.engine.as_mut().is_some_and(|engine| engine.route_part_could_move());
+            let blocked = step.note.map(|note| if pushes { format!("{note} Hold {} to push it aside.", crate::shell::keymap::alt_name()) } else { note }).filter(|note| {
+                let moves = matches!(name, "route.move" | "route.drag");
+                if !moves {
+                    s.say(Kind::Info, "Routing", note.clone());
+                }
+                moves
+            });
+            if let Some(r) = route(s) {
+                r.blocked = blocked;
+                (r.ghost, r.sought) = (Preview::default(), false);
             }
             if !step.routing && route(s).is_some_and(|r| r.dragging) {
                 s.tools.active = None;
@@ -751,7 +780,7 @@ fn shown(s: &mut State, name: &str, result: Result<kelvin_engine::core::RouteSte
         }
         Err(error) => {
             if let Some(r) = route(s) {
-                r.preview = preview;
+                (r.preview, r.ghost, r.sought) = (preview, Preview::default(), false);
             }
             refresh_hud(s);
             let words = s.command_error_words(name, &error);
@@ -803,7 +832,7 @@ fn begin(s: &mut State) {
     let diff_pair = route(s).is_some_and(|r| r.diff_pair);
     let mode = s.tools.router_mode.name();
     let args = json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair });
-    if start_lent(s, args.clone(), cursor) {
+    if start_lent(s, "route.start", args.clone(), cursor) {
         return;
     }
     if step(s, "route.start", args)
@@ -850,10 +879,9 @@ fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
     forget_ended(s);
     let Some(cursor) = snapped(s, point, mods) else { return false };
     let Some(r) = route(s) else { return false };
-    let (routing, lent) = (r.routing || r.starting.is_some(), !r.dragging && !r.looping);
-    if routing {
-        let args = json!({ "at": at(s, cursor) });
-        if lending && lent && s.waker.is_some() && !s.loads_wait {
+    if r.routing || r.starting.is_some() {
+        let args = move_args(at(s, cursor), mods);
+        if lending && s.waker.is_some() && !s.loads_wait {
             send_move(s, args);
         } else {
             step(s, "route.move", args);
@@ -861,26 +889,6 @@ fn moved_to(s: &mut State, point: [f32; 2], mods: Mods, lending: bool) -> bool {
         }
     }
     true
-}
-
-fn refresh_shades(s: &mut State, cursor: V2) {
-    let Some(Active::Route(r)) = &s.tools.active else { return };
-    if !r.dragging || r.drag_footprints.is_empty() {
-        return;
-    }
-    let (from, to) = (editor(s).mirror(s, r.drag_origin), editor(s).mirror(s, cursor));
-    let shades = super::courtyard::shades(s, &r.drag_footprints, (i64::from(to.x) - i64::from(from.x), i64::from(to.y) - i64::from(from.y)), false);
-    let ratsnest = super::inline_drag::lines(s);
-    let Some(Active::Route(r)) = &mut s.tools.active else { return };
-    r.shades = shades;
-    r.shaded_at = cursor;
-    r.dynamic_ratsnest = ratsnest;
-}
-
-pub(super) fn reshade(s: &mut State) {
-    let Some(Active::Route(r)) = &s.tools.active else { return };
-    let cursor = r.shaded_at;
-    refresh_shades(s, cursor);
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -915,6 +923,10 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
             }
         }
     }
+}
+
+pub(super) fn move_args(at: Value, mods: Mods) -> Value {
+    json!({ "at": at, "push_parts": mods.alt })
 }
 
 pub(super) fn drag_fix_args(at: Value, mods: Mods) -> Value {
@@ -962,4 +974,7 @@ pub fn board_installed(s: &mut State, settled: bool) {
 }
 
 mod overlay;
+use bodies::refresh_shades;
+pub(super) use bodies::reshade;
+pub use bodies::{Carried, put_back};
 pub use overlay::{overlay, tour_rim};

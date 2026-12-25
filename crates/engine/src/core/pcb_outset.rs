@@ -397,7 +397,7 @@ fn outset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let grid_rounding = match args.opt_int("grid_rounding") {
         Some(grid) if grid > 0 => Some(coordinate("grid_rounding", grid)?),
-        Some(_) => return Err(CommandError::argument("grid_rounding", "a grid size is positive".to_string())),
+        Some(_) => return Err(CommandError::bad_argument("grid_rounding", "a grid size is positive")),
         None => None,
     };
     let params = Parameters {

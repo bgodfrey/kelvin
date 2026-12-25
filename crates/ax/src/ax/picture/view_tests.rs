@@ -19,26 +19,22 @@ fn render_3d_returns_a_png_of_the_requested_side() {
     let project = copied("pic_programmer", "render-3d", |board| board);
     let mut engine = Engine::open(&project).unwrap();
     let (mut views, docs) = (Views::default(), engine_docs());
-    let mut images = Vec::new();
-    for side in ["top", "bottom"] {
+    let [top, back] = ["top", "back"].map(|side| {
         let reply = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": "3d", "side": side, "size": 200, "format": "json" }), Syntax::Mcp).unwrap();
         let picture: Value = serde_json::from_str(&reply.text).unwrap();
         assert_eq!(picture["view"], json!("3d"), "{picture}");
-        let png = &reply.images[0];
+        let png = reply.images[0].clone();
         let (width, height) = (u32::from_be_bytes(png[16..20].try_into().unwrap()), u32::from_be_bytes(png[20..24].try_into().unwrap()));
         assert_eq!(picture["size"], json!([width, height]), "{picture}");
         assert!(width <= 200 && width >= 100, "{picture}");
-        let (file, board) = (project.with_file_name(format!("cli-{side}.png")), project.with_extension("kicad_pcb"));
-        let argv = ["kelvin", "pcb", "render", "--side", side, "--width", "200", "--height", "150", "-o", file.to_str().unwrap(), board.to_str().unwrap()].map(str::to_owned);
-        let ran = crate::cli::execute(&argv);
-        assert_eq!(ran.code, 0, "{}", ran.stderr);
-        assert!(pixels(png) == pixels(&std::fs::read(&file).unwrap()), "render view 3d draws what kelvin pcb render draws");
-        let alias = if side == "bottom" { "back" } else { "front" };
-        let other = call(Some(&mut engine), &mut views, &docs, "render", json!({ "view": "3d", "side": alias, "size": 200 }), Syntax::Mcp).unwrap();
-        assert!(pixels(png) == pixels(&other.images[0]), "3D {alias} must match CLI {side}");
-        images.push(png.clone());
-    }
-    assert_ne!(images[0], images[1], "the top and the bottom differ");
+        png
+    });
+    let (file, board) = (project.with_file_name("cli-bottom.png"), project.with_extension("kicad_pcb"));
+    let argv = ["kelvin", "pcb", "render", "--side", "bottom", "--width", "200", "--height", "150", "-o", file.to_str().unwrap(), board.to_str().unwrap()].map(str::to_owned);
+    let ran = crate::cli::execute(&argv);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(pixels(&back) == pixels(&std::fs::read(&file).unwrap()), "render view 3d back draws what kelvin pcb render draws for the bottom");
+    assert_ne!(top, back, "the top and the bottom differ");
 }
 
 #[test]

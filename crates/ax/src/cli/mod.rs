@@ -76,7 +76,7 @@ fn kelvin_commands_text() -> String {
     for (name, about) in KELVIN_COMMANDS {
         text.push_str(&format!("  {name:<24}{about}\n"));
     }
-    text.trim_end().to_string()
+    text.trim_end().to_owned()
 }
 const HELP_DESCRIPTION: &str = "Shows help message and exits";
 
@@ -263,7 +263,7 @@ pub fn tree() -> Command {
 }
 
 fn parser_path(chain: &[&Command], depth: usize) -> String {
-    if depth == 0 { chain[0].name.to_string() } else { format!("{} {}", chain[depth - 1].name, chain[depth].name) }
+    if depth == 0 { chain[0].name.to_owned() } else { format!("{} {}", chain[depth - 1].name, chain[depth].name) }
 }
 
 fn looks_like_negative_vector_value(value: &str) -> bool {
@@ -338,7 +338,7 @@ fn parse_failure(root: &Command, argv: &[String], error: argparse::ParseError, o
         out.out(&error.message);
     }
     let mut command = root;
-    let mut path = PROGRAM_NAME.to_string();
+    let mut path = PROGRAM_NAME.to_owned();
     for name in error.chain.iter().skip(1) {
         let parent = command.name;
         command = command.find(name).expect("a parse error names commands of the tree");
@@ -371,7 +371,7 @@ pub fn finish(mut out: Outcome, job: &Job) -> Outcome {
         return out;
     }
     let mut job = job.clone();
-    if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_string) {
+    if let Some(input) = kelvin_engine::jobs::project_files::input_file(&job).map(str::to_owned) {
         kelvin_engine::jobs::project_files::open_project(&input);
         let project = std::path::absolute(&input).unwrap_or_else(|_| input.into());
         if let Some(base) = job.base_mut() {
@@ -464,7 +464,7 @@ pub fn execute_to_job(argv: &[String]) -> (Outcome, Option<Job>) {
 
 pub fn job_from_argv(argv: &[String]) -> Result<Job, Failure> {
     let (out, job) = execute_to_job(argv);
-    job.ok_or_else(|| Failure { code: out.code, message: Some(format!("{}{}", out.stdout, out.stderr).trim_end().to_string()) })
+    job.ok_or_else(|| Failure { code: out.code, message: Some(format!("{}{}", out.stdout, out.stderr).trim_end().to_owned()) })
 }
 
 pub fn shell_docs() -> Vec<kelvin_engine::ax::Doc> {

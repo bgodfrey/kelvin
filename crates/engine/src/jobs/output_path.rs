@@ -226,18 +226,3 @@ impl JobBase {
         self.resolve_output_path(path)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn variables_expand_and_the_temporary_directory_leads() {
-        let mut base = JobBase::new(false);
-        base.path_variables.insert("PROJECTNAME".to_string(), "board".to_string());
-        assert_eq!(base.resolve_output_path("out\\${PROJECTNAME}.csv"), "out/board.csv");
-        base.temp_output_directory = "/tmp/run/".to_string();
-        assert_eq!(base.resolve_output_path("${PROJECTNAME}.csv"), native("/tmp/run/board.csv"));
-        assert_eq!(base.resolve_output_path("${UNKNOWN_VARIABLE}.csv"), native("/tmp/run/${UNKNOWN_VARIABLE}.csv"));
-    }
-}

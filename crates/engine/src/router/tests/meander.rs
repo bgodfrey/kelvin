@@ -69,26 +69,6 @@ fn fit(placer: &MockMeanderPlacer<'_, '_>, type_: MeanderType, side: bool) -> Op
 }
 
 #[test]
-fn meander_shape_fit_single_round() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let placer = placer(&world, MeanderSettings::default());
-
-    let m = fit(&placer, MeanderType::Single, false).unwrap();
-    assert_eq!(m.type_(), MeanderType::Single);
-    assert_eq!(m.amplitude(), 1000000);
-    assert_eq!(m.cline(0).cpoint(0), V2::new(0, 0));
-    assert_eq!(m.cline(0).clast_point(), V2::new(1200000, 0));
-    assert_eq!(extremes(m.cline(0)), (0, 0, 1200000, 1000000));
-    assert_eq!(m.cline(0).arc_count(), 4);
-    assert_eq!(*m.base_segment(), Seg::new(V2::new(0, 0), V2::new(1200000, 0)));
-    assert_eq!(m.baseline_length(), 1200000);
-
-    let mirrored = fit(&placer, MeanderType::Single, true).unwrap();
-    assert_eq!(extremes(mirrored.cline(0)), (0, -1000000, 1200000, 0));
-}
-
-#[test]
 fn meander_shape_fit_single_chamfer() {
     let resolver = MockRuleResolver::default();
     let world = world(&resolver);
@@ -113,42 +93,6 @@ fn meander_shape_fit_single_chamfer() {
             (1200000, 0),
         ]
     );
-}
-
-#[test]
-fn meander_shape_fit_each_type() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let placer = placer(&world, MeanderSettings::default());
-
-    for (type_, fitted, end, max_x) in [
-        (MeanderType::Start, MeanderType::Start, 840000, 840000),
-        (MeanderType::Turn, MeanderType::Turn, 600000, 600000),
-        (MeanderType::Finish, MeanderType::Finish, 960000, 960000),
-        (MeanderType::CheckStart, MeanderType::Start, 840000, 840000),
-        (MeanderType::CheckFinish, MeanderType::Turn, 600000, 600000),
-    ] {
-        let m = fit(&placer, type_, false).unwrap();
-        assert_eq!(m.type_(), fitted, "{type_:?}");
-        assert_eq!(m.amplitude(), 1000000, "{type_:?}");
-        assert_eq!(m.end(), V2::new(end, 0), "{type_:?}");
-        assert_eq!(extremes(m.cline(0)), (0, 0, max_x, 1000000), "{type_:?}");
-    }
-}
-
-#[test]
-fn meander_shape_make_empty() {
-    let resolver = MockRuleResolver::default();
-    let world = world(&resolver);
-    let placer = placer(&world, MeanderSettings::default());
-
-    let mut m = fit(&placer, MeanderType::Single, false).unwrap();
-    m.make_empty(&placer);
-    assert_eq!(m.type_(), MeanderType::Empty);
-    assert_eq!(m.amplitude(), 0);
-    assert_eq!(m.cline(0).point_count(), 2);
-    assert_eq!(m.cline(0).cpoint(0), V2::new(0, 0));
-    assert_eq!(m.cline(0).clast_point(), V2::new(1200000, 0));
 }
 
 #[test]

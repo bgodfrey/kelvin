@@ -38,10 +38,10 @@ impl ConnectionGraph<'_> {
         for (id, item) in self.table.items.iter().enumerate() {
             items_of_screen[item.screen].push(id);
         }
-        for screen in 0..screens {
-            let Some(sheet) = (0..self.design.sheets.len()).rev().find(|&s| self.design.sheets[s].screen == screen) else { continue };
+        for (screen, items) in items_of_screen.iter().enumerate() {
+            let Some(sheet) = self.design.sheets.iter().rposition(|s| s.screen == screen) else { continue };
             self.screen_dangling(sheet, &mut state);
-            self.connected_bus_items(screen, &mut state, &items_of_screen[screen]);
+            self.connected_bus_items(screen, &mut state, items);
         }
         state
     }
@@ -49,12 +49,11 @@ impl ConnectionGraph<'_> {
     fn screen_dangling(&self, sheet: usize, state: &mut Dangling) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
-        let order = self.item_orders[screen_index].clone();
         let mut ends: Vec<(End, ItemId, V2)> = Vec::new();
         let mut updated: Vec<ItemId> = Vec::new();
-        for index in order {
+        for &index in &self.item_orders[screen_index] {
             let Some(first) = self.table.first[screen_index][index] else { continue };
-            let item = &self.table.items[first];
+            let item = self.item(first);
             match &screen.items[index] {
                 SchItem::Line(_) => {
                     let ty = match item.ty {
@@ -72,13 +71,13 @@ impl ConnectionGraph<'_> {
                 }
                 SchItem::Sheet(sheet_item) => {
                     for id in first..first + sheet_item.pins.len() {
-                        ends.push((End::SheetLabel, id, self.table.items[id].start));
+                        ends.push((End::SheetLabel, id, self.item(id).start));
                         updated.push(id);
                     }
                 }
                 SchItem::Symbol(symbol) => {
                     for pin in symbol_pins(&self.table, self.design, screen_index, index, symbol, sheet) {
-                        ends.push((End::Pin, pin, self.table.items[pin].start));
+                        ends.push((End::Pin, pin, self.item(pin).start));
                     }
                 }
                 SchItem::Junction(_) => ends.push((End::Junction, first, item.start)),
@@ -98,12 +97,15 @@ impl ConnectionGraph<'_> {
             let start = by_pos.partition_point(|&(_, _, p)| (p.y, p.x) < (point.y, point.x));
             by_pos[start..].iter().take_while(move |&&(_, _, p)| p == point)
         };
-        let segment_pairs = |wanted: End| -> Vec<(V2, V2)> { ends.chunks(2).filter(|pair| pair[0].0 == wanted).map(|pair| (pair[0].2, pair[1].2)).collect() };
+        let segment_pairs = |wanted: End| -> Vec<(V2, V2)> {
+            let pairs = ends.as_chunks::<2>().0.iter();
+            pairs.filter(|[(ty, _, _), _]| *ty == wanted).map(|&[(_, _, from), (_, _, to)]| (from, to)).collect()
+        };
         let (bus_pairs, wire_pairs) = (segment_pairs(End::Bus), segment_pairs(End::Wire));
         let bus_grid = SegmentGrid::new(bus_pairs.iter().map(|&(from, to)| (from, to, 1)));
         let wire_grid = SegmentGrid::new(wire_pairs.iter().map(|&(from, to)| (from, to, 1)));
         for id in updated {
-            let item = &self.table.items[id];
+            let item = self.item(id);
             match item.ty {
                 ItemType::Wire | ItemType::Bus => {
                     let wire = item.ty == ItemType::Wire;
@@ -123,17 +125,17 @@ impl ConnectionGraph<'_> {
                 ItemType::BusWireEntry => {
                     let wire_at = |point: V2| at(point).any(|&(ty, other, _)| ty == End::Wire && other != id);
                     let on_bus = |point: V2, excluded: Option<V2>| {
-                        bus_grid.near(point).map(|index| bus_pairs[index as usize]).any(|(from, to)| {
+                        bus_grid.near_of(&bus_pairs, point).any(|&(from, to)| {
                             is_point_on_segment(from, to, point) && excluded.is_none_or(|excluded| !is_point_on_segment(from, to, excluded))
                         })
                     };
-                    let has_wire = [wire_at(item.start), item.end != item.start && wire_at(item.end)];
-                    let has_bus = [on_bus(item.start, None), on_bus(item.end, Some(item.start))];
-                    let (start, end) = if (has_wire[0] && has_bus[1]) || (has_wire[1] && has_bus[0]) {
+                    let (start_wire, end_wire) = (wire_at(item.start), item.end != item.start && wire_at(item.end));
+                    let (start_bus, end_bus) = (on_bus(item.start, None), on_bus(item.end, Some(item.start)));
+                    let (start, end) = if (start_wire && end_bus) || (end_wire && start_bus) {
                         (false, false)
-                    } else if has_wire[0] || has_bus[0] {
+                    } else if start_wire || start_bus {
                         (false, true)
-                    } else if has_wire[1] || has_bus[1] {
+                    } else if end_wire || end_bus {
                         (true, false)
                     } else {
                         (true, true)
@@ -162,7 +164,7 @@ impl ConnectionGraph<'_> {
                     }
                     if !pin_or_no_connect {
                         let hits = |grid: &SegmentGrid, pairs: &[(V2, V2)]| {
-                            grid.near(item.start).any(|index| test_segment_hit(item.start, pairs[index as usize].0, pairs[index as usize].1, 1))
+                            grid.near_of(pairs, item.start).any(|&(from, to)| test_segment_hit(item.start, from, to, 1))
                         };
                         if hits(&bus_grid, &bus_pairs) || hits(&wire_grid, &wire_pairs) {
                             dangling = false;
@@ -177,7 +179,7 @@ impl ConnectionGraph<'_> {
     fn connected_bus_items(&self, screen: usize, state: &mut Dangling, screen_items: &[ItemId]) {
         let mut at_point: HashMap<V2, Vec<ItemId>> = HashMap::new();
         for &id in screen_items {
-            let item = &self.table.items[id];
+            let item = self.item(id);
             if item.ty == ItemType::Notes {
                 continue;
             }
@@ -187,19 +189,19 @@ impl ConnectionGraph<'_> {
                 at_point.entry(point).or_default().push(id);
             }
         }
-        for &entry in screen_items.iter().filter(|&&id| self.table.items[id].ty == ItemType::BusWireEntry) {
-            let item = &self.table.items[entry];
+        for &entry in screen_items.iter().filter(|&&id| self.item(id).ty == ItemType::BusWireEntry) {
+            let item = self.item(entry);
             let mut points = vec![item.start, item.end];
             points.sort();
             points.dedup();
             let mut connected = None;
             for point in points {
-                let others: Vec<ItemId> = at_point.get(&point).map_or_else(Vec::new, |ids| ids.iter().copied().filter(|&other| other != entry).collect());
+                let mut others = at_point.get(&point).into_iter().flatten().copied().filter(|&other| other != entry).peekable();
                 let bus_line = self.get_bus(screen, point);
-                if others.is_empty() && bus_line.is_some() {
+                if others.peek().is_none() && bus_line.is_some() {
                     connected = bus_line;
                 }
-                if let Some(&bus) = others.iter().filter(|&&o| self.table.items[o].ty == ItemType::Bus).last() {
+                if let Some(bus) = others.rfind(|&o| self.item(o).ty == ItemType::Bus) {
                     connected = Some(bus);
                 }
                 if connected.is_none() {

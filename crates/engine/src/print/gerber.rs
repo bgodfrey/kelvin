@@ -98,7 +98,7 @@ pub fn gerbview_print_plan(layers: &[PrintLayer], settings: &GerbviewPrintoutSet
 }
 
 fn point(at: [f64; 2]) -> V2 {
-    V2::new(at[0].round() as i32, at[1].round() as i32)
+    V2D::new(at[0].round(), at[1].round()).to_v2()
 }
 
 fn draw_geo(plotter: &mut PdfPlotter, geo: &Geo, ink: &Color4d, paper: &Color4d) {
@@ -151,12 +151,9 @@ pub fn plot_pdf(layers: &[PrintLayer], pages: &[GerbviewPage], colors: &[Color4d
         let Some(layer) = layers.iter().find(|candidate| candidate.slot == page.slot) else { continue };
         plotter.set_color_mode(!page.black_white);
         plotter.set_page_settings(PageSettings { size_mils: V2D { x: f64::from(page.paper_iu.0) / IU_PER_MILS, y: f64::from(page.paper_iu.1) / IU_PER_MILS }, type_name: "A4".to_owned(), portrait: page.paper_iu.0 < page.paper_iu.1 });
-        let offset = V2::new(
-            (f64::from(page.center.x) - f64::from(page.paper_iu.0) / (2.0 * page.scale)).round() as i32,
-            (f64::from(page.center.y) - f64::from(page.paper_iu.1) / (2.0 * page.scale)).round() as i32,
-        );
+        let offset = V2D::new((f64::from(page.center.x) - f64::from(page.paper_iu.0) / (2.0 * page.scale)).round(), (f64::from(page.center.y) - f64::from(page.paper_iu.1) / (2.0 * page.scale)).round()).to_v2();
         plotter.set_viewport(offset, IUS_PER_DECIMIL, page.scale, page.mirror);
-        let name = std::path::Path::new(&page.file_name).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| page.file_name.clone());
+        let name = std::path::Path::new(&page.file_name).file_name().map_or_else(|| page.file_name.clone(), |name| name.to_string_lossy().into_owned());
         if index == 0 {
             plotter.start_plot_named(&page.number.to_string(), &name);
         } else {

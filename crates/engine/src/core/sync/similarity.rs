@@ -304,19 +304,3 @@ pub(super) fn match_by_similarity(existing: usize, new: usize, score: impl Fn(us
     }
     matches
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn common_runs_and_edit_distance() {
-        assert_eq!(longest_common_subset(&[1, 2, 3, 4], &[9, 2, 3, 7]), 2);
-        assert_eq!(longest_common_subset::<i32>(&[], &[1]), 0);
-        assert_eq!(levenshtein("R1", "R1"), 1.0);
-        assert_eq!(levenshtein("", "R1"), 0.0);
-        assert_eq!(levenshtein("abcd", "abed"), 0.75);
-        let matches = match_by_similarity(2, 2, |e, n| if e == n { 0.5 } else { 0.9 });
-        assert_eq!(matches, vec![(0, 1), (1, 0)]);
-    }
-}

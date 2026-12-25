@@ -107,7 +107,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let written = match kelvin_engine::sch::erc::json_report_file(&file, severities, Units::Mm) {
             Ok(text) => serde_json::from_str::<Value>(&text).expect("Kelvin writes valid JSON"),
             Err(error) => {
-                tally.kelvin_failed.push((name, error));
+                tally.kelvin_failed.push((name, error.into()));
                 continue;
             }
         };

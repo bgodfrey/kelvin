@@ -6,6 +6,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 
+use rustc_hash::FxHashMap;
+
 use crate::core::design::RulesText;
 use crate::geom::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, DrcRuleCondition};
@@ -15,24 +17,26 @@ use crate::pcb::board_connected_item::ItemRef as CnItemRef;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::{Constraint, DrcEngine};
-use crate::pcb::expr::item::ItemId;
-use crate::pcb::expr::{evaluate_for, ExprBoard, ExprState};
+use crate::pcb::drc::item_props::{clearance_overrides, local_clearance};
+use crate::pcb::expr::item::{all_items, ItemId};
+use crate::pcb::expr::{ExprBoard, ExprState};
 use crate::pcb::layer::{PcbLayerId, F_CU};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::track::{BoardTrack, Track, Via, ViaType};
 use crate::project::project_file::ProjectFile;
 use crate::kiid::Kiid;
-use super::track_clearances::{place_tests, PlaceTest, CLEARANCE_TYPES};
+use super::places::{NetMarks, Places};
+use crate::router::pns_counters::{self, Counter};
 use super::BoardChange;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DummyKind {
     Track,
     Arc,
     Via,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlacedVia {
     pub via_type: ViaType,
     pub top: PcbLayerId,
@@ -40,7 +44,7 @@ pub struct PlacedVia {
     pub size: Option<(i32, i32)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct DummyUpdate {
     pub kind: DummyKind,
     pub index: usize,
@@ -58,13 +62,24 @@ pub enum ToolItem {
     Via { via_type: ViaType, top: PcbLayerId, bottom: PcbLayerId, net: i32 },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RuleItem {
     Board(ItemId),
     Dummy(DummyUpdate),
 }
 
+impl RuleItem {
+    fn is_whole(&self) -> bool {
+        !matches!(self, RuleItem::Dummy(update) if update.end.is_none() || update.width.is_none())
+    }
+}
+
+type Question = (DrcConstraintType, Option<RuleItem>, Option<RuleItem>, PcbLayerId);
+
+const MOST_ANSWERS: usize = 1 << 18;
+
 pub struct BoardRules {
+    answers: RefCell<FxHashMap<Question, Constraint>>,
     board: RefCell<Board>,
     design: BoardDesignSettings,
     net_settings: NetSettings,
@@ -74,8 +89,8 @@ pub struct BoardRules {
     engine: DrcEngine,
     zone_names: Option<HashMap<String, Vec<ItemId>>>,
     pub(in crate::router) class_only_clearances: bool,
-    place_tests: Option<Vec<PlaceTest>>,
-    pub(super) has_physical_rules: bool,
+    pub(super) places: Option<Places>,
+    pub(in crate::router) clearance_ceiling: Option<i32>,
     first_dummy: usize,
     has_connectivity: bool,
 }
@@ -101,11 +116,26 @@ pub(crate) fn needs_connectivity(board: &Board) -> bool {
     pads || vias
 }
 
+const GAP_CONSTRAINTS: [DrcConstraintType; 6] = [
+    DrcConstraintType::Clearance,
+    DrcConstraintType::HoleClearance,
+    DrcConstraintType::HoleToHole,
+    DrcConstraintType::EdgeClearance,
+    DrcConstraintType::PhysicalClearance,
+    DrcConstraintType::PhysicalHoleClearance,
+];
+
+fn widest_clearance(board: &Board, design: &BoardDesignSettings, engine: &DrcEngine) -> i32 {
+    let ruled = GAP_CONSTRAINTS.into_iter().flat_map(|kind| engine.constraints(kind)).map(|constraint| engine.source_constraint(constraint).value.min());
+    let own = all_items(board).into_iter().filter_map(|item| Some(local_clearance(board, item).max(clearance_overrides(board, item))?.0));
+    ruled.chain(own).chain([design.min_clearance, design.hole_clearance]).max().unwrap_or(0)
+}
+
 impl BoardRules {
     pub fn new(board: &Board, project: Option<&ProjectFile>, rules: Option<&RulesText>) -> BoardRules {
         let _span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesBuild);
-        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::BoardClones);
-        crate::router::pns_counters::bump(crate::router::pns_counters::Counter::RulesBuilds);
+        pns_counters::bump(Counter::BoardClones);
+        pns_counters::bump(Counter::RulesBuilds);
         let settings_span = crate::router::pns_counters::span(crate::router::pns_counters::Counter::NsRulesSettings);
         let mut board = board.clone();
         let design = BoardDesignSettings::load(project, &board);
@@ -141,15 +171,10 @@ impl BoardRules {
             Some(rules) => DrcEngine::with_rules_text(&expr, rules.text.as_deref(), &rules.name),
             None => DrcEngine::with_rules_text(&expr, None, ""),
         };
-        let class_only_clearances = CLEARANCE_TYPES
-            .into_iter()
-            .flat_map(|kind| engine.constraints(kind))
-            .all(|constraint| engine.condition(constraint).is_none_or(DrcRuleCondition::reads_only_item_classes));
-        let place_tests = if class_only_clearances { None } else { place_tests(&engine) };
-        let has_physical_rules = [DrcConstraintType::PhysicalClearance, DrcConstraintType::PhysicalHoleClearance]
-            .into_iter()
-            .flat_map(|kind| engine.constraints(kind))
-            .any(|constraint| !engine.rules[constraint.rule].is_implicit());
+        let conditions = GAP_CONSTRAINTS.into_iter().flat_map(|kind| engine.constraints(kind)).filter_map(|constraint| engine.condition(constraint));
+        let class_only_clearances = conditions.clone().all(DrcRuleCondition::reads_only_item_classes);
+        let places = (!class_only_clearances && conditions.clone().all(Places::cover)).then(|| Places::of(&expr, conditions));
+        let clearance_ceiling = (!class_only_clearances).then(|| widest_clearance(&board, &design, &engine));
         drop(engine_span);
         let zone_names = engine.has_geometry_dependent_rules.then(|| {
             let mut names = HashMap::<String, Vec<ItemId>>::new();
@@ -161,7 +186,7 @@ impl BoardRules {
         });
         let state = expr.into_state();
         let (connectivity, appended) = (RefCell::new(connectivity), RefCell::default());
-        BoardRules { board: RefCell::new(board), design, net_settings, connectivity, appended, state: RefCell::new(Some(state)), engine, zone_names, class_only_clearances, place_tests, has_physical_rules, first_dummy, has_connectivity }
+        BoardRules { answers: RefCell::default(), board: RefCell::new(board), design, net_settings, connectivity, appended, state: RefCell::new(Some(state)), engine, zone_names, class_only_clearances, places, clearance_ceiling, first_dummy, has_connectivity }
     }
 
     pub fn from_file(board: &Board, project: Option<&ProjectFile>, rules_path: Option<&Path>) -> BoardRules {
@@ -205,6 +230,7 @@ impl BoardRules {
     }
 
     pub fn follow(&self, changes: &[BoardChange], original: impl Fn(Kiid) -> Option<u32>) {
+        self.answers.borrow_mut().clear();
         let mut board = self.board.borrow_mut();
         let mut connectivity = self.connectivity.borrow_mut();
         let mut appended = self.appended.borrow_mut();
@@ -327,27 +353,6 @@ impl BoardRules {
         }
     }
 
-    pub(super) fn knows_places(&self) -> bool {
-        self.place_tests.is_some()
-    }
-
-    pub(super) fn dummy_width(&self, index: usize) -> i32 {
-        match &self.board.borrow().tracks[self.dummy_slot(DummyKind::Track, index)] {
-            BoardTrack::Track(track) => track.width,
-            BoardTrack::Via(_) => unreachable!("the first dummies are tracks"),
-        }
-    }
-
-    pub(super) fn places(&self, head: DummyUpdate) -> u32 {
-        let tests = self.place_tests.as_deref().unwrap_or_default();
-        if tests.is_empty() {
-            return 0;
-        }
-        let item = Some(self.resolve(RuleItem::Dummy(head)));
-        let here = |expr: &ExprBoard, test: &PlaceTest| evaluate_for(test, expr, item, None, DrcConstraintType::Clearance as i32, head.layer, None);
-        self.with(|expr| tests.iter().fold(0, |places, test| places << 1 | u32::from(here(expr, test))))
-    }
-
     fn set_tool_item(&self, slot: usize, item: ToolItem) -> ItemId {
         let slot = self.first_dummy + 6 + slot;
         let copper_count = self.board.borrow().copper_layer_count;
@@ -364,6 +369,20 @@ impl BoardRules {
         ItemId::Track(slot as u32)
     }
 
+    pub(super) fn place_of(&self, item: DummyUpdate) -> Vec<u32> {
+        let item = self.resolve(RuleItem::Dummy(item));
+        self.places.as_ref().map_or_else(Vec::new, |places| self.with(|expr| places.around(expr, item)))
+    }
+
+    pub(super) fn plain_item(&self, item: ItemId) -> Option<Vec<u32>> {
+        let places = self.places.as_ref()?;
+        self.with(|expr| if matches!(item, ItemId::Track(_)) { places.plain_track(expr, item) } else { places.plain_pad(expr, item) })
+    }
+
+    pub(super) fn net_marks(&self, net: i32) -> Option<NetMarks> {
+        self.places.as_ref().map(|places| self.with(|expr| places.net_marks(expr, net)))
+    }
+
     pub fn eval_tool(&self, ty: DrcConstraintType, a: ToolItem, b: Option<ToolItem>, layer: PcbLayerId) -> Constraint {
         let a = self.set_tool_item(if matches!(a, ToolItem::Via { .. }) { 2 } else { 0 }, a);
         let b = b.map(|b| self.set_tool_item(1, b));
@@ -377,8 +396,24 @@ impl BoardRules {
     }
 
     pub fn eval(&self, ty: DrcConstraintType, a: Option<RuleItem>, b: Option<RuleItem>, layer: PcbLayerId) -> Constraint {
+        let question = (ty, a, b, layer);
+        let kept = self.engine.has_geometry_dependent_rules && [a, b].iter().flatten().all(RuleItem::is_whole);
+        if let Some(known) = self.answers.borrow().get(&question).filter(|_| kept) {
+            return known.clone();
+        }
         let a = a.map(|a| self.resolve(a));
         let b = b.map(|b| self.resolve(b));
-        self.with(|expr| self.engine.eval_rules(expr, ty, a, b, layer))
+        if self.engine.has_geometry_dependent_rules {
+            pns_counters::bump(Counter::PlaceRuleChecks);
+        }
+        let answer = self.with(|expr| self.engine.eval_rules(expr, ty, a, b, layer));
+        if kept {
+            let mut answers = self.answers.borrow_mut();
+            if answers.len() == MOST_ANSWERS {
+                answers.clear();
+            }
+            answers.insert(question, answer.clone());
+        }
+        answer
     }
 }

@@ -1,4 +1,4 @@
-use crate::pcb::layer::{EDGE_CUTS, PcbLayerId};
+use crate::pcb::layer::{EDGE_CUTS, Lset, PcbLayerId};
 use crate::sexpr::{List, Node};
 
 use super::view::{self, Kind};
@@ -101,9 +101,9 @@ impl Gap {
 }
 
 impl Unseen {
-    fn on_any(&self, layers: &[PcbLayerId]) -> bool {
+    fn on_any(&self, layers: Lset) -> bool {
         match self.layer.as_deref().and_then(PcbLayerId::name_to_layer) {
-            Some(layer) => layers.contains(&layer),
+            Some(layer) => layers.contains(layer),
             None => true,
         }
     }
@@ -122,16 +122,16 @@ impl Unseen {
     pub fn changes(&self, output: Output) -> bool {
         let gap = self.gap;
         match output {
-            Output::Plot(layers) => gap.is_drawn() && self.on_any(layers) || gap == Gap::NonComponentPad && layers.iter().any(|layer| layer.is_external_copper()),
+            Output::Plot(layers) => gap.is_drawn() && self.on_any(Lset::of(layers)) || gap == Gap::NonComponentPad && layers.iter().any(|layer| layer.is_external_copper()),
             Output::Fabrication => gap.is_drawn() || matches!(gap, Gap::FootprintHeight | Gap::NonComponentPad | Gap::DrillTolerance),
             Output::Model3d => gap == Gap::ExtrudedModel || gap.is_drawn() && self.is_on_board_body(),
             Output::DrillFiles => false,
-            Output::DrillMap => gap == Gap::DrillSymbol || gap.is_drawn() && self.on_any(&[EDGE_CUTS]),
-            Output::BoardOutline => gap.is_drawn() && self.on_any(&[EDGE_CUTS]),
+            Output::DrillMap => gap == Gap::DrillSymbol || gap.is_drawn() && self.on_any(Lset::of(&[EDGE_CUTS])),
+            Output::BoardOutline => gap.is_drawn() && self.on_any(Lset::of(&[EDGE_CUTS])),
             Output::SchematicPlot => matches!(gap, Gap::Ellipse | Gap::LineEnding | Gap::Image | Gap::PinDisplay),
             Output::Netlist => matches!(gap, Gap::PinMap | Gap::StackedPinEscape | Gap::VariantOverride | Gap::RuleAreaVariant),
             Output::PartsList => matches!(gap, Gap::VariantOverride | Gap::RuleAreaVariant),
-            Output::Statistics => gap == Gap::NonComponentPad || gap.is_drawn() && self.on_any(&[EDGE_CUTS]),
+            Output::Statistics => gap == Gap::NonComponentPad || gap.is_drawn() && self.on_any(Lset::of(&[EDGE_CUTS])),
         }
     }
 }
@@ -162,19 +162,23 @@ pub fn unplaceable(unseen: &[Unseen], what: &str) -> Option<String> {
     (!drawn.is_empty()).then(|| format!("Kelvin cannot add {what}: it does not read these items of the KiCad 11 file, so they would be missing: {}. Add it in KiCad 11.", describe(drawn.into_iter())))
 }
 
-pub fn blocks_fill(unseen: &[Unseen], layers: &[PcbLayerId]) -> Option<String> {
-    let changing: Vec<&Unseen> = unseen.iter().filter(|item| item.gap.is_drawn() && (item.on_any(layers) || item.on_any(&[EDGE_CUTS]))).collect();
-    (!changing.is_empty()).then(|| describe(changing.into_iter()))
+fn describe_any<'a>(items: impl Iterator<Item = &'a Unseen>) -> Option<String> {
+    let mut items = items.peekable();
+    items.peek().is_some().then(|| describe(items))
+}
+
+pub fn blocks_fill(unseen: &[Unseen], layers: Lset) -> Option<String> {
+    describe_any(unseen.iter().filter(|item| item.gap.is_drawn() && item.on_any(layers.or(Lset::of(&[EDGE_CUTS])))))
 }
 
 pub fn blocks_route(unseen: &[Unseen]) -> Option<String> {
-    let in_the_way: Vec<&Unseen> = unseen.iter().filter(|item| item.gap.is_drawn() && item.gap != Gap::Thieving && item.is_on_copper_or_edge()).collect();
-    (!in_the_way.is_empty()).then(|| format!("Kelvin cannot route this board: it does not read these items of the KiCad 11 file, so a track could cross them: {}. Route it in KiCad 11.", describe(in_the_way.into_iter())))
+    let in_the_way = describe_any(unseen.iter().filter(|item| item.gap.is_drawn() && item.gap != Gap::Thieving && item.is_on_copper_or_edge()))?;
+    Some(format!("Kelvin cannot route this board: it does not read these items of the KiCad 11 file, so a track could cross them: {}. Route it in KiCad 11.", in_the_way))
 }
 
 pub fn incomplete_copper(unseen: &[Unseen]) -> Option<String> {
-    let missing: Vec<&Unseen> = unseen.iter().filter(|item| item.gap.is_drawn() && item.gap != Gap::Thieving && item.is_on_copper_or_edge()).collect();
-    (!missing.is_empty()).then(|| format!("This result is incomplete: Kelvin does not read these items of the KiCad 11 file, so they are missing from it: {}.", describe(missing.into_iter())))
+    let missing = describe_any(unseen.iter().filter(|item| item.gap.is_drawn() && item.gap != Gap::Thieving && item.is_on_copper_or_edge()))?;
+    Some(format!("This result is incomplete: Kelvin does not read these items of the KiCad 11 file, so they are missing from it: {}.", missing))
 }
 
 pub fn incomplete_check(unseen: &[Unseen]) -> Option<String> {

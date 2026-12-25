@@ -53,33 +53,32 @@ fn fill_negative_knockout(plotter: &mut dyn Plotter, bbox: &Box2I) {
 fn initialize_plotter(plotter: &mut BoardPlotter, ctx: &PlotBoard, opts: &PlotParams) {
     let page_a4 = PageInfo::standard(PageSizeType::A4, false);
     let page_info = &ctx.board.page;
-    let size_iu = |page: &PageInfo| V2::new((IU_PER_MILS * page.width_mils) as i32, (IU_PER_MILS * page.height_mils) as i32);
+    let size_iu = |page: &PageInfo| V2D::new(IU_PER_MILS * page.width_mils, IU_PER_MILS * page.height_mils).to_v2();
     let page_size_iu = size_iu(page_info);
     let (sheet_info, paper_size_iu, paperscale, autocenter) = if opts.a4_output {
         let paper_size_iu = size_iu(&page_a4);
-        (&page_a4, paper_size_iu, paper_size_iu.x as f64 / page_size_iu.x as f64, true)
+        (&page_a4, paper_size_iu, f64::from(paper_size_iu.x) / f64::from(page_size_iu.x), true)
     } else {
         (page_info, page_size_iu, 1.0, opts.scale != 1.0 || opts.auto_scale)
     };
-    let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
-    let board_center = bbox.centre();
-    let board_size = bbox.size();
-    let compound_scale = if opts.auto_scale && board_size.x > 0 && board_size.y > 0 {
-        let xscale = (paper_size_iu.x as f64 * 0.8) / board_size.x as f64;
-        let yscale = (paper_size_iu.y as f64 * 0.8) / board_size.y as f64;
-        xscale.min(yscale) * paperscale
+    let (compound_scale, offset) = if autocenter {
+        let bbox = compute_bounding_box(ctx.board, ctx.visibility, false, false);
+        let board_center = bbox.centre();
+        let board_size = bbox.size();
+        let compound_scale = if opts.auto_scale && board_size.x > 0 && board_size.y > 0 {
+            let xscale = (f64::from(paper_size_iu.x) * 0.8) / board_size.x as f64;
+            let yscale = (f64::from(paper_size_iu.y) * 0.8) / board_size.y as f64;
+            xscale.min(yscale) * paperscale
+        } else {
+            opts.scale * paperscale
+        };
+        let offset = V2::new(
+            ki_round(f64::from(board_center.x) - (f64::from(paper_size_iu.x) / 2.0) / compound_scale),
+            ki_round(f64::from(board_center.y) - (f64::from(paper_size_iu.y) / 2.0) / compound_scale),
+        );
+        (compound_scale, offset)
     } else {
-        opts.scale * paperscale
-    };
-    let offset = if autocenter {
-        V2::new(
-            ki_round(board_center.x as f64 - (paper_size_iu.x as f64 / 2.0) / compound_scale),
-            ki_round(board_center.y as f64 - (paper_size_iu.y as f64 / 2.0) / compound_scale),
-        )
-    } else if opts.use_aux_origin {
-        ctx.board.design.aux_origin
-    } else {
-        V2::default()
+        (opts.scale * paperscale, if opts.use_aux_origin { ctx.board.design.aux_origin } else { V2::default() })
     };
     let p = plotter.p();
     p.set_page_settings(PageSettings {
@@ -133,7 +132,7 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
 pub fn plot_pdf_background(plotter: &mut dyn Plotter, opts: &PlotParams) {
     let base = plotter.base();
     let plot_offset = base.plot_offset;
-    let page_size_iu = V2::new((IU_PER_MILS * base.page_info.size_mils.x) as i32, (IU_PER_MILS * base.page_info.size_mils.y) as i32);
+    let page_size_iu = V2D::new(IU_PER_MILS * base.page_info.size_mils.x, IU_PER_MILS * base.page_info.size_mils.y).to_v2();
     if base.color_mode && opts.pdf_background_color != Color4d::UNSPECIFIED {
         plotter.set_color(&opts.pdf_background_color);
         plotter.rect(plot_offset, plot_offset + page_size_iu, FillT::FilledShape, 1, 0);

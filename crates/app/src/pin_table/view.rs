@@ -94,7 +94,7 @@ fn cell(t: &PinTable, shown_row: usize, column: usize, c: &Colors) -> El {
     let duplicate = column == NUMBER && t.row_is_duplicate(shown_row);
     let ink = if duplicate { c.error } else if mixed { c.ink_muted } else if t.row_changed(shown_row, column) { c.accent } else { c.ink };
     let face = if matches!(spec.kind, Kind::Text | Kind::Length) { ty::FIGURE } else { ty::LABEL };
-    let mut body = text(if mixed { String::new() } else { shown.clone() }).font(face).color(ink).truncate().help_when_truncated(shown.clone());
+    let mut body = text(if mixed { String::new() } else { shown.clone() }).font(face).color(ink).truncate().help_when_truncated(&shown);
     if mixed {
         body = body.help(format!("Mixed values in {count} pins"));
     }
@@ -279,7 +279,7 @@ fn pending(t: &PinTable, c: &Colors) -> Option<El> {
             .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
             .role("alert")
             .label("Errors")
-            .child(text(messages.clone()).font(ty::LABEL).color(c.error).min_w(0.0).shrink().truncate().help_when_truncated(messages))
+            .child(text(&messages).font(ty::LABEL).color(c.error).min_w(0.0).shrink().truncate().help_when_truncated(messages))
             .child(spacer())
             .child(Button::new("Import anyway").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pin_table_import_answer(true)).build(k).key("pins-import-anyway"))
             .child(Button::new("Cancel import").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.pin_table_import_answer(false)).build(k).key("pins-import-discard")),

@@ -25,7 +25,7 @@ impl Endpoints {
         let mut owners = Vec::with_capacity(shapes.len() * 2);
         for (index, shape) in shapes.iter().enumerate() {
             for point in [shape.start, shape.end] {
-                points.push([point.x as f64, point.y as f64]);
+                points.push([f64::from(point.x), f64::from(point.y)]);
                 owners.push(index);
             }
         }
@@ -33,7 +33,7 @@ impl Endpoints {
     }
 
     fn find_next(&self, skip: &[bool], shape: usize, point: V2, chaining_epsilon: f64) -> Option<usize> {
-        let found = self.tree.knn_search([point.x as f64, point.y as f64], 2);
+        let found = self.tree.knn_search([f64::from(point.x), f64::from(point.y)], 2);
         if found.first().is_none_or(|&(_, distance)| distance == f64::MAX) {
             return None;
         }
@@ -172,7 +172,7 @@ pub fn connect_board_shapes(shapes: &mut [EdaShape], chaining_epsilon: i32) {
         return;
     }
     let endpoints = Endpoints::new(shapes);
-    let epsilon = chaining_epsilon as f64;
+    let epsilon = f64::from(chaining_epsilon);
     let mut skip = vec![false; shapes.len()];
     let mut start_candidates: BTreeSet<usize> = shapes
         .iter()

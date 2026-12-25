@@ -189,11 +189,11 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     let closed = Arc::clone(&shared);
     std::thread::spawn(move || {
         let callback = move |connection: u64, request: &[u8]| {
-            let mut guard = served.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut guard = served.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.as_mut().map_or_else(Vec::new, |api| api.handle(connection, request))
         };
         let closed = move |connection| {
-            if let Some(api) = closed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_mut() {
+            if let Some(api) = closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
                 api.connection_closed(connection);
             }
         };
@@ -233,7 +233,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let api = ApiServer::new(Engine::open(&copy).expect("the copy opened once"));
         let (token, board_uuid) = (api.token().to_string(), api.board_uuid().expect("a board has a handler"));
         let snapshot = Snapshot::of(&api.engine);
-        *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
+        *shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(api);
         eprintln!("{name}: request script at {:.1} s", started.elapsed().as_secs_f64());
         tally.golden.open(&name);
         run_script(&mut tally, &mut client, &name, &snapshot, board_uuid, &token);
@@ -273,7 +273,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     println!("failures: {}", tally.failures.len());
     let mut groups: BTreeMap<String, Vec<&String>> = BTreeMap::new();
     for failure in &tally.failures {
-        let key = failure.splitn(3, ": ").nth(1).unwrap_or("").to_string();
+        let key = failure.split(": ").nth(1).unwrap_or("").to_string();
         groups.entry(key).or_default().push(failure);
     }
     for (key, failures) in &groups {
@@ -338,13 +338,13 @@ fn round_trip_board(tally: &mut Tally, name: &str, board: &Board) {
     for (footprint, kept) in board.footprints.iter().zip(&kept.footprints) {
         let kept = footprint_without_render_caches(kept);
         let second = unpack_any::<bt::FootprintInstance>(&pack_any(&pack_footprint(&ctx, footprint)))
-            .and_then(|msg| unpack_footprint(&msg, board.copper_layer_count, &mut Nets(&mut nets)).ok().flatten())
+            .and_then(|msg| unpack_footprint(msg, board.copper_layer_count, &mut Nets(&mut nets)).ok().flatten())
             .map(|new| (pack_any(&pack_footprint(&ctx, &new)), difference(&new, &kept)));
         tally.round_trip(name, "footprint", pack_any(&pack_footprint(&ctx, &kept)), second);
     }
     for (zone, kept) in board.zones.iter().zip(&kept.zones) {
         let second = unpack_any::<bt::Zone>(&pack_any(&pack_zone(&ctx, zone, None)))
-            .and_then(|msg| unpack_zone(&msg, false, &mut Nets(&mut nets)).ok().flatten())
+            .and_then(|msg| unpack_zone(msg, false, &mut Nets(&mut nets)).ok().flatten())
             .map(|new| (pack_any(&pack_zone(&ctx, &new, None)), difference(&new, kept)));
         tally.round_trip(name, "zone", pack_any(&pack_zone(&ctx, kept, None)), second);
     }
@@ -677,7 +677,7 @@ fn updated(items: Vec<(Option<cmd::ItemStatus>, Any)>) -> cmd::UpdateItemsRespon
 }
 
 fn with_server<R>(shared: &Mutex<Option<ApiServer>>, look: impl FnOnce(&ApiServer) -> R) -> R {
-    let guard = shared.lock().unwrap_or_else(|p| p.into_inner());
+    let guard = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     look(guard.as_ref().expect("a server is set"))
 }
 
@@ -687,7 +687,7 @@ fn shared_uuids(board: &Board, ctx: &BoardCtx) -> BTreeSet<Kiid> {
     for footprint in &board.footprints {
         ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
         ids.extend(footprint.fields.iter().map(|field| field.text.uuid));
-        ids.extend(footprint.drawings.iter().map(|drawing| drawing.uuid()));
+        ids.extend(footprint.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid));
         ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
         ids.extend(footprint.groups.iter().map(|group| group.uuid));
         ids.extend(footprint.points.iter().map(|point| point.uuid));
@@ -794,8 +794,8 @@ fn run_commit_script(
     let shared_ids = shared_uuids(board, &ctx);
     let mut kept_board = deserialized(board);
     keep_shared(&mut kept_board.footprints, &board.footprints, |footprint| footprint.uuid, &shared_ids);
-    keep_shared(&mut kept_board.tracks, &board.tracks, |track| track.uuid(), &shared_ids);
-    keep_shared(&mut kept_board.drawings, &board.drawings, |drawing| drawing.uuid(), &shared_ids);
+    keep_shared(&mut kept_board.tracks, &board.tracks, kelvin_engine::pcb::track::BoardTrack::uuid, &shared_ids);
+    keep_shared(&mut kept_board.drawings, &board.drawings, kelvin_engine::pcb::item::Drawing::uuid, &shared_ids);
     keep_shared(&mut kept_board.zones, &board.zones, |zone| zone.uuid, &shared_ids);
     keep_shared(&mut kept_board.groups, &board.groups, |group| group.uuid, &shared_ids);
     keep_shared(&mut kept_board.points, &board.points, |point| point.uuid, &shared_ids);
@@ -891,7 +891,7 @@ fn run_commit_script(
             let expected = ok(token, &created(chunk.iter().map(|(_, item)| (item_ok(), item.clone())).collect()));
             session.send(tally, "CreateItems of the deleted items", request(token, &create), Some(expected));
         }
-        let mut recreated_board = rebuilt_board.clone();
+        let mut recreated_board = rebuilt_board;
         for chunk in movable.chunks(IDS_PER_REQUEST) {
             let removed: Vec<Kiid> = chunk.iter().map(|(id, _)| *id).collect();
             if let Err(error) = teardrop_commits::push(&mut recreated_board, path, &project, &snapshot.rules, &removed, Vec::new()) {
@@ -936,7 +936,7 @@ fn run_commit_script(
     let expected = error(token, ApiStatusCode::AsBadRequest, "no valid items to delete were given");
     session.send(tally, "DeleteItems of nothing", request(token, &cmd::DeleteItems { header: header.clone(), item_ids: Vec::new() }), Some(expected));
     let lost = Kiid::random();
-    let mut in_lost = header.clone().expect("set");
+    let mut in_lost = header.expect("set");
     in_lost.container = Some(ct::Kiid { value: lost.to_string() });
     let expected = error(token, ApiStatusCode::AsBadRequest, &format!("The requested container {lost} does not exist in this document"));
     session.send(tally, "CreateItems in a missing container", request(token, &cmd::CreateItems { header: Some(in_lost), items: Vec::new(), container: None }), Some(expected));

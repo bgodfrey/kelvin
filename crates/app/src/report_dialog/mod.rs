@@ -70,13 +70,13 @@ fn tab(key: String, label: &str, on: bool, c: &crate::theme::Colors, pick: impl 
         .cursor(Cursor::Pointer)
         .role("tab")
         .checked(on)
-        .label(label.to_owned())
+        .label(label)
         .focusable(true)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             pick(s);
         })
-        .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
+        .child(text(label).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {

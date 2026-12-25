@@ -112,7 +112,7 @@ pub fn text_rotate90(text: &mut EdaText, clockwise: bool) {
 pub fn text_rotate(text: &mut EdaText, centre: V2, ccw: bool) {
     let offset = rotated(text.pos, centre, ccw) - text.pos;
     text_rotate90(text, !ccw);
-    text.pos = text.pos + offset;
+    text.pos += offset;
 }
 
 pub fn text_mirror(text: &mut EdaText, centre: i32, direction: FlipDirection) {
@@ -222,9 +222,9 @@ pub fn label_rotate90(label: &mut Label, clockwise: bool, shown: &str, settings:
 pub fn label_rotate(label: &mut Label, centre: V2, ccw: bool, shown: &str, settings: &DrawingSettings) {
     let offset = rotated(label.text.pos, centre, ccw) - label.text.pos;
     label_rotate90(label, !ccw, shown, settings);
-    label.text.pos = label.text.pos + offset;
+    label.text.pos += offset;
     for field in &mut label.fields {
-        field.text.pos = field.text.pos + offset;
+        field.text.pos += offset;
     }
 }
 
@@ -341,7 +341,7 @@ pub fn sheet_rotate(sheet: &mut Sheet, centre: V2, ccw: bool, settings: &Drawing
     } else {
         let delta = sheet.position - prev;
         for field in &mut sheet.fields {
-            field.text.pos = field.text.pos + delta;
+            field.text.pos += delta;
         }
     }
 }
@@ -360,7 +360,7 @@ pub fn sheet_mirror(sheet: &mut Sheet, centre: i32, direction: FlipDirection) {
     sheet.pins = pins;
     let delta = sheet.position - prev;
     for field in &mut sheet.fields {
-        field.text.pos = field.text.pos + delta;
+        field.text.pos += delta;
     }
 }
 
@@ -584,8 +584,6 @@ pub fn table_normalize(table: &mut Table) {
     }
 }
 
-#[cfg(test)]
-mod tests;
 
 pub fn symbol_field_toggle_angle(symbol: &mut Symbol, index: usize) {
     let Some(field) = symbol.fields.get_mut(index) else { return };
@@ -628,6 +626,6 @@ pub fn symbol_field_mirror(symbol: &mut Symbol, index: usize, vertical: bool) {
 pub fn symbol_field_move(symbol: &mut Symbol, index: usize, delta: V2) {
     let inverse = field_text_pos(symbol, symbol.position + delta) - symbol.position;
     let Some(field) = symbol.fields.get_mut(index) else { return };
-    field.text.pos = field.text.pos + inverse;
+    field.text.pos += inverse;
     symbol.fields_autoplaced = false;
 }

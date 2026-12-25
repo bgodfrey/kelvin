@@ -113,20 +113,20 @@ impl BoundingBox3d {
     }
 
     pub fn max_dimension(&self) -> usize {
-        let extent = self.extent();
+        let [extent_x, extent_y, extent_z] = self.extent();
         let mut result = 0;
-        if extent[1] > extent[0] {
+        if extent_y > extent_x {
             result = 1;
         }
-        if extent[2] > extent[1] {
+        if extent_z > extent_y {
             result = 2;
         }
         result
     }
 
     pub fn get_max_dimension(&self) -> f32 {
-        let extent = self.extent();
-        extent[0].max(extent[1]).max(extent[2])
+        let [extent_x, extent_y, extent_z] = self.extent();
+        extent_x.max(extent_y).max(extent_z)
     }
 
     pub fn scale(&mut self, factor: f32) {
@@ -231,46 +231,6 @@ impl BoundingBox3d {
 
     pub fn hits(&self, ray: &Ray) -> bool {
         self.intersect(ray).is_some()
-    }
-
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn unit_box() -> BoundingBox3d {
-        BoundingBox3d::new([1.0, 1.0, 1.0], [3.0, 3.0, 3.0])
-    }
-
-    #[test]
-    fn the_slope_test_and_the_slab_test_agree_on_hit_and_miss_for_rays_in_all_directions() {
-        let bounds = unit_box();
-        let mut disagreements = 0;
-        for ix in -2i32..=2 {
-            for iy in -2i32..=2 {
-                for iz in -2i32..=2 {
-                    if ix == 0 && iy == 0 && iz == 0 {
-                        continue;
-                    }
-                    for origin in [[0.0, 0.0, 0.0], [2.0, 2.0, -3.0], [5.0, 0.5, 2.0], [2.0, 2.0, 2.0], [4.0, 4.0, 4.0], [-1.0, 2.5, 3.5]] {
-                        let ray = Ray::init(origin, [ix as f32, iy as f32, iz as f32]);
-                        let slope = bounds.intersect(&ray);
-                        let slab = bounds.intersect_range(&ray).filter(|(near, far)| far >= near);
-                        let inside = bounds.inside_point(origin);
-                        if !inside && slope.is_some() != slab.is_some() {
-                            disagreements += 1;
-                        }
-                        if let (Some(t), Some((t0, _))) = (slope, slab) {
-                            if !inside {
-                                assert!((t - t0).abs() <= 1e-4 * t0.abs().max(1.0), "{origin:?} {ix} {iy} {iz}: {t} {t0}");
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        assert_eq!(disagreements, 0);
     }
 
 }

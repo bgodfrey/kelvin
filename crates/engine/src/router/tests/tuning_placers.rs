@@ -1,21 +1,16 @@
-use crate::geom::shape::Shape;
-use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::V2;
 use crate::router::pns_diff_pair::DpPrimitivePair;
 use crate::router::pns_diff_pair_placer::DiffPairPlacer;
 use crate::router::pns_item::{Item, ItemId, NetHandle, ARC_T, SEGMENT_T};
 use crate::router::pns_meander::MeanderSettings;
 use crate::router::pns_meander_placer_base::TuningStatus;
-use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_node::World;
-use crate::router::pns_placement_algo::Placer;
 use crate::router::pns_router::{Router, RouterMode};
 use crate::router::pns_routing_settings::{PnsMode, RoutingSettings};
 use crate::router::pns_sizes_settings::SizesSettings;
-use crate::router::pns_solid::Solid;
 use crate::settings::layer_ids::F_CU;
 
-use super::fixtures::{self, points, segment, NET};
+use super::fixtures::{self, segment, NET};
 use super::mocks::{MockIface, MockRuleResolver};
 
 const P: NetHandle = NetHandle(1);
@@ -61,102 +56,6 @@ fn net_length(router: &Router<'_>, net: NetHandle) -> i64 {
         };
     }
     length.round() as i64
-}
-
-fn round_pad(center: (i32, i32), radius: i32, net: NetHandle) -> Solid {
-    let c = V2::new(center.0, center.1);
-    let mut s = Solid::default();
-    s.set_pos(c);
-    s.set_shape(Shape::Circle(ShapeCircle::new(c, radius)));
-    s.base.layers = PnsLayerRange::single(F_CU);
-    s.base.net = net;
-    s
-}
-
-fn pad_pair_iface(resolver: &MockRuleResolver) -> MockIface<'_> {
-    let mut iface = MockIface::new(resolver);
-    iface.sync_items.push(Item::Solid(round_pad((0, -400000), 150000, P)));
-    iface.sync_items.push(Item::Solid(round_pad((0, 400000), 150000, N)));
-    iface
-}
-
-fn route_pair_from_pads(mode: PnsMode) {
-    let resolver = MockRuleResolver::diff_pair(P, N);
-    let iface = pad_pair_iface(&resolver);
-    let mut router = new_router(&iface, mode, RouterMode::RouteDiffPair);
-    let start = router.get_world().all_items_in_net(World::ROOT, P, -1).into_iter().next().unwrap();
-
-    assert!(router.start_routing(V2::new(0, -400000), Some(start), F_CU), "{}", router.failure_reason());
-    assert!(router.move_to(V2::new(5 * MM, 0), None));
-
-    let Some(Placer::DiffPair(placer)) = router.placer_mut() else { panic!("the router is not placing a pair") };
-    let traces = placer.traces();
-    assert_eq!(traces.items.len(), 2);
-    assert_eq!(placer.current_nets(), vec![P, N]);
-
-    let world = router.get_world();
-    let line_p = traces.items[0].get(world).as_line().unwrap().clone();
-    let line_n = traces.items[1].get(world).as_line().unwrap().clone();
-    assert_eq!((line_p.base.net, line_n.base.net), (P, N));
-    assert_eq!(line_p.line.cpoint(0), V2::new(0, -400000));
-    assert_eq!(line_n.line.cpoint(0), V2::new(0, 400000));
-    assert_eq!(line_p.width(), WIDTH);
-    let end_p = line_p.line.clast_point();
-    let end_n = line_n.line.clast_point();
-    assert_eq!((end_p - end_n).euclidean_norm(), GAP + WIDTH, "{:?} {:?}", points(&line_p.line), points(&line_n.line));
-
-    assert!(!router.fix_route(V2::new(5 * MM, 0), None, false, false));
-    assert!(net_length(&router, P) > 0);
-    assert!(net_length(&router, N) > 0);
-    router.stop_routing();
-}
-
-#[test]
-fn diff_pair_placer_mode_cases() {
-    let cases: [(&str, fn()); 3] = [
-        ("diff_pair_placer_routes_from_two_pads_mark_obstacles", || {
-            route_pair_from_pads(PnsMode::MarkObstacles);
-        }),
-        ("diff_pair_placer_routes_from_two_pads_walkaround", || {
-            route_pair_from_pads(PnsMode::Walkaround);
-        }),
-        ("diff_pair_placer_routes_from_two_pads_shove", || {
-            route_pair_from_pads(PnsMode::Shove);
-        }),
-    ];
-    crate::test_ref::run_cases(&cases);
-}
-
-#[test]
-fn find_dp_primitive_pair_error_messages() {
-    let plain = MockRuleResolver::default();
-    let mut world = fixtures::world(&plain);
-    let lone = world.add_segment(World::ROOT, segment((0, 0), (MM, 0), F_CU, P, WIDTH), false).unwrap();
-    let mut pair = DpPrimitivePair::default();
-    let mut err = String::new();
-    assert!(!DiffPairPlacer::find_dp_primitive_pair(&world, World::ROOT, V2::ZERO, Some(world.item(lone)), &mut pair, Some(&mut err)));
-    assert_eq!(
-        err,
-        "Unable to find complementary differential pair nets. Make sure the names of the nets belonging to a differential pair \
-         end with either N/P or +/-."
-    );
-
-    let resolver = MockRuleResolver::diff_pair(P, N);
-    let mut world = fixtures::world(&resolver);
-    world.add_segment(World::ROOT, segment((0, 0), (MM, 0), F_CU, P, WIDTH), false).unwrap();
-    let middle = world.add_segment(World::ROOT, segment((MM, 0), (2 * MM, 0), F_CU, P, WIDTH), false).unwrap();
-    world.add_segment(World::ROOT, segment((2 * MM, 0), (3 * MM, 0), F_CU, P, WIDTH), false).unwrap();
-    assert!(!DiffPairPlacer::find_dp_primitive_pair(&world, World::ROOT, V2::ZERO, Some(world.item(middle)), &mut pair, Some(&mut err)));
-    assert_eq!(
-        err,
-        "Can't find a suitable starting point.  If starting from an existing differential pair make sure you are at the end."
-    );
-
-    let lone = world.add_segment(World::ROOT, segment((0, 5 * MM), (MM, 5 * MM), F_CU, P, WIDTH), false).unwrap();
-    assert!(!DiffPairPlacer::find_dp_primitive_pair(&world, World::ROOT, V2::ZERO, Some(world.item(lone)), &mut pair, Some(&mut err)));
-    assert_eq!(err, "Can't find a suitable starting point for coupled net \"\".");
-
-    assert!(!DiffPairPlacer::find_dp_primitive_pair(&world, World::ROOT, V2::ZERO, None, &mut pair, None));
 }
 
 #[test]

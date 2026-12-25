@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/cadstar/cadstar_pcb_archive_loader.cpp (loadComponentLibrary, loadLibraryFigures, loadLibraryCoppers, loadLibraryAreas, loadLibraryPads, getKiCadPad, getPadReference, loadComponents, loadComponentAttributes, addAttribute).
 
+use crate::io_error::IoError;
 use crate::core::pcb_item::move_footprint;
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2L;
@@ -22,7 +23,7 @@ use crate::pcb::trigo::{rotate_point, EdaAngle, ANGLE_0, ANGLE_180};
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::Zone;
 
-use super::archive::{IoError, Result, UNDEFINED_VALUE};
+use super::archive::{Result, UNDEFINED_VALUE};
 use super::archive_items::AttributeLocation;
 use super::archive_parser::{Alignment, ShapeType as CadstarShapeType, COMPONENT_NAME_2_ATTRID, COMPONENT_NAME_ATTRID, PART_NAME_ATTRID};
 use super::pcb_loader::CadstarPcbArchiveLoader;
@@ -67,7 +68,7 @@ fn mirror_chain_y(chain: &mut LineChain, centre_y: i32) {
 }
 
 fn flip_zone(board: &Board, zone: &mut Zone, centre: V2) {
-    for chain in zone.outline.iter_mut() {
+    for chain in &mut zone.outline {
         mirror_chain_y(chain, centre.y);
     }
     let fills = std::mem::take(&mut zone.fills);
@@ -172,14 +173,14 @@ fn add_user_field(footprint: &mut Footprint, name: &str, value: &str) -> usize {
 fn get_pad_reference(footprint: &Footprint, cadstar_pad_id: i64) -> Result<usize> {
     let index = (cadstar_pad_id - 1) as usize;
     if index >= footprint.pads.len() {
-        return Err(IoError(format!("Unable to find pad index '{cadstar_pad_id}' in footprint '{}'.", footprint.reference())));
+        return Err(IoError::new(format!("Unable to find pad index '{cadstar_pad_id}' in footprint '{}'.", footprint.reference())));
     }
     Ok(index)
 }
 
-impl CadstarPcbArchiveLoader {
+impl CadstarPcbArchiveLoader<'_> {
     pub(super) fn load_component_library(&mut self) -> Result<()> {
-        for (key, component) in self.a.library.component_definitions.clone() {
+        for (key, component) in &self.a.library.component_definitions {
             let component_layer = if let Some(first) = component.base.figures.values().next() {
                 first.layer_id.clone()
             } else if let Some(first) = component.base.texts.values().next() {
@@ -194,15 +195,15 @@ impl CadstarPcbArchiveLoader {
             set_footprint_position(&mut footprint, self.get_kicad_point(component.base.origin.v2()));
             let lib_id = LibId::parse(&component.base.build_lib_name());
             footprint.fpid = lib_id.clone();
-            self.load_library_figures(&component, &mut footprint);
-            self.load_library_areas(&component, &mut footprint);
-            self.load_library_pads(&component, &mut footprint);
-            self.load_library_coppers(&component, &mut footprint)?;
+            self.load_library_figures(component, &mut footprint);
+            self.load_library_areas(component, &mut footprint);
+            self.load_library_pads(component, &mut footprint);
+            self.load_library_coppers(component, &mut footprint)?;
             set_footprint_position(&mut footprint, V2::ZERO);
             field_mut(&mut footprint, FieldId::Reference).text.base.text = "REF**".into();
             field_mut(&mut footprint, FieldId::Value).text.base.text = lib_id.item.clone();
             auto_position_fields(&mut footprint, self.board.design.max_error);
-            self.library_map.entry(key).or_insert(footprint);
+            self.library_map.entry(key.clone()).or_insert(footprint);
         }
         Ok(())
     }
@@ -219,13 +220,13 @@ impl CadstarPcbArchiveLoader {
 
     fn load_library_coppers(&mut self, component: &SymdefPcb, footprint: &mut Footprint) -> Result<()> {
         for comp_copper in &component.component_coppers {
-            let line_thickness = self.get_kicad_length(self.get_copper_code(&comp_copper.copper_code_id).copper_width);
+            let line_thickness = self.get_copper_width(&comp_copper.copper_code_id);
             let layers = self.get_kicad_layer_set(&comp_copper.layer_id);
             let copper_layers = Lset::all_cu().and(layers);
             let mut remaining_layers = layers;
             if !comp_copper.associated_pad_ids.is_empty() && copper_layers.count() > 0 && comp_copper.shape.type_ == CadstarShapeType::Solid {
                 let pad_at = |id: &i64| {
-                    component.component_pads.get(id).cloned().ok_or_else(|| IoError(format!("map::at: pad '{id}'")))
+                    component.component_pads.get(id).cloned().ok_or_else(|| IoError::new(format!("map::at: pad '{id}'")))
                 };
                 let mut anchor_pad = None;
                 for pad_id in &comp_copper.associated_pad_ids {
@@ -377,7 +378,7 @@ impl CadstarPcbArchiveLoader {
         }
         let mut pad_offset = V2::ZERO;
         let mut drill_offset = V2::ZERO;
-        let cs_shape = cs_padcode.shape.clone();
+        let cs_shape = cs_padcode.shape;
         let size = self.get_kicad_length(cs_shape.size);
         let long_size = self.get_kicad_length(cs_shape.size + cs_shape.left_length + cs_shape.right_length);
         let length_offset = self.get_kicad_length(cs_shape.left_length / 2 - cs_shape.right_length / 2);
@@ -397,7 +398,7 @@ impl CadstarPcbArchiveLoader {
                     pad_offset.x = length_offset;
                 }
                 PadShapeType::Diamond => {
-                    let size_of_square = (size as f64 * 2.0_f64.sqrt()) as i32;
+                    let size_of_square = (f64::from(size) * 2.0_f64.sqrt()) as i32;
                     props.shape = PadShape::Rectangle;
                     props.chamfered_rect_ratio = 0.5;
                     props.size = V2::new(size_of_square, size_of_square);
@@ -424,7 +425,7 @@ impl CadstarPcbArchiveLoader {
                     let radius = self.get_kicad_length(cs_shape.internal_feature);
                     let min_r = props.size.x.min(props.size.y);
                     if min_r > 0 {
-                        props.round_rect_radius_ratio = radius as f64 / min_r as f64;
+                        props.round_rect_radius_ratio = f64::from(radius) / f64::from(min_r);
                     }
                     props.size = V2::new(long_size, size);
                     pad_offset.x = length_offset;
@@ -459,7 +460,7 @@ impl CadstarPcbArchiveLoader {
         if cs_padcode.slot_orientation != 0 {
             let lset = pad.padstack.layer_set.and(Lset::all_cu());
             if lset.any() {
-                let layer = lset.seq()[0];
+                let layer = lset.first();
                 let max_error = self.board.design.max_error;
                 let mut pad_outline = ShapePolySet::new();
                 pad.pos = V2::ZERO;
@@ -499,18 +500,18 @@ impl CadstarPcbArchiveLoader {
         pad.set_orientation(pad_orientation + self.get_angle(cs_padcode.slot_orientation));
         if !self.padcodes_tested.contains(&cs_padcode.id) && !error_msg.is_empty() {
             self.error(format!("The CADSTAR pad definition '{}' has import errors: {error_msg}", cs_padcode.name));
-            self.padcodes_tested.insert(cs_padcode.id.clone());
+            self.padcodes_tested.insert(cs_padcode.id);
         }
         pad
     }
 
     pub(super) fn load_components(&mut self) -> Result<()> {
-        for comp in self.a.layout.components.values().cloned().collect::<Vec<_>>() {
+        for comp in self.a.layout.components.values() {
             if !comp.variant_id.is_empty() && comp.variant_parent_component_id != comp.id {
                 continue;
             }
             let Some(lib_footprint) = self.library_map.get(&comp.symdef_id) else {
-                return Err(IoError(format!("Unable to find component '{}' in the library (Symdef ID: '{}')", comp.name, comp.symdef_id)));
+                return Err(IoError::new(format!("Unable to find component '{}' in the library (Symdef ID: '{}')", comp.name, comp.symdef_id)));
             };
             let mut footprint = duplicate_footprint(lib_footprint);
             if let Some(part) = self.a.parts.part_definitions.get(&comp.part_id) && part.definition.pins.len() == footprint.pads.len() {
@@ -527,16 +528,16 @@ impl CadstarPcbArchiveLoader {
                 }
             }
             if !comp.pad_exceptions.is_empty() {
-                let fp_lib_entry = self.a.library.component_definitions.get(&comp.symdef_id).cloned().ok_or_else(|| IoError(format!("map::at: symdef '{}'", comp.symdef_id)))?;
+                let fp_lib_entry = self.a.library.component_definitions.get(&comp.symdef_id).ok_or_else(|| IoError::new(format!("map::at: symdef '{}'", comp.symdef_id)))?;
                 for (pad_id, pad_ex) in &comp.pad_exceptions {
-                    let mut cs_pad = fp_lib_entry.component_pads.get(pad_id).cloned().ok_or_else(|| IoError(format!("map::at: pad '{pad_id}'")))?;
+                    let mut cs_pad = fp_lib_entry.component_pads.get(pad_id).cloned().ok_or_else(|| IoError::new(format!("map::at: pad '{pad_id}'")))?;
                     let moved = cs_pad.position.v2() - fp_lib_entry.base.origin.v2() + self.design_center;
                     cs_pad.position = super::archive_parser::Point::new(moved.x, moved.y);
                     if !pad_ex.pad_code.is_empty() {
                         cs_pad.pad_code_id = pad_ex.pad_code.clone();
                     }
                     if pad_ex.override_exits {
-                        cs_pad.exits = pad_ex.exits.clone();
+                        cs_pad.exits = pad_ex.exits;
                     }
                     if pad_ex.override_orientation {
                         cs_pad.orient_angle = pad_ex.orient_angle;
@@ -562,9 +563,9 @@ impl CadstarPcbArchiveLoader {
                 set_footprint_orientation(&mut footprint, mirrored_angle, max_error);
                 flip_footprint_left_right(&self.board, &mut footprint);
             }
-            self.load_component_attributes(&comp, &mut footprint);
+            self.load_component_attributes(comp, &mut footprint);
             if !comp.part_id.is_empty() && comp.part_id != "NO_PART" {
-                footprint.lib_description = self.get_part(&comp.part_id).definition.name;
+                footprint.lib_description = self.get_part(&comp.part_id).map(|part| part.definition.name.clone()).unwrap_or_default();
             }
             self.board.footprints.push(footprint.into());
             self.component_map.entry(comp.id.clone()).or_insert(self.board.footprints.len() - 1);
@@ -584,7 +585,7 @@ impl CadstarPcbArchiveLoader {
             } else if textloc.attribute_id == COMPONENT_NAME_2_ATTRID {
                 "${REFERENCE}".to_string()
             } else if textloc.attribute_id == PART_NAME_ATTRID {
-                self.get_part(&component.part_id).name
+                self.get_part(&component.part_id).map(|part| part.name.clone()).unwrap_or_default()
             } else {
                 Self::get_attribute_value(&textloc.attribute_id, &component.attribute_values)
             };
@@ -653,7 +654,7 @@ fn add_primitive_poly(pad: &mut Pad, poly: &ShapePolySet) {
         let mut item = Shape::new(ShapeType::Poly);
         item.base.fill = FillType::FilledShape;
         let outline = poly_no_hole.coutline(ii);
-        let points: Vec<V2> = (0..outline.point_count()).map(|i| outline.cpoint(i as i32)).collect();
+        let points: Vec<V2> = (0..outline.point_count()).map(|i| outline.cpoint(i)).collect();
         let mut chain = LineChain::default();
         for point in points {
             chain.append(point);

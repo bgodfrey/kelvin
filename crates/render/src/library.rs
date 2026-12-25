@@ -58,7 +58,7 @@ pub fn schematic_preview(file: &std::path::Path, size: (u32, u32), style: impl F
 
 pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: DrawingSheet, size: (u32, u32)) -> Option<Preview> {
     let mut screen = Screen::new();
-    screen.page = page.clone();
+    screen.page = *page;
     screen.title_block = title_block.clone();
     sheet_preview(&single_sheet(screen), drawing_sheet, size, |_| {})
 }
@@ -262,8 +262,8 @@ fn fit(bbox: &Box2I, size: (u32, u32)) -> Option<Camera> {
         return None;
     }
     let margin = fit_margin_px([f64::from(size.0), f64::from(size.1)]);
-    let room = [(f64::from(size.0) - 2.0 * margin).max(1.0), (f64::from(size.1) - 2.0 * margin).max(1.0)];
-    let scale = (room[0] / bbox.width() as f64).min(room[1] / bbox.height() as f64);
+    let [room_x, room_y] = [(f64::from(size.0) - 2.0 * margin).max(1.0), (f64::from(size.1) - 2.0 * margin).max(1.0)];
+    let scale = (room_x / bbox.width() as f64).min(room_y / bbox.height() as f64);
     let centre = bbox.centre();
     Some(Camera { center: [f64::from(centre.x), f64::from(centre.y)], pixels_per_nm: scale })
 }

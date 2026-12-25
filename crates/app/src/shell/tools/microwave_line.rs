@@ -140,15 +140,15 @@ pub fn status(line: &Line) -> &'static str {
 }
 
 fn outline(origin: V2, end: V2) -> [[f64; 2]; 4] {
-    let start = [f64::from(origin.x), f64::from(origin.y)];
+    let [start_x, start_y] = [f64::from(origin.x), f64::from(origin.y)];
     let mut along = [f64::from(end.x - origin.x), f64::from(end.y - origin.y)];
     if along == [0.0, 0.0] {
         along[0] = 1.0;
     }
-    let side = [-along[1] * ASPECT, along[0] * ASPECT];
-    let first = [start[0] + side[0] / 2.0, start[1] + side[1] / 2.0];
+    let [side_x, side_y] = [-along[1] * ASPECT, along[0] * ASPECT];
+    let first = [start_x + side_x / 2.0, start_y + side_y / 2.0];
     let second = [first[0] + along[0], first[1] + along[1]];
-    let third = [second[0] - side[0], second[1] - side[1]];
+    let third = [second[0] - side_x, second[1] - side_y];
     let fourth = [third[0] - along[0], third[1] - along[1]];
     [first, second, third, fourth]
 }
@@ -162,10 +162,10 @@ pub fn overlay(s: &State, line: &Line) -> Vec<El> {
     let Some(origin) = line.origin else { return out };
     let stroke = Color { a: 1.0, ..s.theme.c.accent };
     let fill = Color { a: 0.3, ..s.theme.c.accent };
-    let corners: Vec<[f32; 2]> = outline(origin, line.end).iter().map(|point| screen(s, V2::new(point[0].round() as i32, point[1].round() as i32))).collect();
+    let corners: Vec<[f32; 2]> = outline(origin, line.end).iter().map(|&[point_x, point_y]| screen(s, V2::new(point_x.round() as i32, point_y.round() as i32))).collect();
     let shape = Shape::new().fill(corners.clone(), fill).line(screen(s, origin), screen(s, line.end), 1.0, LineCap::Butt, stroke).stroke_with(corners, true, 1.0, LineCap::Butt, stroke);
     out.push(canvas(shape).key("microwave-line").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-    let length = (line.end - origin).euclidean_norm() as f64;
+    let length = f64::from((line.end - origin).euclidean_norm());
     let words = format!("Length {} mm · Gap {} mm", fixed(length / 1e6, 2), fixed(f64::from(line.gap) / 1e6, 2));
     out.push(super::measure::readout(s, vec![words], origin, line.end, screen(s, line.end)));
     out

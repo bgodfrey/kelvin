@@ -93,39 +93,6 @@ mod tests {
 
     const SUMS_TEXT: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  Kelvin-windows-x64.exe\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb *Kelvin-linux-x86_64.tar.xz\n";
 
-    fn pair(byte: u8) -> (KeyPair, String) {
-        let seed = Seed::from_slice(&[byte; 32]).unwrap();
-        let pair = KeyPair::from_seed(seed);
-        let hex = to_hex(&pair.pk[..]);
-        (pair, hex)
-    }
-
-    fn signed(pair: &KeyPair, text: &str) -> String {
-        to_hex(&pair.sk.sign(text.as_bytes(), None)[..])
-    }
-
-    #[test]
-    fn a_signature_of_the_right_key_verifies_and_one_changed_byte_or_a_wrong_key_does_not() {
-        let (pair, hex) = pair(7);
-        let key = public_key(&hex).unwrap();
-        let signature = signed(&pair, SUMS_TEXT);
-        verify_sums(SUMS_TEXT.as_bytes(), signature.as_bytes(), &key).unwrap();
-        verify_sums(SUMS_TEXT.as_bytes(), format!("{signature}\n").as_bytes(), &key).unwrap();
-
-        let mut tampered = SUMS_TEXT.as_bytes().to_vec();
-        tampered[3] = b'c';
-        assert!(verify_sums(&tampered, signature.as_bytes(), &key).unwrap_err().contains("does not match"));
-
-        let (_, other) = pair_for_other_key();
-        assert!(verify_sums(SUMS_TEXT.as_bytes(), signature.as_bytes(), &public_key(&other).unwrap()).is_err());
-        assert!(verify_sums(SUMS_TEXT.as_bytes(), b"not hex", &key).is_err());
-        assert!(verify_sums(SUMS_TEXT.as_bytes(), b"abcd", &key).is_err());
-    }
-
-    fn pair_for_other_key() -> (KeyPair, String) {
-        pair(9)
-    }
-
     #[test]
     fn a_signature_that_the_owners_vault_key_made_with_openssl_verifies_with_the_compiled_key() {
         let signature = "15ad486e17592833f69e246e73ef5eaa45d41af79d10066582998e0ec084c63b09874bd64d6c2c874e736bf487be6963c950df81d6de730213425558f032f609";

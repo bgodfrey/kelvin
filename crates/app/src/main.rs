@@ -3,6 +3,7 @@ mod kprobe;
 mod autosave;
 #[cfg_attr(not(target_os = "linux"), path = "embed_none.rs")]
 mod embed;
+mod crash;
 mod smoke;
 mod navlib;
 mod report_dialog;
@@ -11,6 +12,7 @@ mod embedded_files;
 mod generators_dialog;
 mod syntax_help;
 mod update_notice;
+mod usage;
 mod bom_dialog;
 mod database_settings;
 mod image_converter;
@@ -120,11 +122,13 @@ impl Compositor<State> for ShellCompositor {
             if let Some(started) = shell::STARTED.get() {
                 eprintln!("kelvin: first frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
                 kelvin_engine::trace::mark("first frame");
+                crate::usage::took(&f.rt.state, kelvin_engine::usage::Timed::Start, started.elapsed().as_millis() as u64);
             }
         }
         let key = f.device_key();
         if f.rt.state.ui.feedback.graphics.is_none() {
-            f.rt.state.ui.feedback.graphics = Some(f.device.adapter_info().name);
+            let adapter = f.device.adapter_info();
+            f.rt.state.ui.feedback.graphics = Some([adapter.name, format!("{:?}", adapter.backend), adapter.driver, adapter.driver_info].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", "));
         }
         let adapter = match self.adapter {
             Some((held, adapter)) if held == key => adapter,
@@ -247,5 +251,6 @@ fn main() {
         app.on_window(shell::frame::window_hook(handle))
     };
     let app = app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases, shell::workspace::parked_scenes), viewer3d: Viewer3dGpu::default(), drawn: false, seam_ack: seam && auxiliary, launch: shell::launch::Probe::start(), smoke, adapter: None });
-    rune::run_windows(move |displays| [rune::WindowSpec::from_app("main", shell::frame::placed(app, saved, displays))]);
+    rune::fast_exit(crash::closed_normally);
+    crash::watched(crash::record_dir(!auxiliary), move || rune::run_windows(move |displays| [rune::WindowSpec::from_app("main", shell::frame::placed(app, saved, displays))]));
 }

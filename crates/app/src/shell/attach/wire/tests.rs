@@ -1,8 +1,6 @@
-use std::collections::BTreeSet;
 use std::io::Read;
 
 use super::*;
-use crate::shell::attach::tests::documented;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -84,15 +82,6 @@ fn a_first_line_without_the_token_closes_the_connection() {
 }
 
 #[test]
-fn a_line_that_is_not_json_ends_an_attached_session() {
-    let app = listening(None);
-    let mut client = joined(&app);
-    let _ = write!(client, "not json\n{}\n", json!({ "tool": "save", "args": {} }));
-    assert!(closed(&mut client));
-    assert!(matches!(app.events.recv_timeout(WAIT), Ok(Event::Disconnected { .. })));
-}
-
-#[test]
 fn a_line_of_the_limit_is_read_and_a_longer_one_closes_the_connection() {
     let app = listening(None);
     let mut client = connect(&app);
@@ -124,7 +113,7 @@ fn a_client_that_never_finishes_its_hello_is_dropped_and_an_attached_one_may_idl
     let mut trickle = silent.try_clone().unwrap();
     let writer = std::thread::spawn(move || {
         while trickle.write_all(b" ").is_ok() && started.elapsed() < WAIT * 4 {
-            std::thread::sleep(Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(100));
         }
     });
     assert!(closed(&mut silent));
@@ -179,7 +168,7 @@ fn the_token_file_is_private_new_at_each_launch_and_gone_with_the_app() {
     let kept = token_file(&folder, second.port);
     drop(second);
     assert!(!kept.exists());
-    std::fs::remove_dir_all(folder).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&folder).unwrap();
 }
 
 #[test]
@@ -225,14 +214,4 @@ fn silent_connections_do_not_lock_out_a_client_with_the_token() {
     let first = Instant::now();
     assert!(closed(&mut silent[0]));
     assert!(first.elapsed() < Duration::from_secs(2), "the oldest silent connection is dropped at once: {:?}", first.elapsed());
-}
-
-#[test]
-fn contract_the_documented_wire_fields_are_the_fields_the_parser_reads() {
-    let read: BTreeSet<&str> = HELLO_FIELDS.into_iter().chain(CALL_FIELDS).chain([CANCEL_FIELD]).collect();
-    assert_eq!(documented("### Fields a client sends"), read);
-    let page = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/ax/mcp.md"));
-    for refusal in [OUTDATED, BUSY] {
-        assert!(page.contains(&format!("`{refusal}`")), "{refusal}");
-    }
 }

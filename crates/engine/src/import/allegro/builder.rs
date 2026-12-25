@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::io_error::IoError;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_unordered_map::StlUnorderedMap;
 use crate::geom::V2;
@@ -16,7 +17,7 @@ use super::layers::{layer_info_display_name, try_layer_from_block, LayerMapper};
 use super::structs::{subclass, layer_class, BoardUnits, LayerInfo};
 use super::walker::WalkNext;
 
-pub type R<T> = Result<T, String>;
+pub type R<T> = Result<T, IoError>;
 
 #[derive(Clone, Copy)]
 pub struct ZoneFillShape<'a> {
@@ -66,7 +67,7 @@ pub(crate) use data_as;
 impl<'a> Builder<'a> {
     pub fn new(db: &'a RawBoard, board: &'a mut Board, log: &'a mut WxLog) -> R<Builder<'a>> {
         if db.header.units_divisor == 0 {
-            return Err("Board units divisor is 0".to_string());
+            return Err(IoError::new("Board units divisor is 0"));
         }
         let base_scale = match db.header.board_units {
             Some(BoardUnits::Mils) => 25400.0,
@@ -74,7 +75,7 @@ impl<'a> Builder<'a> {
             Some(BoardUnits::Millimeters) => 1_000_000.0,
             Some(BoardUnits::Centimeters) => 10_000_000.0,
             Some(BoardUnits::Micrometers) => 1000.0,
-            None => return Err("Unknown board units".to_string()),
+            None => return Err(IoError::new("Unknown board units")),
         };
         Ok(Builder {
             db,
@@ -116,7 +117,7 @@ impl<'a> Builder<'a> {
         }
         let db = self.db;
         let Some(block) = db.object_by_key(key) else {
-            self.warn(&format!("Could not find expected block with key {:#010x} and type {:#04x}", key, block_type));
+            self.warn(&format!("Could not find expected block with key {key:#010x} and type {block_type:#04x}"));
             return None;
         };
         if block.block_type != block_type {

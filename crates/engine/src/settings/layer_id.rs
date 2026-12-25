@@ -33,7 +33,7 @@ pub fn lset_name(layer: i32) -> String {
 }
 
 pub fn is_copper_layer(layer: i32) -> bool {
-    layer & 1 == 0 && layer < PCB_LAYER_ID_COUNT && layer >= 0
+    layer & 1 == 0 && (0..PCB_LAYER_ID_COUNT).contains(&layer)
 }
 
 pub fn layer_name(layer: i32) -> String {
@@ -244,32 +244,8 @@ pub fn map_pcb_layer_to_3d_layer(layer: i32) -> i32 {
     if let Some((layer_3d, _)) = FIXED_3D_LAYERS.iter().find(|(_, pcb)| *pcb == layer) {
         return *layer_3d;
     }
-    if layer >= USER_1 && layer <= USER_45 && (layer - USER_1) % 2 == 0 {
+    if (USER_1..=USER_45).contains(&layer) && (layer - USER_1) % 2 == 0 {
         return LAYER_3D_USER_1 + (layer - USER_1) / 2;
     }
     UNDEFINED_LAYER
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn three_d_layers_map_both_ways() {
-        for pcb in (USER_1..=USER_45).step_by(2) {
-            assert_eq!(map_3d_layer_to_pcb_layer(map_pcb_layer_to_3d_layer(pcb)), pcb);
-        }
-        assert_eq!(map_3d_layer_to_pcb_layer(LAYER_3D_USER_45), USER_45);
-        assert_eq!(map_3d_layer_to_pcb_layer(LAYER_3D_BOARD), UNDEFINED_LAYER);
-    }
-
-    #[test]
-    fn names_and_flips() {
-        assert_eq!(layer_name(IN3_CU), "In3.Cu");
-        assert_eq!(layer_name(USER_9), "User.9");
-        assert_eq!(flip_layer(IN1_CU, 6), IN4_CU);
-        assert_eq!(flip_layer(F_SILKS, 2), B_SILKS);
-        assert_eq!(board_layer_from_legacy_id(1), IN1_CU);
-        assert_eq!(board_layer_from_legacy_id(58), USER_9);
-    }
 }

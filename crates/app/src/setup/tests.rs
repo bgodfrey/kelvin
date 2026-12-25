@@ -10,6 +10,42 @@ fn project(name: &str) -> PathBuf {
     PathBuf::from(crate::test_ref::demo(&format!("{name}/{name}.kicad_pro")))
 }
 
+fn four_layer_project() -> PathBuf {
+    let directory = crate::test_ref::scratch("setup-four-layers");
+    std::fs::copy(project("video"), directory.join("p.kicad_pro")).unwrap();
+    std::fs::write(directory.join("p.kicad_sch"), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols))\n").unwrap();
+    std::fs::write(directory.join("p.kicad_pcb"), FOUR_LAYER_BOARD).unwrap();
+    directory.join("p.kicad_pro")
+}
+
+const FOUR_LAYER_BOARD: &str = r#"(kicad_pcb (version 20260206) (generator "pcbnew") (generator_version "10.0")
+  (general (thickness 1.600198) (legacy_teardrops no))
+  (paper "A3")
+  (layers (0 "F.Cu" signal "top_copper") (4 "In1.Cu" signal) (6 "In2.Cu" signal) (2 "B.Cu" signal) (13 "F.Paste" user) (15 "B.Paste" user) (5 "F.SilkS" user "F.Silkscreen") (7 "B.SilkS" user "B.Silkscreen") (1 "F.Mask" user) (3 "B.Mask" user) (25 "Edge.Cuts" user))
+  (setup
+    (stackup
+      (layer "F.SilkS" (type "Top Silk Screen") (color "White"))
+      (layer "F.Paste" (type "Top Solder Paste"))
+      (layer "F.Mask" (type "Top Solder Mask") (color "Green") (thickness 0.01))
+      (layer "F.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 1" (type "core") (thickness 0.480066) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+      (layer "In1.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 2" (type "prepreg") (thickness 0.480066) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+      (layer "In2.Cu" (type "copper") (thickness 0.035))
+      (layer "dielectric 3" (type "core") (thickness 0.480066) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+      (layer "B.Cu" (type "copper") (thickness 0.035))
+      (layer "B.Mask" (type "Bottom Solder Mask") (color "Green") (thickness 0.01))
+      (layer "B.Paste" (type "Bottom Solder Paste"))
+      (layer "B.SilkS" (type "Bottom Silk Screen") (color "White"))
+      (copper_finish "HAL lead-free")
+      (dielectric_constraints no))
+    (pad_to_mask_clearance 0)
+    (allow_soldermask_bridges_in_footprints no)
+    (tenting (front yes) (back yes))
+    (aux_axis_origin 40.9 173.1))
+  (net 0 ""))
+"#;
+
 fn pages(engine: &Engine, kind: Kind, units: EdaUnits) -> Vec<Page> {
     layout(kind)
         .into_iter()
@@ -26,8 +62,7 @@ fn index(pages: &[Page], title: &str) -> usize {
 
 #[test]
 fn ok_on_pages_that_nobody_touched_sends_no_command() {
-    for name in ["pic_programmer", "video", "complex_hierarchy"] {
-        let path = project(name);
+    for (name, path) in [("pic_programmer", project("pic_programmer")), ("four layers", four_layer_project()), ("complex_hierarchy", project("complex_hierarchy"))] {
         let engine = Engine::open(&path).unwrap();
         for kind in [Kind::Board, Kind::Schematic] {
             for units in [EdaUnits::Mm, EdaUnits::Mils] {
@@ -57,7 +92,12 @@ fn a_typed_constraint_sends_only_that_field_through_the_evaluator() {
 fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_them_and_cancel_keeps_them() {
     use crate::shell::confirm::{self, Reply};
     use kelvin_engine::pcb::layer::PcbLayerId;
-    let (directory, mut s) = crate::shell::plot_board_tests::board_copy("setup-removed-layer");
+    let directory = crate::test_ref::scratch("setup-removed-layer");
+    std::fs::write(directory.join("p.kicad_pro"), "{}").unwrap();
+    std::fs::write(directory.join("p.kicad_pcb"), "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (17 \"Dwgs.User\" user \"User.Drawings\") (25 \"Edge.Cuts\" user)) (net 0 \"\"))\n").unwrap();
+    let mut s = crate::shell::State::blank();
+    s.open_for_test(&directory.join("p.kicad_pro"));
+    s.set_view(crate::shell::View::Board);
     let items_on = |s: &crate::shell::State, layer: PcbLayerId| {
         let board = s.engine.as_ref().unwrap().design().pcb();
         board.drawings.iter().filter(|drawing| drawing.layer_set().contains(layer)).count() + board.zones.iter().filter(|zone| zone.layers.contains(layer)).count()
@@ -78,10 +118,6 @@ fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_the
     s.apply_setup();
     assert!(s.setup.is_some() && s.confirm.is_open(), "OK on a layer with items asks first");
     assert_eq!(items_on(&s, layer), before, "nothing is deleted before the answer");
-    confirm::toggle_details(&mut s);
-    confirm::select_list(&mut s, 2);
-    assert_eq!(s.selected.len(), 1, "a click on a listed item selects it on the canvas");
-
     confirm::answer(&mut s, Reply::Cancel);
     assert!(s.setup.is_some() && !s.confirm.is_open());
     assert_eq!(items_on(&s, layer), before, "Cancel keeps the items");

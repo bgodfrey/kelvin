@@ -44,8 +44,8 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn message(messages: &mut Vec<Value>, severity: &str, text: String) {
-    messages.push(json!({ "severity": severity, "message": text }));
+fn message(messages: &mut Vec<Value>, severity: &str, text: impl Into<Value>) {
+    messages.push(json!({ "severity": severity, "message": text.into() }));
 }
 
 fn backup_project(commit: &mut Commit, project_dir: &Path, project_name: &str, project_file: &Path, messages: &mut Vec<Value>) {
@@ -113,7 +113,7 @@ fn add_library_rows(commit: &mut Commit, project_dir: &Path, libs: &[LegacyLib],
         table.rows.push(LibraryTableRow { nickname: name, library_type: "Legacy".to_owned(), uri, ..LibraryTableRow::default() });
     }
     commit.stage_files(vec![FileOp::WriteText { path: table_file, text: table.write() }]);
-    message(messages, "info", "Created project symbol library table.\n".to_owned());
+    message(messages, "info", "Created project symbol library table.\n");
     Ok(added)
 }
 
@@ -155,7 +155,7 @@ fn project_remap_symbols(commit: &mut Commit, _: &Args) -> Result<(), CommandErr
             }
         }
     }
-    message(&mut messages, "info", "The symbols now use the new symbol library table.".to_owned());
+    message(&mut messages, "info", "The symbols now use the new symbol library table.");
     let remapped = changes.len();
     relink_symbols(commit, changes)?;
     commit.edit_project(|file| {

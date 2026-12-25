@@ -222,8 +222,8 @@ fn not_yet(clause: &str) -> String {
 fn clean(names: &Names, message: &str) -> String {
     let message = message.split_once(") failed: ").filter(|(step, _)| step.starts_with("Step ")).map_or(message, |(_, reason)| reason);
     let message = message.trim().trim_end_matches('.');
-    let clauses: Vec<&str> = message.split("; ").collect();
-    let kept: Vec<String> = clauses.iter().filter(|clause| !clause.split_whitespace().any(is_engine_name)).map(|clause| not_yet(&with_names(names, clause))).collect();
+    let clauses = message.split("; ");
+    let kept: Vec<String> = clauses.filter(|clause| !clause.split_whitespace().any(is_engine_name)).map(|clause| not_yet(&with_names(names, clause))).collect();
     if kept.is_empty() {
         return "Kelvin cannot do this yet. Use the board tools instead.".to_owned();
     }

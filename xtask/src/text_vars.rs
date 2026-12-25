@@ -235,7 +235,7 @@ fn pcb_oracle(filter: Option<&str>) -> ExitCode {
             }
             continue;
         };
-        let layers: Vec<String> = board.enabled_layers.seq().into_iter().map(PcbLayerId::name).collect();
+        let layers: Vec<String> = board.enabled_layers.seq().map(PcbLayerId::name).collect();
         let mut command = crate::kicad_cli::command();
         command
             .current_dir(&work)

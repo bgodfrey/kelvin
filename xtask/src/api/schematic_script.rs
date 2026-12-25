@@ -27,7 +27,7 @@ pub fn run_all(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex
         }
         let api = ApiServer::new(engine);
         let token = api.token().to_string();
-        *shared.lock().unwrap_or_else(|p| p.into_inner()) = Some(api);
+        *shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(api);
         eprintln!("{name}: schematic script");
         run(tally, client, shared, &name, &path, &token);
         *schematics += 1;
@@ -54,7 +54,7 @@ fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Option<
     };
     let first_item = with_server(shared, |api| {
         let schematic = api.engine.design().schematic.as_ref().expect("a schematic");
-        schematic.top_levels.first().and_then(|top| schematic.screens[top.screen].screen.items.first().map(|item| item.uuid()))
+        schematic.top_levels.first().and_then(|top| schematic.screens[top.screen].screen.items.first().map(kelvin_engine::sch::screen::SchItem::uuid))
     });
     let track = prost_types::Any { type_url: BOARD_TYPE_URL.to_string(), value: Vec::new() };
     let stranger = prost_types::Any { type_url: "type.googleapis.com/kiapi.schematic.types.Line".to_string(), value: Vec::new() };

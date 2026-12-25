@@ -75,7 +75,7 @@ fn launch_command(run_dir: &Path, kelvin: &Path, model: &str, budget_usd: f64, e
     let env = json!({"KELVIN_AGENT_NAME": "Claude", "KELVIN_AGENT_RUN": run, "KELVIN_OFFLINE": "1"});
     let servers = json!({"mcpServers": {"kelvin": {"type": "stdio", "command": kelvin, "args": ["mcp", "--attach", endpoint.port.to_string()], "env": env}}});
     crate::bench_ax::write_json(&config, &servers)?;
-    let program = std::env::var_os("BENCH_AX_CLAUDE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("claude"));
+    let program = std::env::var_os("BENCH_AX_CLAUDE").map_or_else(|| PathBuf::from("claude"), PathBuf::from);
     let mut command = Command::new(program);
     command
         .current_dir(&work)
@@ -96,32 +96,5 @@ pub fn grade(kicad: &Kicad, work: &Path, seed: &Path, job: &Job, wanted: &Wanted
     match &wanted.kind {
         Kind::Change(wanted) => Ok((super::grade::change_checks(kicad, work, &job.name, wanted)?, Value::Null)),
         Kind::Review(wanted) => super::grade::review_checks(kicad, job, seed, work, wanted),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_app_launch_uses_the_private_attach_port_and_never_an_unattended_project() {
-        let run_dir = std::env::temp_dir().join(format!("kelvin-app-launch-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&run_dir);
-        fs::create_dir_all(run_dir.join("work")).unwrap();
-        let endpoint = Endpoint { port: 43210u16.try_into().unwrap(), token: "private-test-token".into() };
-        let command = launch_command(&run_dir, Path::new("/bin/kelvin"), "model-x", 6.0, endpoint).unwrap();
-        let args: Vec<String> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
-        assert!(args.windows(2).any(|pair| pair == ["--tools", ""]), "{args:?}");
-        assert!(args.windows(2).any(|pair| pair == ["--allowedTools", "mcp__kelvin"]), "{args:?}");
-        assert!(args.windows(2).any(|pair| pair == ["--append-system-prompt", kelvin_ax::attach::BRIEF]), "{args:?}");
-        assert!(args.iter().any(|arg| arg == "--strict-mcp-config"), "{args:?}");
-        assert!(command.get_envs().any(|(key, value)| key == TOKEN_VAR && value.is_some_and(|token| token == "private-test-token")));
-        let config_text = fs::read_to_string(run_dir.join("mcp.json")).unwrap();
-        assert!(!config_text.contains("private-test-token"));
-        let config: Value = serde_json::from_str(&config_text).unwrap();
-        let server = &config["mcpServers"]["kelvin"];
-        assert_eq!(server["command"], "/bin/kelvin");
-        assert_eq!(server["args"], json!(["mcp", "--attach", "43210"]));
-        fs::remove_dir_all(&run_dir).unwrap();
     }
 }

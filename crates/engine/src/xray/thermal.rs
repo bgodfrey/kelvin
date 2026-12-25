@@ -3,6 +3,7 @@ use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::{SparseColMat, Triplet};
 use serde::{Deserialize, Serialize};
 
+use crate::geom::vector2d::{V2, V2D};
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::layer::PcbLayerId;
@@ -11,7 +12,8 @@ use crate::pcb::track::BoardTrack;
 
 use super::copper::all_copper;
 use super::grid::{Grid, graded_edges};
-use super::network::{DcResult, Network, PadPlace};
+use super::mesh::corners_of;
+use super::network::{DcResult, Network, PadPlace, Shapes};
 use super::setup::Setup;
 use super::{Stop, XrayError};
 
@@ -89,15 +91,19 @@ struct Plate {
 const HOT_SHARE: f64 = 0.95;
 const HOT_MARGIN_IU: f64 = 3e6;
 
+fn to_point([x, y]: [i32; 2]) -> V2D {
+    V2::new(x, y).to_v2d()
+}
+
 fn hot_bands(dc: &DcResult) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
     let mut found = Vec::new();
     for field in &dc.layers {
         for (corners, &watts) in field.triangles.iter().zip(&field.watts) {
-            let [a, b, c] = corners.map(|index| field.points[index as usize].map(f64::from));
-            let area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs();
+            let [a, b, c] = corners_of(&field.points, *corners).map(to_point);
+            let area = (b - a).cross(c - a).abs();
             if watts > 0.0 && area > 0.0 {
-                let span = |axis: usize| (a[axis].min(b[axis]).min(c[axis]) - HOT_MARGIN_IU, a[axis].max(b[axis]).max(c[axis]) + HOT_MARGIN_IU);
-                found.push((watts / area, watts, span(0), span(1)));
+                let span = |a: f64, b: f64, c: f64| (a.min(b).min(c) - HOT_MARGIN_IU, a.max(b).max(c) + HOT_MARGIN_IU);
+                found.push((watts / area, watts, span(a.x, b.x, c.x), span(a.y, b.y, c.y)));
             }
         }
     }
@@ -199,29 +205,29 @@ fn plate(board: &Board, setup: &Setup, options: &ThermalOptions, dc: &DcResult) 
 
     let areas: Vec<f64> = (0..grid.cells())
         .map(|cell| {
-            let (width, height) = grid.size(cell);
-            (width * 1e-9) * (height * 1e-9)
+            let size = grid.size(cell);
+            (size.x * 1e-9) * (size.y * 1e-9)
         })
         .collect();
     let mut down: Vec<Vec<f64>> = (0..planes - 1).map(|plane| areas.iter().map(|area| options.board_w_per_mk * area / slab(plane)).collect()).collect();
     let plating = setup.copper.via_plating_mm * 1e-3;
     let depth = |layer| layers.iter().position(|&other| other == layer);
-    let mut barrel = |at: (i32, i32), drill: i32, first: usize, last: usize| {
-        let index = grid.cell_at(f64::from(at.0), f64::from(at.1));
+    let mut barrel = |at: V2, drill: i32, first: usize, last: usize| {
+        let cell = grid.cell_at(at.to_v2d());
         let section = std::f64::consts::PI * plating * (f64::from(drill) * 1e-9 + plating);
-        for pair in first * per_gap..last * per_gap {
-            down[pair][index] += COPPER_W_PER_MK * section / slab(pair);
+        for (plane, down) in down.iter_mut().enumerate().take(last * per_gap).skip(first * per_gap) {
+            down[cell] += COPPER_W_PER_MK * section / slab(plane);
         }
     };
-    for item in board.tracks.iter() {
+    for item in &board.tracks {
         let BoardTrack::Via(via) = item else { continue };
         if let (Some(a), Some(b)) = (depth(via.padstack.drill.start), depth(via.padstack.drill.end)) {
-            barrel((via.pos.x, via.pos.y), via.padstack.drill.size.x, a.min(b), a.max(b));
+            barrel(via.pos, via.padstack.drill.size.x, a.min(b), a.max(b));
         }
     }
     for pad in board.footprints.iter().flat_map(|footprint| footprint.pads.iter()) {
         if pad.attribute == PadAttrib::Pth && pad.padstack.drill.size.x > 0 {
-            barrel((pad.pos.x, pad.pos.y), pad.padstack.drill.size.x, 0, layers.len() - 1);
+            barrel(pad.pos, pad.padstack.drill.size.x, 0, layers.len() - 1);
         }
     }
     Plate { grid, areas, layers, active, sheet, down, span_m: width.min(height) * 1e-9, side_m: (width + height) / 2.0 * 1e-9, per_gap, planes, lying_flat: options.lying_flat }
@@ -232,21 +238,22 @@ impl Plate {
         layer * self.per_gap * self.grid.cells() + cell
     }
 
+    fn layer_of<'a, T>(&self, nodes: &'a mut [T], layer: usize) -> &'a mut [T] {
+        let start = self.node(layer, 0);
+        &mut nodes[start..start + self.grid.cells()]
+    }
+
     fn deposit(&self, network: &Network, dc: &DcResult, parts: &[(String, f64, Vec<PadPlace>)]) -> Vec<f64> {
         let mut heat = vec![0.0; self.planes * self.grid.cells()];
         let depth = |layer: PcbLayerId| self.layers.iter().position(|&other| other == layer).unwrap_or(0);
         for field in &dc.layers {
             let layer = depth(field.layer_id);
             for (corners, &watts) in field.triangles.iter().zip(&field.watts) {
-                let at = corners.map(|index| {
-                    let [x, y] = field.points[index as usize];
-                    (f64::from(x), f64::from(y))
-                });
-                self.spread(&mut heat[self.node(layer, 0)..][..self.grid.cells()], at, watts);
+                self.spread(self.layer_of(&mut heat, layer), corners_of(&field.points, *corners).map(to_point), watts);
             }
         }
         for via in &dc.vias {
-            let cell = self.grid.cell_at(f64::from(via.at[0]), f64::from(via.at[1]));
+            let cell = self.grid.cell_at(to_point(via.at));
             for layer in 0..self.layers.len() {
                 heat[self.node(layer, cell)] += via.watts / self.layers.len() as f64;
             }
@@ -256,26 +263,25 @@ impl Plate {
         for (places, watts) in series.chain(parts.iter().map(|(_, watts, places)| (places, *watts))) {
             for place in places {
                 let side = f64::from(place.size.x.min(place.size.y)) / 2.0;
-                let (x, y) = (f64::from(place.at.x), f64::from(place.at.y));
-                let under = &mut heat[self.node(depth(place.layer), 0)..][..self.grid.cells()];
+                let under = self.layer_of(&mut heat, depth(place.layer));
                 for (dx, dy) in [(-side, -side), (side, -side), (-side, side), (side, side)] {
-                    under[self.grid.cell_at(x + dx / 2.0, y + dy / 2.0)] += watts / places.len() as f64 / 4.0;
+                    under[self.grid.cell_at(place.at.to_v2d() + V2D::new(dx, dy) / 2.0)] += watts / places.len() as f64 / 4.0;
                 }
             }
         }
         heat
     }
 
-    fn spread(&self, heat: &mut [f64], at: [(f64, f64); 3], watts: f64) {
+    fn spread(&self, heat: &mut [f64], at: [V2D; 3], watts: f64) {
         let [a, b, c] = at;
-        let longest = [(a, b), (b, c), (c, a)].iter().map(|(p, q)| (p.0 - q.0).hypot(p.1 - q.1)).fold(0.0, f64::max);
-        let (width, height) = self.grid.size(self.grid.cell_at((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0));
-        if longest <= width.min(height) {
-            heat[self.grid.cell_at((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0)] += watts;
+        let longest = [a - b, b - c, c - a].iter().map(|side| side.x.hypot(side.y)).fold(0.0, f64::max);
+        let cell = self.grid.cell_at((a + b + c) / 3.0);
+        let size = self.grid.size(cell);
+        if longest <= size.x.min(size.y) {
+            heat[cell] += watts;
             return;
         }
-        let middle = |p: (f64, f64), q: (f64, f64)| ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
-        let (ab, bc, ca) = (middle(a, b), middle(b, c), middle(c, a));
+        let (ab, bc, ca) = ((a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0);
         for part in [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]] {
             self.spread(heat, part, watts / 4.0);
         }
@@ -289,9 +295,12 @@ impl Plate {
 
     fn convection(&self, rise: &[f64], plane: usize, top: bool) -> f64 {
         let cells = self.grid.cells();
-        let (sum, area) = (0..cells)
-            .filter(|&cell| self.active[cell])
-            .fold((0.0, 0.0), |(sum, area), cell| (sum + rise[plane * cells + cell] * self.areas[cell], area + self.areas[cell]));
+        let (sum, area) = rise
+            .iter()
+            .skip(plane * cells)
+            .zip(self.areas.iter().zip(&self.active))
+            .filter(|(_, (_, active))| **active)
+            .fold((0.0, 0.0), |(sum, area), (rise, (cell_area, _))| (sum + rise * cell_area, area + cell_area));
         let mean = (sum / f64::max(area, 1e-12)).max(0.1);
         let (factor, length) = match (self.lying_flat, top) {
             (false, _) => (VERTICAL_FACE, self.span_m),
@@ -303,59 +312,57 @@ impl Plate {
 
     fn settle(&self, heat: &[f64], rise: &[f64], ambient_c: f64, first: &mut Option<Cooling>) -> Result<(Vec<f64>, f64), XrayError> {
         let cells = self.grid.cells();
-        let count = self.planes * cells;
         let columns = self.grid.columns();
-        let heated = |cell: usize| (0..self.planes).any(|plane| heat[plane * cells + cell] > 0.0);
-        let active: Vec<bool> = (0..cells).map(|cell| self.active[cell] || heated(cell)).collect();
-        let mut local = vec![usize::MAX; count];
-        let mut size = 0;
-        for (node, slot) in local.iter_mut().enumerate() {
-            if active[node % cells] {
-                *slot = size;
-                size += 1;
-            }
+        let mut active = self.active.clone();
+        for plane in heat.chunks_exact(cells) {
+            active.iter_mut().zip(plane).for_each(|(active, &heat)| *active |= heat > 0.0);
         }
+        let mut size = 0;
+        let row_of: Vec<Option<usize>> = std::iter::repeat_n(&active, self.planes)
+            .flatten()
+            .map(|active| {
+                let row = active.then_some(size);
+                size += usize::from(*active);
+                row
+            })
+            .collect();
         let mut entries = Vec::new();
-        let mut right = vec![0.0; size];
-        let mut air = vec![0.0; count];
+        let mut right = Vec::with_capacity(size);
+        let mut air = Vec::with_capacity(size);
         let join = |entries: &mut Vec<Triplet<usize, usize, f64>>, a: usize, b: usize, conductance: f64| {
             entries.push(Triplet::new(a, a, conductance));
             entries.push(Triplet::new(b, b, conductance));
             entries.push(Triplet::new(a.max(b), a.min(b), -conductance));
         };
         let faces = [(0, true), (self.planes - 1, false)].map(|(plane, top)| (plane, self.convection(rise, plane, top)));
-        for layer in 0..self.planes {
-            for cell in 0..cells {
-                let node = layer * cells + cell;
-                let here = local[node];
-                if here == usize::MAX {
-                    continue;
-                }
-                right[here] = heat[node];
-                let (width, height) = self.grid.size(cell);
+        for (plane, (rows, sheet)) in row_of.chunks_exact(cells).zip(&self.sheet).enumerate() {
+            for (cell, &row) in rows.iter().enumerate() {
+                let Some(here) = row else { continue };
+                let node = plane * cells + cell;
+                right.push(heat[node]);
+                let V2D { x: width, y: height } = self.grid.size(cell);
                 let right_of = (cell % columns + 1 < columns).then(|| (cell + 1, true));
                 let under = (cell + columns < cells).then(|| (cell + columns, false));
                 for (other, sideways) in [right_of, under].into_iter().flatten() {
-                    let there = local[layer * cells + other];
-                    if there != usize::MAX {
-                        let (next_width, next_height) = self.grid.size(other);
+                    if let Some(there) = rows[other] {
+                        let V2D { x: next_width, y: next_height } = self.grid.size(other);
                         let (along, next_along, across) = if sideways { (width, next_width, height) } else { (height, next_height, width) };
-                        let (a, b) = (self.sheet[layer][cell], self.sheet[layer][other]);
+                        let (a, b) = (sheet[cell], sheet[other]);
                         join(&mut entries, here, there, across / (along / (2.0 * a) + next_along / (2.0 * b)));
                     }
                 }
-                if layer + 1 < self.planes {
-                    join(&mut entries, here, local[node + cells], self.down[layer][cell]);
+                if let (Some(down), Some(&Some(below))) = (self.down.get(plane), row_of.get(node + cells)) {
+                    join(&mut entries, here, below, down[cell]);
                 }
-                for &(face, convection) in &faces {
-                    if face == layer {
-                        air[node] += (convection + self.radiation(rise[node], ambient_c)) * self.areas[cell];
-                    }
+                let mut cooling = 0.0;
+                for (_, convection) in faces.iter().filter(|(face, _)| *face == plane) {
+                    cooling += (convection + self.radiation(rise[node], ambient_c)) * self.areas[cell];
                 }
-                entries.push(Triplet::new(here, here, air[node]));
+                entries.push(Triplet::new(here, here, cooling));
+                air.push(cooling);
             }
         }
-        let start = (0..count).filter(|&node| local[node] != usize::MAX).map(|node| rise[node]).collect();
+        let start = row_of.iter().zip(rise).filter(|(row, _)| row.is_some()).map(|(_, &rise)| rise).collect();
         let solution = match first.as_ref().filter(|first| first.size == size).and_then(|first| refined(&first.factor, &entries, &right, start)) {
             Some(solution) => solution,
             None => {
@@ -366,15 +373,8 @@ impl Plate {
                 solution
             }
         };
-        let mut out = vec![0.0; count];
-        let mut cooled = 0.0;
-        for node in 0..count {
-            if local[node] != usize::MAX {
-                out[node] = solution[local[node]];
-                cooled += air[node] * out[node];
-            }
-        }
-        Ok((out, cooled))
+        let cooled = air.iter().zip(&solution).fold(0.0, |cooled, (air, rise)| cooled + air * rise);
+        Ok((row_of.iter().map(|row| row.map_or(0.0, |row| solution[row])).collect(), cooled))
     }
 }
 
@@ -419,9 +419,9 @@ fn refined(factor: &Llt<usize, f64>, entries: &[Triplet<usize, usize, f64>], rig
         }
         let made = times(&direction);
         let step = slope / dot(&direction, &made);
-        for row in 0..solution.len() {
-            solution[row] += step * direction[row];
-            residual[row] -= step * made[row];
+        for ((solution, residual), (direction, made)) in solution.iter_mut().zip(&mut residual).zip(direction.iter().zip(&made)) {
+            *solution += step * direction;
+            *residual -= step * made;
         }
         let better = preconditioned(factor, &residual);
         let next = dot(&residual, &better);
@@ -433,7 +433,8 @@ fn refined(factor: &Llt<usize, f64>, entries: &[Triplet<usize, usize, f64>], rig
 
 pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions, stop: &Stop) -> Result<ThermalResult, XrayError> {
     let setup = &network.setup;
-    let cold = network.solve(&|_, _, _| options.ambient_c, stop)?;
+    let mut shapes = Shapes::default();
+    let cold = network.solve(&|_, _| options.ambient_c, stop, &mut shapes)?;
     let plate = plate(board, setup, options, &cold);
     let cells = plate.grid.cells();
     let mut rise = vec![0.0; plate.planes * cells];
@@ -442,11 +443,11 @@ pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions
     loop {
         stop.check()?;
         rounds += 1;
-        let at = |layer: PcbLayerId, x: f64, y: f64| {
+        let at = |layer: PcbLayerId, at: V2D| {
             let depth = plate.layers.iter().position(|&other| other == layer).unwrap_or(0);
-            options.ambient_c + rise[plate.node(depth, plate.grid.cell_at(x, y))]
+            options.ambient_c + rise[plate.node(depth, plate.grid.cell_at(at))]
         };
-        let dc = network.solve(&at, stop)?;
+        let dc = network.solve(&at, stop, &mut shapes)?;
         let parts = if options.part_heat { network.part_heat(&dc) } else { Vec::new() };
         let heat = plate.deposit(network, &dc, &parts);
         let (next, cooled) = plate.settle(&heat, &rise, options.ambient_c, &mut first)?;
@@ -464,21 +465,21 @@ pub(super) fn heat_on(network: &Network, board: &Board, options: &ThermalOptions
                 }
             }
         }
-        let (x, y) = plate.grid.centre(peak.0 % cells);
+        let hottest = plate.grid.centre(peak.0 % cells).to_v2();
         let layers = plate
             .layers
             .iter()
             .enumerate()
             .map(|(depth, layer)| ThermalLayer {
                 layer: layer.name(),
-                celsius: (0..cells).map(|cell| plate.active[cell].then(|| (options.ambient_c + rise[plate.node(depth, cell)]) as f32)).collect(),
+                celsius: rise.iter().skip(plate.node(depth, 0)).zip(&plate.active).map(|(rise, active)| active.then_some((options.ambient_c + rise) as f32)).collect(),
             })
             .collect();
         return Ok(ThermalResult {
             x_edges: plate.grid.xs.iter().map(|&x| x as i32).collect(),
             y_edges: plate.grid.ys.iter().map(|&y| y as i32).collect(),
             layers,
-            peak: HotSpot { celsius: options.ambient_c + peak.1, layer: plate.layers[peak.0 / cells].name(), at: [x as i32, y as i32] },
+            peak: HotSpot { celsius: options.ambient_c + peak.1, layer: plate.layers[peak.0 / cells].name(), at: [hottest.x, hottest.y] },
             heat_watts: heat.iter().sum(),
             part_watts: parts.iter().map(|(_, watts, _)| watts).sum(),
             heated_parts: parts.into_iter().map(|(part, _, _)| part).collect(),

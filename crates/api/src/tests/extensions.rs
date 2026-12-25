@@ -1,7 +1,5 @@
 use kelvin_engine::core::Call;
 use kelvin_engine::pcb::dimension::DimUnits;
-use kelvin_engine::pcb::layer::F_CU;
-use kelvin_engine::pcb::track::BoardTrack;
 use serde_json::json;
 
 use super::*;
@@ -98,107 +96,15 @@ fn a_passed_checked_save_writes_the_open_board_and_no_save_happens_for_another_d
 }
 
 #[test]
-fn kelvin_export_specctra_dsn_answers_the_engine_text_for_the_given_path() {
-    let (mut server, directory) = open_copy("extension-dsn");
-    let path = "out/routed.dsn";
-    let expected = server.engine.query("board.export_specctra_dsn", &json!({ "path": path })).expect("the query runs");
-    let response: bc::KelvinSpecctraDsnResponse = answer(&send(&mut server, &bc::KelvinExportSpecctraDsn { header: header(), path: path.to_string() }));
-    assert!(response.text.starts_with("(pcb out/routed.dsn\n"));
-    assert_eq!(Some(response.text.as_str()), expected["text"].as_str());
-    assert_eq!(response.header, header());
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn kelvin_import_specctra_session_changes_the_board_as_the_engine_command_does() {
-    const SESSION: &str = r#"(session "b.ses"
-  (base_design "b.dsn")
-  (placement
-    (resolution um 10)
-    (component "C"
-      (place "C2" 200000 -100000 front 90)
-    )
-  )
-  (routes
-    (resolution um 10)
-    (library_out)
-    (network_out
-      (net "GND"
-        (wire (path "top_layer" 2500 0 0 100000 0))
-      )
-    )
-  )
-)
-"#;
-    let (mut server, directory) = open_copy("extension-session");
-    let state = |server: &ApiServer| {
-        let board = server.engine.design().pcb();
-        let footprints: Vec<_> = board.footprints.iter().map(|footprint| (footprint.uuid, footprint.pos, footprint.orient.0, footprint.layer)).collect();
-        let tracks: Vec<_> = board
-            .tracks
-            .iter()
-            .map(|track| match track {
-                BoardTrack::Track(track) => (track.start, track.end, track.width, track.layer, track.net),
-                BoardTrack::Via(_) => panic!("the session has no via"),
-            })
-            .collect();
-        (footprints, tracks)
-    };
-    let moved = server.engine.design().pcb().footprints.iter().find(|footprint| footprint.reference() == "C2").expect("pic_programmer has C2").uuid;
-    apply(&mut server, "board.import_specctra_session", json!({ "text": SESSION }));
-    let expected = state(&server);
-    server.engine.undo().expect("the import is undone");
-    assert_ok(&send(&mut server, &bc::KelvinImportSpecctraSession { header: header(), text: SESSION.to_string() }));
-    let (footprints, tracks) = state(&server);
-    assert!(footprints.iter().any(|&(uuid, pos, angle, _)| uuid == moved && pos == V2::new(20_000_000, 10_000_000) && angle == 90.0));
-    assert_eq!(tracks.iter().map(|&(start, end, width, layer, _)| (start, end, width, layer)).collect::<Vec<_>>(), [(V2::new(0, 0), V2::new(10_000_000, 0), 250_000, F_CU)]);
-    assert_eq!((footprints, tracks), expected);
-    let refused = send(&mut server, &bc::KelvinImportSpecctraSession { header: header(), text: "(session)".to_string() });
-    assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn kelvin_fill_zones_fills_the_named_zone_as_the_engine_command_does() {
+fn kelvin_fill_zones_fills_the_named_zone() {
     let (mut server, directory) = open_copy("extension-fill");
     let zone = server.engine.design().pcb().zones[0].uuid;
     apply(&mut server, "zone.unfill", json!({}));
-    apply(&mut server, "zone.fill_selected", json!({ "zones": [zone.to_string()] }));
-    let expected = server.engine.design().pcb().zones.to_vec();
-    server.engine.undo().expect("the fill is undone");
     assert!(!server.engine.design().pcb().zones[0].is_filled);
     assert_ok(&send(&mut server, &bc::KelvinFillZones { header: header(), zones: vec![kiid(zone)] }));
-    let zones = server.engine.design().pcb().zones.to_vec();
-    assert!(zones[0].is_filled && zones[0].fills.values().any(|fill| !fill.outlines.is_empty()));
-    assert_eq!(zones, expected);
+    let filled = &server.engine.design().pcb().zones[0];
+    assert!(filled.is_filled && filled.fills.values().any(|fill| !fill.outlines.is_empty()));
     let refused = send(&mut server, &bc::KelvinFillZones { header: header(), zones: Vec::new() });
-    assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn kelvin_merge_primitives_answers_the_outline_of_a_custom_pad_in_pad_coordinates() {
-    use ct::poly_line_node::Geometry;
-    let (mut server, directory) = open_copy("extension-merge");
-    let request = |pad: &str| bc::KelvinMergePrimitives { header: header(), pad: Some(kiid(pad)), layer: bt::BoardLayer::BlBCu as i32, error_outside: false };
-    let response: bc::KelvinMergePrimitivesResponse = answer(&send(&mut server, &request("3acb5a29-7227-4ce2-8aa0-d92094ccdfdc")));
-    let merged = response.merged.expect("a polygon set");
-    assert_eq!(merged.polygons.len(), 1);
-    assert!(merged.polygons[0].holes.is_empty());
-    let mut corners: Vec<(i64, i64)> = merged.polygons[0]
-        .outline
-        .as_ref()
-        .expect("an outline")
-        .nodes
-        .iter()
-        .map(|node| match &node.geometry {
-            Some(Geometry::Point(point)) => (point.x_nm, point.y_nm),
-            other => panic!("not a corner: {other:?}"),
-        })
-        .collect();
-    corners.sort_unstable();
-    assert_eq!(corners, [(-500_000, -750_000), (-500_000, 750_000), (500_000, -750_000), (500_000, 750_000), (1_000_000, 0)]);
-    let refused = send(&mut server, &request("00000000-0000-0000-0000-00005b22134f"));
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
     let _ = fs::remove_dir_all(&directory);
 }

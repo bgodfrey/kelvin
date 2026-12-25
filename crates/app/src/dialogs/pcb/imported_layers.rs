@@ -109,7 +109,7 @@ fn load(s: &State, form: &mut Form) {
 }
 
 fn auto_match(s: &mut State) {
-    let Some(autos) = s.palette.import_layers.as_ref().map(|pending| pending.layers.iter().map(|layer| layer["auto"].as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>()) else { return };
+    let Some(autos) = s.palette.import_layers.as_ref().map(|pending| pending.layers.iter().map(|layer| layer["auto"].as_str().unwrap_or_default()).collect::<Vec<_>>()) else { return };
     let Some(form) = s.palette.form.as_mut() else { return };
     for (at, auto) in autos.iter().enumerate().take(ROWS) {
         form.fill(NAMES[at], auto);

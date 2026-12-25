@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use serde_json::{json, Value};
 
 use crate::kiid::Kiid;
-use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::pcb::model3d::resolver::{FilenameResolver, ModelOrigin};
 use crate::pcb::model3d::substitution::{full_name, is_wrl_extension, normalize_stem, parent_dir_name, step_files};
 use crate::project::env_vars::Environment;
 
@@ -155,14 +155,14 @@ fn resolver_of(design: &Design, project: Option<&crate::project::Project>) -> Fi
 }
 
 fn unresolved_names(design: &Design, resolver: &FilenameResolver) -> BTreeSet<String> {
-    let project_path = resolver.project_path().to_string();
+    let origin = ModelOrigin { folder: resolver.project_path().to_string(), owner: None };
     let mut names = BTreeSet::new();
     for footprint in &design.pcb().footprints {
         for model in &footprint.models {
             if model.filename.is_empty() || !is_wrl_extension(&model.filename) || names.contains(&model.filename) {
                 continue;
             }
-            if resolver.resolve_path(&model.filename, &project_path).is_none() {
+            if resolver.resolve_path(&model.filename, &origin).is_none() {
                 names.insert(model.filename.clone());
             }
         }
@@ -202,7 +202,7 @@ fn replace_models(commit: &mut Commit, replacements: &HashMap<String, String>) -
 
 fn auto_migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let resolver = resolver_of(commit.design(), commit.project());
-    let project_path = resolver.project_path().to_string();
+    let origin = ModelOrigin { folder: resolver.project_path().to_string(), owner: None };
     let mut seen = BTreeSet::new();
     let mut unresolved: Vec<String> = Vec::new();
     for footprint in &commit.design().pcb().footprints {
@@ -210,7 +210,7 @@ fn auto_migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), Comman
             if model.filename.is_empty() || !is_wrl_extension(&model.filename) || !seen.insert(model.filename.clone()) {
                 continue;
             }
-            if resolver.resolve_path(&model.filename, &project_path).is_none() {
+            if resolver.resolve_path(&model.filename, &origin).is_none() {
                 unresolved.push(model.filename.clone());
             }
         }
@@ -220,7 +220,7 @@ fn auto_migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), Comman
         let mut search: Vec<String> = resolver.search_directories();
         search.extend(args.texts("directories").iter().cloned());
         let mut by_stem: HashMap<String, Vec<String>> = HashMap::new();
-        for file in step_files(&project_path, &search) {
+        for file in step_files(&origin.folder, &search) {
             let path = file.to_string_lossy().into_owned();
             let stem = normalize_stem(full_name(&path));
             if !stem.is_empty() {
@@ -243,14 +243,14 @@ fn auto_migrate_3d_models(commit: &mut Commit, args: &Args) -> Result<(), Comman
 }
 
 pub(super) fn missing_models(design: &Design, resolver: &FilenameResolver, directories: &[String]) -> Vec<Missing> {
-    let project_path = resolver.project_path().to_string();
+    let origin = ModelOrigin { folder: resolver.project_path().to_string(), owner: None };
     let names = unresolved_names(design, resolver);
     if names.is_empty() {
         return Vec::new();
     }
     let mut search: Vec<String> = resolver.search_directories();
     search.extend(directories.iter().cloned());
-    let catalog: Vec<CatalogEntry> = step_files(&project_path, &search)
+    let catalog: Vec<CatalogEntry> = step_files(&origin.folder, &search)
         .into_iter()
         .map(|file| {
             let path = file.to_string_lossy().into_owned();

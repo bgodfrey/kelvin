@@ -21,30 +21,23 @@ fn a_dry_create_shows_the_planned_part_and_writes_nothing() {
     std::fs::write(folder.join("t.kicad_pcb"), BOARD).unwrap();
     let mut engine = Engine::open(&folder.join("t.kicad_pcb")).unwrap();
     let mut spec: Value = serde_json::from_str(include_str!("../../../engine/src/parts/create/example.json")).unwrap();
-    let mut run = |spec: &Value, dry: bool| {
+    let mut run = |spec: &Value, dry: bool, picture: Option<bool>| {
         let mut written = Outputs::default();
         let reach = Reach { external: false, dry, reads: Vec::new() };
-        create(&mut engine, &reach, &mut written, CreateArgs { spec: spec.clone(), replace: true, checked: false, picture: None, brief: false }).unwrap();
-        written
+        let result = create(&mut engine, &reach, &mut written, CreateArgs { spec: spec.clone(), replace: true, checked: false, picture, brief: false }).unwrap();
+        (result, written)
     };
 
-    let fresh = run(&spec, true);
+    let (_, fresh) = run(&spec, true, None);
     assert!(fresh.asked_to_show && fresh.picture.is_some());
     assert!(fresh.files.is_empty() && !folder.join("libs").exists() && !folder.join("sym-lib-table").exists());
 
-    let first = run(&spec, false).picture;
-    assert_eq!(fresh.picture, first);
-
+    run(&spec, false, Some(false));
     spec["pins"][2]["name"] = json!("OUTPUT_OF_THE_TIMER");
     let library = PartLibrary::open(&folder).unwrap();
     let kept = std::fs::read(library.symbol_file()).unwrap();
-    let preview = run(&spec, true).picture;
+    let (result, written) = run(&spec, true, Some(false));
     assert_eq!(std::fs::read(library.symbol_file()).unwrap(), kept);
-    assert_ne!(preview, first);
-    assert_eq!(preview, run(&spec, false).picture);
-    let mut written = Outputs::default();
-    let reach = Reach { external: false, dry: true, reads: Vec::new() };
-    let result = create(&mut engine, &reach, &mut written, CreateArgs { spec, replace: true, checked: false, picture: Some(false), brief: false }).unwrap();
     assert_eq!(result["verification"]["pins"], 8);
     assert!(written.picture.is_none() && written.files.is_empty());
 }

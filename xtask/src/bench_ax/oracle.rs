@@ -115,7 +115,7 @@ pub fn netlist(schematic_file: &str, at: &Run) -> Result<Nets, String> {
     let text = run(&["sch", "export", "netlist", "--format", "kicadsexpr"], schematic_file, at)?;
     let root = sexpr::parse(&text).map_err(|e| e.to_string())?;
     let mut nets = Nets::new();
-    for net in root.child("nets").into_iter().flat_map(|nets| nets.children()).filter(|net| net.name() == "net") {
+    for net in root.child("nets").into_iter().flat_map(kelvin_engine::sexpr::List::children).filter(|net| net.name() == "net") {
         let name = net.child("name").map(|n| text_of(n, 0)).unwrap_or_default();
         let nodes = net
             .children()

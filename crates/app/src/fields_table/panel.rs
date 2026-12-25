@@ -37,7 +37,7 @@ fn field_row(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
 }
 
 fn labelled(c: &Colors, name: &str, input: El) -> El {
-    row().gap(8.0).items_center().child(text(name.to_owned()).font(ty::LABEL).color(c.ink_muted).w(40.0).shrink()).child(input.grow(1.0).min_w(0.0))
+    row().gap(8.0).items_center().child(text(name).font(ty::LABEL).color(c.ink_muted).w(40.0).shrink()).child(input.grow(1.0).min_w(0.0))
 }
 
 fn detail(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
@@ -80,7 +80,7 @@ fn detail(t: &FieldsTable, at: usize, column: &Column, c: &Colors) -> El {
         .on_submit(|s: &mut State, _| s.fields_table_commit_label())
         .build(k)
         .key("fields-label");
-    let error = t.field_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
+    let error = t.field_error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().w_full());
     let last = t.columns.len().saturating_sub(1);
     let up = IconButton::new(&icons::MOVE_UP)
         .variant(IconButtonVariant::Ghost)
@@ -133,7 +133,7 @@ fn include(t: &FieldsTable, c: &Colors) -> El {
         .build(k)
         .key("fields-include-bom")
         .label("Include symbols excluded from the BOM");
-    let line = |check: El, name: &str| row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(check).child(Cut::Middle.text(name.to_owned()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0));
+    let line = |check: El, name: &str| row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(check).child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0));
     let probe = |key: &'static str, label: &'static str, on: bool, value: i32| {
         Checkbox::new(on).on_toggle(move |s: &mut State| s.fields_table_cross_probe(value)).build(k).key(key).label(label)
     };
@@ -304,7 +304,7 @@ pub fn presets(t: &FieldsTable, list: &PresetList, c: &Colors) -> El {
             row().gap(6.0).items_center().child(input.grow(1.0).min_w(0.0)).child(save)
         }
     };
-    let error = list.error.map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
+    let error = list.error.map(|message| text(message).font(ty::LABEL).color(c.error).wrap().w_full());
     col().pb(8.0).gap(6.0).child(title).child(rows).child(col().px(space::ROW_PAD).gap(6.0).child(actions).children(error))
 }
 

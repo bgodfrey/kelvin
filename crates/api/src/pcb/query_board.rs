@@ -9,7 +9,7 @@ use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::board_outline::build_board_outlines_reporting;
 use kelvin_engine::pcb::footprint_hull::transform_hole_to_polygon;
 use kelvin_engine::pcb::pad::PadAttrib;
-use kelvin_engine::pcb::text_vars::set_project;
+use kelvin_engine::pcb::text_vars::set_project_from;
 use serde_json::{json, Value};
 
 use super::query::Arguments;
@@ -51,7 +51,7 @@ fn sorted_pads(board: &Board, arguments: &Arguments) -> Value {
 
 fn project(engine: &Engine, board: &Board) -> Value {
     let mut board = board.clone();
-    set_project(&mut board, &engine.design().file(DocId::Board));
+    set_project_from(&mut board, &engine.design().file(DocId::Board), engine.project.as_ref().map(|project| &project.file));
     let vars = board.project.map(|project| project.vars).unwrap_or_default();
     json!({ "name": vars.name, "text_vars": vars.text_vars, "vcs_hash": vars.vcs_hash, "vcs_short_hash": vars.vcs_short_hash })
 }

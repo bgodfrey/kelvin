@@ -69,7 +69,7 @@ fn extremes(request: &Request, samples: &[f64], entry: &mut Value, warnings: &mu
 }
 
 fn db_unit(unit: &str) -> String {
-    if unit == "V/V" { "dB".to_string() } else { format!("dB{unit}") }
+    if unit == "V/V" { "dB".to_owned() } else { format!("dB{unit}") }
 }
 
 fn passband(request: &Request, unit: &str, values: &[(f64, f64)], magnitude: &[f64], entry: &mut Value, warnings: &mut Vec<String>) {
@@ -100,7 +100,7 @@ fn passband(request: &Request, unit: &str, values: &[(f64, f64)], magnitude: &[f
         band[key] = json!(if edge.is_some() { "resolved" } else { "unresolved" });
     }
     if lower.is_none() || upper.is_none() {
-        warnings.push("the half-power band is not resolved on both sides inside the sweep, so it gives no bandwidth".to_string());
+        warnings.push("the half-power band is not resolved on both sides inside the sweep, so it gives no bandwidth".to_owned());
     }
     entry["half_power"] = band;
 }

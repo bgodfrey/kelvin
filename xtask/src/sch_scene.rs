@@ -122,7 +122,7 @@ fn score(ours: &Bitmap, theirs: &Bitmap, diff_bmp: &Path) -> Score {
         ours: a,
         theirs: b,
         iou: if either == 0 { 1.0 } else { both as f64 / either as f64 },
-        agreement: if a + b == 0 { 1.0 } else { matched as f64 / (a + b) as f64 },
+        agreement: if a + b == 0 { 1.0 } else { f64::from(matched) / (a + b) as f64 },
         region,
         region_box_mm: [mm(bounds[0]), mm(bounds[1]), mm(bounds[2] + 1), mm(bounds[3] + 1)],
     }

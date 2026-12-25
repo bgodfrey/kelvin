@@ -75,8 +75,7 @@ fn bom_netlist(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let (xml, duplicate_sheet_names) = with_loaded(&loaded, |netlist| {
         let duplicates = has_duplicate_sheet_names(netlist);
         python_bom(netlist).map(|xml| (xml, duplicates))
-    })
-    .map_err(CommandError::Refused)?;
+    })?;
     let root = design.file(DocId::Screen(0));
     Ok(json!({
         "xml": xml,

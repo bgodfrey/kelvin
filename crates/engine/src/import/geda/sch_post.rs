@@ -523,7 +523,7 @@ impl SchIoGeda {
             sub.import_stack.insert(normalize(&self.file));
             let result = sub.load_schematic_file(&item.source_file);
             if let Err(error) = result {
-                self.reports.push(format!("Failed to load sub-schematic '{}': {}", item.source_file.display(), error.0));
+                self.reports.push(format!("Failed to load sub-schematic '{}': {}", item.source_file.display(), error));
             }
             for (name, entry) in std::mem::take(&mut sub.sym_library) {
                 self.sym_library.entry(name).or_insert(entry);
@@ -576,7 +576,7 @@ impl SchIoGeda {
             if file_path.is_file() {
                 let mut sub = self.sub_importer(&file_path, false, true);
                 if let Err(error) = sub.load_schematic_file(&file_path) {
-                    self.reports.push(format!("Failed to load page '{full_name}': {}", error.0));
+                    self.reports.push(format!("Failed to load page '{full_name}': {error}"));
                 }
                 self.reports.append(&mut sub.reports);
                 let node = sub.into_node(file_path.clone());

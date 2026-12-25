@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use crate::io_error::IoError;
 use super::client::RemoteProviderClient;
 use super::metadata::{AuthType, RemoteProviderMetadata};
 use super::models::OauthServerMetadata;
@@ -45,13 +46,13 @@ pub fn load_access_token(client: &RemoteProviderClient, tokens: &mut SecureToken
     }
 }
 
-pub fn start_interactive_login(client: &RemoteProviderClient, provider: &RemoteProviderMetadata) -> Result<Option<PendingSignIn>, String> {
+pub fn start_interactive_login(client: &RemoteProviderClient, provider: &RemoteProviderMetadata) -> Result<Option<PendingSignIn>, IoError> {
     if provider.auth.kind != AuthType::Oauth2 {
         return Ok(None);
     }
     let oauth = client.fetch_oauth_server_metadata(provider).map_err(|error| error.message)?;
     let state = generate_state();
-    let server = LoopbackServer::start(CALLBACK_PATH, &state).map_err(|_| "Unable to start the local OAuth callback listener.".to_owned())?;
+    let server = LoopbackServer::start(CALLBACK_PATH, &state).map_err(|_| IoError::new("Unable to start the local OAuth callback listener."))?;
     let session = OauthSession {
         authorization_endpoint: oauth.authorization_endpoint.clone(),
         client_id: provider.auth.client_id.clone(),
@@ -68,17 +69,17 @@ impl PendingSignIn {
         self.session.build_authorization_url()
     }
 
-    pub fn wait_for_tokens(self, client: &RemoteProviderClient, timeout: Duration) -> Result<OauthTokenSet, String> {
-        let response = self.server.wait(timeout).map_err(|_| "Remote provider sign-in was cancelled or failed.".to_owned())?;
-        client.exchange_authorization_code(&self.oauth, &self.session, &response.code).map_err(|error| if error.message.is_empty() { "Remote provider sign-in failed.".to_owned() } else { error.message })
+    pub fn wait_for_tokens(self, client: &RemoteProviderClient, timeout: Duration) -> Result<OauthTokenSet, IoError> {
+        let response = self.server.wait(timeout).map_err(|_| IoError::new("Remote provider sign-in was cancelled or failed."))?;
+        client.exchange_authorization_code(&self.oauth, &self.session, &response.code).map_err(|error| if error.message.is_empty() { IoError::new("Remote provider sign-in failed.") } else { error.message.into() })
     }
 }
 
-pub fn store_signed_in(tokens: &mut SecureTokenStore, provider_id: &str, mut signed_in: OauthTokenSet) -> Result<(), String> {
+pub fn store_signed_in(tokens: &mut SecureTokenStore, provider_id: &str, mut signed_in: OauthTokenSet) -> Result<(), IoError> {
     if signed_in.refresh_token.is_empty() && let Some(existing) = tokens.load_tokens(provider_id, ACCOUNT) {
         signed_in.refresh_token = existing.refresh_token;
     }
-    if tokens.store_tokens(provider_id, ACCOUNT, &signed_in) { Ok(()) } else { Err("Failed to store remote provider tokens securely.".to_owned()) }
+    if tokens.store_tokens(provider_id, ACCOUNT, &signed_in) { Ok(()) } else { Err(IoError::new("Failed to store remote provider tokens securely.")) }
 }
 
 pub fn revoke_stored_tokens(client: &RemoteProviderClient, provider: &RemoteProviderMetadata, stored: &OauthTokenSet) {

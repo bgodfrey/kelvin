@@ -61,6 +61,7 @@ pub(in crate::core) struct TileStore {
     near: FxHashMap<(i32, i32), FxHashSet<Key>>,
     seen: FxHashMap<Kiid, Option<Copper>>,
     moved: bool,
+    pub(super) paths: super::Memo,
 }
 
 #[derive(Clone, Copy)]

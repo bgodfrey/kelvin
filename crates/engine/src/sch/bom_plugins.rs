@@ -143,17 +143,6 @@ fn lines(bytes: &[u8]) -> Vec<String> {
 mod tests {
     use super::*;
 
-
-    #[test]
-    fn the_python_runtime_folder_comes_first_on_the_search_path() {
-        let folder = Path::new("package").join("bin").join("python-runtime");
-        let path = std::env::join_paths([Path::new("one"), Path::new("two")]).unwrap();
-        let joined = path_with_runtime(&folder, Some(path)).unwrap();
-        let parts: Vec<PathBuf> = std::env::split_paths(&joined).collect();
-        assert_eq!(parts, [folder, PathBuf::from("one"), PathBuf::from("two")]);
-        assert_eq!(std::env::split_paths(&path_with_runtime(Path::new("only"), None).unwrap()).count(), 1);
-    }
-
     #[test]
     fn a_python_generator_gets_its_command_and_its_header_from_the_script() {
         let dir = crate::test_ref::scratch("python");

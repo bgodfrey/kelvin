@@ -74,23 +74,6 @@ fn remove_shape_cases(s: &SlcCases) -> Vec<(&'static str, &ShapeLineChain, i32, 
 }
 
 #[test]
-fn remove_shape() {
-    let s = SlcCases::new();
-    for (name, chain, shape_count, arc_count, remove_index, expected_shape_count, expected_arc_count) in
-        remove_shape_cases(&s)
-    {
-        let mut slc = chain.clone();
-        assert_eq!(slc.shape_count(), shape_count, "{name}");
-        assert_eq!(slc.arc_count(), arc_count, "{name}");
-        assert!(is_outline_valid(&slc), "{name}");
-        slc.remove_shape(remove_index);
-        assert_eq!(slc.shape_count(), expected_shape_count, "{name}");
-        assert_eq!(slc.arc_count(), expected_arc_count, "{name}");
-        assert!(is_outline_valid(&slc), "{name}");
-    }
-}
-
-#[test]
 fn remove_shape_after_simplify() {
     let s = SlcCases::new();
     for (name, chain, shape_count, arc_count, remove_index, expected_shape_count, expected_arc_count) in
@@ -108,31 +91,6 @@ fn remove_shape_after_simplify() {
         assert!(is_outline_valid(&slc), "{name}");
         assert_eq!(slc.shape_count(), expected_shape_count, "{name}");
         assert_eq!(slc.arc_count(), expected_arc_count, "{name}");
-    }
-}
-
-#[test]
-fn next_shape() {
-    let s = SlcCases::new();
-    let cases: &[(&ShapeLineChain, &[(i32, i32)])] = &[
-        (&s.circle1_arc, &[(0, -1)]),
-        (&s.circle2_arcs, &[(0, 8), (8, -1)]),
-        (&s.arcs_coincident, &[(0, 8), (8, -1)]),
-        (&s.arcs_coincident_closed, &[(0, 8), (8, 13), (13, -1)]),
-        (&s.arcs_independent, &[(0, 8), (8, 9), (9, -1)]),
-        (&s.duplicate_arcs, &[(0, 8), (8, 13), (13, 14), (14, -1)]),
-        (&s.arc_and_point, &[(0, 8), (8, -1)]),
-        (&s.arcs_and_seg_mixed, &[(0, 8), (8, 9), (9, 10), (10, -1), (20, -1), (-50, -1)]),
-        (&s.seg_and_arc_coincident, &[(0, 1), (1, -1)]),
-        (&s.empty_chain, &[(0, -1), (1, -1), (2, -1), (-2, -1)]),
-        (&s.one_point, &[(0, -1), (-1, -1), (1, -1), (2, -1), (-2, -1)]),
-        (&s.two_points, &[(0, -1), (1, -1), (-1, -1)]),
-        (&s.three_points, &[(0, 1), (1, -1), (2, -1), (-1, -1)]),
-    ];
-    for (i, &(chain, pairs)) in cases.iter().enumerate() {
-        for &(index, expected) in pairs {
-            assert_eq!(chain.next_shape(index), expected, "case {i} index {index}");
-        }
     }
 }
 

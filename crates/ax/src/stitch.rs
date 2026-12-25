@@ -27,16 +27,16 @@ fn options(args: &[String]) -> Result<BoardEdit, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
-            "--net" => drop(call.insert("net".to_string(), json!(value()?))),
-            "--along" => drop(call.insert("along".to_string(), json!(value()?))),
-            "--zone" => drop(call.insert("zone".to_string(), json!(value()?))),
-            "--spacing" => drop(call.insert("spacing".to_string(), json!(nanometres(arg, value()?)?))),
-            "--offset" => drop(call.insert("offset".to_string(), json!(nanometres(arg, value()?)?))),
+            "--net" => drop(call.insert("net".to_owned(), json!(value()?))),
+            "--along" => drop(call.insert("along".to_owned(), json!(value()?))),
+            "--zone" => drop(call.insert("zone".to_owned(), json!(value()?))),
+            "--spacing" => drop(call.insert("spacing".to_owned(), json!(nanometres(arg, value()?)?))),
+            "--offset" => drop(call.insert("offset".to_owned(), json!(nanometres(arg, value()?)?))),
             "--via" => {
                 let text = value()?;
                 let (diameter, drill) = text.split_once('/').ok_or_else(|| format!("--via takes DIAMETER/DRILL, not {text:?}"))?;
-                call.insert("diameter".to_string(), json!(nanometres(arg, diameter)?));
-                call.insert("drill".to_string(), json!(nanometres(arg, drill)?));
+                call.insert("diameter".to_owned(), json!(nanometres(arg, diameter)?));
+                call.insert("drill".to_owned(), json!(nanometres(arg, drill)?));
             }
             "--keep-away" => {
                 let text = value()?;
@@ -52,7 +52,7 @@ fn options(args: &[String]) -> Result<BoardEdit, String> {
     }
     let board: PathBuf = board.ok_or("no board given")?;
     if !keep_away.is_empty() {
-        call.insert("keep_away".to_string(), json!(keep_away));
+        call.insert("keep_away".to_owned(), json!(keep_away));
     }
     Ok(BoardEdit { board, output, args: call, dry_run, force })
 }

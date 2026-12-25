@@ -84,7 +84,14 @@ pub fn scene(s: &mut State, kind: &str) {
         "autoroute-review" | "autoroute-review-open" | "autoroute-review-stopped" | "autoroute-review-shoved" => scene_autoroute_review(s, kind),
         "pair" => scene_pair(s, &layer, mode),
         "drag" | "drag-free" => scene_drag(s, kind == "drag-free", mode),
+        "drag-pair" => scene_drag_pair(s, mode),
         "drag-footprint" => scene_drag_footprint(s, &layer, mode),
+        "ribbon" => scene_ribbon(s, &layer),
+        "ribbon-via" => {
+            scene_ribbon(s, &layer);
+            s.run(Action::RoutePlaceVia);
+        }
+        "ghost" => scene_ghost(s, &layer),
         "pad-exit" => scene_pad_exit(s, &layer, mode),
         _ => {
             let pairs = scene_pairs(s, kind == "highlight");
@@ -100,6 +107,109 @@ pub fn scene(s: &mut State, kind: &str) {
             }
         }
     }
+}
+
+fn on_top(pad: &kelvin_engine::pcb::pad::Pad) -> bool {
+    pad.padstack.layer_set.contains(kelvin_engine::pcb::layer::F_CU)
+}
+
+fn ends(board: &kelvin_engine::pcb::board::Board, net: i32) -> Vec<V2> {
+    board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == net && on_top(pad)).map(|pad| pad.pos).collect()
+}
+
+fn unroute(s: &mut State, wanted: impl Fn(i32) -> bool) {
+    let net = |track: &BoardTrack| match track {
+        BoardTrack::Track(track) => track.net,
+        BoardTrack::Via(via) => via.net,
+    };
+    let tracks = s.board().map(|board| board.tracks.iter().filter(|track| wanted(net(track))).map(|track| track.uuid().to_string()).collect());
+    let tracks: Vec<String> = tracks.unwrap_or_default();
+    if !tracks.is_empty() {
+        remove_tracks(s, tracks);
+    }
+}
+
+fn part_way(from: V2, to: V2) -> V2 {
+    V2::new(from.x + (to.x - from.x) / 5 * 2, from.y + (to.y - from.y) / 5 * 2)
+}
+
+fn scene_ghost(s: &mut State, layer: &str) {
+    let span = |ends: &[V2]| f64::from(ends[1].x - ends[0].x).hypot(f64::from(ends[1].y - ends[0].y)) as i64;
+    let mut nets: Vec<(i32, Vec<V2>)> = Vec::new();
+    if let Some(board) = s.board() {
+        let named: std::collections::BTreeSet<i32> = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| pad.net).filter(|net| *net > 0).collect();
+        nets = named.into_iter().map(|net| (net, ends(board, net))).filter(|(_, ends)| ends.len() == 2).collect();
+    }
+    nets.sort_by_key(|(_, ends)| (span(ends) - 30_000_000).abs());
+    for (net, ends) in nets.into_iter().take(8) {
+        unroute(s, |other| other == net);
+        let (start, head) = (ends[0], part_way(ends[0], ends[1]));
+        frame_routes(s, kelvin_engine::geom::box2::Box2I::from_size(head, V2::ZERO).inflated_by(span(&ends) as i32 * 2 / 3));
+        if !step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": "walkaround" })) {
+            continue;
+        }
+        step(s, "route.move", json!({ "at": [head.x, head.y] }));
+        if let Some(r) = route(s) {
+            (r.cursor, r.start) = (Some((head, None)), Some(start));
+        }
+        if ghost::is_shown(s) {
+            return;
+        }
+        step(s, "route.cancel", json!({}));
+    }
+    eprintln!("kelvin: scene set-up route-ghost: no net of two pads has a completion to show");
+}
+
+fn scene_ribbon(s: &mut State, layer: &str) {
+    type Shared = std::collections::BTreeMap<i32, (Kiid, V2, V2)>;
+    let mut bundles: Vec<Shared> = Vec::new();
+    if let Some(board) = s.board() {
+        for (index, from) in board.footprints.iter().enumerate() {
+            for to in &board.footprints[index + 1..] {
+                let mut nets = Shared::new();
+                for pad in from.pads.iter().filter(|pad| pad.net > 0 && on_top(pad) && ends(board, pad.net).len() < 4) {
+                    if let Some(other) = to.pads.iter().find(|other| other.net == pad.net && on_top(other)) {
+                        nets.entry(pad.net).or_insert((pad.uuid, pad.pos, other.pos));
+                    }
+                }
+                if nets.len() > 2 {
+                    bundles.push(nets.into_iter().take(8).collect());
+                }
+            }
+        }
+    }
+    bundles.sort_by_key(|nets| std::cmp::Reverse(nets.len()));
+    let middle = |points: Vec<V2>| V2::new((points.iter().map(|p| i64::from(p.x)).sum::<i64>() / points.len() as i64) as i32, (points.iter().map(|p| i64::from(p.y)).sum::<i64>() / points.len() as i64) as i32);
+    bundles.truncate(20);
+    let mut with_room = None;
+    let mut settles = false;
+    let mut waiting = std::collections::VecDeque::from(bundles);
+    while let Some(shared) = waiting.pop_front() {
+        unroute(s, |net| shared.contains_key(&net));
+        let (from, to) = (middle(shared.values().map(|(_, from, _)| *from).collect()), middle(shared.values().map(|(.., to)| *to).collect()));
+        let head = part_way(from, to);
+        frame_routes(s, kelvin_engine::geom::box2::Box2I::from_size(head, V2::ZERO).inflated_by((f64::from(to.x - from.x).hypot(f64::from(to.y - from.y)) * 0.7) as i32));
+        let items: Vec<String> = shared.values().map(|(pad, ..)| pad.to_string()).collect();
+        if !step(s, "route.start_ribbon", json!({ "at": [from.x, from.y], "items": items, "layer": layer, "mode": "walkaround" })) {
+            continue;
+        }
+        step(s, "route.move", json!({ "at": [head.x, head.y] }));
+        if let Some(r) = route(s) {
+            r.cursor = Some((head, None));
+            if r.blocked.is_none() && (settles || !r.ghost.items.is_empty()) {
+                return;
+            }
+            if r.blocked.is_none() {
+                with_room.get_or_insert(shared);
+            }
+        }
+        step(s, "route.cancel", json!({}));
+        if waiting.is_empty() && !settles {
+            settles = true;
+            waiting.extend(with_room.take());
+        }
+    }
+    eprintln!("kelvin: scene set-up route-ribbon: no bundle of two parts has room for a ribbon");
 }
 
 fn add_obstacles(s: &mut State, text: String, fill: bool) {
@@ -468,21 +578,74 @@ fn scene_drag(s: &mut State, free_angle: bool, mode: &str) {
     }
 }
 
-fn scene_drag_footprint(s: &mut State, layer: &str, mode: &str) {
-    let Some((id, at)) = s.board().and_then(|board| {
-        board.footprints.iter().find_map(|footprint| {
-            let joined = footprint.pads.iter().any(|pad| {
-                board.tracks.iter().any(|t| matches!(t, BoardTrack::Track(t) if t.start == pad.pos || t.end == pad.pos))
-            });
-            joined.then_some((footprint.uuid, footprint.pos))
-        })
+fn scene_drag_pair(s: &mut State, mode: &str) {
+    let Some(candidates) = s.board().map(|board| {
+        let ordinary = 3e6..12e6;
+        let paired = |net: i32| board.net_name(net).ends_with(['P', 'N', '+', '-']);
+        let tracks = board.tracks.iter().filter_map(|track| if let BoardTrack::Track(track) = track { Some(track) } else { None });
+        let long = tracks.filter(|track| paired(track.net) && ordinary.contains(&f64::from((track.end - track.start).euclidean_norm())));
+        long.map(|track| (track.uuid, board.layer_name(track.layer), track.start + (track.end - track.start) / 2.0, (track.end - track.start) / 5.0)).collect::<Vec<_>>()
     }) else {
         return;
     };
-    s.set_selection(std::iter::once(id).collect());
-    if step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": false, "mode": mode })) {
-        step(s, "route.move", json!({ "at": [at.x + 2_000_000, at.y + 1_500_000] }));
+    for (id, layer, at, along) in candidates {
+        if !step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "mode": mode, "pair": true })) {
+            continue;
+        }
+        for part in [1.0, -1.0, 0.5, -0.5, 0.2, -0.2] {
+            let to = V2::new(at.x - (f64::from(along.y) * part) as i32, at.y + (f64::from(along.x) * part) as i32);
+            step(s, "route.move", json!({ "at": [to.x, to.y] }));
+            let both = s.engine.as_ref().and_then(|engine| engine.route_preview()).is_some_and(|preview| preview.items.len() > 1);
+            if both && route(s).is_some_and(|r| r.blocked.is_none()) {
+                frame_routes(s, kelvin_engine::geom::box2::Box2I::from_size(to, V2::ZERO).inflated_by(6_000_000));
+                s.ui.pointer = Some([595.0, 400.0]);
+                if let Some(r) = route(s) {
+                    r.cursor = Some((to, None));
+                }
+                return;
+            }
+        }
+        step(s, "route.cancel", json!({}));
     }
+    eprintln!("kelvin: scene set-up route drag-pair: no pair moves freely");
+}
+
+fn scene_drag_footprint(s: &mut State, layer: &str, mode: &str) {
+    let small = |footprint: &&kelvin_engine::pcb::shared::Shared<kelvin_engine::pcb::footprint::Footprint>| (2..=16).contains(&footprint.pads.len()) && !footprint.locked;
+    let Some(candidates) = s.board().map(|board| {
+        let joined = |pos: V2| board.tracks.iter().any(|t| matches!(t, BoardTrack::Track(t) if t.start == pos || t.end == pos));
+        let traced = board.footprints.iter().filter(small).filter(|footprint| footprint.pads.iter().filter(|pad| joined(pad.pos)).count() >= 2);
+        let near = traced.filter_map(|footprint| {
+            let others = board.footprints.iter().filter(small).filter(|other| other.uuid != footprint.uuid && other.layer == footprint.layer);
+            let nearest = others.map(|other| other.pos).min_by_key(|pos| (*pos - footprint.pos).squared_euclidean_norm())?;
+            Some((footprint.uuid, footprint.pos, nearest))
+        });
+        near.collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    let active = s.tools.active.take();
+    for (id, at, neighbour) in candidates {
+        s.tools.active = Some(Active::Route(Route { dragging: true, drag_footprints: vec![id], ..Route::default() }));
+        s.set_selection(std::iter::once(id).collect());
+        let head = V2::new(at.x + (neighbour.x - at.x) / 2, at.y + (neighbour.y - at.y) / 2);
+        if !step(s, "route.drag", json!({ "at": [at.x, at.y], "items": [id.to_string()], "layer": layer, "free_angle": false, "mode": mode })) {
+            continue;
+        }
+        step(s, "route.move", json!({ "at": [head.x, head.y], "push_parts": true }));
+        let pushed = s.engine.as_ref().is_some_and(|engine| engine.route_moved_parts().len() > 1);
+        if pushed && route(s).is_some_and(|r| r.blocked.is_none()) {
+            frame_routes(s, kelvin_engine::geom::box2::Box2I::from_size(head, V2::ZERO).inflated_by(9_000_000));
+            s.ui.pointer = Some([595.0, 400.0]);
+            if let Some(r) = route(s) {
+                r.cursor = Some((head, None));
+            }
+            return;
+        }
+        step(s, "route.cancel", json!({}));
+    }
+    s.tools.active = active;
+    eprintln!("kelvin: scene set-up route drag-footprint: no part pushes another");
 }
 
 pub fn settings_scene(s: &mut State, mode: &str) {

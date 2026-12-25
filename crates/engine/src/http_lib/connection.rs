@@ -8,6 +8,7 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::import::easyedapro::json::type_name;
 use crate::sch::common::LibId;
 
@@ -68,11 +69,11 @@ fn json_bool_field(value: &Value, default: bool) -> bool {
     }
 }
 
-fn json_str<'a>(json: &'a Value, key: &str) -> Result<&'a str, String> {
+fn json_str<'a>(json: &'a Value, key: &str) -> Result<&'a str, IoError> {
     match json.get(key) {
         Some(Value::String(text)) => Ok(text),
-        Some(other) => Err(format!("[json.exception.type_error.302] type must be string, but is {}", type_name(other))),
-        None => Err(format!("[json.exception.out_of_range.403] key '{key}' not found")),
+        Some(other) => Err(IoError::new(format!("[json.exception.type_error.302] type must be string, but is {}", type_name(other)))),
+        None => Err(IoError::new(format!("[json.exception.out_of_range.403] key '{key}' not found"))),
     }
 }
 
@@ -85,7 +86,7 @@ pub(crate) fn json_empty(value: &Value) -> bool {
     }
 }
 
-fn set_part_id_name_and_metadata(part_json: &Value, part: &mut HttpLibPart) -> Result<(), String> {
+fn set_part_id_name_and_metadata(part_json: &Value, part: &mut HttpLibPart) -> Result<(), IoError> {
     part.id = json_str(part_json, "id")?.to_string();
     part.name = if part_json.get("name").is_some() { json_str(part_json, "name")?.to_string() } else { part.id.clone() };
     part.name = LibId::fix_illegal_chars(&part.name);
@@ -98,7 +99,7 @@ fn set_part_id_name_and_metadata(part_json: &Value, part: &mut HttpLibPart) -> R
     if let Some(filters) = part_json.get("footprint_filters") {
         let one = |value: &Value| match value {
             Value::String(text) => Ok(text.clone()),
-            other => Err(format!("[json.exception.type_error.302] type must be string, but is {}", type_name(other))),
+            other => Err(IoError::new(format!("[json.exception.type_error.302] type must be string, but is {}", type_name(other)))),
         };
         match filters {
             Value::Array(values) => {
@@ -285,7 +286,7 @@ impl HttpLibConnection {
         match (self.retriever)(url) {
             Ok(response) => Some(response),
             Err(error) => {
-                self.last_error.push_str(&error);
+                self.last_error.push_str(error.message());
                 None
             }
         }
@@ -309,9 +310,9 @@ impl HttpLibConnection {
         if body.is_empty() {
             self.last_error.push_str("KiCad received an empty response!\n");
         } else {
-            let outcome: Result<bool, String> = serde_json::from_str::<Value>(&body).map_err(|error| error.to_string()).and_then(|response| {
-                let categories = response.get("categories").ok_or_else(|| "[json.exception.out_of_range.403] key 'categories' not found".to_string())?;
-                let parts = response.get("parts").ok_or_else(|| "[json.exception.out_of_range.403] key 'parts' not found".to_string())?;
+            let outcome: Result<bool, IoError> = serde_json::from_str::<Value>(&body).map_err(|error| IoError::new(error.to_string())).and_then(|response| {
+                let categories = response.get("categories").ok_or(IoError::new("[json.exception.out_of_range.403] key 'categories' not found"))?;
+                let parts = response.get("parts").ok_or(IoError::new("[json.exception.out_of_range.403] key 'parts' not found"))?;
                 Ok(!json_empty(categories) && !json_empty(parts))
             });
             match outcome {
@@ -337,8 +338,8 @@ impl HttpLibConnection {
         if !self.check_server_response(status) {
             return false;
         }
-        let parsed: Result<(Vec<HttpLibCategory>, BTreeMap<String, String>), String> = serde_json::from_str::<Value>(&body)
-            .map_err(|error| error.to_string())
+        let parsed: Result<(Vec<HttpLibCategory>, BTreeMap<String, String>), IoError> = serde_json::from_str::<Value>(&body)
+            .map_err(|error| IoError::new(error.to_string()))
             .and_then(|response| {
                 let items: Vec<&Value> = match &response {
                     Value::Array(items) => items.iter().collect(),
@@ -385,7 +386,7 @@ impl HttpLibConnection {
             return None;
         }
         let mut fetched = HttpLibPart::default();
-        let parsed: Result<(), String> = serde_json::from_str::<Value>(&body).map_err(|error| error.to_string()).and_then(|response| {
+        let parsed: Result<(), IoError> = serde_json::from_str::<Value>(&body).map_err(|error| IoError::new(error.to_string())).and_then(|response| {
             fetched.last_cached = now_seconds();
             set_part_id_name_and_metadata(&response, &mut fetched)?;
             let in_order = serde_json::from_str::<DetailInDocumentOrder>(&body).ok().and_then(|detail| detail.fields);
@@ -407,7 +408,7 @@ impl HttpLibConnection {
         }
         let url = format!("{}parts/category/{}.json", self.source.root_url, category.id);
         let (_, body) = self.retrieve(&url)?;
-        let parsed: Result<Vec<HttpLibPart>, String> = serde_json::from_str::<Value>(&body).map_err(|error| error.to_string()).and_then(|response| {
+        let parsed: Result<Vec<HttpLibPart>, IoError> = serde_json::from_str::<Value>(&body).map_err(|error| IoError::new(error.to_string())).and_then(|response| {
             let items: Vec<&Value> = match &response {
                 Value::Array(items) => items.iter().collect(),
                 Value::Object(members) => members.values().collect(),

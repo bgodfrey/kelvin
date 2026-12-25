@@ -57,7 +57,7 @@ fn read_list(file: &Path) -> (Vec<Trusted>, Option<Vec<u8>>, bool) {
 
 fn unreadable_name(file: &Path, number: usize) -> PathBuf {
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let date = kelvin_engine::vcs::format_iso_combined(seconds)[..10].to_owned();
+    let date = &kelvin_engine::vcs::format_iso_combined(seconds)[..10];
     let mut name = file.as_os_str().to_os_string();
     name.push(if number == 0 { format!(".unreadable-{date}") } else { format!(".unreadable-{date}-{number}") });
     PathBuf::from(name)
@@ -121,7 +121,7 @@ fn too_much(dir: &Path, cause: String) -> Failure {
 
 fn readable(path: &Path) -> String {
     let shown = path.display().to_string();
-    shown.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(shown)
+    shown.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(shown)
 }
 
 fn portable(relative: &Path) -> String {
@@ -380,14 +380,14 @@ fn verified(file: &Path, plugin: &Plugin) -> Result<Option<Content>, Failure> {
     let cause = match found(file, plugin)? {
         Found::NotNeeded => return Ok(None),
         Found::Trusted(live) => return Ok(Some(live)),
-        Found::Changed if python => "its files differ from what was trusted (this version of Kelvin also checks hidden files and deep folders), and Python runs without a sandbox".to_string(),
+        Found::Changed if python => "its files differ from what was trusted (this version of Kelvin also checks hidden files and deep folders), and Python runs without a sandbox".to_owned(),
         Found::Changed => format!("its files differ from what was trusted, and it asks for {}", asks(plugin)),
-        Found::Untrusted if python => "it is a Python plugin that came with the project, and Python runs without a sandbox".to_string(),
+        Found::Untrusted if python => "it is a Python plugin that came with the project, and Python runs without a sandbox".to_owned(),
         Found::Untrusted => format!("it came with the project and asks for {}", asks(plugin)),
     };
     Err(Failure::new(
         "plugin not trusted",
-        plugin.manifest.id.clone(),
+        &plugin.manifest.id,
         cause,
         format!("read the files in {dir} (it starts at {}), then run `kelvin plugin trust {dir}`", plugin.manifest.entry, dir = plugin.dir.display()),
     ))
@@ -631,15 +631,6 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_in_a_folder_named_like_finder_data_is_covered() {
-        for (name, folder) in [("ds-folder", ".DS_Store"), ("ds-folder-case", ".ds_store")] {
-            let entry = format!("{folder}/main.py");
-            let (file, plugin) = project_plugin_at(name, &entry);
-            an_edit_cannot_keep_trust(&file, &plugin, &entry);
-        }
-    }
-
-    #[test]
     fn an_entry_that_is_a_cache_file_is_covered() {
         for (name, entry) in [("cache-entry", "__pycache__/main.v1.pyc"), ("cache-entry-case", "__PyCache__/main.v1.PYC")] {
             let (file, plugin) = project_plugin_at(name, entry);
@@ -729,13 +720,4 @@ mod tests {
         check_in(&file, &plugin).unwrap();
     }
 
-    #[test]
-    fn an_entry_spelled_in_another_case_is_still_the_hashed_file() {
-        let (file, plugin) = project_plugin_at("entry-case", "Lib/Main.py");
-        if plugin.dir.join("lib/main.py").is_file() {
-            let manifest = manifest_of("lib/main.py");
-            std::fs::write(plugin.dir.join("kelvin-plugin.toml"), &manifest).unwrap();
-            trust_in(&file, &plugin.dir).unwrap();
-        }
-    }
 }

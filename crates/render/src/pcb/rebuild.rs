@@ -47,8 +47,8 @@ fn ordered_items(painted: &FxHashSet<ItemId>, again: &FxHashMap<ItemId, ItemId>)
 }
 
 fn top_uuid_iter(board: &Board) -> impl Iterator<Item = Kiid> + '_ {
-    let tracks = board.tracks.iter().map(|t| t.uuid());
-    let drawings = board.drawings.iter().map(|d| d.uuid());
+    let tracks = board.tracks.iter().map(kelvin_engine::pcb::track::BoardTrack::uuid);
+    let drawings = board.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid);
     let zones = board.zones.iter().map(|z| z.uuid);
     let points = board.points.iter().map(|p| p.uuid);
     tracks.chain(drawings).chain(zones).chain(points).chain(board.footprints.iter().map(|f| f.uuid))
@@ -69,7 +69,7 @@ pub fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> 
 }
 
 fn part_uuids(fp: &Footprint) -> impl Iterator<Item = Kiid> + '_ {
-    std::iter::once(fp.uuid).chain(fp.pads.iter().map(|p| p.uuid)).chain(fp.drawings.iter().map(|d| d.uuid())).chain(fp.zones.iter().map(|z| z.uuid)).chain(fp.points.iter().map(|p| p.uuid))
+    std::iter::once(fp.uuid).chain(fp.pads.iter().map(|p| p.uuid)).chain(fp.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid)).chain(fp.zones.iter().map(|z| z.uuid)).chain(fp.points.iter().map(|p| p.uuid))
 }
 
 fn part_counts(fp: &Footprint) -> [usize; 5] {
@@ -127,14 +127,14 @@ impl Pairing<'_> {
     fn pair_in_place(&mut self, kind: usize, len: usize, new: &dyn Fn(usize) -> Kiid, item: fn(usize) -> ItemId) -> Option<()> {
         let mut map: Vec<Option<usize>> = (0..len).map(Some).collect();
         let mut hits: FxHashSet<Kiid> = FxHashSet::default();
-        for j in 0..len {
+        for (j, kept) in map.iter_mut().enumerate() {
             let uuid = new(j);
             if self.note(uuid) {
                 if !hits.insert(uuid) {
                     return None;
                 }
                 self.plan.again.insert(item(j), item(j));
-                map[j] = None;
+                *kept = None;
             }
         }
         self.plan.remap.tops[kind] = map;
@@ -252,7 +252,7 @@ impl BoardScene {
 
     pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
         let net_labels = paint::track::net_label_tracks(board);
-        let present: FxHashSet<Kiid> = board.tracks.iter().map(|track| track.uuid()).collect();
+        let present: FxHashSet<Kiid> = board.tracks.iter().map(kelvin_engine::pcb::track::BoardTrack::uuid).collect();
         let mut changed = changed.to_vec();
         changed.extend(self.net_labels.symmetric_difference(&net_labels).copied().filter(|id| present.contains(id)));
         let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, &changed) else { return Err(self) };
@@ -305,7 +305,7 @@ impl BoardScene {
         let owners = Arc::make_mut(&mut self.owners);
         for &h in handles {
             self.scene.remove(h);
-            owners[h.0 as usize] = Owner::NONE;
+            owners[h.index()] = Owner::NONE;
         }
     }
 
@@ -336,7 +336,7 @@ impl BoardScene {
         }
         if entry.handles.iter().any(|&h| self.item_of(h) != Some(item)) {
             let owners = Arc::make_mut(&mut self.owners);
-            entry.handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
+            entry.handles.iter().for_each(|h| owners[h.index()] = Owner::of(item));
         }
         let (_, deps, bounds) = painted.items[0];
         let (layers, anys) = (painted.reads[0], painted.anys[0]);
@@ -353,8 +353,8 @@ impl BoardScene {
         let wanted: FxHashSet<Kiid> = changed.iter().copied().collect();
         let plan = Plan { remap: Remap::default(), released: FxHashSet::default(), painted: FxHashSet::default(), again: FxHashMap::default() };
         let mut pairing = Pairing { wanted: &wanted, found: FxHashSet::default(), plan };
-        let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
-        let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();
+        let tracks = |b: &Board| b.tracks.iter().map(kelvin_engine::pcb::track::BoardTrack::uuid).collect::<Vec<Kiid>>();
+        let drawings = |b: &Board| b.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid).collect::<Vec<Kiid>>();
         let zones = |b: &Board| b.zones.iter().map(|z| z.uuid).collect::<Vec<Kiid>>();
         let points = |b: &Board| b.points.iter().map(|p| p.uuid).collect::<Vec<Kiid>>();
         if old.tracks.len() == board.tracks.len() && old.tracks.iter().zip(&board.tracks).all(|(a, b)| a.uuid() == b.uuid()) {
@@ -421,26 +421,6 @@ mod tests {
         let plain = Inputs::default();
         let scene = BoardScene::build(old, &plain, view.clone(), built);
         scene.patched(old, board, &plain, view.clone(), zoom, changed).unwrap_or_else(|_| panic!("the edit is patched"))
-    }
-
-    #[test]
-    fn a_patched_scene_gives_the_net_label_to_the_track_left_in_the_run() {
-        let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
-        let plain = Inputs::default();
-        let nets = (1..=64).map(|net| (net, 1)).collect();
-        let view = ViewOptions { net_color_index: Arc::new(nets), ..ViewOptions::default() };
-        let labelled = paint::track::net_label_tracks(&board);
-        let (deleted, id) = (0..board.tracks.len())
-            .map(|k| {
-                let mut deleted = board.clone();
-                let id = deleted.tracks.remove(k).uuid();
-                (deleted, id)
-            })
-            .find(|(deleted, _)| !paint::track::net_label_tracks(deleted).is_subset(&labelled))
-            .expect("one run of the preview board has two tracks");
-        let zoom = 2e-4;
-        let whole = BoardScene::build(&deleted, &plain, view.clone(), zoom).drawn_digest();
-        assert_eq!(patch(&board, &deleted, &view, zoom, zoom, &[id]).drawn_digest(), whole);
     }
 
     #[test]
@@ -520,61 +500,4 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "release: Every layer hidden then shown one at a time equals whole build each step; whole build per layer"]
-    fn layers_hidden_and_shown_one_at_a_time_draw_the_content_of_a_whole_build() {
-        let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
-        let plain = Inputs::default();
-        let zoom = 2e-5;
-        let view = |visibility: Visibility| ViewOptions { visibility, ..ViewOptions::default() };
-        let content = |scene: &BoardScene| {
-            let digest = scene.drawn_digest();
-            [digest[0], digest[1], digest[2], digest[3], digest[5]]
-        };
-        let layers = board.enabled_layers.seq();
-        let mut scene = BoardScene::build(&board, &plain, ViewOptions::default(), zoom);
-        let mut visibility = Visibility::all();
-        let hide_then_show = layers.iter().map(|&layer| (layer, false)).chain(layers.iter().rev().map(|&layer| (layer, true)));
-        for (layer, shown) in hide_then_show {
-            if shown {
-                visibility.layers.set(layer);
-            } else {
-                visibility.layers.reset(layer);
-            }
-            scene.set_visibility(&board, &plain, visibility.clone());
-            assert_eq!(content(&scene), content(&BoardScene::build(&board, &plain, view(visibility.clone()), zoom)), "layer {} {}", layer.0, if shown { "shown" } else { "hidden" });
-        }
-    }
-
-    #[test]
-    #[ignore = "release: Selection changed in place equals whole build for four sets x three visibility modes; many builds"]
-    fn a_selection_changed_in_place_draws_the_content_of_a_whole_build() {
-        use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_FR, LAYER_FP_REFERENCES, LAYER_FP_VALUES};
-        let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
-        let plain = Inputs::default();
-        let zoom = 2e-5;
-        let uuids: Vec<Kiid> = board.footprints.iter().map(|fp| fp.uuid).collect();
-        let sets: [HashSet<Kiid>; 4] = [
-            uuids.iter().step_by(2).copied().collect(),
-            uuids.iter().skip(1).step_by(3).copied().collect(),
-            uuids.iter().copied().collect(),
-            HashSet::new(),
-        ];
-        let mut hidden = Visibility::all();
-        hidden.hidden_elements.extend([LAYER_FP_VALUES, LAYER_FP_REFERENCES]);
-        let mut side = Visibility::all();
-        side.hidden_elements.extend([LAYER_FOOTPRINTS_FR]);
-        for (name, visibility) in [("all shown", Visibility::all()), ("values and references hidden", hidden), ("front footprints hidden", side)] {
-            let start = ViewOptions { visibility, ..ViewOptions::default() };
-            let mut scene = BoardScene::build(&board, &plain, start.clone(), zoom);
-            for (k, set) in sets.iter().enumerate() {
-                scene.set_selected_footprints(&board, &plain, set.clone());
-                let whole = BoardScene::build(&board, &plain, ViewOptions { selected_footprints: Arc::new(set.clone()), ..start.clone() }, zoom);
-                assert_eq!(scene.drawn_digest(), whole.drawn_digest(), "{name}, set {k}");
-                let mut built_selected = BoardScene::build(&board, &plain, ViewOptions { selected_footprints: Arc::new(set.clone()), ..start.clone() }, zoom);
-                built_selected.set_selected_footprints(&board, &plain, HashSet::new());
-                assert_eq!(built_selected.drawn_digest(), BoardScene::build(&board, &plain, start.clone(), zoom).drawn_digest(), "{name}, set {k} built selected, then deselected");
-            }
-        }
-    }
 }

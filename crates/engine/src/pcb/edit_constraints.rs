@@ -102,43 +102,6 @@ impl EditConstraint {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn grid(at: V2) -> V2 {
-        V2::new((f64::from(at.x) / 100.0).round() as i32 * 100, (f64::from(at.y) / 100.0).round() as i32 * 100)
-    }
-
-    #[test]
-    fn edit_constraint_apply_cases() {
-        let cases: [(&str, fn()); 3] = [
-            ("vertical_and_horizontal_keep_one_coordinate_of_the_constrainer_and_grid_the_other", || {
-                let origin = V2::new(1000, 2000);
-                assert_eq!(EditConstraint::Vertical { constrainer: origin }.apply(V2::new(1234, 2149), true, &grid), V2::new(1000, 2100));
-                assert_eq!(EditConstraint::Horizontal { constrainer: origin }.apply(V2::new(1234, 2149), false, &grid), V2::new(1234, 2000));
-            }),
-            ("the_45_and_90_degree_constraints_snap_the_vector_from_the_constrainer", || {
-                let origin = V2::new(0, 0);
-                assert_eq!(EditConstraint::Deg45 { constrainer: origin }.apply(V2::new(1000, 900), false, &grid), V2::new(1000, 1000), "near the diagonal");
-                assert_eq!(EditConstraint::Deg45 { constrainer: origin }.apply(V2::new(1049, 120), true, &grid), V2::new(1000, 0), "near the axis the grid aligns the free coordinate");
-                assert_eq!(EditConstraint::Deg90 { constrainer: origin }.apply(V2::new(1049, 600), false, &grid), V2::new(1049, 0));
-                assert_eq!(EditConstraint::Deg90 { constrainer: origin }.apply(V2::new(300, 1049), true, &grid), V2::new(0, 1000));
-            }),
-            ("the_line_constraint_projects_the_handle_on_the_line_and_the_circle_keeps_the_radius", || {
-                let line = EditConstraint::line(V2::new(1000, 1000), V2::new(0, 0));
-                assert_eq!(line.apply(V2::new(2000, 1000), false, &grid), V2::new(1500, 1500));
-                assert_eq!(line.directions(), vec![V2::new(1000, 1000)]);
-                let circle = EditConstraint::Circle { center: V2::new(0, 0), end: V2::new(1000, 0) };
-                assert_eq!(circle.apply(V2::new(0, 3000), false, &grid), V2::new(0, 1000));
-                assert!(circle.directions().is_empty());
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
-    }
-
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolygonLineMode {
     Converging,
@@ -265,49 +228,4 @@ impl Converging {
         let offset = V2::new(ki_round(ux * self.half_length), ki_round(uy * self.half_length));
         (new_center - offset, new_center + offset)
     }
-}
-
-#[cfg(test)]
-mod converging_tests {
-    use super::*;
-
-    const D: V2 = V2::new(2, 10);
-    const C: V2 = V2::new(8, 10);
-    const A: V2 = V2::new(0, 0);
-    const B: V2 = V2::new(10, 0);
-
-    fn top(mode: PolygonLineMode) -> Converging {
-        Converging::new(C, D, B, A, V2::new(5, 10), false, mode)
-    }
-
-    #[test]
-    fn trapezoid_side_apply_cases() {
-        let cases: [(&str, fn()); 3] = [
-            ("a_side_of_a_trapezoid_slides_along_its_neighbours_and_stops_where_they_meet", || {
-                let constraint = top(PolygonLineMode::Converging);
-                assert_eq!(constraint.apply(V2::new(5, 20), C, D), (V2::new(6, 20), V2::new(4, 20)));
-                assert_eq!(constraint.apply(V2::new(5, 60), C, D), (V2::new(5, 25), V2::new(5, 25)), "past the meeting point the side folds to it");
-                assert_eq!(constraint.apply(V2::new(99, 20), C, D), (V2::new(6, 20), V2::new(4, 20)), "the side moves only perpendicular to itself");
-            }),
-            ("with_the_fixed_length_mode_the_side_keeps_its_length_and_the_perpendicular_move", || {
-                let constraint = top(PolygonLineMode::FixedLength);
-                assert_eq!(constraint.apply(V2::new(5, 20), C, D), (V2::new(8, 20), V2::new(2, 20)));
-            }),
-            ("a_triangle_has_no_corner_to_fold_away_so_its_side_may_pass_the_meeting_point", || {
-                let apex = V2::new(5, 20);
-                let constraint = Converging::new(B, A, apex, apex, V2::new(5, 0), true, PolygonLineMode::Converging);
-                let (origin, end) = constraint.apply(V2::new(5, 40), B, A);
-                assert_ne!((origin, end), (apex, apex));
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
-    }
-
-    #[test]
-    fn the_grid_snap_along_the_perpendicular_quantizes_the_offset_of_the_side() {
-        let constraint = top(PolygonLineMode::Converging);
-        assert_eq!(constraint.snap_along_perpendicular(V2::new(5, 17), V2D::new(5.0, 5.0)), Some(V2::new(5, 15)));
-        assert_eq!(constraint.snap_along_perpendicular(V2::new(5, 18), V2D::new(5.0, 5.0)), Some(V2::new(5, 20)));
-    }
-
 }

@@ -33,7 +33,7 @@ impl VertexPane {
 
     pub(super) fn active_point(&self) -> Option<(usize, kelvin_engine::geom::V2)> {
         let (row, _) = self.cell.unwrap_or(self.active);
-        self.rows.get(row).map(|point| (row, kelvin_engine::geom::V2::new(point[0] as i32, point[1] as i32)))
+        self.rows.get(row).map(|&[point_x, point_y]| (row, kelvin_engine::geom::V2::new(point_x as i32, point_y as i32)))
     }
 }
 
@@ -249,7 +249,7 @@ fn cell(s: &State, p: &VertexPane, at: usize, column: usize) -> El {
     }
     let shown = super::model::length(p.rows[at][axis], s.doc.cursor.units).0;
     let active = p.active == (at, axis);
-    let body = text(shown.clone()).font(ty::MONO).color(c.ink).min_w(0.0).truncate().help_when_truncated(shown.clone());
+    let body = text(&shown).font(ty::MONO).color(c.ink).min_w(0.0).truncate().help_when_truncated(&shown);
     sized(row().key(cell_key(at, axis)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().justify_end().gap(crate::theme::step::S1).radius(radius::TIP).child(body).child(suffix), column)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover).press(c.pressed)
@@ -296,7 +296,7 @@ pub(super) fn section(s: &State) -> Option<El> {
         let rows = col().key(ROWS).growth(GrowthSpec::default()).virtual_rows(p.rows.len(), ROW_H, grid_key, grid_row);
         crate::shell::chrome::scrolled(col().key("vertex-pane-rows-scroll").px(4.0).pb(4.0).shrink().max_h(ROW_H * 8.0)).child(rows)
     };
-    let status = p.status.as_ref().map(|message| row().px(12.0).py(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(text(message.clone()).font(ty::LABEL).color(c.error).wrap()));
+    let status = p.status.as_ref().map(|message| row().px(12.0).py(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(text(message).font(ty::LABEL).color(c.error).wrap()));
     let footer = row()
         .key("vertex-pane-actions")
         .px(12.0)

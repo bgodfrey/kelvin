@@ -31,14 +31,14 @@ impl Ipc2581Writer<'_> {
 
     pub(super) fn generate_layer_features(&mut self, step: NodeId) {
         let board = self.board;
-        let layers = board.enabled_layers.seq();
+        let layers = board.enabled_layers;
         let mut elements: BTreeMap<PcbLayerId, BTreeMap<i32, Vec<Feature>>> = BTreeMap::new();
         let mut push = |layer: PcbLayerId, net: i32, feature: Feature| elements.entry(layer).or_default().entry(net.max(0)).or_default().push(feature);
         for (index, track) in board.tracks.iter().enumerate() {
             match track {
                 BoardTrack::Via(via) => {
                     let flash = self.via_flash(index);
-                    for &layer in &layers {
+                    for layer in layers.seq() {
                         if flash(layer) {
                             push(layer, via.net, Feature::Track(index));
                         }
@@ -86,9 +86,9 @@ impl Ipc2581Writer<'_> {
                 }
             }
         }
-        let mut nets: Vec<(&str, i32)> = board.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
-        nets.sort();
-        for &layer in &layers {
+        let mut nets: Vec<(&str, i32)> = (0..).zip(board.nets.iter()).map(|(code, name)| (name.as_str(), code)).collect();
+        nets.sort_unstable();
+        for layer in layers.seq() {
             let layer_node = self.append_node(step, "LayerFeature");
             let layer_ref = self.layer_name_map.entry(layer).or_default().clone();
             self.add_attribute(layer_node, "layerRef", &layer_ref);
@@ -380,8 +380,7 @@ impl Ipc2581Writer<'_> {
                 let hole = self.append_node(set, "Hole");
                 self.add_attribute(hole, "name", &format!("H{hole_count}"));
                 hole_count += 1;
-                let diameter = self.float_val(self.scale * diameter as f64);
-                self.add_attribute(hole, "diameter", &diameter);
+                self.add_float_attribute(hole, "diameter", self.scale * f64::from(diameter));
                 self.add_attribute(hole, "platingStatus", plating);
                 self.add_attribute(hole, "plusTol", "0.0");
                 self.add_attribute(hole, "minusTol", "0.0");
@@ -431,12 +430,12 @@ impl Ipc2581Writer<'_> {
             let set = self.append_node(layer_node, "Set");
             for &index in vias {
                 let BoardTrack::Via(via) = &board.tracks[index] else { continue };
-                let radius = if hole { ki_round(via.drill_value(&self.board.legacy, self.board.net_name(via.net)) as f64 / 2.0) } else { ki_round(via.width(first) as f64 / 2.0) };
+                let radius = if hole { ki_round(f64::from(via.drill_value(&self.board.legacy, self.board.net_name(via.net))) / 2.0) } else { ki_round(f64::from(via.width(first)) / 2.0) };
                 let shape = circle_shape(crate::geom::V2::ZERO, crate::geom::V2::new(radius, 0));
                 let pad = self.append_node(set, "Pad");
                 let flash = self.via_flash(index);
                 self.add_padstack_for_via(pad, via, &flash);
-                self.add_location_node(pad, via.pos.x as f64, via.pos.y as f64);
+                self.add_location_node(pad, f64::from(via.pos.x), f64::from(via.pos.y));
                 self.add_shape(pad, &shape, None, false);
             }
         }

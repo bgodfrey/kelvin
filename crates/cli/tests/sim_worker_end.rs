@@ -33,7 +33,7 @@ fn contract_the_worker_process_is_gone_after_a_cancel_and_the_deadline_and_an_an
         assert!(answered < Duration::from_secs(1) && ended < WORKER_IS_GONE_WITHIN, "answered after {answered:?}, process gone after {ended:?}");
     });
 
-    let whole_call = Duration::from_secs(12);
+    let whole_call = Duration::from_secs(5);
     let started = Instant::now() - Duration::from_secs(2);
     let limits = Limits::since(started, whole_call, 2048 * MB);
     std::thread::scope(|scope| {
@@ -41,13 +41,13 @@ fn contract_the_worker_process_is_gone_after_a_cancel_and_the_deadline_and_an_an
         let worker = WorkerWatch::of_the_running_worker();
         let (said, answered) = running.join().unwrap();
         let ended = worker.ended_since(started);
-        assert!(matches!(&said, Err(Stop::Broken(why)) if why.contains("did not finish within 12 s")), "{said:?}");
+        assert!(matches!(&said, Err(Stop::Broken(why)) if why.contains("did not finish within 5 s")), "{said:?}");
         assert!(answered >= whole_call && answered < whole_call + Duration::from_secs(1), "the time before the start counts: {answered:?}");
         assert!(ended < whole_call + WORKER_IS_GONE_WITHIN, "process gone after {ended:?}");
     });
 
     let (endless, sheet) = project("timeout", "sim-lowpass");
-    let analysis = Request::of(&endless, "sim.run", json!({ "command": ".tran 10m 1000 0 1n", "timeout": 5 })).unwrap();
+    let analysis = Request::of(&endless, "sim.run", json!({ "command": ".tran 10m 1000 0 1n", "timeout": 1 })).unwrap();
     let said = run(&analysis, &sheet, Limits::since(Instant::now(), Duration::from_secs(120), 2048 * MB), &|| false);
     assert!(matches!(said, Err(Stop::Failed(_))), "the timeout of the analysis ends it, not the end of the call: {said:?}");
 }

@@ -83,10 +83,10 @@ pub fn footprint_pads_to_poly_set(
         match layer {
             F_MASK | B_MASK => {
                 let expansion = pad.solder_mask_expansion(board, Some(footprint), layer);
-                pad_clearance = pad_clearance + V2::new(expansion, expansion);
+                pad_clearance += V2::new(expansion, expansion);
             }
             F_PASTE | B_PASTE => {
-                pad_clearance = pad_clearance + pad.solder_paste_margin(board, Some(footprint), layer);
+                pad_clearance += pad.solder_paste_margin(board, Some(footprint), layer);
             }
             _ => {}
         }

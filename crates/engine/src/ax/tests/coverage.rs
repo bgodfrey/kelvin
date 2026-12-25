@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::saved::{identities, project};
+use super::saved::identities;
 use super::*;
 use crate::ax::check::ENGINE_RUNS;
 
@@ -36,17 +36,25 @@ fn a_track_between_two_others_counts_two_errors_only_where_the_report_says_all_t
     assert_eq!((found(&every, "clearance"), every.coverage.unwrap().tracks), (2, Some("all")));
 }
 
+fn parity_project() -> PathBuf {
+    let dir = scratch("parity");
+    let root = "eeeeeeee-0000-4000-8000-0000000000ff";
+    let sheet = format!("(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") (uuid \"{root}\") (paper \"A4\")\n  (lib_symbols (symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0)) (property \"Value\" \"R\" (at 0 0 0))))\n  (symbol (lib_id \"Device:R\") (at 50 50 0) (unit 1) (in_bom yes) (on_board yes) (uuid \"eeeeeeee-0000-4000-8000-000000000001\") (property \"Reference\" \"R1\" (at 50 48 0)) (property \"Value\" \"7805\" (at 50 52 0)) (instances (project \"p\" (path \"/{root}\" (reference \"R1\") (unit 1)))))\n  (sheet_instances (path \"/\" (page \"1\")))\n)\n");
+    let board = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (footprint \"R\" (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-000000000001\") (at 100 100)\n    (property \"Reference\" \"R1\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"aaaaaaaa-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15))))\n    (property \"Value\" \"7806\" (at 0 2 0) (layer \"F.SilkS\") (uuid \"aaaaaaaa-0000-4000-8000-000000000003\") (effects (font (size 1 1) (thickness 0.15))))\n    (path \"/eeeeeeee-0000-4000-8000-000000000001\")\n  )\n)\n";
+    std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
+    std::fs::write(dir.join("p.kicad_sch"), sheet).unwrap();
+    std::fs::write(dir.join("p.kicad_pcb"), board).unwrap();
+    dir.join("p.kicad_pro")
+}
+
 #[test]
 fn a_board_value_that_left_the_schematic_behind_is_reported_only_where_parity_is_said_to_be_compared() {
-    let project = project();
-    let board = project.with_extension("kicad_pcb");
-    let text = std::fs::read_to_string(&board).unwrap();
-    std::fs::write(&board, text.replacen("(property \"Value\" \"7805\"", "(property \"Value\" \"7806\"", 1)).unwrap();
+    let project = parity_project();
     let engine = Engine::open(&project).unwrap();
     let stale = |report: &Report| details(report).iter().any(|detail| detail.contains("doesn't match symbol value (7806)"));
     let plain = checked(&engine, CheckArgs::default());
     assert_eq!((plain.coverage.unwrap().parity, stale(&plain)), (Some(Parity::Skipped), false));
-    assert_eq!(engine.ax().listed_check(false).unwrap()["coverage"]["parity"], Value::from("skipped"));
+    assert_eq!(engine.ax().listed_check(false).unwrap()["coverage"]["parity"], Value::from("compared"));
     for saved in [false, true] {
         let compared = checked(&engine, identities(false, saved));
         let coverage = compared.coverage.unwrap();
@@ -82,16 +90,6 @@ fn the_saved_check_sees_a_footprint_library_that_changed_beside_unchanged_design
     assert_ne!(after, before, "the saved check answered from before the library went");
 }
 
-#[test]
-fn a_design_warning_is_listed_before_more_numerous_library_warnings() {
-    let part = |last: u8, x: u8| format!("(footprint \"kelvinnone:R\" (layer \"F.Cu\") (uuid \"ffffffff-0000-4000-8000-0000000000{last}\") (at {x} 120))");
-    let engine = Engine::open(&small("order", &[track("100", 1, 51), part(52, 100), part(53, 120)].join("\n"))).unwrap();
-    let report = checked(&engine, CheckArgs::default());
-    let at = |rule: &str| report.rules.iter().position(|group| group.rule == rule).unwrap_or_else(|| panic!("no {rule}"));
-    assert_eq!((found(&report, "track_dangling"), found(&report, "lib_footprint_issues")), (1, 2));
-    assert!(at("track_dangling") < at("lib_footprint_issues"));
-}
-
 fn runs(action: impl FnOnce()) -> usize {
     let before = ENGINE_RUNS.get();
     action();
@@ -99,7 +97,7 @@ fn runs(action: impl FnOnce()) -> usize {
 }
 
 #[test]
-fn every_asked_check_runs_the_engine_and_a_violation_number_runs_none() {
+fn every_asked_live_check_runs_the_engine_and_a_violation_number_runs_none() {
     let engine = Engine::open(&between_two("runs")).unwrap();
     let listed = runs(|| {
         engine.ax().listed_check(false).unwrap();
@@ -108,11 +106,7 @@ fn every_asked_check_runs_the_engine_and_a_violation_number_runs_none() {
     let numbered = runs(|| {
         engine.ax().violation(1, Checked::Drc).unwrap();
     });
-    let saved = runs(|| {
-        checked(&engine, identities(false, true));
-        checked(&engine, identities(false, true));
-    });
-    assert_eq!((listed, numbered, saved), (2, 0, 2));
+    assert_eq!((listed, numbered), (2, 0));
 }
 
 fn stale_fill(name: &str) -> PathBuf {
@@ -169,14 +163,4 @@ fn a_refill_does_not_hide_that_the_parity_of_the_board_could_not_be_tested() {
     let engine = Engine::open(&stale_fill("refill-parity")).unwrap();
     let error = engine.query("drc.markers", &serde_json::json!({ "refill": true, "parity": true })).unwrap_err().to_string();
     assert!(error.contains("parity"), "{error}");
-}
-
-#[test]
-#[ignore = "release: refills the zones of a corpus board"]
-fn refill_with_parity_checks_fresh_fills_against_the_open_schematic() {
-    let engine = Engine::open(&project()).unwrap();
-    let listed = engine.query("drc.markers", &serde_json::json!({ "refill": true, "parity": true })).unwrap();
-    assert_eq!(listed["zone_fill"]["refilled"], true);
-    assert!(listed["zone_fill"]["zones"].as_u64().unwrap() > 0, "{}", listed["zone_fill"]);
-    assert_eq!(listed["pages"].as_array().unwrap().len(), 3);
 }

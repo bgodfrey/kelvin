@@ -24,9 +24,9 @@ pub fn hover_net_at(s: &mut State, point: [f32; 2]) {
     }
 }
 
-fn connection_name_at(s: &State, point: [f32; 2]) -> Option<String> {
+fn connection_name_at(s: &State, [point_x, point_y]: [f32; 2]) -> Option<String> {
     let canvas = &s.canvases[SHEET];
-    let world = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
+    let world = canvas.world_at([f64::from(point_x), f64::from(point_y)]);
     let at = world.map(|v| v.round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64);
     let slop = (HIT_SLOP_POINTS / canvas.points_per_nm).round() as i64;
     let (engine, sheets) = (s.engine.as_ref()?, s.sheets.as_ref()?);
@@ -78,7 +78,7 @@ fn seed_bus(s: &mut State) -> bool {
 
 fn zoom_to_highlighted(s: &mut State) {
     let (name, current) = match s.sheets.as_ref() {
-        Some(sheets) => (sheets.highlighted.clone(), sheets.current),
+        Some(sheets) => (&sheets.highlighted, sheets.current),
         None => return,
     };
     let reply = s.engine.as_ref().and_then(|engine| engine.query("schematic.net_navigator", &json!({ "filter": "DATA" })).ok());

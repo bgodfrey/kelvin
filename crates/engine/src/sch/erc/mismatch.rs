@@ -157,8 +157,7 @@ pub fn has_duplicate_pins(symbol: &LibSymbol) -> bool {
             .then(pins[*a].unit.cmp(&pins[*b].unit))
             .then(a.cmp(b))
     });
-    logical.windows(2).any(|pair| {
-        let ((prev, prev_number), (next, next_number)) = (&pair[0], &pair[1]);
+    logical.array_windows().any(|[(prev, prev_number), (next, next_number)]| {
         let (prev_body, next_body) = (pins[*prev].body_style, pins[*next].body_style);
         prev_number == next_number && prev != next && !(prev_body != 0 && next_body != 0 && prev_body != next_body)
     })

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 gerbview/files.cpp (unarchiveFiles: the entries that wxZipInputStream gives, in archive order).
 
 use super::GerberError;
+use crate::project::zip::checksum_warning;
 
 const CENTRAL_HEADER: u32 = 0x0201_4b50;
 const END_OF_CENTRAL: u32 = 0x0605_4b50;
@@ -11,6 +12,7 @@ const DEFLATED: u16 = 8;
 pub struct ZipEntry {
     pub name: String,
     pub data: Vec<u8>,
+    pub warning: Option<String>,
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Result<u16, GerberError> {
@@ -92,14 +94,16 @@ fn read_entries(bytes: &[u8], fabrication: bool) -> Result<Vec<ZipEntry>, Gerber
             DEFLATED => miniz_oxide::inflate::decompress_to_vec(raw).map_err(|_| GerberError::Archive(format!("the zip entry {name} does not inflate")))?,
             other => return Err(GerberError::Archive(format!("the zip entry {name} uses compression method {other}"))),
         };
+        let warning = checksum_warning(&name, crc, &data, "layer");
         if fabrication {
-            let mut actual = flate2::Crc::new();
-            actual.update(&data);
-            if data.len() != size || actual.sum() != crc {
+            if data.len() != size {
                 return Err(invalid());
             }
+            if let Some(warning) = warning {
+                return Err(GerberError::Archive(warning));
+            }
         }
-        entries.push(ZipEntry { name, data });
+        entries.push(ZipEntry { name, data, warning });
     }
     if fabrication && (at != end || next_local != directory) {
         return Err(invalid());

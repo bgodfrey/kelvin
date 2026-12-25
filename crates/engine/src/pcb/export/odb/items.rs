@@ -102,7 +102,7 @@ impl Odb<'_> {
                 } else {
                     layer_name.contains("drill") || layer_name.contains("filling") || layer_name.contains("capping")
                 };
-                let geometry = Attr::Geometry(format!("VIA_RoundD{}", via.width(layer)));
+                let geometry = format!("VIA_RoundD{}", via.width(layer));
                 if hole {
                     self.add_via_drill_hole(features, via, layer);
                     features.record_feature_id(subnet, FeatureIdType::Hole);
@@ -112,7 +112,7 @@ impl Odb<'_> {
                     features.record_feature_id(subnet, FeatureIdType::Copper);
                     features.add_attribute_to_last(Attr::PadUsage(PadUsage::Via));
                 }
-                features.add_attribute_to_last(geometry);
+                features.add_attribute_to_last(Attr::Geometry(&geometry));
             }
         }
     }
@@ -140,20 +140,20 @@ impl Odb<'_> {
             pen_width = crate::font::text::pen_size_for_bold(attrs.size.x.min(attrs.size.y));
         }
         let pen_width = pen_width.abs();
-        let label = || Attr::String(line.to_string());
+        let label = Attr::String(line);
         for part in text_parts(&font, line, pos, &attrs) {
             match part {
                 TextPart::Strokes(points) => {
                     for (&start, &end) in points.iter().zip(points.iter().skip(1)) {
-                        features.add_feature_line(start, end, pen_width as i64);
-                        features.add_attribute_to_last(label());
+                        features.add_feature_line(start, end, i64::from(pen_width));
+                        features.add_attribute_to_last(label);
                     }
                 }
                 TextPart::Outline(chain) => {
                     let mut poly_set = ShapePolySet::new();
                     poly_set.add_outline(&chain);
                     features.add_contour(&poly_set, 0, FillType::FilledShape);
-                    features.add_attribute_to_last(label());
+                    features.add_attribute_to_last(label);
                 }
             }
         }
@@ -171,7 +171,7 @@ impl Odb<'_> {
             poly_set.fracture(true);
             for ii in 0..poly_set.outline_count() {
                 features.add_contour(&poly_set, ii, FillType::FilledShape);
-                features.add_attribute_to_last(Attr::String(shown.clone()));
+                features.add_attribute_to_last(Attr::String(&shown));
             }
         } else if text.base.multiline {
             let lines = split_lines(&shown);
@@ -194,14 +194,14 @@ impl Odb<'_> {
             poly_set.fracture(true);
             for ii in 0..poly_set.outline_count() {
                 features.add_contour(&poly_set, ii, FillType::FilledShape);
-                features.add_attribute_to_last(Attr::String(shown.clone()));
+                features.add_attribute_to_last(Attr::String(&shown));
             }
             return;
         }
         let rotation = textbox.text.angle;
         let lines = split_lines(&shown);
         let draw_pos = textbox_draw_pos(self.board, textbox, false);
-        let item = TextItem { shown_text: shown.clone(), draw_pos, attributes: attributes(&textbox.text, rotation) };
+        let item = TextItem { shown_text: shown, draw_pos, attributes: attributes(&textbox.text, rotation) };
         for (line, pos) in lines.iter().zip(item.line_positions(lines.len() as i32, &Metrics::DEFAULT)) {
             self.plot_text(features, pos, line, &textbox.text, rotation);
         }
@@ -294,7 +294,7 @@ impl Odb<'_> {
                 }
                 for (start, end, stroke) in draw_borders(self.board, table) {
                     if stroke.width > 0 {
-                        features.add_feature_line(start, end, stroke.width as i64);
+                        features.add_feature_line(start, end, i64::from(stroke.width));
                     }
                 }
             }

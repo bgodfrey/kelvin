@@ -282,7 +282,7 @@ pub fn report_reading(engine: &Engine, report: Report, read: &HashMap<PathBuf, V
     prove(engine, &mut finding, read);
     let (file, at, per_mm) = spot(engine, &finding);
     let note = format!("{AUTHOR}: {}", finding.claim);
-    let (x_mm, y_mm) = (at.x as f64 / per_mm, at.y as f64 / per_mm);
+    let (x_mm, y_mm) = (f64::from(at.x) / per_mm, f64::from(at.y) / per_mm);
     let mut added = None;
     let reply = |id: u32, finding: &Finding, dismissed: Option<String>| Reported { id, proven: finding.unproven.is_none(), not_proven_because: finding.unproven.clone(), dismissed_by_user: dismissed };
     Review::update(&sidecar(engine), |review| {

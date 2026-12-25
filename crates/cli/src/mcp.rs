@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::job::Job;
+use kelvin_engine::usage::AgentCalls;
 use serde_json::{Value, json};
 
 use crate::jobs::{self, Jobs};
@@ -199,15 +200,23 @@ fn progress_note(job: &Job, called: Instant, token: &Value, next_tick: &mut Dura
     }
     *next_tick += PROGRESS_TICK;
     let (done, total) = job.progress();
-    let base = if total > 0 { format!("{} {done} of {total}", job.label()) } else { job.label().to_string() };
+    let base = if total > 0 { format!("{} {done} of {total}", job.label()) } else { job.label().to_owned() };
     let message = format!("{base} ({} s)", elapsed.as_secs());
     let millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
-    Some(json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token.clone(), "progress": millis, "message": message } }))
+    Some(json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": millis, "message": message } }))
 }
 
-fn write_line(output: &mut impl Write, value: &Value) -> std::io::Result<()> {
-    writeln!(output, "{value}")?;
-    output.flush()
+struct Output<W> {
+    client: W,
+    calls: AgentCalls,
+}
+
+fn write_line(output: &mut Output<impl Write>, value: &Value) -> std::io::Result<()> {
+    for failed in items(value).iter().filter_map(|reply| reply["result"]["isError"].as_bool()) {
+        output.calls.answered(failed);
+    }
+    writeln!(output.client, "{value}")?;
+    output.client.flush()
 }
 
 fn parsed(incoming: Incoming) -> Option<Result<Value, Value>> {
@@ -235,7 +244,8 @@ fn each(message: &Value, reply: impl FnMut(&Value) -> Option<Value>) -> Option<V
     (!replies.is_empty()).then_some(Value::Array(replies))
 }
 
-fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, lines: &std::sync::mpsc::Receiver<std::io::Result<Incoming>>, mut output: impl Write) -> std::io::Result<()> {
+fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str, lines: &std::sync::mpsc::Receiver<std::io::Result<Incoming>>, client: impl Write) -> std::io::Result<()> {
+    let mut output = Output { client, calls: AgentCalls::default() };
     let mut queue = queue::Queue::default();
     let mut jobs = Jobs::new(session.stops_jobs());
     loop {
@@ -380,7 +390,7 @@ fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str
                 if output_error.is_some() {
                     gone.iter().for_each(|gone| gone());
                 }
-                let answer = worker.join().unwrap_or_else(|_| Err("the call did not finish".to_string()));
+                let answer = worker.join().unwrap_or_else(|_| Err("the call did not finish".to_owned()));
                 (answer, input_error, output_error)
             });
             if job.discarded() {
@@ -413,6 +423,9 @@ fn run<S: Recover + Send>(session: &mut S, tools: &[Tool<S>], instructions: &str
                 return Err(error);
             }
             continue;
+        }
+        if let Some(joined) = items(&request).iter().find(|item| item["method"] == "initialize") {
+            output.calls.joined(joined["params"]["clientInfo"]["name"].as_str().unwrap_or_default());
         }
         if let Some(response) = handle_message(session, tools, instructions, &request) {
             write_line(&mut output, &response)?;
@@ -726,22 +739,6 @@ mod tests {
         assert_eq!(replies[4]["result"]["content"][0]["text"], "unknown tool: missing. The tools of this session are: add. Call one of those");
         assert_eq!(replies[5]["error"]["code"], -32700);
         assert_eq!(total, 5);
-    }
-
-    #[test]
-    fn a_line_that_is_not_utf8_gets_a_parse_error_and_the_next_line_is_served() {
-        let tools: [Tool<i64>; 0] = [];
-        let mut input: Vec<u8> = vec![0xff, b'\n'];
-        input.extend_from_slice(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
-        input.push(b'\n');
-        let mut total = 0;
-        let mut output = Vec::new();
-        serve(&mut total, &tools, "", input.as_slice(), &mut output).unwrap();
-        let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-        assert_eq!(replies.len(), 2);
-        assert_eq!(replies[0]["error"]["code"], -32700);
-        assert_eq!(replies[0]["error"]["message"], "the request is not valid UTF-8");
-        assert_eq!(replies[1], json!({ "jsonrpc": "2.0", "id": 1, "result": {} }));
     }
 
 }

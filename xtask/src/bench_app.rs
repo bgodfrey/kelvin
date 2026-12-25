@@ -146,7 +146,7 @@ pub fn run(args: &[&str]) -> ExitCode {
             rows.push(measure_memory(&tools.app, adapter, board, project, if quick { 1 } else { MEMORY_RUNS }, &mut evidence));
         }
     }
-    let out = if quick { work.clone() } else { Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/speed") };
+    let out = if quick { work } else { Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/speed") };
     match write_scoreboard(&out, &rows, &splits, &evidence, busy) {
         Ok(()) => {
             println!("bench-app: wrote {} and {}", out.join("scoreboard-app.md").display(), out.join("scoreboard-app.json").display());
@@ -598,8 +598,8 @@ fn write_scoreboard(out: &Path, rows: &[Row], splits: &[Value], evidence: &[Stri
     let mut table = Vec::new();
     for row in rows {
         let figures = figures(row);
-        let cell = |value: Option<f64>| value.map_or("".to_string(), |value| format!("{value:.1}"));
-        let bar = row.bar.map_or("".to_string(), |bar| format!("{bar}"));
+        let cell = |value: Option<f64>| value.map_or(String::new(), |value| format!("{value:.1}"));
+        let bar = row.bar.map_or(String::new(), |bar| format!("{bar}"));
         md.push_str(&format!(
             "| {} | {} | {} | {} | {} | {} | {} | {} | {bar} | {} | {} |\n",
             row.measurement,
@@ -677,7 +677,7 @@ fn launch_sample(run: &Run, adapter: &Adapter, project: &Path, board: &Path, tok
     }
     let readback = pixels["headless_ms"].as_f64().filter(|ms| ms.is_finite() && *ms > 0.0).ok_or("invalid first readback time")?;
     let marker = unique("kelvin-launch ").map_err(|error| {
-        let reason = run.lines.iter().find(|(_, line)| line.starts_with("kelvin: launch probe")).map(|(_, line)| line.as_str()).unwrap_or("no probe diagnostic");
+        let reason = run.lines.iter().find(|(_, line)| line.starts_with("kelvin: launch probe")).map_or("no probe diagnostic", |(_, line)| line.as_str());
         format!("{error} ({reason})")
     })?;
     let mut sample: Value = serde_json::from_str(marker).map_err(|error| error.to_string())?;

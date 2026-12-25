@@ -169,7 +169,7 @@ pub fn convert_image_to_polygons(image: &Pixels, pixel_scale: V2D) -> BTreeMap<u
             let (top, bottom) = (f64::from(y) * pixel_scale.y, f64::from(y + 1) * pixel_scale.y);
             let mut chain = ShapeLineChain::new();
             for (px, py) in [(left, top), (right, top), (right, bottom), (left, bottom)] {
-                chain.append(V2::new(px as i32, py as i32), true);
+                chain.append(V2D::new(px, py).to_v2(), true);
             }
             chain.set_closed(true);
             color_polys.entry(color).or_default().add_outline(&chain);

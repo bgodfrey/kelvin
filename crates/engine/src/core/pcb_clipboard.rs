@@ -149,7 +149,7 @@ pub(super) fn footprint_text(board: &Board, footprint: &Footprint) -> String {
 
 pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -> Result<String, CommandError> {
     if ids.is_empty() {
-        return Err(CommandError::argument("ids", "the selection is empty".to_string()));
+        return Err(CommandError::bad_argument("ids", "the selection is empty"));
     }
     let board = design.pcb();
     let delta = match reference {
@@ -343,11 +343,11 @@ pub(super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     if mode == PasteMode::Unique {
         reannotate_duplicates(commit, &board_footprints, &pasted, &[])?;
     }
-    commit.output(json!({ "pasted": pasted.iter().map(ToString::to_string).collect::<Vec<_>>(), "skipped": skipped }));
+    commit.output(json!({ "pasted": pasted, "skipped": skipped }));
     Ok(())
 }
 
-fn set_reference(footprint: &mut Footprint, reference: &str) {
+pub(super) fn set_reference(footprint: &mut Footprint, reference: &str) {
     for field in footprint.fields.iter_mut().filter(|field| field.id == crate::pcb::text::FieldId::Reference) {
         field.text.base.text = reference.to_string();
     }

@@ -6,32 +6,20 @@ use crate::pcb::padstack::PadShape;
 use crate::pcb::units::ki_round;
 
 use super::model::{contains, wx, Bytes, FabmasterLayer, Fabmaster, FmPad, FmPadLayer};
-use super::read::{read_double, read_int, IoResult, NO_SECTION};
+use super::read::{read_double, read_int, IoResult, Section};
 
 const UNSELECTED_LAYER: i32 = -2;
 const USER_9: i32 = USER_1.0 + 16;
 
 impl Fabmaster {
-    pub fn process_pad_stack_layers(&mut self, row: usize) -> IoResult<i64> {
-        let mut rownum = row + 2;
-        if rownum >= self.rows.len() {
-            return Ok(NO_SECTION);
-        }
-        let header_len = self.rows[row].len();
-        let pad_num_col = self.get_col_from_name(row, "RECNUMBER")?;
-        let pad_lay_col = self.get_col_from_name(row, "LAYER")?;
-        while self.is_data_row(rownum) {
-            let cells = &self.rows[rownum];
-            if cells.len() != header_len {
-                let found = cells.len();
-                self.log_row_size(rownum, header_len, found);
-                rownum += 1;
+    pub fn process_pad_stack_layers(&mut self, section: &Section) -> IoResult<()> {
+        let cols = section.columns(["RECNUMBER", "LAYER"])?;
+        for (at, cells) in section.rows() {
+            if !self.row_fits(section, at, cells) {
                 continue;
             }
-            let pad_num = cells[pad_num_col].clone();
-            let pad_layer = cells[pad_lay_col].clone();
+            let [pad_num, pad_layer] = cols.map(|col| &cells[col]);
             if pad_layer == b"INTERNAL_PAD_DEF" || pad_layer == b"internal_pad_def" {
-                rownum += 1;
                 continue;
             }
             if pad_layer.first() == Some(&b'~') {
@@ -39,58 +27,31 @@ impl Fabmaster {
             }
             let layer = self.layers.entry(pad_layer.clone()).or_default();
             if layer.id == 0 {
-                layer.name = pad_layer;
-                layer.id = read_int(&pad_num);
+                layer.name = pad_layer.clone();
+                layer.id = read_int(pad_num);
                 layer.conductive = true;
             }
-            rownum += 1;
         }
-        Ok(0)
+        Ok(())
     }
 
-    pub fn process_pad_stacks(&mut self, row: usize) -> IoResult<i64> {
-        let mut rownum = row + 2;
-        if rownum >= self.rows.len() {
-            return Ok(NO_SECTION);
-        }
-        let header_len = self.rows[row].len();
-        let scale_factor = self.process_scale_factor(row + 1);
-        if scale_factor <= 0.0 {
-            return Ok(NO_SECTION);
-        }
-        let col = |name| self.get_col_from_name(row, name);
-        let pad_name_col = col("PADNAME")?;
-        let pad_num_col = col("RECNUMBER")?;
-        let pad_lay_col = col("LAYER")?;
-        let _pad_via_col = col("VIAFLAG")?;
-        let pad_shape_col = col("PADSHAPE1")?;
-        let pad_width_col = col("PADWIDTH")?;
-        let pad_height_col = col("PADHGHT")?;
-        let pad_xoff_col = col("PADXOFF")?;
-        let pad_yoff_col = col("PADYOFF")?;
-        let pad_shape_name_col = col("PADSHAPENAME")?;
-        while self.is_data_row(rownum) {
-            let cells = self.rows[rownum].clone();
-            rownum += 1;
-            let at = rownum - 1;
-            if cells.len() != header_len {
-                self.log_row_size(at, header_len, cells.len());
+    pub fn process_pad_stacks(&mut self, section: &Section, scale_factor: f64) -> IoResult<()> {
+        let cols = section.columns(["PADNAME", "RECNUMBER", "LAYER", "VIAFLAG", "PADSHAPE1", "PADWIDTH", "PADHGHT", "PADXOFF", "PADYOFF", "PADSHAPENAME"])?;
+        for (at, cells) in section.rows() {
+            if !self.row_fits(section, at, cells) {
                 continue;
             }
-            let pad_name = &cells[pad_name_col];
-            let pad_layer = &cells[pad_lay_col];
-            let pad_shape = &cells[pad_shape_col];
-            let pad_shapename = &cells[pad_shape_name_col];
+            let [pad_name, pad_num, pad_layer, _, pad_shape, pad_width, pad_height, pad_xoff, pad_yoff, pad_shapename] = cols.map(|col| &cells[col]);
             if pad_layer == b"INTERNAL_PAD_DEF" || pad_layer == b"internal_pad_def" {
                 continue;
             }
-            let recnum = ki_round(read_double(&cells[pad_num_col]));
+            let recnum = ki_round(read_double(pad_num));
             let layer = self.layers.get(pad_layer).map(|layer| (layer.conductive, layer.layerid));
             let pad = self.pads.entry(pad_name.clone()).or_insert_with(|| FmPad::new(pad_name.clone()));
             if pad_layer == b"~DRILL" {
                 let drill_hit = ki_round((read_double(pad_shape) * scale_factor).abs());
-                let drill_x = ki_round((read_double(&cells[pad_width_col]) * scale_factor).abs());
-                let drill_y = ki_round((read_double(&cells[pad_height_col]) * scale_factor).abs());
+                let drill_x = ki_round((read_double(pad_width) * scale_factor).abs());
+                let drill_y = ki_round((read_double(pad_height) * scale_factor).abs());
                 if drill_hit == 0 {
                     pad.drill = false;
                     continue;
@@ -111,8 +72,8 @@ impl Fabmaster {
             if pad_shape.is_empty() {
                 continue;
             }
-            let w = read_double(&cells[pad_width_col]) * scale_factor;
-            let h = read_double(&cells[pad_height_col]) * scale_factor;
+            let w = read_double(pad_width) * scale_factor;
+            let h = read_double(pad_height) * scale_factor;
             if w > 0.0 && layer.is_some_and(|(conductive, _)| conductive) {
                 pad.copper_layers.insert(pad_layer.clone());
             }
@@ -126,7 +87,7 @@ impl Fabmaster {
                     pad.bottom = true;
                 }
             }
-            if w > i32::MAX as f64 || h > i32::MAX as f64 {
+            if w > f64::from(i32::MAX) || h > f64::from(i32::MAX) {
                 self.log.error(&format!("Invalid pad size in row {at}."));
                 continue;
             }
@@ -136,8 +97,8 @@ impl Fabmaster {
             if pad_layer.first() == Some(&b'~') {
                 continue;
             }
-            let layer_x_offset = ki_round(read_double(&cells[pad_xoff_col]) * scale_factor);
-            let layer_y_offset = -ki_round(read_double(&cells[pad_yoff_col]) * scale_factor);
+            let layer_x_offset = ki_round(read_double(pad_xoff) * scale_factor);
+            let layer_y_offset = -ki_round(read_double(pad_yoff) * scale_factor);
             if recnum == 1 {
                 pad.x_offset = layer_x_offset;
                 pad.y_offset = layer_y_offset;
@@ -188,44 +149,28 @@ impl Fabmaster {
                 }
             }
         }
-        Ok((rownum - row) as i64)
+        Ok(())
     }
 
-    pub fn process_simple_layers(&mut self, row: usize) -> IoResult<i64> {
-        let mut rownum = row + 2;
-        if rownum >= self.rows.len() {
-            return Ok(NO_SECTION);
-        }
-        let header_len = self.rows[row].len();
-        let scale_factor = self.process_scale_factor(row + 1);
-        if scale_factor <= 0.0 {
-            return Ok(NO_SECTION);
-        }
-        let layer_class_col = self.get_col_from_name(row, "CLASS")?;
-        let layer_subclass_col = self.get_col_from_name(row, "SUBCLASS")?;
-        while self.is_data_row(rownum) {
-            let cells = &self.rows[rownum];
-            if cells.len() != header_len {
-                let found = cells.len();
-                self.log_row_size(rownum, header_len, found);
-                rownum += 1;
+    pub fn process_simple_layers(&mut self, section: &Section, _scale_factor: f64) -> IoResult<()> {
+        let cols = section.columns(["CLASS", "SUBCLASS"])?;
+        for (at, cells) in section.rows() {
+            if !self.row_fits(section, at, cells) {
                 continue;
             }
-            let subclass = cells[layer_subclass_col].clone();
-            let class = cells[layer_class_col].clone();
+            let [class, subclass] = cols.map(|col| &cells[col]);
             let layer = self.layers.entry(subclass.clone()).or_default();
-            layer.name = subclass;
+            layer.name = subclass.clone();
             layer.conductive = class == b"ANTI ETCH" || class == b"ETCH";
-            rownum += 1;
         }
-        Ok((rownum - row) as i64)
+        Ok(())
     }
 
     pub fn assign_layers(&mut self) {
         let mut layer_order: Vec<(i32, Bytes)> = Vec::new();
         let mut next_user_layer = USER_1.0;
         let mut warnings = Vec::new();
-        for (key, layer) in self.layers.iter_mut() {
+        for (key, layer) in &mut self.layers {
             layer.layerid = UNSELECTED_LAYER;
             let name = layer.name.as_slice();
             let back = contains(name, b"B");
@@ -270,42 +215,25 @@ impl Fabmaster {
         }
     }
 
-    pub fn process_layers(&mut self, row: usize) -> IoResult<i64> {
-        let mut rownum = row + 2;
-        if rownum >= self.rows.len() {
-            return Ok(NO_SECTION);
-        }
-        let header_len = self.rows[row].len();
-        let scale_factor = self.process_scale_factor(row + 1);
-        if scale_factor <= 0.0 {
-            return Ok(NO_SECTION);
-        }
-        let col = |name| self.get_col_from_name(row, name);
-        let layer_sort_col = col("LAYERSORT")?;
-        let layer_subclass_col = col("LAYERSUBCLASS")?;
-        let _layer_art_col = col("LAYERARTWORK")?;
-        let _layer_use_col = col("LAYERUSE")?;
-        let layer_cond_col = col("LAYERCONDUCTOR")?;
-        let _layer_er_col = col("LAYERDIELECTRICCONSTANT")?;
-        let _layer_rho_col = col("LAYERELECTRICALCONDUCTIVITY")?;
-        let layer_mat_col = col("LAYERMATERIAL")?;
-        while self.is_data_row(rownum) {
-            let cells = self.rows[rownum].clone();
-            rownum += 1;
-            if cells.len() != header_len {
-                self.log_row_size(rownum - 1, header_len, cells.len());
+    pub fn process_layers(&mut self, section: &Section, _scale_factor: f64) -> IoResult<()> {
+        let cols = section.columns([
+            "LAYERSORT", "LAYERSUBCLASS", "LAYERARTWORK", "LAYERUSE", "LAYERCONDUCTOR", "LAYERDIELECTRICCONSTANT", "LAYERELECTRICALCONDUCTIVITY", "LAYERMATERIAL",
+        ])?;
+        for (at, cells) in section.rows() {
+            if !self.row_fits(section, at, cells) {
                 continue;
             }
-            if cells[layer_mat_col] == b"AIR" {
+            let [sort, subclass, _, _, conductor, _, _, material] = cols.map(|col| &cells[col]);
+            if material == b"AIR" {
                 continue;
             }
             let mut layer = FabmasterLayer::default();
-            if cells[layer_subclass_col].is_empty() {
-                let prefix: &[u8] = if cells[layer_cond_col] != b"NO" { b"In.Cu" } else { b"Dielectric" };
-                layer.name = [prefix, cells[layer_sort_col].as_slice()].concat();
+            if subclass.is_empty() {
+                let prefix: &[u8] = if conductor == b"NO" { b"Dielectric" } else { b"In.Cu" };
+                layer.name = [prefix, sort].concat();
             }
             self.layers.entry(layer.name.clone()).or_insert(layer);
         }
-        Ok((rownum - row) as i64)
+        Ok(())
     }
 }

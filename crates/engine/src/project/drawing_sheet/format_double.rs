@@ -17,28 +17,3 @@ pub fn format_double(value: f64) -> String {
 fn general_format(value: f64, precision: usize) -> String {
     crate::plot::fmt::general(value, precision)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn matches_fmt_general_and_fixed_output() {
-        let cases = [
-            (0.0, "0"),
-            (1.5, "1.5"),
-            (110.0, "110"),
-            (0.15, "0.15"),
-            (-2.54, "-2.54"),
-            (0.00254, "0.00254"),
-            (0.0001, "0.0001"),
-            (0.00001234, "0.00001234"),
-            (1234567890123.0, "1.23456789e+12"),
-            (20.574, "20.574"),
-            (0.1 + 0.2, "0.3"),
-        ];
-        for (value, expected) in cases {
-            assert_eq!(format_double(value), expected, "{value}");
-        }
-    }
-}

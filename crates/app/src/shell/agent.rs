@@ -1,6 +1,7 @@
 use kelvin_engine::core::{Call, Diff, describe};
 use rune::{El, ScrollSpec, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::State;
@@ -43,7 +44,7 @@ pub(super) fn activity(tool: &str, args: &Value) -> String {
         "query" if args["name"].as_str().is_some_and(|name| name.starts_with("schematic.")) => "Reading the schematic",
         "summary" | "query" => "Reading the design",
         "find" => "Finding items in the design",
-        "edit" | "apply_batch" => return serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_or_else(|_| "Working".to_owned(), |calls| short(describe(&calls))),
+        "edit" | "apply_batch" => return Vec::<Call>::deserialize(&args["calls"]).map_or_else(|_| "Working".to_owned(), |calls| short(describe(&calls))),
         "execute" => "Running a script",
         "save" => "Saving the design",
         "undo" => "Taking the last change back",
@@ -76,7 +77,7 @@ pub fn presence(s: &State, session: &AgentSession) -> El {
         .role("status")
         .label(format!("{} is attached", session.name))
         .child(presence_dot(c, !pending))
-        .child(text(session.name.clone()).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(&session.name).font(ty::LABEL_STRONG).color(c.ink))
         .child(Cut::Tail.text(doing).font(ty::LABEL).color(c.ink_muted).shrink())
         .child(text(elapsed(session.elapsed_s)).font(ty::FIGURE).color(c.ink_muted))
 }
@@ -104,7 +105,7 @@ fn run_card(s: &State, card: &RunCard, width: f32, height: f32) -> El {
     let mut details = col().key("run-details").gap(4.0).padding(space::ROW_PAD);
     match &card.review {
         None => {
-            details = details.child(Cut::Tail.text(card.latest.clone()).font(ty::BODY_STRONG).color(c.ink))
+            details = details.child(Cut::Tail.text(&card.latest).font(ty::BODY_STRONG).color(c.ink))
                 .child(text("Comparing with the saved design…").font(ty::LABEL).color(c.ink_muted));
         }
         Some(Err(error)) => {
@@ -114,9 +115,9 @@ fn run_card(s: &State, card: &RunCard, width: f32, height: f32) -> El {
         }
         Some(Ok(review)) => {
             for line in &review.summaries {
-                details = details.child(text(line.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap());
+                details = details.child(text(line).font(ty::LABEL_STRONG).color(c.ink).wrap());
             }
-            let item = |line: &String| text(line.clone()).font(ty::LABEL).color(c.ink).wrap();
+            let item = |line: &String| text(line).font(ty::LABEL).color(c.ink).wrap();
             details = details.children(review.items.iter().take(2).map(item));
             for picture in &review.pictures {
                 let (w, h) = picture.size();

@@ -112,27 +112,4 @@ mod tests {
         crate::test_cases::run_cases(cases);
     }
 
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "release: holds and releases the key F24 on the desktop of the user with SendInput (no program uses F24): run C:/kelvin-build/run-interactive-tests.cmd one interactive_the_key_state_of_windows"]
-    fn interactive_the_key_state_of_windows_keeps_a_held_key_repeating_and_drops_a_repeat_after_the_release() {
-        use crate::shell::send_input::{key_down, key_up};
-        use std::time::Duration;
-        use windows::Win32::UI::Input::KeyboardAndMouse::VK_F24;
-        let mut real = AutoRepeat { last: LastKey::default(), down: os_key_is_down };
-        let f24 = Key::Function(24);
-        assert_eq!(os_key_is_down(0x87), Some(false), "the key is up before the test");
-        key_down(VK_F24);
-        std::thread::sleep(Duration::from_millis(40));
-        assert_eq!(os_key_is_down(0x87), Some(true), "the system reports the held key");
-        assert!(!real.stale(&f24, 1000), "the first press runs");
-        assert!(!real.stale(&f24, 1030), "a repeat of a held key runs");
-        key_up(VK_F24);
-        std::thread::sleep(Duration::from_millis(40));
-        assert_eq!(os_key_is_down(0x87), Some(false), "the system reports the released key");
-        assert!(real.stale(&f24, 1060), "a repeat that arrives after the release is dropped");
-        real.released();
-        assert!(!real.stale(&f24, 1070), "after the reset the next press is a first press");
-    }
 }

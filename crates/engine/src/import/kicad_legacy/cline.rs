@@ -66,7 +66,7 @@ impl CLine {
         let digits = pos;
         let mut value: i64 = 0;
         while self.at(pos).is_ascii_digit() {
-            value = (value * 10 + (self.at(pos) - b'0') as i64).min(i64::from(i32::MAX) + 1);
+            value = (value * 10 + i64::from(self.at(pos) - b'0')).min(i64::from(i32::MAX) + 1);
             pos += 1;
         }
         if pos == digits {
@@ -91,7 +91,7 @@ impl CLine {
         let digits = pos;
         let mut value: u64 = 0;
         while self.at(pos).is_ascii_hexdigit() {
-            value = (value * 16 + (self.at(pos) as char).to_digit(16).expect("a hex digit") as u64).min(u64::from(u32::MAX) + 1);
+            value = (value * 16 + u64::from((self.at(pos) as char).to_digit(16).expect("a hex digit"))).min(u64::from(u32::MAX) + 1);
             pos += 1;
         }
         if pos == digits {

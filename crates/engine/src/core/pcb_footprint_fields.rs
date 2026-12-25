@@ -90,7 +90,7 @@ fn footprint_field_table(engine: &Engine, args: &Args) -> Result<Value, CommandE
             held
         })
         .collect();
-    Ok(json!({ "footprint": id.to_string(), "fields": fields }))
+    Ok(json!({ "footprint": id, "fields": fields }))
 }
 
 fn size(row: &Value, key: &str) -> Result<i32, CommandError> {

@@ -41,6 +41,7 @@ pub(super) const IMPORT_GRAPHICS: CommandDef = CommandDef {
     args: &[
         ArgDef::new("file", ArgKind::Text, "The SVG or DXF file path; a relative name is relative to the project folder.").file(FileArg::Path).required(),
         ArgDef::new("layer", ArgKind::Text, "The layer for the graphics: a layer name of the board (or footprint), such as Dwgs.User.").required(),
+        ArgDef::new("source_layer", ArgKind::Text, "DXF only: import the shapes of this layer of the file alone. Omit for all layers."),
         ArgDef::new("scale", ArgKind::Number, "The import scale, positive.").default("1.0"),
         ArgDef::new("units", ArgKind::Text, "DXF only, for a file whose header gives no unit: Inches, Feet, Millimeters, Centimeter or Mils, matched without regard to case.").default("\"Inches\""),
         ArgDef::new("line_width", ArgKind::Number, "DXF only: the line width in millimetres for items that have none.").default("0.2"),
@@ -80,12 +81,12 @@ pub(super) struct Source {
 pub(super) fn read_source(design: &Design, args: &Args) -> Result<Source, CommandError> {
     let name = args.text("file");
     if name.is_empty() {
-        return Err(CommandError::argument("file", "Select a file to import.".to_string()));
+        return Err(CommandError::bad_argument("file", "Select a file to import."));
     }
     let path = Path::new(name);
     let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("");
     let Some(plugin) = import_mgr::get_plugin_by_ext(extension) else {
-        return Err(CommandError::argument("file", "There is no plugin to handle this file type: Kelvin imports SVG and DXF files.".to_string()));
+        return Err(CommandError::bad_argument("file", "There is no plugin to handle this file type: Kelvin imports SVG and DXF files."));
     };
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let data = std::fs::read(&path).map_err(|_| CommandError::argument("file", format!("Could not read '{name}'.")))?;
@@ -112,7 +113,7 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
     let board = holder.as_ref().unwrap_or_else(|| design.pcb());
     let scale = args.number("scale");
     if scale <= 0.0 {
-        return Err(CommandError::argument("scale", "Import scale must be a positive number.".to_string()));
+        return Err(CommandError::bad_argument("scale", "Import scale must be a positive number."));
     }
     let source = read_source(design, args)?;
     let dxf = source.dxf;
@@ -129,7 +130,7 @@ fn build(design: &Design, args: &Args) -> Result<Imported, CommandError> {
         importer.import_offset_mm = V2D::new(x as f64 / scale * iu_to_mm, y as f64 / scale * iu_to_mm);
     }
     if dxf {
-        import_gfx::import_dxf(&data, scale, &mut importer, unit);
+        import_gfx::import_dxf(&data, scale, &mut importer, unit, args.opt_text("source_layer"))?;
     } else {
         import_gfx::import_svg(&data, scale, &mut importer);
     }

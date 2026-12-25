@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 
@@ -39,12 +40,12 @@ pub fn can_read_board(path: &Path) -> bool {
     false
 }
 
-pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let mut board = Board::default();
     board.file_name = path.to_string_lossy().into_owned();
     let mut fabmaster = Fabmaster::new();
     if !fabmaster.read(path) {
-        return Err(format!("Could not read file {}", path.to_string_lossy()));
+        return Err(IoError::new(format!("Could not read file {}", path.to_string_lossy())));
     }
     let processed = fabmaster.process();
     if processed.is_ok() {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
 
@@ -15,6 +16,12 @@ impl Checkpoint {
     pub fn texts(&self) -> &BTreeMap<DocId, String> {
         &self.texts
     }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct BeforeRun {
+    run: Option<u64>,
+    texts: BTreeMap<PathBuf, Option<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +90,29 @@ impl Engine {
 
     pub fn agent_run(&self) -> Option<u64> {
         self.agent_run
+    }
+
+    pub(super) fn keep_files_of_run(&mut self) {
+        if self.agent_run.is_none() {
+            return;
+        }
+        if self.before_run.run != self.agent_run {
+            self.before_run = BeforeRun { run: self.agent_run, texts: BTreeMap::new() };
+        }
+        for doc in self.modified.iter().filter(|doc| matches!(doc, DocId::Board | DocId::Screen(_))) {
+            let file = self.design.file(*doc);
+            if !self.before_run.texts.contains_key(file) {
+                self.before_run.texts.insert(file.to_path_buf(), std::fs::read_to_string(file).ok());
+            }
+        }
+    }
+
+    pub fn saved_in_run(&self, file: &Path) -> bool {
+        self.agent_run.is_some() && self.before_run.run == self.agent_run && self.before_run.texts.contains_key(file)
+    }
+
+    pub fn text_before_run(&self, file: &Path) -> Option<String> {
+        if self.saved_in_run(file) { self.before_run.texts[file].clone() } else { std::fs::read_to_string(file).ok() }
     }
 
     pub(super) fn push_entry(&mut self, label: String, author: Author, pickers: Vec<Picker>, named: Named, dirty: Dirty) {

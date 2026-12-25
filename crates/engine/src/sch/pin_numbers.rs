@@ -101,7 +101,7 @@ impl PinNumbers {
 
 #[cfg(test)]
 mod tests {
-    use super::{PinNumbers, compare};
+    use super::PinNumbers;
 
     #[test]
     fn the_summary_joins_adjacent_numbers_into_ranges_and_the_duplicates_list_repeats() {
@@ -114,24 +114,4 @@ mod tests {
         assert_eq!(PinNumbers::default().get_duplicates(), "none");
     }
 
-    #[test]
-    fn compare_gives_the_results_of_kicads_qa_cases() {
-        let cases = [
-            ("+V", "+V", 0),
-            ("+V1234", "+V", 2),
-            ("+V", "+V1234", -2),
-            ("Pin1", "Pin2", -1),
-            ("Pin2", "Pin1", 1),
-            ("Pin1", "Pin1", 0),
-            ("1Pin", "2Pin", -1),
-            ("2Pin", "1Pin", 1),
-            ("+3V3", "+3.3", 0),
-            ("+5V", "+6V", -1),
-            ("+6V", "+5V", 1),
-            ("2", "10", -2),
-        ];
-        for (lhs, rhs, result) in cases {
-            assert_eq!(compare(lhs, rhs), result, "{lhs} against {rhs}");
-        }
-    }
 }

@@ -95,8 +95,8 @@ fn zoom_about(camera: &mut TrackBall, native: [f32; 2], factor: f32) -> bool {
         return false;
     }
     let applied = before / camera.zoom;
-    let ndc = [2.0 * native[0] / width - 1.0, 1.0 - 2.0 * native[1] / height];
+    let [ndc_x, ndc_y] = [2.0 * native[0] / width - 1.0, 1.0 - 2.0 * native[1] / height];
     let shift = 1.0 / applied - 1.0;
-    camera.pan([ndc[0] * camera.frustum.ratio * half_height * shift, ndc[1] * half_height * shift, 0.0]);
+    camera.pan([ndc_x * camera.frustum.ratio * half_height * shift, ndc_y * half_height * shift, 0.0]);
     true
 }

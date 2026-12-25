@@ -219,7 +219,7 @@ pub(super) fn finish(
     Ok((kept, short))
 }
 
-fn island_contact(board: &Board, data: &ConnectivityData, edge: &UnconnectedEdge, zone: ItemRef) -> Option<(ItemRef, V2)> {
+pub(super) fn island_contact(board: &Board, data: &ConnectivityData, edge: &UnconnectedEdge, zone: ItemRef) -> Option<(ItemRef, V2)> {
     let ItemRef::Zone(index) = zone else { return None };
     if board.zones[index as usize].is_teardrop_area() { return None; }
     let (at, pin) = if edge.source == zone { (edge.source_pos, edge.target_pos) } else { (edge.target_pos, edge.source_pos) };

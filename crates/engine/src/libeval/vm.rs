@@ -58,7 +58,7 @@ pub trait Resolver<F: EnvFamily>: Send + Sync {
         false
     }
 
-    fn reads_no_place(&self) -> bool {
+    fn reads_only_places(&self) -> bool {
         false
     }
 }

@@ -113,7 +113,7 @@ fn document(text: &str, stack: &[PathBuf], variables: &BTreeMap<String, String>,
     if named.is_absolute() && is_wild(&separated) {
         return Ok(Document::Choose(named));
     }
-    let file = if named.is_absolute() || named.is_file() { Some(named.clone()) } else { stack.iter().map(|directory| directory.join(&named)).find(|candidate| candidate.is_file()) };
+    let file = if named.is_absolute() || named.is_file() { Some(named) } else { stack.iter().map(|directory| directory.join(&named)).find(|candidate| candidate.is_file()) };
     match file.filter(|file| file.is_file()) {
         Some(file) => Ok(Document::File(file)),
         None => Err(format!("Documentation file '{separated}' not found.")),
@@ -242,26 +242,4 @@ mod tests {
     use super::*;
     
 
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "opens a text file in the program of the system on the desktop of the user and closes the window again: run C:/kelvin-build/run-interactive-tests.cmd one interactive_show_datasheet; do not touch the keyboard for 20 seconds"]
-    fn interactive_show_datasheet_opens_a_local_file_in_the_program_of_the_system() {
-        use crate::shell::send_input::{close_windows_titled_containing, visible_titles_containing, wait_for_title_containing};
-        let name = format!("kelvin-datasheet-{}", std::process::id());
-        let file = crate::test_ref::scratch("datasheet").join(format!("{name}.txt"));
-        std::fs::write(&file, "Kelvin datasheet test file.
-").unwrap();
-        let Ok(found) = document(&file.to_string_lossy(), &[], &BTreeMap::new(), NO_DATASHEET, &|_| None) else { panic!("the file is found") };
-        State::blank().launch_document(found);
-        let shown = wait_for_title_containing(&name, 20);
-        close_windows_titled_containing(&name);
-        let closed = (0..50).any(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            visible_titles_containing(&name).is_empty()
-        });
-        let _ = std::fs::remove_file(&file);
-        println!("interactive: window title {shown:?}, closed again: {closed}");
-        assert!(shown.is_some(), "a window of the system program shows the file {name}.txt");
-        assert!(closed, "the window of the system program closed again");
-    }
 }

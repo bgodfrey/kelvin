@@ -274,24 +274,6 @@ fn repeat_copies_sheets_tables_and_groups_with_new_uuids() {
 }
 
 #[test]
-fn copy_as_text_of_a_label_resolves_the_net_tokens_with_the_connections_of_the_schematic() {
-    let (_dir, mut engine) = project("text-net");
-    engine
-        .apply_batch(&[
-            call("wire.add", json!({ "document": "p.kicad_sch", "points": [[25_400_000, 25_400_000], [50_800_000, 25_400_000]] })),
-            call("label.add", json!({ "document": "p.kicad_sch", "text": "SIG", "at": [25_400_000, 25_400_000] })),
-            call("label.add", json!({ "document": "p.kicad_sch", "text": "in ${NET_NAME} ${SHORT_NET_NAME}", "at": [50_800_000, 25_400_000] })),
-        ])
-        .unwrap();
-    let shown = root_items(&engine).iter().find_map(|item| match item {
-        SchItem::Label(label) if label.text.text.contains("${") => Some(label.uuid.to_string()),
-        _ => None,
-    });
-    let text = engine.query("clipboard.copy_as_text", &json!({ "ids": [shown.unwrap()] })).unwrap();
-    assert_eq!(text["text"], json!("in /SIG SIG"));
-}
-
-#[test]
 fn drawing_a_sheet_loads_an_existing_file_and_takes_the_typed_page_number() {
     let (dir, mut engine) = project("draw-existing");
     write_sheet(

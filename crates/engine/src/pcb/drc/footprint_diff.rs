@@ -342,8 +342,8 @@ impl Comparison<'_, '_> {
             return diff;
         }
 
-        let a_zones = ordered_set_by_less(footprint.zones.iter().collect::<Vec<_>>(), |a, b| cmp_footprint_zones(a, b));
-        let b_zones = ordered_set_by_less(temp.zones.iter().collect::<Vec<_>>(), |a, b| cmp_footprint_zones(a, b));
+        let a_zones = ordered_set_by_less(footprint.zones.iter().collect::<Vec<_>>(), cmp_footprint_zones);
+        let b_zones = ordered_set_by_less(temp.zones.iter().collect::<Vec<_>>(), cmp_footprint_zones);
         if a_zones.len() != b_zones.len() {
             diff = true;
             self.say(|| "Rule area count differs.".to_owned());

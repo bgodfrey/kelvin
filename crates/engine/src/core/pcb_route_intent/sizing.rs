@@ -177,7 +177,7 @@ impl DesignIntent {
         if !pending.is_empty() {
             return Err(CommandError::argument(
                 "confirm_hv",
-                format!("confirm or demote these possible high-voltage nets: {}", pending.join(", ")),
+                format!("confirm or demote these possible high-voltage nets: {}; confirm_hv: [names] keeps IEC 60664 spacing around them, intent_overrides: [{{net, soft: true}}] keeps only the project's own rules", pending.join(", ")),
             ));
         }
         let mut extra = String::new();

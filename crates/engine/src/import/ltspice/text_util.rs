@@ -107,11 +107,11 @@ pub fn set_text_justification(text: &mut EdaText, justification: Justification) 
         match justification {
             Left | Center | Right => {
                 text.v_align = VAlign::Top;
-                text.pos = text.pos + V2::new(0, -text.size.y / 2);
+                text.pos += V2::new(0, -text.size.y / 2);
             }
             VLeft | VCenter | VRight => {
                 text.v_align = VAlign::Top;
-                text.pos = text.pos + V2::new(-text.size.y / 2, 0);
+                text.pos += V2::new(-text.size.y / 2, 0);
             }
             _ => {}
         }

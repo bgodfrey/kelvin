@@ -43,7 +43,7 @@ pub(super) fn power(board: &Board, rails: &Rails, parts: &Parts) -> (Pass, Vec<R
         if let [(f, p)] = on[..] {
             let footprint = &board.footprints[f];
             let net_name = name(net);
-            found.push(Raw::new(Cause::RailWithOnePad, footprint.pads[p].pos, vec![footprint.reference().to_owned()], vec![net_name.clone()], format!("{}, {}", pad_label(footprint, p), net_name), format!("{} reaches one pad only; a rail with one pad feeds nothing", net_name), format!("connect at least one more pad to {net_name}, or remove its only pad")));
+            found.push(Raw::new(Cause::RailWithOnePad, footprint.pads[p].pos, vec![footprint.reference().to_owned()], vec![net_name.clone()], format!("{}, {}", pad_label(footprint, p), net_name), format!("{net_name} reaches one pad only; a rail with one pad feeds nothing"), format!("connect at least one more pad to {net_name}, or remove its only pad")));
         }
     }
     let mut by_volts: BTreeMap<i64, Vec<i32>> = BTreeMap::new();

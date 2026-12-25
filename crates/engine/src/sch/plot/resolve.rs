@@ -243,7 +243,7 @@ impl PlotContext<'_> {
     }
 
     pub fn symbol_unit(&self, symbol: &Symbol) -> i32 {
-        symbol.instance(self.instance_path()).map(|instance| instance.unit).unwrap_or(symbol.unit)
+        symbol.instance(self.instance_path()).map_or(symbol.unit, |instance| instance.unit)
     }
 
     pub fn sub_reference(&self, symbol: &Symbol, unit: i32, add_separator: bool) -> String {
@@ -278,7 +278,7 @@ impl PlotContext<'_> {
     }
 
     pub fn symbol_dnp(&self, symbol: &Symbol) -> bool {
-        self.symbol_variant(symbol).map(|variant| variant.dnp).unwrap_or(symbol.dnp)
+        self.symbol_variant(symbol).map_or(symbol.dnp, |variant| variant.dnp)
     }
 
     fn symbol_operating_point(&self, symbol: &Symbol, pin: &str, depth: i32) -> String {
@@ -330,15 +330,15 @@ impl PlotContext<'_> {
             symbol.instance(self.instance_path()).and_then(|instance| instance.variants.get(variant_name))
         };
         for field in &symbol.fields {
-            let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
+            let name = if field.id.is_mandatory() { field.id.canonical_name() } else { &field.name };
             let text_token: String = field.text.text.chars().filter(|c| *c != ' ').collect();
             if text_token.eq_ignore_ascii_case(&format!("${{{name}}}")) {
                 return true;
             }
-            if token.eq_ignore_ascii_case(&name) {
+            if token.eq_ignore_ascii_case(name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(symbol, true)
-                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(&name)) {
+                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(name)) {
                     value.clone()
                 } else {
                     self.field_shown_text(field, FieldOwner::Symbol(symbol), false, depth + 1)
@@ -488,7 +488,7 @@ impl PlotContext<'_> {
             if field.id == FieldId::Reference {
                 return self.symbol_ref(symbol, true);
             }
-            if let Some(value) = self.symbol_variant(symbol).and_then(|variant| variant.fields.get(&field.display_name())) {
+            if let Some(value) = self.symbol_variant(symbol).and_then(|variant| variant.fields.get(field.display_name().as_ref())) {
                 return value.clone();
             }
         }

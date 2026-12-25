@@ -8,6 +8,8 @@ mod shapes;
 mod xform;
 mod xml;
 
+pub use xform::{Bounds, Curve, Point};
+
 use parser::{GradientKind, Parser};
 use scalar::{parse_units, Coordinate};
 use xml::Event;
@@ -35,9 +37,15 @@ pub enum FillRule {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Path {
-    pub pts: Vec<f32>,
+    pub pts: Vec<Point>,
     pub closed: bool,
-    pub bounds: [f32; 4],
+    pub bounds: Bounds,
+}
+
+impl Path {
+    pub fn curves(&self) -> impl Iterator<Item = &Curve> {
+        (0..).step_by(3).map_while(|start| self.pts.get(start..)?.first_chunk())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,11 +53,10 @@ pub struct Shape {
     pub fill: Paint,
     pub stroke: Paint,
     pub stroke_width: f32,
-    pub stroke_dash_array: [f32; 8],
-    pub stroke_dash_count: usize,
+    pub stroke_dash_array: Vec<f32>,
     pub fill_rule: FillRule,
     pub visible: bool,
-    pub bounds: [f32; 4],
+    pub bounds: Bounds,
     pub paths: Vec<Path>,
 }
 
@@ -143,27 +150,21 @@ fn view_align(content: f32, container: f32, kind: u8) -> f32 {
 }
 
 fn scale_to_viewbox(p: &mut Parser, units: &[u8]) {
-    let mut bounds = [0.0f32; 4];
-    if let Some(first) = p.shapes.first() {
-        bounds = first.bounds;
-        for shape in &p.shapes[1..] {
-            bounds = [bounds[0].min(shape.bounds[0]), bounds[1].min(shape.bounds[1]), bounds[2].max(shape.bounds[2]), bounds[3].max(shape.bounds[3])];
-        }
-    }
+    let bounds = p.shapes.iter().map(|shape| shape.bounds).reduce(Bounds::union).unwrap_or_default();
     if p.view_width == 0.0 {
         if p.width > 0.0 {
             p.view_width = p.width;
         } else {
-            p.view_minx = bounds[0];
-            p.view_width = bounds[2] - bounds[0];
+            p.view_minx = bounds.min.x;
+            p.view_width = bounds.max.x - bounds.min.x;
         }
     }
     if p.view_height == 0.0 {
         if p.height > 0.0 {
             p.view_height = p.height;
         } else {
-            p.view_miny = bounds[1];
-            p.view_height = bounds[3] - bounds[1];
+            p.view_miny = bounds.min.y;
+            p.view_height = bounds.max.y - bounds.min.y;
         }
     }
     let (mut updw, mut updh) = (false, false);
@@ -196,17 +197,18 @@ fn scale_to_viewbox(p: &mut Parser, units: &[u8]) {
     sx *= us;
     sy *= us;
     let avgs = (sx + sy) / 2.0;
+    let place = |pt: Point| Point::new((pt.x + tx) * sx, (pt.y + ty) * sy);
+    let place_bounds = |bounds: Bounds| Bounds { min: place(bounds.min), max: place(bounds.max) };
     for shape in &mut p.shapes {
-        shape.bounds = [(shape.bounds[0] + tx) * sx, (shape.bounds[1] + ty) * sy, (shape.bounds[2] + tx) * sx, (shape.bounds[3] + ty) * sy];
+        shape.bounds = place_bounds(shape.bounds);
         for path in &mut shape.paths {
-            path.bounds = [(path.bounds[0] + tx) * sx, (path.bounds[1] + ty) * sy, (path.bounds[2] + tx) * sx, (path.bounds[3] + ty) * sy];
-            for pt in path.pts.chunks_exact_mut(2) {
-                pt[0] = (pt[0] + tx) * sx;
-                pt[1] = (pt[1] + ty) * sy;
+            path.bounds = place_bounds(path.bounds);
+            for pt in &mut path.pts {
+                *pt = place(*pt);
             }
         }
         shape.stroke_width *= avgs;
-        for dash in &mut shape.stroke_dash_array[..shape.stroke_dash_count] {
+        for dash in &mut shape.stroke_dash_array {
             *dash *= avgs;
         }
     }

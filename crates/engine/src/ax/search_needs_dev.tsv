@@ -41,6 +41,7 @@ rules	add a keepout area	change	board.add_rule_area rule_area.add	board.add_zone
 route	route a track from R4 pad 1 to U7 pad 3	change	board.route	board.autoroute	one connection is routed
 route	autoroute the whole board	change	board.autoroute	board.route	the open connections are routed or explained
 route	route the differential pair	change	board.route_diff_pair	board.route	both members of the pair are routed
+route	route the data bus side by side along one path	change	board.route_ribbon	board.route	the nets run in parallel without crossing
 route	stitch vias around the ground pour	change	board.stitch_vias kelvin.board.stitchPlan	board.route	ground vias surround the pour
 route	unroute the net CLK	change	board.unroute_selected board.delete_items item.delete	net.rename	the copper of that net is gone
 route	change the track width	change	board_item.change_track_width board_item.set_track_via_properties net_classes.merge constraints.set	board.route	the agent is offered tracks, class and minimum

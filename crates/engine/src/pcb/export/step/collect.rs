@@ -402,7 +402,7 @@ impl Collector<'_> {
             }
         }
         self.model.add_hole(&hole, PLATING_THICKNESS, !self.params.fill_all_vias, self.params.cut_vias_in_body);
-        let via_layers = Lset::all_cu().seq().into_iter().filter(|&layer| via.is_on_layer(layer, board)).fold(Lset::EMPTY, |mut set, layer| {
+        let via_layers = Lset::all_cu().seq().filter(|&layer| via.is_on_layer(layer, board)).fold(Lset::EMPTY, |mut set, layer| {
             set.set(layer);
             set
         });

@@ -1,5 +1,5 @@
 use super::local::{Local, LocalPad, Rect};
-use super::mesh::{rect, Builder, Frame, V2f, V3};
+use super::mesh::{at_height, rect, Builder, Frame, V2f, V3};
 use super::names::Name;
 use super::palette;
 
@@ -11,7 +11,7 @@ struct Row {
 
 fn smallest_gap(values: &mut Vec<f32>) -> Option<f32> {
     values.sort_by(f32::total_cmp);
-    values.windows(2).map(|pair| pair[1] - pair[0]).filter(|gap| *gap > 0.3).min_by(f32::total_cmp)
+    values.array_windows().map(|&[a, b]| b - a).filter(|gap| *gap > 0.3).min_by(f32::total_cmp)
 }
 
 fn rows(pads: &[&LocalPad], name: &Name<'_>) -> Option<Row> {
@@ -22,18 +22,18 @@ fn rows(pads: &[&LocalPad], name: &Name<'_>) -> Option<Row> {
     Some(Row { pitch, columns_along_x: bounds.width() >= bounds.height(), bounds })
 }
 
-fn cut_square(centre: V2f, size: f32, cut: f32) -> Vec<V2f> {
+fn cut_square([centre_x, centre_y]: V2f, size: f32, cut: f32) -> Vec<V2f> {
     let h = size / 2.0;
     let c = cut.min(h * 0.8);
     [[h, -h + c], [h, h - c], [h - c, h], [-h + c, h], [-h, h - c], [-h, -h + c], [-h + c, -h], [h - c, -h]]
         .iter()
-        .map(|p: &V2f| [p[0] + centre[0], p[1] + centre[1]])
+        .map(|p: &V2f| [p[0] + centre_x, p[1] + centre_y])
         .collect()
 }
 
-fn post(builder: &mut Builder, frame: &Frame, at: V2f, side: f32, z0: f32, z1: f32) {
+fn post(builder: &mut Builder, frame: &Frame, [at_x, at_y]: V2f, side: f32, z0: f32, z1: f32) {
     let tip = side * 0.8;
-    let outline = |size: f32| rect(at[0] - size / 2.0, at[1] - size / 2.0, at[0] + size / 2.0, at[1] + size / 2.0);
+    let outline = |size: f32| rect(at_x - size / 2.0, at_y - size / 2.0, at_x + size / 2.0, at_y + size / 2.0);
     builder.loft(palette::GOLD, frame, &[(outline(side * 0.55), z0), (outline(side), z0 + tip), (outline(side), z1 - tip), (outline(side * 0.55), z1)], true, true);
 }
 
@@ -80,8 +80,8 @@ fn surface_header(builder: &mut Builder, local: &Local, pads: &[&LocalPad], layo
         let direction = if side.abs() > 0.05 { side.signum() } else if index % 2 == 0 { 1.0 } else { -1.0 };
         let reach = side.abs() + if rows_along_x { pad.size()[1] } else { pad.size()[0] } * 0.25;
         let outward: V2f = if rows_along_x { [0.0, direction] } else { [direction, 0.0] };
-        let start = if rows_along_x { [along, body.center()[1]] } else { [body.center()[0], along] };
-        let frame = Frame::side([start[0], start[1], 0.0], outward);
+        let [start_x, start_y] = if rows_along_x { [along, body.center()[1]] } else { [body.center()[0], along] };
+        let frame = Frame::side([start_x, start_y, 0.0], outward);
         builder.ribbon(palette::GOLD, &frame, &[[width / 2.0 - 0.1, 1.1], [width / 2.0 + 0.25, 1.1], [width / 2.0 + 0.55, pin * 0.2], [reach.max(width / 2.0 + 1.0), pin * 0.2]], pin * 0.4, pin);
     }
     Some(())
@@ -187,7 +187,7 @@ pub fn pin_socket(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Opti
             post(builder, &Frame::IDENTITY, at, (pitch * 0.2).min(0.5), local.legs_reach() + 0.2, 0.2);
         } else {
             let area = pad.area.inflated(-0.05);
-            builder.boxed(palette::GOLD, &Frame::IDENTITY, [area.min[0], area.min[1], 0.0], [area.max[0], area.max[1], 0.2]);
+            builder.boxed(palette::GOLD, &Frame::IDENTITY, at_height(area.min, 0.0), at_height(area.max, 0.2));
         }
     }
     Some(())

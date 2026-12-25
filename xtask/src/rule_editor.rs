@@ -21,7 +21,7 @@ fn rule_key(rule: &Rule) -> String {
                 c.disallow_flags,
                 c.zone_connection,
                 c.options(),
-                c.test.as_ref().map(|t| t.expression().to_string())
+                c.test.as_ref().map(kelvin_engine::libeval::drc_rule::DrcRuleCondition::expression)
             )
         })
         .collect();
@@ -32,7 +32,7 @@ fn rule_key(rule: &Rule) -> String {
         rule.severity,
         rule.layer_source,
         rule.layer_condition.0,
-        rule.condition.as_ref().map(|c| c.expression().to_string()),
+        rule.condition.as_ref().map(kelvin_engine::libeval::drc_rule::DrcRuleCondition::expression),
         constraints.join("; ")
     )
 }

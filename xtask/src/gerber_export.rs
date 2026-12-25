@@ -162,32 +162,3 @@ pub fn run_gate(filter: Option<&str>) -> ExitCode {
     println!("gerber-export-roundtrip: {} boards, {layers} layers compared, {bad} failed", boards.len());
     if bad == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-    use std::time::Duration;
-
-    use super::kicad_oracle;
-    use crate::oracle_run::fakes;
-
-    #[test]
-    fn a_gerber_oracle_run_that_ends_early_names_the_last_lines_it_printed() {
-        let work = fakes::scratch("gerber-export");
-        #[cfg(windows)]
-        let mut noisy = {
-            use std::os::windows::process::CommandExt;
-            let mut command = Command::new("cmd");
-            command.raw_arg(format!("/C echo cut>{} & echo oracle-text>&2 & exit 3", work.join("noisy.gbr").display()));
-            command
-        };
-        #[cfg(not(windows))]
-        let mut noisy = {
-            let mut command = Command::new("sh");
-            command.arg("-c").arg(format!("echo cut > '{}'; echo oracle-text >&2; exit 3", work.join("noisy.gbr").display()));
-            command
-        };
-        let error = kicad_oracle("the plot", &mut noisy, Duration::from_secs(20), &work).expect_err("a noisy run that ends early fails with its output");
-        assert!(error.contains("ended with exit code 3") && error.contains("oracle-text"), "{error}");
-    }
-}

@@ -303,7 +303,7 @@ impl CoupledStripline {
 
                 let d = dedw * dods - deds * dodw;
 
-                let mut dw = -1.0 * ((ze0 - z0e_target) * dods - (zo0 - z0o_target) * deds) / d;
+                let mut dw = -((ze0 - z0e_target) * dods - (zo0 - z0o_target) * deds) / d;
 
                 if dw.abs() > 0.1 * w {
                     dw = if dw > 0.0 { 0.1 * w } else { -0.1 * w };

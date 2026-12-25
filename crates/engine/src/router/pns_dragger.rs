@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_dragger.h and pns_dragger.cpp.
 
+use std::collections::BTreeSet;
+
 use crate::geom::box2::Box2I;
 use crate::geom::direction45::Direction45;
 use crate::geom::seg::Seg;
@@ -7,6 +9,7 @@ use crate::geom::util::ki_round;
 use crate::geom::vector2d::{V2D, V2L};
 use crate::geom::V2;
 
+use super::clean::{is_clean, stays_clear, too_close};
 use super::pns_algo_base::AlgoCtx;
 use super::pns_item::{Item, ItemId, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, VIA_T};
 use super::pns_itemset::{ItemSet, SetEntry};
@@ -38,6 +41,7 @@ pub struct Dragger {
     manual_walk: bool,
     last_valid_point: V2,
     dragged_items: ItemSet,
+    close_at_start: BTreeSet<ItemId>,
     free_angle_mode: bool,
     force_mark_obstacles_mode: bool,
     mouse_trail_tracer: MouseTrailTracer,
@@ -61,6 +65,7 @@ impl Dragger {
             manual_walk: false,
             last_valid_point: V2::ZERO,
             dragged_items: ItemSet::new(),
+            close_at_start: BTreeSet::new(),
             free_angle_mode: false,
             force_mark_obstacles_mode: false,
             mouse_trail_tracer: MouseTrailTracer::new(),
@@ -112,8 +117,8 @@ impl Dragger {
         let seg = world.item(seg_id).as_segment().expect("a segment start item");
         let w2 = (seg.width() / 2) as f64;
 
-        self.dragged_line =
-            world.assemble_line_ex(self.world, seg_id, Some(&mut self.dragged_segment_index), false, false, true);
+        self.dragged_line = world.assemble_line_ex(self.world, seg_id, Some(&mut self.dragged_segment_index), false, false, true);
+        self.close_at_start = too_close(world, self.world, ItemRef::from(&self.dragged_line));
         self.last_drag_solution = self.dragged_line.clone();
 
         let dist_a = (V2D::from(p) - V2D::from(seg.seg().a)).euclidean_norm();
@@ -371,6 +376,10 @@ impl Dragger {
             ARC_T => self.start_drag_arc(ctx, start_item),
             _ => false,
         }
+    }
+
+    pub(in crate::router) fn has_reached(&self, p: V2) -> bool {
+        self.drag_status && self.last_valid_point == p
     }
 
     pub fn set_mode(&mut self, mode: i32) {
@@ -863,7 +872,7 @@ impl Dragger {
     fn probe_walk(&mut self, ctx: &mut AlgoCtx<'_, '_>, p: V2) -> bool {
         if p != self.last_valid_point {
             let sweep = Segment::from_line(ctx.world, &self.dragged_line, Seg::new(self.last_valid_point, p));
-            if ctx.world.check_colliding(self.world, ItemRef::from(&sweep), ANY_T).is_some() {
+            if !stays_clear(ctx.world, self.world, ItemRef::from(&sweep), &self.close_at_start) {
                 return false;
             }
         }
@@ -872,7 +881,7 @@ impl Dragger {
         let items = std::mem::take(&mut self.dragged_items);
         if self.drag_walkaround(ctx, p)
             && !self.dragged_items.empty()
-            && ctx.world.check_colliding_set(self.current_node(), &self.dragged_items, ANY_T).is_none()
+            && self.dragged_items.items.iter().all(|line| stays_clear(ctx.world, self.current_node(), line.get(ctx.world), &self.close_at_start))
         {
             if let Some(node) = previous {
                 ctx.world.delete_node(node);
@@ -929,7 +938,7 @@ impl Dragger {
         self.drag(ctx, self.last_valid_point);
         let node = self.current_node();
 
-        if self.drag_status {
+        if self.drag_status && is_clean(ctx.world, self.world, node) {
             commit_routing(ctx.world, node);
             return true;
         }

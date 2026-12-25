@@ -90,7 +90,7 @@ impl Costing<'_> {
                     }
                     if i + incr < length {
                         let memo = self.costs[i + incr][cset as usize];
-                        cost += if memo != 0 { memo as i32 } else { self.cost(i + incr, cset) };
+                        cost += if memo != 0 { i32::from(memo) } else { self.cost(i + incr, cset) };
                     }
                     if cost < min_cost {
                         min_cost = cost;
@@ -105,7 +105,7 @@ impl Costing<'_> {
                 }
                 if i + 1 < length {
                     let memo = self.costs[i + 1][cset as usize];
-                    cost += if memo != 0 { memo as i32 } else { self.cost(i + 1, cset) };
+                    cost += if memo != 0 { i32::from(memo) } else { self.cost(i + 1, cset) };
                 }
                 if cost < min_cost {
                     min_cost = cost;
@@ -140,10 +140,10 @@ fn set_values(source: &[u8], priority: Vec<u8>, values: &mut Vec<usize>) -> usiz
             values.extend(seq.iter().map(|&v| v as usize));
         }
         if mode >= 0x30 {
-            values.push(100 + is_a0a1(cset) as usize);
+            values.push(100 + usize::from(is_a0a1(cset)));
             values.push(98);
         } else if mode >= 0x20 {
-            values.push(100 + is_a0a1(cset) as usize);
+            values.push(100 + usize::from(is_a0a1(cset)));
         } else if mode >= 0x10 {
             values.push(98);
         }
@@ -151,7 +151,7 @@ fn set_values(source: &[u8], priority: Vec<u8>, values: &mut Vec<usize>) -> usiz
             i += 1;
             values.push((ch - b'0') as usize * 10 + (source[i] - b'0') as usize);
         } else {
-            values.push((ch & 0x7F) as usize + 96 * (ch & 0x60 == 0) as usize - 32);
+            values.push((ch & 0x7F) as usize + 96 * usize::from(ch & 0x60 == 0) - 32);
         }
         i += 1;
     }

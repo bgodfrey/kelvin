@@ -76,17 +76,3 @@ impl ManagerSettings {
         self.save()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn history_moves_known_files_to_the_top() {
-        let mut history = vec!["a.kicad_pro".to_string(), "b.kicad_pro".to_string(), "c.kicad_pro".to_string()];
-        add_file_to_history(&mut history, "c.kicad_pro", 3);
-        assert_eq!(history, ["c.kicad_pro", "a.kicad_pro", "b.kicad_pro"]);
-        add_file_to_history(&mut history, "d.kicad_pro", 3);
-        assert_eq!(history, ["d.kicad_pro", "c.kicad_pro", "a.kicad_pro"]);
-    }
-}

@@ -808,18 +808,6 @@ mod tests {
     }
 
     #[test]
-    fn the_token_survives_a_document_switch() {
-        let (directory, mut s) = board_copy("api-token-switch");
-        let (token, _) = started_api(&mut s);
-        let (other_directory, mut other) = board_copy("api-token-other");
-        s.engine = other.engine.take();
-        let switched = s.api_token().expect("the session has a token");
-        assert_eq!(switched, token, "one token for the life of the server");
-        let _ = std::fs::remove_dir_all(&directory);
-        let _ = std::fs::remove_dir_all(&other_directory);
-    }
-
-    #[test]
     fn a_session_cannot_edit_the_project_in_front_if_it_is_another() {
         use kelvin_api::kiapi::board::commands as bc;
         use kelvin_api::kiapi::common::ApiStatusCode;

@@ -18,7 +18,7 @@ impl PcbArc {
 
     pub fn radius(&self) -> f64 {
         let center = self.center();
-        (self.start - center).to_v2d().euclidean_norm().min(i32::MAX as f64 / 2.0)
+        (self.start - center).to_v2d().euclidean_norm().min(f64::from(i32::MAX) / 2.0)
     }
 
     pub fn angle(&self) -> EdaAngle {
@@ -35,7 +35,7 @@ impl PcbArc {
     }
 
     pub fn is_degenerated(&self, threshold: i32) -> bool {
-        if self.radius() >= i32::MAX as f64 / 2.0 {
+        if self.radius() >= f64::from(i32::MAX) / 2.0 {
             return true;
         }
         (self.mid - self.start).euclidean_norm() < threshold && (self.mid - self.end).euclidean_norm() < threshold

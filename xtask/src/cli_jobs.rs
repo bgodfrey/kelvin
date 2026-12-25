@@ -150,7 +150,7 @@ fn run_in_copy(program: Command, case: &Case, work: &Path, before: &BTreeMap<Str
     let changed = after.iter().filter(|(path, bytes)| before.get(*path) != Some(*bytes)).map(|(p, b)| (p.clone(), b.clone())).collect();
     let deleted = before.keys().filter(|path| !after.contains_key(*path)).cloned().collect();
     let work_text = work.to_string_lossy().into_owned();
-    let temporary_names: Vec<String> = [Some(temporary.clone()), own_temporary].into_iter().flatten().map(|path| path.to_string_lossy().into_owned()).collect();
+    let temporary_names: Vec<String> = [Some(temporary), own_temporary].into_iter().flatten().map(|path| path.to_string_lossy().into_owned()).collect();
     let clean = |bytes: Vec<u8>| {
         let mut text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
         for name in std::iter::once(&work_text).chain(&temporary_names) {

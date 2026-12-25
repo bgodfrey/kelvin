@@ -282,14 +282,14 @@ fn unit_arg(args: &Args, name: &str, count: i32) -> Result<i32, CommandError> {
 
 fn size_arg(args: &Args, name: &str) -> Result<i32, CommandError> {
     match args.int(name) {
-        value if value <= 0 => Err(CommandError::argument(name, "the size is not positive".to_string())),
+        value if value <= 0 => Err(CommandError::bad_argument(name, "the size is not positive")),
         value => to_iu(name, value),
     }
 }
 
 fn alternates(args: &Args) -> Result<Option<BTreeMap<String, PinAlt>>, CommandError> {
     let Some(value) = args.opt_json("alternates") else { return Ok(None) };
-    let list = value.as_array().ok_or_else(|| CommandError::argument("alternates", "a list of {name, type, shape}".to_string()))?;
+    let list = value.as_array().ok_or_else(|| CommandError::bad_argument("alternates", "a list of {name, type, shape}"))?;
     let mut map = BTreeMap::new();
     for entry in list {
         let name = entry.get("name").and_then(|name| name.as_str()).unwrap_or_default();
@@ -489,7 +489,7 @@ fn no_printable_chars(text: &str) -> bool {
 fn lib_text_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut edit = Edit::open_drawing(commit, args)?;
     if no_printable_chars(args.text("text")) {
-        return Err(CommandError::argument("text", "the text has no printable character".to_string()));
+        return Err(CommandError::bad_argument("text", "the text has no printable character"));
     }
     let mut text = Text::new(new_id(args));
     text.text.pos = point_iu("at", args.point("at"))?;

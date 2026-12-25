@@ -37,7 +37,7 @@ fn a_finding_marks_board_and_sheet_until_it_is_dismissed_and_the_drc_marks_come_
     assert!(kept[0].dismissed && kept[0].finding.reason.as_deref() == Some("Intended"), "{kept:?}");
     close(&mut s);
     assert_eq!(s.checks.datasheets.board_marks(), None, "closing the tab gives the canvases back to DRC and ERC");
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -52,7 +52,7 @@ fn with_no_findings_the_unchecked_parts_stop_the_panel_from_reading_as_all_clear
     assert_eq!(s.selected.len(), 4, "choosing the row selects both its parts, on the board and on the sheet");
     start(&mut s);
     assert!(s.checks.datasheets.unchecked.is_some(), "a run that does not start keeps the last list");
-    std::fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -80,5 +80,5 @@ fn a_shared_project_cannot_make_open_datasheet_launch_a_program_or_a_strange_add
     }
     assert!(matches!(super::opened(&project, "real.pdf", ""), Ok(Document::File(file)) if file.ends_with("real.pdf")));
     assert!(matches!(super::opened(&project, "gone.pdf", "https://www.ti.com/a.pdf"), Ok(Document::Url(url)) if url == "https://www.ti.com/a.pdf"));
-    std::fs::remove_dir_all(project).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&project).unwrap();
 }

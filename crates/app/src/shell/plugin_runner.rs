@@ -568,7 +568,7 @@ impl State {
             run.reported |= !messages.is_empty();
             let silent = !run.reported;
             for message in &messages {
-                self.say(Kind::Info, name.clone(), message.clone());
+                self.say(Kind::Info, name.clone(), message);
             }
             if finished {
                 self.plugins.api_run = None;
@@ -591,7 +591,7 @@ impl State {
                 engine.merge_undo_since(depth, "Apply Action Script");
             }
             self.sync_api_server();
-            let text = if stopped { "Stopped.".to_owned() } else { outcome.map(|()| "Finished.".to_owned()).unwrap_or_else(|message| message) };
+            let text = if stopped { "Stopped.".to_owned() } else { outcome.map_or_else(|message| message, |()| "Finished.".to_owned()) };
             self.say(Kind::Info, name, text);
             return true;
         }

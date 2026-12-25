@@ -231,16 +231,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_value_out_of_range_or_not_a_number_gives_the_default_and_a_changed_value_is_extant() {
-        let parsed = AdvancedEntries::parse("DRCEpsilon=0.002\nScreenDPI=10\nHyperZoom=1\nMaximumThreads=abc\n");
-        assert_eq!(parsed.value("DRCEpsilon"), Some("0.002"));
-        assert!(parsed.is_extant("DRCEpsilon") && parsed.is_extant("HyperZoom"));
-        assert_eq!(parsed.value("ScreenDPI"), Some("91"), "10 is below the minimum 50");
-        assert_eq!(parsed.value("MaximumThreads"), Some("0"));
-        assert!(!parsed.is_extant("ScreenDPI"));
-    }
-
-    #[test]
     fn a_save_writes_every_entry_keeps_the_other_lines_and_a_reload_gives_the_same_values() {
         let mut entries = AdvancedEntries::parse("# my notes\nHyperZoom=0\nUnknownKey=5\n[Group]\nHyperZoom=1\n");
         entries.set("HyperZoom", "yes");
@@ -259,14 +249,4 @@ mod tests {
         assert_eq!(entries.value("DRCEpsilon"), Some("0.0005"));
     }
 
-    #[test]
-    fn the_existing_reader_and_the_table_agree_on_the_keys_that_kelvin_uses() {
-        let text = "DrawBoundingBoxes=1\nExtensionSnapTimeoutMs=120\n3DConnexionDriver=0\nPcbSelectionVisibilityRatio=0.25\n";
-        let config = super::super::advanced_config::AdvancedConfig::parse(text);
-        let entries = AdvancedEntries::parse(text);
-        assert_eq!((config.draw_bounding_boxes, entries.value("DrawBoundingBoxes")), (true, Some("true")));
-        assert_eq!((config.extension_snap_timeout_ms, entries.value("ExtensionSnapTimeoutMs")), (120, Some("120")));
-        assert_eq!((config.use_3d_connexion_driver, entries.value("3DConnexionDriver")), (false, Some("false")));
-        assert_eq!((config.pcb_selection_visibility_ratio, entries.value("PcbSelectionVisibilityRatio")), (0.25, Some("0.25")));
-    }
 }

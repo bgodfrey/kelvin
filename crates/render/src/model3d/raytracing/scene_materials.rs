@@ -32,8 +32,8 @@ pub struct RaytraceMaterials {
     pub brushed_metal: Option<MaterialGenerator>,
 }
 
-fn rgb(color: [f32; 4]) -> Vec3 {
-    [color[0], color[1], color[2]]
+fn rgb([r, g, b, _]: [f32; 4]) -> Vec3 {
+    [r, g, b]
 }
 
 fn clamp3(v: Vec3, low: f32, high: f32) -> Vec3 {

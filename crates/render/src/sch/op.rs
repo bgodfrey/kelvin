@@ -102,9 +102,9 @@ impl Painter<'_> {
         for glyph in &glyphs {
             let Glyph::Stroke(stroke) = glyph else { continue };
             for points in &stroke.strokes {
-                for pair in points.windows(2) {
-                    let a = V2D::new(pair[0].x, pair[0].y).round();
-                    let b = V2D::new(pair[1].x, pair[1].y).round();
+                for &[from, to] in points.array_windows() {
+                    let a = V2D::new(from.x, from.y).round();
+                    let b = V2D::new(to.x, to.y).round();
                     let mut oval = ShapePolySet::new();
                     transform_oval_to_polygon(&mut oval, a, b, width, width / 180, ErrorLoc::Inside, 0);
                     knockouts.add_outline(oval.coutline(0));

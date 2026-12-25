@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 gerbview/readgerb.cpp (TestFileIsRS274) and gerbview/excellon_read_drill_file.cpp (TestFileIsExcellon).
 
 mod archive;
+mod circuit;
+mod copper;
 mod cursor;
 mod drill;
 mod excellon;
@@ -13,12 +15,17 @@ mod math;
 mod parser;
 mod raster;
 mod rs274x;
+mod to_board;
 mod x2;
 
 use std::fmt;
 use std::path::Path;
 
+use crate::io_error::IoError;
+
 pub use archive::{ZipEntry, zip_entries};
+pub use circuit::{Circuit, DrillHole, FabFile, Land, LandShape, Net, Pad, Side, is_fabrication_set, read_circuit};
+pub use to_board::board_text;
 pub use drill::{Hole, HoleShape};
 pub use excellon::ExcellonDefaults;
 pub use export_to_pcbnew::{ExportLayer, UNDEFINED_LAYER, UNSELECTED_LAYER, export_pcb};
@@ -34,6 +41,7 @@ pub use x2::{Attribute, FileFunction, NET_COMPONENT, NET_NET, NET_PAD, NetAttrib
 pub enum GerberError {
     Io(std::io::Error),
     Archive(String),
+    Refused(IoError),
 }
 
 impl fmt::Display for GerberError {
@@ -41,6 +49,7 @@ impl fmt::Display for GerberError {
         match self {
             GerberError::Io(error) => write!(f, "{error}"),
             GerberError::Archive(message) => f.write_str(message),
+            GerberError::Refused(error) => write!(f, "{error}"),
         }
     }
 }
@@ -59,25 +68,31 @@ pub enum FileKind {
     Excellon,
 }
 
-pub fn read_gerber(bytes: &[u8]) -> GerberImage {
-    let mut parser = parser::Parser::new(bytes.to_vec());
-    parser.load_gerber();
+fn finished(mut parser: parser::Parser) -> Result<GerberImage, GerberError> {
+    if let Some(error) = parser.refused {
+        return Err(GerberError::Refused(error));
+    }
     parser.img.metric = parser.metric;
-    parser.img
+    Ok(parser.img)
 }
 
-pub fn read_excellon(bytes: &[u8], defaults: ExcellonDefaults) -> GerberImage {
+pub fn read_gerber(bytes: &[u8]) -> Result<GerberImage, GerberError> {
+    let mut parser = parser::Parser::new(bytes.to_vec());
+    parser.load_gerber();
+    finished(parser)
+}
+
+pub fn read_excellon(bytes: &[u8], defaults: ExcellonDefaults) -> Result<GerberImage, GerberError> {
     let mut parser = parser::Parser::new(bytes.to_vec());
     parser.load_excellon(defaults);
-    parser.img.metric = parser.metric;
-    parser.img
+    finished(parser)
 }
 
 pub fn read_file(path: &Path) -> Result<(FileKind, GerberImage), GerberError> {
     let bytes = std::fs::read(path)?;
     Ok(match detect_file(path, &bytes) {
-        FileKind::Excellon => (FileKind::Excellon, read_excellon(&bytes, ExcellonDefaults::default())),
-        FileKind::Gerber => (FileKind::Gerber, read_gerber(&bytes)),
+        FileKind::Excellon => (FileKind::Excellon, read_excellon(&bytes, ExcellonDefaults::default())?),
+        FileKind::Gerber => (FileKind::Gerber, read_gerber(&bytes)?),
     })
 }
 

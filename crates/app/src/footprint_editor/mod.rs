@@ -21,7 +21,7 @@ use super::icons;
 use super::keymap::Action;
 use super::palette::menubar;
 use super::pcb::Pcb;
-use super::stage::{notice, slot};
+use super::stage::notice;
 use super::{FOOTPRINT, List, State, View};
 use crate::library_tree::{self, Marks, Parts, Tree, TreeRow};
 use crate::theme::LayerPalette;
@@ -29,6 +29,7 @@ use crate::theme::space;
 
 mod card;
 mod libraries;
+mod view3d;
 
 const TREE: &str = "fp-tree";
 
@@ -50,6 +51,7 @@ pub struct FootprintEditor {
     pub open_footprint: Option<Kiid>,
     pub grid_origin: kelvin_engine::geom::V2,
     pub arc_edit_mode: i32,
+    pub show_3d: bool,
 }
 
 impl State {
@@ -314,8 +316,8 @@ impl State {
 
     pub fn export_footprint_view_to(&mut self, path: &std::path::Path) {
         let canvas = &self.canvases[FOOTPRINT];
-        let viewport = canvas.viewport();
-        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        let [width, height] = canvas.viewport();
+        let size = (width.round() as u32, height.round() as u32);
         if size.0 == 0 || size.1 == 0 {
             self.say(Kind::Refusal { near: None }, "Export View as PNG", "The view has no size yet.");
             return;
@@ -419,7 +421,7 @@ impl State {
             let design = engine.design();
             doc = design.documents().into_iter().find(|&candidate| matches!(candidate, DocId::Footprint(_)) && design.footprint(candidate).uuid == uuid);
             if let Some(found) = doc {
-                self.footprint_editor.open = Some(design.name(found).to_owned());
+                self.footprint_editor.open = Some(design.name(found));
             }
         }
         if let (Some(found), Some(engine)) = (doc, &self.engine) {
@@ -517,7 +519,7 @@ pub fn panel(s: &State, room: f32) -> El {
 
 pub fn stage(s: &State) -> El {
     if s.footprint_editor.pcb.is_some() {
-        return slot(s, FOOTPRINT);
+        return view3d::stage(s);
     }
     let notice = notice(s, "fp-notice", "No footprint is open".into(), "Pick a footprint in the library tree to edit it.".into(), false);
     el().key("fp-stage").w_full().h_full().center().child(notice)
@@ -536,6 +538,10 @@ pub fn scene(s: &mut State, name: &str) {
             s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
             let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.first()).map(|pad| pad.uuid);
             s.set_selection(pad.into_iter().collect());
+        }
+        "3d" => {
+            s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+            s.run(crate::shell::keymap::Action::View3d);
         }
         "draw" => {
             s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);

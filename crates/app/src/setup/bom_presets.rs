@@ -105,7 +105,7 @@ fn list_view(c: &Colors, k: &Kit, title: &'static str, list: &List, which: Which
             .hover(c.hover).press(c.pressed)
             .role("option")
             .on_press(move |s: &mut State| draft(s).list(which).selected = Some(i))
-            .child(Cut::Middle.text(preset["name"].as_str().unwrap_or_default().to_owned()).font(ty::LABEL).color(c.ink).max_lines(1))
+            .child(Cut::Middle.text(preset["name"].as_str().unwrap_or_default()).font(ty::LABEL).color(c.ink).max_lines(1))
     });
     let delete = IconButton::new(&icons::REMOVE)
         .variant(IconButtonVariant::Ghost)

@@ -22,7 +22,7 @@ const RESET_W: f32 = 80.0;
 
 fn value_cell(p: &EditAdvancedConfig, index: usize) -> El {
     if ENTRIES[index].kind == Kind::Bool {
-        let shown = p.value_of(index).to_owned();
+        let shown = p.value_of(index);
         return Button::new(shown).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(move |s: &mut State| s.advanced_config_toggle(index)).build(&p.kit).key(format!("advanced-toggle-{index}"));
     }
     TextInput::new(&p.edits[index])

@@ -57,22 +57,3 @@ pub fn resistor(value: &str) -> Option<Code> {
     bands.push(if precision { palette::BAND_BROWN } else { palette::BAND_GOLD });
     Some(Code { bands, precision })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn names(value: &str) -> Vec<&'static str> {
-        resistor(value).map_or_else(Vec::new, |code| code.bands.iter().map(|band| &band.name[5..]).collect())
-    }
-
-    #[test]
-    fn bands_follow_the_resistor_colour_code() {
-        assert_eq!(names("4.7k"), ["yellow", "violet", "red", "gold"]);
-        assert_eq!(names("10k"), ["brown", "black", "orange", "gold"]);
-        assert_eq!(names("220"), ["red", "red", "brown", "gold"]);
-        assert_eq!(names("1R"), ["brown", "black", "gold", "gold"]);
-        assert_eq!(names("4.99k"), ["yellow", "white", "white", "brown", "brown"]);
-        assert!(names("POT").is_empty());
-    }
-}

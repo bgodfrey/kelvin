@@ -38,7 +38,7 @@ fn manifest(id: &str, name: &str, description: &str, runtime: Runtime, params: &
         Runtime::Js => ("js", "index.js"),
         Runtime::Python => ("python", "plugin.py"),
     };
-    let quoted = |text: &str| toml::Value::String(text.to_string()).to_string();
+    let quoted = |text: &str| toml::Value::String(text.to_owned()).to_string();
     format!(
         r#"id = {id}
 name = {name}
@@ -63,11 +63,11 @@ pub fn params_types(manifest: &Manifest) -> String {
     let mut fields = String::new();
     for param in &manifest.params {
         let kind = match param.kind {
-            ParamKind::LengthMm | ParamKind::Int => "number".to_string(),
-            ParamKind::Bool => "boolean".to_string(),
+            ParamKind::LengthMm | ParamKind::Int => "number".to_owned(),
+            ParamKind::Bool => "boolean".to_owned(),
             ParamKind::Choice => param.choices.iter().map(|choice| serde_json::Value::from(choice.as_str()).to_string()).collect::<Vec<_>>().join(" | "),
-            ParamKind::Ref => "string[]".to_string(),
-            ParamKind::Net | ParamKind::Layer | ParamKind::String | ParamKind::File => "string".to_string(),
+            ParamKind::Ref => "string[]".to_owned(),
+            ParamKind::Net | ParamKind::Layer | ParamKind::String | ParamKind::File => "string".to_owned(),
         };
         let unit = match param.kind {
             ParamKind::LengthMm => "In millimetres: convert with mm() for apply and query.",
@@ -119,11 +119,11 @@ pub(crate) fn write_plugin(root: &Path, id: &str, name: Option<&str>, descriptio
             let mut letters = words.chars();
             letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
         },
-        str::to_string,
+        str::to_owned,
     );
     let text = manifest(id, &title, description, runtime, params);
     let parsed = Manifest::parse(&text)?;
-    let entry = parsed.entry.clone();
+    let entry = &parsed.entry;
     let entry_name = match runtime {
         Runtime::Js => "index.js",
         Runtime::Python => "plugin.py",

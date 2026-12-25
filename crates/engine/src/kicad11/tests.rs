@@ -90,7 +90,7 @@ fn an_erc_report_and_the_netlist_name_what_the_schematic_hides() {
     std::fs::remove_dir_all(&dir).ok();
     assert!(report.contains("This check is incomplete"), "{report}");
     let refused = netlist.expect_err("a pin map changes the netlist");
-    assert!(refused.contains("pin-to-pad maps"), "{refused}");
+    assert!(refused.message().contains("pin-to-pad maps"), "{refused}");
 }
 
 #[test]

@@ -34,12 +34,12 @@ fn doc_arg(line: &str, arg: &Arg) -> DocArg {
         (_, Some(_)) => "has default",
         _ => "optional",
     };
-    let mut about = vec![arg.help.replace('\n', " ").replace(": ", " ").trim_end_matches(['.', ' ']).to_string()];
+    let mut about = vec![arg.help.replace('\n', " ").replace(": ", " ").trim_end_matches(['.', ' ']).to_owned()];
     if !arg.positional && arg.takes_value() && !arg.metavar.is_empty() {
         about.push(format!("Takes {}", arg.metavar));
     }
     if arg.kind == Kind::List {
-        about.push("May be repeated".to_string());
+        about.push("May be repeated".to_owned());
     }
     if let Some(choices) = &arg.choices {
         about.push(format!("Choices {}", choices.join(", ")));
@@ -47,7 +47,7 @@ fn doc_arg(line: &str, arg: &Arg) -> DocArg {
     about.extend(note(line, arg.key()).map(String::from));
     about.extend(default.map(|default| format!("Default {default}")));
     let names: Vec<&str> = arg.names.iter().copied().filter(|name| !name.is_empty()).collect();
-    DocArg { name: names.join("|"), kind: kind.to_string(), need, about: format!("{}.", about.join(". ")) }
+    DocArg { name: names.join("|"), kind: kind.to_owned(), need, about: format!("{}.", about.join(". ")) }
 }
 
 fn note(line: &str, key: &str) -> Option<&'static str> {

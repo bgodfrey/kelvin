@@ -13,7 +13,7 @@ use kelvin_engine::properties::core::{HIDE_DESIGN_EDITORS, HIDE_PROPERTIES_MANAG
 use kelvin_engine::properties::single::Surroundings;
 use kelvin_render::pcb::ItemId as Painted;
 use kelvin_engine::properties::symbol_view::Owner;
-use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
+use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, Kind, Listed, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::{KiidPath, unescape_string};
 use kelvin_engine::sch::erc::describe::{pin_shape_text, pin_type_text};
 use kelvin_engine::sch::field::FieldParent;
@@ -78,7 +78,7 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath)
             _ => Vec::new(),
         }
     });
-    let inside: Vec<Picked<'a>> = inside.collect();
+    let inside = inside;
     let top: Vec<Picked<'a>> = screen
         .items
         .iter()
@@ -214,14 +214,15 @@ pub fn groups(items: &[Picked], count: usize, board: Option<&Board>, origin: Opt
         }
     }
     let candidates = properties::properties(kinds[0]).into_iter().map(|listed| listed.prop);
-    let common: Vec<&'static Prop> = candidates.filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS)).collect();
+    let common = candidates.filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS));
     let mut shown: Vec<(&'static str, Property)> = Vec::new();
     for prop in common {
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if let Some((value, current)) = common_value(items, prop, board, origin) {
-            let edit = edit_of(items, prop, &value, current, board.is_some());
+        let named: Vec<_> = kinds.iter().map(|&kind| (kind, properties::named(kind, prop.name))).collect();
+        if let Some((value, current)) = common_value(items, prop, &named, board, origin) {
+            let edit = edit_of(items, prop, &named, &value, current, board.is_some());
             shown.push((prop.group, Property { name: prop.name.into(), label: None, value, edit }));
         }
     }
@@ -234,7 +235,7 @@ pub fn groups(items: &[Picked], count: usize, board: Option<&Board>, origin: Opt
         }
     }
     if let [Picked { item: ItemRef::PcbTable(_), .. }] = items {
-        for (_, prop) in shown.iter_mut() {
+        for (_, prop) in &mut shown {
             prop.label = match prop.name.as_str() {
                 "Position X" => Some("Table origin X".into()),
                 "Position Y" => Some("Table origin Y".into()),
@@ -395,9 +396,9 @@ fn pin_rows(items: &[Picked]) -> Vec<Property> {
             });
             let alternates = lib_pin.filter(|lib_pin| !lib_pin.alternates.is_empty());
             let shown = match alternates {
-                Some(lib_pin) if pin.alt.is_empty() => lib_pin.name.clone(),
-                Some(_) => pin.alt.clone(),
-                None => pin.base_name.clone(),
+                Some(lib_pin) if pin.alt.is_empty() => &lib_pin.name,
+                Some(_) => &pin.alt,
+                None => &pin.base_name,
             };
             let mut reason = lib_pin.map(|lib_pin| format!("Electrical type: {}. Graphic style: {}.", pin_type_text(lib_pin.kind), pin_shape_text(lib_pin.shape)));
             if let Some(lib_pin) = alternates {
@@ -413,7 +414,7 @@ fn pin_rows(items: &[Picked]) -> Vec<Property> {
 }
 
 fn fields_of(item: &ItemRef) -> Option<Vec<(String, String)>> {
-    let schematic = |fields: &[kelvin_engine::sch::field::Field], parent| fields.iter().filter(|f| !f.private).map(|f| (f.canonical_name(parent), f.text.text.clone())).collect();
+    let schematic = |fields: &[kelvin_engine::sch::field::Field], parent| fields.iter().filter(|f| !f.private).map(|f| (f.canonical_name(parent).to_owned(), f.text.text.clone())).collect();
     Some(match item {
         ItemRef::Footprint(footprint) => footprint.fields.iter().map(|f| (f.name(), f.text.base.text.clone())).collect(),
         ItemRef::SchSymbol(symbol) => schematic(&symbol.fields, FieldParent::Symbol),
@@ -449,16 +450,24 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
+type Named = [(Kind, Vec<Listed>)];
+
+fn descriptors(named: &Named, kind: Kind) -> &[Listed] {
+    named.iter().find(|(k, _)| *k == kind).map_or(&[], |(_, list)| list.as_slice())
+}
+
+fn common_value(items: &[Picked], prop: &Prop, named: &Named, board: Option<&Board>, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
     let first = items.first()?.cx();
     let mut mixed = false;
     for picked in items {
-        let own = properties::find_for(&picked.cx(), &picked.item, prop.name)?;
+        let cx = picked.cx();
+        let list = descriptors(named, picked.item.kind());
+        let own = properties::find_in(&cx, &picked.item, list)?;
         if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) || own.prop.is_hidden_from(HIDE_DESIGN_EDITORS) || choices(own.prop) != choices(prop) {
             return None;
         }
-        match properties::get(&picked.cx(), &picked.item, prop.name) {
+        match properties::get_named(&cx, &picked.item, prop.name, list) {
             Ok(value) if common.as_ref().is_some_and(|c| *c != value) => mixed = true,
             Ok(value) => common = Some(value),
             Err(PropError::NotAvailable | PropError::NoSuchProperty(_)) => return None,
@@ -482,14 +491,15 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, on_board: bool) -> Edit {
+fn edit_of(items: &[Picked], prop: &'static Prop, named: &Named, value: &PropValue, current: Option<Value>, on_board: bool) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
     let mut copper = false;
     for picked in items {
         let cx = picked.cx();
-        let (Some(listed), Some(class)) = (properties::find_for(&cx, &picked.item, prop.name), properties::class_of(picked.item.kind())) else {
+        let kind = picked.item.kind();
+        let (Some(listed), Some(class)) = (properties::find_in(&cx, &picked.item, descriptors(named, kind)), properties::class_of(kind)) else {
             return Edit::ReadOnly(None);
         };
         copper |= properties::layer_limit(listed.owner.name, listed.prop.name) == Some(properties::LayerLimit::EnabledCopper);

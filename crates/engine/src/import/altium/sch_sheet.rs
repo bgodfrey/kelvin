@@ -362,7 +362,7 @@ impl SchLoader<'_> {
         symbol.field_mut(FieldId::Value).set_text(&elem.text);
         symbol.lib_id = lib_id;
         symbol.update_pins(Some(&lib_symbol));
-        let value_pos = lib_symbol.field(FieldId::Value).map(|field| field.text.pos).unwrap_or(V2::ZERO);
+        let value_pos = lib_symbol.field(FieldId::Value).map_or(V2::ZERO, |field| field.text.pos);
         {
             let value = symbol.field_mut(FieldId::Value);
             value.text.visible = elem.show_net_name;

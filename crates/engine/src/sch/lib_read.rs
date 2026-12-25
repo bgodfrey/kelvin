@@ -282,7 +282,7 @@ fn parse_lib_property(r: &Reader, list: &List<'_>, symbol: &mut LibSymbol) -> R<
         "ki_keywords" => symbol.keywords = value,
         "ki_description" => symbol.field_mut(FieldId::Description).expect("mandatory").set_text(&value),
         "ki_fp_filters" => {
-            symbol.fp_filters = value.split([' ', '\t', '\r', '\n']).filter(|s| !s.is_empty()).map(unescape_string).collect()
+            symbol.fp_filters = value.split([' ', '\t', '\r', '\n']).filter(|s| !s.is_empty()).map(unescape_string).collect();
         }
         "ki_locked" => symbol.units_locked = true,
         _ => {
@@ -519,7 +519,7 @@ fn parse_symbol_poly_line(list: &List<'_>) -> R<Shape> {
 pub fn move_rectangle_to(shape: &mut Shape, position: V2) {
     let delta = position - shape.start;
     shape.start = position;
-    shape.end = shape.end + delta;
+    shape.end += delta;
 }
 
 fn parse_symbol_rectangle(list: &List<'_>) -> R<Shape> {
@@ -553,7 +553,7 @@ fn pin_type(node: Option<&Node<'_>>, offset: usize) -> R<PinType> {
         Some("power_out") => PinType::PowerOut,
         Some("open_collector") => PinType::OpenCollector,
         Some("open_emitter") => PinType::OpenEmitter,
-        Some("unconnected") | Some("no_connect") => PinType::Nc,
+        Some("unconnected" | "no_connect") => PinType::Nc,
         Some("free") => PinType::Nic,
         _ => {
             return Err(parse_err(

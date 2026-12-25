@@ -125,8 +125,8 @@ fn identical(boards: &Boards, was: &Footprint, is: &Footprint) -> bool {
     copy == *is
 }
 
-struct Aligned {
-    footprint: Footprint,
+pub(super) struct Aligned {
+    pub footprint: Footprint,
     flipped: bool,
     turn: f64,
     pure_shift: bool,
@@ -148,7 +148,7 @@ fn align(board: &Board, was: &Footprint, is: &Footprint) -> Aligned {
     Aligned { footprint, flipped, turn: if rotated { turn } else { 0.0 }, pure_shift: !flipped && !rotated }
 }
 
-fn compare(boards: &Boards, was: &Footprint, is: &Footprint, ids_kept: bool) -> Option<Change> {
+pub(super) fn compare(boards: &Boards, was: &Footprint, is: &Footprint, ids_kept: bool) -> Option<Change> {
     let same_id = was.uuid == is.uuid;
     if same_id && identical(boards, was, is) || identical(boards, &anonymous_footprint(was), &anonymous_footprint(is)) {
         return None;

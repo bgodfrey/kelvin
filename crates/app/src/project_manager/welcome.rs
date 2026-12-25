@@ -153,7 +153,7 @@ pub fn open(s: &mut State) {
 }
 
 fn draw_in_background(s: &mut State) {
-    let Some(waker) = s.waker.clone() else { return };
+    let Some(waker) = &s.waker else { return };
     let (send, drawn) = channel();
     s.manager.welcome.drawn = Some(drawn);
     for (index, card) in s.manager.welcome.cards.iter().enumerate().filter(|(_, card)| card.plate == Plate::Drawing) {
@@ -337,8 +337,8 @@ fn tray(card: &Card, c: &Colors, size: [f32; 2], unit: Units) -> El {
     }
 }
 
-fn fit(picture: [f32; 2], tray: [f32; 2]) -> f32 {
-    ((tray[0] - 2.0 * TRAY_PAD + 2.0 * MARGIN) / picture[0]).min((tray[1] - LABEL_BAND - 2.0 * TRAY_PAD + 2.0 * MARGIN) / picture[1]).min(1.0)
+fn fit([picture_x, picture_y]: [f32; 2], [tray_x, tray_y]: [f32; 2]) -> f32 {
+    ((tray_x - 2.0 * TRAY_PAD + 2.0 * MARGIN) / picture_x).min((tray_y - LABEL_BAND - 2.0 * TRAY_PAD + 2.0 * MARGIN) / picture_y).min(1.0)
 }
 
 fn card_view(card: &Card, index: usize, c: &Colors, tray_size: [f32; 2], unit: Units) -> El {
@@ -425,11 +425,13 @@ fn footer(s: &State, c: &Colors, width: f32, centred: bool) -> El {
         .children(agents(s, c))
 }
 
-pub fn view(s: &State, window: [f32; 2]) -> El {
+pub fn view(s: &State, [window_w, window_h]: [f32; 2]) -> El {
     let c = &s.theme.c;
-    let width = COLUMN.min(window[0] - 2.0 * GUTTER);
-    let roomy = window[1] >= ROOMY_H;
-    let tray_h = (window[1] - FIXED_H).clamp(TRAY_MIN_H, TRAY_H);
+    let width = COLUMN.min(window_w - 2.0 * GUTTER);
+    let strip = crate::shell::workspace::tab_strip::height(s);
+    let window_h = window_h - strip;
+    let roomy = window_h >= ROOMY_H;
+    let tray_h = (window_h - FIXED_H).clamp(TRAY_MIN_H, TRAY_H);
     let shelf = shelf(s, c, width, tray_h);
     let first_run = shelf.is_none();
     col().key("welcome")
@@ -438,6 +440,7 @@ pub fn view(s: &State, window: [f32; 2]) -> El {
         .items_center()
         .transition(motion::fade(motion::MODERATE, motion::MODERATE_EXIT))
         .child(row().w_full().h(frame::BAR_H).px(12.0).items_center().window_drag().child(spacer()).child(search(s, c)))
+        .child(el().h(strip))
         .child(el().grow(if shelf.is_some() { 0.72 } else { 0.8 }))
         .child(wordmark(MARK_W, c.ink))
         .child(el().h(if roomy { 40.0 } else { 28.0 }))

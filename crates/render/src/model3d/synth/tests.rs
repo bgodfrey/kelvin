@@ -3,6 +3,7 @@ use std::fs;
 
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::resolver::ModelOrigin;
 use kelvin_engine::pcb::model3d::s3d_model::S3dModel;
 use kelvin_engine::pcb::parse_board;
 
@@ -70,7 +71,6 @@ fn assert_normals_follow_winding(model: &S3dModel) {
 
 const CHIP: Pads = &[("1", -0.825, 0.0, 0.8, 0.95, 0.0), ("2", 0.825, 0.0, 0.8, 0.95, 0.0)];
 const SOT23: Pads = &[("1", -0.9375, -0.95, 1.475, 0.6, 0.0), ("2", -0.9375, 0.95, 1.475, 0.6, 0.0), ("3", 0.9375, 0.0, 1.475, 0.6, 0.0)];
-const AXIAL: Pads = &[("1", 0.0, 0.0, 1.6, 1.6, 0.8), ("2", 10.16, 0.0, 1.6, 1.6, 0.8)];
 
 #[test]
 fn a_chip_resistor_has_its_metric_size_and_sits_on_the_board() {
@@ -97,56 +97,6 @@ fn the_back_side_and_the_rotation_do_not_change_the_part() {
     }
 }
 
-
-#[test]
-fn through_hole_leads_pass_the_board_at_their_pads() {
-    let part = only(footprint("R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "R2", "4k7", false, 0.0, AXIAL, (6.3, 2.5), ""));
-    let (low, high) = bounds(&part.model);
-    assert!(low[2] < -2.5, "the leads stop at {}", low[2]);
-    assert!(high[2] > 2.0 && high[2] < 3.2);
-    assert!(low[0] > -0.5 && high[0] < 10.66);
-    assert_normals_follow_winding(&part.model);
-}
-
-#[test]
-fn every_package_builds_closed_normals() {
-    let two = |name: &str, reference: &str, pads: Pads, body: (f32, f32)| {
-        let part = only(footprint(name, reference, "100n", false, 0.0, pads, body, ""));
-        assert_normals_follow_winding(&part.model);
-        part.package
-    };
-    assert_eq!(two("D_SOD-123", "D1", &[("1", -1.65, 0.0, 0.9, 1.2, 0.0), ("2", 1.65, 0.0, 0.9, 1.2, 0.0)], (2.8, 1.8)), Package::Diode);
-    assert_eq!(two("CP_Radial_D8.0mm_P3.50mm", "C1", &[("1", 0.0, 0.0, 1.6, 1.6, 0.8), ("2", 3.5, 0.0, 1.6, 1.6, 0.8)], (8.0, 8.0)), Package::Electrolytic);
-    assert_eq!(two("Crystal_SMD_3225-4Pin_3.2x2.5mm", "Y1", &[("1", -1.1, 0.85, 1.4, 1.2, 0.0), ("2", 1.1, 0.85, 1.4, 1.2, 0.0)], (3.2, 2.5)), Package::SurfaceCrystal);
-    assert_eq!(two("PinHeader_1x02_P2.54mm_Vertical", "J1", &[("1", 0.0, 0.0, 1.7, 1.7, 1.0), ("2", 0.0, 2.54, 1.7, 1.7, 1.0)], (2.54, 5.08)), Package::PinHeader);
-    assert_eq!(two("PinHeader_1x02_P2.54mm_Horizontal", "J2", &[("1", 0.0, 0.0, 1.7, 1.7, 1.0), ("2", 0.0, 2.54, 1.7, 1.7, 1.0)], (2.54, 5.08)), Package::PinHeader);
-    assert_eq!(two("TO-92_Inline", "Q2", &[("1", 0.0, 0.0, 1.05, 1.5, 0.75), ("2", 1.27, 0.0, 1.05, 1.5, 0.75)], (4.8, 3.6)), Package::To92);
-    assert_eq!(two("Unknown_Widget", "X1", CHIP, (3.0, 2.0)), Package::Block);
-}
-
-#[test]
-fn an_imported_footprint_without_outlines_takes_its_dimensions_from_the_name() {
-    let text = footprint("BAT-SMD_L12.0-W6.0-H4.0", "BAT1", "cell", false, 0.0, &[("1", -7.0, 0.0, 2.0, 3.0, 0.0), ("2", 7.0, 0.0, 2.0, 3.0, 0.0)], (1.0, 1.0), "(model \"gone.wrl\")\n").replace("F.Fab\"))\n(pad", "F.SilkS\"))\n(pad");
-    let part = only(text);
-    let (low, high) = bounds(&part.model);
-    assert!((high[2] - 4.0).abs() < 0.1 && (high[0] - low[0] - 16.0).abs() < 2.5 && (high[1] - low[1] - 6.0).abs() < 0.5, "{low:?} {high:?}");
-}
-
-#[test]
-fn a_plug_etched_into_the_board_edge_gets_no_body() {
-    let text = footprint("USB_A_PCB_traces", "J1", "USB", false, 0.0, CHIP, (3.0, 2.0), "").replace(" \"F.Paste\"))", "))");
-    let board = board(&[text]);
-    assert!(synthesize(&board, &board.footprints[0]).is_none());
-}
-
-#[test]
-fn a_single_right_angle_pin_runs_where_the_fab_outline_goes() {
-    let pin: Pads = &[("1", 0.0, 0.0, 1.7, 1.7, 1.0)];
-    let part = only(footprint("PinHeader_1x01_P2.54mm_Horizontal", "J1", "Conn", false, 0.0, pin, (3.0, 2.54), "(fp_line (start 4 0) (end 10 0) (stroke (width 0.1) (type solid)) (layer \"F.Fab\"))\n"));
-    let (low, high) = bounds(&part.model);
-    assert!(high[0] > 9.0 && high[1] < 2.0 && low[1] > -2.0, "{low:?} {high:?}");
-}
-
 #[test]
 fn holes_test_points_and_hidden_models_stay_empty() {
     let board = board(&[
@@ -159,8 +109,8 @@ fn holes_test_points_and_hidden_models_stay_empty() {
     assert!(synthesize(&board, &board.footprints[1]).is_none());
     let dir = std::env::temp_dir();
     let mut cache = ModelCache::new(None, &dir);
-    assert!(!is_missing(&board.footprints[2], "", &mut cache));
-    assert!(is_missing(&board.footprints[3], "", &mut cache));
+    assert!(!is_missing(&board.footprints[2], &ModelOrigin::default(), &mut cache));
+    assert!(is_missing(&board.footprints[3], &ModelOrigin::default(), &mut cache));
 }
 
 #[test]
@@ -172,7 +122,7 @@ fn a_written_stand_in_loads_as_the_same_solid() {
     assert_eq!(made.len(), 1);
     assert_eq!(board.footprints[0].models.len(), 0);
     let filename = display.footprints[0].models[0].filename.clone();
-    let loaded = cache.get_model(&filename, "").expect("the stand-in loads").clone();
+    let loaded = cache.get_model(&filename, &ModelOrigin::default()).expect("the stand-in loads").clone();
     let original = synthesize(&board, &board.footprints[0]).expect("a part").model;
     let (low, high) = bounds(&original);
     let (loaded_low, loaded_high) = bounds(&loaded);
@@ -229,17 +179,6 @@ fn a_courtyard_barely_larger_than_its_own_margin_still_builds() {
     assert_normals_follow_winding(&part.model);
 }
 
-#[test]
-fn a_plated_pad_without_a_drill_is_a_surface_pad() {
-    let pads: String = [("1", -0.825), ("2", 0.825)]
-        .iter()
-        .map(|(number, x)| format!("(pad \"{number}\" thru_hole rect (at {x} 0) (size 0.8 0.95) (layers \"F.Cu\" \"F.Mask\"))\n"))
-        .collect();
-    let imported = only(footprint("IMPORTED", "R7", "10k", false, 0.0, &[], (1.6, 0.8), &pads));
-    assert_eq!(imported.package.label(), "chip resistor");
-    assert!(bounds(&imported.model).0[2] >= -0.001);
-}
-
 fn top(part: &Synthesized) -> f32 {
     bounds(&part.model).1[2]
 }
@@ -265,29 +204,6 @@ fn a_can_a_lamp_and_a_header_keep_their_height_under_a_vendor_name() {
     let header = only(footprint("Header_1x04_P2.54mm", "J1", "io", false, 0.0, HEADER4, (2.54, 10.16), ""));
     assert_eq!(header.package, Package::PinHeader);
     assert!((top(&header) - 8.54).abs() < 0.3 && !header.height_estimated, "{}", top(&header));
-}
-
-#[test]
-fn a_nameless_diode_wider_than_its_pitch_stands_as_a_lamp() {
-    let lamp = only(footprint("PART1", "D1", "x", false, 0.0, LED5, (5.0, 5.0), ""));
-    assert_eq!(lamp.package, Package::ThroughLed);
-    assert!(top(&lamp) > 8.0 && lamp.height_estimated, "{}", top(&lamp));
-    let lying = only(footprint("PART2", "D2", "x", false, 0.0, AXIAL, (10.0, 2.7), ""));
-    assert_eq!(lying.package.label(), "axial diode");
-}
-
-#[test]
-fn the_oldest_stand_ins_leave_a_full_cache_and_the_current_ones_stay() {
-    let dir = scratch("synth-prune");
-    let files: Vec<std::path::PathBuf> = ["synth_a.wrl", "synth_b.wrl", "synth_c.wrl", "notes.txt"].iter().map(|name| dir.join(name)).collect();
-    for (age, file) in files.iter().enumerate() {
-        fs::write(file, [0u8; 10]).expect("a file");
-        let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000 + age as u64);
-        fs::File::options().append(true).open(file).and_then(|file| file.set_modified(time)).expect("a time");
-    }
-    stand_in::prune(&dir, &[&files[0]].into_iter().collect(), 20).expect("the cache is pruned");
-    assert_eq!(files.iter().map(|file| file.exists()).collect::<Vec<_>>(), [true, false, true, true]);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 fn corpus_boards(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {

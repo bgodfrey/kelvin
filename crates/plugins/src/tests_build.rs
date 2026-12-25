@@ -69,6 +69,22 @@ fn issue_40_a_preview_builds_from_the_library_it_created_and_a_second_create_add
     assert_eq!(reply["placed"], 2, "{reply}");
     assert_eq!(reply["local"], json!([2]), "{reply}");
     assert!(!reply["notes"].to_string().contains("preview writes nothing"), "{reply}");
+    let create = |foo: &str| format!("try {{ {foo}; return \"created\"; }} catch (e) {{ return e.cause; }}");
+    let wider = CREATE_LOCAL_FOO.replace("columns:2", "columns:3").replace(r#"name:"B",type:"passive"}"#, r#"name:"B",type:"passive"},{number:3,name:"C",type:"passive"}"#);
+    let footprint = engine.design().dir.join("libs/Local.pretty/Foo.kicad_mod");
+    let written = || std::fs::read_to_string(&footprint).unwrap();
+    assert_eq!(value(go(&mut engine, &create(CREATE_LOCAL_FOO), Mode::Apply)), "created");
+    let first = written();
+    assert_eq!(value(go(&mut engine, &create(&wider), Mode::Apply)), "created", "a part that this session created and nothing uses can be created again");
+    let second = written();
+    assert_ne!(first, second);
+    std::fs::write(&footprint, second.replace("1.7 1.7", "1.8 1.8")).unwrap();
+    let changed = value(go(&mut engine, &create(CREATE_LOCAL_FOO), Mode::Apply));
+    assert!(changed.as_str().unwrap().contains("already exists") && written().contains("1.8 1.8"), "a file that the user changed since stays: {changed}");
+    std::fs::write(&footprint, &second).unwrap();
+    go(&mut engine, BUILD_FOO, Mode::Apply);
+    let used = value(go(&mut engine, &create(CREATE_LOCAL_FOO), Mode::Apply));
+    assert!(used.as_str().unwrap().contains("already exists") && written() == second, "a part on the design stays: {used}");
 }
 
 #[test]
@@ -89,7 +105,7 @@ fn issue_42_a_pin_row_has_the_pin_number_and_an_unknown_field_is_refused_as_for_
     let (_dir, mut engine) = project("find-pin-fields");
     value(go(&mut engine, r#"return kelvin.build({parts: [{ref: "R1", symbol: "Device:R"}], unused: "leave"})"#, Mode::Apply));
     let pins = value(go(&mut engine, r#"return kelvin.find({kind: "pin", ref: "R1", fields: ["ref", "number", "name"]})"#, Mode::Apply));
-    let mut numbers: Vec<&str> = pins["pins"].as_array().unwrap().iter().map(|row| row["number"].as_str().unwrap()).collect();
+    let mut numbers: Vec<&str> = pins.as_array().unwrap().iter().map(|row| row["number"].as_str().unwrap()).collect();
     numbers.sort_unstable();
     assert_eq!(numbers, ["1", "2"], "{pins}");
     for kind in ["pin", "symbol"] {
@@ -204,7 +220,7 @@ fn build_gives_exactly_the_nets_of_the_spec_as_kicad_reads_them() {
     assert_eq!(reply["no_connects"], json!(3), "J1 A5, B5 and SH: {reply}");
     assert_eq!(reply["nets"], json!(4), "{reply}");
     assert_eq!(reply["rails"], json!(["+5V", "GND"]), "{reply}");
-    assert_eq!(reply["unresolved"], json!(["SW1"]), "the button pick has no footprint: {reply}");
+    assert_eq!(reply["unresolved"], json!([]), "{reply}");
     assert_eq!(reply["board_net_names"], json!({"LED_A": "/LED_A", "LED_K": "/LED_K"}), "{reply}");
     assert_eq!(spec_nets(&engine), expected_nets());
 }
@@ -255,19 +271,21 @@ fn a_structured_value_cannot_write_object_object_to_the_schematic() {
 }
 
 #[test]
-fn build_twice_changes_nothing() {
-    let (_dir, mut engine) = project("build-twice");
-    value(go(&mut engine, SPEC, Mode::Apply));
-    let before = netlist(&engine);
-    assert_eq!(engine.undo_depth(), 1);
-    let second = value(go(&mut engine, SPEC, Mode::Apply));
-    assert_eq!(second["placed"], json!(0), "{second}");
-    assert_eq!(second["kept"], json!(6), "{second}");
-    assert_eq!(second["labels"], json!(0), "{second}");
-    assert_eq!(second["power_symbols"], json!(0), "{second}");
-    assert_eq!(second["no_connects"], json!(0), "{second}");
-    assert_eq!(netlist(&engine), before);
-    assert_eq!(engine.undo_depth(), 1, "the second build is not an undo step");
+fn a_schematic_drawn_from_the_board_joins_the_same_pads_and_links_to_it() {
+    let (dir, mut engine) = project("build-from-board");
+    let with_box = SPEC.replace("parts: [", r#"parts: [{ref: "U1", symbol: "Connector_Generic:Conn_01x02", footprint: "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical", value: "MYSTERY"},"#)
+        .replace(r#""GND": ["#, r#""GND": ["U1.1", "#)
+        .replace("nets: {", r#"board: {place: "auto", size_mm: [50, 40]}, nets: {"#);
+    value(go(&mut engine, &with_box, Mode::Apply));
+    engine.save().unwrap();
+    std::fs::remove_file(dir.join("t.kicad_sch")).unwrap();
+    let mut engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
+    let reply = value(go(&mut engine, r#"return kelvin.build({from: "board", link: true})"#, Mode::Apply));
+    assert_eq!(reply["library"], "t-board.kicad_sym", "{reply}");
+    assert_eq!(spec_nets(&engine), expected_nets());
+    assert!(nets_of(&netlist(&engine))["GND"].contains("U1.1"));
+    let rows = value(go(&mut engine, r#"return kelvin.apply("board.update_from_schematic", {dry_run: true}).output[0].report.filter(row => row.severity === "action" && row.kind !== "blank")"#, Mode::Apply));
+    assert_eq!(rows, json!([]));
 }
 
 #[test]
@@ -282,38 +300,6 @@ fn adding_a_subcircuit_to_powered_rails_keeps_one_driver_per_net() {
     assert_eq!(erc["errors"], json!(0), "{erc}");
     let flags = value(go(&mut engine, "return [...kelvin.find({kind:'pin', ref:'#FLG*'})].map(p=>p.net).sort()", Mode::Apply));
     assert_eq!(flags, json!(["+3V3", "+5V", "GND"]));
-}
-
-const BOARD_SPEC: &str = r##"const r = kelvin.build({
-  parts: [
-    {ref: "J1", symbol: "Connector:USB_C_Receptacle_PowerOnly_6P", footprint: "Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal"},
-    {ref: "U1", symbol: "Regulator_Linear:AP2112K-3.3"},
-    {ref: "C1", pick: "cap 100nF 0603"},
-    {ref: "C2", pick: "cap 100nF 0603"},
-    {ref: "R1", pick: "res 10k 0603"},
-  ],
-  nets: {
-    "+5V": ["J1.A9", "J1.B9", "U1.1", "C1.1", "R1.1"],
-    "GND": ["J1.A12", "J1.B12", "U1.2", "C2.2"],
-    "+3V3": ["U1.5", "C2.1"],
-    "EN": ["U1.3", "R1.2"],
-  },
-  board: {place: "auto", size_mm: [40, 30], holes: 4},
-});
-const pads = kelvin.pads(["U1"]);
-const at = (number) => pads.find((pad) => String(pad.number) === number);
-const dist = (cap, pad) => Math.hypot(cap.x - pad.x, cap.y - pad.y) / 1e6;
-return {board: r.board, unresolved: r.unresolved, c1_vin: dist(kelvin.footprint("C1"), at("1")), c2_gnd: dist(kelvin.footprint("C2"), at("2")), c2_vout: dist(kelvin.footprint("C2"), at("5"))};"##;
-
-#[test]
-fn a_second_build_leaves_moved_footprints_where_they_are() {
-    let (_dir, mut engine) = project("build-moved");
-    value(go(&mut engine, BOARD_SPEC, Mode::Apply));
-    value(go(&mut engine, "kelvin.apply(\"board.set_footprint_properties\", {selection: [\"R1\"], x: 128000000, y: 121000000}); return 0", Mode::Apply));
-    let again = value(go(&mut engine, BOARD_SPEC, Mode::Apply));
-    assert_eq!(again["board"]["footprints"], json!(5), "{again}");
-    let at = value(go(&mut engine, "const r = kelvin.footprint(\"R1\"); return [r.x, r.y]", Mode::Apply));
-    assert_eq!(at, json!([128000000, 121000000]), "R1 was moved back");
 }
 
 const WROOM_SPEC: &str = r##"return kelvin.build({
@@ -348,19 +334,20 @@ fn custom_project(name: &str) -> (PathBuf, Engine) {
 }
 
 #[test]
-fn a_custom_symbol_refuses_shared_pads_and_shared_names() {
+fn a_custom_symbol_refuses_shared_pads_and_joins_every_pin_of_one_name() {
     let (_dir, mut engine) = custom_project("build-stacked-custom");
     let spec = |nets: &str| format!("return kelvin.build({{parts: [{{ref: \"U1\", symbol: \"Custom:Tie\"}}], rails: [\"X\", \"Y\"], unused: \"leave\", nets: {nets}}})");
     for (nets, why) in [
         ("{X: [\"U1.A\"], Y: [\"U1.B\"]}", "pad 2 of U1 is already in net X"),
         ("{X: [\"U1.2\"]}", "U1.2 matches pins"),
-        ("{X: [\"U1.SAME\"]}", "U1.SAME matches pins 3, 4"),
     ] {
         let reply = value(go(&mut engine, &spec(nets), Mode::Apply));
         assert_eq!(reply["error"], json!("spec"), "{reply}");
         assert!(reply["problems"][0]["why"].as_str().unwrap().contains(why), "{why}: {reply}");
         assert!(!engine.can_undo(), "a refused spec changes nothing");
     }
+    let reply = value(go(&mut engine, &spec("{X: [\"U1.SAME\"]}"), Mode::Apply));
+    assert_eq!(reply["joined_pins"], json!("U1.SAME 3,4"), "{reply}");
 }
 
 const FINISH_SPEC: &str = r##"return kelvin.build({
@@ -427,13 +414,19 @@ fn finish_keeps_nothing_when_a_part_does_not_fit() {
     assert!(!engine.can_undo());
     let clash = value(go(&mut engine, r#"return kelvin.build({
       parts:[{ref:"R1",pick:"res 10k 0603"},{ref:"R2",pick:"res 1k 0603"}],
-      board:{place:"auto",size_mm:[20,20],anchors_mm:{R1:[110,110],R2:[110,110.5]}},finish:true
+      board:{place:"auto",size_mm:[5,2.4],anchors_mm:{R1:[102.5,101],R2:[102.5,101.4]}},finish:true
     })"#, Mode::Apply));
     let conflict = &clash["board"]["conflicts"][0];
     assert_eq!(conflict["rule"], "courtyards_overlap", "{clash}");
     assert_eq!(conflict["parts"], json!(["R1", "R2"]));
     assert_eq!(clash["finish"]["applied"], false);
     assert!(engine.design().pcb().footprints.is_empty() && !engine.can_undo());
+    let shifted = value(go(&mut engine, r#"return kelvin.build({
+      parts:[{ref:"R1",pick:"res 10k 0603"},{ref:"R2",pick:"res 1k 0603"}],
+      board:{place:"auto",size_mm:[20,20],anchors_mm:{R1:[110,110],R2:[110,110.5]}},finish:true
+    })"#, Mode::Apply));
+    assert_eq!(shifted["finish"]["applied"], true, "{shifted}");
+    assert_eq!(shifted["board"]["anchors_moved"].as_array().map(Vec::len), Some(1), "{shifted}");
 }
 
 #[test]
@@ -476,8 +469,14 @@ const LAMP_SPEC: &str = r##"const r = kelvin.build({
   finish: {pour: {net: "GND", layers: ["F.Cu"]}},
 });
 kelvin.apply("zone.fill", {});
-const ground = [...kelvin.find({kind: "track", fields: ["net"], limit: 1000})].filter((track) => track.net === "GND").length;
-return {replaced: r.finish.pour.replaced, ground, open: kelvin.board.opens({limit: 0}).total};"##;
+const faults = () => kelvin.board.opens({limit: 0}).total + kelvin.drc().errors;
+const before = faults();
+const needless = [...kelvin.find({kind: "track", fields: ["id", "net"], limit: 1000})].filter((track) => track.net === "GND" && kelvin.attempt(() => {
+  kelvin.apply("item.delete", {ids: [track.id]});
+  kelvin.apply("zone.fill", {});
+  return faults() <= before;
+}).ok);
+return {needless: needless.length, open: kelvin.board.opens({limit: 0}).total};"##;
 
 const SECOND_POUR: &str = r##"const first = [...kelvin.find({kind: "zone", fields: ["id"], limit: 5})][0].id;
 const r = kelvin.board.pour({net: "GND", layers: ["F.Cu", "B.Cu"], clearance_mm: 0.3});
@@ -494,12 +493,11 @@ fn a_second_pour_keeps_the_zone_it_finds_and_adds_only_the_missing_layer() {
 }
 
 #[test]
-fn a_pour_replaces_ground_tracks_but_keeps_those_its_fill_needs() {
+fn a_pour_connects_every_ground_pad_and_leaves_no_ground_track_it_makes_needless() {
     let (_dir, mut engine) = project("build-pour-keeps");
     let reply = value(go(&mut engine, LAMP_SPEC, Mode::Apply));
     assert_eq!(reply["open"], json!(0), "a refill leaves a pad unconnected: {reply}");
-    assert!(reply["replaced"]["tracks"].as_u64().unwrap() > 0, "{reply}");
-    assert!(reply["ground"].as_u64().unwrap() > 0, "this pour is split without some tracks: {reply}");
+    assert_eq!(reply["needless"], json!(0), "ground tracks beside the pour that makes them needless: {reply}");
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+use crate::io_error::IoError;
 use super::metadata::{AuthType, RemoteProviderMetadata};
 use super::models::{ErrorKind, OauthServerMetadata, PartManifest, RemoteProviderError, SigninState};
 use super::utils::url_encode;
@@ -32,7 +33,7 @@ pub struct HttpResponse {
     pub body: String,
 }
 
-pub type HttpHandler = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, String>>;
+pub type HttpHandler = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, IoError>>;
 
 pub struct RemoteProviderClient {
     handler: HttpHandler,
@@ -50,7 +51,7 @@ fn build_parts_url(provider: &RemoteProviderMetadata, part_id: &str) -> String {
     join_url(&provider.api_base_url, &provider.parts_endpoint_template.replace("{part_id}", &url_encode(part_id)))
 }
 
-fn default_http_handler(request: &HttpRequest) -> Result<HttpResponse, String> {
+fn default_http_handler(request: &HttpRequest) -> Result<HttpResponse, IoError> {
     let mut headers = request.headers.clone();
     headers.push(("User-Agent".to_owned(), "KiCad-RemoteProvider/1.0".to_owned()));
     let (status_code, body) = match request.method {
@@ -60,8 +61,8 @@ fn default_http_handler(request: &HttpRequest) -> Result<HttpResponse, String> {
     Ok(HttpResponse { status_code, body: String::from_utf8_lossy(&body).into_owned() })
 }
 
-fn invalid(message: String) -> RemoteProviderError {
-    RemoteProviderError::new(ErrorKind::InvalidResponse, message)
+fn invalid(error: IoError) -> RemoteProviderError {
+    RemoteProviderError::new(ErrorKind::InvalidResponse, error)
 }
 
 fn accept_json() -> (String, String) {
@@ -165,16 +166,16 @@ impl RemoteProviderClient {
     pub fn exchange_bootstrap_nonce(&self, metadata: &RemoteProviderMetadata, access_token: &str) -> Result<String, RemoteProviderError> {
         use super::utils::{normalized_url_origin, validate_remote_url_security};
         if metadata.session_bootstrap_url.is_empty() {
-            return Err(invalid("Provider metadata does not include a session bootstrap URL.".to_owned()));
+            return Err(invalid("Provider metadata does not include a session bootstrap URL.".into()));
         }
         let body = json!({ "access_token": access_token, "next_url": metadata.panel_url }).to_string();
         let headers = vec![accept_json(), ("Content-Type".to_owned(), "application/json".to_owned())];
         let request = HttpRequest { method: HttpMethod::Post, url: metadata.session_bootstrap_url.clone(), body, headers };
         let json = self.fetch_json(&request)?;
-        let nonce_url = json.get("nonce_url").and_then(Value::as_str).ok_or_else(|| invalid("Bootstrap response did not include a nonce URL.".to_owned()))?.to_owned();
+        let nonce_url = json.get("nonce_url").and_then(Value::as_str).ok_or_else(|| invalid("Bootstrap response did not include a nonce URL.".into()))?.to_owned();
         validate_remote_url_security(&nonce_url, metadata.allow_insecure_localhost, "Bootstrap nonce URL").map_err(invalid)?;
         if normalized_url_origin(&nonce_url) != normalized_url_origin(&metadata.session_bootstrap_url) {
-            return Err(invalid("Bootstrap nonce URL origin does not match the bootstrap endpoint.".to_owned()));
+            return Err(invalid("Bootstrap nonce URL origin does not match the bootstrap endpoint.".into()));
         }
         Ok(nonce_url)
     }

@@ -247,7 +247,7 @@ impl Parser<'_> {
                 (Tok::Symbol, "usegerberadvancedattributes") => params.include_gerber_netlist_info = self.parse_plot_bool()?,
                 (Tok::Symbol, "creategerberjobfile") => params.create_gerber_job_file = self.parse_plot_bool()?,
                 (Tok::Symbol, "gerberprecision") => {
-                    params.gerber_precision = self.parse_plot_int(GBR_DEFAULT_PRECISION - 1, GBR_DEFAULT_PRECISION)?
+                    params.gerber_precision = self.parse_plot_int(GBR_DEFAULT_PRECISION - 1, GBR_DEFAULT_PRECISION)?;
                 }
                 (Tok::Symbol, "dashed_line_dash_ratio") => params.dashed_line_dash_ratio = self.parse_plot_double()?,
                 (Tok::Symbol, "dashed_line_gap_ratio") => params.dashed_line_gap_ratio = self.parse_plot_double()?,

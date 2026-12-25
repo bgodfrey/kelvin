@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::sch::lib_symbol::LibSymbol;
 
-use super::archive::{IoError, Result};
+use super::archive::Result;
 use super::parts_lib_parser::check_file_header;
 use super::sch_loader::load_parts_lib;
 
@@ -37,7 +38,7 @@ fn find_csa_file(library_path: &Path) -> Result<PathBuf> {
     }
     let folder = library_path.parent().unwrap_or(Path::new("."));
     find_first_csa(folder).ok_or_else(|| {
-        IoError(format!("Cannot find the .csa file corresponding to library '{}'.", library_path.display()))
+        IoError::new(format!("Cannot find the .csa file corresponding to library '{}'.", library_path.display()))
     })
 }
 

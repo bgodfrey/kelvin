@@ -9,6 +9,7 @@ use crate::pcb::board::Board;
 use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::{B_CU, F_CU};
 use crate::pcb::model3d::cache::ModelCache;
+use crate::pcb::model3d::resolver::ModelOrigin;
 use crate::pcb::model3d::s3d_model::S3dModel;
 
 use super::mesh::{Point, Triangle};
@@ -57,7 +58,7 @@ fn rotation_z(angle: f64) -> Affine {
 }
 
 fn apply(matrix: &Affine, point: Point) -> Point {
-    std::array::from_fn(|row| matrix[row][0] * point[0] + matrix[row][1] * point[1] + matrix[row][2] * point[2] + matrix[row][3])
+    matrix.map(|[x, y, z, offset]| crate::geom::xyz::dot([x, y, z], point) + offset)
 }
 
 pub fn model_location(z: &ZPlacement<'_>, bottom: bool, position: [f64; 2], rotation: f64, offset: [f64; 3], orientation: [f64; 3]) -> Affine {
@@ -182,8 +183,8 @@ enum ModelSource {
     File(PathBuf, [f64; 3]),
 }
 
-fn model_source(cache: &ModelCache, settings: &ComponentSettings<'_>, model: &Model3d, base_path: &str) -> ModelSource {
-    let Some(main_path) = cache.resolve(&model.filename, base_path).filter(|path| path.is_file()) else {
+fn model_source(cache: &ModelCache, settings: &ComponentSettings<'_>, model: &Model3d, origin: &ModelOrigin) -> ModelSource {
+    let Some(main_path) = cache.resolve(&model.filename, origin).filter(|path| path.is_file()) else {
         return ModelSource::Missing;
     };
     if !is_vrml(&main_path) {
@@ -200,19 +201,19 @@ pub fn prefetch_models(settings: &ComponentSettings<'_>, cache: &mut ModelCache)
     if settings.params.board_only || !settings.params.export_components {
         return;
     }
-    cache.load_embedded(settings.board);
     let mut files = Vec::new();
     for footprint in &settings.board.footprints {
-        let base_path = cache.footprint_library_path(footprint);
+        let origin = cache.origin(settings.board, footprint);
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            if let ModelSource::File(file, scale) = model_source(cache, settings, model, &base_path) {
+            if let ModelSource::File(file, scale) = model_source(cache, settings, model, &origin) {
                 if !(exact_format(settings.params) && scale == [1.0; 3] && is_step_extension(&file)) {
                     files.push(file.to_string_lossy().into_owned());
                 }
             }
         }
     }
-    let requests: Vec<(&str, &str)> = files.iter().map(|file| (file.as_str(), "")).collect();
+    let placed = ModelOrigin::default();
+    let requests: Vec<(&str, &ModelOrigin)> = files.iter().map(|file| (file.as_str(), &placed)).collect();
     cache.preload(&requests);
 }
 
@@ -233,11 +234,11 @@ pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, 
             return;
         }
     }
-    let base_path = cache.footprint_library_path(footprint);
+    let origin = cache.origin(settings.board, footprint);
     let reference = footprint.reference().to_string();
     let position = [f64::from(footprint.pos.x.wrapping_sub(settings.origin.x)) / 1e6, f64::from(footprint.pos.y.wrapping_sub(settings.origin.y)) / 1e6];
     for model in footprint.models.iter().filter(|model: &&Model3d| model.show && !model.filename.is_empty()) {
-        let (file, scale) = match model_source(cache, settings, model, &base_path) {
+        let (file, scale) = match model_source(cache, settings, model, &origin) {
             ModelSource::Missing => {
                 messages.push((Severity::Warning, format!("Could not add 3D model for {reference}.\nFile not found: {}\n", model.filename)));
                 continue;
@@ -266,7 +267,7 @@ pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, 
         let local = match known {
             Some(instance) => Rc::clone(&instance.parts),
             None => {
-                let Some(loaded) = cache.get_model(&file.to_string_lossy(), "") else {
+                let Some(loaded) = cache.get_model(&file.to_string_lossy(), &ModelOrigin::default()) else {
                     let path = file.to_string_lossy();
                     messages.push((Severity::Error, format!("{}() failed on filename '{path}'.\n", reader_name(&file))));
                     messages.push((Severity::Error, format!("No model for filename '{path}'.\n")));

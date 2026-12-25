@@ -75,10 +75,10 @@ fn options(args: &[String]) -> Result<Options, String> {
         }
     }
     if preset.is_none() && targets.is_empty() {
-        return Err("no preset given".to_string());
+        return Err("no preset given".to_owned());
     }
     if !targets.is_empty() && board.is_none() {
-        return Err("--target needs a board".to_string());
+        return Err("--target needs a board".to_owned());
     }
     let planes = match (preset, &named) {
         (Some(preset), Some(names)) => planes(preset, names)?,
@@ -86,10 +86,10 @@ fn options(args: &[String]) -> Result<Options, String> {
         (None, _) => Vec::new(),
     };
     if output.is_some() && board.is_none() {
-        return Err("-o needs a board".to_string());
+        return Err("-o needs a board".to_owned());
     }
     if output.is_some() && !targets.is_empty() {
-        return Err("--target writes the tuning profiles into the board's own project file; leave out -o".to_string());
+        return Err("--target writes the tuning profiles into the board's own project file; leave out -o".to_owned());
     }
     if let Some(gap) = gap {
         for target in targets.iter_mut().filter(|target| target["type"] == "differential") {
@@ -104,7 +104,7 @@ fn millimetres(iu: i32) -> String {
 }
 
 fn width(found: Option<i32>) -> String {
-    found.map_or_else(|| "not reachable".to_string(), |width| format!("{} mm", millimetres(width)))
+    found.map_or_else(|| "not reachable".to_owned(), |width| format!("{} mm", millimetres(width)))
 }
 
 fn listing() -> String {
@@ -126,7 +126,7 @@ fn table(preset: &Preset, planes: &[usize], gap: i32) -> String {
     }
     text.push_str(&format!("  board {} mm\n", millimetres(preset.thickness())));
     let named: Vec<String> = planes.iter().map(|&index| preset.layer(index).name()).collect();
-    let references = if named.is_empty() { "each outer layer over the other".to_string() } else { format!("planes {}", named.join(", ")) };
+    let references = if named.is_empty() { "each outer layer over the other".to_owned() } else { format!("planes {}", named.join(", ")) };
     text.push_str(&format!("\nwidths ({references}; pair gap {} mm; 1 GHz; without solder mask)\n", millimetres(gap)));
     let mut asymmetric = false;
     let found = widths(preset, planes, gap);
@@ -206,7 +206,7 @@ fn report(options: Options) -> Outcome {
     };
     let mut calls = Vec::new();
     if let Some(preset) = options.preset {
-        calls.push(Call { command: "board_stackup.apply_preset".to_string(), args: json!({ "preset": preset.id }) });
+        calls.push(Call { command: "board_stackup.apply_preset".to_owned(), args: json!({ "preset": preset.id }) });
     }
     if !options.targets.is_empty() {
         let mut args = json!({ "targets": options.targets });
@@ -215,7 +215,7 @@ fn report(options: Options) -> Outcome {
         } else if let Some(names) = &options.named_planes {
             args["planes"] = json!(names.split(',').map(str::trim).collect::<Vec<_>>());
         }
-        calls.push(Call { command: "board_stackup.impedance_targets".to_string(), args });
+        calls.push(Call { command: "board_stackup.impedance_targets".to_owned(), args });
     }
     let reports: Vec<serde_json::Value> = match engine.apply_batch(&calls) {
         Ok(applied) => applied.output.into_iter().filter(|output| output.get("targets").is_some()).collect(),
@@ -231,8 +231,8 @@ fn report(options: Options) -> Outcome {
     if !options.targets.is_empty() {
         match engine.save_project() {
             Ok(Some(project)) => project_line = format!("Saved {}\n", project.display()),
-            Ok(None) if engine.project.is_some() => project_line = "The project already holds these profiles\n".to_string(),
-            Ok(None) => return Outcome::failed(1, "the board has no project file to hold the tuning profiles".to_string()),
+            Ok(None) if engine.project.is_some() => project_line = "The project already holds these profiles\n".to_owned(),
+            Ok(None) => return Outcome::failed(1, "the board has no project file to hold the tuning profiles".to_owned()),
             Err(error) => return Outcome::failed(1, error),
         }
     }

@@ -66,7 +66,7 @@ fn a_missed_pin_names_the_closest_pins_with_numbers_and_never_picks_one() {
     let (_dir, mut engine) = project("pin-names-closest");
     let reply = value(go(&mut engine, &spec(ATMEGA, r#"{X: ["U2.XTAL3", "U2.RESET", "U2.33", "U2.QQ"]}"#), Mode::Apply));
     let found = problems(&reply);
-    let fix = |token: &str| found.iter().find(|(why, _)| why.contains(&format!("U2 has no pin {token}"))).unwrap_or_else(|| panic!("{token}: {found:?}")).1.clone();
+    let fix = |token: &str| &found.iter().find(|(why, _)| why.contains(&format!("U2 has no pin {token}"))).unwrap_or_else(|| panic!("{token}: {found:?}")).1;
     assert!(fix("XTAL3").contains("the closest pins of MCU_Microchip_ATmega:ATmega328P-A are U2.7 (XTAL1/PB6), U2.8 (XTAL2/PB7);"), "{found:?}");
     assert!(fix("RESET").contains("are U2.29 (~{RESET}/PC6);"), "{found:?}");
     assert!(fix("33").contains("are U2.32 (PD2), U2.31 (PD1), U2.30 (PD0);"), "{found:?}");

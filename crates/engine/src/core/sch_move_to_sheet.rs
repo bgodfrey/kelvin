@@ -101,7 +101,7 @@ fn selection(design: &Design, ids: &[Kiid], dx: i64, dy: i64) -> Result<Option<S
             Err(error) => return Err(error),
         };
         if !matches!(item_doc, DocId::Screen(_)) || doc.is_some_and(|doc| doc != item_doc) {
-            return Err(CommandError::argument("ids", "the items are not all on one sheet".to_string()));
+            return Err(CommandError::bad_argument("ids", "the items are not all on one sheet"));
         }
         doc = Some(item_doc);
         if found.contains(&item_id) {
@@ -116,7 +116,7 @@ fn selection(design: &Design, ids: &[Kiid], dx: i64, dy: i64) -> Result<Option<S
         }
         items.push(item.clone());
     }
-    let doc = doc.ok_or_else(|| CommandError::argument("ids", "no item is given".to_string()))?;
+    let doc = doc.ok_or_else(|| CommandError::bad_argument("ids", "no item is given"))?;
     let delta = design.offset(doc, dx, dy)?;
     let work = Work::new(design, doc);
     for item in &items {
@@ -215,7 +215,7 @@ fn sheet_drop_target(engine: &Engine, args: &Args) -> Result<Value, CommandError
         })
     });
     Ok(json!({
-        "sheet": target.map(|sheet| sheet.to_string()),
+        "sheet": target,
         "body": body.map(|body| json!([body.left(), body.top(), body.right(), body.bottom()])),
     }))
 }
@@ -223,14 +223,14 @@ fn sheet_drop_target(engine: &Engine, args: &Args) -> Result<Value, CommandError
 fn item_move_to_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let design = commit.design();
     let Some(selection) = selection(design, args.ids("ids"), args.int("dx"), args.int("dy"))? else {
-        return Err(CommandError::argument("ids", "a field moves with its parent and is not dropped into a sheet".to_string()));
+        return Err(CommandError::bad_argument("ids", "a field moves with its parent and is not dropped into a sheet"));
     };
     if selection.has_sheet_pins {
-        return Err(CommandError::argument("ids", "a sheet pin is not dropped into a sheet".to_string()));
+        return Err(CommandError::bad_argument("ids", "a sheet pin is not dropped into a sheet"));
     }
     let sheet = args.id("sheet");
     if selection.ids.contains(&sheet) {
-        return Err(CommandError::argument("sheet", "a selected sheet does not receive the items".to_string()));
+        return Err(CommandError::bad_argument("sheet", "a selected sheet does not receive the items"));
     }
     let destination = child_screen(design, selection.doc, sheet).ok_or_else(|| CommandError::argument("sheet", format!("{sheet} is not a sheet of the document with a loaded schematic")))?;
     if drop_would_recurse(design, &selection, sheet) {

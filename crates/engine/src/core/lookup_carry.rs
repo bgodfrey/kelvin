@@ -1,3 +1,4 @@
+use crate::pcb::board::indices;
 use std::sync::Arc;
 
 use super::pcb_snap::SnapIndex;
@@ -129,14 +130,14 @@ impl BoardItems {
         if self.keys.len() != inside + outside {
             return None;
         }
-        let listed = (0..board.tracks.len() as u32)
+        let listed = indices(&board.tracks)
             .map(ItemId::Track)
-            .chain((0..board.drawings.len() as u32).map(ItemId::Drawing))
-            .chain((0..board.zones.len() as u32).map(ItemId::Zone))
-            .chain((0..board.footprints.len() as u32).map(ItemId::Footprint))
-            .chain((0..board.groups.len() as u32).map(ItemId::Group))
-            .chain((0..board.generators.len() as u32).map(ItemId::Generator))
-            .chain((0..board.points.len() as u32).map(ItemId::Point));
+            .chain(indices(&board.drawings).map(ItemId::Drawing))
+            .chain(indices(&board.zones).map(ItemId::Zone))
+            .chain(indices(&board.footprints).map(ItemId::Footprint))
+            .chain(indices(&board.groups).map(ItemId::Group))
+            .chain(indices(&board.generators).map(ItemId::Generator))
+            .chain(indices(&board.points).map(ItemId::Point));
         if !listed.into_iter().all(|item| holds(item, item.uuid(board))) {
             return None;
         }
@@ -166,7 +167,7 @@ impl BoardItems {
                 _ => continue,
             };
             if let Some(Drawing::Table(cells)) = board.drawings.get(table as usize)
-                && !(0..cells.cells.len() as u32).map(|cell| ItemId::TableCell { table, cell }).all(|item| holds(item, item.uuid(board)))
+                && !indices(&cells.cells).map(|cell| ItemId::TableCell { table, cell }).all(|item| holds(item, item.uuid(board)))
             {
                 return None;
             }

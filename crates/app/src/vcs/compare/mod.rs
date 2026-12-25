@@ -576,20 +576,20 @@ impl State {
 
     pub fn compare_screen(&self, world: [f64; 2]) -> [f32; 2] {
         let master = &self.canvases[CHANGES];
-        let viewport = master.viewport();
-        [(viewport[0] / 2.0 + (world[0] - master.center[0]) * master.points_per_nm) as f32, (viewport[1] / 2.0 + (world[1] - master.center[1]) * master.points_per_nm) as f32]
+        let [width, height] = master.viewport();
+        [(width / 2.0 + (world[0] - master.center[0]) * master.points_per_nm) as f32, (height / 2.0 + (world[1] - master.center[1]) * master.points_per_nm) as f32]
     }
 
     fn compare_hit(&self, point: [f64; 2]) -> Option<usize> {
         let compare = self.compare()?;
         let master = &self.canvases[CHANGES];
-        let world = master.world_at(point);
+        let [world_x, world_y] = master.world_at(point);
         let slack = 8.0 / master.points_per_nm.max(f64::MIN_POSITIVE);
         compare
             .markers()
             .iter()
             .filter(|marker| {
-                world[0] >= f64::from(marker.lo.x) - slack && world[0] <= f64::from(marker.hi.x) + slack && world[1] >= f64::from(marker.lo.y) - slack && world[1] <= f64::from(marker.hi.y) + slack
+                world_x >= f64::from(marker.lo.x) - slack && world_x <= f64::from(marker.hi.x) + slack && world_y >= f64::from(marker.lo.y) - slack && world_y <= f64::from(marker.hi.y) + slack
             })
             .min_by_key(|marker| i64::from(marker.hi.x - marker.lo.x) * i64::from(marker.hi.y - marker.lo.y))
             .map(|marker| marker.entry)

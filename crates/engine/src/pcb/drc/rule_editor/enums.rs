@@ -38,7 +38,7 @@ pub struct RuleGenerationContext {
     pub comment: String,
     pub condition_expression: String,
     pub layer_clause: String,
-    pub constraint_code: String,
+    pub constraint_code: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

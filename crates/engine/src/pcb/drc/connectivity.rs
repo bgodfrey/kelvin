@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_connectivity.cpp. KiCad walks m_ZoneIsolatedIslandsMap in
 // ZONE* address order; the port walks it in board zone order.
 
+use crate::pcb::board::indices;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
 
@@ -23,7 +24,7 @@ fn connected_parents(run: &DrcRun, item: ItemId, require_valid: bool) -> Vec<Ite
 
 fn check_dangling(run: &mut DrcRun, done: &mut usize, count: usize) -> bool {
     let board = run.board.board;
-    for index in 0..board.tracks.len() as u32 {
+    for index in indices(&board.tracks) {
         let item = ItemId::Track(index);
         if !run.engine.examines_track(item.uuid(board)) {
             continue;
@@ -58,7 +59,7 @@ fn check_dangling(run: &mut DrcRun, done: &mut usize, count: usize) -> bool {
 
 fn check_post_machined(run: &mut DrcRun) {
     let board = run.board.board;
-    for index in 0..board.tracks.len() as u32 {
+    for index in indices(&board.tracks) {
         if run.is_error_limit_exceeded(DrcCode::TrackOnPostMachinedLayer) {
             break;
         }
@@ -98,7 +99,7 @@ fn check_post_machined(run: &mut DrcRun) {
 
 fn check_not_centered_on_via(run: &mut DrcRun) {
     let board = run.board.board;
-    for index in 0..board.tracks.len() as u32 {
+    for index in indices(&board.tracks) {
         if run.is_error_limit_exceeded(DrcCode::TrackNotCenteredOnVia) {
             break;
         }

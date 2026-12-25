@@ -87,7 +87,7 @@ fn str_value(mut value: f64) -> String {
     let value_as_int = value as i32;
     let mut result = format!("{value_as_int}{unit}");
 
-    let mantissa = value - value_as_int as f64;
+    let mantissa = value - f64::from(value_as_int);
     if mantissa > 0.0 {
         result.push_str(&format!("{}", (mantissa * 10.0).round() as i64));
     }
@@ -309,9 +309,9 @@ fn build_series_data(series: ESeries) -> Vec<Resistance> {
     let mut result = Vec::new();
     let mut curr_decade = FIRST_VALUE_OHM;
     loop {
-        let multiplier = curr_decade / list[0] as f64;
+        let multiplier = curr_decade / f64::from(list[0]);
         for &list_value in &list {
-            let value = multiplier * list_value as f64;
+            let value = multiplier * f64::from(list_value);
             result.push(Resistance::single(value, str_value(value)));
             if value >= LAST_VALUE_OHM {
                 return result;

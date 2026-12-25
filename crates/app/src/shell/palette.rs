@@ -591,7 +591,7 @@ fn label(hit: &Hit, c: &Colors) -> El {
         let len = hit.label[b..].chars().next().map_or(1, char::len_utf8);
         spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(ink), ..Span::default() }.bold());
     }
-    crate::shell::chrome::cut(rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { ink } else { c.ink_muted }).max_lines(1), &hit.label, Cut::Tail)
+    crate::shell::chrome::cut(rich(&hit.label, spans).font(ty::BODY).color(if hit.matched.is_empty() { ink } else { c.ink_muted }).max_lines(1), &hit.label, Cut::Tail)
 }
 
 fn state_of(s: &State, hit: &Hit) -> Option<bool> {
@@ -656,13 +656,13 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
         .child(mark)
         .child(el().grow(1.0).min_w(0.0).child(label(hit, c)))
         .children((off || (grid.is_none() && !hide_group)).then(|| {
-            let meta = text(hit.meta.clone()).font(ty::LABEL).color(c.ink_muted).max_w(if off { 260.0 } else { 320.0 });
+            let meta = text(&hit.meta).font(ty::LABEL).color(c.ink_muted).max_w(if off { 260.0 } else { 320.0 });
             if off && hit.target == Target::Command(Action::PageSettings) { meta.wrap() } else { super::chrome::cut(meta, &hit.meta, super::chrome::Cut::Tail) }
         }))
         .children(chip)
         .children(keys.map(|k| if s.tour.is_some() { k } else { row().min_w(84.0).justify_end().child(k) }));
     match grid {
-        Some(active) => line.role("radio").label(hit.label.clone()).checked(active),
+        Some(active) => line.role("radio").label(&hit.label).checked(active),
         None => line,
     }
 }
@@ -762,7 +762,7 @@ fn tree(s: &State, groups: Vec<Group>, index: usize, window_h: f32) -> (El, Opti
         Line::Hit(hit, i) if *i == index => Some(hit.clone()),
         _ => None,
     });
-    let version = (s.ui.query.text.clone(), index, s.keymap.preset, lines.iter().map(|l| matches!(l, Line::Hit(h, _) if h.disabled.is_some())).collect::<Vec<_>>());
+    let version = (&s.ui.query.text, index, s.keymap.preset, lines.iter().map(|l| matches!(l, Line::Hit(h, _) if h.disabled.is_some())).collect::<Vec<_>>());
     let room = (window_h * 0.5).min(lines.len() as f32 * ITEM_H);
     let count = lines.len();
     let lines = std::rc::Rc::new(lines);
@@ -811,7 +811,7 @@ fn list(s: &State, window_h: f32) -> El {
     let mut highlight_y = 0.0;
     for g in &groups {
         if s.tour.is_none() || groups.len() > 1 {
-            rows.push(row().h(GROUP_H).px(12.0).items_center().child(text(g.title.clone()).font(ty::MICRO).color(c.ink_muted)));
+            rows.push(row().h(GROUP_H).px(12.0).items_center().child(text(&g.title).font(ty::MICRO).color(c.ink_muted)));
             y += GROUP_H;
         }
         for hit in &g.hits {

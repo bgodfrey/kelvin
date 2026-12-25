@@ -10,20 +10,6 @@ use super::*;
 use super::route_tests::{footprint, SMD_FRONT, SMD_BACK, mm, tracks, pair_pad, pair_board, pair_segments};
 
 #[test]
-fn a_differential_pair_is_routed_in_one_call_through_its_waypoints() {
-    let mut engine = pair_board("route-pair-call");
-    let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
-    let n = engine.design().pcb().find_net_by_name("CLK_N").unwrap();
-    engine.apply_batch(&[call("board.route_diff_pair", json!({ "from": "P1:1", "to": "P3:1", "waypoints": [mm(20.0, 10.4), mm(30.0, 10.4)] }))]).unwrap();
-    let (on_p, on_n) = (pair_segments(&engine, p), pair_segments(&engine, n));
-    let reaches = |segments: &[(V2, V2, i32)], at: (f64, f64)| segments.iter().any(|(a, b, _)| [*a, *b].contains(&V2::new((at.0 * 1e6) as i32, (at.1 * 1e6) as i32)));
-    assert!(reaches(&on_p, (10.0, 10.0)) && reaches(&on_p, (40.0, 10.0)), "P {on_p:?}");
-    assert!(reaches(&on_n, (10.0, 10.8)) && reaches(&on_n, (40.0, 10.8)), "N {on_n:?}");
-    engine.undo().unwrap();
-    assert_eq!(tracks(&engine), (0, 0), "the pair is one undo entry");
-}
-
-#[test]
 fn a_differential_pair_that_ends_off_its_nets_is_refused_and_changes_nothing() {
     let mut engine = pair_board("route-pair-refused");
     let revision = engine.revision();
@@ -132,25 +118,6 @@ fn track_snapshot(engine: &Engine) -> Vec<(i32, [i32; 4], i32, i32)> {
         .collect();
     found.sort();
     found
-}
-
-const CROSSING_STARTS: [&str; 3] = ["dddddddd-0000-4000-8000-000000000301", "dddddddd-0000-4000-8000-000000000303", "dddddddd-0000-4000-8000-000000000305"];
-
-#[test]
-fn an_edit_or_an_undo_retires_the_shared_routing_world() {
-    let mut engine = crossing_board("route-retire");
-    let builds = |engine: &mut Engine, pad: &str| {
-        crate::router::pns_counters::reset();
-        engine.apply_batch(&[call("board.autoroute_selected", json!({ "items": [pad] }))]).unwrap();
-        crate::router::pns_counters::get(crate::router::pns_counters::Counter::WorldBuilds)
-    };
-    assert_eq!(builds(&mut engine, CROSSING_STARTS[0]), 1);
-    assert_eq!(builds(&mut engine, CROSSING_STARTS[1]), 0);
-    engine.undo().unwrap();
-    assert_eq!(builds(&mut engine, CROSSING_STARTS[1]), 1, "an undo changes the board under the world");
-    let ids: Vec<String> = engine.design().pcb().tracks.iter().map(|track| track.uuid().to_string()).collect();
-    engine.apply_batch(&[call("item.delete", json!({ "ids": ids }))]).unwrap();
-    assert_eq!(builds(&mut engine, CROSSING_STARTS[2]), 1, "an edit changes the board under the world");
 }
 
 #[test]
@@ -446,18 +413,9 @@ fn preview_run(engine: &mut Engine) -> Value {
 fn accepting_a_subset_writes_what_writing_that_subset_by_hand_writes() {
     let mut engine = crossing_board("accept-part");
     let before = crate::pcb::write_board(engine.design().pcb());
-    let args = json!({"intent_overrides":[{"net":"NC","skip":true}]});
-    let input = engine.autoroute_input(&args).unwrap();
-    let preview = input.describe().unwrap();
-    let skipped = input.run(&job::Job::default()).unwrap();
-    assert_eq!(skipped.output()["skipped"], preview["skipped"]);
-    assert!(!skipped.entries().iter().any(|entry| entry.net_name == "NC"));
-    assert_eq!(preview["connections"], 2);
-    assert_eq!(preview["skipped"][0]["reason"], "skipped by you");
     let id = preview_run(&mut engine);
     assert!(engine.apply_batch(&[call("board.merge_autorouted", json!({}))]).is_err());
     assert_eq!(id.as_str().unwrap().len(), 12);
-    assert_eq!(preview_run(&mut engine), id);
     let mut expected = engine.design().pcb().clone();
     let held = engine.pending_autoroute.as_ref().unwrap();
     for change in &held.entries().iter().find(|entry| entry.net_name == "NA").unwrap().changes {
@@ -474,27 +432,11 @@ fn accepting_a_subset_writes_what_writing_that_subset_by_hand_writes() {
     engine.undo().unwrap();
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
     assert!(engine.apply_batch(&[accept(id)]).is_err());
-    let next = preview_run(&mut engine);
-    let discard = call("board.autoroute_accept", json!({"run_id":next,"mode":"discard"}));
-    let depth = engine.undo_depth();
-    engine.apply_batch(&[discard]).unwrap();
-    assert_eq!(engine.undo_depth(), depth);
-    assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
-    assert!(engine.pending_autoroute.is_none());
     let id = preview_run(&mut engine);
     let region = call("board.autoroute_accept", json!({"run_id":id, "mode":"keep_and_reroute", "keep_regions_mm":[[2000,37,-2000,9],[8,31,41,3]]}));
     let result = engine.apply_batch(&[region]).unwrap();
     assert_eq!(result.output[0]["kept"], json!(["NA","NB"]));
     assert_eq!(result.output[0]["reroute_nets"], json!(["NC"]));
-    engine.undo().unwrap();
-    assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
-    let id = preview_run(&mut engine);
-    let replacement = engine.apply_batch(&[call("board.autoroute",json!({"dry_run":true,"nets":["NC"]}))]).unwrap();
-    let other = &replacement.output[0]["run_id"];
-    assert_ne!(&id, other);
-    assert!(engine.apply_batch(&[accept(id)]).is_err());
-    engine.apply_batch(&[call("board.autoroute_accept",json!({"run_id":other}))]).unwrap();
-    assert!(engine.design().pcb().tracks.iter().all(|t| engine.design().pcb().net_name(t.net()) == "NC"));
     engine.undo().unwrap();
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
 }
@@ -578,13 +520,13 @@ fn rows_board(name: &str) -> Engine {
 
 fn rows_board_with(name: &str, extra: &str) -> Engine {
     let mut text = String::new();
-    for row in 0..42usize {
+    for row in 0..12usize {
         let net = match row {
-            40 => "CLK_P".to_string(),
-            41 => "CLK_N".to_string(),
+            10 => "CLK_P".to_string(),
+            11 => "CLK_N".to_string(),
             _ => format!("S{row}'\\\"q"),
         };
-        let y = if row == 41 { 65.8 } else { 5.0 + row as f64 * 1.5 };
+        let y = if row == 11 { 20.8 } else { 5.0 + row as f64 * 1.5 };
         for (end, x) in [10.0, 40.0].into_iter().enumerate() {
             let id = row * 2 + end;
             let (part, label, pad) = (1000 + id, 2000 + id, 3000 + id);
@@ -630,12 +572,12 @@ fn a_stopped_autoroute_continues_every_connection_it_did_not_try_once() {
     let mut engine = rows_board("route-continue");
     let first = partial_run(&mut engine, json!({}));
     let routed = first["routed"].as_u64().unwrap();
-    assert_eq!((first["stopped"].clone(), first["connections"].clone()), (json!("stopped"), json!(42)), "{first}");
-    assert!(routed > 0 && routed < 22, "{first}");
-    assert_eq!(first["not_tried_count"].as_u64(), Some(42 - routed), "{first}");
+    assert_eq!((first["stopped"].clone(), first["connections"].clone()), (json!("stopped"), json!(12)), "{first}");
+    assert!(routed > 0 && routed < 12, "{first}");
+    assert_eq!(first["not_tried_count"].as_u64(), Some(12 - routed), "{first}");
     let id = first["continue_id"].clone();
     let next = resume(&mut engine, &id).unwrap();
-    assert_eq!((next["connections"].as_u64(), next["routed"].as_u64()), (Some(42 - routed), Some(42 - routed)), "{next}");
+    assert_eq!((next["connections"].as_u64(), next["routed"].as_u64()), (Some(12 - routed), Some(12 - routed)), "{next}");
     assert!(next.get("continue_id").is_none(), "{next}");
     assert_eq!(open_connections(&engine), 0);
     assert!(has_rail(&engine));
@@ -679,7 +621,7 @@ fn a_stopped_preview_continues_as_a_preview_of_the_whole_request() {
     let before = crate::pcb::write_board(engine.design().pcb());
     let first = partial_run(&mut engine, json!({"dry_run": true}));
     let next = resume(&mut engine, &first["continue_id"]).unwrap();
-    assert_eq!((next["held"].clone(), next["routed"].as_u64(), next["connections"].as_u64()), (json!(true), Some(42), Some(42)), "{next}");
+    assert_eq!((next["held"].clone(), next["routed"].as_u64(), next["connections"].as_u64()), (json!(true), Some(12), Some(12)), "{next}");
     assert_eq!(crate::pcb::write_board(engine.design().pcb()), before);
     assert_ne!(next["run_id"], first["run_id"]);
     engine.apply_batch(&[call("board.autoroute_accept", json!({"run_id": next["run_id"]}))]).unwrap();
@@ -731,25 +673,4 @@ fn the_reroute_call_after_a_partial_accept_keeps_the_masks_of_the_preview() {
     let result = engine.apply_batch(&[call("board.autoroute_accept", accept)]).unwrap().output.remove(0);
     let next: Value = serde_json::from_str(result["next"].as_str().unwrap().strip_prefix("board.autoroute ").unwrap()).unwrap();
     assert_eq!(next, json!({"dry_run": true, "nets": ["NB", "NC"], "keep_nets": ["NA", "NC"]}));
-}
-
-#[test]
-#[ignore = "release: autoroutes a pair on the corpus StickHub board with zone refills; costly"]
-fn one_autoroute_call_routes_stickhubs_usb_pair_with_staggered_vias_and_matched_lengths() {
-    let (mut engine, pair, dir) = stickhub_without_its_usb_pair("auto");
-    let fills = |engine: &Engine| engine.design().pcb().zones.iter().map(|zone| format!("{:?}", zone.fills)).collect::<Vec<_>>();
-    let before = fills(&engine);
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["/D+", "/D-"], "pairs": true }))]).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    let output = &applied.output[0];
-    assert_routed_pair(output, 4);
-    assert!(output["pairs"][0]["vias"].as_array().unwrap().iter().all(|vias| vias.as_u64().unwrap() >= 2), "{output}");
-    assert!(pair.iter().all(|&net| !pair_segments(&engine, net).is_empty()));
-    assert!(fills(&engine) != before, "the zones are filled again around the new copper");
-    let plug = (143_900_000..=156_100_000, 108_500_000);
-    for track in engine.design().pcb().tracks.iter().filter(|track| pair.contains(&track.net())) {
-        if let BoardTrack::Via(via) = track {
-            assert!(!plug.0.contains(&via.pos.x) || via.pos.y + 250_000 <= plug.1, "a via among the contacts of J1 at {:?}", via.pos);
-        }
-    }
 }

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_courtyard_clearance.cpp.
 
+use crate::pcb::board::indices;
 use crate::geom::box2::Box2I;
 use crate::geom::shape::ShapeRef;
 use crate::geom::vector2d::V2;
@@ -63,7 +64,7 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
     let pcb = board.board;
     let mut footprints: Vec<usize> = (0..pcb.footprints.len()).collect();
     footprints.sort_by_key(|&index| pcb.footprints[index].uuid);
-    let fp_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let fp_bboxes: Vec<Box2I> = indices(&pcb.footprints).map(|index| board.bounding_box(ItemId::Footprint(index))).collect();
     let front_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, F_CRTYD).bbox(0)).collect();
     let back_bboxes: Vec<Box2I> = (0..pcb.footprints.len()).map(|index| board.courtyard(index, B_CRTYD).bbox(0)).collect();
     let examined: Vec<bool> = pcb.footprints.iter().map(|fp| run.engine.examines_local_item(fp.uuid)).collect();
@@ -114,7 +115,7 @@ fn test_courtyard_clearances(run: &mut DrcRun, largest: i32) {
                             let mut violation = run.item(DrcCode::OverlappingFootprints, &items, pos, courtyard_layer);
                             if clearance > 0 {
                                 let detail =
-                                    run.format_msg(CLEARANCE_FORMAT, &constraint.name(run.engine), clearance as f64, actual as f64);
+                                    run.format_msg(CLEARANCE_FORMAT, &constraint.name(run.engine), f64::from(clearance), f64::from(actual));
                                 violation.set_error_detail(&detail);
                             }
                             violation.rule = run.violating_rule(&constraint);

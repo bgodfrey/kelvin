@@ -123,7 +123,7 @@ pub(in crate::shell) fn button(key: &str, label: &str, primary: bool, k: &rune_k
 }
 
 pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
-    el().key(key.to_owned())
+    el().key(key)
         .h(28.0)
         .px(crate::theme::step::S2H)
         .center()
@@ -135,7 +135,7 @@ pub(super) fn chip(key: &str, label: &str, on: bool, c: &Colors) -> El {
         .role("radio")
         .checked(on)
         .motion(motion::FAST)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 
 fn presets(s: &State, c: &Colors) -> El {
@@ -157,7 +157,7 @@ fn presets(s: &State, c: &Colors) -> El {
 }
 
 fn head(titles: [&str; 3], c: &Colors) -> El {
-    let word = |label: &str| text(label.to_owned()).font(ty::MICRO).color(c.ink_muted);
+    let word = |label: &str| text(label).font(ty::MICRO).color(c.ink_muted);
     let widths = [COMMAND_W, KEY_W, KEY_W];
     row().h(ROW_H).px(24.0).gap(12.0).items_center().children(titles.into_iter().zip(widths).map(|(title, width)| el().w(width).child(word(title))))
 }
@@ -192,12 +192,12 @@ fn differs_list(s: &State, e: &Editor) -> El {
                 .px(24.0)
                 .gap(12.0)
                 .items_center()
-                .child(el().w(COMMAND_W).child(crate::shell::chrome::cut(text(s.tr(&d.label).to_owned()).font(ty::BODY).color(c.ink).max_lines(1), s.tr(&d.label), crate::shell::chrome::Cut::Tail)))
+                .child(el().w(COMMAND_W).child(crate::shell::chrome::cut(text(s.tr(&d.label)).font(ty::BODY).color(c.ink).max_lines(1), s.tr(&d.label), crate::shell::chrome::Cut::Tail)))
                 .child(mono(shown(&d.yours), c))
                 .child(mono(shown(&d.kicads), c));
             col().key(format!("diff-{}", d.id))
                 .child(main)
-                .children((!d.reason.is_empty()).then(|| row().px(24.0).pb(8.0).child(text(d.reason.to_owned()).font(ty::LABEL).color(c.ink_muted))))
+                .children((!d.reason.is_empty()).then(|| row().px(24.0).pb(8.0).child(text(d.reason).font(ty::LABEL).color(c.ink_muted))))
         })
         .collect::<Vec<_>>();
     crate::shell::chrome::scrolled(col().key("hotkey-differs").px(0.0).grow(1.0).min_h(0.0)).children(rows)
@@ -300,14 +300,14 @@ fn also_names(s: &State, id: &str) -> Vec<String> {
 fn needs_fn_note(s: &State, id: &str) -> bool {
     let platform = KeyPlatform::current();
     platform == KeyPlatform::Mac
-        && s.keymap.binds.iter().filter(|bind| bind.id == id).flat_map(|bind| bind.keys.chords_on(platform).iter()).any(|chord| needs_fn(chord))
+        && s.keymap.binds.iter().filter(|bind| bind.id == id).flat_map(|bind| bind.keys.chords_on(platform).iter()).any(needs_fn)
 }
 
 fn line(s: &State, index: usize) -> El {
     let c = &s.theme.c;
     let Some(e) = current(s) else { return el() };
     match e.shown[index] {
-        Line::Section(i) => row().h(ITEM_H).px(8.0).items_end().pb(4.0).child(text(e.section_name(i).to_owned()).font(ty::MICRO).color(c.ink_muted)),
+        Line::Section(i) => row().h(ITEM_H).px(8.0).items_end().pb(4.0).child(text(e.section_name(i)).font(ty::MICRO).color(c.ink_muted)),
         Line::Simulator(k) => {
             let (_, label, spec) = crate::simulator::keys::SIMULATOR_KEYS[k];
             let caps = spec.parse::<Chord>().map_or_else(|_| String::new(), |chord| chord.label_on(KeyPlatform::current()));
@@ -316,7 +316,7 @@ fn line(s: &State, index: usize) -> El {
                 .px(8.0)
                 .gap(12.0)
                 .items_center()
-                .child(el().w(COMMAND_W).child(crate::shell::chrome::cut(text(label.to_owned()).font(ty::BODY).color(c.ink).max_lines(1), label, crate::shell::chrome::Cut::Tail)))
+                .child(el().w(COMMAND_W).child(crate::shell::chrome::cut(text(label).font(ty::BODY).color(c.ink).max_lines(1), label, crate::shell::chrome::Cut::Tail)))
                 .child(el().w(KEY_W).child(crate::shell::chrome::cut(text(caps.clone()).font(ty::MONO).color(c.ink).max_lines(1), &caps, crate::shell::chrome::Cut::Tail)))
                 .child(el().w(KEY_W))
                 .child(el().grow(1.0).min_w(0.0))
@@ -391,7 +391,7 @@ fn more(s: &State, e: &Editor, layer: &mut Vec<El>) -> El {
     let k = &s.theme.kit;
     let trigger = button("hk-more", "More", false, k).on_press(|s: &mut State| s.palette.more = !s.palette.more);
     let action = |label: &str, f: fn(&mut Editor, (usize, usize))| {
-        MenuItem::new(label.to_owned()).disabled(e.selected.is_none()).on_select(move |s: &mut State| {
+        MenuItem::new(label).disabled(e.selected.is_none()).on_select(move |s: &mut State| {
             s.palette.more = false;
             if let Some(e) = editor(s) && let Some(at) = e.selected {
                 f(e, at);
@@ -399,7 +399,7 @@ fn more(s: &State, e: &Editor, layer: &mut Vec<El>) -> El {
         })
     };
     let capture = |label: &str, alternate| {
-        MenuItem::new(label.to_owned()).disabled(e.selected.is_none()).on_select_tx(move |s: &mut State, tx| {
+        MenuItem::new(label).disabled(e.selected.is_none()).on_select_tx(move |s: &mut State, tx| {
             s.palette.more = false;
             start_capture(s, tx, alternate);
         })
@@ -429,7 +429,7 @@ fn prompt(e: &Editor, t: &crate::theme::Theme) -> El {
         None => return el(),
     };
     let name = e.columns(at)[0].clone();
-    let pair = |k: &str, v: String| row().gap(8.0).child(text(k.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(v).font(ty::LABEL_STRONG).color(c.ink));
+    let pair = |k: &str, v: String| row().gap(8.0).child(text(k).font(ty::LABEL).color(c.ink_muted)).child(text(v).font(ty::LABEL_STRONG).color(c.ink));
     col().key(CAPTURE)
         .gap(8.0)
         .padding(12.0)

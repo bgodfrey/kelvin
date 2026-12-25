@@ -123,12 +123,11 @@ pub trait LineChainBase {
             let p1 = self.get_point(i);
             i += 1;
             let p2 = self.get_point(if i == point_count { 0 } else { i });
-            let diff = p2 - p1;
-            if diff.y == 0 {
+            if (p1.y >= pt.y) == (p2.y >= pt.y) {
                 continue;
             }
-            let d = rescale(diff.x, pt.y.wrapping_sub(p1.y), diff.y);
-            if ((p1.y >= pt.y) != (p2.y >= pt.y)) && (pt.x.wrapping_sub(p1.x) < d) {
+            let diff = p2 - p1;
+            if pt.x.wrapping_sub(p1.x) < rescale(diff.x, pt.y.wrapping_sub(p1.y), diff.y) {
                 inside = !inside;
             }
         }
@@ -141,7 +140,7 @@ pub trait LineChainBase {
 
     fn edge_containing_point(&self, pt: V2, accuracy: i32) -> i32 {
         let threshold = accuracy + 1;
-        let threshold_sq = threshold as i64 * threshold as i64;
+        let threshold_sq = i64::from(threshold) * i64::from(threshold);
         let point_count = self.get_point_count();
         if point_count == 0 {
             return -1;
@@ -149,8 +148,12 @@ pub trait LineChainBase {
             let dist_sq = self.get_point(0).squared_distance(pt);
             return if dist_sq <= threshold_sq { 0 } else { -1 };
         }
+        let away = |p: i32, a: i32, b: i32| i64::from(p) + i64::from(threshold) + 1 < i64::from(a.min(b)) || i64::from(p) - i64::from(threshold) - 1 > i64::from(a.max(b));
         for i in 0..self.get_segment_count() {
             let s = self.get_segment(i as i32);
+            if away(pt.x, s.a.x, s.b.x) || away(pt.y, s.a.y, s.b.y) {
+                continue;
+            }
             if s.a == pt || s.b == pt {
                 return i as i32;
             }

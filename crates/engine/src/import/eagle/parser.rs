@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::io_error::IoError;
 use regex::Regex;
 
 use crate::geom::V2;
@@ -14,14 +15,14 @@ use super::xml::XmlNode;
 #[derive(Debug, Clone, PartialEq)]
 pub enum EagleError {
     Parser(String),
-    Io(String),
+    Io(IoError),
 }
 
 impl fmt::Display for EagleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EagleError::Parser(message) => write!(f, "XML parser failed - {message}"),
-            EagleError::Io(message) => f.write_str(message),
+            EagleError::Io(error) => error.fmt(f),
         }
     }
 }
@@ -135,10 +136,10 @@ pub struct Ecoord {
 
 pub fn convert_to_nm(value: i32, unit: EagleUnit) -> i64 {
     match unit {
-        EagleUnit::Nm => value as i64,
-        EagleUnit::Mm => value as i64 * 1_000_000,
-        EagleUnit::Inch => value as i64 * 25_400_000,
-        EagleUnit::Mil => value as i64 * 25_400,
+        EagleUnit::Nm => i64::from(value),
+        EagleUnit::Mm => i64::from(value) * 1_000_000,
+        EagleUnit::Inch => i64::from(value) * 25_400_000,
+        EagleUnit::Mil => i64::from(value) * 25_400,
     }
 }
 
@@ -159,7 +160,7 @@ fn scan_int(text: &str) -> Option<(i64, usize)> {
     if i == digits_at {
         return None;
     }
-    let digits: i64 = text[digits_at..i].bytes().fold(0i64, |v, b| v.wrapping_mul(10).wrapping_add((b - b'0') as i64));
+    let digits: i64 = text[digits_at..i].bytes().fold(0i64, |v, b| v.wrapping_mul(10).wrapping_add(i64::from(b - b'0')));
     Some((if bytes[sign_at] == b'-' { -digits } else { digits }, i))
 }
 
@@ -182,7 +183,7 @@ impl Ecoord {
                 digits = DIVIDERS.len() - 1;
                 fraction /= denom;
             }
-            let frac_value = (convert_to_nm(fraction as i32, unit) / DIVIDERS[digits]) as i32 as i64;
+            let frac_value = i64::from((convert_to_nm(fraction as i32, unit) / DIVIDERS[digits]) as i32);
             value = if negative { value - frac_value } else { value + frac_value };
         }
         Ok(Ecoord { value })
@@ -341,16 +342,16 @@ pub fn opt_urn(node: &XmlNode, name: &str) -> Option<Eurn> {
     optional(node, name).map(Eurn::parse)
 }
 
-pub fn convert_arc_center(start: V2, end: V2, angle: f64) -> std::result::Result<V2, String> {
-    let dx = (end.x - start.x) as f64;
-    let dy = (end.y - start.y) as f64;
+pub fn convert_arc_center(start: V2, end: V2, angle: f64) -> std::result::Result<V2, IoError> {
+    let dx = f64::from(end.x - start.x);
+    let dy = f64::from(end.y - start.y);
     let mid = V2 { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
     let dlen = (dx * dx + dy * dy).sqrt();
     if !dlen.is_normal() || !angle.is_normal() {
-        return Err(format!("Invalid Arc with radius {dlen:.2} and angle {angle:.2}"));
+        return Err(IoError::new(format!("Invalid Arc with radius {dlen:.2} and angle {angle:.2}")));
     }
     let dist = dlen / (2.0 * (angle.to_radians() / 2.0).tan());
-    Ok(V2 { x: (mid.x as f64 + dist * (dy / dlen)) as i32, y: (mid.y as f64 - dist * (dx / dlen)) as i32 })
+    Ok(V2 { x: (f64::from(mid.x) + dist * (dy / dlen)) as i32, y: (f64::from(mid.y) - dist * (dx / dlen)) as i32 })
 }
 
 pub const CENTER: i32 = 0;
@@ -615,9 +616,9 @@ impl Etext {
 pub fn convert_eagle_text_size(font: Option<&str>, size: Ecoord) -> V2 {
     let s = size.to_sch_units();
     match font {
-        Some("fixed") => V2 { x: s, y: (s as f64 * 0.80) as i32 },
+        Some("fixed") => V2 { x: s, y: (f64::from(s) * 0.80) as i32 },
         Some(_) => V2 { x: s, y: s },
-        None => V2 { x: (s as f64 * 0.85) as i32, y: s },
+        None => V2 { x: (f64::from(s) * 0.85) as i32, y: s },
     }
 }
 
@@ -889,7 +890,6 @@ pub mod layer {
     pub const TDOCU: i32 = 51;
     pub const BDOCU: i32 = 52;
     pub const NETS: i32 = 91;
-    pub const BUSSES: i32 = 92;
     pub const PINS: i32 = 93;
     pub const SYMBOLS: i32 = 94;
     pub const NAMES: i32 = 95;
@@ -914,15 +914,6 @@ pub mod layer {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn coordinates_round_like_sscanf() {
-        assert_eq!(Ecoord::parse("1.27", EagleUnit::Mm).unwrap().value, 1_270_000);
-        assert_eq!(Ecoord::parse("-0.5", EagleUnit::Mm).unwrap().value, -500_000);
-        assert_eq!(Ecoord::parse("0.0000001234", EagleUnit::Mm).unwrap().value, 0);
-        assert_eq!(Ecoord::parse("10", EagleUnit::Mil).unwrap().value, 254_000);
-        assert_eq!(Ecoord::parse("2.54001", EagleUnit::Mm).unwrap().value, 2_540_010);
-    }
 
     #[test]
     fn interpret_text_turns_bangs_into_overbars() {

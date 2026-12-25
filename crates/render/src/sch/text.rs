@@ -314,7 +314,7 @@ impl Painter<'_> {
     }
 
     pub fn label_field_layer(label: &Label, field: &Field) -> i32 {
-        let netclass = matches!(field.canonical_name(kelvin_engine::sch::field::FieldParent::Label).as_str(), "Netclass" | "Component Class");
+        let netclass = matches!(field.canonical_name(kelvin_engine::sch::field::FieldParent::Label), "Netclass" | "Component Class");
         if label.kind == LabelKind::Local && netclass {
             LAYER_NETCLASS_REFS
         } else {
@@ -546,7 +546,7 @@ impl Painter<'_> {
                 bbox.offset(self.schematic_text_offset(TextKind::Label(LabelKind::Global), &label.text, label.shape));
             }
         }
-        let mut attrs = item_text.attributes.clone();
+        let mut attrs = item_text.attributes;
         let face = self.font(&field.text);
         let mut gal = self.gal(out, layer, item);
         gal.stroke_color = color.clone();

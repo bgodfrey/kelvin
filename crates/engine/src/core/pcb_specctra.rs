@@ -4,9 +4,11 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::json;
 
+use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::design_settings::BoardDesignSettings;
-use crate::pcb::track::BoardTrack;
+use crate::pcb::net_settings::NetSettings;
+use crate::pcb::track::{BoardTrack, UNDEFINED_DRILL_DIAMETER};
 use crate::specctra::import::import_specctra_session;
 
 use super::CommandError;
@@ -35,7 +37,17 @@ fn import_session(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let mut imported = board.clone();
     let project = commit.project().map(|project| &project.file);
     imported.design.max_error = BoardDesignSettings::load(project, &imported).max_error;
-    let skipped = import_specctra_session(&mut imported, project, args.text("text")).map_err(|error| CommandError::Refused(error.to_string()))?;
+    let skipped = import_specctra_session(&mut imported, project, args.text("text")).map_err(crate::core::refused)?;
+    let classes = NetSettings::load(project, &imported.legacy);
+    for track in &mut imported.tracks {
+        let BoardTrack::Via(via) = track else { continue };
+        if via.padstack.drill.size.x == UNDEFINED_DRILL_DIAMETER {
+            let net = usize::try_from(via.net).ok().and_then(|net| imported.nets.get(net)).map_or("", String::as_str);
+            if let Some(drill) = classes.effective_net_class(net).via_drill.value.or(classes.default_net_class.via_drill.value) {
+                via.padstack.drill.size = V2::new(drill, drill);
+            }
+        }
+    }
 
     let kept: HashSet<Kiid> = imported.tracks.iter().map(BoardTrack::uuid).collect();
     let old: HashMap<Kiid, &BoardTrack> = board.tracks.iter().map(|track| (track.uuid(), track)).collect();

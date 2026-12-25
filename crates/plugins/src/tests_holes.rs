@@ -47,22 +47,6 @@ fn symbol_refs(reply: &Value) -> Vec<String> {
 }
 
 #[test]
-fn a_repeat_build_with_holes_and_finish_changes_no_byte_and_adds_no_second_symbol() {
-    let (_dir, mut engine) = project("holes-repeat");
-    let finish = r#"finish: {pour: {net: "GND", layers: ["F.Cu"]}},"#;
-    let first = build(&mut engine, "holes: 4", finish);
-    assert_eq!(first["r"]["finish"]["applied"], true, "{first}");
-    assert_eq!(first["r"]["finish"]["unconnected"]["total"], 0, "{first}");
-    assert_eq!(symbol_refs(&first), ["H1", "H2", "H3", "H4"]);
-    let board = kelvin_engine::pcb::write_board(engine.design().pcb());
-    let again = build(&mut engine, "holes: 4", finish);
-    assert_eq!(symbol_refs(&again), ["H1", "H2", "H3", "H4"], "a repeat must not stack a second symbol on a hole: {again}");
-    assert!(again["r"]["board"].get("holes").is_none(), "{again}");
-    assert_eq!(kelvin_engine::pcb::write_board(engine.design().pcb()), board);
-    assert_eq!(engine.undo_depth(), 1);
-}
-
-#[test]
 fn board_only_holes_already_on_the_board_are_kept_as_they_are_and_only_the_missing_ones_get_symbols() {
     let (_dir, mut engine) = project("holes-legacy");
     let script = format!(

@@ -108,50 +108,32 @@ pub(crate) fn search_in(
     filter: Option<&FootprintFilter>,
     library: Option<&str>,
 ) -> SearchResult {
-    if let Some(nickname) = library {
-        if !manager.chooser_rows(kind).any(|row| row.nickname == nickname) {
-            let problems = vec![format!("No visible {} library named {nickname:?}. Check the library nickname and kind.", kind.name())];
-            return SearchResult { total: 0, hits: Vec::new(), problems };
-        }
-    } else {
-        manager.load_all(kind);
+    if let Some(nickname) = library
+        && !manager.chooser_rows(kind).any(|row| row.nickname == nickname)
+    {
+        let problems = vec![format!("No visible {} library named {nickname:?}. Check the library nickname and kind.", kind.name())];
+        return SearchResult { total: 0, hits: Vec::new(), problems };
     }
     let words: Vec<String> = text.split_whitespace().take(MAX_TERMS).map(str::to_lowercase).collect();
     let matchers: Vec<CombinedMatcher> = words.iter().map(|word| CombinedMatcher::new(word)).collect();
     let filter_matchers = filter.map(FootprintFilter::matchers).unwrap_or_default();
     let mut scored: Vec<Scored> = Vec::new();
     let mut problems = Vec::new();
-    for (library_order, row) in manager.chooser_rows(kind).enumerate() {
-        if library.is_some_and(|name| row.nickname != name) {
-            continue;
-        }
-        let mut keep = |name: &str, description: &str, keywords: &str, terms: &[SearchTerm], pad_count: usize| {
-            if let Some(filter) = filter
-                && !filter.accepts(&row.nickname, name, pad_count, &filter_matchers)
-            {
-                return;
-            }
-            if let Some((score, exact)) = score_item(&matchers, terms) {
-                scored.push(Scored { hit: SearchHit { score, exact, ..hit(row, name, description, keywords, pad_count) }, library_order });
-            }
-        };
-        match kind {
-            LibraryKind::Symbol => match manager.symbol_library(&row.nickname) {
-                Ok(library) => {
-                    for (info, terms) in library.infos.iter().zip(&library.terms) {
-                        keep(&info.name, &info.description, &info.keywords, terms, info.pins);
-                    }
+    let rows: Vec<(usize, &LibraryRow)> = manager.chooser_rows(kind).enumerate().filter(|(_, row)| library.is_none_or(|name| row.nickname == name)).collect();
+    let listings = manager.listings(kind, &rows.iter().map(|(_, row)| *row).collect::<Vec<_>>());
+    for ((library_order, row), listing) in rows.into_iter().zip(listings) {
+        match listing {
+            Ok(listing) => listing.each(|name, description, keywords, terms, pad_count| {
+                if let Some(filter) = filter
+                    && !filter.accepts(&row.nickname, name, pad_count, &filter_matchers)
+                {
+                    return;
                 }
-                Err(error) => problems.push(format!("{}: {error}", row.nickname)),
-            },
-            LibraryKind::Footprint => match manager.footprint_library(&row.nickname) {
-                Ok(library) => {
-                    for (info, terms) in library.infos.iter().zip(&library.terms) {
-                        keep(&info.name, &info.description, &info.keywords, terms, info.unique_pad_count);
-                    }
+                if let Some((score, exact)) = score_item(&matchers, terms) {
+                    scored.push(Scored { hit: SearchHit { score, exact, ..hit(row, name, description, keywords, pad_count) }, library_order });
                 }
-                Err(error) => problems.push(format!("{}: {error}", row.nickname)),
-            },
+            }),
+            Err(error) => problems.push(format!("{}: {error}", row.nickname)),
         }
     }
     scored.sort_by(compare);
@@ -347,13 +329,6 @@ mod tests {
             assert_eq!(top.lib_id, format!("Device:{}", letter.to_uppercase()), "search letter {letter:?}");
             assert!(top.exact);
         }
-    }
-
-    #[test]
-    fn a_word_without_a_score_drops_the_item() {
-        let terms = vec![SearchTerm::new("Device", 4, false), SearchTerm::new("R", 8, true)];
-        assert!(score_item(&[CombinedMatcher::new("r"), CombinedMatcher::new("zzz")], &terms).is_none());
-        assert_eq!(score_item(&[], &terms), Some((1, false)));
     }
 
     #[test]

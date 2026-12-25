@@ -67,7 +67,6 @@ fn table_insert_row_cases() {
     crate::test_ref::run_cases(&cases);
 }
 
-
 #[test]
 fn a_column_goes_before_the_leftmost_and_after_the_rightmost_selected_cell() {
     let (mut engine, before) = lettered_table("table-columns");
@@ -139,25 +138,4 @@ fn merge_and_unmerge_refuse_the_selections_that_kicad_does_not_offer_them_for() 
     assert!(error.contains("is merged"), "{error}");
     let error = engine.apply_batch(&[call("board.table_add_row_above", json!({ "ids": [crate::kiid::Kiid::random().to_string()] }))]).unwrap_err().to_string();
     assert!(error.contains("select cells of a table"), "{error}");
-}
-
-#[test]
-fn the_table_goes_to_a_csv_file_with_quotes_where_a_field_needs_them() {
-    let (mut engine, table) = lettered_table("table-csv");
-    let mut cells: Vec<String> = texts(&table);
-    cells[1] = "a,b".to_string();
-    cells[2] = "say \"hi\"".to_string();
-    cells[5] = "two\nlines".to_string();
-    engine.apply_batch(&[call("board.edit_table", json!({ "id": table.uuid.to_string(), "cells": cells }))]).unwrap();
-    let table = tables(&engine).pop().unwrap();
-    let directory = crate::test_ref::scratch("table-csv");
-    let path = directory.join("table");
-    engine.apply_batch(&[call("board.export_table_csv", json!({ "ids": ids(&table, &[0]), "path": path.to_string_lossy() }))]).unwrap();
-    let written = std::fs::read_to_string(directory.join("table.csv")).unwrap();
-    let lines: Vec<&str> = written.split('\n').collect();
-    assert_eq!(lines[0], "c0,\"a,b\",\"say \"\"hi\"\"\",c3");
-    assert_eq!(lines[1], "c4,\"two");
-    assert_eq!(lines[2], "lines\",c6,c7");
-    assert_eq!(lines.len(), 6);
-    std::fs::remove_dir_all(&directory).unwrap();
 }

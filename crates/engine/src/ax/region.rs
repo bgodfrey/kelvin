@@ -304,15 +304,15 @@ pub fn board_reach(board: &Board) -> i32 {
     let design = &board.design;
     let mut worst = 0;
     let mut mask = design.solder_mask_expansion;
-    for zone in board.zones.iter() {
+    for zone in &board.zones {
         worst = worst.max(zone_clearance(zone));
     }
-    for track in board.tracks.iter() {
+    for track in &board.tracks {
         if let BoardTrack::Track(segment) = track {
             mask = mask.max(segment.local_solder_mask_margin.unwrap_or(0));
         }
     }
-    for drawing in board.drawings.iter() {
+    for drawing in &board.drawings {
         if let Drawing::Shape(shape) = drawing {
             mask = mask.max(shape.local_solder_mask_margin.unwrap_or(0));
         }

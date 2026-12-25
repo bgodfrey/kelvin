@@ -1,6 +1,6 @@
 use super::axial::{lead_radius, leg};
 use super::local::{Local, Rect};
-use super::mesh::{circle, rect, shift, triangulate, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, rect, shift, triangulate, Builder, Frame, V2f};
 use super::names::Name;
 use super::palette;
 
@@ -10,11 +10,11 @@ const COINS: [&str; 12] = ["1220", "1225", "1632", "2016", "2032", "2430", "2450
 fn metal_tabs(builder: &mut Builder, local: &Local, body: Rect) -> Option<()> {
     for pad in local.electrical() {
         if pad.through_hole {
-            leg(builder, local, [pad.at[0], pad.at[1], 0.8], pad.at, lead_radius(pad).min(0.8));
+            leg(builder, local, at_height(pad.at, 0.8), pad.at, lead_radius(pad).min(0.8));
         } else {
             let from = body.nearest_inside(pad.at, 0.2);
             let area = Rect::around([pad.area.min, pad.area.max, from])?;
-            builder.boxed(palette::TIN, &Frame::IDENTITY, [area.min[0], area.min[1], 0.0], [area.max[0], area.max[1], 0.25]);
+            builder.boxed(palette::TIN, &Frame::IDENTITY, at_height(area.min, 0.0), at_height(area.max, 0.25));
         }
     }
     Some(())
@@ -32,8 +32,8 @@ pub fn holder(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
     let (length, width) = if along_x { (w, h) } else { (h, w) };
     let diameter = cell.map_or_else(|| (width - 2.5).clamp(6.0, 34.0), |(_, diameter, _)| *diameter);
     let cells = ((width - 1.0) / (diameter + 0.8)).floor().clamp(1.0, 6.0);
-    let centre = body.center();
-    let frame = Frame::rotated([centre[0], centre[1], 0.0], if along_x { 0.0 } else { std::f32::consts::FRAC_PI_2 });
+    let [centre_x, centre_y] = body.center();
+    let frame = Frame::rotated([centre_x, centre_y, 0.0], if along_x { 0.0 } else { std::f32::consts::FRAC_PI_2 });
     let floor = 1.8;
     let wall = ((width - cells * diameter) / (cells + 1.0)).clamp(0.9, 2.2);
     let end = (length * 0.07).clamp(2.0, 5.0);
@@ -54,7 +54,7 @@ pub fn holder(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
         let inner = length / 2.0 - end;
         let plate = shift(&rect(-diameter * 0.2, -diameter * 0.26, diameter * 0.2, diameter * 0.2), [lane, axis]);
         let button = |side: f32| Frame { origin: frame.point([side * inner, 0.0, 0.0]), x: frame.y.map(|v| -v * side), y: [0.0, 0.0, 1.0], z: frame.x.map(|v| -v * side) };
-        let face = |side: f32| plate.iter().map(|p| [-side * p[0], p[1]]).collect::<Vec<V2f>>();
+        let face = |side: f32| plate.iter().map(|&[px, py]| [-side * px, py]).collect::<Vec<V2f>>();
         for side in [-1.0f32, 1.0] {
             builder.loft(palette::STEEL, &button(side), &[(face(side), -0.02), (face(side), 0.35)], false, true);
         }
@@ -82,8 +82,8 @@ pub fn holder(builder: &mut Builder, local: &Local, name: &Name<'_>) -> Option<(
 fn coin(builder: &mut Builder, local: &Local, body: Rect) -> Option<()> {
     let [w, h] = body.size();
     let radius = w.min(h) / 2.0;
-    let centre = body.center();
-    let frame = Frame::at([centre[0], centre[1], 0.0]);
+    let [centre_x, centre_y] = body.center();
+    let frame = Frame::at([centre_x, centre_y, 0.0]);
     let tall = (radius * 0.42).clamp(2.2, 5.0);
     builder.revolve(palette::PLASTIC_BLACK, &frame, &[[radius - 0.2, 0.05], [radius, 0.3], [radius, 1.2]], 48);
     let span = std::f32::consts::PI * 0.62;

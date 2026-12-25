@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use crate::font::layout::split_lines;
 use crate::font::text::pen_size_for_bold;
 use crate::font::Metrics;
@@ -19,7 +20,7 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinShape, 
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::Text;
 
-use super::archive::{IoError, Result};
+use super::archive::Result;
 use super::archive_items::AttributeLocation;
 use super::archive_parser::{
     handle_text_overbar, Alignment, ShapeType, Vertex, VertexType, FONT_BOLD, LINK_ORIGIN_ATTRID, PART_NAME_ATTRID,
@@ -157,7 +158,7 @@ impl CadstarSchArchiveLoader {
     }
 
     fn load_library_symbol_shape_vertices(&self, vertices: &[Vertex], symbol_origin: V2, symbol: &mut LibSymbol, gate_number: i32, line_thickness: i32) -> Result<()> {
-        let mut prev = vertices.first().ok_or_else(|| IoError("invalid vector subscript".to_string()))?;
+        let mut prev = vertices.first().ok_or_else(|| IoError::new("invalid vector subscript"))?;
         for cur in &vertices[1..] {
             let start_point = self.get_kicad_library_point(prev.end.v2(), symbol_origin);
             let end_point = self.get_kicad_library_point(cur.end.v2(), symbol_origin);
@@ -199,7 +200,7 @@ impl CadstarSchArchiveLoader {
         let Some(text_code) = self.a.assignments.codedefs.base.text_codes.get(text_code_id) else {
             return;
         };
-        let text_height = ki_round(self.get_kicad_length(text_code.height) as f64 * TXT_HEIGHT_RATIO);
+        let text_height = ki_round(f64::from(self.get_kicad_length(text_code.height)) * TXT_HEIGHT_RATIO);
         let mut text_width = self.get_kicad_length(text_code.width);
         if text_width == 0 {
             text_width = self.get_kicad_length(2 * text_code.height / 3);
@@ -321,7 +322,7 @@ fn fix_text_position_no_alignment(text: &mut EdaText) {
     if text.text.ends_with('\n') {
         num_extra_lines -= 1;
     }
-    text.pos = text.pos + position_offset * num_extra_lines;
+    text.pos += position_offset * num_extra_lines;
 }
 
 pub(super) fn spin_style_of(orientation: EdaAngle) -> SpinStyle {

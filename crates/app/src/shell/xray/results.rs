@@ -223,7 +223,7 @@ fn details(s: &State, k: &Kit, c: &Colors, base: &Base, index: usize, route: &Ro
                     .press(c.pressed)
                     .cursor(Cursor::Pointer)
                     .role("option")
-                    .label(said.clone())
+                    .label(said)
                     .focusable(true)
                     .on_press(move |s: &mut State| s.xray_show_piece(part.clone(), ends))
                     .gap(step::S2)
@@ -267,7 +267,7 @@ fn details(s: &State, k: &Kit, c: &Colors, base: &Base, index: usize, route: &Ro
         body = body.child(question(s, k, c, asked, key, source, "", "m\u{3a9}", move |s| s.answer_resistance(&part)));
     }
     if let Some(refused) = s.xray.refused.as_ref().filter(|_| !asked_above) {
-        body = body.child(text(refused.clone()).font(ty::LABEL).color(c.error).wrap().role("alert"));
+        body = body.child(text(refused).font(ty::LABEL).color(c.error).wrap().role("alert"));
     }
     body
 }
@@ -327,7 +327,7 @@ pub(super) fn legend(s: &State, c: &Colors) -> Option<El> {
         }
     };
     let bar = row().h(LEGEND_H).radius(radius::MARK).clip_rounded(radius::MARK).children((0..LEGEND_STEPS).map(|at| el().grow(1.0).h(LEGEND_H).fill(ramp_at(&ramp, at as f64 / (LEGEND_STEPS - 1) as f64))));
-    let number = |value: &str| text(value.to_string()).font(ty::FIGURE).color(c.ink);
+    let number = |value: &str| text(value).font(ty::FIGURE).color(c.ink);
     let body = col().key("xray-legend").gap(step::S1).label(format!("{caption}: from {low} to {high}")).child(text(caption).font(ty::LABEL).color(c.ink).wrap());
     Some(if high.is_empty() { body } else { body.child(bar).child(row().child(number(low)).child(el().grow(1.0)).child(number(middle)).child(el().grow(1.0)).child(number(high))) })
 }
@@ -430,7 +430,7 @@ pub(super) fn results(s: &State, k: &Kit, c: &Colors) -> El {
             let asked = format!("{why}How much does {} draw from {}?", route.part, short_net(&route.net));
             body = body.child(question(s, k, c, asked, format!("amps-{index}"), format!("amps-source-{index}"), "", "mA", move |s| s.answer_current(index)));
             if let Some(refused) = &s.xray.refused {
-                body = body.child(text(refused.clone()).font(ty::LABEL).color(c.error).wrap().role("alert"));
+                body = body.child(text(refused).font(ty::LABEL).color(c.error).wrap().role("alert"));
             }
         }
         body = body.children(reasons.into_iter().filter(|reason| !reason.is_empty()).map(|reason| line(reason, c)));

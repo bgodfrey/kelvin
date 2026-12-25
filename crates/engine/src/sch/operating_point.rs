@@ -50,9 +50,9 @@ pub fn shown_operating_point<'s>(
     if is_model_pin { "--" } else { "?" }.to_string()
 }
 
-pub fn model_pin_signals<'s>(
+pub fn model_pin_signals(
     reference: &str,
-    input: SymbolModelInput<'s>,
+    input: SymbolModelInput<'_>,
     resolve: Resolve,
     depth: i32,
     project: &SimProject,

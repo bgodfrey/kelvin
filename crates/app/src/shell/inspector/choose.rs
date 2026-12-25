@@ -42,7 +42,7 @@ fn layer(board: &Board, id: PcbLayerId) -> Choice {
 
 fn nets(names: &[String], filter: &str, mixed: bool) -> Vec<Choice> {
     let filter = filter.to_lowercase();
-    let pattern = if filter.is_empty() { filter.clone() } else { format!("*{filter}*") };
+    let pattern = if filter.is_empty() { filter } else { format!("*{filter}*") };
     let matches = |name: &str| pattern.is_empty() || wild_compare_string(&pattern, &name.to_lowercase(), true);
     let mut listed: Vec<Choice> = names
         .iter()
@@ -147,7 +147,7 @@ fn option_row(s: &State, i: usize) -> El {
             _ => tx.live_only(),
         })
         .children(swatch)
-        .child(text(choice.label.clone()).font(ty::LABEL).color(if muted { c.ink_muted } else { c.ink }).truncate().help_when_truncated(choice.label.clone()))
+        .child(text(&choice.label).font(ty::LABEL).color(if muted { c.ink_muted } else { c.ink }).truncate().help_when_truncated(&choice.label))
 }
 
 pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
@@ -192,7 +192,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
         .min_h(0.0)
         .children(filter)
         .child(body)
-        .anchored_fit(anchor.to_owned(), rune::Side::Bottom, rune::Align::End, 4.0)
+        .anchored_fit(anchor, rune::Side::Bottom, rune::Align::End, 4.0)
         .modal_tx(true, |s: &mut State, tx| s.cancel_edit(tx));
     Some(if filtered(list) { popup } else { popup.focusable(true).autofocus().on_key(keys) })
 }
@@ -200,7 +200,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
 impl State {
     fn refilter(&mut self, tx: &mut Tx) {
         let Some(Popup::Choice { search, list, mixed, .. }) = &self.ui.inspect.popup else { return };
-        let (filter, list, mixed) = (search.text.clone(), *list, *mixed);
+        let (filter, list, mixed) = (&search.text, *list, *mixed);
         let fresh = options(self, list, &filter, mixed);
         if let Some(Popup::Choice { index, options, .. }) = &mut self.ui.inspect.popup {
             *options = fresh;

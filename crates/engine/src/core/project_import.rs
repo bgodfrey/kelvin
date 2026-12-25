@@ -24,6 +24,12 @@ use super::project_import_libs::{add_local_libraries, source_library_nicknames};
 use super::project_import_sch::{SchematicFormat, import_schematic, is_altium_project};
 use super::{CommandError, refused};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UnmappedLayers {
+    Skip,
+    Keep,
+}
+
 pub(super) const IMPORT_CACHE_OPTION: &str = "kicad_import_cache=1";
 
 pub(super) fn write_text(path: &Path, text: &str) -> Result<(), CommandError> {
@@ -80,7 +86,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
             (existing(input.to_path_buf()).filter(|_| readable), existing(input.to_path_buf()).filter(|_| readable), "EasyEDA Pro schematic or board")
         }
         SchematicFormat::Geda if input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prj")) => {
-            let project = geda_project_handler(input).map_err(CommandError::Refused)?;
+            let project = geda_project_handler(input)?;
             properties = project.properties;
             (project.schematic, project.board, "gEDA project (.prj) with a schematic or board")
         }
@@ -97,7 +103,7 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     Ok((schematic, board, properties))
 }
 
-pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>) -> Result<Value, CommandError> {
+pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>, unmapped: UnmappedLayers) -> Result<Value, CommandError> {
     let (schematic_input, board_input, properties) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_dir = project_file.parent().unwrap_or(Path::new(""));
@@ -120,9 +126,9 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, &properties, log)).transpose()?;
-    let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.0))?) } else { None };
+    let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.into()))?) } else { None };
     let mut board_failure = None;
-    let board = match board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref())).transpose() {
+    let board = match board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref(), unmapped)).transpose() {
         Ok(board) => board,
         Err(error) if schematic.is_some() => {
             board_failure = Some(error.to_string());

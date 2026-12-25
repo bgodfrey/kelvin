@@ -215,7 +215,7 @@ fn rule_area_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         .points_v2("points")
         .iter()
         .map(|point| Ok(V2::new(to_iu("points", i64::from(point.x))?, to_iu("points", i64::from(point.y))?)))
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<_, CommandError>>()?;
     let mut geom = PolygonGeom::default();
     for (index, &point) in points.iter().enumerate() {
         if let Some(&first) = geom.locked.first() {
@@ -230,7 +230,7 @@ fn rule_area_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         geom.add_point(point);
     }
     if geom.locked.len() < 3 {
-        return Err(CommandError::argument("points", "a rule area needs at least three corners".to_string()));
+        return Err(CommandError::bad_argument("points", "a rule area needs at least three corners"));
     }
     let mut polyline = Shape::new(ShapeKind::Poly, new_id(args));
     polyline.points = geom.outline();

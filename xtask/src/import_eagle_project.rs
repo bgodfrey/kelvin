@@ -127,7 +127,7 @@ fn board_difference(input: &Path, ours: &str, cache: &str, private: &Path) -> Op
 }
 
 fn board_footprints(text: &str) -> Vec<String> {
-    text.lines().filter_map(|line| line.strip_prefix("\t(footprint \"")).filter_map(|rest| rest.split('"').next().map(str::to_string)).collect()
+    text.lines().filter_map(|line| line.strip_prefix("\t(footprint \"")).filter_map(|rest| rest.split('"').next().map(str::to_owned)).collect()
 }
 
 fn resolves(table: &LibraryTable, dir: &Path, nickname: &str, item: &str) -> bool {

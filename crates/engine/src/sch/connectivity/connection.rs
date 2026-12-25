@@ -173,26 +173,33 @@ impl Connections {
         keep(&mut c.name, label);
         c.local_name = c.name.clone();
         c.local_prefix = c.prefix.clone();
-        let (parent, sheet, prefix_of_this) = (c.parent, c.sheet, c.prefix.clone());
+        let (parent, sheet) = (c.parent, c.sheet);
         let unescaped = unescape_string(label);
         if let Some((prefix, members)) = parse_bus_vector(&unescaped) {
-            self.list[id].kind = ConnectionType::Bus;
-            self.list[id].vector_prefix = prefix.into();
-            for (i, vector_member) in members.iter().enumerate() {
-                let member = self.create(parent, sheet);
-                let m = &mut self.list[member];
-                m.kind = ConnectionType::Net;
-                m.prefix = prefix_of_this.clone();
-                m.local_name = vector_member.as_str().into();
-                m.name = m.local_name.clone();
-                m.local_prefix = prefix_of_this.clone();
-                m.vector_index = i as i64;
+            c.kind = ConnectionType::Bus;
+            c.vector_prefix = prefix.into();
+            let member_prefix = c.prefix.clone();
+            for (vector_index, vector_member) in (0..).zip(members) {
+                let local_name: Arc<str> = vector_member.into();
+                let member = self.list.len();
+                self.list.push(Connection {
+                    parent,
+                    sheet,
+                    local_sheet: sheet,
+                    kind: ConnectionType::Net,
+                    prefix: member_prefix.clone(),
+                    local_prefix: member_prefix.clone(),
+                    name: local_name.clone(),
+                    local_name,
+                    vector_index,
+                    ..Connection::default()
+                });
                 self.recache_name(member);
                 self.list[id].members.push(member);
             }
         } else if let Some((prefix, members)) = parse_bus_group(&unescaped) {
-            self.list[id].kind = ConnectionType::BusGroup;
-            keep(&mut self.list[id].bus_prefix, &prefix);
+            c.kind = ConnectionType::BusGroup;
+            keep(&mut c.bus_prefix, &prefix);
             let prefix = if prefix.is_empty() { prefix } else { format!("{prefix}.") };
             for group_member in &members {
                 match self.aliases.get(group_member).cloned() {
@@ -216,14 +223,15 @@ impl Connections {
                 }
             }
         } else {
-            self.list[id].kind = ConnectionType::Net;
+            c.kind = ConnectionType::Net;
         }
         self.recache_name(id);
     }
 
     pub fn clone_from(&mut self, id: ConnId, other: ConnId) {
-        let take_local = self.list[id].local_name.is_empty();
-        let orig_type = self.list[id].kind;
+        let c = &self.list[id];
+        let (parent, sheet, orig_type) = (c.parent, self.list[other].sheet, c.kind);
+        let take_local = c.local_name.is_empty();
         match self.list.get_disjoint_mut([id, other]) {
             Ok([c, o]) => {
                 c.driver = o.driver;
@@ -252,36 +260,24 @@ impl Connections {
                 }
             }
         }
-        let c = &self.list[id];
-        let (parent, sheet) = (c.parent, c.sheet);
         let clone_member = |this: &mut Connections, src: ConnId| {
             let copy = this.create(parent, sheet);
             this.clone_from(copy, src);
             this.list[copy].vector_index = this.list[src].vector_index;
             copy
         };
-        let own_members = self.list[id].members.clone();
-        let (their_kind, their_members) = (self.list[other].kind, self.list[other].members.clone());
+        let own_members = self.members(id);
+        let (their_kind, their_members) = (self.kind(other), self.members(other));
         let both = |kind: ConnectionType| orig_type == kind && their_kind == kind;
-        if both(ConnectionType::Bus) {
-            if own_members.is_empty() {
-                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
-                self.list[id].members = copies;
-            } else {
-                for (&mine, &theirs) in own_members.iter().zip(their_members.iter()) {
-                    self.clone_from(mine, theirs);
-                }
+        if both(ConnectionType::Bus) && !own_members.is_empty() {
+            for (mine, theirs) in own_members.into_iter().zip(their_members) {
+                self.clone_from(mine, theirs);
             }
-        } else if both(ConnectionType::BusGroup) {
-            if own_members.is_empty() {
-                let copies = their_members.iter().map(|&src| clone_member(self, src)).collect();
-                self.list[id].members = copies;
-            } else {
-                for mine in own_members {
-                    let local = self.list[mine].local_name.clone();
-                    if let Some(&theirs) = their_members.iter().find(|&&test| self.list[test].local_name == local) {
-                        self.clone_from(mine, theirs);
-                    }
+        } else if both(ConnectionType::BusGroup) && !own_members.is_empty() {
+            for mine in own_members {
+                let local = &self.list[mine].local_name;
+                if let Some(&theirs) = their_members.iter().find(|&&test| self.list[test].local_name == *local) {
+                    self.clone_from(mine, theirs);
                 }
             }
         } else if matches!(their_kind, ConnectionType::Bus | ConnectionType::BusGroup) {
@@ -331,11 +327,11 @@ impl Connections {
         if !self.is_bus(other) {
             return false;
         }
-        let other_names: Vec<String> = self.list[other].members.iter().map(|&m| self.full_local_name(m)).collect();
+        let other_names: Vec<String> = self.get(other).members.iter().map(|&m| self.full_local_name(m)).collect();
         if !self.is_bus(id) {
             return other_names.contains(&self.full_local_name(id));
         }
-        self.list[id].members.iter().all(|&m| other_names.contains(&self.full_local_name(m)))
+        self.get(id).members.iter().all(|&m| other_names.contains(&self.full_local_name(m)))
     }
 }
 
@@ -360,135 +356,129 @@ pub(crate) fn is_super_sub_overbar(c: char) -> bool {
     matches!(c, '_' | '^' | '~')
 }
 
-fn is_escaped(s: &[char], pos: usize) -> bool {
-    s[..pos].iter().rev().take_while(|&&c| c == '\\').count() % 2 == 1
+enum BusToken {
+    Text(char),
+    FormatOpen,
+    Open,
+    Close,
+    Plain(char),
+}
+
+struct BusScanner<'a> {
+    rest: std::str::Chars<'a>,
+    previous: Option<char>,
+    backslashes: usize,
+    in_quotes: bool,
+}
+
+impl<'a> BusScanner<'a> {
+    fn new(text: &'a str) -> Self {
+        BusScanner { rest: text.chars(), previous: None, backslashes: 0, in_quotes: false }
+    }
+
+    fn advance(&mut self) -> Option<char> {
+        let c = self.rest.next()?;
+        self.backslashes = if c == '\\' { self.backslashes + 1 } else { 0 };
+        self.previous = Some(c);
+        Some(c)
+    }
+
+    fn rest(&self) -> &'a str {
+        self.rest.as_str()
+    }
+}
+
+impl Iterator for BusScanner<'_> {
+    type Item = BusToken;
+
+    fn next(&mut self) -> Option<BusToken> {
+        loop {
+            let (previous, escaped) = (self.previous, self.backslashes % 2 == 1);
+            let c = self.advance()?;
+            if c == '"' && !escaped {
+                self.in_quotes = !self.in_quotes;
+                continue;
+            }
+            return Some(match c {
+                '\\' if self.in_quotes => BusToken::Text(self.advance().unwrap_or(c)),
+                _ if self.in_quotes => BusToken::Text(c),
+                '{' if previous.is_some_and(is_super_sub_overbar) => BusToken::FormatOpen,
+                '{' => BusToken::Open,
+                '}' => BusToken::Close,
+                '\\' if self.rest().starts_with(' ') => BusToken::Text(self.advance().unwrap_or(c)),
+                _ => BusToken::Plain(c),
+            });
+        }
+    }
+}
+
+fn is_digits(text: &str) -> bool {
+    text.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn to_long(digits: &str) -> i64 {
-    digits.parse::<i32>().map(i64::from).unwrap_or(0)
+    digits.parse::<i32>().map_or(0, i64::from)
 }
 
 pub fn parse_bus_vector(bus: &str) -> Option<(String, Vec<String>)> {
     if !bus.contains('[') {
         return None;
     }
-    let s: Vec<char> = bus.chars().collect();
-    let len = s.len();
-    let mut i = 0;
-    let mut prefix: Vec<char> = Vec::new();
-    let mut suffix = String::new();
-    let mut tmp = String::new();
-    let (mut begin, mut end) = (0i64, 0i64);
+    let mut scanner = BusScanner::new(bus);
+    let mut prefix = String::new();
     let mut brace_nesting = 0;
     let mut fmt_wraps_name = false;
-    let mut in_quotes = false;
-    while i < len {
-        if s[i] == '"' && !is_escaped(&s, i) {
-            in_quotes = !in_quotes;
-            i += 1;
-            continue;
-        }
-        if in_quotes {
-            if s[i] == '\\' && i + 1 < len {
-                i += 1;
-            }
-            prefix.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if s[i] == '{' {
-            if i > 0 && is_super_sub_overbar(s[i - 1]) {
+    for token in scanner.by_ref() {
+        match token {
+            BusToken::FormatOpen => {
                 brace_nesting += 1;
                 prefix.push('{');
-                i += 1;
-                continue;
             }
-            return None;
-        } else if s[i] == '}' {
-            brace_nesting -= 1;
-            prefix.push('}');
-            i += 1;
-            continue;
-        }
-        if s[i] == '\\' && i + 1 < len && s[i + 1] == ' ' {
-            i += 1;
-            prefix.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if s[i] == ' ' || s[i] == ']' {
-            return None;
-        }
-        if s[i] == '[' {
-            if brace_nesting > 0
-                && let Some(fmt_start) = prefix.iter().rposition(|&c| c == '{')
-                && fmt_start > 0
-                && is_super_sub_overbar(prefix[fmt_start - 1])
-            {
-                if fmt_start == prefix.len() - 1 {
-                    prefix.truncate(fmt_start - 1);
-                } else {
-                    fmt_wraps_name = true;
+            BusToken::Close => {
+                brace_nesting -= 1;
+                prefix.push('}');
+            }
+            BusToken::Open | BusToken::Plain(' ' | ']') => return None,
+            BusToken::Plain('[') => {
+                if brace_nesting > 0
+                    && let Some((before, wrapped)) = prefix.rsplit_once('{')
+                    && before.ends_with(is_super_sub_overbar)
+                {
+                    if wrapped.is_empty() {
+                        prefix.truncate(before.len() - 1);
+                    } else {
+                        fmt_wraps_name = true;
+                    }
                 }
+                break;
             }
-            break;
+            BusToken::Text(c) | BusToken::Plain(c) => prefix.push(c),
         }
-        prefix.push(s[i]);
-        i += 1;
     }
-    i += 1;
-    if i >= len {
+    let (first, rest) = scanner.rest().split_once("..").filter(|(first, rest)| is_digits(first) && !rest.is_empty())?;
+    let (last, tail) = rest.split_once(']').unwrap_or((rest, ""));
+    if !is_digits(last) {
         return None;
     }
-    while i < len {
-        if s[i] == '.' && i + 1 < len && s[i + 1] == '.' {
-            begin = to_long(&tmp);
-            i += 2;
-            break;
-        }
-        if !s[i].is_ascii_digit() {
-            return None;
-        }
-        tmp.push(s[i]);
-        i += 1;
-    }
-    tmp.clear();
-    if i >= len {
-        return None;
-    }
-    while i < len {
-        if s[i] == ']' {
-            end = to_long(&tmp);
-            i += 1;
-            break;
-        }
-        if !s[i].is_ascii_digit() {
-            return None;
-        }
-        tmp.push(s[i]);
-        i += 1;
-    }
-    while i < len {
-        match s[i] {
+    let closed = last.len() < rest.len();
+    let (begin, end) = (to_long(first), if closed { to_long(last) } else { 0 });
+    let mut suffix = String::new();
+    for c in tail.chars() {
+        match c {
             '}' => {
                 brace_nesting -= 1;
                 if fmt_wraps_name {
                     suffix.push('}');
                 }
             }
-            '+' | '-' | 'P' | 'N' => suffix.push(s[i]),
+            '+' | '-' | 'P' | 'N' => suffix.push(c),
             _ => return None,
         }
-        i += 1;
     }
     if brace_nesting != 0 || begin == end {
         return None;
     }
-    if begin > end {
-        std::mem::swap(&mut begin, &mut end);
-    }
-    let prefix: String = prefix.into_iter().collect();
-    let members = (begin..=end).map(|idx| format!("{prefix}{idx}{suffix}")).collect();
+    let members = (begin.min(end)..=begin.max(end)).map(|idx| format!("{prefix}{idx}{suffix}")).collect();
     Some((prefix, members))
 }
 
@@ -496,113 +486,53 @@ pub fn parse_bus_group(group: &str) -> Option<(String, Vec<String>)> {
     if !group.contains('{') {
         return None;
     }
-    let s: Vec<char> = group.chars().collect();
-    let len = s.len();
-    let mut i = 0;
+    let mut scanner = BusScanner::new(group);
     let mut prefix = String::new();
-    let mut tmp = String::new();
     let mut brace_nesting = 0;
-    let mut in_quotes = false;
-    let escape_spaces = |member: &str| member.replace(' ', "\\ ");
-    while i < len {
-        if s[i] == '"' && !is_escaped(&s, i) {
-            in_quotes = !in_quotes;
-            i += 1;
-            continue;
-        }
-        if in_quotes {
-            if s[i] == '\\' && i + 1 < len {
-                i += 1;
-            }
-            prefix.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if s[i] == '{' {
-            if i > 0 && is_super_sub_overbar(s[i - 1]) {
+    for token in scanner.by_ref() {
+        match token {
+            BusToken::FormatOpen => {
                 brace_nesting += 1;
                 prefix.push('{');
-                i += 1;
-                continue;
             }
-            break;
-        } else if s[i] == '}' {
-            brace_nesting -= 1;
-            prefix.push('}');
-            i += 1;
-            continue;
+            BusToken::Close => {
+                brace_nesting -= 1;
+                prefix.push('}');
+            }
+            BusToken::Open => break,
+            BusToken::Plain(' ' | '[' | ']') => return None,
+            BusToken::Text(c) | BusToken::Plain(c) => prefix.push(c),
         }
-        if s[i] == '\\' && i + 1 < len && s[i + 1] == ' ' {
-            i += 1;
-            prefix.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if matches!(s[i], ' ' | '[' | ']') {
-            return None;
-        }
-        prefix.push(s[i]);
-        i += 1;
     }
     if brace_nesting != 0 {
         return None;
     }
-    i += 1;
-    if i >= len {
-        return None;
-    }
-    in_quotes = false;
     let mut members = Vec::new();
-    while i < len {
-        if s[i] == '"' && !is_escaped(&s, i) {
-            in_quotes = !in_quotes;
-            i += 1;
-            continue;
+    let mut member = String::new();
+    let mut finish = |member: &mut String| {
+        if !member.is_empty() {
+            members.push(escape_net_name(&member.replace(' ', "\\ ")));
+            member.clear();
         }
-        if in_quotes {
-            if s[i] == '\\' && i + 1 < len {
-                i += 1;
-            }
-            tmp.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if s[i] == '{' {
-            if i > 0 && is_super_sub_overbar(s[i - 1]) {
+    };
+    for token in scanner {
+        match token {
+            BusToken::FormatOpen => {
                 brace_nesting += 1;
-                tmp.push('{');
-                i += 1;
-                continue;
+                member.push('{');
             }
-            return None;
-        } else if s[i] == '}' {
-            if brace_nesting > 0 {
+            BusToken::Open => return None,
+            BusToken::Close if brace_nesting > 0 => {
                 brace_nesting -= 1;
-                tmp.push('}');
-                i += 1;
-                continue;
+                member.push('}');
             }
-            if !tmp.is_empty() {
-                members.push(escape_net_name(&escape_spaces(&tmp)));
+            BusToken::Close => {
+                finish(&mut member);
+                return Some((prefix, members));
             }
-            return Some((prefix, members));
+            BusToken::Plain(' ' | ',') => finish(&mut member),
+            BusToken::Text(c) | BusToken::Plain(c) => member.push(c),
         }
-        if s[i] == '\\' && i + 1 < len && s[i + 1] == ' ' {
-            i += 1;
-            tmp.push(s[i]);
-            i += 1;
-            continue;
-        }
-        if s[i] == ' ' || s[i] == ',' {
-            if !tmp.is_empty() {
-                members.push(escape_net_name(&escape_spaces(&tmp)));
-            }
-            tmp.clear();
-            i += 1;
-            continue;
-        }
-        tmp.push(s[i]);
-        i += 1;
     }
     None
 }

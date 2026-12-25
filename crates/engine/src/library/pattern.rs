@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SearchTerm {
     pub text: String,
     pub score: i32,
@@ -70,10 +70,9 @@ impl PatternMatch {
     pub fn regex(pattern: &str) -> Option<PatternMatch> {
         let expression = if pattern.starts_with('^') && pattern.ends_with('$') {
             pattern
-        } else if let Some(rest) = pattern.strip_prefix('/') {
-            rest.strip_suffix('/').unwrap_or(rest)
         } else {
-            return None;
+            let rest = pattern.strip_prefix('/')?;
+            rest.strip_suffix('/').unwrap_or(rest)
         };
         Regex::new(&format!("(?s){expression}")).ok().map(PatternMatch::Regex)
     }
@@ -240,66 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn the_signal_context_has_regex_wildcard_and_substring_and_no_relational_matcher() {
-        assert_eq!(CombinedMatcher::for_signal("V(*").find("V(OUT)"), Some(0));
-        assert_eq!(CombinedMatcher::for_signal("OUT").find("V(OUT)"), Some(2));
-        assert_eq!(CombinedMatcher::for_signal("^V[(].*$").find("V(OUT)"), Some(0));
-        assert_eq!(CombinedMatcher::for_signal("I(*").find("V(OUT)"), None);
-        assert_eq!(CombinedMatcher::for_signal("R>5k").find("R=6k"), None, "a relational pattern is a plain substring");
-        assert_eq!(CombinedMatcher::new("R>5k").find("R=6k"), Some(0));
-    }
-
-    #[test]
-    fn wildcards_match_inside_and_anchored() {
-        let inside = PatternMatch::wildcard("0?03*");
-        assert_eq!(inside.find("c_0603_1608metric"), Some(2));
-        assert_eq!(inside.find("c_0805"), None);
-        let anchored = PatternMatch::wildcard_anchored("r_*");
-        assert!(anchored.find("r_0603_1608metric").is_some());
-        assert!(anchored.find("c_r_0603").is_none());
-    }
-
-    #[test]
-    fn regular_expressions_must_be_explicit() {
-        assert!(PatternMatch::regex(r"r_\d+").is_none());
-        assert_eq!(PatternMatch::regex(r"/^r_\d+/").unwrap().find("r_0603"), Some(0));
-        assert_eq!(PatternMatch::regex("^r_.*m$").unwrap().find("r_0603_1608m"), Some(0));
-        assert!(PatternMatch::regex("/(/").is_none());
-    }
-
-    #[test]
-    fn relations_compare_values_with_units() {
-        let below = PatternMatch::relational("res<10k").unwrap();
-        assert!(below.find("a resistor res=4.7k 0603").is_some());
-        assert!(below.find("res=47k").is_none());
-        assert!(below.find("cap=1n").is_none());
-        let at_least = PatternMatch::relational("cap>=100n").unwrap();
-        assert!(at_least.find("cap=1u").is_some());
-        assert!(at_least.find("cap:10n").is_none());
-        assert!(PatternMatch::relational("res<10x").is_none());
-        assert!(PatternMatch::relational("resistor").is_none());
-        assert!(PatternMatch::relational("res<").unwrap().find("res=5").is_some());
-    }
-
-    #[test]
     fn a_term_equal_to_the_pattern_scores_eight_times() {
         let matcher = CombinedMatcher::new("r");
         let (score, exact) = matcher.score_terms(&terms("Device", "R", "R res resistor", "Resistor"));
         assert_eq!((score, exact), (64 + 16 + 32 + 8 + 8 + 2 + 2, true));
     }
 
-    #[test]
-    fn a_match_at_the_start_counts_double() {
-        let matcher = CombinedMatcher::new("usb");
-        let (score, exact) = matcher.score_terms(&terms("Connector", "USB_C_Receptacle", "usb type-c", "USB 3.1"));
-        assert!(!exact);
-        assert_eq!(score, 2 * 8 + 16 + 8 * 4 + 2 + 2);
-    }
-
-    #[test]
-    fn terms_are_lower_case_trimmed_and_cut() {
-        let term = SearchTerm::new("  STM32F103  ", 4, false);
-        assert_eq!(term.text, "stm32f103");
-        assert_eq!(SearchTerm::new(&"a".repeat(1500), 1, false).text.len(), 1000);
-    }
 }

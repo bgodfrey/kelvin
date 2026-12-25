@@ -281,7 +281,7 @@ fn convert_lines(commit: &mut Commit, args: &Args, to_tracks: bool) -> Result<()
     }
     let layer = drawing_layer_in(commit.design(), library, args)?;
     if to_tracks && !layer.is_copper() {
-        return Err(CommandError::argument("layer", "tracks go on a copper layer".to_string()));
+        return Err(CommandError::bad_argument("layer", "tracks go on a copper layer"));
     }
     let selected = selected_for_lines(commit, args.ids("ids"), library);
     if selected.is_empty() {

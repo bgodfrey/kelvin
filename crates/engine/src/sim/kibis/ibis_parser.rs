@@ -518,18 +518,18 @@ impl<'r> IbisParser<'r> {
             IbisParserContext::Component => status &= self.ibis_file.components[self.current_component.expect("a component")].check(reporter),
             IbisParserContext::Model => status &= self.ibis_file.models[self.current_model.expect("a model")].check(reporter),
             IbisParserContext::Submodel => {
-                status &= self.ibis_file.submodels[self.current_submodel.as_ref().expect("a submodel")].check(reporter)
+                status &= self.ibis_file.submodels[self.current_submodel.as_ref().expect("a submodel")].check(reporter);
             }
             IbisParserContext::Modelselector => {}
             IbisParserContext::Packagemodel => {
-                status &= self.ibis_file.package_models[self.current_package_model.expect("a package model")].check(reporter)
+                status &= self.ibis_file.package_models[self.current_package_model.expect("a package model")].check(reporter);
             }
             IbisParserContext::End => {
                 reporter.report("Cannot change context after [END]", Severity::Info);
                 status = false;
             }
             IbisParserContext::PackagemodelModeldata | IbisParserContext::AlgorithmicModel => {
-                reporter.report("Changing context from an undefined context", Severity::Info)
+                reporter.report("Changing context from an undefined context", Severity::Info);
             }
         }
         if compare_ibis_word(keyword, "End") || !status {

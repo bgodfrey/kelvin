@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::pcb::footprint::Footprint;
@@ -14,6 +14,7 @@ use crate::project::user_settings_dir;
 use crate::sch::lib_symbol::{LibSymbol, SymbolLib};
 
 use super::footprint::{FootprintLibrary, directory_stamp};
+use super::index::{self, IndexEntry, Listing};
 use super::symbol::SymbolLibrary;
 use super::tables::{LibraryRow, LibraryScopeName, TableFiles, TableProblem, add_common_settings, merged_rows};
 use super::{FileStamp, LibraryError, LibraryKind, split_lib_id};
@@ -42,6 +43,8 @@ struct Staged {
     rows: Option<[LibraryRow; 2]>,
 }
 
+type TableStamps = Vec<Option<(PathBuf, FileStamp)>>;
+
 #[derive(Debug)]
 pub struct LibraryManager {
     pub environment: Environment,
@@ -53,7 +56,11 @@ pub struct LibraryManager {
     problems: Vec<TableProblem>,
     symbols: Cache<SymbolLibrary>,
     footprints: Cache<FootprintLibrary>,
+    symbol_index: Cache<Vec<IndexEntry>>,
+    footprint_index: Cache<Vec<IndexEntry>>,
+    pub(super) index_dir: Option<PathBuf>,
     staged: BTreeMap<String, Staged>,
+    tables: TableStamps,
 }
 
 impl LibraryManager {
@@ -72,7 +79,11 @@ impl LibraryManager {
             problems: Vec::new(),
             symbols: Mutex::default(),
             footprints: Mutex::default(),
+            symbol_index: Mutex::default(),
+            footprint_index: Mutex::default(),
+            index_dir: index::default_dir(),
             staged: BTreeMap::new(),
+            tables: TableStamps::new(),
         };
         manager.reload_tables();
         manager
@@ -89,20 +100,48 @@ impl LibraryManager {
             problems: self.problems.clone(),
             symbols: Mutex::default(),
             footprints: Mutex::default(),
+            symbol_index: Mutex::default(),
+            footprint_index: Mutex::default(),
+            index_dir: self.index_dir.clone(),
             staged: self.staged.clone(),
+            tables: self.tables.clone(),
         }
     }
 
     pub fn share(&self) -> LibraryManager {
-        LibraryManager { symbols: Mutex::new(loaded(&self.symbols)), footprints: Mutex::new(loaded(&self.footprints)), ..self.fork() }
+        LibraryManager {
+            symbols: Mutex::new(loaded(&self.symbols)),
+            footprints: Mutex::new(loaded(&self.footprints)),
+            symbol_index: Mutex::new(loaded(&self.symbol_index)),
+            footprint_index: Mutex::new(loaded(&self.footprint_index)),
+            ..self.fork()
+        }
     }
 
     pub fn forget(&mut self, nickname: &str) {
         self.symbols.get_mut().expect("a library load does not panic").remove(nickname);
         self.footprints.get_mut().expect("a library load does not panic").remove(nickname);
+        self.symbol_index.get_mut().expect("a library load does not panic").remove(nickname);
+        self.footprint_index.get_mut().expect("a library load does not panic").remove(nickname);
+    }
+
+    fn table_stamps(&self) -> TableStamps {
+        [LibraryKind::Symbol, LibraryKind::Footprint]
+            .into_iter()
+            .map(|kind| TableFiles::find(kind, self.settings_dir.as_deref(), self.stock_dir.as_deref(), self.project_dir.as_deref()))
+            .flat_map(|files| [files.global, files.project])
+            .map(|path| path.and_then(|path| FileStamp::of(&path).map(|stamp| (path, stamp))))
+            .collect()
+    }
+
+    pub fn refresh_tables(&mut self) {
+        if self.table_stamps() != self.tables {
+            self.reload_tables();
+        }
     }
 
     pub fn reload_tables(&mut self) {
+        self.tables = self.table_stamps();
         let mut problems = Vec::new();
         if let Some(dir) = &self.settings_dir {
             for (table, error) in load_global_tables(dir, &self.environment) {
@@ -125,6 +164,8 @@ impl LibraryManager {
         }
         forget_changed_rows(self.symbols.get_mut().expect("a library load does not panic"), &self.symbol_rows, &symbol_rows);
         forget_changed_rows(self.footprints.get_mut().expect("a library load does not panic"), &self.footprint_rows, &footprint_rows);
+        forget_changed_rows(self.symbol_index.get_mut().expect("a library load does not panic"), &self.symbol_rows, &symbol_rows);
+        forget_changed_rows(self.footprint_index.get_mut().expect("a library load does not panic"), &self.footprint_rows, &footprint_rows);
         self.symbol_rows = symbol_rows;
         self.footprint_rows = footprint_rows;
         self.problems = problems;
@@ -274,6 +315,49 @@ impl LibraryManager {
                 });
             }
         });
+    }
+
+    fn listing(&self, kind: LibraryKind, row: &LibraryRow) -> Result<Listing, LibraryError> {
+        let nickname = &row.nickname;
+        match kind {
+            LibraryKind::Symbol if row.library_type != "KiCad" || self.loaded_symbol_library(nickname).is_some() => self.symbol_library(nickname).map(Listing::Symbols),
+            LibraryKind::Footprint if row.library_type != "KiCad" || self.loaded_footprint_library(nickname).is_some() => self.footprint_library(nickname).map(Listing::Footprints),
+            LibraryKind::Symbol => cached(&self.symbol_index, row, || FileStamp::of(&row.path), |row| {
+                index::indexed(self.index_dir.as_deref(), kind, row, || SymbolLibrary::load(row, &|id| self.symbol(&id.format()).ok()).map(|library| Listing::Symbols(Arc::new(library))))
+                    .map(Arc::unwrap_or_clone)
+            })
+            .map(Listing::Indexed),
+            LibraryKind::Footprint => cached(&self.footprint_index, row, || directory_stamp(&row.path), |row| {
+                index::indexed(self.index_dir.as_deref(), kind, row, || FootprintLibrary::load(row).map(|library| Listing::Footprints(Arc::new(library)))).map(Arc::unwrap_or_clone)
+            })
+            .map(Listing::Indexed),
+        }
+    }
+
+    pub(crate) fn with_names<T>(&self, kind: LibraryKind, nickname: &str, read: impl FnOnce(&mut dyn Iterator<Item = &str>) -> T) -> Result<T, LibraryError> {
+        let listing = match (self.staged.get(nickname), kind) {
+            (Some(staged), LibraryKind::Symbol) => Listing::Symbols(staged.symbols.clone()),
+            (Some(staged), LibraryKind::Footprint) => Listing::Footprints(staged.footprints.clone()),
+            (None, _) => self.listing(kind, self.enabled_row(kind, nickname)?)?,
+        };
+        Ok(read(&mut listing.names()))
+    }
+
+    pub(super) fn listings(&self, kind: LibraryKind, rows: &[&LibraryRow]) -> Vec<Result<Listing, LibraryError>> {
+        let next = AtomicUsize::new(0);
+        let found: Vec<OnceLock<Result<Listing, LibraryError>>> = rows.iter().map(|_| OnceLock::new()).collect();
+        std::thread::scope(|scope| {
+            for _ in 0..LOAD_THREADS.min(rows.len()) {
+                scope.spawn(|| {
+                    loop {
+                        let at = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((row, slot)) = rows.get(at).zip(found.get(at)) else { break };
+                        slot.get_or_init(|| self.listing(kind, row));
+                    }
+                });
+            }
+        });
+        found.into_iter().map(|slot| slot.into_inner().expect("every row is listed")).collect()
     }
 
     pub fn adopt(&self, loaded: LibraryManager) {

@@ -365,7 +365,7 @@ fn save_field(w: &mut Writer, field: &Field, parent: FieldParent) {
     if field.private {
         w.sym("private");
     }
-    w.string(&field.canonical_name(parent));
+    w.string(field.canonical_name(parent));
     w.string(&field.text.text);
     at(w, field.text.pos, Some(field.text.angle));
     if !field.text.visible {

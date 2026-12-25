@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { guideLinks } from './docs-chrome.ts';
 import { comparisonPath } from './src/content/compare.ts';
+import { boards, examples, headline, lead, metrics, multiple, scores } from './src/content/autorouter.ts';
 import { loadEnv, type Plugin } from 'vite';
 import { jobNames, jobs, largestGainFirst, mebibytes, peakJobs, shorter } from './src/ui/jobs.ts';
 
@@ -83,6 +84,21 @@ export function render(c: any, version: string): string {
         a('/ci/', 'Run PCB checks in GitHub Actions'),
         tag('p', c.agents.cli),
       ),
+    section(
+      'autorouter',
+      tag('h2', multiple + headline),
+      tag('p', lead),
+      table(
+        'Connections routed on multilayer boards',
+        ['Board', 'Layers', 'Kelvin', 'Freerouting'],
+        examples.map(({ name, layers, runs }) => [name, layers, ...runs.map(({ percent }) => percent + '%')]),
+      ),
+      table(
+        'All 21 boards, comparing Kelvin 0.2.4 with Freerouting’s best run per board',
+        metrics,
+        scores.map(({ name, finished, average, errors }) => [name, finished + '/' + boards.length, average + '%', errors]),
+      ),
+    ),
     c.views &&
       section(
         'views',

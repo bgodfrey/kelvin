@@ -87,10 +87,10 @@ fn kept<'a>(board: &'a Board, area: &Box2I, dropped: &mut Vec<String>) -> Vec<Bo
     for drawing in board.drawings.iter().filter(|drawing| drawing.layer() != EDGE_CUTS) {
         keep(BoardRef::Drawing(drawing), drawing_bbox(board, None, drawing));
     }
-    for track in board.tracks.iter() {
+    for track in &board.tracks {
         keep(BoardRef::Track(track), Some(track_bbox(board, track)));
     }
-    for zone in board.zones.iter() {
+    for zone in &board.zones {
         keep(BoardRef::Zone(zone), Some(zone_bbox(zone)));
     }
     for point in &board.points {
@@ -219,7 +219,7 @@ fn instance(target: &mut Board, source: &Source, placement: &Placement, number: 
         if let Some(members) = item.members_mut() {
             *members = members.iter().filter_map(|member| ids.get(member).copied()).collect();
         }
-        if placement.turn.quarters % 4 != 0 {
+        if !placement.turn.quarters.is_multiple_of(4) {
             rotate_item(&mut item, V2::ZERO, EdaAngle(placement.turn.degrees()), max_error);
         }
         pcb_item::move_item(&mut item, placement.turn.delta);

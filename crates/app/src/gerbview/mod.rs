@@ -13,8 +13,6 @@ mod own_files;
 mod panel;
 mod reload;
 mod roles;
-#[cfg(test)]
-mod tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -696,10 +694,10 @@ impl State {
         self.show_gerbers();
     }
 
-    pub fn select_gerber_at(&mut self, point: [f32; 2]) {
+    pub fn select_gerber_at(&mut self, [point_x, point_y]: [f32; 2]) {
         let canvas = &self.canvases[GERBER];
-        let w = canvas.world_at([f64::from(point[0]), f64::from(point[1])]);
-        let at = V2::new(w[0].round() as i32, w[1].round() as i32);
+        let [wx, wy] = canvas.world_at([f64::from(point_x), f64::from(point_y)]);
+        let at = V2::new(wx.round() as i32, wy.round() as i32);
         if self.gerbview.measure.is_some() {
             self.measure_click(at);
             return;
@@ -952,8 +950,8 @@ pub fn highlight_middle_dcode(s: &mut State) {
 }
 
 pub fn hide_every_other(s: &mut State) {
-    let files: Vec<usize> = s.gerbview.slots.iter().flatten().copied().collect();
-    for file in files.into_iter().skip(1).step_by(2) {
+    let files = s.gerbview.slots.iter().flatten().copied();
+    for file in files.skip(1).step_by(2) {
         s.gerbview.files[file].visible = false;
     }
     s.show_gerbers();

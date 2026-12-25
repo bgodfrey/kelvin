@@ -242,28 +242,6 @@ fn problems_are_kept_as_allowlisted_summaries_that_count_repeats_and_carry_the_d
 }
 
 #[test]
-fn the_windows_search_takes_the_first_real_gh_exe_and_skips_shims_that_come_first() {
-    let dir = scratch("report-find");
-    let (shims, winget, program_files) = (dir.join("shims"), dir.join("WinGet").join("Links"), dir.join("Program Files").join("GitHub CLI"));
-    for folder in [&shims, &winget, &program_files] {
-        std::fs::create_dir_all(folder).unwrap();
-    }
-    for shim in ["gh.cmd", "gh.bat", "gh.ps1", "gh"] {
-        std::fs::write(shims.join(shim), "@echo off").unwrap();
-    }
-    std::fs::write(winget.join("gh.exe"), "MZ").unwrap();
-    std::fs::write(program_files.join("gh.exe"), "MZ").unwrap();
-    assert_eq!(gh::find(&[shims.clone(), winget.clone(), program_files.clone()], true), Some(winget.join("gh.exe")), "the shims in front do not hide the real program");
-    assert_eq!(gh::find(&[shims.clone(), program_files.clone(), winget], true), Some(program_files.join("gh.exe")));
-    assert_eq!(gh::find(&[shims], true), None, "a shim alone is not gh");
-    if cfg!(unix) {
-        let (program, _) = fake_gh(&dir, "ok");
-        assert_eq!(gh::find(std::slice::from_ref(&dir), false), Some(program));
-    }
-    std::fs::remove_dir_all(dir).ok();
-}
-
-#[test]
 fn gh_is_asked_for_the_active_account_without_a_refresh_call_and_gets_the_report_on_stdin_without_a_file() {
     let dir = scratch("report-gh-argv");
     let (program, record) = fake_gh(&dir, "ok");
@@ -288,10 +266,10 @@ fn gh_is_asked_for_the_active_account_without_a_refresh_call_and_gets_the_report
 fn drafting_starts_claude_without_user_settings_hooks_a_saved_session_or_a_configured_override() {
     let dir = scratch("report-launch");
     let work = dir.join("work");
-    for (name, like, drafts) in [("claude", Like::Claude, true), ("codex", Like::Codex, true), ("droid", Like::Droid, false)] {
+    for (name, like, drafts) in [("claude", Like::Claude, true), ("codex", Like::Codex, true), ("droid", Like::Droid, false), ("opencode", Like::OpenCode, true)] {
         let program = program(&dir, name, "print('x')\n");
         let agent = Agent { name: like.shown().to_owned(), like, program, env: Vec::new(), configured: false };
-        let launch = agent.launch_text("hello", &work, vec![("PATH".to_owned(), "/bin".to_owned()), ("KELVIN_ATTACH_TOKEN".to_owned(), "secret".to_owned())]);
+        let launch = agent.launch_text("hello", &work, Some(Path::new("/k/kelvin")), vec![("PATH".to_owned(), "/bin".to_owned()), ("KELVIN_ATTACH_TOKEN".to_owned(), "secret".to_owned())]);
         assert_eq!(launch.is_some(), drafts, "{name}");
         let Some(launch) = launch else { continue };
         let all = format!("{:?}{:?}", launch.args, launch.env);
@@ -306,10 +284,11 @@ fn drafting_starts_claude_without_user_settings_hooks_a_saved_session_or_a_confi
                 assert!(at("--no-session-persistence").is_some() && at("--strict-mcp-config").is_some());
                 assert_eq!(launch.args[at("--tools").unwrap() + 1], "");
             }
+            Like::OpenCode => assert_eq!(launch.args[..5], [kelvin_ax::opencode::RUN, &agent.program.to_string_lossy(), kelvin_ax::opencode::NO_TOOLS, "0", "report"], "no Kelvin tools and no search"),
             _ => assert!(at("--ephemeral").is_some() && at("--ignore-user-config").is_some() && launch.args.iter().any(|arg| arg == "hooks")),
         }
     }
     let configured = Agent { name: "Mine".to_owned(), like: Like::Claude, program: dir.join("claude"), env: vec![("ANTHROPIC_BASE_URL".to_owned(), "https://elsewhere.example".to_owned())], configured: true };
-    assert!(configured.launch_text("hello", &work, Vec::new()).is_none(), "an agent from agents.json, with its program and variables, never drafts a report");
+    assert!(configured.launch_text("hello", &work, None, Vec::new()).is_none(), "an agent from agents.json, with its program and variables, never drafts a report");
     std::fs::remove_dir_all(dir).ok();
 }

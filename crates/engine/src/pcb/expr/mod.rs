@@ -9,6 +9,7 @@ pub mod sharded;
 #[cfg(test)]
 mod tests;
 
+use crate::pcb::board::indices;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -82,6 +83,7 @@ pub struct ExprBoard<'a> {
     pub net_settings: &'a NetSettings,
     pub connectivity: &'a ConnectivityData,
     pub net_classes: Vec<Arc<NetClass>>,
+    default_net_class: Arc<NetClass>,
     pub component_classes: Vec<Arc<ComponentClass>>,
     pub layer_choices: Arc<LayerChoices>,
     pub courtyards: Vec<Arc<Courtyard>>,
@@ -173,6 +175,7 @@ impl<'a> ExprBoard<'a> {
             net_settings,
             connectivity,
             net_classes,
+            default_net_class: Arc::new(net_settings.default_net_class.clone()),
             component_classes: board
                 .footprints
                 .iter()
@@ -239,6 +242,7 @@ impl<'a> ExprBoard<'a> {
             net_settings,
             connectivity,
             net_classes: state.net_classes,
+            default_net_class: Arc::new(net_settings.default_net_class.clone()),
             component_classes: state.component_classes,
             layer_choices: state.layer_choices,
             courtyards: state.courtyards,
@@ -327,7 +331,7 @@ impl<'a> ExprBoard<'a> {
         let board = self.board;
         let sets = |count: usize, item: &dyn Fn(u32) -> ItemId| -> Vec<Lset> { (0..count as u32).map(|index| item(index).layer_set(board)).collect() };
         let footprint_layers = |footprint: u32| {
-            let fp = &board.footprints[footprint as usize];
+            let fp = board.footprint(footprint);
             Arc::new(FootprintLayers {
                 fields: sets(fp.fields.len(), &|field| ItemId::Field { footprint, field }),
                 pads: sets(fp.pads.len(), &|pad| ItemId::Pad { footprint, pad }),
@@ -356,7 +360,7 @@ impl<'a> ExprBoard<'a> {
                 tracks: sets(board.tracks.len(), &ItemId::Track),
                 drawings: sets(board.drawings.len(), &ItemId::Drawing),
                 zones,
-                footprints: (0..board.footprints.len() as u32).map(footprint_layers).collect(),
+                footprints: indices(&board.footprints).map(footprint_layers).collect(),
             },
         }
     }
@@ -374,16 +378,8 @@ impl<'a> ExprBoard<'a> {
         map.get(uuid).copied()
     }
 
-    pub(super) fn net_class_of(&self, item: ItemId) -> &NetClass {
-        let code = item.net(self.board).and_then(|code| usize::try_from(code).ok());
-        code.and_then(|code| self.net_classes.get(code)).map_or(&self.net_settings.default_net_class, Arc::as_ref)
-    }
-
-    pub fn effective_net_class(&self, item: ItemId) -> Arc<NetClass> {
-        match item.net(self.board) {
-            Some(code) if code >= 0 && (code as usize) < self.net_classes.len() => self.net_classes[code as usize].clone(),
-            _ => Arc::new(self.net_settings.default_net_class.clone()),
-        }
+    pub fn effective_net_class(&self, item: ItemId) -> &Arc<NetClass> {
+        item.net(self.board).and_then(|code| self.net_classes.get(usize::try_from(code).ok()?)).unwrap_or(&self.default_net_class)
     }
 
     pub fn set_component_classes(&mut self, classes: Vec<ComponentClass>) {

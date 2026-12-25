@@ -5,12 +5,12 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::import::common::imported_schematic::imported_schematic;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::import::common::wx_log::WxLog;
 use crate::import::easyeda::sch::{new_sub_sheet, set_references};
 use crate::import::easyeda::zip::ZipEntry;
-use crate::import::easyeda::IoError;
 use crate::import::common::sch_screen::fixup_junctions_after_import;
 use crate::sch::common::KiidPath;
 use crate::sch::field::FieldId;
@@ -95,7 +95,7 @@ fn parse_lines_strictly(bytes: &[u8]) -> Result<Vec<Value>, IoError> {
     lines
         .into_iter()
         .map(|line| {
-            serde_json::from_str::<Value>(line).map_err(|error| IoError(format!("[json.exception.parse_error.101] parse error: {error}")))
+            serde_json::from_str::<Value>(line).map_err(|error| IoError::new(format!("[json.exception.parse_error.101] parse error: {error}")))
         })
         .collect()
 }
@@ -154,6 +154,7 @@ pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<
         names.push(title);
     }
     let entries = zip_entries(library_path)?;
+    log_warnings(&entries, log);
     let mut parser = SchParser::default();
     let mut result = Vec::new();
     for name in names {
@@ -165,6 +166,12 @@ pub fn enumerate_symbol_lib(library_path: &Path, log: &mut WxLog) -> Result<Vec<
         log.message(&line);
     }
     Ok(result)
+}
+
+fn log_warnings(entries: &[ZipEntry], log: &mut WxLog) {
+    for warning in entries.iter().filter_map(|entry| entry.warning.as_ref()) {
+        log.message(warning);
+    }
 }
 
 struct ProjectData {
@@ -201,7 +208,7 @@ fn load_all_data_from_project(
         }
         if name.ends_with(".esym") {
             let device = device_of_symbol(&devices, &footprints, &base);
-            let title = symbols.get(&base).ok_or_else(|| wrap(IoError("invalid map<K, T> key".to_string())))?;
+            let title = symbols.get(&base).ok_or_else(|| wrap(IoError::new("invalid map<K, T> key")))?;
             let mut info = parser.parse_symbol(&lines, &device.attributes).map_err(wrap)?;
             finish_symbol(&mut info, &library_name, title, &device);
             data.symbols.entry(base).or_insert(info);
@@ -266,15 +273,16 @@ pub fn load_schematic_file(
         None if schematics.len() == 1 => schematics.keys().next().expect("one schematic").clone(),
         None => {
             let choices: Vec<String> = schematics.iter().map(|(id, schematic)| format!("{id} ({})", schematic.name)).collect();
-            return Err(IoError(format!("The project holds several schematics; set sch_id to one of: {}", choices.join(", "))));
+            return Err(IoError::new(format!("The project holds several schematics; set sch_id to one of: {}", choices.join(", "))));
         }
     };
     let Some(selected) = schematics.get(&schematic_to_load) else {
-        return Err(IoError(format!("The project holds no schematic with the id '{schematic_to_load}'")));
+        return Err(IoError::new(format!("The project holds no schematic with the id '{schematic_to_load}'")));
     };
     let root_name = selected.name.clone();
 
     let entries = zip_entries(path)?;
+    log_warnings(&entries, log);
     let mut parser = SchParser::default();
     let data = load_all_data_from_project(path, &project, &entries, &mut parser, log)?;
     let sheet_count = selected.sheets.len();

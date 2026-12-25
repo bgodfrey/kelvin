@@ -580,7 +580,7 @@ fn derive_drc(rows: &mut [Row]) {
         if rows[index].job != "phase drc" {
             continue;
         }
-        let board = rows[index].board.clone();
+        let board = &rows[index].board;
         let terms = [("`pcb drc`", median(rows, "pcb drc", &board)), ("`start (version)`", median(rows, "start (version)", "-")), ("`LoadBoard`", median(rows, "phase board-load", &board))];
         derive(&mut rows[index], &terms);
     }
@@ -689,7 +689,7 @@ fn machine() -> Machine {
         .collect();
     Machine {
         cpu,
-        logical: std::thread::available_parallelism().map_or(0, |count| count.get()),
+        logical: std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
         compilers: format!("{} rustc.exe, {} cargo.exe ({own_cargo} of them runs this bench), {kelvins} kelvin*.exe", count("rustc.exe"), count("cargo.exe")),
         others,
         head: text_of("git", &["rev-parse", "--short", "HEAD"]).trim().to_string(),

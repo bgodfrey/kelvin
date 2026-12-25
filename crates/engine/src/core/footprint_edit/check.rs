@@ -44,7 +44,7 @@ fn markers(design: &Design, doc: DocId) -> Vec<Value> {
                 "title": marker.code.title(),
                 "severity": format!("{:?}", severities.severity(marker.code)).to_lowercase(),
                 "detail": marker.detail,
-                "items": marker.items.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+                "items": marker.items,
                 "descriptions": marker.descriptions,
                 "position": [marker.position.x, marker.position.y],
             })

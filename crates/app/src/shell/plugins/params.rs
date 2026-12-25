@@ -43,7 +43,7 @@ impl Said {
             pixels
         });
         let report = kelvin_plugins::outcome(ran);
-        let summary: Vec<String> = report["result"]["summary"].as_array().into_iter().flatten().filter_map(|line| line.as_str()).map(str::to_string).collect();
+        let summary: Vec<String> = report["result"]["summary"].as_array().into_iter().flatten().filter_map(|line| line.as_str()).map(str::to_owned).collect();
         let lines = if summary.is_empty() { result_lines(&report) } else { Vec::new() };
         Said { summary, lines, files, picture, ..Said::default() }
     }
@@ -150,7 +150,7 @@ impl Panel {
             .map(|param| {
                 let mut field = Field::new(param);
                 if let Some(kept) = old.and_then(|panel| panel.fields.iter().find(|kept| kept.param.name == param.name && kept.param.kind == param.kind && kept.param.default == param.default)) {
-                    field.text = TextEdit::new(kept.text.text.clone());
+                    field.text = TextEdit::new(&kept.text.text);
                     field.on = kept.on;
                 }
                 field
@@ -208,7 +208,7 @@ impl State {
         let Some(field) = self.native.panel.as_ref().and_then(|panel| panel.fields.get(at)) else { return Vec::new() };
         let names: Box<dyn Iterator<Item = String> + '_> = match field.param.kind {
             ParamKind::Net => Box::new(self.doc.nets.iter().map(|net| super::super::net_name::display_net(&net.name))),
-            ParamKind::Layer => Box::new(self.doc.layers.iter().map(|layer| layer.name.to_string())),
+            ParamKind::Layer => Box::new(self.doc.layers.iter().map(|layer| layer.name.clone())),
             _ => return Vec::new(),
         };
         let typed = field.text.text.to_lowercase();

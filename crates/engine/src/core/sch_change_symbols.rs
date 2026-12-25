@@ -106,7 +106,7 @@ fn update_symbol_fields(engine: &Engine, args: &Args) -> Result<serde_json::Valu
     let new_lib_id = args.opt_text("new_lib_id");
     let criterion = criterion(args, false)?;
     let mut names: BTreeSet<String> = BTreeSet::new();
-    let listed = |fields: &[Field], names: &mut BTreeSet<String>| names.extend(fields.iter().filter(|field| !field.id.is_mandatory() && !field.private).map(Field::display_name));
+    let listed = |fields: &[Field], names: &mut BTreeSet<String>| names.extend(fields.iter().filter(|field| !field.id.is_mandatory() && !field.private).map(|field| field.display_name().into_owned()));
     for symbol in matching_symbols(design, &criterion, None) {
         let target = symbol_at(design, symbol.doc, symbol.id);
         listed(&target.fields, &mut names);
@@ -239,10 +239,10 @@ pub(super) fn set_attributes(field: &mut Field, source: &Field) {
 }
 
 fn default_fields(design: &Design, matched: &[Matched], libs: &[LibSymbol]) -> BTreeSet<String> {
-    let mut names: BTreeSet<String> = [FieldId::Footprint, FieldId::Datasheet, FieldId::Description].map(FieldId::canonical_name).into();
+    let mut names: BTreeSet<String> = [FieldId::Footprint, FieldId::Datasheet, FieldId::Description].map(|id| id.canonical_name().to_owned()).into();
     for (symbol, lib) in matched.iter().zip(libs) {
         let fields = symbol_at(design, symbol.doc, symbol.id).fields.iter().chain(&lib.fields);
-        names.extend(fields.filter(|field| !field.id.is_mandatory() && !field.private).map(Field::display_name));
+        names.extend(fields.filter(|field| !field.id.is_mandatory() && !field.private).map(|field| field.display_name().into_owned()));
     }
     names
 }
@@ -252,7 +252,7 @@ fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, names: &BTreeSet<String>,
     let is_power = lib.power != PowerKind::Normal;
     for index in (0..symbol.fields.len()).rev() {
         let field = &symbol.fields[index];
-        if !field.private && !names.contains(&field.display_name()) {
+        if !field.private && !names.contains(field.display_name().as_ref()) {
             continue;
         }
         let lib_field = if field.id.is_mandatory() { lib.field(field.id) } else { lib.field_by_name(&field.display_name()) };
@@ -298,7 +298,7 @@ fn update_fields(symbol: &mut Symbol, lib: &LibSymbol, names: &BTreeSet<String>,
     }
     for lib_field in lib.ordered_fields() {
         let name = lib_field.display_name();
-        if lib_field.id.is_mandatory() || !names.contains(&name) || symbol.field_by_name(&name).is_some() {
+        if lib_field.id.is_mandatory() || !names.contains(name.as_ref()) || symbol.field_by_name(&name).is_some() {
             continue;
         }
         let mut field = Field::new(FieldId::User, &name, symbol.next_field_ordinal());
@@ -432,7 +432,7 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let mut names: BTreeSet<String> = names.iter().cloned().collect();
             if args.bool("user_fields") {
                 let mandatory = [FieldId::Footprint, FieldId::Datasheet, FieldId::Description].map(FieldId::canonical_name);
-                names.extend(default_fields(commit.design(), &matched, &libs).into_iter().filter(|name| !mandatory.contains(name)));
+                names.extend(default_fields(commit.design(), &matched, &libs).into_iter().filter(|name| !mandatory.contains(&name.as_str())));
             }
             names
         }

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/pcad/pcad_pad.cpp, pcad_pad_shape.cpp, pcad_via.cpp and pcad_via_shape.cpp.
 
+use crate::io_error::IoError;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
@@ -13,7 +14,6 @@ use crate::pcb::units::mm_to_iu;
 
 use super::common::*;
 use super::items::{connected_net, Base, Ctx, R};
-use super::PcadError;
 
 #[derive(Debug, Clone)]
 pub struct PcadPadShape {
@@ -127,11 +127,11 @@ impl PcadPad {
             pad.default_pin_des = prop_value.clone();
         }
         if doc.top(node).and_then(|top| doc.find(top, "library")).is_none() {
-            return Err(PcadError("Unable to find library section".into()));
+            return Err(IoError::new("Unable to find library section"));
         }
         let name = pad.base.name.text.clone();
         let style = PcadPad::find_style(ctx, node, "padStyleDef", &name, &mut prop_value)
-            .ok_or_else(|| PcadError(format!("Unable to find padStyleDef {name}")))?;
+            .ok_or_else(|| IoError::new(format!("Unable to find padStyleDef {name}")))?;
         if let Some(hole) = doc.find(style, "holeDiam") {
             ctx.width(hole, &mut pad.hole);
         }
@@ -167,11 +167,11 @@ impl PcadPad {
             via.base.net_code = ctx.cb.net_code(&via.base.net);
         }
         if doc.top(node).and_then(|top| doc.find(top, "library")).is_none() {
-            return Err(PcadError("Unable to find library section.".into()));
+            return Err(IoError::new("Unable to find library section."));
         }
         let name = via.base.name.text.clone();
         let style = PcadPad::find_style(ctx, node, "viaStyleDef", &name, &mut prop_value)
-            .ok_or_else(|| PcadError(format!("Unable to find viaStyleDef {name}.")))?;
+            .ok_or_else(|| IoError::new(format!("Unable to find viaStyleDef {name}.")))?;
         if let Some(hole) = doc.find(style, "holeDiam") {
             ctx.width(hole, &mut via.hole);
         }

@@ -43,7 +43,7 @@ fn chooser(p: &RemotePanel, width: f32, layer: &mut Vec<El>) -> El {
 }
 
 fn message(c: &Colors, title: &str, hint: &str) -> El {
-    col().grow(1.0).px(16.0).pt(16.0).gap(8.0).items_start().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(text(hint.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap())
+    col().grow(1.0).px(16.0).pt(16.0).gap(8.0).items_start().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(hint).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
 fn body(p: &RemotePanel, c: &Colors) -> El {
@@ -79,7 +79,7 @@ pub fn view(s: &State, p: &RemotePanel, width: f32) -> Option<El> {
     let c = &s.theme.c;
     let mut layer = Vec::new();
     let select = row().px(12.0).pb(8.0).child(chooser(p, width, &mut layer));
-    let notice = p.notice.as_ref().map(|(value, error)| row().px(12.0).pb(8.0).child(text(value.clone()).font(ty::LABEL).color(if *error { c.error } else { c.ink_muted }).wrap()));
+    let notice = p.notice.as_ref().map(|(value, error)| row().px(12.0).pb(8.0).child(text(value).font(ty::LABEL).color(if *error { c.error } else { c.ink_muted }).wrap()));
     Some(
         panel(c)
             .key("remote-panel")

@@ -65,7 +65,7 @@ fn cleanup_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError
             let pad = working.pads[index].uuid;
             let merged = recombine(&mut working, index, error, dry_run);
             if !merged.is_empty() {
-                let items: Vec<String> = merged.iter().chain(std::iter::once(&pad)).map(Kiid::to_string).collect();
+                let items: Vec<&Kiid> = merged.iter().chain(std::iter::once(&pad)).collect();
                 rows.push(json!({ "severity": "action", "message": MERGE_PAD, "items": items }));
             }
         }

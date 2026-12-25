@@ -84,7 +84,7 @@ pub(super) fn open_button(s: &State) -> El {
 }
 
 fn tool(s: &State, key: &str, glyph: &'static rune::Icon, label: &str) -> El {
-    icon_button(&s.theme.c, key.into(), glyph, space::ICON_BUTTON, false).role("button").label(label.to_owned())
+    icon_button(&s.theme.c, key.into(), glyph, space::ICON_BUTTON, false).role("button").label(label)
 }
 
 fn header(s: &State) -> El {
@@ -120,7 +120,7 @@ fn steps(s: &State, index: usize, turn: &Turn) -> Option<El> {
     let since = s.agent_bar.running.as_ref().filter(|_| running).map(|run| view::elapsed((s.ui.now - run.started).max(0.0) as u32));
     let line = row().key(format!("chat-steps-{index}")).mx(-step::S1H).px(step::S1H).gap(step::S1).items_center().min_h(space::FIELD_H)
         .children(running.then(|| el().size(step::S3, step::S4).items_center().justify_center().child(presence_dot(c, true))))
-        .child(Cut::Tail.text(words.clone()).font(ty::LABEL).color(if running { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
+        .child(Cut::Tail.text(&words).font(ty::LABEL).color(if running { c.ink } else { c.ink_muted }).max_lines(1).shrink().min_w(0.0))
         .children((count > 0).then(|| disclosure(c, open)))
         .children(since.map(|since| text(since).font(ty::FIGURE).color(c.ink_muted).pl(step::S1)));
     let line = if count == 0 { line.role("status").label(words) } else {
@@ -133,7 +133,7 @@ fn steps(s: &State, index: usize, turn: &Turn) -> Option<El> {
     };
     let list = open.then(|| col().gap(step::S1).pl(step::S3).ml(step::HAIR).mb(step::S1).border_sides([0.0, 0.0, 0.0, 1.0], c.edge)
         .children(turn.steps.iter().enumerate().map(|(i, words)| {
-            text(words.clone()).key(format!("chat-step-{index}-{i}")).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true)
+            text(words).key(format!("chat-step-{index}-{i}")).font(ty::LABEL).color(c.ink_muted).wrap_anywhere().selectable(true)
         })));
     Some(col().gap(step::S1).min_w(0.0).child(row().child(line.min_w(0.0))).children(list))
 }
@@ -158,12 +158,12 @@ fn entry(s: &State, index: usize, named: bool, style: &MarkdownStyle) -> El {
     let turn = &turns[index];
     let asked = row().pl(BUBBLE_INSET).justify_end().child(
         row().min_w(0.0).shrink().px(step::S3).py(step::S2).radius(radius::PANEL).fill(c.well)
-            .child(text(turn.prompt.clone()).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
+            .child(text(&turn.prompt).font(ty::BODY).color(c.ink).wrap_anywhere().selectable(true).shrink().min_w(0.0)),
     );
     let name = named.then(|| row().gap(step::S1H).items_center()
         .child(view::mark_icon(c, super::review::like_named(&turn.agent), 14.0))
-        .child(Cut::Tail.text(turn.agent.clone()).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1)));
-    let reply = (!turn.reply.is_empty()).then(|| Markdown::new(turn.reply.clone()).selectable(true).tasks_read_only().scroll_wide(true)
+        .child(Cut::Tail.text(&turn.agent).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1)));
+    let reply = (!turn.reply.is_empty()).then(|| Markdown::new(&turn.reply).selectable(true).tasks_read_only().scroll_wide(true)
         .render(style).key(format!("chat-reply-{index}")).min_w(0.0));
     col().key(format!("chat-turn-{index}")).gap(step::S3).min_w(0.0)
         .child(asked)
@@ -202,7 +202,7 @@ fn thread(s: &State, line: Line) -> El {
         .table_font(ty::LABEL).table_outline(None).table_rules(c.rule).table_header_rule(c.edge).table_header_fill(c.panel).table_header_text(c.ink_muted).table_header_weight(500.0)
         .table_cell_padding(step::S2, step::S1H).table_min_column(64.0).table_flush_left(true).table_full_width(true);
     let turns = &s.agent_bar.conversation.turns;
-    let mixed = turns.windows(2).any(|pair| pair[0].agent != pair[1].agent);
+    let mixed = turns.array_windows().any(|[a, b]| a.agent != b.agent);
     let list = col().key("chat-thread").grow(1.0).min_h(0.0).min_w(0.0).px(step::S4).py(step::S4).gap(step::S6)
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(EDGE_FADE).focusable(true).role("region").label("Conversation")
         .on_at_bottom(|s: &mut State, at| s.agent_bar.scrolled_up = !at)

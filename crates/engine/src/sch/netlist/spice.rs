@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::Write;
 use std::path::PathBuf;
 
+use crate::io_error::IoError;
 use crate::font::markup;
 use crate::sch::common::unescape_string;
 use crate::sch::connectivity::design::Design;
@@ -19,7 +20,7 @@ use crate::sim::migrate::tokenize;
 use crate::sim::model::{Kind, SIM_NODES_FORMAT_FIELD, SIM_PINS_FIELD, SimField, SimModel, get_field_value};
 use crate::sim::raw_spice::LIB_PARAM;
 use crate::sim::xspice_parser::{Rule as XspiceRule, parse_node_sequence};
-use crate::sim::{Reporter, Severity, SimError, files};
+use crate::sim::{Reporter, Severity, files};
 
 use super::Netlist;
 use super::base::SymbolRef;
@@ -33,6 +34,7 @@ pub const OPTION_SAVE_ALL_DISSIPATIONS: u32 = 0x0100;
 pub const OPTION_CUR_SHEET_AS_ROOT: u32 = 0x0200;
 pub const OPTION_SIM_COMMAND: u32 = 0x0400;
 pub const OPTION_SAVE_ALL_EVENTS: u32 = 0x0800;
+pub const OPTION_ONLY_COMMAND: u32 = 0x1000;
 pub const OPTION_DEFAULT_FLAGS: u32 = OPTION_ADJUST_INCLUDE_PATHS
     | OPTION_ADJUST_PASSIVE_VALS
     | OPTION_SAVE_ALL_VOLTAGES
@@ -78,7 +80,7 @@ fn user_cache_path() -> PathBuf {
         Some(dir) => PathBuf::from(dir),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
         None if cfg!(target_os = "macos") => home().join("Library/Caches"),
-        None => std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".cache")),
+        None => std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home().join(".cache"), PathBuf::from),
     };
     base.join(if cfg!(any(windows, target_os = "macos")) { "KiCad" } else { "kicad" }).join("10.0")
 }
@@ -332,14 +334,14 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                     continue;
                 }
                 if let Err(error) = self.read_item(s, lib, sheet, &mut ref_names, &mut nc_counter) {
-                    self.reporter.report(&error.0, Severity::Error);
+                    self.reporter.report(error.message(), Severity::Error);
                 }
             }
         }
         self.finish_run();
     }
 
-    fn read_item(&mut self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize, ref_names: &mut HashSet<String>, nc_counter: &mut i32) -> Result<(), SimError> {
+    fn read_item(&mut self, s: SymbolRef<'a>, lib: &LibSymbol, sheet: usize, ref_names: &mut HashSet<String>, nc_counter: &mut i32) -> Result<(), IoError> {
         let d = self.n.design;
         let (screen, _, symbol) = s;
         let pins = self.n.create_pin_list(s, sheet);
@@ -402,7 +404,7 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                         let _ = cache_file.write_all(model_data.as_bytes());
                     }
                     Some(Err(_)) => {}
-                    None => files::keep(&cache, model_data.as_bytes()).map_err(|error| SimError(error.to_string()))?,
+                    None => files::keep(&cache, model_data.as_bytes())?,
                 }
                 self.raw_includes.insert(cache.to_string_lossy().into_owned());
             }
@@ -566,12 +568,34 @@ impl<'n, 'a> SpiceExporter<'n, 'a> {
                 let candidate = directive.to_uppercase();
                 SIM_COMMANDS.iter().any(|command| is_directive(&candidate, command))
             };
-            if !sim_command || options & OPTION_SIM_COMMAND != 0 {
+            if options & (OPTION_ONLY_COMMAND | OPTION_SIM_COMMAND) == OPTION_ONLY_COMMAND {
+                out.push_str(&without_analyses(directive));
+            } else if !sim_command || options & OPTION_SIM_COMMAND != 0 {
                 out.push_str(directive);
                 out.push('\n');
             }
         }
     }
+}
+
+fn without_analyses(directive: &str) -> String {
+    let mut in_control = false;
+    let mut dropped = false;
+    let mut kept = String::new();
+    for line in directive.lines() {
+        let upper = line.trim_start().to_uppercase();
+        if upper.starts_with(".CONTROL") {
+            in_control = true;
+        } else if upper.starts_with(".ENDC") {
+            in_control = false;
+        }
+        dropped = if upper.starts_with('+') { dropped } else { !in_control && SIM_COMMANDS.iter().any(|command| is_directive(&upper, command)) };
+        if !dropped {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
 }
 
 fn holds_directive(text: &str) -> bool {
@@ -607,13 +631,13 @@ fn text_box_shown_text(d: &crate::sch::connectivity::design::Design, text_box: &
     font.linebreak_text(&text, column_width, t.size, pen_width, t.bold, t.italic)
 }
 
-fn read_node_pattern(item: &mut SpiceItem) -> Result<(), SimError> {
+fn read_node_pattern(item: &mut SpiceItem) -> Result<(), IoError> {
     let input = get_field_value(Some(&item.fields), SIM_NODES_FORMAT_FIELD, Some(&|text: &str, _| unescape_string(text)), 0);
     if input.is_empty() {
         return Ok(());
     }
     let root = parse_node_sequence(&input)
-        .map_err(|e| SimError(format!("Error in parsing model '{}', error: '{}'", item.ref_name, e.what())))?;
+        .map_err(|e| IoError::new(format!("Error in parsing model '{}', error: '{}'", item.ref_name, e.what())))?;
     let mut modifiers: Vec<String> = Vec::new();
     let mut single = String::new();
     for node in &root {
@@ -633,7 +657,7 @@ fn read_node_pattern(item: &mut SpiceItem) -> Result<(), SimError> {
         return Ok(());
     }
     if modifiers.len() != item.pin_net_names.len() {
-        return Err(SimError(format!(
+        return Err(IoError::new(format!(
             "Error in parsing model '{}', wrong number of nodes '?' in Sim.NodesFormat compared to connections",
             item.ref_name
         )));

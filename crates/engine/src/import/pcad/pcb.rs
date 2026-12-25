@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use crate::pcb::board::Board;
 use crate::pcb::layer::*;
 
@@ -11,7 +12,6 @@ use super::items::*;
 use super::nets::{convert_net_name, PcadNet};
 use super::pad::PcadPad;
 use super::xnode::XDoc;
-use super::PcadError;
 
 pub struct PcadPcb {
     pub components: Vec<Component>,
@@ -58,7 +58,7 @@ impl PcadPcb {
         }
     }
 
-    fn map_layer(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
+    fn map_layer(&mut self, doc: &XDoc, node: usize) -> Result<(), IoError> {
         let mut name = String::new();
         doc.attribute(node, &mut name);
         let name = name.to_uppercase();
@@ -87,7 +87,7 @@ impl PcadPcb {
             to_long(&doc.content(layer_num), &mut num);
         }
         if num < 0 {
-            return Err(PcadError(format!("layerNum = {num} is out of range")));
+            return Err(IoError::new(format!("layerNum = {num} is out of range")));
         }
         let mut layer = Layer {
             kicad_layer: if kicad_layer == UNDEFINED_LAYER { DWGS_USER } else { kicad_layer },
@@ -130,13 +130,13 @@ impl PcadPcb {
         }
     }
 
-    fn get_board_outline(&mut self, doc: &XDoc) -> Result<(), PcadError> {
+    fn get_board_outline(&mut self, doc: &XDoc) -> Result<(), IoError> {
         let Some(design) = doc.find(doc.root, "pcbDesign") else { return Ok(()) };
         let units = self.default_measurement_unit.clone();
         let position = |node: usize| {
             let (mut x, mut y) = (0, 0);
             set_position(&doc.content(node), &units, &mut x, &mut y, PCB);
-            (x as f64, y as f64)
+            (f64::from(x), f64::from(y))
         };
         let mut pcad_layer = 0;
         let mut at = doc.children(design);
@@ -193,7 +193,7 @@ impl PcadPcb {
         Ok(())
     }
 
-    fn extract_layer_stackup(&mut self, doc: &XDoc) -> Result<(), PcadError> {
+    fn extract_layer_stackup(&mut self, doc: &XDoc) -> Result<(), IoError> {
         let Some(design) = doc.find(doc.root, "pcbDesign") else { return Ok(()) };
         let mut layer_name = String::new();
         if let Some(stackup) = doc.find(design, "layersStackup") {
@@ -241,7 +241,7 @@ impl PcadPcb {
             crate::geom::stl_sort::sort_by(&mut self.layers_stackup, |a, b| key(a.1) < key(b.1));
         }
         if self.layers_stackup.len() > 32 {
-            return Err(PcadError("KiCad only supports 32 signal layers.".into()));
+            return Err(IoError::new("KiCad only supports 32 signal layers."));
         }
         Ok(())
     }
@@ -281,7 +281,7 @@ impl PcadPcb {
         }
     }
 
-    fn do_pcb_components(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
+    fn do_pcb_components(&mut self, doc: &XDoc, node: usize) -> Result<(), IoError> {
         let (mut cn, mut prop_value) = (String::new(), String::new());
         let mut at = doc.children(node);
         while let Some(child) = at {
@@ -389,7 +389,7 @@ impl PcadPcb {
         }
     }
 
-    fn process_layer_contents_objects(&mut self, doc: &XDoc, node: usize) -> Result<(), PcadError> {
+    fn process_layer_contents_objects(&mut self, doc: &XDoc, node: usize) -> Result<(), IoError> {
         let mut num = 0;
         if let Some(layer) = doc.find(node, "layerNumRef") {
             to_long(&doc.content(layer), &mut num);
@@ -409,7 +409,7 @@ impl PcadPcb {
         Ok(())
     }
 
-    fn create_polygons_for_empty_power_planes(&mut self) -> Result<(), PcadError> {
+    fn create_polygons_for_empty_power_planes(&mut self) -> Result<(), IoError> {
         let empty: Vec<(i64, String)> = self
             .layers_map
             .iter()
@@ -426,7 +426,7 @@ impl PcadPcb {
         Ok(())
     }
 
-    pub fn parse_board(&mut self, doc: &XDoc, board: &Board) -> Result<(), PcadError> {
+    pub fn parse_board(&mut self, doc: &XDoc, board: &Board) -> Result<(), IoError> {
         if let Some(units) = doc.find(doc.root, "asciiHeader").and_then(|header| doc.find(header, "fileUnits")) {
             self.default_measurement_unit = trim(&doc.content(units).to_lowercase());
         }
@@ -496,7 +496,7 @@ impl PcadPcb {
         Ok(())
     }
 
-    fn parse_library(&mut self, doc: &XDoc) -> Result<(), PcadError> {
+    fn parse_library(&mut self, doc: &XDoc) -> Result<(), IoError> {
         let Some(library) = doc.find(doc.root, "library") else { return Ok(()) };
         let mut at = doc.find(library, "compDef");
         while let Some(index) = at {

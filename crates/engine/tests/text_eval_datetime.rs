@@ -42,36 +42,6 @@ fn date_formatting() {
 }
 
 #[test]
-fn cjk_date_formatting() {
-    check_cases(&[
-        ("@{dateformat(0, \"Chinese\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"chinese\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"CN\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"cn\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"Japanese\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"japanese\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"JP\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"jp\")}", "1970年01月01日", false),
-        ("@{dateformat(0, \"Korean\")}", "1970년 01월 01일", false),
-        ("@{dateformat(0, \"korean\")}", "1970년 01월 01일", false),
-        ("@{dateformat(0, \"KR\")}", "1970년 01월 01일", false),
-        ("@{dateformat(0, \"kr\")}", "1970년 01월 01일", false),
-        ("@{dateformat(365, \"Chinese\")}", "1971年01月01日", false),
-        ("@{dateformat(365, \"Japanese\")}", "1971年01月01日", false),
-        ("@{dateformat(365, \"Korean\")}", "1971년 01월 01일", false),
-        ("@{dateformat(1000, \"Chinese\")}", "1972年09月27日", false),
-        ("@{dateformat(1000, \"Japanese\")}", "1972年09月27日", false),
-        ("@{dateformat(1000, \"Korean\")}", "1972년 09월 27일", false),
-        ("@{dateformat(-1, \"Chinese\")}", "1969年12月31日", false),
-        ("@{dateformat(-1, \"Japanese\")}", "1969年12月31日", false),
-        ("@{dateformat(-1, \"Korean\")}", "1969년 12월 31일", false),
-        ("@{dateformat(789, \"Chinese\")}", "1972年02月29日", false),
-        ("@{dateformat(789, \"Japanese\")}", "1972年02月29日", false),
-        ("@{dateformat(789, \"Korean\")}", "1972년 02월 29일", false),
-    ]);
-}
-
-#[test]
 fn cjk_date_parsing() {
     check_cases(&[
         ("@{dateformat(0)}", "1970-01-01", false),

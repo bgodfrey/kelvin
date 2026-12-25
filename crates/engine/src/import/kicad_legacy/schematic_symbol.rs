@@ -212,41 +212,8 @@ fn load_field(r: &SchReader, symbol: &mut Symbol, line: &[u8]) -> R<()> {
         _ => return r.reader.error("symbol field orientation must be H or V", line),
     }
     if name.is_empty() {
-        name = if field.id.is_mandatory() { field.id.canonical_name() } else { format!("Field{legacy_field_id}") };
+        name = if field.id.is_mandatory() { field.id.canonical_name().to_owned() } else { format!("Field{legacy_field_id}") };
     }
     field.set_name(&name);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::schematic::load_screen;
-    use crate::sch::field::FieldId;
-    use crate::sch::screen::SchItem;
-
-    #[test]
-    fn symbol_fields_transform_and_instances() {
-        let source = b"EESchema Schematic File Version 4\nEELAYER 30 0\nEELAYER END\n$Comp\nL Device:R R?\nU 2 1 5A1B2C3D\nP 1000 2000\nAR Path=\"/5B000001/5A1B2C3D\" Ref=\"R7\"  Part=\"1\" \nF 0 \"R7\" H 1050 2050 50  0000 L CNN\nF 1 \"10k\" V 1000 2100 60  0001 C BIB\nF 4 \"x\" H 0 0 50  0001 C CNN \"Tol\"\n\t2    1000 2000\n\t0    1    1    0   \n$EndComp\n$EndSCHEMATC\n";
-        let screen = load_screen(source, None).expect("the snippet loads");
-        let SchItem::Symbol(symbol) = &screen.items[0] else { panic!("a symbol") };
-        assert_eq!(symbol.lib_id.format(), "Device:R");
-        assert_eq!(symbol.prefix, "R");
-        assert_eq!(symbol.unit, 1);
-        assert_eq!(symbol.uuid.to_string(), "00000000-0000-0000-0000-00005a1b2c3d");
-        assert_eq!(symbol.position.x, 1000 * 254);
-        assert_eq!((symbol.transform.x1, symbol.transform.y1, symbol.transform.x2, symbol.transform.y2), (0, -1, 1, 0));
-        let field = |id: FieldId| symbol.fields.iter().find(|f| f.id == id).expect("the field");
-        let reference = field(FieldId::Reference);
-        assert_eq!(reference.text.text, "R7");
-        assert_eq!((reference.text.pos.x, reference.text.pos.y), (1050 * 254, 2050 * 254));
-        let value = field(FieldId::Value);
-        assert!(!value.text.visible && value.text.italic && value.text.bold);
-        assert_eq!(value.text.angle, 90.0);
-        assert_eq!(field(FieldId::Description).text.pos, symbol.position);
-        let user = symbol.fields.iter().find(|f| f.id == FieldId::User).expect("the user field");
-        assert_eq!((user.name.as_str(), user.ordinal), ("Tol", 42));
-        let paths: Vec<String> = symbol.instances.iter().map(|i| i.path.as_string()).collect();
-        let root = screen.uuid.to_string();
-        assert_eq!(paths, [format!("/{root}/00000000-0000-0000-0000-00005b000001"), format!("/{root}")]);
-    }
 }

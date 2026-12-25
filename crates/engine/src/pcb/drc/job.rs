@@ -3,6 +3,7 @@
 // pcbnew/drc/drc_cache_generator.cpp, the schematic read of eeschema/eeschema.cpp (readSchematicFromFile) and the
 // messages of common/exceptions.cpp (PARSE_ERROR, FUTURE_FORMAT_ERROR).
 
+use crate::io_error::IoError;
 use crate::pcb::drc::report::note_unread;
 use std::collections::BTreeMap;
 use std::fs;
@@ -269,9 +270,9 @@ impl DrcBoard {
 
     pub fn find_isolated_islands(&mut self) {
         let mut map = BTreeMap::new();
-        for (index, zone) in self.board.zones.iter().enumerate() {
+        for (index, zone) in (0..).zip(self.board.zones.iter()) {
             if !zone.is_rule_area && zone.teardrop_type == TeardropType::None {
-                let layers: &mut BTreeMap<_, _> = map.entry(index as u32).or_default();
+                let layers: &mut BTreeMap<_, _> = map.entry(index).or_default();
                 for layer in zone.layers.seq() {
                     layers.insert(layer, Default::default());
                 }
@@ -320,9 +321,9 @@ pub fn refill_warning(max_iterations: usize) -> String {
     )
 }
 
-pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, String> {
-    let loaded = read_schematic_from_file(schematic).map_err(|error| error.to_string())?;
-    with_loaded(&loaded, |netlist| read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| error.0))
+pub fn schematic_netlist(schematic: &Path) -> Result<Netlist, IoError> {
+    let loaded = read_schematic_from_file(schematic)?;
+    with_loaded(&loaded, |netlist| read_netlist(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr)).map_err(|error| IoError::new(error.0)))
 }
 
 fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
@@ -356,7 +357,7 @@ pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&Proj
     if name.is_empty() {
         return DrawingSheet::default_sheet();
     }
-    let embedded = embedded_sheet_path(&name, |embedded| contents.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+    let embedded = embedded_sheet_path(&name, |embedded| contents.embedded_files.get(embedded));
     let path = match embedded {
         Some((_, path)) => path,
         None => drawing_sheet_file(board, &name),
@@ -429,7 +430,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
                 return ERR_EXCEPTION;
             }
             match schematic_netlist(&schematic) {
-                Ok(netlist) => drc.state.netlist = Some(netlist),
+                Ok(netlist) => drc.state.netlist = Some(std::sync::Arc::new(netlist)),
                 Err(_) => {
                     reporter.report("Failed to fetch schematic netlist for parity tests.\n", Severity::Error);
                     check_parity = false;

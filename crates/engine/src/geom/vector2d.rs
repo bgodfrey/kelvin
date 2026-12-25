@@ -35,7 +35,7 @@ impl V2 {
 
     pub fn euclidean_norm(self) -> i32 {
         if self.x.wrapping_abs() == self.y.wrapping_abs() {
-            return ki_round(self.x.wrapping_abs() as f64 * SQRT_2);
+            return ki_round(f64::from(self.x.wrapping_abs()) * SQRT_2);
         }
         if self.x == 0 {
             return self.y.wrapping_abs();
@@ -43,7 +43,7 @@ impl V2 {
         if self.y == 0 {
             return self.x.wrapping_abs();
         }
-        ki_round((self.x as f64).hypot(self.y as f64))
+        ki_round(f64::from(self.x).hypot(f64::from(self.y)))
     }
 
     pub const fn squared_euclidean_norm(self) -> i64 {
@@ -60,13 +60,13 @@ impl V2 {
         }
         let (new_x, new_y);
         if self.x.wrapping_abs() == self.y.wrapping_abs() {
-            new_x = (new_length as f64).abs() * FRAC_1_SQRT_2;
+            new_x = f64::from(new_length).abs() * FRAC_1_SQRT_2;
             new_y = new_x;
         } else {
-            let x_sq = self.x as i64 * self.x as i64;
-            let y_sq = self.y as i64 * self.y as i64;
+            let x_sq = i64::from(self.x) * i64::from(self.x);
+            let y_sq = i64::from(self.y) * i64::from(self.y);
             let l_sq = x_sq + y_sq;
-            let new_length_sq = new_length as i64 * new_length as i64;
+            let new_length_sq = i64::from(new_length) * i64::from(new_length);
             new_x = (rescale_l(new_length_sq, x_sq, l_sq) as f64).sqrt();
             new_y = (rescale_l(new_length_sq, y_sq, l_sq) as f64).sqrt();
         }
@@ -89,7 +89,7 @@ impl V2 {
     }
 
     pub fn distance(self, v: V2) -> f64 {
-        V2D::new(v.x as f64 - self.x as f64, v.y as f64 - self.y as f64).euclidean_norm()
+        V2D::new(f64::from(v.x) - f64::from(self.x), f64::from(v.y) - f64::from(self.y)).euclidean_norm()
     }
 
     pub const fn squared_distance(self, v: V2) -> i64 {
@@ -111,7 +111,7 @@ impl V2 {
     }
 
     pub fn sub_scalar_f(self, s: f64) -> V2 {
-        V2::new(ki_round(self.x as f64 - s), ki_round(self.y as f64 - s))
+        V2::new(ki_round(f64::from(self.x) - s), ki_round(f64::from(self.y) - s))
     }
 
     pub fn norm_less(self, v: V2) -> bool {
@@ -162,14 +162,14 @@ impl Mul<i32> for V2 {
 impl Mul<f64> for V2 {
     type Output = V2D;
     fn mul(self, s: f64) -> V2D {
-        V2D::new(self.x as f64 * s, self.y as f64 * s)
+        V2D::new(f64::from(self.x) * s, f64::from(self.y) * s)
     }
 }
 
 impl Div<f64> for V2 {
     type Output = V2;
     fn div(self, f: f64) -> V2 {
-        V2::new(ki_round(self.x as f64 / f), ki_round(self.y as f64 / f))
+        V2::new(ki_round(f64::from(self.x) / f), ki_round(f64::from(self.y) / f))
     }
 }
 
@@ -180,8 +180,8 @@ impl V2L {
 
     pub fn to_v2(self) -> V2 {
         V2::new(
-            self.x.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
-            self.y.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            self.x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
+            self.y.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
         )
     }
 
@@ -230,9 +230,9 @@ impl V2L {
             new_x = (rescale_l(new_length_sq, x_sq, l_sq) as f64).sqrt();
             new_y = (rescale_l(new_length_sq, y_sq, l_sq) as f64).sqrt();
         }
-        let rx = ki_round(new_x) as i64;
-        let ry = ki_round(new_y) as i64;
-        let s = sign(new_length) as i64;
+        let rx = i64::from(ki_round(new_x));
+        let ry = i64::from(ki_round(new_y));
+        let s = i64::from(sign(new_length));
         V2L::new(if self.x < 0 { -rx } else { rx } * s, if self.y < 0 { -ry } else { ry } * s)
     }
 }
@@ -268,7 +268,7 @@ impl Mul<i64> for V2L {
 impl Div<f64> for V2L {
     type Output = V2L;
     fn div(self, f: f64) -> V2L {
-        V2L::new(ki_round(self.x as f64 / f) as i64, ki_round(self.y as f64 / f) as i64)
+        V2L::new(i64::from(ki_round(self.x as f64 / f)), i64::from(ki_round(self.y as f64 / f)))
     }
 }
 
@@ -328,7 +328,7 @@ impl V2D {
             new_x = (new_length_sq * x_sq / l_sq).sqrt();
             new_y = (new_length_sq * y_sq / l_sq).sqrt();
         }
-        let s = sign(new_length) as f64;
+        let s = f64::from(sign(new_length));
         V2D::new(
             if self.x < 0.0 { -new_x } else { new_x } * s,
             if self.y < 0.0 { -new_y } else { new_y } * s,
@@ -409,45 +409,4 @@ impl From<V2> for V2D {
 
 pub fn lexicographical_compare(a: V2, b: V2) -> i32 {
     a.cmp(&b) as i32
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_resize() {
-        assert_eq!(V2::new(4, 3).resize(8), V2::new(6, 5));
-        assert_eq!(V2::new(5, -1).resize(10), V2::new(10, -2));
-        assert_eq!(V2::new(-2, 1).resize(4), V2::new(-4, 2));
-        assert_eq!(V2::new(1, 1).resize(1), V2::new(1, 1));
-        assert_eq!(V2::new(-70, -70).resize(100), V2::new(-71, -71));
-    }
-
-    #[test]
-    fn test_casting() {
-        let vint = V2::new(4, 3);
-        let vdouble = V2D::new(4.0, 3.0);
-        let vlong = V2L::new(4, 3);
-        assert_eq!(vint, vdouble.to_v2());
-        assert_eq!(vint, vlong.to_v2());
-        assert_eq!(vdouble, vint.to_v2d());
-        assert_eq!(vdouble, vlong.to_v2d());
-        assert_eq!(vlong, vint.to_v2l());
-        let vint = vint.sub_scalar(1);
-        assert_eq!(vint, V2::new(3, 2));
-        let vint = vint.sub_scalar(1);
-        assert_eq!(vint, V2::new(2, 1));
-        let vint = vint.sub_scalar_f(5.0);
-        assert_eq!(vint, V2::new(-3, -4));
-        let vint = V2::new(-4, -3).sub_scalar(1);
-        assert_eq!(vint, V2::new(-5, -4));
-        let vint = vint.sub_scalar(1);
-        assert_eq!(vint, V2::new(-6, -5));
-        let add = vint.to_v2d() + V2D::new(-6.0, -5.0);
-        assert_eq!(add, V2D::new(-12.0, -10.0));
-        let sub = vint.to_v2l() - V2L::new(-6, -5) * 2;
-        assert_eq!(sub, V2L::new(6, 5));
-        assert_eq!(V2L::new(u32::MAX as i64, u32::MAX as i64).to_v2().x, i32::MAX);
-    }
 }

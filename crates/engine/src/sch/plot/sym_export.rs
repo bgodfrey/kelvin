@@ -112,8 +112,8 @@ fn field_less(a: &Field, b: &Field) -> bool {
 }
 
 fn iu_to_mils(iu: f64) -> f64 {
-    let mils = (iu as i32) as f64 / IU_PER_MILS;
-    (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32 as f64
+    let mils = f64::from(iu as i32) / IU_PER_MILS;
+    f64::from((if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32)
 }
 
 fn svg_file_name(symbol: &LibSymbol, root: &LibSymbol, unit: i32, body_style: i32) -> String {

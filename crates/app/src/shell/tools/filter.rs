@@ -164,11 +164,11 @@ fn check_row(s: &State, key: String, label: &str, on: bool, marked: bool, target
         .motion(motion::FAST)
         .cursor(Cursor::Pointer)
         .role("checkbox")
-        .label(label.to_owned())
+        .label(label)
         .checked(on)
         .on_press(move |s: &mut State| toggle(s, target))
         .child(mark)
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink).truncate().help_when_truncated(label.to_owned()).min_w(0.0).shrink());
+        .child(text(label).font(ty::LABEL).color(c.ink).truncate().help_when_truncated(label).min_w(0.0).shrink());
     if half { line.w_frac(0.5) } else { line }
 }
 
@@ -235,7 +235,7 @@ pub fn panel_in(s: &State, now: f64, room: Option<f32>) -> Option<El> {
         .help(s.action_name(Action::SelectionFilter))
         .help_keys(s.keymap.caps(Action::SelectionFilter))
         .on_press(|s: &mut State| s.run(Action::SelectionFilter))
-        .child(text("Selection Filter".to_owned()).font(ty::LABEL_STRONG).color(c.ink));
+        .child(text("Selection Filter").font(ty::LABEL_STRONG).color(c.ink));
     if !expanded {
         let on = rows.iter().filter(|&&r| !filter.is_off(canvas, r)).count();
         let line = if all { "All items".to_owned() } else { format!("{on} of {} kinds", rows.len()) };

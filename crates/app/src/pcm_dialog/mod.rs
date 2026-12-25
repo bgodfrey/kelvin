@@ -59,7 +59,7 @@ pub fn installed_data_source_labels(setup: &Setup) -> Vec<String> {
         .into_iter()
         .filter(|row| category_of(&row.package) == Category::DataSources)
         .map(|row| {
-            let mut label = row.package.name.clone();
+            let mut label = row.package.name;
             if !row.current.is_empty() {
                 label.push_str(&format!(" ({})", row.current));
             }
@@ -275,7 +275,7 @@ impl State {
     pub fn open_pcm_with(&mut self, setup: Setup) {
         let (manager, _) = setup.manager();
         let last = kelvin_engine::project::history::ManagerSettings::load().settings.values.pcm_last_selected_repo_id;
-        let repositories = manager.repositories.clone();
+        let repositories = manager.repositories;
         let selected_repository = repositories.iter().position(|(id, ..)| *id == last).unwrap_or(0);
         let mut pcm = Pcm {
             setup,
@@ -421,7 +421,7 @@ impl State {
         let pcm = panel(self);
         let rows: Vec<Row> = pcm.updatable().into_iter().cloned().collect();
         for row in rows {
-            if let Some(version) = row.update.clone() {
+            if let Some(version) = &row.update {
                 self.pcm_queue(&row, Kind::Update, &version);
             }
         }

@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::geom::V2;
 use crate::import::common::wx_log::WxLog;
 use crate::kiid::Kiid;
@@ -20,7 +21,6 @@ use super::project_variants::{ProjectVariant, VariantEntry, parse_altium_project
 use super::sch_file::{LoadedSchematic, kicad_file_name, line_widths, update_symbol_links};
 use super::sch_loader::{ItemRef, Result, SchLoader, SheetFrame};
 use super::sch_post::{altium_derive_sheet_name, normalize_repeated_sheet_instances};
-use super::AltiumError;
 
 fn lower_stem(path: &Path) -> String {
     path.file_stem().map(|stem| stem.to_string_lossy().to_lowercase()).unwrap_or_default()
@@ -141,7 +141,7 @@ fn reachable_screens(screens: &[LoadedScreen], targets: &HashMap<Kiid, usize>, r
     kept
 }
 
-fn variant_entries<'a>(variants: &'a [ProjectVariant], by_unique_id: bool) -> BTreeMap<&'a str, Vec<(&'a str, &'a VariantEntry)>> {
+fn variant_entries(variants: &[ProjectVariant], by_unique_id: bool) -> BTreeMap<&str, Vec<(&str, &VariantEntry)>> {
     let mut lookup: BTreeMap<&str, Vec<(&str, &VariantEntry)>> = BTreeMap::new();
     for variant in variants {
         for entry in &variant.variations {
@@ -202,16 +202,16 @@ fn apply_project_variants(schematic: &mut Schematic, variants: &[ProjectVariant]
     }
 }
 
-pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir: &Path, project_name: &str, log: &mut WxLog) -> std::result::Result<LoadedSchematic, String> {
+pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir: &Path, project_name: &str, log: &mut WxLog) -> std::result::Result<LoadedSchematic, IoError> {
     let mut loader = SchLoader::new(log);
     loader.project_dir = project_dir.to_path_buf();
     loader.project_name = project_name.to_string();
     loader.root_file_path = Some(PathBuf::new());
     loader.screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new().into() });
     loader.sheet_path.push(SheetFrame { screen: 0, uuid: Kiid::NIL, item: None });
-    let (sheets, pages) = loader.load_schematic_project(properties).map_err(|error: AltiumError| error.0)?;
+    let (sheets, pages) = loader.load_schematic_project(properties)?;
     if sheets.is_empty() {
-        return Err("The project lists no schematic that can be loaded.".to_string());
+        return Err(IoError::new("The project lists no schematic that can be loaded."));
     }
 
     loader.flush_messages();

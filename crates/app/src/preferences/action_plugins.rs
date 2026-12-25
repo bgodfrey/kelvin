@@ -123,7 +123,7 @@ fn failure(p: &Preferences, c: &Colors, index: usize, trace: &str) -> El {
         .children(disable).child(details);
     col().key(format!("plugin-error-{index}")).px(space::ROW_PAD).gap(4.0).child(badge)
         .children(shown.then(|| chrome::scrolled(col().key(format!("plugin-trace-{index}")).max_h(ROW_H * 6.0))
-            .child(text(trace.to_owned()).font(ty::MONO).color(c.ink).wrap())))
+            .child(text(trace).font(ty::MONO).color(c.ink).wrap())))
 }
 
 pub fn view(p: &Preferences, c: &Colors) -> El {
@@ -138,7 +138,7 @@ pub fn view(p: &Preferences, c: &Colors) -> El {
     let selected = p.plugin_selected.min(rows.len().saturating_sub(1));
     let python = rows.get(selected).is_some_and(|(entry, _)| p.plugin_python.contains(&entry.path));
     let empty = (rows.is_empty() && p.plugin_trace.is_empty()).then(|| text("No action plugins are installed. Put them in the scripting folders and press Reload.").font(ty::LABEL).color(c.ink_muted).wrap().px(12.0).py(6.0));
-    let header_cell = |label: &str| text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted);
+    let header_cell = |label: &str| text(label).font(ty::LABEL_STRONG).color(c.ink_muted);
     let header = row()
         .key("preferences-plugin-header")
         .px(space::ROW_PAD + 12.0)

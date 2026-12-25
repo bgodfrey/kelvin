@@ -46,7 +46,7 @@ pub fn from_file(text: &str, board: &Board, schematic: &Schematic) -> Result<Set
             }
             let key = key_of(section, entry);
             let found = guess[section].as_array().into_iter().flatten().find(|other| key_of(section, other) == key && other["guessed"] == true);
-            let found = found.ok_or_else(|| format!("{} is blank for {key}, and there is nothing to assume for it", unit))?;
+            let found = found.ok_or_else(|| format!("{unit} is blank for {key}, and there is nothing to assume for it"))?;
             blank = true;
             for name in [unit, "guessed", "reason"] {
                 entry[name] = found[name].clone();

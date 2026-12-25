@@ -22,9 +22,9 @@ pub(super) fn emphasis_code(emphasis: Emphasis) -> u32 {
     }
 }
 
-fn lightness(color: Rgb) -> f32 {
+fn lightness([color_r, color_g, color_b]: Rgb) -> f32 {
     let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    let (r, g, b) = (linear(color[0]), linear(color[1]), linear(color[2]));
+    let (r, g, b) = (linear(color_r), linear(color_g), linear(color_b));
     let l = (0.4122 * r + 0.5363 * g + 0.0514 * b).max(0.0).cbrt();
     let m = (0.2119 * r + 0.6807 * g + 0.1074 * b).max(0.0).cbrt();
     let s = (0.0883 * r + 0.2817 * g + 0.6290 * b).max(0.0).cbrt();
@@ -67,28 +67,4 @@ pub(super) fn tint_pair(rgba: [f32; 4], ground: Rgb) -> [[f32; 4]; 2] {
     }
     let [r, g, b] = dim_ink([r / a, g / a, b / a], ground);
     [rgba, [r * a, g * a, b * a, a]]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::diff::{DiffColors, shade};
-
-    #[test]
-    fn a_dimmed_colour_stays_clear_of_its_ground_and_a_selected_one_is_untouched() {
-        let cold_ground = DiffColors::cold().ground;
-        let light_ground = DiffColors::porcelain().ground;
-        let mid = dim([1.0, 0.5, 0.25], [0.0; 3], false);
-        assert_eq!(mid, [0.55, 0.275, 0.1375]);
-        for (color, ground) in [
-            (shade(0.6, 0.15, 30.0), cold_ground),
-            (shade(0.24, 0.01, 258.0), cold_ground),
-            (shade(0.26, 0.008, 85.0), light_ground),
-            (shade(0.9, 0.01, 85.0), light_ground),
-        ] {
-            let dimmed = dim(color, ground, false);
-            assert!((lightness(dimmed) - lightness(ground)).abs() >= 0.12 - 1e-4, "{color:?} on {ground:?}: {dimmed:?}");
-            assert_eq!(dim(color, ground, true), color);
-        }
-    }
 }

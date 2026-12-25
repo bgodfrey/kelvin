@@ -136,14 +136,14 @@ fn custom_layers(footprint: &mut Footprint, json: &Json) -> Result<(), CommandEr
     let mut set = Lset::all_cu_mask(count as i32);
     if let Some(user) = json.get("user_layers") {
         let chosen = layers(user, "custom_layers")?;
-        if let Some(layer) = chosen.without(Lset::user_defined_layers()).seq().first() {
+        if let Some(layer) = chosen.without(Lset::user_defined_layers()).seq().next() {
             return Err(bad("custom_layers", &format!("{} is not a user layer", layer.name())));
         }
         set = set.or(chosen);
     }
     let orphans = orphaned_footprint_layers(footprint, set);
     if orphans.any() {
-        let names: Vec<String> = orphans.seq().into_iter().map(|layer| layer.name()).collect();
+        let names: Vec<String> = orphans.seq().map(|layer| layer.name()).collect();
         return Err(CommandError::Refused(format!(
             "You are trying to remove layers that are used by the footprint: {}.\nRemove the objects that use these layers first.",
             names.join(", ")
@@ -221,7 +221,7 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         }
         if let Some(json) = args.opt_json("private_layers") {
             let chosen = layers(json, "private_layers")?;
-            if let Some(layer) = chosen.and(forbidden_private_layers()).seq().first() {
+            if let Some(layer) = chosen.and(forbidden_private_layers()).seq().next() {
                 return Err(bad("private_layers", &format!("{} cannot be a private layer", layer.name())));
             }
             footprint.private_layers = chosen;

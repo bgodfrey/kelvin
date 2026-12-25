@@ -18,7 +18,7 @@
 <h2 id="three-ways-to-use-an-agent">Three ways to use an agent</h2>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col"></th><th scope="col">Agent bar</th><th scope="col">Outside agent over MCP</th><th scope="col">Headless command line</th></tr></thead><tbody>
 <tr><th scope="row">Where you type</th><td>Inside Kelvin (<code>Ctrl+J</code>)</td><td>In your agent&#39;s own terminal or editor (for example, Claude Code, Codex, or Cursor)</td><td>In a shell or script</td></tr>
-<tr><th scope="row">Who starts the agent</th><td>Kelvin launches an agent you installed (<code>claude</code>, <code>codex</code>, or <code>droid</code>)</td><td>You start it</td><td>You, or CI</td></tr>
+<tr><th scope="row">Who starts the agent</th><td>Kelvin launches an agent you installed (<code>claude</code>, <code>codex</code>, <code>droid</code>, or <code>opencode</code>)</td><td>You start it</td><td>You, or CI</td></tr>
 <tr><th scope="row">What it can touch</th><td>The design open in Kelvin, through Kelvin&#39;s tools only</td><td>Project files on disk (<code>kelvin mcp</code>) or the design open in the app (<code>kelvin mcp --attach</code>)</td><td>Project files on disk</td></tr>
 <tr><th scope="row">Who reviews changes</th><td>You, in Kelvin (<strong>Review</strong>, <strong>Auto-apply</strong> or <strong>Trusted</strong>)</td><td>With <code>--attach</code>: you, in Kelvin. With <code>kelvin mcp</code>: the checked save, then you in the app or git</td><td>The checked save, then you</td></tr>
 <tr><th scope="row">Needs the app open</th><td>Yes</td><td>Only for <code>--attach</code></td><td>No</td></tr>
@@ -27,7 +27,7 @@
 <h2 id="turn-ai-on-or-off">Turn AI on or off</h2>
 <p>The first-run screen asks <strong>Use AI in Kelvin?</strong> with two choices: <strong>Use AI agents</strong> and <strong>No AI</strong>. You can change this setting at any time from the command palette:</p>
 <ul class="dots">
-<li><strong>Turn AI off</strong> closes the agent bar, stops listening for agents, and ends running sessions.</li>
+<li><strong>Turn AI off</strong> closes the agent bar, stops listening for agents, and ends running sessions. If Kelvin is set up in agents outside it, it then asks <strong>Remove Kelvin from your agents too?</strong> and lists their configuration files. Choose <strong>Remove</strong> or <strong>Keep them</strong>.</li>
 <li><strong>Turn AI on</strong> restores them.</li>
 </ul>
 <p>Kelvin saves your choice. While AI is off, the agent bar, agent commands, and MCP connections to the app are unavailable.</p>
@@ -41,15 +41,17 @@
 <p>While an agent works, you can type the next request. The send button is a stop button until the run ends. A proposed edit appears at the bottom with <strong>Reject</strong> and <strong>Accept</strong>, and a click on its title shows the details.</p>
 <p>The button with the small bar at the top of the sidebar moves the chat back to the floating bar, with the same draft and conversation. Opening Checks does the same.</p>
 <h3 id="choose-a-model-and-reasoning-effort">Choose a model and reasoning effort</h3>
-<p>Open the agent menu on the left of the bar and select <strong>Codex</strong> or <strong>Claude</strong>. Open the menu again and choose <strong>Model</strong> or <strong>Reasoning effort</strong>. On wider windows, the model button also opens the list directly. Choose <strong>Default</strong> in either list to let the agent decide that setting.</p>
+<p>Open the agent menu on the left of the bar and select <strong>Codex</strong>, <strong>Claude</strong> or <strong>OpenCode</strong>. Open the menu again and choose <strong>Model</strong> or <strong>Reasoning effort</strong>. On wider windows, the model button also opens the list directly. Choose <strong>Default</strong> in either list to let the agent decide that setting.</p>
 <p>Kelvin remembers both choices for each agent in each project. Changing a choice starts a fresh agent session on the next message. Earlier messages remain in <strong>History</strong>. Wait for any active request to finish before switching.</p>
 <p>Codex lists visible models from its local <code>models_cache.json</code>. If the list is empty, sign in and run Codex once, then reopen the menu. Choosing a model shows its reported effort levels and resets any incompatible effort to <strong>Default</strong>. Kelvin still ignores the user&#39;s Codex configuration and keeps the same tool restrictions. Claude Code uses model aliases. Availability and effort support depend on your CLI version and account.</p>
+<p>OpenCode lists the models that <code>opencode models</code> shows for your providers, with your own providers before the free <code>opencode/</code> models. The list takes a few seconds the first time. <strong>Reasoning effort</strong> appears only for a model that has variants.</p>
 <h3 id="what-it-needs">What it needs</h3>
 <p>The bar contains no model. It runs an agent program already installed on your computer and signed in with your own account:</p>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Program</th><th scope="col">Looked up as</th><th scope="col">Notes</th></tr></thead><tbody>
 <tr><th scope="row">Claude Code</th><td><code>claude</code></td><td></td></tr>
 <tr><th scope="row">Codex</th><td><code>codex</code></td><td>Not offered on Windows yet. Kelvin starts Codex without your <code>config.toml</code>, so sign in with <code>codex login</code> or set your key in <code>agents.json</code></td></tr>
 <tr><th scope="row">Droid</th><td><code>droid</code></td><td></td></tr>
+<tr><th scope="row">OpenCode</th><td><code>opencode</code></td><td>Version 1.19 or later. Works with cloud providers and with local model servers such as Ollama and LM Studio. The model must be able to use tools</td></tr>
 </tbody></table></div>
 <p>Kelvin searches your <code>PATH</code> and common install folders for these programs. Open the provider menu in the bar to see what Kelvin found, or choose <strong>Rescan for agents</strong> to search again.</p>
 <p>To add another copy, or an agent with its own API key, create <code>agents.json</code> inside the <code>agent</code> folder of Kelvin&#39;s settings folder (<code>~/Library/Preferences/kelvin/10.0</code> on macOS, <code>%APPDATA%\kelvin\10.0</code> on Windows, and <code>~/.config/kelvin/10.0</code> on Linux):</p>
@@ -59,8 +61,16 @@
     { &quot;name&quot;: &quot;Claude (work)&quot;, &quot;like&quot;: &quot;claude&quot;, &quot;program&quot;: &quot;claude&quot;, &quot;env&quot;: { &quot;ANTHROPIC_API_KEY&quot;: &quot;$WORK_KEY&quot; } }
   ]
 }</code></pre></div>
-<p>Set <code>like</code> to <code>claude</code>, <code>codex</code>, or <code>droid</code> to pick the command-line syntax Kelvin uses. Set <code>program</code> to a name on your <code>PATH</code> or a full path. Any value in <code>env</code> starting with <code>$</code> is read from your environment, and <code>$$</code> writes a literal <code>$</code>.</p>
-<p>For each request, Kelvin starts the agent with Kelvin&#39;s tools only, so the agent cannot run shell commands from the bar. Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with <code>--only-tools MCP:kelvin</code>, and Codex runs with its shell, browser, and web search disabled and read-only file access.</p>
+<p>Set <code>like</code> to <code>claude</code>, <code>codex</code>, <code>droid</code>, or <code>opencode</code> to pick the command-line syntax Kelvin uses. Set <code>program</code> to a name on your <code>PATH</code> or a full path. Any value in <code>env</code> starting with <code>$</code> is read from your environment, and <code>$$</code> writes a literal <code>$</code>.</p>
+<p>For each request, Kelvin starts the agent with Kelvin&#39;s tools only, so the agent cannot run shell commands from the bar. Claude Code runs with its own tools disabled and only Kelvin allowed, Droid runs with <code>--only-tools MCP:kelvin</code>, Codex runs with its shell, browser, and web search disabled and read-only file access, and OpenCode runs as an agent that may call only Kelvin&#39;s tools. In the datasheet check, after you press <strong>Allow downloads</strong>, the agent may also use its own web search.</p>
+<h3 id="opencode">OpenCode</h3>
+<p>Kelvin starts OpenCode with your sign-in and your model settings: <code>provider</code>, <code>model</code>, <code>small_model</code>, <code>enabled_providers</code> and <code>disabled_providers</code> from your global OpenCode configuration. It leaves out everything else, including your MCP servers, plugins, custom tools, agents, permissions, instructions, formatters and any configuration in the project folder. A provider that signs in through a plugin does not work in the agent bar. If a setting that OpenCode takes from your organization or your computer&#39;s management adds tools, MCP servers or plugins, Kelvin does not start OpenCode and tells you why.</p>
+<p>An API key held in an environment variable is not passed on by itself. Name it in <code>agents.json</code>:</p>
+<div class="term" data-name="JSON" data-copy><div class="term-head"><span>JSON</span></div><pre><code>{
+  &quot;agents&quot;: [
+    { &quot;name&quot;: &quot;OpenCode (OpenRouter)&quot;, &quot;like&quot;: &quot;opencode&quot;, &quot;program&quot;: &quot;opencode&quot;, &quot;env&quot;: { &quot;OPENROUTER_API_KEY&quot;: &quot;$OPENROUTER_API_KEY&quot; } }
+  ]
+}</code></pre></div>
 <h3 id="review-accept-reject-and-undo">Review, accept, reject and undo</h3>
 <p>Use the mode button on the right of the bar to choose how edits apply:</p>
 <ul class="dots">
@@ -81,20 +91,20 @@
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Level</th><th scope="col">What the agent can do</th></tr></thead><tbody>
 <tr><th scope="row"><code>read</code></th><td>Inspect the design. The bar shows <strong>Read-only</strong></td></tr>
 <tr><th scope="row"><code>design</code></th><td>Read and edit the board and the schematic</td></tr>
-<tr><th scope="row"><code>project</code></th><td>Edit the design and write project files (default)</td></tr>
-<tr><th scope="row"><code>all</code></th><td>Edit files, use the network, and open programs</td></tr>
+<tr><th scope="row"><code>project</code></th><td>Edit the design, write project files, simulate the circuit, and import a design whose files are inside the project folder (default)</td></tr>
+<tr><th scope="row"><code>all</code></th><td>Edit files, use the network, and open programs. Also needed to import gEDA, LTspice and Altium schematics, which can name other files</td></tr>
 </tbody></table></div>
 <p>Set your default level in <code>agents.json</code> (for example, <code>&quot;level&quot;: &quot;design&quot;</code>). A project can lower the cap further by including a <code>.kelvin/agent-level</code> file in the project folder containing one word: <code>read</code>, <code>design</code>, <code>project</code>, or <code>all</code>. The lower of the two levels applies, so a project can never raise access.</p>
 <h3 id="conversations">Conversations</h3>
 <p>Follow-up requests continue the same agent session until you start a new one. Open the provider menu in the bar for <strong>Stop the run</strong>, <strong>History</strong>, <strong>New conversation</strong>, <strong>Rescan for agents</strong>, and <strong>Connect agents outside Kelvin...</strong>.</p>
 <p><strong>Stop the agent</strong> (<code>Ctrl+.</code>, or <code>⌘.</code> on a Mac) ends all agent work that is in progress, also that of agents outside Kelvin, and turns those agents away. When no agent works, it ends the idle conversation or turns away the agent that the title bar shows.</p>
 <h2 id="an-outside-agent-over-mcp">An outside agent over MCP</h2>
-<p>Kelvin includes an MCP server that works with any MCP client. Kelvin can configure Claude Code, Codex, Cursor, Droid, Claude Desktop, VS Code, Windsurf, Gemini CLI, and Zed automatically. There is no terminal inside Kelvin for this: you work in your agent&#39;s terminal or editor, while Kelvin acts as the tool server and (with <code>--attach</code>) the window where you review edits.</p>
+<p>Kelvin includes an MCP server that works with any MCP client. Kelvin can configure Claude Code, Codex, Cursor, Droid, OpenCode, Claude Desktop, VS Code, Windsurf, Gemini CLI, and Zed automatically. There is no terminal inside Kelvin for this: you work in your agent&#39;s terminal or editor, while Kelvin acts as the tool server and (with <code>--attach</code>) the window where you review edits.</p>
 <h3 id="connect-an-agent">Connect an agent</h3>
 <p>In Kelvin, open <strong>Preferences &gt; Common &gt; Agents outside Kelvin</strong> (the first-run screen offers the same list). Click <strong>Connect</strong> next to an agent to add a <code>kelvin</code> entry to its configuration file, or <strong>Replace</strong> to update an existing entry (the old file is saved as <code>&lt;file&gt;.bak</code>). Connect only the agents you use outside Kelvin.</p>
 <p>From a shell, run <code>kelvin ax setup --print</code> to see what Kelvin writes, or install the configuration for one client directly:</p>
 <div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin ax setup --install claude-code</code></pre></div>
-<p>Supported client names are <code>claude-code</code>, <code>codex</code>, <code>droid</code>, <code>cursor</code>, <code>claude-desktop</code>, <code>vscode</code>, <code>windsurf</code>, <code>gemini</code>, and <code>zed</code>. Pass <code>--force</code> to replace an existing configuration after saving a <code>.bak</code> copy.</p>
+<p>Supported client names are <code>claude-code</code>, <code>codex</code>, <code>droid</code>, <code>opencode</code>, <code>cursor</code>, <code>claude-desktop</code>, <code>vscode</code>, <code>windsurf</code>, <code>gemini</code>, and <code>zed</code>. Pass <code>--force</code> to replace an existing configuration after saving a <code>.bak</code> copy.</p>
 <p>For any other MCP client, add Kelvin to its MCP configuration using the full path to the <code>kelvin</code> binary:</p>
 <div class="term" data-name="JSON" data-copy><div class="term-head"><span>JSON</span></div><pre><code>{ &quot;mcpServers&quot;: { &quot;kelvin&quot;: { &quot;command&quot;: &quot;/full/path/to/kelvin&quot;, &quot;args&quot;: [&quot;mcp&quot;] } } }</code></pre></div>
 <p>The binary lives at <code>/Applications/Kelvin.app/Contents/MacOS/kelvin</code> on macOS, <code>Kelvin\kelvin-cli.exe</code> inside the Windows install folder, and <code>Kelvin/kelvin-cli</code> on Linux. The installer does not add it to your <code>PATH</code>. Run <code>kelvin version</code> to confirm the path works.</p>
@@ -107,6 +117,23 @@
 <p>When an agent is refused for its access level, the message names where the cap comes from: Session access in the app, the <code>--level</code> or <code>KELVIN_LEVEL</code> that the MCP server was started with, or the project&#39;s <code>.kelvin/agent-level</code> file, each with its value.</p>
 <p>The app listens only while AI is on and the first-run steps are complete. Each time it starts listening, it writes a token to the settings folder, which <code>kelvin mcp --attach</code> reads. On macOS and Linux, only your account can read that file.</p>
 <p>To use attach mode in your agent&#39;s MCP configuration, replace <code>&quot;args&quot;: [&quot;mcp&quot;]</code> with <code>&quot;args&quot;: [&quot;mcp&quot;, &quot;--attach&quot;]</code>. Pass <code>kelvin mcp --level LEVEL</code> or set <code>KELVIN_LEVEL=LEVEL</code> to lower the access level for the session; the stricter setting wins.</p>
+<h2 id="what-an-agent-can-do">What an agent can do</h2>
+<p>An agent works with the design by name, in one script per job. It can, for example:</p>
+<ul class="dots">
+<li><strong>Parts and nets:</strong> change values, footprints and symbols, swap a symbol and keep each net on the pin with the same job, remove parts, rename parts and nets everywhere, compare every pin with a wiring list, keep build variants, and write a bill of materials.</li>
+<li><strong>New work:</strong> add parts wired, placed and routed, repeat a sheet or a group of parts several times, draw a schematic from a board that has none, and make a library part from its package sizes.</li>
+<li><strong>Board:</strong> set the outline (also from a DXF file), mounting holes, keep-outs, milled slots, copper pours, printed text and solder paste, set the solder mask and paste openings of single pads, match track lengths, and route several traces at once.</li>
+<li><strong>Rules:</strong> write spacing rules for nets by name, plus rules for track width, vias, layers and distance to the board edge.</li>
+<li><strong>Checks and output:</strong> run DRC and ERC, measure the gap and the copper path between two pads, check a fabrication folder, simulate with SPICE, list what changed since it opened the project, and export Gerbers, pictures and single layers.</li>
+<li><strong>Files:</strong> read and write text and CSV files in the project folder, resolve Git merge conflicts in KiCad files, and read a folder or zip of Gerbers back into nets and pads.</li>
+</ul>
+<p>The script reference is the <code>do</code> tool&#39;s own description, and <code>kelvin ax search NAME</code> explains one call. A save still runs Kelvin&#39;s checks first.</p>
+<h2 id="work-on-the-same-design-as-your-agent">Work on the same design as your agent</h2>
+<p>With <code>kelvin mcp --attach</code> or the agent bar, the replies that the agent gets also tell it what you are looking at and what you did:</p>
+<ul class="dots">
+<li>A <code>here:</code> line names your view and the parts you selected, with their pins and nets. You can say &quot;this resistor&quot; and the agent knows which one.</li>
+<li>A <code>person:</code> line names what you moved, changed, added or removed since the agent&#39;s last call. If you moved parts and left connections open, the line gives the call that routes them again.</li>
+</ul>
 <h2 id="the-headless-command-line">The headless command line</h2>
 <p>Without MCP, an agent or script can call Kelvin directly from a shell:</p>
 <div class="term" data-name="Shell" data-copy><div class="term-head"><span>Shell</span></div><pre><code>kelvin do board.kicad_pcb 'return kelvin.footprints()'

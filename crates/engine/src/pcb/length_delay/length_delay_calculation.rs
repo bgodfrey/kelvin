@@ -33,7 +33,7 @@ pub struct LengthDelayStats {
 
 impl LengthDelayStats {
     pub fn total_length(&self) -> i64 {
-        self.via_length as i64 + self.track_length + self.pad_to_die_length as i64
+        i64::from(self.via_length) + self.track_length + i64::from(self.pad_to_die_length)
     }
 
     pub fn total_delay(&self) -> i64 {
@@ -364,7 +364,7 @@ fn optimise_vias(items: &mut [LengthDelayCalculationItem<'_>], vias: &[usize], l
         }
 
         let max_radius = pcb_via.unique_layer_widths.iter().map(|w| w / 2).fold(0, i32::max);
-        let max_radius_sq = max_radius as i64 * max_radius as i64;
+        let max_radius_sq = i64::from(max_radius) * i64::from(max_radius);
 
         for (pos, line_set) in lines_position_map {
             let pos = V2::new(pos.0, pos.1);
@@ -542,12 +542,12 @@ impl LengthDelayCalculation {
                 }
                 ItemType::Via if use_height => {
                     let (layer_start, layer_end) = item.get_layers();
-                    let via_height = self.stackup_height(layer_start, layer_end) as i64;
+                    let via_height = i64::from(self.stackup_height(layer_start, layer_end));
                     details.via_length += via_height as i32;
                     details.num_vias += 1;
                 }
                 ItemType::Pad => {
-                    let pad_to_die = item.get_pad().pad_to_die_length as i64;
+                    let pad_to_die = i64::from(item.get_pad().pad_to_die_length);
                     details.pad_to_die_length += pad_to_die as i32;
                     details.num_pads += 1;
                 }

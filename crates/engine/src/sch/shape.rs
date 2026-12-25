@@ -90,7 +90,7 @@ impl Shape {
             ShapeKind::Arc => distance(self.arc_center, self.start),
             _ => distance(self.start, self.end),
         };
-        ki_round(radius.min(i32::MAX as f64 / 2.0)).max(1)
+        ki_round(radius.min(f64::from(i32::MAX) / 2.0)).max(1)
     }
 
     pub fn arc_mid(&self) -> V2 {
@@ -140,7 +140,7 @@ impl Shape {
             (a != b).then(|| a.cmp(&b))
         }
         fn test_e(a: i32, b: i32) -> Option<Ordering> {
-            ((a as i64 - b as i64).abs() > 2).then(|| a.cmp(&b))
+            ((i64::from(a) - i64::from(b)).abs() > 2).then(|| a.cmp(&b))
         }
         fn test_pt(a: V2, b: V2) -> Option<Ordering> {
             test_e(a.x, b.x).or_else(|| test_e(a.y, b.y))
@@ -149,7 +149,7 @@ impl Shape {
             .or_else(|| test_pt(self.end, other.end))
             .or_else(|| test(self.kind as i64, other.kind as i64))
             .or_else(|| match self.kind {
-                ShapeKind::Rectangle => test(self.corner_radius as i64, other.corner_radius as i64),
+                ShapeKind::Rectangle => test(i64::from(self.corner_radius), i64::from(other.corner_radius)),
                 ShapeKind::Arc => test_pt(self.arc_mid(), other.arc_mid()),
                 ShapeKind::Bezier => test_pt(self.bezier_c1, other.bezier_c1).or_else(|| test_pt(self.bezier_c2, other.bezier_c2)),
                 ShapeKind::Poly => test(self.points.len() as i64, other.points.len() as i64),
@@ -172,7 +172,7 @@ pub fn distance(a: V2, b: V2) -> f64 {
 }
 
 pub fn to_f(v: V2) -> (f64, f64) {
-    (v.x as f64, v.y as f64)
+    (f64::from(v.x), f64::from(v.y))
 }
 
 pub fn normalize_degrees(degrees: f64) -> f64 {
@@ -218,7 +218,7 @@ fn resize_f((x, y): (f64, f64), length: f64) -> (f64, f64) {
 }
 
 pub fn to_i((x, y): (f64, f64)) -> V2 {
-    V2::new(x.clamp(i32::MIN as f64, i32::MAX as f64) as i32, y.clamp(i32::MIN as f64, i32::MAX as f64) as i32)
+    V2D::new(x.clamp(f64::from(i32::MIN), f64::from(i32::MAX)), y.clamp(f64::from(i32::MIN), f64::from(i32::MAX))).to_v2()
 }
 
 pub fn calc_arc_center_angle(start: V2, end: V2, degrees: f64) -> (f64, f64) {

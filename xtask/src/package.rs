@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 
 use crate::fs_util::kicad_ref;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod appimage;
+
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
 const DEMO_BOARDS: [&str; 2] = ["pic_programmer", "stickhub"];
 const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "colors", "plugins"];
@@ -124,7 +127,6 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 fn io(what: &str) -> impl FnOnce(std::io::Error) -> String {
-    let what = what.to_string();
     move |error| format!("{what}: {error}")
 }
 
@@ -141,6 +143,8 @@ fn stage(options: &Options) -> Result<(), String> {
     }
     fs::create_dir_all(options.folder.join(layout::STATE)).map_err(io("create the state folder"))?;
     println!("install folder staged in {}", options.folder.display());
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    appimage::write(&options.folder.join(layout::app_folder_name(env!("CARGO_PKG_VERSION"))), options.folder.parent().ok_or("the install folder has no parent")?)?;
     Ok(())
 }
 

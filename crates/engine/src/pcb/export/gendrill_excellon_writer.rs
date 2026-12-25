@@ -125,13 +125,13 @@ impl<'a> ExcellonWriter<'a> {
         for index in 0..self.base.tool_list_buffer.len() {
             let tool = self.base.tool_list_buffer[index].clone();
             self.write_hole_attribute(tool.hole_attribute);
-            let _ = writeln!(self.out, "T{}C{}", index + 1, fixed(tool.diameter as f64 * self.base.conversion_units, self.mantissa_length));
+            let _ = writeln!(self.out, "T{}C{}", index + 1, fixed(f64::from(tool.diameter) * self.base.conversion_units, self.mantissa_length));
             if !self.minimal_header {
                 if tool.is_backdrill {
                     let format_stub = |stub_length: i32| {
-                        let stub_mm = stub_length as f64 / IU_PER_MM;
+                        let stub_mm = f64::from(stub_length) / IU_PER_MM;
                         let stub_inches = stub_mm / 25.4;
-                        format!("{:.3}mm ({:.4}\")", stub_mm, stub_inches)
+                        format!("{stub_mm:.3}mm ({stub_inches:.4}\")")
                     };
                     let mut comment = "; Backdrill".to_string();
                     if let Some(min) = tool.min_stub_length {
@@ -170,7 +170,7 @@ impl<'a> ExcellonWriter<'a> {
                 y0 *= -1;
             }
             self.write_hole_comments(hole, tag_backdrill_hit);
-            let line = self.write_coordinates(x0 as f64 * conversion, y0 as f64 * conversion);
+            let line = self.write_coordinates(f64::from(x0) * conversion, f64::from(y0) * conversion);
             self.out.push_str(&line);
             holes_count += 1;
         }
@@ -205,7 +205,7 @@ impl<'a> ExcellonWriter<'a> {
             if self.use_route_mode_for_oval {
                 self.out.push_str("G00");
             }
-            let line = self.write_coordinates(start.x as f64 * conversion, start.y as f64 * conversion);
+            let line = self.write_coordinates(f64::from(start.x) * conversion, f64::from(start.y) * conversion);
             if self.use_route_mode_for_oval {
                 self.out.push_str(&line);
                 self.out.push_str("M15\nG01");
@@ -213,7 +213,7 @@ impl<'a> ExcellonWriter<'a> {
                 self.out.push_str(line.trim_end_matches('\n'));
                 self.out.push_str("G85");
             }
-            let line = self.write_coordinates(end.x as f64 * conversion, end.y as f64 * conversion);
+            let line = self.write_coordinates(f64::from(end.x) * conversion, f64::from(end.y) * conversion);
             self.out.push_str(&line);
             if self.use_route_mode_for_oval {
                 self.out.push_str("M16\n");
@@ -347,7 +347,7 @@ impl<'a> ExcellonWriter<'a> {
             let _ = write!(comment, " depth {depth}");
         }
         if mode == PostMachiningMode::Countersink && angle_deci_degree > 0 {
-            let angle = angle_deci_degree as f64 / 10.0;
+            let angle = f64::from(angle_deci_degree) / 10.0;
             let text = if angle_deci_degree % 10 == 0 { format!("{angle:.0}deg") } else { format!("{angle:.1}deg") };
             let _ = write!(comment, " angle {text}");
         }
@@ -359,14 +359,14 @@ impl<'a> ExcellonWriter<'a> {
         if value_iu <= 0 {
             return String::new();
         }
-        let converted = value_iu as f64 * self.base.conversion_units;
+        let converted = f64::from(value_iu) * self.base.conversion_units;
         format!("{}{}", fixed(converted, self.mantissa_length), if self.base.units_metric { "mm" } else { "in" })
     }
 
     pub fn gen_drill_report_file(&mut self, full_file_name: &Path, reporter: &mut Reporter) -> bool {
         let text = self.base.gen_drill_report(&|base, span, npth, merge| base.base_drill_file_name(span, npth, merge));
         if crate::atomic_file::write(full_file_name, text.as_bytes()).is_err() {
-            reporter.report(format!("Error creating drill report file '{}'", native(&full_file_name)), Severity::Error);
+            reporter.report(format!("Error creating drill report file '{}'", native(full_file_name)), Severity::Error);
             return false;
         }
         true

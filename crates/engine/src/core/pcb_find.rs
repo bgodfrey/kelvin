@@ -67,7 +67,7 @@ fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     design.open_board()?;
     let find = args.text("find");
     if find.is_empty() {
-        return Err(CommandError::argument("find", "the text to find is empty".to_string()));
+        return Err(CommandError::bad_argument("find", "the text to find is empty"));
     }
     let search = Search { find, mode: args.text("mode"), match_case: args.bool("match_case"), all_fields: args.bool("search_all_fields") };
     let board: &Board = design.pcb();
@@ -116,7 +116,7 @@ fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if args.bool("markers") {
         for marker in &board.markers {
             if search.matches(&marker.message) {
-                hits.push(json!({ "kind": "marker", "id": marker.uuid.to_string(), "text": marker.message, "position": [marker.position.x, marker.position.y] }));
+                hits.push(json!({ "kind": "marker", "id": marker.uuid, "text": marker.message, "position": [marker.position.x, marker.position.y] }));
             }
         }
     }
@@ -152,7 +152,7 @@ fn find_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         .iter()
         .find(|footprint| !wanted.is_empty() && footprint.reference().to_lowercase() == wanted)
         .ok_or_else(|| CommandError::argument("reference", format!("The board has no footprint '{}'.", args.text("reference").trim())))?;
-    let found = json!({ "id": footprint.uuid.to_string(), "reference": footprint.reference() });
+    let found = json!({ "id": footprint.uuid, "reference": footprint.reference() });
     commit.output(found);
     Ok(())
 }

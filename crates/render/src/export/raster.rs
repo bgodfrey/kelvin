@@ -13,11 +13,11 @@ pub struct Grid {
 }
 
 impl Grid {
-    pub fn new(min: [f64; 2], max: [f64; 2], pixels_per_mm: f64, longest: usize) -> Grid {
-        let extent = [(max[0] - min[0]).max(1.0), (max[1] - min[1]).max(1.0)];
+    pub fn new(min: [f64; 2], [max_x, max_y]: [f64; 2], pixels_per_mm: f64, longest: usize) -> Grid {
+        let extent = [(max_x - min[0]).max(1.0), (max_y - min[1]).max(1.0)];
         let scale = (pixels_per_mm / 1e6).min(longest as f64 / extent[0].max(extent[1]));
-        let size = extent.map(|length| ((length * scale).round() as usize).clamp(4, longest));
-        Grid { width: size[0], height: size[1], origin: min, extent }
+        let [size_w, size_h] = extent.map(|length| ((length * scale).round() as usize).clamp(4, longest));
+        Grid { width: size_w, height: size_h, origin: min, extent }
     }
 
     pub fn pixel(&self, point: V2) -> [f32; 2] {

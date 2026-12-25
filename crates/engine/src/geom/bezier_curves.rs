@@ -21,8 +21,8 @@ pub fn transform_ellipse_to_beziers(ellipse: &Ellipse, beziers: &mut Vec<Bezier>
         arc_angle -= ANGLE_360;
     }
     let min_beziers_per_circle = 4;
-    let num_beziers = (arc_angle.as_radians() / (2.0 * PI / min_beziers_per_circle as f64)).abs().ceil() as i32;
-    let angle_increment = arc_angle.as_radians() / num_beziers as f64;
+    let num_beziers = (arc_angle.as_radians() / (2.0 * PI / f64::from(min_beziers_per_circle))).abs().ceil() as i32;
+    let angle_increment = arc_angle.as_radians() / f64::from(num_beziers);
     let theta = angle_increment;
     let k = (4.0 / 3.0) * (theta / 4.0).tan();
     let first = Bezier {
@@ -38,7 +38,7 @@ pub fn transform_ellipse_to_beziers(ellipse: &Ellipse, beziers: &mut Vec<Bezier>
         point + ellipse.center
     };
     for i in 0..num_beziers {
-        let angle = i as f64 * angle_increment;
+        let angle = f64::from(i) * angle_increment;
         beziers.push(Bezier {
             start: transform_point(first.start, angle),
             c1: transform_point(first.c1, angle),

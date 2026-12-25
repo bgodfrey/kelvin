@@ -10,7 +10,7 @@ use kelvin_engine::ax::toon;
 use serde_json::{Value, json};
 
 use crate::mcp::Recover;
-use crate::session::{Session, agent_open};
+use crate::session::{Session, opened_by};
 use crate::surface::do_once;
 
 pub const USAGE: &str = "usage: kelvin do PROJECT CODE [--save] [--json] [--level LEVEL] [--discard-draft]
@@ -97,7 +97,7 @@ fn script(bytes: Vec<u8>) -> Result<String, String> {
     if bytes.len() > MAX_LINE_BYTES {
         return Err(format!("the script is over {MAX_LINE_BYTES} bytes, the most kelvin mcp takes; split the work into smaller scripts"));
     }
-    let text = String::from_utf8(bytes).map_err(|_| "the script is not UTF-8".to_owned())?;
+    let text = String::from_utf8(bytes).map_err(|_| "the script is not UTF-8")?;
     if text.trim().is_empty() {
         return Err("the script is empty".to_owned());
     }
@@ -129,7 +129,7 @@ fn once(request: &Request, code: String) -> Done {
     }
     let mut session = Session::new(None);
     session.access = Access::new(request.level.unwrap_or_default());
-    if let Err(message) = agent_open(&mut session, "open", json!({ "path": request.project })) {
+    if let Err(message) = opened_by(&mut session, json!({ "path": request.project }), ax::open_for_one_script) {
         return Done::failed(session.access.level(), message);
     }
     let level = session.access.level();
@@ -216,11 +216,11 @@ fn report(request: &Request, done: &Done) {
         eprintln!("{}", note.trim_end());
     }
     let status = match (&done.reply, request.save, done.saved) {
-        (_, true, true) => "saved: the checked save wrote the project.".to_owned(),
-        (Err(_), true, _) => "NOT SAVED: the run failed. Unsaved edits were dropped and no draft was kept; check the project files if the message above names a write.".to_owned(),
-        (Ok(_), true, false) => "NOT SAVED: the checked save refused or failed (see saved above). Unsaved edits were dropped and no draft was kept; fix the cause and run it again.".to_owned(),
-        (_, false, _) if done.exit != 0 => "preview failed. No design edits were kept.".to_owned(),
-        (_, false, _) => "preview only: nothing was written. Run it again with --save to apply it.".to_owned(),
+        (_, true, true) => "saved: the checked save wrote the project.",
+        (Err(_), true, _) => "NOT SAVED: the run failed. Unsaved edits were dropped and no draft was kept; check the project files if the message above names a write.",
+        (Ok(_), true, false) => "NOT SAVED: the checked save refused or failed (see saved above). Unsaved edits were dropped and no draft was kept; fix the cause and run it again.",
+        (_, false, _) if done.exit != 0 => "preview failed. No design edits were kept.",
+        (_, false, _) => "preview only: nothing was written. Run it again with --save to apply it.",
     };
     eprintln!("kelvin do: {status}");
     if let Some(why) = done.stopped {

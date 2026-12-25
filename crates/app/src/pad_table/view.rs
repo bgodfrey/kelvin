@@ -91,7 +91,7 @@ fn cell(t: &PadTable, at: usize, column: usize, c: &Colors) -> El {
     let ink = if duplicate { c.error } else if locked { c.ink_muted } else if changed { c.accent } else { c.ink };
     let flips = matches!(spec.kind, Kind::Choice(_));
     let face = if flips { ty::LABEL } else { ty::FIGURE };
-    let body = text(shown.clone()).font(face).color(ink).truncate().help_when_truncated(shown.clone());
+    let body = text(&shown).font(face).color(ink).truncate().help_when_truncated(&shown);
     sized(cells::frame(cell_key(at, column), active, c).child(body), column)
         .cursor(if flips { Cursor::Pointer } else { Cursor::Text })
         .focus_ring(1.5, -1.5, c.accent)

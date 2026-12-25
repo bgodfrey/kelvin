@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::super::super::keymap::Action;
 use super::super::super::{BOARD, State};
 use super::worker::{Job, Worker};
-use super::{Active, Preview, V2, action, at, cancel, highlight, magnetic, primary, refresh_hud, route, session_step, shown, snapped, step};
+use super::{Active, Preview, V2, action, at, cancel, drag_fix_args, highlight, magnetic, primary, refresh_hud, refresh_shades, route, session_step, shown, snapped, step};
 use crate::shell::feedback::Kind;
 
 #[derive(Clone, Debug)]
@@ -32,6 +32,12 @@ pub fn run_pending_move(s: &mut State) {
 
 pub(super) fn lent(s: &State) -> bool {
     s.engine.as_ref().is_some_and(|engine| engine.route_lent())
+}
+
+fn hurry(s: &State) {
+    if let Some(engine) = &s.engine {
+        engine.hurry_route();
+    }
 }
 
 pub(super) fn deferred(s: &mut State, a: Action) -> bool {
@@ -91,6 +97,9 @@ pub(super) fn deferred(s: &mut State, a: Action) -> bool {
 }
 
 pub(super) fn wait(s: &mut State, waiting: Waiting) {
+    if !matches!(waiting, Waiting::Action(Action::RouteAttemptFinish)) {
+        hurry(s);
+    }
     let Some(r) = route(s) else { return };
     if let Some(at) = r.replay_at.as_mut() {
         r.waiting.insert(*at, waiting);
@@ -125,6 +134,7 @@ pub(super) fn send_move(s: &mut State, args: Value) {
     }
     let now = s.ui.now;
     if lent(s) {
+        hurry(s);
         let Some(r) = route(s) else { return };
         if r.replay_at.is_some() {
             wait(s, Waiting::Move(args));
@@ -143,14 +153,14 @@ pub(super) fn send_move(s: &mut State, args: Value) {
         return;
     };
     let generation = engine.route_generation();
-    send(s, waker, (loan, vec![("route.move", args)]));
+    send(s, waker, (loan, vec![("route.move", args), ("route.ghost", json!({ "glance": true }))]));
     if let Some(r) = route(s) {
         r.sent_at = now;
         r.generation = Some(generation);
     }
 }
 
-fn send(s: &mut State, waker: rune::Waker, job: Job) {
+pub(super) fn send(s: &mut State, waker: rune::Waker, job: Job) {
     let worker = s.tools.router.get_or_insert_with(|| Worker::spawn(waker.clone()));
     if let Err(job) = worker.send(job) {
         let worker = Worker::spawn(waker);
@@ -191,8 +201,9 @@ pub(super) fn forget_ended(s: &mut State) -> bool {
     r.closing = None;
     r.pending = None;
     r.waiting.clear();
-    r.preview = Preview::default();
+    (r.preview, r.ghost, r.seeking) = (Preview::default(), Preview::default(), false);
     r.bridge = None;
+    super::put_back(s);
     if let Some(pcb) = s.pcb.as_mut() {
         pcb.hide(&mut s.canvases[BOARD].scene, &[]);
     }
@@ -201,7 +212,7 @@ pub(super) fn forget_ended(s: &mut State) -> bool {
     ended
 }
 
-pub(super) fn start_lent(s: &mut State, args: Value, cursor: V2) -> bool {
+pub(super) fn start_lent(s: &mut State, name: &'static str, args: Value, cursor: V2) -> bool {
     if route(s).is_none_or(|r| r.dragging || r.looping) || s.loads_wait {
         return false;
     }
@@ -209,7 +220,7 @@ pub(super) fn start_lent(s: &mut State, args: Value, cursor: V2) -> bool {
     let (Some(engine), Some(waker)) = (s.engine.as_mut(), s.waker.clone()) else { return false };
     let Some(loan) = engine.lend_route_start() else { return false };
     let generation = engine.route_generation();
-    send(s, waker, (loan, vec![("route.set_magnetic", magnetic), ("route.start", args)]));
+    send(s, waker, (loan, vec![("route.set_magnetic", magnetic), (name, args)]));
     if let Some(r) = route(s) {
         r.starting = Some((cursor, Instant::now()));
         r.generation = Some(generation);
@@ -219,7 +230,7 @@ pub(super) fn start_lent(s: &mut State, args: Value, cursor: V2) -> bool {
 
 pub(super) fn fix_lent(s: &mut State, point: [f32; 2], mods: Mods, clicks: u32) -> bool {
     forget_ended(s);
-    if s.waker.is_none() || s.loads_wait || route(s).is_none_or(|r| !r.routing || r.dragging || r.looping) {
+    if s.waker.is_none() || s.loads_wait || route(s).is_none_or(|r| !r.routing || r.looping) {
         return false;
     }
     let (Some(engine), Some(waker)) = (s.engine.as_mut(), s.waker.clone()) else { return false };
@@ -227,10 +238,16 @@ pub(super) fn fix_lent(s: &mut State, point: [f32; 2], mods: Mods, clicks: u32) 
     let generation = engine.route_generation();
     let cursor = snapped(s, point, mods).expect("the route was checked above");
     let at = at(s, cursor);
-    let closing = if clicks >= 2 { ("route.finish", json!({})) } else { ("route.fix", json!({ "at": at })) };
+    let closing = if route(s).is_some_and(|r| r.dragging) {
+        ("route.drag_fix", drag_fix_args(at.clone(), mods))
+    } else if clicks >= 2 {
+        ("route.finish", json!({}))
+    } else {
+        ("route.fix", json!({ "at": at }))
+    };
     let name = closing.0;
     let now = s.ui.now;
-    send(s, waker, (loan, vec![("route.move", json!({ "at": at })), closing]));
+    send(s, waker, (loan, vec![("route.move", super::move_args(at.clone(), mods)), closing]));
     if let Some(r) = route(s) {
         r.pending = None;
         r.sent_at = now;
@@ -258,6 +275,7 @@ pub fn keep_warm(s: &mut State) {
 fn came_back(s: &mut State, result: Result<RouteStep, CommandError>) {
     let Some(engine) = s.engine.as_mut() else { return };
     let preview = engine.route_preview().unwrap_or_default();
+    let ghost = engine.route_ghost();
     let generation = engine.route_generation();
     let started = result.as_ref().is_ok_and(|step| step.routing);
     let now = s.ui.now;
@@ -271,6 +289,10 @@ fn came_back(s: &mut State, result: Result<RouteStep, CommandError>) {
         }
         if started {
             step(s, "route.cancel", json!({}));
+        }
+    } else if route(s).is_some_and(|r| std::mem::take(&mut r.seeking)) && result.is_ok() {
+        if let Some(r) = route(s) {
+            r.ghost = ghost;
         }
     } else if let Some((cursor, sent)) = route(s).and_then(|r| r.starting.take()) {
         if timed {
@@ -287,8 +309,15 @@ fn came_back(s: &mut State, result: Result<RouteStep, CommandError>) {
             eprintln!("kelvin: {} shown {:.1} ms after the pointer", name.replace('.', " "), (now - r.sent_at) * 1000.0);
         }
         shown(s, name, result, preview);
+        if let Some(r) = route(s) {
+            r.ghost = ghost;
+        }
+        if let Some((cursor, _)) = route(s).filter(|r| r.dragging).and_then(|r| r.cursor) {
+            refresh_shades(s, cursor);
+        }
     }
     forget_ended(s);
+    super::bodies::follow(s);
     replay(s);
 }
 
@@ -325,4 +354,5 @@ fn replay(s: &mut State) {
     {
         send_move(s, args);
     }
+    super::ghost::seek(s);
 }

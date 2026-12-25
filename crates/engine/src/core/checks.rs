@@ -287,7 +287,7 @@ fn severity_name(severity: i32) -> &'static str {
 }
 
 fn marker_json(node: &MarkerNode) -> Value {
-    let items: Vec<Value> = node.items.iter().map(|(id, text)| json!({ "id": id.to_string(), "text": text })).collect();
+    let items: Vec<Value> = node.items.iter().map(|(id, text)| json!({ "id": id, "text": text })).collect();
     let mut entry = json!({ "key": node.key, "severity": severity_name(node.severity), "text": node.text, "items": items });
     if let Some(comment) = &node.comment {
         entry["comment"] = json!(comment);
@@ -331,12 +331,12 @@ pub struct DrcInput {
     project: Option<ProjectFile>,
     rules: Option<String>,
     rules_file: String,
-    netlist: Option<crate::pcb::netlist_reader::Netlist>,
+    netlist: Option<Arc<crate::pcb::netlist_reader::Netlist>>,
 }
 
 impl DrcInput {
     pub fn use_open_schematic(&mut self, engine: &Engine) -> Result<(), CommandError> {
-        self.netlist = Some(super::sync::netlist_of_schematic(engine.design(), engine.project.as_ref())?);
+        self.netlist = Some(Arc::new(super::sync::netlist_of_schematic(engine.design(), engine.project.as_ref())?));
         Ok(())
     }
 
@@ -403,7 +403,7 @@ impl DrcInput {
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, DrcRefused> {
         let DrcInput { path, board, project, rules, rules_file, netlist } = self;
         let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
+        text_vars::set_project_from(&mut board, &path, project.as_ref());
         board.synchronize_properties();
         let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let mut drc = DrcBoard::new(&path, board, project);
@@ -414,7 +414,7 @@ impl DrcInput {
         } else if options.test_footprints {
             let file = path.with_extension("kicad_sch");
             match schematic_netlist(&file) {
-                Ok(netlist) => drc.state.netlist = Some(netlist),
+                Ok(netlist) => drc.state.netlist = Some(Arc::new(netlist)),
                 Err(error) => return Err(DrcRefused::Parity(format!("cannot read {}: {error}", file.display()))),
             }
         }
@@ -487,7 +487,7 @@ impl DrcInput {
         let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
         let projecting = phase("scoped: project vars");
-        text_vars::set_project(&mut board, &path);
+        text_vars::set_project_from(&mut board, &path, project.as_ref());
         drop(projecting);
         let synchronizing = phase("scoped: synchronize properties");
         board.synchronize_properties();
@@ -606,7 +606,7 @@ impl DrcInput {
     fn open(self) -> OpenedDrc {
         let DrcInput { path, board, project, rules, rules_file, netlist: _ } = self;
         let mut board = Arc::unwrap_or_clone(board);
-        text_vars::set_project(&mut board, &path);
+        text_vars::set_project_from(&mut board, &path, project.as_ref());
         board.synchronize_properties();
         let drc = DrcBoard::new(&path, board, project);
         OpenedDrc { path, drc, rules, rules_file }
@@ -684,7 +684,12 @@ impl DrcInput {
     }
 
     pub fn check_after_edit<T>(self, base: Option<&Checked>, wanted: Wanted, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> Result<Outcome<T>, Refused> {
-        let source = Source { path: &self.path, project: self.project.as_ref(), rules: self.rules.as_deref(), rules_file: &self.rules_file };
+        let held = self.netlist.clone();
+        self.check_after_edit_waiting(base, wanted, progress, &move || held.clone(), use_run)
+    }
+
+    pub fn check_after_edit_waiting<T>(self, base: Option<&Checked>, wanted: Wanted, progress: Option<&ProgressReporter>, netlist: &dyn Fn() -> Option<Arc<crate::pcb::netlist_reader::Netlist>>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation]) -> T) -> Result<Outcome<T>, Refused> {
+        let source = Source { path: &self.path, project: self.project.as_ref(), rules: self.rules.as_deref(), rules_file: &self.rules_file, netlist: wanted.parity.then_some(netlist) };
         incremental::check(&source, self.board.clone(), wanted, base, progress, use_run)
     }
 
@@ -729,13 +734,13 @@ fn drc_input(engine: &Engine, args: &Args) -> Result<(DrcInput, RunOptions), Com
 fn with_drc<T>(engine: &Engine, args: &Args, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> Result<T, CommandError> {
     let progress = engine.interrupt();
     let (input, options) = drc_input(engine, args)?;
-    input.run(options, progress.as_deref(), use_run).map_err(|refused| CommandError::Refused(refused.to_string()))
+    input.run(options, progress.as_deref(), use_run).map_err(crate::core::refused)
 }
 
 fn zone_fill_json(filled: &Board, report: &FillReport) -> Value {
     let fillable = |zone: &&Zone| !zone.is_rule_area;
     let zones: Vec<&Zone> = filled.zones.iter().map(|zone| &**zone).filter(fillable).collect();
-    let empty: Vec<String> = zones.iter().filter(|zone| zone.fills.values().all(|fill| fill.outlines.is_empty())).map(|zone| zone.uuid.to_string()).collect();
+    let empty: Vec<Kiid> = zones.iter().filter(|zone| zone.fills.values().all(|fill| fill.outlines.is_empty())).map(|zone| zone.uuid).collect();
     let footprint_zones = filled.footprints.iter().flat_map(|footprint| &footprint.zones).filter(fillable).count();
     let complete = report.refill_converged && report.refused.is_empty();
     let mut listed = json!({
@@ -744,7 +749,7 @@ fn zone_fill_json(filled: &Board, report: &FillReport) -> Value {
         "zones": zones.len(),
         "filled": zones.len() - empty.len(),
         "empty": empty,
-        "refused": report.refused.iter().map(Kiid::to_string).collect::<Vec<_>>(),
+        "refused": report.refused,
         "refill_converged": report.refill_converged,
         "footprint_zones_as_filled": footprint_zones,
     });
@@ -773,7 +778,7 @@ fn drc_markers(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         return Err(CommandError::Refused(format!("the zones were not refilled, the custom rules do not compile: {error}")));
     }
     let zone_fill = zone_fill_json(&input.board, &report);
-    let mut listed = input.run(options, progress.as_deref(), |context, checker, violations, parity| drc_lists_json(&drc_lists(context, checker, violations, severities, parity))).map_err(|refused| CommandError::Refused(refused.to_string()))?;
+    let mut listed = input.run(options, progress.as_deref(), |context, checker, violations, parity| drc_lists_json(&drc_lists(context, checker, violations, severities, parity))).map_err(crate::core::refused)?;
     listed["zone_fill"] = zone_fill;
     Ok(listed)
 }
@@ -799,7 +804,7 @@ fn drc_report(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     }
     let text = input
         .report(options, severity_bits(args)?, args.text("format") == "json", progress.as_deref())
-        .map_err(|refused| CommandError::Refused(refused.to_string()))?;
+        .map_err(crate::core::refused)?;
     Ok(json!({ "format": args.text("format"), "text": text }))
 }
 
@@ -840,7 +845,7 @@ pub fn run_erc<T>(
         let markers = erc::run_dialog(netlist, &settings, progress, show_all_errors);
         Ok(use_run(netlist, &settings, &markers))
     })
-    .map_err(CommandError::Refused)
+    .map_err(CommandError::from)
 }
 
 fn with_erc<T>(engine: &Engine, show_all_errors: bool, use_run: impl FnOnce(&Netlist, &ErcSettings, &[Marker]) -> T) -> Result<T, CommandError> {
@@ -920,13 +925,13 @@ fn drc_marker(args: &Args) -> Result<&str, CommandError> {
     if parse_drc_key(marker) && Violation::deserialize(marker).is_some() {
         Ok(marker)
     } else {
-        Err(CommandError::argument("marker", "not the key of a DRC marker".to_string()))
+        Err(CommandError::bad_argument("marker", "not the key of a DRC marker"))
     }
 }
 
 fn erc_marker(args: &Args) -> Result<&str, CommandError> {
     let marker = args.text("marker");
-    parse_erc_key(marker).map(|_| marker).ok_or_else(|| CommandError::argument("marker", "not a marker key; use a key listed by erc.markers".to_string()))
+    parse_erc_key(marker).map(|_| marker).ok_or_else(|| CommandError::bad_argument("marker", "not a marker key; use a key listed by erc.markers"))
 }
 
 fn severity_arg(args: &Args) -> i32 {
@@ -954,7 +959,7 @@ fn drc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn drc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let code = DrcCode::from_settings_key(args.text("code"))
         .filter(|code| DrcCode::with_severities().contains(code))
-        .ok_or_else(|| CommandError::argument("code", "not a design rules test with a severity".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("code", "not a design rules test with a severity"))?;
     let severity = match severity_arg(args) {
         RPT_SEVERITY_IGNORE => Severity::Ignore,
         RPT_SEVERITY_WARNING => Severity::Warning,
@@ -982,7 +987,7 @@ fn erc_include(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn erc_set_severity(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let code = ErcCode::from_key(args.text("code"))
         .filter(|code| ErcCode::WITH_SEVERITIES.contains(code))
-        .ok_or_else(|| CommandError::argument("code", "not an electrical rules test with a severity".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("code", "not an electrical rules test with a severity"))?;
     edit_checks(commit, |checks| {
         checks.erc_severities.insert(code, severity_arg(args));
     })

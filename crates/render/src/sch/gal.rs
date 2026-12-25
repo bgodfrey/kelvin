@@ -208,8 +208,7 @@ impl<'a> Gal<'a> {
     }
 
     pub fn draw_curve(&mut self, start: V2D, c1: V2D, c2: V2D, end: V2D, filter: f64) {
-        let control = [start, c1, c2, end].map(|p| font::V2D::new(p.x, p.y)).to_vec();
-        let mut output: Vec<V2D> = font::bezier::flatten(control, filter).into_iter().map(|p| V2D::new(p.x, p.y)).collect();
+        let mut output = font::bezier::cubic_poly([start, c1, c2, end], filter);
         if output.len() == 1 {
             output.push(output[0]);
         }

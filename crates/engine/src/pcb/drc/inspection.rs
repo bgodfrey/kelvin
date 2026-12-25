@@ -49,7 +49,7 @@ pub enum InspectError {
 
 impl Inspector<'_> {
     pub(super) fn string_from_value(&self, value: i32) -> String {
-        string_from_value(&PCB_IU_SCALE, self.units, value as f64, true, EdaDataType::Distance)
+        string_from_value(&PCB_IU_SCALE, self.units, f64::from(value), true, EdaDataType::Distance)
     }
 
     pub(super) fn report_min(&self, constraint: &Constraint) -> String {

@@ -44,18 +44,18 @@ fn opened(name: &str, text: &str) -> Engine {
 #[test]
 fn field_search_lists_board_labels_and_board_text_with_an_identity_for_each_duplicate() {
     let engine = opened("t.kicad_pcb", BOARD);
-    let label = |sheet: &str, shown: bool, id: &str| json!({ "on": "board", "ref": "R1", "field": "Reference", "text": "R1", "sheet": sheet, "shown": shown, "selector": id });
+    let label = |sheet: &str, x: f64, shown: bool, id: &str| json!({ "x": x, "y": 98.0, "on": "board", "ref": "R1", "field": "Reference", "text": "R1", "sheet": sheet, "shown": shown, "selector": id });
     assert_eq!(
         rows(&engine, json!({ "kind": "field", "ref": "R1", "field": "Reference" })),
-        json!([label("/Power/", true, "id:aaaaaaaa-0000-4000-8000-000000000001"), label("/Logic/", false, "id:bbbbbbbb-0000-4000-8000-000000000002")])
+        json!([label("/Power/", 110.0, true, "id:aaaaaaaa-0000-4000-8000-000000000001"), label("/Logic/", 120.0, false, "id:bbbbbbbb-0000-4000-8000-000000000002")])
     );
     assert_eq!(
         rows(&engine, json!({ "kind": "field", "text": "REV A" })),
-        json!([{ "on": "board", "ref": "", "field": "text", "text": "REV A", "sheet": "", "shown": true, "selector": "id:dddddddd-0000-4000-8000-000000000004" }])
+        json!([{ "on": "board", "ref": "", "field": "text", "text": "REV A", "x": 105.0, "y": 106.0, "sheet": "", "shown": true, "selector": "id:dddddddd-0000-4000-8000-000000000004" }])
     );
     assert_eq!(
         rows(&engine, json!({ "kind": "field", "text": "PIN ONE" })),
-        json!([{ "on": "board", "ref": "C1", "field": "text", "text": "PIN ONE", "sheet": "", "shown": true }])
+        json!([{ "on": "board", "ref": "C1", "field": "text", "text": "PIN ONE", "x": 130.0, "y": 103.0, "sheet": "", "shown": true }])
     );
 }
 

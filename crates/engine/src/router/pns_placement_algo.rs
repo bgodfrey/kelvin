@@ -14,6 +14,7 @@ use super::pns_meander_placer_base::TuningStatus;
 use super::pns_meander_skew_placer::MeanderSkewPlacer;
 use super::pns_node::{NodeId, World};
 use super::pns_sizes_settings::SizesSettings;
+use super::ribbon::RibbonPlacer;
 
 pub enum Placer {
     Line(LinePlacer),
@@ -21,6 +22,7 @@ pub enum Placer {
     Meander(MeanderPlacer),
     MeanderSkew(MeanderSkewPlacer),
     DpMeander(DpMeanderPlacer),
+    Ribbon(RibbonPlacer),
 }
 
 impl Placer {
@@ -31,6 +33,7 @@ impl Placer {
             Placer::Meander(placer) => placer.start(ctx, p, start_item),
             Placer::MeanderSkew(placer) => placer.start(ctx, p, start_item),
             Placer::DpMeander(placer) => placer.start(ctx, p, start_item),
+            Placer::Ribbon(placer) => placer.start(ctx),
         }
     }
 
@@ -41,6 +44,7 @@ impl Placer {
             Placer::Meander(placer) => placer.move_to(ctx, p, end_item),
             Placer::MeanderSkew(placer) => placer.move_to(ctx, p, end_item),
             Placer::DpMeander(placer) => placer.move_to(ctx, p, end_item),
+            Placer::Ribbon(placer) => placer.move_to(ctx, p),
         }
     }
 
@@ -51,12 +55,14 @@ impl Placer {
             Placer::Meander(placer) => placer.fix_route(ctx, p, end_item, force_finish),
             Placer::MeanderSkew(placer) => placer.base.fix_route(ctx, p, end_item, force_finish),
             Placer::DpMeander(placer) => placer.fix_route(ctx, p, end_item, force_finish),
+            Placer::Ribbon(placer) => placer.fix_route(ctx),
         }
     }
 
     pub fn unfix_route(&mut self, ctx: &mut AlgoCtx<'_, '_>) -> Option<V2> {
         match self {
             Placer::Line(placer) => placer.unfix_route(ctx),
+            Placer::Ribbon(placer) => placer.unfix_route(ctx),
             _ => None,
         }
     }
@@ -68,6 +74,7 @@ impl Placer {
             Placer::Meander(placer) => placer.commit_placement(ctx),
             Placer::MeanderSkew(placer) => placer.base.commit_placement(ctx),
             Placer::DpMeander(placer) => placer.commit_placement(ctx),
+            Placer::Ribbon(placer) => placer.commit_placement(ctx),
         }
     }
 
@@ -78,6 +85,7 @@ impl Placer {
             Placer::Meander(placer) => placer.abort_placement(ctx),
             Placer::MeanderSkew(placer) => placer.base.abort_placement(ctx),
             Placer::DpMeander(placer) => placer.abort_placement(ctx),
+            Placer::Ribbon(placer) => placer.abort_placement(ctx),
         }
     }
 
@@ -88,6 +96,7 @@ impl Placer {
             Placer::Meander(placer) => placer.has_placed_anything(),
             Placer::MeanderSkew(placer) => placer.base.has_placed_anything(),
             Placer::DpMeander(placer) => placer.has_placed_anything(),
+            Placer::Ribbon(placer) => placer.has_placed_anything(),
         }
     }
 
@@ -95,6 +104,7 @@ impl Placer {
         match self {
             Placer::Line(placer) => placer.toggle_via(enabled),
             Placer::DiffPair(placer) => placer.toggle_via(ctx, enabled),
+            Placer::Ribbon(placer) => placer.toggle_via(enabled),
             _ => false,
         }
     }
@@ -103,6 +113,7 @@ impl Placer {
         match self {
             Placer::Line(placer) => placer.is_placing_via(),
             Placer::DiffPair(placer) => placer.is_placing_via(),
+            Placer::Ribbon(placer) => placer.is_placing_via(),
             _ => false,
         }
     }
@@ -111,6 +122,7 @@ impl Placer {
         match self {
             Placer::Line(placer) => placer.set_layer(ctx, layer),
             Placer::DiffPair(placer) => placer.set_layer(ctx, layer),
+            Placer::Ribbon(placer) => placer.set_layer(layer),
             _ => false,
         }
     }
@@ -122,6 +134,7 @@ impl Placer {
             Placer::Meander(placer) => placer.traces(),
             Placer::MeanderSkew(placer) => placer.base.traces(),
             Placer::DpMeander(placer) => placer.traces(),
+            Placer::Ribbon(placer) => placer.traces(),
         }
     }
 
@@ -132,6 +145,7 @@ impl Placer {
             Placer::Meander(placer) => placer.current_start(),
             Placer::MeanderSkew(placer) => placer.base.current_start(),
             Placer::DpMeander(placer) => placer.current_start(),
+            Placer::Ribbon(placer) => placer.current_start(),
         }
     }
 
@@ -142,6 +156,7 @@ impl Placer {
             Placer::Meander(placer) => placer.current_end(),
             Placer::MeanderSkew(placer) => placer.base.current_end(),
             Placer::DpMeander(placer) => placer.current_end(),
+            Placer::Ribbon(placer) => placer.current_end(),
         }
     }
 
@@ -152,6 +167,7 @@ impl Placer {
             Placer::Meander(placer) => placer.current_nets(),
             Placer::MeanderSkew(placer) => placer.base.current_nets(),
             Placer::DpMeander(placer) => placer.current_nets(),
+            Placer::Ribbon(placer) => placer.current_nets(),
         }
     }
 
@@ -162,6 +178,7 @@ impl Placer {
             Placer::Meander(placer) => placer.current_layer(world),
             Placer::MeanderSkew(placer) => placer.base.current_layer(world),
             Placer::DpMeander(placer) => placer.current_layer(world),
+            Placer::Ribbon(placer) => placer.current_layer(),
         }
     }
 
@@ -172,6 +189,7 @@ impl Placer {
             Placer::Meander(placer) => placer.current_node(loops_removed),
             Placer::MeanderSkew(placer) => placer.base.current_node(loops_removed),
             Placer::DpMeander(placer) => placer.current_node(loops_removed),
+            Placer::Ribbon(placer) => Some(placer.current_node()),
         }
     }
 
@@ -179,6 +197,7 @@ impl Placer {
         match self {
             Placer::Line(placer) => placer.flip_posture(),
             Placer::DiffPair(placer) => placer.flip_posture(ctx),
+            Placer::Ribbon(placer) => placer.flip_posture(),
             _ => {}
         }
     }
@@ -190,6 +209,7 @@ impl Placer {
             Placer::Meander(placer) => placer.update_sizes(sizes),
             Placer::MeanderSkew(placer) => placer.base.update_sizes(sizes),
             Placer::DpMeander(placer) => placer.update_sizes(sizes),
+            Placer::Ribbon(placer) => placer.update_sizes(sizes),
         }
     }
 

@@ -2,7 +2,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::gerber::NM_PER_IU;
 use kelvin_engine::pcb::pad::PadAttrib;
 
-use super::{Board, BoardTrack, Flags, Hole, HoleShape, ReadFile, Value, flag, is_npth, problem};
+use super::{Board, BoardTrack, Findings, Hole, HoleShape, ReadFile, is_npth};
 
 const TOLERANCE_NM: i64 = 5_000;
 type Point = (i64, i64);
@@ -80,7 +80,7 @@ fn difference(mut board: Vec<Drill>, mut files: Vec<Drill>, what: &str) -> Optio
     None
 }
 
-pub(super) fn check(board: &Board, reads: &[ReadFile], fix: &str, problems: &mut Vec<Value>, flags: &mut Flags) {
+pub(super) fn check(board: &Board, reads: &[ReadFile], findings: &mut Findings) {
     let drills: Vec<_> = reads.iter().filter(|read| read.kind == "excellon" && !read.skipped).collect();
     let separate = drills.iter().any(|read| is_npth(read));
     let mut groups = [(Vec::new(), Vec::new()), (Vec::new(), Vec::new())];
@@ -89,7 +89,7 @@ pub(super) fn check(board: &Board, reads: &[ReadFile], fix: &str, problems: &mut
         let npth = pad.attribute == PadAttrib::Npth;
         groups[usize::from(npth && separate)].0.push(Drill::board(segment.get_start(), segment.get_end(), segment.width(), !npth));
     }
-    for track in board.tracks.iter() {
+    for track in &board.tracks {
         if let BoardTrack::Via(via) = track && via.padstack.drill.size.x > 0 {
             groups[0].0.push(Drill::board(via.pos, via.pos, via.padstack.drill.size.x, true));
         }
@@ -99,8 +99,7 @@ pub(super) fn check(board: &Board, reads: &[ReadFile], fix: &str, problems: &mut
         let group = usize::from(is_npth(read));
         for hole in image.holes() {
             let Some(file) = Drill::file(hole) else {
-                problems.push(problem("drill_geometry_unchecked", format!("{} contains a curved drill path that cannot be matched to a board pad or via", read.name), fix.into()));
-                flag(flags, "drill_geometry_unchecked", [read.name.as_str()]);
+                findings.add("drill_geometry_unchecked", &format!("{} contains a curved drill path that cannot be matched to a board pad or via", read.name), [read.name.as_str()]);
                 return;
             };
             groups[group].1.push(file);
@@ -109,8 +108,7 @@ pub(super) fn check(board: &Board, reads: &[ReadFile], fix: &str, problems: &mut
     for (i, (expected, actual)) in groups.into_iter().enumerate() {
         let what = if !separate { "holes" } else if i == 0 { "plated holes" } else { "non-plated holes" };
         if let Some((kind, detail)) = difference(expected, actual, what) {
-            problems.push(problem(kind, detail, fix.into()));
-            flag(flags, kind, drills.iter().filter(|file| usize::from(is_npth(file)) == i).map(|read| read.name.as_str()));
+            findings.add(kind, &detail, drills.iter().filter(|file| usize::from(is_npth(file)) == i).map(|read| read.name.as_str()));
         }
     }
 }

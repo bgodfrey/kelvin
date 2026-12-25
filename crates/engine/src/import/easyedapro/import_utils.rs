@@ -5,10 +5,10 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::import::easyeda::pcb::strip_bom;
 use crate::import::easyeda::zip::{self, ZipEntry};
-use crate::import::easyeda::IoError;
 use crate::pcb::footprint::LibId;
 use crate::pcb::units::format_g;
 
@@ -31,18 +31,18 @@ pub fn to_kicad_lib_id(lib_name: &str, lib_reference: &str) -> LibId {
 
 pub fn zip_entries(file_name: &Path) -> Result<Vec<ZipEntry>, IoError> {
     let shown = file_name.to_string_lossy();
-    let bytes = std::fs::read(file_name).map_err(|_| IoError(format!("Cannot read ZIP archive '{shown}'")))?;
-    zip::read_entries(&bytes).map_err(|_| IoError(format!("Cannot read ZIP archive '{shown}'")))
+    let bytes = std::fs::read(file_name).map_err(|_| IoError::new(format!("Cannot read ZIP archive '{shown}'")))?;
+    zip::read_entries(&bytes).map_err(|_| IoError::new(format!("Cannot read ZIP archive '{shown}'")))
 }
 
-fn parse_json(bytes: &[u8]) -> Result<Value, String> {
-    serde_json::from_slice(strip_bom(bytes)).map_err(|error| error.to_string())
+fn parse_json(bytes: &[u8]) -> Result<Value, IoError> {
+    serde_json::from_slice(strip_bom(bytes)).map_err(|error| IoError::new(error.to_string()))
 }
 
 pub fn find_json_file(zip_file_name: &Path, file_names: &[&str]) -> Result<Value, IoError> {
     for entry in zip_entries(zip_file_name).unwrap_or_default() {
         if file_names.contains(&entry.name.as_str()) {
-            return parse_json(&entry.data).map_err(|error| IoError(format!("JSON error reading '{}': {error}", entry.name)));
+            return parse_json(&entry.data).map_err(|error| IoError::new(format!("JSON error reading '{}': {error}", entry.name)));
         }
     }
     Ok(Value::Null)
@@ -53,7 +53,7 @@ pub fn read_project_or_device_file(zip_file_name: &Path) -> Result<Value, IoErro
     if !json.is_null() {
         return Ok(json);
     }
-    Err(IoError(format!(
+    Err(IoError::new(format!(
         "'{}' does not appear to be a valid EasyEDA (JLCEDA) Pro project or library file. Cannot find project.json or device.json.",
         zip_file_name.to_string_lossy()
     )))
@@ -69,7 +69,7 @@ fn read_lines(bytes: &[u8]) -> Vec<String> {
     text.split('\n').map(str::to_string).collect()
 }
 
-fn line_warning(line: usize, source: &str, error: &str) -> String {
+fn line_warning(line: usize, source: &str, error: &IoError) -> String {
     format!("Warning: Cannot parse JSON line {line} in '{source}': {error}")
 }
 

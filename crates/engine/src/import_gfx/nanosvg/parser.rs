@@ -4,49 +4,62 @@
 // nsvg__content). A gradient keeps what the shape needs to tell its paint type: its kind, its reference and its stops.
 
 use super::scalar::*;
-use super::xform::{self, Xform, IDENTITY};
+use super::xform::{Bounds, Point, Xform, curve_bounds};
 use super::{FillRule, Paint, Path, Shape};
+use crate::ctext::trim_c_space;
 
 const MAX_ATTR: usize = 128;
 const MAX_DASHES: usize = 8;
+const MAX_ID: usize = 63;
+const MAX_VALUE: usize = 511;
 const PI: f32 = 3.14159265358979323846264338327;
+
+#[derive(Clone)]
+enum PaintSource {
+    None,
+    Color(u32),
+    Gradient(Vec<u8>),
+}
+
+impl PaintSource {
+    fn parse(value: &[u8]) -> PaintSource {
+        if value == b"none" {
+            PaintSource::None
+        } else if let Some(url) = value.strip_prefix(b"url(") {
+            let id = url.strip_prefix(b"#").unwrap_or(url);
+            PaintSource::Gradient(id.iter().take(MAX_ID).take_while(|&&c| c != b')').copied().collect())
+        } else {
+            PaintSource::Color(parse_color(value))
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Attrib {
     pub xform: Xform,
-    pub fill_color: u32,
-    pub stroke_color: u32,
+    fill: PaintSource,
+    stroke: PaintSource,
     pub fill_opacity: f32,
     pub stroke_opacity: f32,
-    pub fill_gradient: Vec<u8>,
-    pub stroke_gradient: Vec<u8>,
     pub stroke_width: f32,
-    pub stroke_dash_array: [f32; MAX_DASHES],
-    pub stroke_dash_count: usize,
+    pub stroke_dash_array: Vec<f32>,
     pub fill_rule: FillRule,
     pub font_size: f32,
-    pub has_fill: u8,
-    pub has_stroke: u8,
     pub visible: bool,
 }
 
 impl Attrib {
     fn initial() -> Attrib {
         Attrib {
-            xform: IDENTITY,
-            fill_color: 0,
-            stroke_color: 0,
+            xform: Xform::IDENTITY,
+            fill: PaintSource::Color(0),
+            stroke: PaintSource::None,
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
-            fill_gradient: Vec::new(),
-            stroke_gradient: Vec::new(),
             stroke_width: 0.0,
-            stroke_dash_array: [0.0; MAX_DASHES],
-            stroke_dash_count: 0,
+            stroke_dash_array: Vec::new(),
             fill_rule: FillRule::NonZero,
             font_size: 0.0,
-            has_fill: 1,
-            has_stroke: 0,
             visible: true,
         }
     }
@@ -72,7 +85,7 @@ struct Style {
 
 pub(super) struct Parser {
     attrs: Vec<Attrib>,
-    pub pts: Vec<f32>,
+    pub pts: Vec<Point>,
     pub plist: Vec<Path>,
     pub shapes: Vec<Shape>,
     styles: Vec<Style>,
@@ -123,7 +136,7 @@ impl Parser {
 
     pub fn push_attr(&mut self) {
         if self.attrs.len() < MAX_ATTR {
-            let top = self.attrs[self.attrs.len() - 1].clone();
+            let top = self.attr().clone();
             self.attrs.push(top);
         }
     }
@@ -138,36 +151,22 @@ impl Parser {
         self.pts.clear();
     }
 
-    fn add_point(&mut self, x: f32, y: f32) {
-        self.pts.push(x);
-        self.pts.push(y);
-    }
-
-    pub fn move_to(&mut self, x: f32, y: f32) {
-        let n = self.pts.len();
-        if n > 0 {
-            self.pts[n - 2] = x;
-            self.pts[n - 1] = y;
-        } else {
-            self.add_point(x, y);
+    pub fn move_to(&mut self, to: Point) {
+        match self.pts.last_mut() {
+            Some(last) => *last = to,
+            None => self.pts.push(to),
         }
     }
 
-    pub fn line_to(&mut self, x: f32, y: f32) {
-        let n = self.pts.len();
-        if n > 0 {
-            let (px, py) = (self.pts[n - 2], self.pts[n - 1]);
-            let (dx, dy) = (x - px, y - py);
-            self.add_point(px + dx / 3.0, py + dy / 3.0);
-            self.add_point(x - dx / 3.0, y - dy / 3.0);
-            self.add_point(x, y);
+    pub fn line_to(&mut self, to: Point) {
+        if let Some(&from) = self.pts.last() {
+            let (dx, dy) = (to.x - from.x, to.y - from.y);
+            self.cubic_bez_to(Point::new(from.x + dx / 3.0, from.y + dy / 3.0), Point::new(to.x - dx / 3.0, to.y - dy / 3.0), to);
         }
     }
 
-    pub fn cubic_bez_to(&mut self, cpx1: f32, cpy1: f32, cpx2: f32, cpy2: f32, x: f32, y: f32) {
-        self.add_point(cpx1, cpy1);
-        self.add_point(cpx2, cpy2);
-        self.add_point(x, y);
+    pub fn cubic_bez_to(&mut self, cp1: Point, cp2: Point, to: Point) {
+        self.pts.extend([cp1, cp2, to]);
     }
 
     pub fn actual_width(&self) -> f32 {
@@ -220,11 +219,11 @@ impl Parser {
         None
     }
 
-    fn paint(&self, has: u8, color: u32, opacity: f32, gradient: &[u8]) -> Paint {
-        match has {
-            0 => Paint::None,
-            1 => Paint::Color(color | ((opacity * 255.0) as u32) << 24),
-            _ => match self.gradient_kind(gradient) {
+    fn paint(&self, source: &PaintSource, opacity: f32) -> Paint {
+        match source {
+            PaintSource::None => Paint::None,
+            PaintSource::Color(color) => Paint::Color(color | ((opacity * 255.0) as u32) << 24),
+            PaintSource::Gradient(id) => match self.gradient_kind(id) {
                 Some(GradientKind::Linear) => Paint::LinearGradient,
                 Some(GradientKind::Radial) => Paint::RadialGradient,
                 None => Paint::None,
@@ -233,31 +232,18 @@ impl Parser {
     }
 
     pub fn add_shape(&mut self) {
-        if self.plist.is_empty() {
-            return;
-        }
-        let attr = self.attr().clone();
-        let scale = {
-            let t = &attr.xform;
-            let sx = (t[0] * t[0] + t[2] * t[2]).sqrt();
-            let sy = (t[1] * t[1] + t[3] * t[3]).sqrt();
-            (sx + sy) * 0.5
-        };
         let paths = std::mem::take(&mut self.plist);
-        let mut bounds = paths[0].bounds;
-        for path in &paths[1..] {
-            bounds = [bounds[0].min(path.bounds[0]), bounds[1].min(path.bounds[1]), bounds[2].max(path.bounds[2]), bounds[3].max(path.bounds[3])];
-        }
-        let mut stroke_dash_array = [0.0; MAX_DASHES];
-        for i in 0..attr.stroke_dash_count {
-            stroke_dash_array[i] = attr.stroke_dash_array[i] * scale;
-        }
+        let Some(bounds) = paths.iter().map(|path| path.bounds).reduce(Bounds::union) else { return };
+        let attr = self.attr().clone();
+        let t = &attr.xform;
+        let sx = (t.a * t.a + t.c * t.c).sqrt();
+        let sy = (t.b * t.b + t.d * t.d).sqrt();
+        let scale = (sx + sy) * 0.5;
         self.shapes.push(Shape {
-            fill: self.paint(attr.has_fill, attr.fill_color, attr.fill_opacity, &attr.fill_gradient),
-            stroke: self.paint(attr.has_stroke, attr.stroke_color, attr.stroke_opacity, &attr.stroke_gradient),
+            fill: self.paint(&attr.fill, attr.fill_opacity),
+            stroke: self.paint(&attr.stroke, attr.stroke_opacity),
             stroke_width: attr.stroke_width * scale,
-            stroke_dash_array,
-            stroke_dash_count: attr.stroke_dash_count,
+            stroke_dash_array: attr.stroke_dash_array.iter().map(|dash| dash * scale).collect(),
             fill_rule: attr.fill_rule,
             visible: attr.visible,
             bounds,
@@ -266,151 +252,99 @@ impl Parser {
     }
 
     pub fn add_path(&mut self, closed: bool) {
-        if self.pts.len() / 2 < 4 {
-            return;
-        }
+        let &[start, _, _, _, ..] = self.pts.as_slice() else { return };
         if closed {
-            let (x, y) = (self.pts[0], self.pts[1]);
-            self.line_to(x, y);
+            self.line_to(start);
         }
-        let attr_xform = self.attr().xform;
-        let npts = self.pts.len() / 2;
-        let mut pts = Vec::with_capacity(npts * 2);
-        for i in 0..npts {
-            let (x, y) = xform::point(self.pts[i * 2], self.pts[i * 2 + 1], &attr_xform);
-            pts.push(x);
-            pts.push(y);
-        }
-        let mut bounds = [0.0; 4];
-        let mut i = 0;
-        while i + 1 < npts {
-            let Some(curve) = pts.get(i * 2..i * 2 + 8) else { break };
-            let curve_bounds = xform::curve_bounds(curve);
-            bounds = if i == 0 {
-                curve_bounds
-            } else {
-                [bounds[0].min(curve_bounds[0]), bounds[1].min(curve_bounds[1]), bounds[2].max(curve_bounds[2]), bounds[3].max(curve_bounds[3])]
-            };
-            i += 3;
-        }
-        self.plist.insert(0, Path { pts, closed, bounds });
+        let xform = self.attr().xform;
+        let mut path = Path { pts: self.pts.iter().map(|pt| xform.point(pt.x, pt.y)).collect(), closed, bounds: Bounds::default() };
+        path.bounds = path.curves().map(curve_bounds).reduce(Bounds::union).unwrap_or_default();
+        self.plist.insert(0, path);
     }
 
-    fn parse_transform_args(s: &[u8], args: &mut [f32]) -> (usize, usize) {
-        let Some(open) = s.iter().position(|c| *c == b'(') else { return (1, 0) };
-        let Some(close) = s.iter().position(|c| *c == b')') else { return (1, 0) };
-        let mut ptr = open;
+    fn parse_transform_args<const N: usize>(s: &[u8]) -> (usize, usize, [f32; N]) {
+        let mut args = [0.0; N];
+        let at = |bracket: u8| s.iter().position(|&c| c == bracket);
+        let (Some(open), Some(close)) = (at(b'('), at(b')')) else { return (1, 0, args) };
+        let mut rest = s.get(open..close).unwrap_or_default();
         let mut na = 0;
-        while ptr < close {
-            let c = s[ptr];
-            if matches!(c, b'-' | b'+' | b'.') || is_digit(c) {
-                if na >= args.len() {
-                    return (close.max(1), na);
-                }
-                let (item, rest) = parse_number(&s[ptr..], 64);
-                ptr = s.len() - rest.len();
-                args[na] = atof(&item) as f32;
-                na += 1;
-            } else {
-                ptr += 1;
+        while !rest.is_empty() {
+            if !starts_number(rest) {
+                rest = &rest[1..];
+                continue;
             }
+            let Some(arg) = args.get_mut(na) else { break };
+            let (item, after) = parse_number(rest);
+            *arg = atof(item) as f32;
+            na += 1;
+            rest = after;
         }
-        (close, na)
+        (close, na, args)
     }
 
-    pub fn parse_transform(s: &[u8]) -> Xform {
-        let mut xform = IDENTITY;
-        let mut t = IDENTITY;
-        let mut s = s;
+    pub fn parse_transform(mut s: &[u8]) -> Xform {
+        let mut xform = Xform::IDENTITY;
+        let mut t = Xform::IDENTITY;
         while !s.is_empty() {
             let len = if s.starts_with(b"matrix") {
-                let mut args = [0.0; 6];
-                let (len, na) = Self::parse_transform_args(s, &mut args);
+                let (len, na, [a, b, c, d, e, f]) = Self::parse_transform_args(s);
                 if na == 6 {
-                    t = args;
+                    t = Xform { a, b, c, d, e, f };
                 }
                 len
             } else if s.starts_with(b"translate") {
-                let mut args = [0.0; 2];
-                let (len, na) = Self::parse_transform_args(s, &mut args);
-                if na == 1 {
-                    args[1] = 0.0;
-                }
-                t = xform::set_translation(args[0], args[1]);
+                let (len, _, [tx, ty]) = Self::parse_transform_args(s);
+                t = Xform::translation(tx, ty);
                 len
             } else if s.starts_with(b"scale") {
-                let mut args = [0.0; 2];
-                let (len, na) = Self::parse_transform_args(s, &mut args);
-                if na == 1 {
-                    args[1] = args[0];
-                }
-                t = xform::set_scale(args[0], args[1]);
+                let (len, na, [sx, sy]) = Self::parse_transform_args(s);
+                t = Xform::scale(sx, if na == 1 { sx } else { sy });
                 len
             } else if s.starts_with(b"rotate") {
-                let mut args = [0.0; 3];
-                let (len, na) = Self::parse_transform_args(s, &mut args);
-                if na == 1 {
-                    args[1] = 0.0;
-                    args[2] = 0.0;
-                }
-                let mut m = IDENTITY;
-                if na > 1 {
-                    xform::multiply(&mut m, &xform::set_translation(-args[1], -args[2]));
-                }
-                xform::multiply(&mut m, &xform::set_rotation(args[0] / 180.0 * PI));
-                if na > 1 {
-                    xform::multiply(&mut m, &xform::set_translation(args[1], args[2]));
-                }
-                t = m;
+                let (len, na, [angle, cx, cy]) = Self::parse_transform_args(s);
+                let rotation = Xform::rotation(angle / 180.0 * PI);
+                t = if na > 1 {
+                    Xform::IDENTITY.then(&Xform::translation(-cx, -cy)).then(&rotation).then(&Xform::translation(cx, cy))
+                } else {
+                    Xform::IDENTITY.then(&rotation)
+                };
                 len
             } else if s.starts_with(b"skewX") {
-                let mut args = [0.0; 1];
-                let (len, _) = Self::parse_transform_args(s, &mut args);
-                t = xform::set_skew_x(args[0] / 180.0 * PI);
+                let (len, _, [angle]) = Self::parse_transform_args(s);
+                t = Xform::skew_x(angle / 180.0 * PI);
                 len
             } else if s.starts_with(b"skewY") {
-                let mut args = [0.0; 1];
-                let (len, _) = Self::parse_transform_args(s, &mut args);
-                t = xform::set_skew_y(args[0] / 180.0 * PI);
+                let (len, _, [angle]) = Self::parse_transform_args(s);
+                t = Xform::skew_y(angle / 180.0 * PI);
                 len
             } else {
                 s = &s[1..];
                 continue;
             };
             s = &s[len.clamp(1, s.len())..];
-            xform::premultiply(&mut xform, &t);
+            xform = t.then(&xform);
         }
         xform
     }
 
-    fn parse_url(s: &[u8]) -> Vec<u8> {
-        let mut s = &s[4.min(s.len())..];
-        if s.first() == Some(&b'#') {
-            s = &s[1..];
+    fn parse_stroke_dash_array(&mut self, mut s: &[u8]) -> Vec<f32> {
+        let mut dashes = Vec::new();
+        if s.starts_with(b"n") {
+            return dashes;
         }
-        s.iter().take(63).take_while(|c| **c != b')').copied().collect()
-    }
-
-    fn parse_stroke_dash_array(&mut self, s: &[u8], dashes: &mut [f32; MAX_DASHES]) -> usize {
-        if byte(s, 0) == b'n' {
-            return 0;
-        }
-        let mut count = 0;
-        let mut s = s;
-        while !s.is_empty() {
+        let length = self.actual_length();
+        while dashes.len() < MAX_DASHES {
             let (item, rest) = next_dash_item(s);
-            s = rest;
             if item.is_empty() {
                 break;
             }
-            if count < MAX_DASHES {
-                let length = self.actual_length();
-                dashes[count] = self.parse_coordinate(&item, 0.0, length).abs();
-                count += 1;
-            }
+            dashes.push(self.parse_coordinate(item, 0.0, length).abs());
+            s = rest;
         }
-        let sum: f32 = dashes[..count].iter().sum();
-        if sum <= 1e-6 { 0 } else { count }
+        if dashes.iter().sum::<f32>() <= 1e-6 {
+            dashes.clear();
+        }
+        dashes
     }
 
     pub fn parse_attr(&mut self, name: &[u8], value: &[u8]) -> bool {
@@ -421,40 +355,15 @@ impl Parser {
                     self.attr().visible = false;
                 }
             }
-            b"fill" => {
-                if value == b"none" {
-                    self.attr().has_fill = 0;
-                } else if value.starts_with(b"url(") {
-                    self.attr().has_fill = 2;
-                    self.attr().fill_gradient = Self::parse_url(value);
-                } else {
-                    self.attr().has_fill = 1;
-                    self.attr().fill_color = parse_color(value);
-                }
-            }
+            b"fill" => self.attr().fill = PaintSource::parse(value),
             b"opacity" => {}
             b"fill-opacity" => self.attr().fill_opacity = parse_opacity(value),
-            b"stroke" => {
-                if value == b"none" {
-                    self.attr().has_stroke = 0;
-                } else if value.starts_with(b"url(") {
-                    self.attr().has_stroke = 2;
-                    self.attr().stroke_gradient = Self::parse_url(value);
-                } else {
-                    self.attr().has_stroke = 1;
-                    self.attr().stroke_color = parse_color(value);
-                }
-            }
+            b"stroke" => self.attr().stroke = PaintSource::parse(value),
             b"stroke-width" => {
                 let length = self.actual_length();
                 self.attr().stroke_width = self.parse_coordinate(value, 0.0, length);
             }
-            b"stroke-dasharray" => {
-                let mut dashes = self.attr().stroke_dash_array;
-                let count = self.parse_stroke_dash_array(value, &mut dashes);
-                self.attr().stroke_dash_array = dashes;
-                self.attr().stroke_dash_count = count;
-            }
+            b"stroke-dasharray" => self.attr().stroke_dash_array = self.parse_stroke_dash_array(value),
             b"stroke-opacity" => self.attr().stroke_opacity = parse_opacity(value),
             b"stroke-dashoffset" | b"stroke-linecap" | b"stroke-linejoin" | b"stroke-miterlimit" | b"stop-color" | b"stop-opacity" | b"offset" => {}
             b"fill-rule" => {
@@ -465,8 +374,8 @@ impl Parser {
                 self.attr().font_size = self.parse_coordinate(value, 0.0, length);
             }
             b"transform" => {
-                let t = Self::parse_transform(value);
-                xform::premultiply(&mut self.attr().xform, &t);
+                let attr = self.attr();
+                attr.xform = Self::parse_transform(value).then(&attr.xform);
             }
             b"id" => {}
             b"class" => {
@@ -486,33 +395,18 @@ impl Parser {
         true
     }
 
-    fn parse_name_value(&mut self, start: &[u8]) -> bool {
-        let colon = start.iter().position(|c| *c == b':').unwrap_or(start.len());
-        let mut name_end = colon;
-        while name_end > 0 && start.get(name_end).is_some_and(|c| *c == b':' || is_space(*c)) {
-            name_end -= 1;
+    fn parse_name_value(&mut self, declaration: &[u8]) {
+        let colon = declaration.iter().position(|&c| c == b':').unwrap_or(declaration.len());
+        let (name, mut value) = declaration.split_at(colon);
+        while let [first, rest @ ..] = value && (*first == b':' || is_space(*first)) {
+            value = rest;
         }
-        let name = &start[..(name_end + 1).min(start.len()).min(511)];
-        let mut val = colon;
-        while val < start.len() && (start[val] == b':' || is_space(start[val])) {
-            val += 1;
-        }
-        let value = &start[val..start.len().min(val + 511)];
-        self.parse_attr(name, value)
+        self.parse_attr(trim_c_space(name), &value[..value.len().min(MAX_VALUE)]);
     }
 
     pub fn parse_style(&mut self, s: &[u8]) {
-        let mut s = s;
-        while !s.is_empty() {
-            let lead = s.iter().take_while(|c| is_space(**c)).count();
-            s = &s[lead..];
-            let length = s.iter().take_while(|c| **c != b';').count();
-            let mut end = length;
-            while end > 0 && (s[end - 1] == b';' || is_space(s[end - 1])) {
-                end -= 1;
-            }
-            self.parse_name_value(&s[..end]);
-            s = &s[(length + 1).min(s.len())..];
+        for declaration in s.split(|&c| c == b';') {
+            self.parse_name_value(trim_c_space(declaration));
         }
     }
 
@@ -530,9 +424,9 @@ impl Parser {
         let mut gradient = Gradient { id: Vec::new(), reference: Vec::new(), kind, stops: 0 };
         for (name, value) in attrs {
             if *name == b"id" {
-                gradient.id = value.iter().take(63).copied().collect();
+                gradient.id = value.iter().take(MAX_ID).copied().collect();
             } else if !self.parse_attr(name, value) && *name == b"xlink:href" {
-                gradient.reference = value.get(1..).unwrap_or_default().iter().take(62).copied().collect();
+                gradient.reference = value.get(1..).unwrap_or_default().iter().take(MAX_ID - 1).copied().collect();
             }
         }
         self.gradients.push(gradient);

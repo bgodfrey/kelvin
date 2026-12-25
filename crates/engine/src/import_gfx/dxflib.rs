@@ -4,6 +4,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::claimed;
+use crate::io_error::IoError;
+
 pub const DL_DXF_MAXLINE: usize = 1024;
 pub const DL_DXF_MAXGROUPCODE: i32 = 1100;
 
@@ -268,22 +271,16 @@ impl Cursor<'_> {
             return None;
         }
         let start = self.position;
-        let limit = (start + size - 1).min(self.data.len());
-        let mut end = start;
-        let mut newline = false;
-        while end < limit {
-            let byte = self.data[end];
-            end += 1;
-            if byte == b'\n' {
-                newline = true;
-                break;
+        let read = &self.data[start..(start + size - 1).min(self.data.len())];
+        let line = match read.iter().position(|&byte| byte == b'\n') {
+            Some(newline) => &read[..=newline],
+            None => {
+                self.eof = read.len() < size - 1;
+                read
             }
-        }
-        if !newline && end == self.data.len() && end - start < size - 1 {
-            self.eof = true;
-        }
-        self.position = end;
-        Some(&self.data[start..end])
+        };
+        self.position += line.len();
+        Some(line)
     }
 
     fn stripped_line(&mut self, line: &mut Vec<u8>, strip_space: bool) -> bool {
@@ -292,114 +289,68 @@ impl Cursor<'_> {
             return false;
         }
         if let Some(read) = self.fgets(DL_DXF_MAXLINE) && !read.is_empty() {
-            let mut text = read.to_vec();
-            if let Some(nul) = text.iter().position(|&byte| byte == 0) {
-                text.truncate(nul);
+            let mut text = read.split(|&byte| byte == 0).next().unwrap_or_default();
+            while let [rest @ .., last] = text
+                && (matches!(last, b'\n' | b'\r') || (strip_space && matches!(last, b' ' | b'\t')))
+            {
+                text = rest;
             }
-            let mut last = text.len();
-            while last > 0 && (text[last - 1] == 10 || text[last - 1] == 13 || (strip_space && (text[last - 1] == b' ' || text[last - 1] == b'\t'))) {
-                last -= 1;
+            while strip_space && let [b' ' | b'\t', rest @ ..] = text {
+                text = rest;
             }
-            text.truncate(last);
-            let mut first = 0;
-            if strip_space {
-                while first < text.len() && (text[first] == b' ' || text[first] == b'\t') {
-                    first += 1;
-                }
-            }
-            *line = text[first..].to_vec();
+            *line = text.to_vec();
         }
         true
     }
 }
 
-pub fn to_int(value: &str) -> i32 {
-    let bytes = value.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() && (bytes[index] == b' ' || (9..=13).contains(&bytes[index])) {
-        index += 1;
+fn signed(value: &str) -> (bool, &str) {
+    let text = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
+    match text.strip_prefix('-') {
+        Some(magnitude) => (true, magnitude),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
     }
-    let mut negative = false;
-    if index < bytes.len() && (bytes[index] == b'+' || bytes[index] == b'-') {
-        negative = bytes[index] == b'-';
-        index += 1;
-    }
-    let mut result: i64 = 0;
-    while index < bytes.len() && bytes[index].is_ascii_digit() {
-        result = (result * 10 + i64::from(bytes[index] - b'0')).min(i64::from(i32::MAX) + 1);
-        index += 1;
-    }
-    let result = if negative { -result } else { result };
+}
+
+fn saturating_int(digits: &str, radix: u32, negative: bool) -> i32 {
+    let magnitude = digits.chars().map_while(|digit| digit.to_digit(radix)).fold(0, |result, digit| (result * i64::from(radix) + i64::from(digit)).min(i64::from(i32::MAX) + 1));
+    let result = if negative { -magnitude } else { magnitude };
     result.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
+pub fn to_int(value: &str) -> i32 {
+    let (negative, digits) = signed(value);
+    saturating_int(digits, 10, negative)
+}
+
 pub fn to_int16(value: &str) -> i32 {
-    let trimmed = value.trim_start_matches([' ', '\t', '\n', '\x0b', '\x0c', '\r']);
-    let (negative, digits) = match trimmed.as_bytes().first() {
-        Some(b'-') => (true, &trimmed[1..]),
-        Some(b'+') => (false, &trimmed[1..]),
-        _ => (false, trimmed),
-    };
+    let (negative, digits) = signed(value);
     let digits = digits.strip_prefix("0x").or_else(|| digits.strip_prefix("0X")).unwrap_or(digits);
-    let mut result: i64 = 0;
-    for character in digits.chars() {
-        let Some(digit) = character.to_digit(16) else { break };
-        result = (result * 16 + i64::from(digit)).min(i64::from(i32::MAX) + 1);
-    }
-    let result = if negative { -result } else { result };
-    result.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    saturating_int(digits, 16, negative)
+}
+
+fn leading_digits(text: &str) -> (&str, &str) {
+    text.split_at(text.bytes().take_while(u8::is_ascii_digit).count())
 }
 
 pub fn to_real(value: &str) -> f64 {
     let text = value.replace(',', ".");
-    let bytes = text.trim_start().as_bytes();
-    let mut end = 0;
-    if end < bytes.len() && (bytes[end] == b'+' || bytes[end] == b'-') {
-        end += 1;
-    }
-    let digits_start = end;
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-    }
-    let mut digit_count = end - digits_start;
-    if end < bytes.len() && bytes[end] == b'.' {
-        end += 1;
-        let fraction_start = end;
-        while end < bytes.len() && bytes[end].is_ascii_digit() {
-            end += 1;
-        }
-        digit_count += end - fraction_start;
-    }
-    if digit_count == 0 {
+    let text = text.trim_start();
+    let (whole, rest) = leading_digits(text.strip_prefix(['+', '-']).unwrap_or(text));
+    let (fraction, rest) = rest.strip_prefix('.').map_or(("", rest), leading_digits);
+    if whole.is_empty() && fraction.is_empty() {
         return 0.0;
     }
-    let mantissa_end = end;
-    if end < bytes.len() && (bytes[end] == b'e' || bytes[end] == b'E') {
-        let mut exponent_end = end + 1;
-        if exponent_end < bytes.len() && (bytes[exponent_end] == b'+' || bytes[exponent_end] == b'-') {
-            exponent_end += 1;
-        }
-        let exponent_digits = exponent_end;
-        while exponent_end < bytes.len() && bytes[exponent_end].is_ascii_digit() {
-            exponent_end += 1;
-        }
-        end = if exponent_end > exponent_digits { exponent_end } else { mantissa_end };
-    }
-    std::str::from_utf8(&bytes[..end]).ok().and_then(|number| number.parse::<f64>().ok()).unwrap_or(0.0)
+    let exponent = rest.strip_prefix(['e', 'E']).map(|power| leading_digits(power.strip_prefix(['+', '-']).unwrap_or(power)));
+    let rest = exponent.filter(|(digits, _)| !digits.is_empty()).map_or(rest, |(_, rest)| rest);
+    text[..text.len() - rest.len()].parse().unwrap_or(0.0)
 }
 
 pub fn get_lib_version(value: &str) -> i32 {
-    let dots: Vec<usize> = value.char_indices().filter(|(_, character)| *character == '.').map(|(index, _)| index).take(3).collect();
-    if dots.len() < 2 {
-        return 0;
-    }
-    let number = |text: &str| to_int(text);
-    let first = number(&value[..dots[0]]);
-    let second = number(&value[dots[0] + 1..dots[1]]);
-    let third_end = dots.get(2).copied().unwrap_or(value.len());
-    let third = number(&value[dots[1] + 1..third_end]);
-    let fourth = if dots.len() >= 3 { number(&value[dots[2] + 1..]) } else { 0 };
-    (first << 24).wrapping_add(second << 16).wrapping_add(third << 8).wrapping_add(fourth)
+    let parts: Vec<&str> = value.splitn(4, '.').collect();
+    let [first, second, third, fourth @ ..] = parts.as_slice() else { return 0 };
+    let fourth = fourth.first().map_or(0, |part| to_int(part));
+    (to_int(first) << 24).wrapping_add(to_int(second) << 16).wrapping_add(to_int(third) << 8).wrapping_add(fourth)
 }
 
 pub struct Reader {
@@ -410,7 +361,8 @@ pub struct Reader {
     setting_key: String,
     lib_version: i32,
     attrib: Attributes,
-    vertices: Vec<f64>,
+    vertices: Vec<[f64; 4]>,
+    refused: Option<IoError>,
     max_vertices: i32,
     vertex_index: i32,
     knots: Vec<f64>,
@@ -418,10 +370,10 @@ pub struct Reader {
     knot_index: i32,
     weights: Vec<f64>,
     weight_index: i32,
-    control_points: Vec<f64>,
+    control_points: Vec<[f64; 3]>,
     max_control_points: i32,
     control_point_index: i32,
-    fit_points: Vec<f64>,
+    fit_points: Vec<[f64; 3]>,
     max_fit_points: i32,
     fit_point_index: i32,
 }
@@ -443,6 +395,7 @@ impl Reader {
             lib_version: 0,
             attrib: Attributes::default(),
             vertices: Vec::new(),
+            refused: None,
             max_vertices: 0,
             vertex_index: 0,
             knots: Vec::new(),
@@ -459,7 +412,7 @@ impl Reader {
         }
     }
 
-    pub fn read<C: Creation>(&mut self, data: &[u8], creation: &mut C) {
+    pub fn read<C: Creation>(&mut self, data: &[u8], creation: &mut C) -> Result<(), IoError> {
         self.current_object_type = ObjectType::Unknown;
         let mut cursor = Cursor { data, position: 0, eof: false };
         let mut code_line = Vec::new();
@@ -470,9 +423,23 @@ impl Reader {
                 self.group_value = latin1(&value_line);
                 let (code, value) = (self.group_code, self.group_value.clone());
                 self.process_group(creation, code, &value);
+                if let Some(error) = self.refused.take() {
+                    return Err(error);
+                }
             }
             if cursor.eof {
-                break;
+                return Ok(());
+            }
+        }
+    }
+
+    fn claimed(&mut self, what: &str) -> i32 {
+        let count = to_int(&self.group_value);
+        match claimed::check_i32(what, count, size_of::<[f64; 4]>(), 0) {
+            Ok(_) => count.max(0),
+            Err(error) => {
+                self.refused = Some(error);
+                0
             }
         }
     }
@@ -665,10 +632,8 @@ impl Reader {
         creation.add_polyline(&data);
         self.max_vertices = self.max_vertices.min(self.vertex_index + 1);
         if self.current_object_type == ObjectType::LwPolyline {
-            for index in 0..self.max_vertices.max(0) as usize {
-                let vertex = &self.vertices[index * 4..index * 4 + 4];
-                let data = VertexData { x: vertex[0], y: vertex[1], z: vertex[2], bulge: vertex[3], start_width: 0.0, end_width: 0.0 };
-                creation.add_vertex(&data);
+            for &[x, y, z, bulge] in self.vertices.iter().take(self.max_vertices.max(0) as usize) {
+                creation.add_vertex(&VertexData { x, y, z, bulge, start_width: 0.0, end_width: 0.0 });
             }
             creation.end_entity();
         }
@@ -701,16 +666,14 @@ impl Reader {
             tangent_end: [self.real_value(13, 0.0), self.real_value(23, 0.0), self.real_value(33, 0.0)],
         };
         creation.add_spline(&data);
-        for index in 0..self.max_control_points.max(0) as usize {
-            let point = &self.control_points[index * 3..index * 3 + 3];
-            creation.add_control_point(&ControlPointData { x: point[0], y: point[1], z: point[2], w: self.weights[index] });
+        for (&[x, y, z], &w) in self.control_points.iter().zip(&self.weights).take(self.max_control_points.max(0) as usize) {
+            creation.add_control_point(&ControlPointData { x, y, z, w });
         }
-        for index in 0..self.max_fit_points.max(0) as usize {
-            let point = &self.fit_points[index * 3..index * 3 + 3];
-            creation.add_fit_point(point[0], point[1], point[2]);
+        for &[x, y, z] in self.fit_points.iter().take(self.max_fit_points.max(0) as usize) {
+            creation.add_fit_point(x, y, z);
         }
-        for index in 0..self.max_knots.max(0) as usize {
-            creation.add_knot(self.knots[index]);
+        for &knot in self.knots.iter().take(self.max_knots.max(0) as usize) {
+            creation.add_knot(knot);
         }
         creation.end_entity();
     }
@@ -806,9 +769,9 @@ impl Reader {
         let code = self.group_code;
         let value = to_real(&self.group_value);
         if code == 90 {
-            self.max_vertices = to_int(&self.group_value);
+            self.max_vertices = self.claimed("The number of vertices");
             if self.max_vertices > 0 {
-                self.vertices = vec![0.0; 4 * self.max_vertices as usize];
+                self.vertices = vec![[0.0; 4]; self.max_vertices as usize];
             }
             self.vertex_index = -1;
             true
@@ -818,10 +781,10 @@ impl Reader {
             }
             if code <= 30 {
                 if self.vertex_index >= 0 && self.vertex_index < self.max_vertices {
-                    self.vertices[4 * self.vertex_index as usize + (code / 10 - 1) as usize] = value;
+                    self.vertices[self.vertex_index as usize][(code / 10 - 1) as usize] = value;
                 }
             } else if code == 42 && self.vertex_index < self.max_vertices && self.vertex_index >= 0 {
-                self.vertices[4 * self.vertex_index as usize + 3] = value;
+                self.vertices[self.vertex_index as usize][3] = value;
             }
             true
         } else {
@@ -834,7 +797,7 @@ impl Reader {
         let value = to_real(&self.group_value);
         match code {
             72 => {
-                self.max_knots = to_int(&self.group_value);
+                self.max_knots = self.claimed("The number of knots");
                 if self.max_knots > 0 {
                     self.knots = vec![0.0; self.max_knots as usize];
                 }
@@ -842,9 +805,9 @@ impl Reader {
                 true
             }
             73 => {
-                self.max_control_points = to_int(&self.group_value);
+                self.max_control_points = self.claimed("The number of control points");
                 if self.max_control_points > 0 {
-                    self.control_points = vec![0.0; 3 * self.max_control_points as usize];
+                    self.control_points = vec![[0.0; 3]; self.max_control_points as usize];
                     self.weights = vec![1.0; self.max_control_points as usize];
                 }
                 self.control_point_index = -1;
@@ -852,9 +815,9 @@ impl Reader {
                 true
             }
             74 => {
-                self.max_fit_points = to_int(&self.group_value);
+                self.max_fit_points = self.claimed("The number of fit points");
                 if self.max_fit_points > 0 {
-                    self.fit_points = vec![0.0; 3 * self.max_fit_points as usize];
+                    self.fit_points = vec![[0.0; 3]; self.max_fit_points as usize];
                 }
                 self.fit_point_index = -1;
                 true
@@ -871,7 +834,7 @@ impl Reader {
                     self.control_point_index += 1;
                 }
                 if self.control_point_index >= 0 && self.control_point_index < self.max_control_points {
-                    self.control_points[3 * self.control_point_index as usize + (code / 10 - 1) as usize] = value;
+                    self.control_points[self.control_point_index as usize][(code / 10 - 1) as usize] = value;
                 }
                 true
             }
@@ -880,7 +843,7 @@ impl Reader {
                     self.fit_point_index += 1;
                 }
                 if self.fit_point_index >= 0 && self.fit_point_index < self.max_fit_points {
-                    self.fit_points[3 * self.fit_point_index as usize + ((code - 1) / 10 - 1) as usize] = value;
+                    self.fit_points[self.fit_point_index as usize][(code / 10 - 1) as usize] = value;
                 }
                 true
             }

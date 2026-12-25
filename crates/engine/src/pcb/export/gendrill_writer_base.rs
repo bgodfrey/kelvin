@@ -690,7 +690,7 @@ impl<'a> GendrillWriterBase<'a> {
             if bucket != summary {
                 continue;
             }
-            let diameter = tool.diameter as f64;
+            let diameter = f64::from(tool.diameter);
             let _ = write!(out, "    T{}  {:.3}mm  {:.4}\"  ", index + 1, diameter_in_mm(diameter), diameter_in_inches(diameter));
             if tool.total_count == 1 && tool.oval_count == 0 {
                 out.push_str("(1 hole");

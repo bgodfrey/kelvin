@@ -2,6 +2,7 @@ use super::*;
 
 impl Engine {
     pub fn board_item(&self, uuid: &crate::kiid::Kiid) -> Option<crate::pcb::expr::item::ItemId> {
+        self.design.board.as_ref()?;
         self.board_items().get(uuid).copied()
     }
 

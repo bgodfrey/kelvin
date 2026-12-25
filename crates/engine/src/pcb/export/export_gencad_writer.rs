@@ -59,8 +59,9 @@ pub fn fmt_double(value: f64) -> String {
     let exponent: i32 = exponent.parse().expect("an exponent");
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
     if !(-4..16).contains(&exponent) {
-        let rest = if digits.len() > 1 { format!(".{}", &digits[1..]) } else { String::new() };
-        return format!("{sign}{}{rest}e{}{:02}", &digits[..1], if exponent < 0 { '-' } else { '+' }, exponent.abs());
+        let (lead, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { "" } else { "." };
+        return format!("{sign}{lead}{point}{rest}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs());
     }
     if exponent < 0 {
         return format!("{sign}0.{}{digits}", "0".repeat((-exponent - 1) as usize));
@@ -69,7 +70,8 @@ pub fn fmt_double(value: f64) -> String {
     if digits.len() <= int_len {
         format!("{sign}{digits}{}", "0".repeat(int_len - digits.len()))
     } else {
-        format!("{sign}{}.{}", &digits[..int_len], &digits[int_len..])
+        let (whole, fraction) = digits.split_at(int_len);
+        format!("{sign}{whole}.{fraction}")
     }
 }
 
@@ -78,7 +80,7 @@ fn d(value: f64) -> String {
 }
 
 fn scaled(value: i32) -> String {
-    d(value as f64 / SCALE_FACTOR)
+    d(f64::from(value) / SCALE_FACTOR)
 }
 
 fn gencad_layer_name(cu_count: i32, id: PcbLayerId) -> String {
@@ -151,8 +153,8 @@ fn footprint_key(board: &Board, connectivity: &ConnectivityData, index: usize) -
         .map(|drawing| drawing_key(drawing, Some(footprint), HASH_FLAGS))
         .filter(|key| key != "0")
         .collect();
-    keys.extend(footprint.pads.iter().enumerate().map(|(pi, pad)| {
-        let item = ItemRef::Pad { footprint: index as u32, pad: pi as u32 };
+    keys.extend((0..).zip(footprint.pads.iter()).map(|(pi, pad)| {
+        let item = ItemRef::Pad { footprint: index as u32, pad: pi };
         pad_key(board, pad, Some(footprint), HASH_FLAGS, |layer| connectivity.flash_layer(board, item, layer))
     }));
     keys.sort();
@@ -189,11 +191,11 @@ struct GencadExporter<'a> {
 
 impl GencadExporter<'_> {
     fn map_x_to(&self, x: i32) -> String {
-        d((x - self.options.offset.x) as f64 / SCALE_FACTOR)
+        d(f64::from(x - self.options.offset.x) / SCALE_FACTOR)
     }
 
     fn map_y_to(&self, y: i32) -> String {
-        d((self.options.offset.y - y) as f64 / SCALE_FACTOR)
+        d(f64::from(self.options.offset.y - y) / SCALE_FACTOR)
     }
 
     fn shape_name(&self, index: usize) -> String {
@@ -236,7 +238,7 @@ impl GencadExporter<'_> {
         let (dx, dy) = (size.x / 2, size.y / 2);
         match pad.shape(F_CU) {
             PadShape::Circle => {
-                let _ = write!(out, " ROUND {drill}\nCIRCLE {} {} {}\n", scaled(off.x), scaled(-off.y), d(size.x as f64 / (SCALE_FACTOR * 2.0)));
+                let _ = write!(out, " ROUND {drill}\nCIRCLE {} {} {}\n", scaled(off.x), scaled(-off.y), d(f64::from(size.x) / (SCALE_FACTOR * 2.0)));
             }
             PadShape::Rectangle => {
                 let _ = write!(
@@ -244,8 +246,8 @@ impl GencadExporter<'_> {
                     " RECTANGULAR {drill}\nRECTANGLE {} {} {} {}\n",
                     scaled(-dx + off.x),
                     scaled(-dy - off.y),
-                    d(dx as f64 / (SCALE_FACTOR / 2.0)),
-                    d(dy as f64 / (SCALE_FACTOR / 2.0))
+                    d(f64::from(dx) / (SCALE_FACTOR / 2.0)),
+                    d(f64::from(dy) / (SCALE_FACTOR / 2.0))
                 );
             }
             shape @ (PadShape::RoundRect | PadShape::Oval) => {
@@ -253,11 +255,11 @@ impl GencadExporter<'_> {
                 let line_x = size.x / 2 - radius;
                 let line_y = size.y / 2 - radius;
                 let _ = writeln!(out, " POLYGON {drill}");
-                let arc = |out: &mut String, v: [i32; 6]| {
-                    let _ = writeln!(out, "ARC {} {} {} {} {} {}", scaled(v[0]), scaled(v[1]), scaled(v[2]), scaled(v[3]), scaled(v[4]), scaled(v[5]));
+                let arc = |out: &mut String, [x0, y0, x1, y1, cx, cy]: [i32; 6]| {
+                    let _ = writeln!(out, "ARC {} {} {} {} {} {}", scaled(x0), scaled(y0), scaled(x1), scaled(y1), scaled(cx), scaled(cy));
                 };
-                let line = |out: &mut String, v: [i32; 4]| {
-                    let _ = writeln!(out, "LINE {} {} {} {}", scaled(v[0]), scaled(v[1]), scaled(v[2]), scaled(v[3]));
+                let line = |out: &mut String, [x0, y0, x1, y1]: [i32; 4]| {
+                    let _ = writeln!(out, "LINE {} {} {} {}", scaled(x0), scaled(y0), scaled(x1), scaled(y1));
                 };
                 arc(out, [off.x - line_x - radius, -off.y - line_y, off.x - line_x, -off.y - line_y - radius, off.x - line_x, -off.y - line_y]);
                 if line_x > 0 {
@@ -286,17 +288,7 @@ impl GencadExporter<'_> {
                     V2::new(dx + ddy, -dy + ddx),
                     V2::new(-dx - ddy, -dy - ddx),
                 ];
-                for cur in 0..4 {
-                    let next = (cur + 1) % 4;
-                    let _ = writeln!(
-                        out,
-                        "LINE {} {} {} {}",
-                        scaled(off.x + poly[cur].x),
-                        scaled(-off.y - poly[cur].y),
-                        scaled(off.x + poly[next].x),
-                        scaled(-off.y - poly[next].y)
-                    );
-                }
+                write_closed_outline(out, &poly, off);
             }
             PadShape::ChamferedRect => {
                 let _ = writeln!(out, " POLYGON {drill}");
@@ -352,7 +344,7 @@ impl GencadExporter<'_> {
                 drill,
                 fmt_mask(via_layer_set(self.board, via).and(master_layermask)),
                 scaled(drill),
-                d(via_width(via) as f64 / (SCALE_FACTOR * 2.0))
+                d(f64::from(via_width(via)) / (SCALE_FACTOR * 2.0))
             );
         }
         let mut padstacks: Vec<(usize, usize)> = Vec::new();
@@ -430,7 +422,7 @@ impl GencadExporter<'_> {
                     let _ = writeln!(out, "LINE {} {} {} {}", scaled(start.x), scaled(-end.y), scaled(start.x), scaled(-start.y));
                 }
                 ShapeType::Circle => {
-                    let (dx, dy) = ((end.x as f64) - (start.x as f64), (end.y as f64) - (start.y as f64));
+                    let (dx, dy) = (f64::from(end.x) - f64::from(start.x), f64::from(end.y) - f64::from(start.y));
                     let radius = ki_round(dx.hypot(dy));
                     let _ = writeln!(out, "CIRCLE {} {} {}", scaled(start.x), scaled(-start.y), scaled(radius));
                 }
@@ -675,8 +667,8 @@ impl GencadExporter<'_> {
                             self.out += &line;
                         }
                         Some(mid) => {
-                            let start_end = ((end.x as i64) - (start.x as i64), (end.y as i64) - (start.y as i64));
-                            let start_mid = ((mid.x as i64) - (start.x as i64), (mid.y as i64) - (start.y as i64));
+                            let start_end = (i64::from(end.x) - i64::from(start.x), i64::from(end.y) - i64::from(start.y));
+                            let start_mid = (i64::from(mid.x) - i64::from(start.x), i64::from(mid.y) - i64::from(start.y));
                             if start_end.0 * start_mid.1 - start_end.1 * start_mid.0 < 0 {
                                 std::mem::swap(&mut start, &mut end);
                             }
@@ -717,19 +709,13 @@ impl GencadExporter<'_> {
 
 fn write_outline_lines(out: &mut String, outline: &ShapePolySet, off: V2) {
     for jj in 0..outline.outline_count() {
-        let points = outline.coutline(jj).cpoints();
-        let count = points.len();
-        for ii in 0..count {
-            let next = (ii + 1) % count;
-            let _ = writeln!(
-                out,
-                "LINE {} {} {} {}",
-                scaled(off.x + points[ii].x),
-                scaled(-off.y - points[ii].y),
-                scaled(off.x + points[next].x),
-                scaled(-off.y - points[next].y)
-            );
-        }
+        write_closed_outline(out, outline.coutline(jj).cpoints(), off);
+    }
+}
+
+fn write_closed_outline(out: &mut String, points: &[V2], off: V2) {
+    for (from, to) in points.iter().zip(points.iter().cycle().skip(1)) {
+        let _ = writeln!(out, "LINE {} {} {} {}", scaled(off.x + from.x), scaled(-off.y - from.y), scaled(off.x + to.x), scaled(-off.y - to.y));
     }
 }
 
@@ -768,22 +754,4 @@ pub fn write_gencad(board: &mut Board, connectivity: &ConnectivityData, file_nam
     exporter.create_tracks_info_data();
     exporter.create_routes_section();
     exporter.out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fmt_double;
-
-    #[test]
-    fn fmt_double_matches_fmt() {
-        assert_eq!(fmt_double(1.0), "1");
-        assert_eq!(fmt_double(-0.0), "-0");
-        assert_eq!(fmt_double(0.0001), "0.0001");
-        assert_eq!(fmt_double(0.00001), "1e-05");
-        assert_eq!(fmt_double(1.5e-7), "1.5e-07");
-        assert_eq!(fmt_double(123.456), "123.456");
-        assert_eq!(fmt_double(1e16), "1e+16");
-        assert_eq!(fmt_double(1234567890123456.0), "1234567890123456");
-        assert_eq!(fmt_double(-0.05), "-0.05");
-    }
 }

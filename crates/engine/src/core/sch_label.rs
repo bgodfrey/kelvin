@@ -97,7 +97,7 @@ fn text_box_anchor(design: &Design, doc: DocId, item: &SchItem, text_box: &TextB
     bbox.set_origin(V2::new(bbox.left() + margin_left, bbox.top() + margin_top));
     bbox.set_end(V2::new(bbox.right() - margin_right, bbox.bottom() - margin_bottom));
     if matches!(convert_to, TextType::Label(LabelKind::Local | LabelKind::Hierarchical | LabelKind::Global)) {
-        let expansion = ki_round(design.drawing.label_size_ratio * text_box.text.size.y as f64);
+        let expansion = ki_round(design.drawing.label_size_ratio * f64::from(text_box.text.size.y));
         bbox.inflate(expansion, expansion);
     }
     let right = text_box.text.h_align == HAlign::Right;

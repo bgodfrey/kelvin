@@ -175,7 +175,7 @@ pub fn view(s: &State, d: &BomDialog, window: [f32; 2]) -> El {
     let shown_error = d.error.clone().filter(|error| !error.is_empty() && d.adding.is_none());
     let (summary, primary) = if ready {
         (
-            shown_error.clone(),
+            shown_error,
             dialog_shell::Primary::Ready { key: "bom-generate".to_owned(), label: "Generate".to_owned(), press: State::bom_dialog_generate },
         )
     } else {

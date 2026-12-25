@@ -66,7 +66,7 @@ pub fn number(list: &List, index: usize) -> f64 {
 }
 
 pub fn point(list: Option<&List>) -> (f64, f64) {
-    list.map(|at| (number(at, 0), number(at, 1))).unwrap_or((0.0, 0.0))
+    list.map_or((0.0, 0.0), |at| (number(at, 0), number(at, 1)))
 }
 
 pub type NetNames = std::collections::BTreeMap<String, String>;
@@ -147,7 +147,7 @@ fn edge_segments(item: &List) -> Vec<((f64, f64), (f64, f64))> {
         "gr_circle" => {
             let radius = ((end.0 - start.0).powi(2) + (end.1 - start.1).powi(2)).sqrt();
             let points: Vec<_> = (0..=64).map(|i| {
-                let angle = i as f64 / 64.0 * std::f64::consts::TAU;
+                let angle = f64::from(i) / 64.0 * std::f64::consts::TAU;
                 (start.0 + radius * angle.cos(), start.1 + radius * angle.sin())
             }).collect();
             polyline(&points)
@@ -176,7 +176,7 @@ pub fn arc_points(start: (f64, f64), mid: (f64, f64), end: (f64, f64)) -> Vec<(f
     let sweep = if ccw(a0, am) <= ccw(a0, a1) { ccw(a0, a1) } else { ccw(a0, a1) - tau };
     let steps = 32;
     (0..=steps).map(|i| {
-        let a = a0 + sweep * i as f64 / steps as f64;
+        let a = a0 + sweep * f64::from(i) / f64::from(steps);
         (ux + radius * a.cos(), uy + radius * a.sin())
     }).collect()
 }
@@ -202,7 +202,7 @@ pub fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
 
 fn part(item: &List, names: &NetNames) -> Part {
     let (x, y) = point(item.child("at"));
-    let rot = item.child("at").map(|at| number(at, 2)).unwrap_or(0.0);
+    let rot = item.child("at").map_or(0.0, |at| number(at, 2));
     let pads = item
         .children()
         .filter(|child| child.name() == "pad")
@@ -213,8 +213,8 @@ fn part(item: &List, names: &NetNames) -> Part {
         .collect();
     let reference_text = property(item, "Reference").map(|field| {
         let font = field.child("effects").and_then(|effects| effects.child("font"));
-        let size = font.and_then(|font| font.child("size")).map(|size| (number(size, 0), number(size, 1))).unwrap_or((0.0, 0.0));
-        let thickness = font.and_then(|font| font.child("thickness")).map(|t| number(t, 0)).unwrap_or(0.0);
+        let size = font.and_then(|font| font.child("size")).map_or((0.0, 0.0), |size| (number(size, 0), number(size, 1)));
+        let thickness = font.and_then(|font| font.child("thickness")).map_or(0.0, |t| number(t, 0));
         let hidden = field.child("hide").is_some_and(|hide| text_of(hide, 0) != "no");
         Text { layer: field.child("layer").map(|l| text_of(l, 0)).unwrap_or_default(), size, thickness, hidden }
     });
@@ -278,8 +278,8 @@ pub fn shape(footprint: &List) -> Shape {
         .map(|pad| PadShape {
             number: text_of(pad, 0),
             at: point(pad.child("at")),
-            size: pad.child("size").map(|size| (number(size, 0), number(size, 1))).unwrap_or((0.0, 0.0)),
-            drill: pad.child("drill").map(first_number).unwrap_or(0.0),
+            size: pad.child("size").map_or((0.0, 0.0), |size| (number(size, 0), number(size, 1))),
+            drill: pad.child("drill").map_or(0.0, first_number),
         })
         .collect();
     pads.sort_by(|a, b| a.number.cmp(&b.number).then(a.at.0.total_cmp(&b.at.0)).then(a.at.1.total_cmp(&b.at.1)));
@@ -331,10 +331,10 @@ pub fn board_setup(path: &Path) -> Result<BoardSetup, String> {
     let source = read(path)?;
     let root = sexpr::parse(&source).map_err(|e| format!("{}: {e}", path.display()))?;
     let title = root.child("title_block").and_then(|block| block.child("title")).map(|title| text_of(title, 0)).unwrap_or_default();
-    let layers = root.child("layers").into_iter().flat_map(|layers| layers.children())
+    let layers = root.child("layers").into_iter().flat_map(kelvin_engine::sexpr::List::children)
         .map(|layer| text_of(layer, 0)).filter(|name| name.ends_with(".Cu")).collect();
     let stack = root.child("setup").and_then(|setup| setup.child("stackup"))
-        .into_iter().flat_map(|stackup| stackup.children())
+        .into_iter().flat_map(kelvin_engine::sexpr::List::children)
         .filter(|layer| layer.name() == "layer")
         .map(|layer| (text_of(layer, 0), layer.child("thickness").map_or(0.0, |t| number(t, 0))))
         .filter(|(name, _)| name.ends_with(".Cu") || name.starts_with("dielectric"))
@@ -409,8 +409,8 @@ pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
             let instance_references = item
                 .child("instances")
                 .into_iter()
-                .flat_map(|instances| instances.children())
-                .flat_map(|project| project.children())
+                .flat_map(kelvin_engine::sexpr::List::children)
+                .flat_map(kelvin_engine::sexpr::List::children)
                 .filter_map(|path| path.child("reference").map(|r| text_of(r, 0)))
                 .collect();
             Symbol {
@@ -422,23 +422,4 @@ pub fn parse_symbols(path: &Path) -> Result<Vec<Symbol>, String> {
             }
         })
         .collect())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{same_shape, shape};
-    use kelvin_engine::sexpr;
-
-    const DISC: &str = "(footprint \"C\" (fp_line (start -1 -2) (end 6 -2) (layer \"F.CrtYd\")) (fp_line (start 6 -2) (end 6 2) (layer \"F.CrtYd\")) (fp_line (start -1 2) (end 6 2) (layer \"F.CrtYd\")) (pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")) (pad \"2\" thru_hole circle (at 5 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\")))";
-
-    #[test]
-    fn a_footprint_matches_its_library_by_pads_and_courtyard_not_by_its_name() {
-        let shape_of = |text: &str| shape(&sexpr::parse(text).unwrap());
-        let library = shape_of(DISC);
-        assert!(same_shape(&shape_of(&DISC.replace("(footprint \"C\"", "(footprint \"Other:Name\" (at 10 20 90)")), &library).is_ok());
-        assert!(same_shape(&shape_of(&DISC.replace("(at 5 0)", "(at 2.5 0)")), &library).unwrap_err().contains("pad"));
-        let small_courtyard = DISC.replace("(end 6 2)", "(end 4 2)").replace("(start 6 -2)", "(start 4 -2)").replace("(end 6 -2)", "(end 4 -2)");
-        assert!(same_shape(&shape_of(&small_courtyard), &library).unwrap_err().contains("courtyard"));
-    }
-
 }

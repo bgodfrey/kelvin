@@ -58,36 +58,35 @@ impl Grammar for NumericEvaluator {
     };
 
     fn reduce(&mut self, rule: usize, rhs: &mut [Minor]) -> Minor {
-        match rule {
-            0 => {
-                self.set_result(if rhs[0].valid { rhs[0].d_value } else { f64::NAN });
+        match (rule, &*rhs) {
+            (0, [value, ..]) => {
+                self.set_result(if value.valid { value.d_value } else { f64::NAN });
                 Minor::default()
             }
-            1 => {
+            (1, _) => {
                 self.set_result(f64::NAN);
                 Minor::default()
             }
-            2 => expr(rhs[0].d_value, true),
-            3 => expr(rhs[0].d_value * rhs[1].d_value, rhs[0].valid),
-            4 => expr(-rhs[1].d_value, rhs[1].valid),
-            5 => expr(rhs[1].d_value, rhs[1].valid),
-            6 => expr(self.get_var(&rhs[0].text), true),
-            7 => {
-                self.set_var(&rhs[0].text, rhs[2].d_value);
-                expr(rhs[2].d_value, false)
+            (2, [value, ..]) => expr(value.d_value, true),
+            (3, [value, unit, ..]) => expr(value.d_value * unit.d_value, value.valid),
+            (4, [_, value, ..]) => expr(-value.d_value, value.valid),
+            (5 | 12, [_, value, ..]) => expr(value.d_value, value.valid),
+            (6, [name, ..]) => expr(self.get_var(&name.text), true),
+            (7, [name, _, value]) => {
+                self.set_var(&name.text, value.d_value);
+                expr(value.d_value, false)
             }
-            8 => expr(rhs[0].d_value + rhs[2].d_value, rhs[2].valid),
-            9 => expr(rhs[0].d_value - rhs[2].d_value, rhs[2].valid),
-            10 => expr(rhs[0].d_value * rhs[2].d_value, rhs[2].valid),
-            11 => {
-                if rhs[2].d_value != 0.0 {
-                    expr(rhs[0].d_value / rhs[2].d_value, rhs[2].valid)
+            (8, [left, _, right]) => expr(left.d_value + right.d_value, right.valid),
+            (9, [left, _, right]) => expr(left.d_value - right.d_value, right.valid),
+            (10, [left, _, right]) => expr(left.d_value * right.d_value, right.valid),
+            (11, [left, _, right]) => {
+                if right.d_value != 0.0 {
+                    expr(left.d_value / right.d_value, right.valid)
                 } else {
                     self.parse_error = true;
-                    expr(0.0, rhs[2].valid)
+                    expr(0.0, right.valid)
                 }
             }
-            12 => expr(rhs[1].d_value, rhs[1].valid),
             _ => Minor::default(),
         }
     }

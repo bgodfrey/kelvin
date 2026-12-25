@@ -163,7 +163,7 @@ fn msb(value: u32) -> i32 {
 fn mul_div(a: i64, b: i64, c: i64) -> i64 {
     let negative = (a < 0) ^ (b < 0) ^ (c < 0);
     let (a, b, c) = (a.unsigned_abs(), b.unsigned_abs(), c.unsigned_abs());
-    let d = if c > 0 { (a * b + (c >> 1)) / c } else { 0x7FFF_FFFF } as i32 as i64;
+    let d = i64::from(if c > 0 { (a * b + (c >> 1)) / c } else { 0x7FFF_FFFF } as i32);
     if negative { d.wrapping_neg() } else { d }
 }
 
@@ -175,12 +175,12 @@ fn vector_norm_len(vector: &mut Pt) -> i64 {
         if y > 0 {
             vector.y = sy * 0x10000;
         }
-        return y as i64;
+        return i64::from(y);
     } else if y == 0 {
         if x > 0 {
             vector.x = sx * 0x10000;
         }
-        return x as i64;
+        return i64::from(x);
     }
     let estimate = |x: u32, y: u32| if x > y { x + (y >> 1) } else { y + (x >> 1) };
     let mut l = estimate(x, y);
@@ -208,15 +208,15 @@ fn vector_norm_len(vector: &mut Pt) -> i64 {
             break;
         }
     }
-    vector.x = if sx < 0 { -(u as i64) } else { u as i64 };
-    vector.y = if sy < 0 { -(v as i64) } else { v as i64 };
+    vector.x = if sx < 0 { -i64::from(u) } else { i64::from(u) };
+    vector.y = if sy < 0 { -i64::from(v) } else { i64::from(v) };
     let mut l = (0x10000i32.wrapping_add((u.wrapping_mul(x).wrapping_add(v.wrapping_mul(y)) as i32) / 0x10000)) as u32;
     if shift > 0 {
         l = (l + (1 << (shift - 1))) >> shift;
     } else {
         l <<= -shift;
     }
-    l as i64
+    i64::from(l)
 }
 
 impl Outline {

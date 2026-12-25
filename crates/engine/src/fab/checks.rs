@@ -141,10 +141,10 @@ pub(super) fn smallest(board: &Board) -> Smallest {
     let (mut via_drill, mut via_diameter, mut via_ring, mut pad_ring) = (None, None, None, None);
     let (mut pad_drill, mut npth_drill) = (None, None);
     let lower = |slot: &mut Option<i32>, value: i32| *slot = Some(slot.map_or(value, |old: i32| old.min(value)));
-    for item in board.tracks.iter() {
+    for item in &board.tracks {
         match item {
             BoardTrack::Track(segment) if segment.layer.is_copper() => {
-                lower(if matches!(segment.layer, F_CU | B_CU) { &mut outer_track } else { &mut inner_track }, segment.width)
+                lower(if matches!(segment.layer, F_CU | B_CU) { &mut outer_track } else { &mut inner_track }, segment.width);
             }
             BoardTrack::Track(_) => {}
             BoardTrack::Via(via) => {
@@ -269,7 +269,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
         })
         .collect();
     let mut silk_texts: Vec<(String, i32, i32)> = Vec::new();
-    for drawing in board.drawings.iter() {
+    for drawing in &board.drawings {
         match drawing {
             Drawing::Text(text) if on_silk(text.layer) && text.base.visible => {
                 silk_texts.push((
@@ -288,7 +288,7 @@ pub fn board_checks(house: House, board: &Board) -> Vec<Check> {
             _ => {}
         }
     }
-    for footprint in board.footprints.iter() {
+    for footprint in &board.footprints {
         for field in &footprint.fields {
             if on_silk(field.text.layer) && field.text.base.visible {
                 silk_texts.push((

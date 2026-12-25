@@ -153,13 +153,11 @@ impl Ipc2581Writer<'_> {
                         let dielectric = self.append_node(spec, "Dielectric");
                         self.add_attribute(dielectric, "type", "DIELECTRIC_CONSTANT");
                         let property = self.append_node(dielectric, "Property");
-                        let value = self.float_val(prms.epsilon_r);
-                        self.add_attribute(property, "value", &value);
+                        self.add_float_attribute(property, "value", prms.epsilon_r);
                         let dielectric = self.append_node(spec, "Dielectric");
                         self.add_attribute(dielectric, "type", "LOSS_TANGENT");
                         let property = self.append_node(dielectric, "Property");
-                        let value = self.float_val(prms.loss_tangent);
-                        self.add_attribute(property, "value", &value);
+                        self.add_float_attribute(property, "value", prms.loss_tangent);
                     }
                     StackupItemType::Silkscreen => {
                         self.add_attribute(property, "text", &item.type_name);
@@ -178,15 +176,13 @@ impl Ipc2581Writer<'_> {
                             let dielectric = self.append_node(spec, "Dielectric");
                             self.add_attribute(dielectric, "type", "DIELECTRIC_CONSTANT");
                             let property = self.append_node(dielectric, "Property");
-                            let value = self.float_val(prms.epsilon_r);
-                            self.add_attribute(property, "value", &value);
+                            self.add_float_attribute(property, "value", prms.epsilon_r);
                         }
                         if prms.loss_tangent > 0.0 {
                             let dielectric = self.append_node(spec, "Dielectric");
                             self.add_attribute(dielectric, "type", "LOSS_TANGENT");
                             let property = self.append_node(dielectric, "Property");
-                            let value = self.float_val(prms.loss_tangent);
-                            self.add_attribute(property, "value", &value);
+                            self.add_float_attribute(property, "value", prms.loss_tangent);
                         }
                     }
                     StackupItemType::SolderPaste => {}
@@ -237,9 +233,9 @@ impl Ipc2581Writer<'_> {
     pub(super) fn generate_stackup(&mut self, cad_data: NodeId) {
         let has_coating = self.version > 'B' && surface_finish(&self.stackup.finish_type).is_some();
         let stackup_node = self.append_node(cad_data, "Stackup");
-        let thickness = self.float_val(self.scale * build_board_thickness_from_stackup(&self.stackup) as f64);
         self.add_attribute(stackup_node, "name", "Primary_Stackup");
-        self.add_attribute(stackup_node, "overallThickness", &thickness);
+        let thickness = self.scale * f64::from(build_board_thickness_from_stackup(&self.stackup));
+        self.add_float_attribute(stackup_node, "overallThickness", thickness);
         self.add_attribute(stackup_node, "tolPlus", "0.0");
         self.add_attribute(stackup_node, "tolMinus", "0.0");
         self.add_attribute(stackup_node, "whereMeasured", "MASK");
@@ -248,7 +244,7 @@ impl Ipc2581Writer<'_> {
         }
         let group = self.append_node(stackup_node, "StackupGroup");
         self.add_attribute(group, "name", "Primary_Stackup_Group");
-        self.add_attribute(group, "thickness", &thickness);
+        self.add_float_attribute(group, "thickness", thickness);
         self.add_attribute(group, "tolPlus", "0.0");
         self.add_attribute(group, "tolMinus", "0.0");
         let mut sequence = 0;
@@ -272,9 +268,8 @@ impl Ipc2581Writer<'_> {
                 let layer_node = self.append_node(group, "StackupLayer");
                 let spec_name = self.stackup_layer_name(item, sublayer, "SPEC_LAYER");
                 let layer_name = self.stackup_layer_name(item, sublayer, "LAYER");
-                let thickness = self.float_val(self.scale * item.sublayers[0].thickness as f64);
                 self.add_attribute(layer_node, "layerOrGroupRef", &layer_name);
-                self.add_attribute(layer_node, "thickness", &thickness);
+                self.add_float_attribute(layer_node, "thickness", self.scale * f64::from(item.sublayers[0].thickness));
                 self.add_attribute(layer_node, "tolPlus", "0.0");
                 self.add_attribute(layer_node, "tolMinus", "0.0");
                 self.add_attribute(layer_node, "sequence", &sequence.to_string());
@@ -472,8 +467,7 @@ impl Ipc2581Writer<'_> {
             let backdrill = writer.append_node(spec, "Backdrill");
             writer.add_attribute(backdrill, "type", "MAX_STUB_LENGTH");
             let property = writer.append_node(backdrill, "Property");
-            let value = writer.float_val(writer.scale * stub_length as f64);
-            writer.add_attribute(property, "value", &value);
+            writer.add_float_attribute(property, "value", writer.scale * f64::from(stub_length));
             let unit = match writer.units_str {
                 "INCH" => "INCH",
                 _ => "MM",

@@ -119,8 +119,8 @@ pub fn cycle(rules: Rules) -> Rules {
 }
 
 pub fn curve_control_point(source: V2, target: V2) -> [f64; 2] {
-    let span = [f64::from(target.x) - f64::from(source.x), f64::from(target.y) - f64::from(source.y)];
-    [f64::from(source.x) + 0.5 * span[0] - CURVE_BOW * span[1], f64::from(source.y) + 0.5 * span[1] + CURVE_BOW * span[0]]
+    let [span_x, span_y] = [f64::from(target.x) - f64::from(source.x), f64::from(target.y) - f64::from(source.y)];
+    [f64::from(source.x) + 0.5 * span_x - CURVE_BOW * span_y, f64::from(source.y) + 0.5 * span_y + CURVE_BOW * span_x]
 }
 
 fn curve(source: V2, target: V2) -> Vec<[V2; 2]> {
@@ -132,7 +132,7 @@ fn curve(source: V2, target: V2) -> Vec<[V2; 2]> {
         V2::new(at(0).round() as i32, at(1).round() as i32)
     };
     let points: Vec<V2> = (0..=CURVE_SEGMENTS).map(|step| if step == 0 { source } else if step == CURVE_SEGMENTS { target } else { point(step as f64 / CURVE_SEGMENTS as f64) }).collect();
-    points.windows(2).map(|pair| [pair[0], pair[1]]).collect()
+    points.array_windows().map(|&[a, b]| [a, b]).collect()
 }
 
 fn cross(at: V2) -> [[V2; 2]; 2] {

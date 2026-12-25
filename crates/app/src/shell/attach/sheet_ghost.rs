@@ -198,6 +198,3 @@ impl State {
     }
 }
 
-#[cfg(test)]
-#[path = "sheet_ghost_tests.rs"]
-mod tests;

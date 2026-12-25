@@ -187,7 +187,7 @@ fn segments(board: &Board, net: i32) -> Vec<(V2, V2, i32)> {
             Some(mid) => arc_points(track.start, mid, track.end),
             None => vec![track.start, track.end],
         };
-        out.extend(points.windows(2).map(|pair| (pair[0], pair[1], track.width)));
+        out.extend(points.array_windows().map(|&[a, b]| (a, b, track.width)));
     }
     out
 }

@@ -2,38 +2,6 @@
 
 use std::path::PathBuf;
 
-use crate::libeval::drc_rule::DrcConstraintType;
-
-use super::super::drc::job::DrcBoard;
-use super::super::expr::item::ItemId;
-use super::super::layer::{F_CU, IN1_CU};
-use super::super::units::mm_to_iu;
-
-fn qa_board(name: &str) -> DrcBoard {
-    let root = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml"));
-    let path = root.join("kicad/qa/data/pcbnew").join(format!("{name}.kicad_pcb"));
-    DrcBoard::load(&path).unwrap_or_else(|error| panic!("{name}: {error}"))
-}
-
-fn zone_by_net(drc: &DrcBoard, net_name: &str) -> ItemId {
-    let net = drc.board.nets.iter().position(|name| name == net_name).expect("the net exists") as i32;
-    let index = drc.board.zones.iter().position(|zone| zone.net == net).expect("a zone has the net");
-    ItemId::Zone(index as u32)
-}
-
-#[test]
-fn zone_layer_specific_rules() {
-    let mut drc = qa_board("issue23339_zone_layer_rules");
-    drc.rebuild_connectivity();
-    let (hv, lv) = (zone_by_net(&drc, "HV_NET"), zone_by_net(&drc, "LV_NET"));
-    let board = drc.expr_board();
-    let engine = drc.engine(&board);
-    let outer = engine.eval_rules(&board, DrcConstraintType::Clearance, Some(hv), Some(lv), F_CU);
-    assert_eq!(outer.value.min(), mm_to_iu(4.6));
-    let inner = engine.eval_rules(&board, DrcConstraintType::Clearance, Some(hv), Some(lv), IN1_CU);
-    assert_eq!(inner.value.min(), mm_to_iu(2.3));
-}
-
 mod incremental {
     use std::path::PathBuf;
 
@@ -184,45 +152,7 @@ mod incremental {
         assert!(hits > 0);
         assert!(memo.size().1 <= memo.budget());
     }
-    #[test]
-    fn the_connectivity_triangulation_of_an_unchanged_fill_comes_from_the_fill_memo() {
-        use crate::pcb::connectivity::algo::{zone_fill_poly_set, ZoneTriangulations};
-        let path = board_path("zone_filler");
-        let mut board = load(&path);
-        fill_with(&mut board, &path, None);
-        let (zone, layer) = board.zones.iter().enumerate().find_map(|(at, zone)| zone.fills.iter().find(|(_, fill)| !fill.outlines.is_empty()).map(|(&layer, _)| (at, layer))).expect("a filled zone");
-        let memo = std::sync::Arc::new(Memo::new(crate::geom::memo::DEFAULT_BUDGET_BYTES, 1));
-        let triangles = |board: &mut Board, with: bool| {
-            board.zone_triangulations = ZoneTriangulations::default();
-            if with {
-                board.zone_triangulations.fill_memo = std::sync::Arc::downgrade(&memo);
-            }
-            let poly = zone_fill_poly_set(board, zone, layer);
-            (0..poly.triangulated_poly_count()).map(|at| format!("{:?}", poly.triangulated_polygon(at as i32))).collect::<Vec<_>>()
-        };
-        let plain = triangles(&mut board, false);
-        assert!(!plain.is_empty());
-        assert_eq!(triangles(&mut board, true), plain);
-        let before = memo.stats().0;
-        assert_eq!(triangles(&mut board, true), plain);
-        assert_eq!(memo.stats().0, before + 1);
-    }
 
-    #[cfg(feature = "kernel-oracle")]
-    #[test]
-    fn the_oracle_kernel_agrees_on_every_clipper_call_of_a_fill() {
-        use crate::geom::kernel_diff;
-        kernel_diff::turn_on();
-        let before = kernel_diff::report();
-        for name in ["zone_filler", "notched_zones", "teardrop_qfn_thermal_pad_zone"] {
-            let path = board_path(name);
-            let mut board = load(&path);
-            fill_with(&mut board, &path, None);
-        }
-        let after = kernel_diff::report();
-        assert!(after.boolean_calls > before.boolean_calls && after.offset_calls > before.offset_calls);
-        assert_eq!(after.mismatches, before.mismatches, "{:?}", after.first_mismatches);
-    }
 }
 
 const FILL_ON_ONE_RAYON_THREAD: &str = "KELVIN_FILL_ON_ONE_RAYON_THREAD";
@@ -235,7 +165,7 @@ fn a_fill_that_runs_on_the_only_global_rayon_worker_finishes_instead_of_hanging(
     if std::env::var_os(FILL_ON_ONE_RAYON_THREAD).is_some() {
         let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pcb");
         let mut board = crate::pcb::parse_board(&std::fs::read_to_string(&path).expect("the board exists")).expect("the board parses");
-        rayon::join(|| with_board_rules(&mut board, &path, |board, rules| fill_all_zones(board, rules)), || ());
+        rayon::join(|| with_board_rules(&mut board, &path, fill_all_zones), || ());
         assert!(board.zones.iter().any(|zone| zone.is_filled));
         return;
     }

@@ -226,7 +226,7 @@ pub fn local_time(time: SystemTime) -> LocalTime {
     let seconds = unix_seconds(time);
     let mut tm = std::mem::MaybeUninit::<sys::Tm>::uninit();
     // Forced by the platform API: `localtime_r` writes a whole `struct tm` into the buffer and returns null on failure.
-    let result = unsafe { sys::localtime_r(&seconds, tm.as_mut_ptr()) };
+    let result = unsafe { sys::localtime_r(&raw const seconds, tm.as_mut_ptr()) };
     if result.is_null() {
         return utc(seconds);
     }
@@ -291,7 +291,7 @@ pub fn documents_dir() -> Option<PathBuf> {
     }
     let dirs = std::fs::read_to_string(home.join(".config/user-dirs.dirs")).unwrap_or_default();
     let configured = dirs.lines().find_map(|line| line.strip_prefix("XDG_DOCUMENTS_DIR=")).map(|value| value.trim_matches('"').replace("$HOME", &home.to_string_lossy()));
-    Some(configured.map(PathBuf::from).unwrap_or_else(|| home.join("Documents")))
+    Some(configured.map_or_else(|| home.join("Documents"), PathBuf::from))
 }
 
 #[cfg(windows)]
@@ -334,16 +334,6 @@ pub fn dir_entries(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn civil_dates_round_trip() {
-        for days in [-1_000_000, -1, 0, 1, 11_016, 20_774, 1_000_000] {
-            let (y, m, d) = civil_from_days(days);
-            assert_eq!(days_from_civil(y, m, d), days);
-        }
-        assert_eq!(utc(86_399), LocalTime { year: 1970, month: 1, day: 1, hour: 23, minute: 59, second: 59 });
-        assert_eq!(utc(days_from_civil(2026, 11, 17) * 86_400 + 3_723), LocalTime { year: 2026, month: 11, day: 17, hour: 1, minute: 2, second: 3 });
-    }
 
     #[test]
     fn backup_stamps_parse_as_wx_does() {

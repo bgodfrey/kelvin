@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/create_scene.cpp (generateInvCone, appendPostMachiningGeometry,
 // backfillPostMachine and the post-machining parts of generateViaBarrels).
 
+use crate::model3d::glm::at_height;
 use kelvin_engine::pcb::layer::*;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::model3d::viewer::object_2d::Sfvec2f;
@@ -33,8 +34,8 @@ fn generate_inv_cone(dst: &mut TriangleDisplayList, center: Sfvec2f, inner_radiu
     let (inner, outer) = generate_ring(center, inner_radius, outer_radius, nr_sides, false);
     for i in 0..inner.len() - 1 {
         let (vi0, vi1, vo0, vo1) = (inner[i], inner[i + 1], outer[i], outer[i + 1]);
-        dst.layer_top_triangles.add_quad([vi1[0], vi1[1], z_inner_top], [vi0[0], vi0[1], z_inner_top], [vo0[0], vo0[1], z_top], [vo1[0], vo1[1], z_top]);
-        dst.layer_bot_triangles.add_quad([vi1[0], vi1[1], z_bot], [vo1[0], vo1[1], z_bot], [vo0[0], vo0[1], z_bot], [vi0[0], vi0[1], z_bot]);
+        dst.layer_top_triangles.add_quad(at_height(vi1, z_inner_top), at_height(vi0, z_inner_top), at_height(vo0, z_top), at_height(vo1, z_top));
+        dst.layer_bot_triangles.add_quad(at_height(vi1, z_bot), at_height(vo1, z_bot), at_height(vo0, z_bot), at_height(vi0, z_bot));
     }
     dst.add_to_middle_contours_points(&outer, z_bot, z_top, true, None);
     dst.add_to_middle_contours_points(&inner, z_bot, z_inner_top, false, None);
@@ -73,7 +74,7 @@ pub(super) fn append_post_machining_geometry(adapter: &BoardAdapter, dst: &mut T
     }
     let (inner_top, outer_top) = generate_ring(at.center, radius, radius + plating_thickness_3d, nr_segments, false);
     let (inner_bot, outer_bot) = generate_ring(at.center, at.hole_inner_radius, at.hole_inner_radius + plating_thickness_3d, nr_segments, false);
-    let point = |v: Sfvec2f, z: f32| [v[0], v[1], z];
+    let point = |v: Sfvec2f, z: f32| at_height(v, z);
     for i in 0..inner_top.len() - 1 {
         dst.layer_middle_contours_quads.add_quad(point(inner_top[i + 1], z_top), point(inner_top[i], z_top), point(inner_bot[i], z_bot), point(inner_bot[i + 1], z_bot));
         dst.layer_middle_contours_quads.add_quad(point(outer_top[i + 1], z_top), point(outer_top[i], z_top), point(outer_bot[i], z_bot), point(outer_bot[i + 1], z_bot));

@@ -96,7 +96,7 @@ settings_struct! {
         param export_image_resolution_units: i32 = Param::new("export_image.resolution_units", 0),
         param export_image_lock_aspect_ratio: bool = Param::new("export_image.lock_aspect_ratio", true),
         param use_stackup_colors: bool = Param::new("use_stackup_colors", true),
-        param current_layer_preset: String = Param::new("current_layer_preset", "legacy_preset_flag".to_string()),
+        param current_layer_preset: String = Param::text("current_layer_preset", "legacy_preset_flag"),
         param render_show_user1: bool = Param::new("render.show_user1", false),
         param render_show_user2: bool = Param::new("render.show_user2", false),
         param render_show_user3: bool = Param::new("render.show_user3", false),

@@ -66,11 +66,11 @@ pub fn label_pen_width(label: &Label, ctx: &PlotContext) -> i32 {
 }
 
 fn text_offset(text: &EdaText, ctx: &PlotContext) -> i32 {
-    ki_round(ctx.render.text_offset_ratio * text.size.y as f64)
+    ki_round(ctx.render.text_offset_ratio * f64::from(text.size.y))
 }
 
 fn label_box_expansion(text: &EdaText, ctx: &PlotContext) -> i32 {
-    ki_round(ctx.render.label_size_ratio * text.size.y as f64)
+    ki_round(ctx.render.label_size_ratio * f64::from(text.size.y))
 }
 
 pub fn label_shown_text(label: &Label, ctx: &PlotContext) -> String {
@@ -92,7 +92,7 @@ pub fn schematic_text_offset(label: &Label, ctx: &PlotContext) -> V2 {
     match label.kind {
         LabelKind::Global => {
             let mut horiz = label_box_expansion(text, ctx);
-            let vert = (text.size.y as f64 * 0.0715) as i32;
+            let vert = (f64::from(text.size.y) * 0.0715) as i32;
             if matches!(label.shape, LabelShape::Input | LabelShape::Bidi | LabelShape::TriState) {
                 horiz += text.size.y * 3 / 4;
             }

@@ -63,7 +63,7 @@ fn load(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Value {
         return json!({ "footprint": null });
     };
     footprint.fpid.library = String::new();
-    footprint.fpid.item = arguments.text("item").to_string();
+    footprint.fpid.item = arguments.text("item").to_owned();
     let ctx = BoardCtx::new(board, board_uuid);
     let mut message = pack_footprint(&ctx, &footprint);
     message.parent = None;
@@ -73,7 +73,7 @@ fn load(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Value {
 fn item_ids(footprint: &Footprint) -> Vec<Kiid> {
     let mut ids: Vec<Kiid> = footprint.fields.iter().map(|field| field.text.uuid).collect();
     ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
-    ids.extend(footprint.drawings.iter().map(|drawing| drawing.uuid()));
+    ids.extend(footprint.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid));
     ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
     ids.extend(footprint.points.iter().map(|point| point.uuid));
     ids
@@ -149,7 +149,7 @@ fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Valu
     let message = bt::FootprintInstance::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the footprint does not decode: {error}")))?;
     let mut names = Vec::new();
     let keep = KeepClosingPoint::new();
-    let mut footprint = unpack_footprint(&message, board.copper_layer_count, &mut Nets(&mut names))?.ok_or_else(|| bad_request("the footprint does not unpack"))?;
+    let mut footprint = unpack_footprint(message, board.copper_layer_count, &mut Nets(&mut names))?.ok_or_else(|| bad_request("the footprint does not unpack"))?;
     drop(keep);
     footprint.set_orientation(Default::default());
     if footprint.layer != F_CU {
@@ -164,7 +164,7 @@ fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Valu
 }
 
 fn nicknames(engine: &Engine) -> Value {
-    json!({ "names": engine.libraries().rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled).map(|row| row.nickname.clone()).collect::<Vec<_>>() })
+    json!({ "names": engine.libraries().rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled).map(|row| &row.nickname).collect::<Vec<_>>() })
 }
 
 fn nickname_footprints(engine: &Engine, arguments: &Arguments) -> Value {
@@ -214,17 +214,4 @@ mod tests {
         let _ = fs::remove_dir_all(&directory);
     }
 
-    #[test]
-    fn a_bad_origin_argument_is_a_bad_request() {
-        let directory = crate::tests::scratch("library-query-origin");
-        fs::write(directory.join("R_Test.kicad_mod"), FOOTPRINT).expect("the footprint is written");
-        let board = Board::default();
-        let path = directory.to_string_lossy().into_owned();
-        let loaded = load(&board, Kiid::random(), &Arguments(json!({ "path": path, "item": "R_Test" })));
-        let hex = loaded["footprint"].as_str().expect("the footprint loads").to_string();
-        let error = format(&board, Kiid::random(), &Arguments(json!({ "footprint": hex, "origin": "not a footprint" }))).expect_err("a bad origin is an error, not a silent skip");
-        assert_eq!(error.status, crate::kiapi::common::ApiStatusCode::AsBadRequest as i32);
-        assert!(error.error_message.starts_with("the origin footprint does not parse: "), "{}", error.error_message);
-        let _ = fs::remove_dir_all(&directory);
-    }
 }

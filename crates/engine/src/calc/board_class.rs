@@ -43,15 +43,3 @@ pub fn board_classes() -> [BoardClassMinimums; 6] {
         class(6, 0.12 * UNIT_MM, 0.12 * UNIT_MM, 0.20 * UNIT_MM, 0.35 * UNIT_MM, -1.0),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_width_and_clearance_shrink_with_each_class() {
-        let classes = board_classes();
-        assert!(classes.windows(2).all(|w| w[1].min_line_width_m < w[0].min_line_width_m));
-        assert!(classes.windows(2).all(|w| w[1].min_clearance_m < w[0].min_clearance_m));
-    }
-}

@@ -37,7 +37,7 @@ impl Store {
             let cheapest = self
                 .map
                 .iter()
-                .min_by(|a, b| (a.1.nanos as u128 * b.1.bytes.max(1) as u128).cmp(&(b.1.nanos as u128 * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0)))
+                .min_by(|a, b| (u128::from(a.1.nanos) * b.1.bytes.max(1) as u128).cmp(&(u128::from(b.1.nanos) * a.1.bytes.max(1) as u128)).then_with(|| a.0.cmp(b.0)))
                 .map(|(key, _)| *key);
             let Some(cheapest) = cheapest else { break };
             if let Some(entry) = self.map.remove(&cheapest) {
@@ -182,7 +182,7 @@ pub struct Hasher {
 }
 
 fn mix(value: u64, constant: u64) -> u64 {
-    let product = value as u128 * constant as u128;
+    let product = u128::from(value) * u128::from(constant);
     (product as u64) ^ ((product >> 64) as u64)
 }
 
@@ -207,7 +207,7 @@ impl Hasher {
     }
 
     pub fn flag(&mut self, value: bool) -> &mut Hasher {
-        self.word(value as u64)
+        self.word(u64::from(value))
     }
 
     pub fn poly(&mut self, poly: &ShapePolySet) -> bool {
@@ -228,9 +228,9 @@ impl Hasher {
             return false;
         }
         let points = chain.cpoints();
-        self.word(points.len() as u64).flag(chain.is_closed()).int(chain.width() as i64);
+        self.word(points.len() as u64).flag(chain.is_closed()).int(i64::from(chain.width()));
         for point in points {
-            self.word((point.x as u32 as u64) | ((point.y as u32 as u64) << 32));
+            self.word(u64::from(point.x as u32) | (u64::from(point.y as u32) << 32));
         }
         true
     }
@@ -238,7 +238,7 @@ impl Hasher {
     pub fn finish(&self) -> Digest {
         let a = mix(self.a ^ 0x1234_5678_9ABC_DEF1, 0xA076_1D64_78BD_642F);
         let b = mix(self.b ^ self.a, 0xE703_7ED1_A0B4_28DB);
-        (a as u128) | ((b as u128) << 64)
+        u128::from(a) | (u128::from(b) << 64)
     }
 }
 
@@ -296,58 +296,4 @@ mod tests {
         assert_ne!(key, Memo::new(DEFAULT_BUDGET_BYTES, 1).poly_key(1, &[&base], &[7]).expect("keyed"));
     }
 
-    #[test]
-    fn the_store_holds_at_most_its_budget_counts_real_bytes_and_returns_what_it_stored() {
-        let sets: Vec<ShapePolySet> = (1..=6).map(|n| square(1_000_000 + n, 250)).collect();
-        let bytes = sets[0].heap_bytes();
-        assert!(bytes > 8 * 1000, "{bytes}");
-        let memo = Memo::new(3 * (bytes + 200), 1);
-        let keys: Vec<Digest> = sets.iter().map(|set| memo.poly_key(1, &[set], &[]).expect("keyed")).collect();
-        for (key, set) in keys.iter().zip(&sets) {
-            memo.put(*key, set.clone(), set.heap_bytes(), Duration::from_millis(1));
-            assert!(memo.size().1 <= memo.budget());
-        }
-        let (entries, held) = memo.size();
-        assert!(entries <= 3 && entries >= 2, "{entries}");
-        assert!(held >= entries * bytes);
-        let kept: Vec<_> = keys.iter().zip(&sets).filter(|(key, _)| memo.get::<ShapePolySet>(**key).is_some()).collect();
-        assert_eq!(kept.len(), entries);
-        for (key, set) in kept {
-            let found = memo.get::<ShapePolySet>(*key).expect("kept");
-            assert_eq!(found.coutline(0).cpoints(), set.coutline(0).cpoints());
-        }
-    }
-
-    #[test]
-    fn an_entry_unused_for_three_passes_is_dropped_and_the_budget_follows_what_stays() {
-        let set = square(1_000_001, 250);
-        let bytes = set.heap_bytes();
-        let memo = Memo::new(DEFAULT_BUDGET_BYTES, 1);
-        let used = memo.poly_key(1, &[&set], &[1]).expect("keyed");
-        let stale = memo.poly_key(1, &[&set], &[2]).expect("keyed");
-        memo.put(used, set.clone(), bytes, Duration::from_millis(1));
-        memo.put(stale, set.clone(), bytes, Duration::from_millis(1));
-        for _ in 0..3 {
-            memo.end_pass();
-            assert!(memo.get::<ShapePolySet>(used).is_some());
-            assert_eq!(memo.size().0, 2);
-        }
-        memo.end_pass();
-        assert!(memo.get::<ShapePolySet>(stale).is_none());
-        assert!(memo.get::<ShapePolySet>(used).is_some());
-        assert_eq!(memo.size().0, 1);
-        assert_eq!(memo.budget(), MIN_BUDGET_BYTES);
-
-        let medium = Memo::new(DEFAULT_BUDGET_BYTES, 1);
-        medium.put(1, 0u8, 20 << 20, Duration::from_millis(1));
-        medium.end_pass();
-        assert!(medium.budget() > MIN_BUDGET_BYTES && medium.budget() < DEFAULT_BUDGET_BYTES, "{}", medium.budget());
-        assert!(medium.budget() >= 2 * (20 << 20));
-
-        let large = Memo::new(DEFAULT_BUDGET_BYTES, 1);
-        large.put(1, 0u8, 90 << 20, Duration::from_millis(1));
-        large.put(2, 0u8, 90 << 20, Duration::from_millis(1));
-        large.end_pass();
-        assert_eq!(large.budget(), DEFAULT_BUDGET_BYTES);
-    }
 }

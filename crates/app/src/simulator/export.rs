@@ -62,7 +62,7 @@ impl State {
     pub fn simulator_export_schematic(&mut self) {
         let Some(png) = self.simulator_plot_png() else { return };
         let (Some(document), Some(canvas)) = (crate::shell::palette::form::sheet_of(self).0, self.simulator.as_ref().map(|_| self.canvases.get(crate::shell::SHEET))) else { return };
-        let at = canvas.map(|canvas| json!([canvas.center[0].round() as i64, canvas.center[1].round() as i64])).unwrap_or_else(|| json!([0, 0]));
+        let at = canvas.map_or_else(|| json!([0, 0]), |canvas| json!([canvas.center[0].round() as i64, canvas.center[1].round() as i64]));
         self.engine_call(kelvin_engine::core::Call { command: "clipboard.paste".into(), args: json!({ "document": document, "text": image::image_item(&png), "at": at }) });
         let added: std::collections::HashSet<_> = std::mem::take(&mut self.last_added).into_iter().collect();
         if !added.is_empty() {

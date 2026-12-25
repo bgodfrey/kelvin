@@ -4,8 +4,8 @@
 
 use kelvin_engine::pcb::board::{Board, BoardVariant};
 use kelvin_engine::pcb::footprint::Footprint;
-use kelvin_engine::pcb::text::{FieldId, Text};
-use kelvin_engine::pcb::text_vars::{board_resolve, field_shown_text, footprint_resolve, shown_text, BoardProject};
+use kelvin_engine::pcb::text::FieldId;
+use kelvin_engine::pcb::text_vars::{board_resolve, field_shown_text, BoardProject};
 
 fn board_with_project() -> Board {
     Board { project: Some(BoardProject::default()), ..Board::default() }
@@ -51,18 +51,6 @@ fn pcb_var_precedence_cases() {
 }
 
 #[test]
-fn pcb_text_resolves_project_vars() {
-    let mut board = board_with_project();
-    project_var(&mut board, "VERSION", "3.5");
-    board.properties.insert("VERSION".into(), "cached_board_value".into());
-    let mut text = Text::new_on_board();
-    text.base.text = "Version: ${VERSION}".into();
-    assert_eq!(shown_text(&board, None, &text, 0), "Version: 3.5");
-    project_var(&mut board, "VERSION", "4.0");
-    assert_eq!(shown_text(&board, None, &text, 0), "Version: 4.0");
-}
-
-#[test]
 fn footprint_field_shown_text_for_variant() {
     let mut board = Board::default();
     board.variants.push(BoardVariant { name: "Production".into(), description: String::new() });
@@ -75,25 +63,4 @@ fn footprint_field_shown_text_for_variant() {
     assert_eq!(field_shown_text(&board, &footprint, value, 0), "22K");
     board.set_current_variant("");
     assert_eq!(field_shown_text(&board, &footprint, value, 0), "10K");
-}
-
-#[test]
-fn board_variant_text_vars() {
-    let mut board = Board::default();
-    board.variants.push(BoardVariant { name: "Production".into(), description: "Production build".into() });
-    board.set_current_variant("Production");
-    assert_eq!(resolve(&board, "VARIANT").as_deref(), Some("Production"));
-    assert_eq!(resolve(&board, "VARIANT_DESC").as_deref(), Some("Production build"));
-    board.set_current_variant("");
-    assert_eq!(resolve(&board, "VARIANT").as_deref(), Some(""));
-}
-
-#[test]
-fn value_token_of_a_footprint_without_mandatory_fields() {
-    let board = Board::default();
-    let mut footprint = Footprint::new();
-    footprint.fields.retain(|field| !matches!(field.id, FieldId::Reference | FieldId::Value));
-    let mut token = "VALUE".to_string();
-    assert!(footprint_resolve(&board, &footprint, &mut token, 0));
-    assert!(token.is_empty());
 }

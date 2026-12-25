@@ -54,11 +54,11 @@ fn load(s: &State, form: &mut Form) {
 }
 
 fn field_names(s: &State, library: &str, symbol: &str) -> Vec<String> {
-    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name()).collect();
+    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name().to_owned()).collect();
     let Some(lib) = s.engine.as_ref().and_then(|engine| engine.design().library_view(library).ok()) else { return names };
     let Some(own) = lib.symbol(symbol) else { return names };
     let mut others = BTreeSet::new();
-    let mut collect = |fields: &[kelvin_engine::sch::field::Field]| others.extend(fields.iter().filter(|field| !field.id.is_mandatory()).map(|field| field.display_name()));
+    let mut collect = |fields: &[kelvin_engine::sch::field::Field]| others.extend(fields.iter().filter(|field| !field.id.is_mandatory()).map(|field| field.display_name().into_owned()));
     if let Some(parent) = lib.symbol(&own.parent_name) {
         collect(&lib.flatten(parent).fields);
     }

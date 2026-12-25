@@ -16,9 +16,9 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
         d.source = s.board().and_then(|board| board.zones.first().map(|zone| zone.uuid));
         s.set_selection(d.source.into_iter().collect());
     }
-    let centre = s.canvases[s.ui.view.canvas()].center;
+    let [centre_x, centre_y] = s.canvases[s.ui.view.canvas()].center;
     let unit = if s.ui.view == View::Footprint { 2e5 } else { 1e6 };
-    let at = |x: f64, y: f64| V2::new((centre[0] + x * unit) as i32, (centre[1] + y * unit) as i32);
+    let at = |x: f64, y: f64| V2::new((centre_x + x * unit) as i32, (centre_y + y * unit) as i32);
     match (state, kind) {
         ("idle", _) => {}
         ("settings", _) => d.points = vec![at(-14.0, -6.0)],

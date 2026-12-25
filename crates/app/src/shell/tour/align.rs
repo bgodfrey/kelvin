@@ -64,18 +64,18 @@ pub fn union_extent(anchors: &Anchors, board: (V2, V2), sheet: (V2, V2)) -> [f64
     [board[0].min(sheet[0]), board[1].min(sheet[1]), board[2].max(sheet[2]), board[3].max(sheet[3])]
 }
 
-pub fn fit(anchors: &Anchors, extent: [f64; 4], slot: [f64; 2], docked: [f64; 2], insets: Insets) -> Layout {
+pub fn fit(anchors: &Anchors, extent: [f64; 4], [slot_x, slot_y]: [f64; 2], [docked_x, docked_y]: [f64; 2], insets: Insets) -> Layout {
     let (width, height) = ((extent[2] - extent[0]).max(1.0), (extent[3] - extent[1]).max(1.0));
-    let full = [insets.left, insets.top, slot[0] - insets.right, slot[1] - insets.bottom];
-    let narrow = [insets.left, insets.top, docked[0] - insets.right, docked[1] - insets.bottom];
+    let full = [insets.left, insets.top, slot_x - insets.right, slot_y - insets.bottom];
+    let narrow = [insets.left, insets.top, docked_x - insets.right, docked_y - insets.bottom];
     let k = ((narrow[2] - narrow[0]).max(1.0) / width).min((narrow[3] - narrow[1]).max(1.0) / height).clamp(1e-7, MAX_POINTS_PER_NM);
-    let half = [width * k / 2.0, height * k / 2.0];
+    let [half_x, half_y] = [width * k / 2.0, height * k / 2.0];
     let centre = [
-        ((full[0] + full[2]) / 2.0).clamp(narrow[0] + half[0], (narrow[2] - half[0]).max(narrow[0] + half[0])),
-        ((full[1] + full[3]) / 2.0).clamp(narrow[1] + half[1], (narrow[3] - half[1]).max(narrow[1] + half[1])),
+        ((full[0] + full[2]) / 2.0).clamp(narrow[0] + half_x, (narrow[2] - half_x).max(narrow[0] + half_x)),
+        ((full[1] + full[3]) / 2.0).clamp(narrow[1] + half_y, (narrow[3] - half_y).max(narrow[1] + half_y)),
     ];
     let middle = [(extent[0] + extent[2]) / 2.0, (extent[1] + extent[3]) / 2.0];
-    let at = |board: [f64; 2]| [centre[0] + (board[0] - middle[0]) * k, centre[1] + (board[1] - middle[1]) * k];
+    let at = |[board_x, board_y]: [f64; 2]| [centre[0] + (board_x - middle[0]) * k, centre[1] + (board_y - middle[1]) * k];
     Layout { board_per_nm: k, window: [at(anchors.board[0]), at(anchors.board[1])] }
 }
 

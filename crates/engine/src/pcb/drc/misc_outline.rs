@@ -21,19 +21,19 @@ const DEFAULT_CHAINING_EPSILON_MM: f64 = 0.01;
 fn edge_shapes<'a>(run: &DrcRun<'a>) -> Vec<(ItemId, &'a EdaShape)> {
     let pcb = run.board.board;
     let mut shapes = Vec::new();
-    for (f, footprint) in pcb.footprints.iter().enumerate() {
-        for (d, drawing) in footprint.drawings.iter().enumerate() {
+    for (f, footprint) in (0..).zip(pcb.footprints.iter()) {
+        for (d, drawing) in (0..).zip(footprint.drawings.iter()) {
             if let Drawing::Shape(shape) = drawing {
                 if shape.layer == EDGE_CUTS {
-                    shapes.push((ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }, &shape.base));
+                    shapes.push((ItemId::FpDrawing { footprint: f, drawing: d }, &shape.base));
                 }
             }
         }
     }
-    for (d, drawing) in pcb.drawings.iter().enumerate() {
+    for (d, drawing) in (0..).zip(pcb.drawings.iter()) {
         if let Drawing::Shape(shape) = drawing {
             if shape.layer == EDGE_CUTS {
-                shapes.push((ItemId::Drawing(d as u32), &shape.base));
+                shapes.push((ItemId::Drawing(d), &shape.base));
             }
         }
     }
@@ -107,7 +107,7 @@ fn outline_marker(run: &DrcRun, shapes: &[(ItemId, &EdaShape)], error: OutlineEr
     let items: Vec<ItemId> = pair.map(|(ii, jj)| vec![shapes[ii].0, shapes[jj].0]).unwrap_or_default();
     let mut violation = run.item(DrcCode::InvalidOutline, &items, marker_pos, EDGE_CUTS);
     if pair.is_some() && used_gap {
-        violation.set_error_detail(&format!("{} (gap {})", error.message, run.message_text(gap as f64)));
+        violation.set_error_detail(&format!("{} (gap {})", error.message, run.message_text(f64::from(gap))));
     } else {
         violation.set_error_detail(&error.message);
     }

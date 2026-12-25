@@ -228,7 +228,7 @@ impl PdfStrokeFontSubset {
         buffer.push_str("endcodespacerange\n");
         let _ = writeln!(buffer, "{mapping_count} beginbfchar");
         for glyph in self.glyphs.iter().filter(|glyph| glyph.code != 0) {
-            let _ = writeln!(buffer, "<{:02X}> <{}>", glyph.code, format_unicode_hex(glyph.unicode as u32));
+            let _ = writeln!(buffer, "<{:02X}> <{}>", glyph.code, format_unicode_hex(u32::from(glyph.unicode)));
         }
         buffer.push_str("endbfchar\n");
         buffer.push_str("endcmap\n");
@@ -240,7 +240,7 @@ impl PdfStrokeFontSubset {
 
     fn glyph_index_for_unicode(&self, code: u16) -> usize {
         let question = ('?' as i32 - ' ' as i32) as usize;
-        let value = code as i32;
+        let value = i32::from(code);
         if value < ' ' as i32 {
             return question;
         }
@@ -299,13 +299,13 @@ impl PdfStrokeFontManager {
     fn ensure_subset_for_glyph(&mut self, code: u16, stroke_width: i32, font_width: i32, font_height: i32, bold: bool, italic: bool) -> SubsetId {
         let (abs_stroke, abs_width, abs_height) = (stroke_width.abs(), font_width.abs(), font_height.abs());
         let width_factor = if abs_stroke > 0 && abs_height > 0 {
-            abs_stroke as f64 / abs_height as f64
+            f64::from(abs_stroke) / f64::from(abs_height)
         } else if bold {
             PDF_STROKE_FONT_WIDTH_FACTOR * PDF_STROKE_FONT_BOLD_MULTIPLIER
         } else {
             PDF_STROKE_FONT_WIDTH_FACTOR
         };
-        let aspect_ratio = if abs_height > 0 && abs_width > 0 { abs_width as f64 / abs_height as f64 } else { 1.0 };
+        let aspect_ratio = if abs_height > 0 && abs_width > 0 { f64::from(abs_width) / f64::from(abs_height) } else { 1.0 };
         let key = Self::style_key(bold, italic, stroke_width, font_width, font_height);
         let group = self.style_groups.entry(key).or_default();
         if let Some(index) = group.iter().position(|subset| subset.contains(code)) {

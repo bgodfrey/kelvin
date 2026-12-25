@@ -100,7 +100,7 @@ fn lib_item_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
                 renew_ids(&mut symbol);
                 symbol.items
             }
-            None => return Err(CommandError::argument("text", "the text holds no (symbol ...) list".to_string())),
+            None => return Err(CommandError::bad_argument("text", "the text holds no (symbol ...) list")),
         },
         Err(_) => {
             let shown: String = if text.chars().count() > PASTE_TEXT_LIMIT { text.chars().take(PASTE_TEXT_LIMIT).chain("...".chars()).collect() } else { text.to_owned() };

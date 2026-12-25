@@ -171,7 +171,7 @@ fn selection(commit: &Commit, ids: &[Kiid]) -> Result<Vec<(Kiid, Shape)>, Comman
     let kept: Vec<Kiid> = shapes.iter().map(|(id, _)| *id).collect();
     refuse_locked(commit, &kept)?;
     if shapes.is_empty() {
-        return Err(CommandError::argument("ids", "no graphic polygon, rectangle or circle among the ids".to_string()));
+        return Err(CommandError::bad_argument("ids", "no graphic polygon, rectangle or circle among the ids"));
     }
     let last = shapes.len() - 1;
     shapes.swap(0, last);

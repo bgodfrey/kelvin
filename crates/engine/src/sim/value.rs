@@ -324,32 +324,3 @@ pub fn format_g_precision(value: f64, precision: usize) -> String {
     }
     crate::plot::fmt::general(value, precision)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn g_format() {
-        assert_eq!(format_g(150.00000000000003), "150");
-        assert_eq!(format_g(1e12), "1e+12");
-        assert_eq!(format_g(1e-7), "1e-07");
-        assert_eq!(format_g(0.0001), "0.0001");
-        assert_eq!(format_g(123456.0), "123456");
-        assert_eq!(format_g(1234567.0), "1.23457e+06");
-        assert_eq!(format_g(2.5), "2.5");
-    }
-
-    #[test]
-    fn notation() {
-        assert_eq!(to_spice("1.5M"), "1.5Meg");
-        assert_eq!(to_spice("10k"), "10k");
-        assert_eq!(to_spice("2.52e-9"), "2.52n");
-        assert_eq!(convert_notation("1.5Meg", Notation::Spice, Notation::Si), "1.5M");
-        assert_eq!(convert_notation("10uF", Notation::Spice, Notation::Si), "10u");
-        assert_eq!(to_spice("abc"), "abc");
-        assert_eq!(to_double("1k", f64::NAN), 1000.0);
-        assert_eq!(to_int("2k", -1), 2000);
-        assert_eq!(normalize(1500.0), "1.5k");
-    }
-}

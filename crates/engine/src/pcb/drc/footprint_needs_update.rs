@@ -18,7 +18,7 @@ const EPSILON: i32 = 10;
 const EPSILON_D: f64 = 0.000010;
 
 pub(super) fn differs_pt(a: V2, b: V2) -> bool {
-    (a.x as i64 - b.x as i64).abs() > EPSILON as i64 || (a.y as i64 - b.y as i64).abs() > EPSILON as i64
+    (i64::from(a.x) - i64::from(b.x)).abs() > i64::from(EPSILON) || (i64::from(a.y) - i64::from(b.y)).abs() > i64::from(EPSILON)
 }
 
 pub(super) fn differs_d(a: f64, b: f64) -> bool {
@@ -92,8 +92,8 @@ fn geometry_differs(a: &EdaShape, b: &EdaShape) -> bool {
                 return true;
             }
             let (a_mid, b_mid) = (a.arc_mid(), b.arc_mid());
-            let (dx, dy) = ((a_mid.x - b_mid.x) as f64, (a_mid.y - b_mid.y) as f64);
-            dx.hypot(dy) > mm_to_iu(0.0005) as f64
+            let (dx, dy) = (f64::from(a_mid.x - b_mid.x), f64::from(a_mid.y - b_mid.y));
+            dx.hypot(dy) > f64::from(mm_to_iu(0.0005))
         }
         ShapeType::Bezier => differs_pt(a.start, b.start) || differs_pt(a.end, b.end) || differs_pt(a.bezier_c1, b.bezier_c1) || differs_pt(a.bezier_c2, b.bezier_c2),
         ShapeType::Poly => polygons_differ(a, b),

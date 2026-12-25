@@ -210,13 +210,15 @@ fn key(picker: &Picker) -> Key<'_> {
         Picker::RepeatItems { .. } => Key::Snapshot("repeat", 0),
         Picker::SchEmbeddedFiles { .. } => Key::Snapshot("sch_embedded_files", 0),
         Picker::Library { index, .. } => Key::Snapshot("library", *index),
+        Picker::Schematic { .. } => Key::Snapshot("schematic", 0),
     }
 }
 
 fn overlap(a: &[Picker], b: &[Picker]) -> bool {
     let counts = |picker: &&Picker| !matches!(picker, Picker::RepeatItems { .. } | Picker::BoardMarkers { .. } | Picker::Nets { .. });
     let mine: BTreeSet<Key> = a.iter().filter(counts).map(key).collect();
-    b.iter().filter(counts).any(|picker| mine.contains(&key(picker)))
+    let whole = |pickers: &[Picker]| pickers.iter().any(|picker| matches!(picker, Picker::Schematic { .. }));
+    whole(a) || whole(b) || b.iter().filter(counts).any(|picker| mine.contains(&key(picker)))
 }
 
 fn dependents(stack: &[Entry], index: usize, all: bool) -> Vec<usize> {

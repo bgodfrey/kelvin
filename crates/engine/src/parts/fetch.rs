@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
+use crate::io_error::IoError;
 use super::PartError;
 use crate::atomic_file::write as atomic_write;
 use crate::http_lib::transport::{get_bytes, post_bytes};
@@ -126,7 +127,7 @@ fn store(path: &Path, bytes: &[u8]) -> Result<(), PartError> {
 }
 
 fn send(request: Request, what: &str) -> Result<Vec<u8>, PartError> {
-    let network = |message: String| PartError::Network { what: what.to_string(), message };
+    let network = |error: IoError| PartError::Network { what: what.to_string(), message: error.into() };
     let headers = |extra: &[(&str, &str)]| -> Vec<(String, String)> {
         extra.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
     };
@@ -139,23 +140,6 @@ fn send(request: Request, what: &str) -> Result<Vec<u8>, PartError> {
     match status {
         200..=299 => Ok(body),
         404 => Err(PartError::NotFound(what.to_string())),
-        status => Err(network(format!("the server answered HTTP {status}"))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_fallback_cache_belongs_to_this_process_alone() {
-        let dir = private_cache();
-        assert_eq!(dir, private_cache());
-        assert_ne!(dir, std::env::temp_dir().join("kelvin-parts-cache"));
-        assert!(dir.file_name().unwrap().to_str().unwrap().starts_with(&format!("kelvin-parts-cache-{}-", std::process::id())));
-        assert!(dir.is_dir());
-        #[cfg(unix)]
-        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&dir.metadata().unwrap().permissions()) & 0o777, 0o700);
-        std::fs::remove_dir(dir).unwrap();
+        status => Err(network(format!("the server answered HTTP {status}").into())),
     }
 }

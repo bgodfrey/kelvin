@@ -18,6 +18,15 @@ fn corners(bbox: &Box2I) -> ([i32; 2], [i32; 2]) {
     ([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()])
 }
 
+fn corners_gap(a_min: &[i32; 2], a_max: &[i32; 2], b_min: &[i32; 2], b_max: &[i32; 2]) -> i64 {
+    (0..2).map(|axis| (i64::from(b_min[axis]) - i64::from(a_max[axis])).max(i64::from(a_min[axis]) - i64::from(b_max[axis]))).fold(0, i64::max)
+}
+
+pub fn box_gap(a: &Box2I, b: &Box2I) -> i64 {
+    let ((a_min, a_max), (b_min, b_max)) = (corners(a), corners(b));
+    corners_gap(&a_min, &a_max, &b_min, &b_max)
+}
+
 impl<T: Copy + PartialEq> ShapeIndex<T> {
     pub fn add(&mut self, shape: T, bbox: &Box2I) {
         let (min, max) = corners(bbox);
@@ -33,10 +42,10 @@ impl<T: Copy + PartialEq> ShapeIndex<T> {
         self.tree.remove_all();
     }
 
-    pub fn query(&self, shape: &ShapeRef<'_>, min_distance: i32, visitor: impl FnMut(T) -> bool) -> i32 {
-        let mut bbox = shape.bbox(0);
-        bbox.inflate_by(min_distance);
-        let (min, max) = corners(&bbox);
-        self.tree.search(min, max, visitor)
+    pub fn query(&self, shape: &ShapeRef<'_>, min_distance: i32, mut visitor: impl FnMut(T, i64) -> bool) -> i32 {
+        let bbox = shape.bbox(0);
+        let (near_min, near_max) = corners(&bbox);
+        let (min, max) = corners(&bbox.inflated_by(min_distance));
+        self.tree.search_boxes(min, max, |item, item_min, item_max| visitor(item, corners_gap(&near_min, &near_max, item_min, item_max)))
     }
 }

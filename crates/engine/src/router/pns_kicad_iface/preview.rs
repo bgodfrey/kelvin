@@ -39,48 +39,56 @@ impl KicadIface<'_> {
         self.preview.borrow().clone()
     }
 
+    pub(in crate::router) fn drawn<'i>(&self, items: impl Iterator<Item = ItemRef<'i>>) -> Preview {
+        Preview { items: items.filter_map(|item| self.drawing(item, 0, false, 0)).collect(), hidden: Vec::new() }
+    }
+
     pub(super) fn record_display(&self, item: ItemRef<'_>, clearance: i32, edit: bool, flags: i32) {
+        self.preview.borrow_mut().items.extend(self.drawing(item, clearance, edit, flags));
+    }
+
+    fn drawing(&self, item: ItemRef<'_>, clearance: i32, edit: bool, flags: i32) -> Option<PreviewItem> {
         if item.is_virtual() {
-            return;
+            return None;
         }
         let kind = item.kind();
         let (shape, layer) = match kind {
             LINE_T => {
-                let Some(line) = item.as_line().filter(|line| line.segment_count() > 0) else { return };
+                let Some(line) = item.as_line().filter(|line| line.segment_count() > 0) else { return None };
                 (PreviewShape::Chain { points: line.line.cpoints().to_vec(), width: line.width() }, item.layer())
             }
             SEGMENT_T => (PreviewShape::Chain { points: vec![item.anchor(0), item.anchor(1)], width: item.width() }, item.layer()),
             ARC_T => {
-                let Some(arc) = item.as_arc() else { return };
+                let Some(arc) = item.as_arc() else { return None };
                 let points = arc.arc.convert_to_polyline(self.rules.design().max_error, None).cpoints().to_vec();
                 (PreviewShape::Chain { points, width: item.width() }, item.layer())
             }
             VIA_T => {
-                let Some(via) = item.as_via() else { return };
+                let Some(via) = item.as_via() else { return None };
                 let diameter = via.unique_shape_layers().into_iter().map(|layer| via.diameter(layer)).max().unwrap_or(0);
                 (PreviewShape::Via { center: via.pos, diameter, drill: via.drill }, item.layer())
             }
             SOLID_T => {
                 let layer = item.layer();
-                let Some(solid) = item.shape(layer) else { return };
+                let Some(solid) = item.shape(layer) else { return None };
                 let mut polygon = ShapePolySet::new();
                 solid.transform_to_polygon(&mut polygon, self.rules.design().max_error, ErrorLoc::Inside);
                 let outlines: Vec<Vec<V2>> = (0..polygon.outline_count()).map(|i| polygon.coutline(i).cpoints().to_vec()).collect();
                 if outlines.is_empty() {
-                    return;
+                    return None;
                 }
                 (PreviewShape::Solid { outlines }, layer)
             }
-            _ => return,
+            _ => return None,
         };
         let on_track = kind & (SEGMENT_T | ARC_T | LINE_T | VIA_T) != 0;
-        self.preview.borrow_mut().items.push(PreviewItem {
+        Some(PreviewItem {
             shape,
             layer: PcbLayerId(self.get_board_layer_from_pns_layer(layer).max(0)),
             clearance: if clearance >= 0 && on_track && !edit { clearance } else { 0 },
             head: flags & PNS_HEAD_TRACE != 0,
             collision: item.marker() & MK_VIOLATION != 0,
-        });
+        })
     }
 
     pub(super) fn record_hide(&self, item: ItemRef<'_>) {

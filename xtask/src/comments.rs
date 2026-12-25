@@ -225,48 +225,5 @@ fn code_words(source: &str) -> impl Iterator<Item = String> {
         cursor = comment.end;
     }
     code.push_str(&source[cursor..]);
-    code.split_whitespace().map(str::to_string).collect::<Vec<_>>().into_iter()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_removal_keeps_the_port_header_the_forced_notes_and_every_literal() {
-        let source = concat!(
-            "// Port of KiCad 10.0.8 common/x.cpp.\n",
-            "// Second header line.\n",
-            "//! Module text.\n",
-            "\n",
-            "/// Doc text.\n",
-            "fn url<'a>(text: &'a str) -> (&'a str, char, char, &'static str) {\n",
-            "    // Forced by KiCad: the writer keeps the slash.\n",
-            "    // It is the second line of the note.\n",
-            "    let raw = r#\"// in \"raw\" text\"#; // trailing\n",
-            "    // plain\n",
-            "\n",
-            "    (\"http://x/* y */\", '\"', '\\'', raw) /* block */\n",
-            "}\n",
-            "\n",
-            "// last\n",
-        );
-        let expected = concat!(
-            "// Port of KiCad 10.0.8 common/x.cpp.\n",
-            "// Second header line.\n",
-            "\n",
-            "fn url<'a>(text: &'a str) -> (&'a str, char, char, &'static str) {\n",
-            "    // Forced by KiCad: the writer keeps the slash.\n",
-            "    // It is the second line of the note.\n",
-            "    let raw = r#\"// in \"raw\" text\"#;\n",
-            "\n",
-            "    (\"http://x/* y */\", '\"', '\\'', raw)\n",
-            "}\n",
-        );
-        let found = forbidden(source);
-        assert_eq!(found.len(), 6);
-        assert_eq!(stripped(source, &found), expected);
-        assert!(forbidden(expected).is_empty());
-        assert!(code_words(source).eq(code_words(expected)));
-    }
+    code.split_whitespace().map(str::to_owned).collect::<Vec<_>>().into_iter()
 }

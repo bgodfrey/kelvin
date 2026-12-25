@@ -94,7 +94,7 @@ fn parts_named(board: &Board, arg: &str, names: &[String]) -> Result<Vec<Kiid>, 
         }
     }
     if ids.is_empty() {
-        return Err(CommandError::argument(arg, "name at least one footprint by reference".to_string()));
+        return Err(CommandError::bad_argument(arg, "name at least one footprint by reference"));
     }
     Ok(ids)
 }
@@ -182,7 +182,7 @@ fn span(bbox: Box2I, along_x: bool) -> (i32, i32) {
 fn frame(board: &Board, args: &Args, gap: i32) -> Result<Frame, CommandError> {
     let given = [args.opt_text("edge").is_some(), args.opt_text("anchor").is_some(), args.opt_json("at_mm").is_some_and(|at| !at.is_null())];
     if given.iter().filter(|given| **given).count() != 1 {
-        return Err(CommandError::argument("edge", "give exactly one of edge, anchor and at_mm".to_string()));
+        return Err(CommandError::bad_argument("edge", "give exactly one of edge, anchor and at_mm"));
     }
     if let Some(edge) = args.opt_text("edge") {
         let bbox = board_edges_bbox(board);
@@ -317,7 +317,7 @@ fn place_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         if part.pos != *from {
             placed.push(json!({ "ref": part.reference(), "from_mm": at_mm(*from), "to_mm": at_mm(part.pos), "orientation": part.orient.degrees() }));
         }
-        let off = footprint_bbox(commit.design().pcb(), part, false).map_or(0.0, |bbox| (bbox.center() - *centre).euclidean_norm() as f64);
+        let off = footprint_bbox(commit.design().pcb(), part, false).map_or(0.0, |bbox| f64::from((bbox.center() - *centre).euclidean_norm()));
         if found.silk || !found.blockers.is_empty() || off > f64::from(gap.max(1_000_000)) * 2.0 {
             let why = if found.blockers.is_empty() { "the slot is not free of copper or silk text".to_string() } else { format!("blocked by {}", found.blockers.join(", ")) };
             left.push(json!({ "what": format!("slot of {}", part.reference()), "why": why, "at": at_mm(part.pos), "fix": "give at_mm for the part, or move the part that blocks it" }));
@@ -349,7 +349,7 @@ fn power_net(board: &Board, ic: &Footprint, cap: &Footprint) -> Option<i32> {
 
 fn pin_for(ic: &Footprint, cap: &Footprint, net: i32, taken: &BTreeSet<Kiid>) -> Option<usize> {
     let mut pins: Vec<usize> = ic.pads.iter().enumerate().filter(|(_, pad)| pad.net == net).map(|(at, _)| at).collect();
-    pins.sort_by_key(|&at| ((taken.contains(&ic.pads[at].uuid)), (ic.pads[at].pos - cap.pos).squared_euclidean_norm(), ic.pads[at].number.clone()));
+    pins.sort_by_key(|&at| ((taken.contains(&ic.pads[at].uuid)), !ic.pads[at].pin_type.starts_with("power"), (ic.pads[at].pos - cap.pos).squared_euclidean_norm(), ic.pads[at].number.clone()));
     pins.first().copied()
 }
 
@@ -358,13 +358,14 @@ fn decouple(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ic = named_footprint(board, "ic", args.text("ic"))?.uuid;
     let caps = parts_named(board, "caps", args.texts("caps"))?;
     if caps.contains(&ic) {
-        return Err(CommandError::argument("caps", "the part to decouple is not one of its capacitors".to_string()));
+        return Err(CommandError::bad_argument("caps", "the part to decouple is not one of its capacitors"));
     }
     unlocked(board, "caps", &caps)?;
     let limit = nanometres("max_dist_mm", args.opt_number("max_dist_mm").unwrap_or(3.0))?;
     let mut taken: BTreeSet<Kiid> = BTreeSet::new();
     let mut placed = Vec::new();
     let mut left = Vec::new();
+    let mut kept = Vec::new();
     for id in caps {
         let board = commit.design().pcb();
         let ic_part = footprint_of(commit, ic)?;
@@ -385,12 +386,17 @@ fn decouple(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let reach = cap.pads.iter().filter(|pad| pad.net == net).map(|pad| i64::from((pad.pos - pin_at).euclidean_norm())).min().unwrap_or(0);
         if cap.pos != from {
             placed.push(json!({ "ref": reference, "pin": name, "from_mm": at_mm(from), "to_mm": at_mm(cap.pos), "dist_mm": mm(reach), "orientation": cap.orient.degrees() }));
+        } else {
+            kept.push(json!({ "ref": reference, "pin": name, "dist_mm": mm(reach), "why": "already at the nearest free spot beside the pin" }));
         }
         if reach > i64::from(limit) {
             left.push(json!({ "what": format!("{reference} beside {name}"), "why": format!("the nearest free spot is {} mm from the pin, farther than max_dist_mm", mm(reach)), "at": at_mm(cap.pos), "fix": "free room beside the pin, or raise max_dist_mm" }));
         }
     }
     let mut output = json!({ "ic": args.text("ic"), "placed": placed });
+    if !kept.is_empty() {
+        output["kept"] = json!(kept);
+    }
     if !left.is_empty() {
         output["left"] = json!(left);
     }

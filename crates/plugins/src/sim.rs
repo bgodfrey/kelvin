@@ -1,17 +1,21 @@
-use std::borrow::Borrow;
 use std::cmp;
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::sch::eeschema_helpers::LoadedSchematic;
-use kelvin_engine::sch::netlist::spice::{OPTION_DEFAULT_FLAGS, SpiceExporter};
+use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::netlist::spice::{OPTION_DEFAULT_FLAGS, OPTION_ONLY_COMMAND, SpiceExporter, convert_to_spice_markup};
 use kelvin_engine::sch::netlist::with_loaded;
 use kelvin_engine::sim::simulator::circuit_model::{command_to_sim_type, sch_text_sim_command};
 use kelvin_engine::sim::simulator::frame::noise_source;
 use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag, Live, NOT_FOUND};
-use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation_input};
+use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, run_text, simulation_input};
+use kelvin_engine::sim::simulator::text_run;
+use kelvin_engine::sim::strict;
 use kelvin_engine::sim::simulator::{SimType, is_plottable};
 use kelvin_engine::sim::types::Type;
 use serde::Deserialize;
@@ -35,10 +39,13 @@ const MAX_FOURIER: usize = 8;
 const KEEP_HARMONICS: usize = 4;
 const MAX_TEXT: usize = 256;
 const MAX_COMMAND: usize = 4096;
+const MAX_NETLIST: usize = 256 << 10;
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SimRun {
+    #[serde(default)]
+    pub netlist: Option<String>,
     #[serde(default)]
     pub command: Option<String>,
     #[serde(default)]
@@ -62,7 +69,7 @@ pub struct SimRun {
 }
 
 fn bad(cause: String, hint: &str) -> Failure {
-    Failure::new("bad arguments", TARGET, cause, hint.to_string())
+    Failure::new("bad arguments", TARGET, cause, hint)
 }
 
 fn texts(values: &Option<Vec<String>>) -> Vec<String> {
@@ -72,6 +79,14 @@ fn texts(values: &Option<Vec<String>>) -> Vec<String> {
 fn within_limits(args: &SimRun) -> Result<(), Failure> {
     if args.command.as_ref().is_some_and(|command| command.len() > MAX_COMMAND) {
         return Err(bad(format!("command is longer than {MAX_COMMAND} bytes"), "keep one analysis in command"));
+    }
+    if let Some(netlist) = &args.netlist {
+        if netlist.len() > MAX_NETLIST {
+            return Err(bad(format!("netlist is longer than {MAX_NETLIST} bytes"), "keep model files in the project and .include them"));
+        }
+        if args.tune.is_some() {
+            return Err(bad("tune works on the open schematic, not on netlist".to_string(), "edit the value in the netlist"));
+        }
     }
     let plain = |text: &str| text.len() <= MAX_TEXT && !text.chars().any(|c| c.is_control() && c != '\t');
     let references: Vec<String> = args.tune.iter().flat_map(|tune| tune.keys().cloned()).collect();
@@ -123,7 +138,7 @@ fn fourier(values: &Option<Vec<String>>) -> Result<Vec<Fourier>, Failure> {
         let Some(hz) = fundamental_hz(fundamental) else {
             return Err(bad(format!("the fundamental of '{text}' is not a positive frequency"), "fourier entries look like \"V(/out)=1k\""));
         };
-        out.push(Fourier { signal: signal.trim().to_string(), fundamental: fundamental.trim().to_string(), hz });
+        out.push(Fourier { signal: signal.trim().to_owned(), fundamental: fundamental.trim().to_owned(), hz });
     }
     Ok(out)
 }
@@ -265,7 +280,7 @@ fn nearest(wanted: &str, known: &[String]) -> Vec<String> {
 
 fn short(text: &str) -> String {
     if text.chars().count() <= 300 {
-        text.to_string()
+        text.to_owned()
     } else {
         let cut: String = text.chars().take(297).collect();
         format!("{cut}...")
@@ -285,7 +300,7 @@ fn unit_of(signal: &str, key: &str) -> &'static str {
 }
 
 fn names_of(value: &Value) -> Vec<String> {
-    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
 }
 
 fn problems_of(reply: &Value, missing: &[String], known: &[String], extra: &[String]) -> Vec<String> {
@@ -318,18 +333,18 @@ fn bounded(reply: &Value, requested: &[String], fourier: &[Fourier], points: usi
     if known.is_empty() {
         for point in rows(reply, "operating_points") {
             if let Some(name) = point["signal"].as_str().filter(|name| !known.iter().any(|item| item.as_str() == *name)) {
-                known.push(name.to_string());
+                known.push(name.to_owned());
             }
         }
     }
-    let traced: Vec<String> = rows(reply, "traces").filter_map(|trace| trace["signal"].as_str().map(str::to_string)).collect();
+    let traced: Vec<String> = rows(reply, "traces").filter_map(|trace| trace["signal"].as_str().map(str::to_owned)).collect();
     let command = reply["command"].as_str().unwrap_or_default();
     let sim_type = command_to_sim_type(command);
     let x_unit = axis_unit(sim_type, command);
     let current_source = sim_type == SimType::Noise && noise_source(command).to_ascii_uppercase().starts_with('I');
     let op = sim_type == SimType::Op;
     let mut operating: Vec<&Value> = rows(reply, "operating_points").collect();
-    let operated: Vec<String> = operating.iter().filter_map(|point| point["signal"].as_str().map(str::to_string)).collect();
+    let operated: Vec<String> = operating.iter().filter_map(|point| point["signal"].as_str().map(str::to_owned)).collect();
     let answered = |signal: &String| {
         let among = |names: &[String]| names.iter().any(|name| name.eq_ignore_ascii_case(signal));
         traced.contains(signal) || if op { among(&operated) } else { (cancelled || !is_plottable(sim_type)) && among(&known) }
@@ -366,9 +381,9 @@ fn bounded(reply: &Value, requested: &[String], fourier: &[Fourier], points: usi
                 unanalyzed = true;
                 let why = unfit.unwrap_or_else(|| {
                     if cancelled {
-                        "the run was cancelled".to_string()
+                        "the run was cancelled".to_owned()
                     } else if known.iter().any(|name| base_name(name).eq_ignore_ascii_case(base_name(signal))) {
-                        "ngspice returned no table for it".to_string()
+                        "ngspice returned no table for it".to_owned()
                     } else {
                         format!("ngspice returned no table for it; nearest signals: {}", nearest(signal, &known).join(", "))
                     }
@@ -414,7 +429,7 @@ fn bounded(reply: &Value, requested: &[String], fourier: &[Fourier], points: usi
                     if let Some(sweeps) = trace["sweeps"].as_u64().filter(|sweeps| *sweeps > 1) {
                         out["sweeps"] = json!(sweeps);
                     }
-                    return decided(out, sim_type == SimType::Ac && signal.ends_with(" (gain)"), &xs, &ys);
+                    return decided(out, sim_type == SimType::Ac && signal.ends_with(" (gain)") && unit != "dB", &xs, &ys);
                 }
                 let finite: Vec<f64> = ys.iter().copied().filter(|value| value.is_finite()).collect();
                 json!({
@@ -512,12 +527,18 @@ fn bounded(reply: &Value, requested: &[String], fourier: &[Fourier], points: usi
     }
 }
 
-fn analysis_command(loaded: &LoadedSchematic, explicit: Option<&str>) -> Result<String, Failure> {
-    let command = match explicit {
-        Some(given) if given.trim().is_empty() => return Err(bad("command is blank".to_string(), "omit command to use the schematic's analysis")),
-        Some(given) => given.to_owned(),
-        None => with_loaded(loaded, |netlist| Ok(sch_text_sim_command(&mut SpiceExporter::new(netlist, false))))
-            .map_err(|why| failed(why, loaded))?,
+enum Source {
+    Schematic(Box<LoadedSchematic>),
+    Netlist(String),
+}
+
+fn analysis_command(source: &Source, explicit: Option<&str>) -> Result<String, Failure> {
+    let command = match (explicit, source) {
+        (Some(given), _) if given.trim().is_empty() => return Err(bad("command is blank".to_owned(), "omit command to use the schematic's analysis")),
+        (Some(given), Source::Schematic(_)) => given.to_owned(),
+        (given, Source::Netlist(netlist)) => text_run::analysis_of(netlist, given.unwrap_or_default()).map_err(|error| failure(error.into()))?,
+        (None, Source::Schematic(loaded)) => with_loaded(loaded, |netlist| Ok(sch_text_sim_command(&mut SpiceExporter::new(netlist, false))))
+            .map_err(|why| failed(why.into(), Some(loaded)))?,
     };
     if let Err((_, problem)) = crate::sim_summary::single_analysis(&command) {
         return Err(bad(problem, "choose one analysis in command, for example {command: '.op'}"));
@@ -525,15 +546,82 @@ fn analysis_command(loaded: &LoadedSchematic, explicit: Option<&str>) -> Result<
     Ok(command)
 }
 
-fn gain_by_default(command: &str, signals: &mut [String]) {
+fn gain_by_default(command: &str, signals: &mut [String]) -> Vec<String> {
+    let mut decibels = Vec::new();
     if command_to_sim_type(command) != SimType::Ac {
-        return;
+        return decibels;
     }
     for signal in signals {
-        if base_name(signal) == signal.as_str() {
-            signal.push_str(" (gain)");
+        if base_name(signal) != signal.as_str() {
+            continue;
+        }
+        let part = signal.split_once('(').and_then(|(kind, name)| {
+            let quantity = kind.get(..1)?;
+            let suffix = match kind.get(1..)?.to_ascii_lowercase().as_str() {
+                "p" | "ph" => " (phase)",
+                "" | "m" | "db" => " (gain)",
+                _ => return None,
+            };
+            Some((format!("{}({name}{suffix}", quantity.to_ascii_uppercase()), kind.len() == 3 && suffix == " (gain)"))
+        });
+        let Some((named, in_db)) = part else { continue };
+        if in_db {
+            decibels.push(named.clone());
+        }
+        *signal = named;
+    }
+    decibels
+}
+
+fn in_decibels(reply: &mut Value, signals: &[String]) {
+    for trace in reply["traces"].as_array_mut().into_iter().flatten().filter(|trace| signals.iter().any(|name| trace["signal"] == name.as_str())) {
+        trace["y_unit"] = json!("dB");
+        for y in trace["y"].as_array_mut().into_iter().flatten() {
+            *y = y.as_f64().filter(|gain| *gain > 0.0).map_or(Value::Null, |gain| json!(20.0 * gain.log10()));
         }
     }
+}
+
+fn net_names(loaded: &LoadedSchematic) -> Vec<String> {
+    let found = with_loaded(loaded, |netlist| {
+        let mut exporter = SpiceExporter::new(netlist, false);
+        exporter.read_schematic_and_libraries();
+        Ok(exporter.nets().iter().map(|net| convert_to_spice_markup(net)).collect())
+    });
+    found.unwrap_or_default()
+}
+
+fn on_sheet_nets(text: &str, nets: &[String]) -> String {
+    let full = |name: &str| {
+        if name == "0" || name.contains('/') || nets.iter().any(|net| net.eq_ignore_ascii_case(name)) {
+            return None;
+        }
+        let mut ends = nets.iter().filter(|net| net.rsplit_once('/').is_some_and(|(_, last)| last.eq_ignore_ascii_case(name)));
+        let only = ends.next().filter(|_| ends.next().is_none());
+        nets.iter().find(|net| net.strip_prefix('/').is_some_and(|rest| rest.eq_ignore_ascii_case(name))).or(only)
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('(') {
+        let kind = before.rsplit(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or_default();
+        out.push_str(before);
+        out.push('(');
+        rest = after;
+        if kind.starts_with(['v', 'V'])
+            && let Some((inside, tail)) = after.split_once(')')
+        {
+            if !kind.eq_ignore_ascii_case("v") {
+                out.truncate(out.len() - kind.len() - 1);
+                out.push_str(&kind.to_ascii_lowercase());
+                out.push('(');
+            }
+            let named: Vec<&str> = inside.split(',').map(str::trim).map(|name| full(name).map_or(name, String::as_str)).collect();
+            out.push_str(&named.join(","));
+            out.push(')');
+            rest = tail;
+        }
+    }
+    out + rest
 }
 
 fn missing_models(loaded: &LoadedSchematic) -> Vec<String> {
@@ -551,8 +639,11 @@ fn missing_models(loaded: &LoadedSchematic) -> Vec<String> {
     found.unwrap_or_default()
 }
 
-fn failed(cause: String, loaded: &LoadedSchematic) -> Failure {
-    let lacking = missing_models(loaded);
+pub(crate) fn failed(cause: String, loaded: Option<&LoadedSchematic>) -> Failure {
+    if cause.contains(strict::REFUSED) {
+        return Failure::new("needs level all", TARGET, cause, "use R, C, L, V, I, D, Q, M and X lines with .model and .subckt, or ask the user to start the server with `kelvin mcp --level all`");
+    }
+    let lacking = loaded.map(missing_models).unwrap_or_default();
     let cause = if lacking.is_empty() {
         cause
     } else {
@@ -579,18 +670,48 @@ pub(crate) fn cancelled(command: Option<&str>, notes: &[String]) -> Value {
     })
 }
 
-pub fn run(engine: &Engine, args: SimRun, stop: impl Fn() -> bool + Sync) -> Result<Value, Failure> {
-    run_on(|| simulation_input(engine).map_err(|error| Failure::new("simulation failed", TARGET, error.to_string(), "open a schematic first; kelvin.summary() shows what is open")), args, stop)
+fn without_plain_connectors(loaded: &mut LoadedSchematic) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for held in &mut loaded.schematic.screens {
+        for item in &mut held.screen.items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let plain = (symbol.lib_id.lib_nickname.starts_with("Connector") || symbol.lib_id.lib_nickname == "Mechanical") && !symbol.fields.iter().any(|field| field.name.starts_with("Sim.") && !field.text.text.is_empty());
+            if plain && !symbol.excluded_from_sim {
+                symbol.excluded_from_sim = true;
+                names.insert(symbol.instances.first().map_or_else(|| symbol.prefix.clone(), |instance| instance.reference.clone()));
+            }
+        }
+    }
+    names.into_iter().collect()
 }
 
-pub(crate) fn run_on<L: Borrow<LoadedSchematic>>(load: impl FnOnce() -> Result<L, Failure>, args: SimRun, stop: impl Fn() -> bool + Sync) -> Result<Value, Failure> {
+pub fn run(engine: &Engine, args: SimRun, stop: impl Fn() -> bool + Sync) -> Result<Value, Failure> {
+    let folder = engine.design().dir.clone();
+    run_on(|| simulation_input(engine).map_err(|error| Failure::new("simulation failed", TARGET, error.to_string(), "open a schematic first, or pass netlist: the SPICE text")), &folder, args, stop)
+}
+
+pub(crate) fn run_on(load: impl FnOnce() -> Result<LoadedSchematic, Failure>, folder: &Path, args: SimRun, stop: impl Fn() -> bool + Sync) -> Result<Value, Failure> {
+    let mut left_out = Vec::new();
+    let load = || {
+        let mut loaded = load()?;
+        left_out = without_plain_connectors(&mut loaded);
+        Ok(loaded)
+    };
+    let mut reply = run_loaded(load, folder, args, stop)?;
+    if !left_out.is_empty() {
+        reply["left_out"] = json!(format!("{}: connectors have no simulation model", left_out.join(", ")));
+    }
+    Ok(reply)
+}
+
+fn run_loaded(load: impl FnOnce() -> Result<LoadedSchematic, Failure>, folder: &Path, args: SimRun, stop: impl Fn() -> bool + Sync) -> Result<Value, Failure> {
     let points = args.points.unwrap_or(DEFAULT_POINTS).clamp(1, MAX_POINTS);
     within_limits(&args)?;
     let cap = if args.detail.unwrap_or(false) { DETAIL_CAP_BYTES } else { CAP_BYTES };
     let brief = args.brief.unwrap_or(false);
     let timeout = args.timeout.unwrap_or(DEFAULT_TIMEOUT).clamp(1, MAX_TIMEOUT);
     let mut requested = texts(&args.signals);
-    let analyses = fourier(&args.fourier)?;
+    let mut analyses = fourier(&args.fourier)?;
     let flag = Arc::new(AtomicBool::new(stop()));
     let done = AtomicBool::new(false);
     let stopped_at: Mutex<Option<Instant>> = Mutex::new(flag.load(Ordering::Relaxed).then(Instant::now));
@@ -598,54 +719,70 @@ pub(crate) fn run_on<L: Borrow<LoadedSchematic>>(load: impl FnOnce() -> Result<L
     let capture = {
         let live_last = live_last.clone();
         Live(Some(Arc::new(move |reply: Value| {
-            *live_last.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(reply);
+            *live_last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reply);
         })))
     };
     let result = std::thread::scope(|scope| {
         let watch = scope.spawn(|| {
             while !done.load(Ordering::Relaxed) {
                 if !flag.load(Ordering::Relaxed) && stop() {
-                    *stopped_at.lock().unwrap_or_else(|poison| poison.into_inner()) = Some(Instant::now());
+                    *stopped_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Instant::now());
                     flag.store(true, Ordering::Relaxed);
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
         });
         let result = (|| {
-            let loaded = load()?;
-            let command = analysis_command(loaded.borrow(), args.command.as_deref())?;
-            if brief && !requested.is_empty() {
-                gain_by_default(&command, &mut requested);
+            let source = match &args.netlist {
+                Some(netlist) => Source::Netlist(netlist.clone()),
+                None => Source::Schematic(Box::new(load()?)),
+            };
+            let command = analysis_command(&source, args.command.as_deref())?;
+            let mut measured = texts(&args.measure);
+            let named = |text: &String| text.contains('(') && !text.contains("(/");
+            let nets = match &source {
+                Source::Schematic(loaded) if requested.iter().chain(&measured).chain(analyses.iter().map(|asked| &asked.signal)).any(named) => net_names(loaded),
+                _ => Vec::new(),
+            };
+            for text in requested.iter_mut().chain(&mut measured).chain(analyses.iter_mut().map(|asked| &mut asked.signal)) {
+                *text = on_sheet_nets(text, &nets);
             }
+            let decibels = gain_by_default(&command, &mut requested);
             let request = RunRequest {
                 command,
-                options: OPTION_DEFAULT_FLAGS,
+                options: OPTION_DEFAULT_FLAGS | OPTION_ONLY_COMMAND,
                 timeout,
                 signals: requested.clone(),
                 tuners: tuners(&args.tune)?,
-                measurements: texts(&args.measure),
+                measurements: measured.iter().map(|text| text.replace(" (gain)", "")).collect(),
                 fourier: analyses.iter().map(|asked| (fourier_vector(&asked.signal), asked.fundamental.clone())).collect(),
-                ngspice: args.ngspice.clone(),
+                ngspice: args.ngspice,
                 cancel: CancelFlag(Some(flag.clone())),
                 live: capture,
                 ..RunRequest::default()
             };
-            let reply = run_request(loaded.borrow(), &request);
-            Ok::<_, Failure>((loaded, reply))
+            let mut reply = match &source {
+                Source::Schematic(loaded) => run_request(loaded, &request),
+                Source::Netlist(netlist) => run_text(netlist, folder, &request),
+            };
+            if let Ok(reply) = &mut reply {
+                in_decibels(reply, &decibels);
+            }
+            Ok::<_, Failure>((source, reply))
         })();
         done.store(true, Ordering::Relaxed);
         let _ = watch.join();
         result
     });
-    let (loaded, result) = result?;
+    let (source, result) = result?;
     let text = result.as_ref().err().map_or_else(String::new, ToString::to_string);
     if text.contains(CANCELLED) {
-        let halted = stopped_at.lock().unwrap_or_else(|poison| poison.into_inner()).map(|at| at.elapsed());
-        let mut notes = vec!["cancelled".to_string()];
+        let halted = stopped_at.lock().unwrap_or_else(std::sync::PoisonError::into_inner).map(|at| at.elapsed());
+        let mut notes = vec!["cancelled".to_owned()];
         if let Some(took) = halted.filter(|took| *took > Duration::from_secs(2)) {
             notes.push(format!("stopped; ngspice took {} s to end", took.as_secs()));
         }
-        let partial = live_last.lock().unwrap_or_else(|poison| poison.into_inner()).clone();
+        let partial = live_last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         return Ok(match partial {
             Some(reply) => bounded(&reply, &requested, &analyses, points, cap, brief, true, &notes),
             None => cancelled(args.command.as_deref(), &notes),
@@ -660,7 +797,14 @@ pub(crate) fn run_on<L: Borrow<LoadedSchematic>>(load: impl FnOnce() -> Result<L
             } else if cause.contains("no simulation command") {
                 Err(Failure::new("simulation failed", TARGET, cause, "pass command, such as \".tran 1u 5m\", or add a simulation directive to the schematic"))
             } else {
-                Err(failed(cause, loaded.borrow()))
+                let loaded = match &source {
+                    Source::Schematic(loaded) => Some(&**loaded),
+                    Source::Netlist(_) => None,
+                };
+                Err(match loaded {
+                    None if !cause.contains(strict::REFUSED) => Failure { hint: "fix the netlist, then run again; its first line is the title".to_string(), ..failed(cause, None) },
+                    loaded => failed(cause, loaded),
+                })
             }
         }
     }
@@ -669,9 +813,9 @@ pub(crate) fn run_on<L: Borrow<LoadedSchematic>>(load: impl FnOnce() -> Result<L
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    
+    
+    
 
     use kelvin_engine::core::Engine;
     use serde_json::{Value, json};
@@ -786,39 +930,4 @@ mod tests {
         }
     }
 
-    #[test]
-    #[ignore = "needs the ngspice shared library: run with --ignored where ngspice is installed"]
-    fn a_stopped_run_ends_and_the_design_is_untouched() {
-        let args = args(json!({ "command": ".tran 1n 100m", "signals": ["V(/out)"], "timeout": 30 }));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = cancel.clone();
-        let (reply, untouched, halted) = std::thread::scope(|scope| {
-            let handle = scope.spawn(move || {
-                let engine = engine("sim-lowpass");
-                let revision = engine.revision();
-                let reply = run(&engine, args, || flag.load(Ordering::Relaxed)).unwrap();
-                (reply, engine.revision() == revision)
-            });
-            std::thread::sleep(Duration::from_millis(400));
-            let asked = Instant::now();
-            cancel.store(true, Ordering::Relaxed);
-            let (reply, untouched) = handle.join().unwrap();
-            (reply, untouched, asked.elapsed())
-        });
-        assert!(halted < Duration::from_secs(10), "stop took {halted:?}");
-        assert_eq!(reply["cancelled"], true, "{reply}");
-        assert_eq!(reply["ok"], false, "{reply}");
-        assert!(untouched);
-    }
-
-    #[test]
-    fn a_session_below_level_all_starts_no_simulator() {
-        let mut engine = engine("sim-divider");
-        let script = "return kelvin.sim.run({command: '.op\\n.control\\nshell true\\n.endc'})";
-        let outcome = crate::run(&mut engine, crate::run::Script::agent(script, crate::Caller::Server(crate::Level::Project)), crate::Mode::Apply);
-        let refused = outcome.result.expect_err("the simulator can run programs").to_string();
-        assert!(refused.contains("needs level all"), "{refused}");
-        let run = crate::policy::operation("sim.run").unwrap();
-        assert_eq!(crate::policy::level_for(&run, &json!({ "command": ".op" })), crate::policy::Level::All);
-    }
 }

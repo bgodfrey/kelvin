@@ -203,12 +203,20 @@ impl Project {
 
     pub fn open_with(
         project_file: &Path,
-        mut environment: Environment,
+        environment: Environment,
         settings_dir: Option<PathBuf>,
         stock_dir: Option<PathBuf>,
     ) -> Result<Project, ProjectError> {
         let text = read_text(project_file)?;
-        let mut file = ProjectFile::parse(&text).map_err(|error| ProjectError::ProjectFile { path: project_file.to_path_buf(), error })?;
+        Project::from_text(project_file, &text, environment, settings_dir, stock_dir)
+    }
+
+    pub(crate) fn unwritten(project_file: &Path, text: &str) -> Result<Project, ProjectError> {
+        Project::from_text(project_file, text, Environment::from_process(), user_settings_dir(), stock_data_dir())
+    }
+
+    fn from_text(project_file: &Path, text: &str, mut environment: Environment, settings_dir: Option<PathBuf>, stock_dir: Option<PathBuf>) -> Result<Project, ProjectError> {
+        let mut file = ProjectFile::parse(text).map_err(|error| ProjectError::ProjectFile { path: project_file.to_path_buf(), error })?;
         file.migrate();
         let dir = project_file.parent().unwrap_or(Path::new("")).to_path_buf();
         let name = project_file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
@@ -218,7 +226,7 @@ impl Project {
 
         let local_path = dir.join(format!("{name}.kicad_prl"));
         let mut problems = Vec::new();
-        let local_settings = match existing(local_path.clone()) {
+        let local_settings = match existing(local_path) {
             Some(path) => match read_text(&path).and_then(|text| LocalSettings::parse(&text).map_err(|error| ProjectError::LocalSettings { path: path.clone(), error })) {
                 Ok(local) => Some(local),
                 Err(error) => {

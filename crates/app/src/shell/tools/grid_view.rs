@@ -174,10 +174,10 @@ fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], (i0, i1): (i64, i64), (j
         STYLE_CROSSES => {
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    let p = at(i, j);
+                    let [px, py] = at(i, j);
                     let w = heavy(i % TICK == 0 && j % TICK == 0);
                     let arm = 2.0 * w;
-                    shape = shape.line([p[0] - arm, p[1]], [p[0] + arm, p[1]], w, LineCap::Butt, color).line([p[0], p[1] - arm], [p[0], p[1] + arm], w, LineCap::Butt, color);
+                    shape = shape.line([px - arm, py], [px + arm, py], w, LineCap::Butt, color).line([px, py - arm], [px, py + arm], w, LineCap::Butt, color);
                 }
             }
         }

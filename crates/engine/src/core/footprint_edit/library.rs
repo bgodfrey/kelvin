@@ -37,10 +37,12 @@ pub(in super::super) const NEW: CommandDef = CommandDef {
     args: &[
         ArgDef::new("library", ArgKind::Text, "The nickname of a footprint library of the library tables.").required(),
         ArgDef::new("name", ArgKind::Text, "The footprint name; empty gives Untitled.").default("\"\""),
-        ArgDef::new("pads", ArgKind::Json, "Explicit SMD or plated pads: [{\"number\":\"1\",\"at_mm\":[-1,0],\"size_mm\":[1.2,1.4]},{\"number\":\"2\",\"at_mm\":[1,0],\"size_mm\":[1.2,1.4]}], with optional drill_mm (plated through hole) and shape (rect, roundrect, circle or oval). Millimetres. Refuses an existing name; Fab outline and courtyard follow pad bounds. Not with package. Omit both to create a footprint without pads."),
+        ArgDef::new("pads", ArgKind::Json, "Explicit SMD or plated pads: [{\"number\":\"1\",\"at_mm\":[-1,0],\"size_mm\":[1.2,1.4]},{\"number\":\"2\",\"at_mm\":[1,0],\"size_mm\":[1.2,1.4]}], with optional drill_mm (plated through hole; {at_mm, drill_mm} alone is a plain unplated hole) and shape (rect, roundrect, circle or oval). Millimetres. Refuses an existing name; Fab outline and courtyard follow pad bounds. Not with package. Omit both to create a footprint without pads."),
         ArgDef::new("package", ArgKind::Json, "Instead of pads, a land pattern from datasheet sizes in mm, such as {\"type\":\"connector\",\"rows\":4,\"columns\":1,\"pitch\":2.54,\"body\":[2.54,10.16],\"pad\":[1.7,1.7],\"drill\":1.0}. Types: chip (length, width, terminal; each a number or [min,max]), soic, sot (pins, pitch, body and span, lead_length, lead_width, or land {pad:[w,h],spacing}), qfp (pins, pitch, span, body, lead_length, lead_width), qfn (the same without body), bga (rows, columns, pitch, body, ball), dip (pins, pitch, row_spacing, body, pad, drill), connector (rows, columns, pitch, body, pad, row_pitch?, drill?; pads count row by row from the top left, pin 1 at the origin). Not with pads; omit both to create a footprint without pads."),
         ArgDef::new("description", ArgKind::Text, "Footprint description.").default("\"\""),
-        ArgDef::new("pin1_mark_mm", ArgKind::Json, "With pads only: [x,y], the centre of a filled 0.3 mm pin 1 dot on the front silkscreen. Refused without a pad numbered 1, or nearer than 0.1 mm to a pad mask opening."),
+        ArgDef::new("pin1_mark_mm", ArgKind::Json, "With pads only: [x,y], the centre of a filled 0.3 mm pin 1 dot on the front silkscreen. Omitted: beside pad 1 of three or more surface pads. Refused without a pad numbered 1, or nearer than 0.1 mm to a pad mask opening."),
+        ArgDef::new("body_mm", ArgKind::Json, "With pads only: [width,height] of the part body, centred on the origin, drawn on the Fab layer. Omit to follow the pad bounds."),
+        ArgDef::new("courtyard_mm", ArgKind::Json, "With pads only: the margin of the courtyard around the body and the pads. Omit for 0.25."),
         ArgDef::new("pin_numbers", ArgKind::Json, "With package only: the pin numbers of the symbol that will use the footprint, in the order its pins are listed. When some of them name no pad and their count is the pad count, the pads take these numbers in package order instead of 1 to N; otherwise the pads keep their numbers."),
     ],
     kicad_actions: &["pcbnew.ModuleEditor.newFootprint"],
@@ -220,7 +222,7 @@ fn footprint_exists(design: &Design, nickname: &str, dir: &Path, name: &str) -> 
 
 pub(super) fn check_name(name: &str) -> Result<(), CommandError> {
     if name.is_empty() {
-        return Err(CommandError::argument("name", "Footprint must have a name.".to_string()));
+        return Err(CommandError::bad_argument("name", "Footprint must have a name."));
     }
     if name.contains(['/', '\\', ':']) {
         return Err(CommandError::argument("name", format!("{name:?} is not a valid footprint name")));
@@ -285,18 +287,24 @@ fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     check_name(&base)?;
     let laid_out = match (args.opt_json("pads"), args.opt_json("package").filter(|package| !package.is_null())) {
-        (Some(_), Some(_)) => return Err(CommandError::argument("package", "give either pads or package: pads lists every pad, package draws the pads from datasheet sizes".to_string())),
+        (Some(_), Some(_)) => return Err(CommandError::bad_argument("package", "give either pads or package: pads lists every pad, package draws the pads from datasheet sizes")),
         (Some(pads), None) => Some(("pads", pads)),
         (None, Some(package)) => Some(("package", package)),
         (None, None) => None,
     };
     let pin1_mark = args.opt_json("pin1_mark_mm").filter(|mark| !mark.is_null());
     if pin1_mark.is_some() && !matches!(laid_out, Some(("pads", _))) {
-        return Err(CommandError::argument("pin1_mark_mm", "goes with pads; a package draws its own pin 1 mark".to_string()));
+        return Err(CommandError::bad_argument("pin1_mark_mm", "goes with pads; a package draws its own pin 1 mark"));
     }
+    let sized = |name: &str| args.opt_json(name).filter(|value| !value.is_null());
+    if (sized("body_mm").is_some() || sized("courtyard_mm").is_some()) && !matches!(laid_out, Some(("pads", _))) {
+        return Err(CommandError::argument("body_mm", "body_mm and courtyard_mm go with pads; a package draws its own body and courtyard".to_string()));
+    }
+    let body: Option<[f64; 2]> = sized("body_mm").map(|value| serde_json::from_value(value.clone()).map_err(|e| CommandError::argument("body_mm", e.to_string()))).transpose()?;
+    let margin: Option<f64> = sized("courtyard_mm").map(|value| serde_json::from_value(value.clone()).map_err(|e| CommandError::argument("courtyard_mm", e.to_string()))).transpose()?;
     let pin_numbers = args.opt_json("pin_numbers").filter(|numbers| !numbers.is_null());
     if pin_numbers.is_some() && !matches!(laid_out, Some(("package", _))) {
-        return Err(CommandError::argument("pin_numbers", "goes with package; pads carry their own numbers".to_string()));
+        return Err(CommandError::bad_argument("pin_numbers", "goes with package; pads carry their own numbers"));
     }
     if let Some((argument, layout)) = laid_out {
         if footprint_exists(commit.design(), nickname, &dir, &base) {
@@ -304,7 +312,7 @@ fn new_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         let description = args.text("description");
         let built = if argument == "pads" {
-            crate::parts::create::explicit_land(&base, layout, description, pin1_mark)
+            crate::parts::create::explicit_land(&base, layout, description, &crate::parts::create::Outline { pin1_mark_mm: pin1_mark, body_mm: body, courtyard_mm: margin })
         } else {
             crate::parts::create::package_land(&base, layout, description)
         };
@@ -360,9 +368,6 @@ fn library_names(_design: &Design, _nickname: &str, dir: &Path) -> Vec<String> {
 
 fn edit_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (nickname, dir, name) = lib_id(commit.design(), args.text("footprint"))?;
-    if let Some(doc) = open_document(commit.design(), &nickname, &name) {
-        return Err(CommandError::Refused(format!("{} is open already", commit.design().name(doc))));
-    }
     open_or_load(commit, &nickname, &dir, &name)?;
     Ok(())
 }
@@ -498,7 +503,7 @@ fn import(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("file", format!("File '{}' not found.", file.display())));
     }
     if file.extension().is_none_or(|ext| ext != "kicad_mod") {
-        return Err(CommandError::argument("file", "only KiCad footprint files (.kicad_mod) are ported".to_string()));
+        return Err(CommandError::bad_argument("file", "only KiCad footprint files (.kicad_mod) are ported"));
     }
     let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     check_name(&name)?;

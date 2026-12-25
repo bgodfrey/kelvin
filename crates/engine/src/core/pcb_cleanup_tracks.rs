@@ -118,6 +118,12 @@ fn ends(track: &BoardTrack) -> (V2, V2) {
     }
 }
 
+fn end_pair(track: &Track) -> [(i32, i32); 2] {
+    let mut pair = [(track.start.x, track.start.y), (track.end.x, track.end.y)];
+    pair.sort_unstable();
+    pair
+}
+
 fn is_point_on_ends(track: &BoardTrack, point: V2) -> bool {
     let (start, end) = ends(track);
     start == point || end == point
@@ -139,8 +145,7 @@ fn is_locked(track: &BoardTrack) -> bool {
 
 impl Cleaner<'_> {
     fn report(&mut self, message: &str, items: &[Kiid]) {
-        let ids: Vec<String> = items.iter().map(ToString::to_string).collect();
-        self.rows.push(json!({ "severity": "action", "message": message, "items": ids }));
+        self.rows.push(json!({ "severity": "action", "message": message, "items": items }));
     }
 
     fn rebuild(&mut self) {
@@ -236,7 +241,7 @@ impl Cleaner<'_> {
             let BoardTrack::Track(track) = &self.board.tracks[index] else { continue };
             for pad_ref in self.data.connected_pads(ItemRef::Track(index as u32)) {
                 let ItemRef::Pad { footprint, pad } = pad_ref else { continue };
-                let pad = &self.board.footprints[footprint as usize].pads[pad as usize];
+                let pad = self.board.pad(footprint, pad);
                 if !pad_hit_point(pad, track.start, 0, max_error) || !pad_hit_point(pad, track.end, 0, max_error) {
                     continue;
                 }
@@ -262,10 +267,14 @@ impl Cleaner<'_> {
         loop {
             self.rebuild();
             let snapshot: Vec<Kiid> = self.board.tracks.iter().map(BoardTrack::uuid).collect();
+            let mut first: HashMap<Kiid, usize> = HashMap::new();
+            for (index, id) in snapshot.iter().enumerate() {
+                first.entry(*id).or_insert(index);
+            }
             let mut erased = false;
             let mut doomed = Vec::new();
             for id in snapshot {
-                let Some(index) = self.board.tracks.iter().position(|track| track.uuid() == id) else { continue };
+                let index = first[&id];
                 if self.deleted.contains(&id) || self.skipped(index) {
                     continue;
                 }
@@ -299,6 +308,15 @@ impl Cleaner<'_> {
         self.deleted.clear();
         let mut processed: HashSet<Kiid> = HashSet::new();
         let mut doomed: Vec<Kiid> = Vec::new();
+        let mut vias_at: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+        let mut traces_between: HashMap<[(i32, i32); 2], Vec<usize>> = HashMap::new();
+        for (index, track) in self.board.tracks.iter().enumerate() {
+            match track {
+                BoardTrack::Via(via) if duplicate_vias => vias_at.entry((via.pos.x, via.pos.y)).or_default().push(index),
+                BoardTrack::Track(track) if duplicate_segments && track.mid.is_none() => traces_between.entry(end_pair(track)).or_default().push(index),
+                _ => {}
+            }
+        }
         for index in 0..self.board.tracks.len() {
             let id = self.uuid(index);
             if self.deleted.contains(&id) || self.skipped(index) {
@@ -306,12 +324,9 @@ impl Cleaner<'_> {
             }
             if duplicate_vias && let BoardTrack::Via(via) = self.board.tracks[index].clone() {
                 let layer_set = via_layer_set(&self.board, &via);
-                let duplicates = self
-                    .board
-                    .tracks
+                let duplicates = vias_at[&(via.pos.x, via.pos.y)]
                     .iter()
-                    .enumerate()
-                    .filter_map(|(other, track)| match track {
+                    .filter_map(|&other| match &self.board.tracks[other] {
                         BoardTrack::Via(other_via) if other != index => Some(other_via),
                         _ => None,
                     })
@@ -331,7 +346,7 @@ impl Cleaner<'_> {
                 let all_copper = Lset::all_cu_mask(self.board.copper_layer_count);
                 let through_pad = self.data.connected_pads(ItemRef::Track(index as u32)).into_iter().find_map(|pad_ref| {
                     let ItemRef::Pad { footprint, pad } = pad_ref else { return None };
-                    let pad = &self.board.footprints[footprint as usize].pads[pad as usize];
+                    let pad = self.board.pad(footprint, pad);
                     (pad.padstack.layer_set.and(all_copper) == all_copper).then_some(pad.uuid)
                 });
                 if let Some(pad) = through_pad {
@@ -342,7 +357,7 @@ impl Cleaner<'_> {
                 processed.insert(id);
             }
             let BoardTrack::Track(track) = &self.board.tracks[index] else { continue };
-            let (is_null, is_straight, width, layer) = (track.start == track.end, track.mid.is_none(), track.width, track.layer);
+            let (is_null, is_straight, width, layer, pair) = (track.start == track.end, track.mid.is_none(), track.width, track.layer, end_pair(track));
             if null_segments && is_null {
                 self.report("Remove zero-length track", &[id]);
                 self.deleted.insert(id);
@@ -350,12 +365,9 @@ impl Cleaner<'_> {
             }
             if duplicate_segments && is_straight && !is_null {
                 let board_track = &self.board.tracks[index];
-                let duplicates = self
-                    .board
-                    .tracks
+                let duplicates = traces_between[&pair]
                     .iter()
-                    .enumerate()
-                    .filter_map(|(other, candidate)| trace(candidate).filter(|_| other != index))
+                    .filter_map(|&other| trace(&self.board.tracks[other]).filter(|_| other != index))
                     .filter(|other| other.start != other.end && !processed.contains(&other.uuid) && !self.deleted.contains(&other.uuid))
                     .filter(|other| {
                         is_point_on_ends(board_track, other.start) && is_point_on_ends(board_track, other.end) && other.width == width && other.layer == layer
@@ -488,9 +500,9 @@ impl Cleaner<'_> {
                 }
                 let accuracy = (seg.width + 1) / 2;
                 let hit = |point: V2| match item {
-                    ItemRef::Pad { footprint, pad } => pad_hit_point(&self.board.footprints[footprint as usize].pads[pad as usize], point, accuracy, max_error),
-                    ItemRef::Zone(zone) => zone_hit_point(&self.board.zones[zone as usize], point, accuracy),
-                    ItemRef::Shape(shape) => matches!(&self.board.drawings[shape as usize], Drawing::Shape(shape) if shape_hit_point(&shape.base, point, accuracy, max_error)),
+                    ItemRef::Pad { footprint, pad } => pad_hit_point(self.board.pad(footprint, pad), point, accuracy, max_error),
+                    ItemRef::Zone(zone) => zone_hit_point(self.board.zone(zone), point, accuracy),
+                    ItemRef::Shape(shape) => matches!(self.board.drawing(shape), Drawing::Shape(shape) if shape_hit_point(&shape.base, point, accuracy, max_error)),
                     ItemRef::Track(_) => false,
                 };
                 if flags & (1 << base) == 0 && hit(seg.start) {
@@ -560,7 +572,7 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
                 .iter()
                 .position(|net| net == name)
                 .map(|code| code as i32)
-                .ok_or_else(|| CommandError::argument("net", "the board has no net of that name".to_string()))?,
+                .ok_or_else(|| CommandError::bad_argument("net", "the board has no net of that name"))?,
         ),
     };
     let layer = match args.opt_text("layer").filter(|name| !name.is_empty()) {
@@ -568,7 +580,7 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
         Some(name) => Some(
             layer_by_name(board, name)
                 .filter(|layer| layer.is_copper())
-                .ok_or_else(|| CommandError::argument("layer", "expected a copper layer of the board".to_string()))?,
+                .ok_or_else(|| CommandError::bad_argument("layer", "expected a copper layer of the board"))?,
         ),
     };
     let netclass = args.opt_text("netclass").filter(|name| !name.is_empty());

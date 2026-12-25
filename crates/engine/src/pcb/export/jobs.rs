@@ -482,7 +482,7 @@ fn job_export_pos(job: &ExportPcbPos, reporter: &mut Reporter) -> i32 {
             job.negate_bottom_x,
         );
         exporter.set_variant(&job.variant);
-        crate::richio::write_text(path.as_ref(), exporter.gen_position_data().as_bytes()).is_ok()
+        crate::richio::write_text(path, exporter.gen_position_data().as_bytes()).is_ok()
     };
     if job.side == PosSide::Both && !job.single_file {
         for (front, back, label) in [(true, false, "front"), (false, true, "back")] {

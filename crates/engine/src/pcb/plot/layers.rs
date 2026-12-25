@@ -120,20 +120,16 @@ impl PlotBoard<'_> {
 
 pub fn seq_stackup_for_plotting(set: Lset) -> Vec<PcbLayerId> {
     let mut seq = set.seq_of(&[B_CU, B_MASK, B_PASTE, B_SILKS, B_ADHES, B_CRTYD, B_FAB]);
-    let copper: Vec<PcbLayerId> = set.seq().into_iter().filter(|l| l.is_copper() && *l != B_CU).collect();
-    seq.extend(copper.into_iter().rev());
+    seq.extend(set.seq().rev().filter(|l| l.is_copper() && *l != B_CU));
     seq.extend(set.seq_of(&[F_MASK, F_PASTE, F_SILKS, F_ADHES, F_CRTYD, F_FAB]));
     seq.extend(set.seq_of(&[DWGS_USER, CMTS_USER, ECO1_USER, ECO2_USER]));
-    let user: Vec<PcbLayerId> = set.seq().into_iter().filter(|l| !l.is_copper() && l.0 >= USER_1.0).collect();
-    seq.extend(user.into_iter().rev());
+    seq.extend(set.seq().rev().filter(|l| !l.is_copper() && l.0 >= USER_1.0));
     seq.extend(set.seq_of(&[MARGIN, EDGE_CUTS]));
     seq
 }
 
 pub fn ui_order(set: Lset) -> Vec<PcbLayerId> {
-    let mut order = set.cu_stack();
-    order.extend(set.tech_and_user_ui_order());
-    order
+    set.ui_order()
 }
 
 pub fn plot_board_layers(out: &mut BoardPlotter, ctx: &PlotBoard, layers: &[PcbLayerId], plot_options: &PlotParams) {
@@ -240,7 +236,7 @@ fn set_round_rect_corner_radius(pad: &mut Pad, layer: PcbLayerId, radius: f64) {
     let shape = &mut pad.padstack.copper_layer_mut(key).shape;
     let min_r = shape.size.x.min(shape.size.y);
     if min_r > 0 {
-        shape.round_rect_radius_ratio = radius / min_r as f64;
+        shape.round_rect_radius_ratio = radius / f64::from(min_r);
     }
 }
 
@@ -298,7 +294,7 @@ fn plot_pad_layer(
             pad.padstack.copper_layer_mut(key).shape.size = pad_plots_size;
             if mask_clearance > 0 {
                 pad.padstack.copper_layer_mut(key).shape.shape = PadShape::RoundRect;
-                set_round_rect_corner_radius(&mut pad, layer, mask_clearance as f64);
+                set_round_rect_corner_radius(&mut pad, layer, f64::from(mask_clearance));
             }
             itemplotter.plot_pad(footprint, &pad, layer, color, do_sketch_pads);
         }
@@ -328,7 +324,7 @@ fn plot_pad_layer(
                 let original_radius = pad.padstack.round_rect_radius(layer);
                 let new_radius = (original_radius + mask_clearance).max(0);
                 pad.padstack.copper_layer_mut(key).shape.size = pad_plots_size;
-                set_round_rect_corner_radius(&mut pad, layer, new_radius as f64);
+                set_round_rect_corner_radius(&mut pad, layer, f64::from(new_radius));
             } else {
                 let radius_ratio = pad.padstack.copper_layer(layer).shape.round_rect_radius_ratio;
                 let shape = &mut pad.padstack.copper_layer_mut(key).shape;
@@ -403,7 +399,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     for (fp_index, footprint) in board.footprints.iter().enumerate().filter(|(_, footprint)| !ctx.is_footprint_hidden(footprint)) {
         let dnp = footprint.dnp_for_variant(ctx.variant);
         itemplotter.out.p().start_block(None);
-        for (pad_index, pad) in footprint.pads.iter().enumerate() {
+        for (pad_index, pad) in (0..).zip(footprint.pads.iter()) {
             if ctx.is_item_hidden(LAYER_PADS) {
                 continue;
             }
@@ -420,13 +416,13 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
             if on_copper_layer && !pad.is_on_copper_layer() {
                 continue;
             }
-            let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
-            if on_copper_layer && !layer_mask.seq().into_iter().any(|l| ctx.connectivity.flash_layer(board, item, l)) {
+            let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index };
+            if on_copper_layer && !layer_mask.seq().any(|l| ctx.connectivity.flash_layer(board, item, l)) {
                 continue;
             }
             let mut color = Color4d::BLACK;
             if layer_mask.count() == 1 {
-                color = lset_color(plot_opt, layer_mask.seq()[0]);
+                color = lset_color(plot_opt, layer_mask.first());
             } else {
                 if pad_layers.and(layer_mask).contains(B_CU) {
                     color = lset_color(plot_opt, B_CU);
@@ -503,7 +499,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     }
     let format = itemplotter.format;
     itemplotter.out.p().start_block(None);
-    for (index, track) in board.tracks.iter().enumerate() {
+    for (index, track) in (0..).zip(board.tracks.iter()) {
         let BoardTrack::Via(via) = track else { continue };
         if ctx.is_via_hidden(via.via_type) {
             continue;
@@ -518,17 +514,17 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
             via_margin = board.design.solder_mask_expansion;
         }
         if layer_mask.and(Lset::all_cu()).any() {
-            width_adj = itemplotter.fine_width_adj() as f64;
+            width_adj = f64::from(itemplotter.fine_width_adj());
         }
-        let item = ItemRef::Track(index as u32);
-        if on_copper_layer && !layer_mask.seq().into_iter().any(|l| ctx.connectivity.flash_layer(board, item, l)) {
+        let item = ItemRef::Track(index);
+        if on_copper_layer && !layer_mask.seq().any(|l| ctx.connectivity.flash_layer(board, item, l)) {
             continue;
         }
         let mut diameter = 0;
         for layer in layer_mask.seq() {
             diameter = diameter.max(via.width(layer));
         }
-        let diameter = (diameter as f64 + 2.0 * via_margin as f64 + width_adj) as i32;
+        let diameter = (f64::from(diameter) + 2.0 * f64::from(via_margin) + width_adj) as i32;
         if diameter <= 0 {
             continue;
         }
@@ -536,7 +532,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
         gbr_metadata.netlist_metadata.not_in_net = net_name.is_empty();
         gbr_metadata.set_net_name(net_name);
         let mut color = if layer_mask.count() == 1 {
-            lset_color(plot_opt, layer_mask.seq()[0])
+            lset_color(plot_opt, layer_mask.first())
         } else {
             let via_type = match via.via_type {
                 crate::pcb::track::ViaType::Micro => 1,
@@ -646,6 +642,6 @@ pub fn plot_interactive_layer(out: &mut BoardPlotter, ctx: &PlotBoard, plot_opt:
         let mut bbox = footprint_bbox(board, ctx.visibility, fp, true);
         bbox.move_by(offset);
         bbox.inflate((bbox.width() / 2) as i32, (bbox.height() / 2) as i32);
-        out.p().bookmark(bbox, &fp.reference(), "Footprints");
+        out.p().bookmark(bbox, fp.reference(), "Footprints");
     }
 }

@@ -90,7 +90,7 @@ fn uniform<T: PartialEq + Copy>(layers: &[PcbLayerId], value: impl Fn(PcbLayerId
 fn row(pad: &Pad) -> Value {
     let layers = pad.padstack.unique_layers();
     let mut row = json!({
-        "id": pad.uuid.to_string(),
+        "id": pad.uuid,
         "number": pad.number,
         "type": type_token(pad),
         "shape": uniform(&layers, |layer| pad.shape(layer)).map(shape_token),
@@ -192,7 +192,7 @@ fn target(footprint: &Footprint, row: &Value) -> Result<(usize, bool), CommandEr
         let number = match &row["number"] {
             Value::String(value) => value.clone(),
             Value::Number(value) if value.is_u64() => value.to_string(),
-            _ => return Err(CommandError::argument("rows", "give a pad id or its number as text or a nonnegative integer".to_string())),
+            _ => return Err(CommandError::bad_argument("rows", "give a pad id or its number as text or a nonnegative integer")),
         };
         let mut found = footprint.pads.iter().enumerate().filter(|(_, pad)| !number.is_empty() && pad.number == number);
         return match (found.next(), found.next()) {
@@ -201,7 +201,7 @@ fn target(footprint: &Footprint, row: &Value) -> Result<(usize, bool), CommandEr
             (None, _) => Err(CommandError::Refused(format!("no pad has the number {number:?}"))),
         };
     }
-    let id = row["id"].as_str().and_then(Kiid::parse).ok_or_else(|| CommandError::argument("rows", "a row has no pad id".to_string()))?;
+    let id = row["id"].as_str().and_then(Kiid::parse).ok_or_else(|| CommandError::bad_argument("rows", "a row has no pad id"))?;
     let index = footprint.pads.iter().position(|pad| pad.uuid == id).ok_or_else(|| CommandError::Refused(format!("{id} is not a pad of the footprint")))?;
     let position_only = (!row["x"].is_null() || !row["y"].is_null())
         && row.as_object().is_some_and(|row| row.keys().all(|k| matches!(k.as_str(), "id" | "x" | "y")));
@@ -210,11 +210,11 @@ fn target(footprint: &Footprint, row: &Value) -> Result<(usize, bool), CommandEr
 
 fn move_pad(pad: &mut Pad, row: &Value) -> Result<(), CommandError> {
     if row.as_object().is_some_and(|row| row.keys().any(|key| !["id", "number", "x", "y"].contains(&key.as_str()))) {
-        return Err(CommandError::argument("rows", "a row without `id` holds only `number`, `x` and `y`".to_string()));
+        return Err(CommandError::bad_argument("rows", "a row without `id` holds only `number`, `x` and `y`"));
     }
     let (x, y) = (length(row, "x")?, length(row, "y")?);
     if x.is_none() && y.is_none() {
-        return Err(CommandError::argument("rows", "a row without `id` needs `x` or `y`".to_string()));
+        return Err(CommandError::bad_argument("rows", "a row without `id` needs `x` or `y`"));
     }
     pad.pos = V2 { x: x.unwrap_or(pad.pos.x), y: y.unwrap_or(pad.pos.y) };
     Ok(())
@@ -222,7 +222,7 @@ fn move_pad(pad: &mut Pad, row: &Value) -> Result<(), CommandError> {
 
 fn edit_pads(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
-    let rows = args.json("rows").as_array().ok_or_else(|| CommandError::argument("rows", "expected an array of rows".to_string()))?;
+    let rows = args.json("rows").as_array().ok_or_else(|| CommandError::bad_argument("rows", "expected an array of rows"))?;
     let original = commit.design().footprint(doc);
     let locked = Board { footprints: vec![original.clone().into()], ..Board::default() }.group_locked_items();
     let mut seen = std::collections::BTreeSet::new();

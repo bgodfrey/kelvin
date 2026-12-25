@@ -3,7 +3,7 @@ use crate::autosave::kill_point::STOP_BEFORE_THE_UNSAVED_DRAFT;
 
 #[test]
 fn a_kill_between_the_mark_of_a_library_save_and_the_new_draft_of_the_unsaved_sheet_still_offers_the_sheet() {
-    let directory = copied_pic("library-save-kill");
+    let directory = super::refused_mark::tiny_pic("library-save-kill");
     let library = directory.join("parts.kicad_sym");
     std::fs::write(&library, "(version one)").unwrap();
     let mut s = opened(&directory);

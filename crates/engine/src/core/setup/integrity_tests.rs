@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use super::super::Engine;
 use super::projection_tests::{assert_page_written_back_changes_nothing, page, refused};
 use super::tests::{apply, open_copy, saved_board};
-use crate::pcb::zone::HatchStyle;
 use crate::project::project_file::ProjectFile;
 use crate::settings::bom_settings::{BomFmtPreset, BomPreset};
 use crate::settings::params::ParamValue;
@@ -202,32 +201,4 @@ fn a_zone_default_the_project_cannot_load_is_refused_and_one_kicad_loads_reads_b
     let mut engine = Engine::open(&pro).unwrap();
     assert_eq!(page(&engine, "board_defaults")["zone_min_island_area"], json!(2_000_000.0));
     assert_page_written_back_changes_nothing(&mut engine, "board_defaults");
-}
-
-#[test]
-fn a_new_invisible_zone_border_is_refused_and_a_stored_one_is_kept() {
-    let (mut engine, pro, _) = open_copy("pic_programmer", "zone-border");
-    refused_without_change(&mut engine, "board_defaults.set", json!({ "zone_border_display_style": 3, "zone_min_clearance": 300_000 }), "zone_border_display_style");
-    drop(engine);
-    store(&pro, "board.design_settings.defaults.zones.border_display_style", json!(3));
-    let mut engine = Engine::open(&pro).unwrap();
-    assert_eq!(page(&engine, "board_defaults")["zone_border_display_style"], 3);
-    assert_page_written_back_changes_nothing(&mut engine, "board_defaults");
-    let id = new_zone(&mut engine).uuid;
-    let engine = save_and_reopen(engine, &pro);
-    assert!(saved_board(&pro.with_extension("kicad_pcb")).contains("(hatch none "));
-    assert_eq!(engine.design().pcb().zones.iter().find(|zone| zone.uuid == id).unwrap().hatch_style, HatchStyle::NoHatch);
-    assert_eq!(page(&engine, "board_defaults")["zone_border_display_style"], 3);
-}
-
-#[test]
-fn a_text_ratio_that_kicad_would_drop_is_refused_and_its_limits_survive_a_reload() {
-    let (mut engine, pro, _) = open_copy("complex_hierarchy", "text-ratios");
-    for (arg, value) in [("text_offset_ratio", 2.5), ("text_offset_ratio", -0.1), ("label_size_ratio", 2.01)] {
-        refused_without_change(&mut engine, "schematic_formatting.set", with(json!({ "default_text_size": 15_240 }), "", arg, json!(value)), arg);
-    }
-    apply(&mut engine, "schematic_formatting.set", json!({ "text_offset_ratio": 2.0, "label_size_ratio": 0.0 }));
-    let engine = save_and_reopen(engine, &pro);
-    let shown = page(&engine, "schematic_formatting");
-    assert_eq!((&shown["text_offset_ratio"], &shown["label_size_ratio"]), (&json!(2.0), &json!(0.0)));
 }

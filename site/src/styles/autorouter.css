@@ -1,0 +1,183 @@
+#autorouter > .lead {
+  text-wrap: pretty;
+}
+.route-feature {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  align-items: center;
+  gap: 6%;
+  margin-block: clamp(24px, 2.8vw, 46px) clamp(22px, 2.3vw, 36px);
+}
+.route-model {
+  position: relative;
+  aspect-ratio: 1;
+}
+.route-model canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.route-model:before {
+  content: '';
+  position: absolute;
+  inset: 85% 9% 0;
+  background: radial-gradient(ellipse closest-side, #4e2a141f, transparent);
+}
+.route-feature.no-model {
+  display: block;
+}
+.no-model .route-model {
+  display: none;
+}
+.route-plot {
+  display: grid;
+  gap: clamp(22px, 2.2vw, 36px);
+}
+.route-example h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 clamp(13px, 1.1vw, 19px);
+  font-size: clamp(20px, 2.15vw, 32px);
+  font-weight: 540;
+  line-height: 1.2;
+  letter-spacing: -.05em;
+}
+.route-example small, .route-scores small {
+  font-size: clamp(13px, 1.2vw, 18px);
+  font-weight: 430;
+  color: var(--ink-2);
+  letter-spacing: -.025em;
+}
+.route-example .lane {
+  grid-template-columns: 5.8em 1fr 3.8em;
+  gap: .6em;
+  font-size: clamp(15px, 1.28vw, 20px);
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.route-example .lane + .lane {
+  margin-top: 8px;
+}
+.route-example .lane:nth-child(2), .route-scores tbody tr:first-child, .route-details td:nth-child(3) {
+  font-weight: 560;
+  color: var(--accent);
+}
+#autorouter table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: clamp(16px, 1.55vw, 24px);
+  letter-spacing: -.027em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+#autorouter :is(th, td) {
+  padding: clamp(12px, 1vw, 18px) 0;
+  border-bottom: 1px solid var(--hair);
+  font-weight: inherit;
+}
+#autorouter th:first-child {
+  text-align: left;
+}
+#autorouter thead {
+  color: var(--ink-2);
+  font-size: clamp(14px, 1.2vw, 18px);
+  letter-spacing: -.015em;
+  vertical-align: bottom;
+}
+.route-scores th:first-child {
+  width: 30%;
+}
+.route-details summary {
+  padding: 18px 0;
+  min-height: 44px;
+}
+.route-details p {
+  margin: 8px 0 16px;
+  max-width: 84ch;
+}
+#autorouter .route-details table {
+  margin-block: 24px;
+  font-size: var(--small);
+}
+.route-details small {
+  display: block;
+  color: var(--ink-2);
+  font-size: .85em;
+  font-weight: 400;
+}
+.route-details .route-total {
+  display: none;
+}
+@media (max-width: 1030px) {
+  .route-feature {
+    gap: 4%;
+    grid-template-columns: 1fr 1.1fr;
+  }
+  .route-scores small {
+    display: block;
+  }
+}
+@media (min-width: 721px) and (max-width: 899px) {
+  #autorouter h2 {
+    font-size: 5.4vw;
+  }
+  .route-example .lane {
+    font-size: 14px;
+    gap: .4em;
+  }
+}
+@media (max-width: 720px) {
+  #autorouter h2 {
+    font-size: clamp(29px, 9vw, 42px);
+  }
+  .route-feature {
+    display: block;
+    margin: 18px auto 28px;
+  }
+  .route-model {
+    width: min(90%, 370px);
+    margin: 0 auto 20px;
+  }
+  .route-example h3 {
+    font-size: clamp(18px, 5.5vw, 26px);
+    margin-bottom: 10px;
+  }
+  .route-example small {
+    font-size: clamp(12px, 3.45vw, 16px);
+  }
+}
+@media (max-width: 600px) {
+  #autorouter table {
+    table-layout: fixed;
+  }
+  #autorouter table, #autorouter .route-details table {
+    font-size: clamp(14px, 3.7vw, 17px);
+  }
+  #autorouter thead {
+    font-size: 13px;
+    text-wrap: balance;
+  }
+  .route-scores th:first-child, .route-details th:first-child {
+    width: 32%;
+  }
+  .route-scores thead th:nth-child(3) {
+    width: 19%;
+  }
+  .route-scores small, .route-details small {
+    font-size: 12px;
+  }
+  .route-details tr > :nth-child(2) {
+    display: none;
+  }
+  .route-details .route-total {
+    display: block;
+  }
+  .route-details th {
+    overflow-wrap: anywhere;
+  }
+}

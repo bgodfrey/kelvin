@@ -44,7 +44,8 @@ fn env_radiance(d: vec3<f32>) -> vec3<f32> {
         let y = abs(dot(d, b.up.xyz) / cd) / b.up.w;
         let soft = b.center.w;
         let mask = (1.0 - smoothstep(1.0 - soft, 1.0, x)) * (1.0 - smoothstep(1.0 - soft, 1.0, y));
-        let falloff = 1.0 - b.color.w * (x * x + y * y) * 0.5;
+        let height = dot(d, b.up.xyz) / (cd * b.up.w);
+        let falloff = 1.0 - b.color.w * (0.5 + 0.44 * height + x * x * 0.15);
         c += b.color.rgb * mask * max(falloff, 0.0);
     }
     return c;

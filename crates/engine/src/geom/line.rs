@@ -10,7 +10,7 @@ pub struct Line {
 }
 
 pub(crate) fn nearest_point_on_line(seg: &Seg, p: V2, clamp_to_start: bool) -> V2 {
-    let d = V2L::new(seg.b.x as i64 - seg.a.x as i64, seg.b.y as i64 - seg.a.y as i64);
+    let d = V2L::new(i64::from(seg.b.x) - i64::from(seg.a.x), i64::from(seg.b.y) - i64::from(seg.a.y));
     let l_squared = d.x * d.x + d.y * d.y;
     if l_squared == 0 {
         return seg.a;
@@ -21,7 +21,7 @@ pub(crate) fn nearest_point_on_line(seg: &Seg, p: V2, clamp_to_start: bool) -> V
     }
     let xp = rescale_l(t, d.x, l_squared);
     let yp = rescale_l(t, d.y, l_squared);
-    V2L::new(seg.a.x as i64 + xp, seg.a.y as i64 + yp).to_v2()
+    V2L::new(i64::from(seg.a.x) + xp, i64::from(seg.a.y) + yp).to_v2()
 }
 
 impl Line {

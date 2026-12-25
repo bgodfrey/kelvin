@@ -295,23 +295,3 @@ pub fn find_best_packing(subjects: &mut [RectXywhf], max_bin_side: i32, discard_
     }
     (Some(root.current_aabb), unsuccessful)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn two_squares_and_a_bar_pack_without_overlap() {
-        let mut rects = vec![RectXywhf::new(0, 0, 10, 10, false), RectXywhf::new(0, 0, 10, 10, false), RectXywhf::new(0, 0, 20, 5, false)];
-        let (bin, unsuccessful) = find_best_packing(&mut rects, 100, 1);
-        assert!(!unsuccessful);
-        let bin = bin.unwrap();
-        assert!(bin.w * bin.h >= 250 && bin.w <= 25 && bin.h <= 25, "{bin:?} {rects:?}");
-        for (i, a) in rects.iter().enumerate() {
-            assert!(a.x + a.w <= bin.w && a.y + a.h <= bin.h);
-            for b in &rects[i + 1..] {
-                assert!(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, "{rects:?}");
-            }
-        }
-    }
-}

@@ -32,7 +32,7 @@ pub(super) enum Key {
 
 impl Key {
     pub(super) fn view(self, board: &Board) -> View<'_> {
-        let footprint = |index: u32| &board.footprints[index as usize];
+        let footprint = |index: u32| board.footprint(index);
         match self {
             Key::Footprint(f) => View::Footprint(footprint(f)),
             Key::Pad(f, k) => View::Pad(&footprint(f).pads[k as usize]),
@@ -40,9 +40,9 @@ impl Key {
             Key::FpZone(f, k) => View::Zone(Some(footprint(f)), &footprint(f).zones[k as usize]),
             Key::FpPoint(f, k) => View::Point(Some(footprint(f)), &footprint(f).points[k as usize]),
             Key::FpGroup(f, k) => View::Group(&footprint(f).groups[k as usize]),
-            Key::Drawing(k) => View::Drawing(None, &board.drawings[k as usize]),
-            Key::Track(k) => View::Track(&board.tracks[k as usize]),
-            Key::Zone(k) => View::Zone(None, &board.zones[k as usize]),
+            Key::Drawing(k) => View::Drawing(None, board.drawing(k)),
+            Key::Track(k) => View::Track(board.track(k)),
+            Key::Zone(k) => View::Zone(None, board.zone(k)),
             Key::Point(k) => View::Point(None, &board.points[k as usize]),
             Key::Group(k) => View::Group(&board.groups[k as usize]),
         }
@@ -157,8 +157,8 @@ impl BoxIndex {
 
     fn set(&mut self, keys: usize, changes: &[(u32, [i32; 4])]) {
         let mut wanted = vec![u32::MAX; keys];
-        for (at, &(key, _)) in changes.iter().enumerate() {
-            wanted[key as usize] = at as u32;
+        for (at, &(key, _)) in (0..).zip(changes.iter()) {
+            wanted[key as usize] = at;
         }
         let mut touched = Vec::new();
         for (slot, &key) in self.ids.iter().enumerate() {
@@ -204,7 +204,7 @@ impl SnapIndex {
     pub(in crate::core) fn build(board: &Board) -> SnapIndex {
         let mut keys = view_keys(board);
         keys.shrink_to_fit();
-        let mut pairs: Vec<(Kiid, u32)> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index as u32)).collect();
+        let mut pairs: Vec<(Kiid, u32)> = (0..).zip(keys.iter()).map(|(index, key)| (key.view(board).uuid(), index)).collect();
         pairs.sort_unstable();
         let by_id: Vec<u32> = pairs.into_iter().map(|(_, index)| index).collect();
         let lookup = Lookup { board, keys: &keys, by_id: &by_id };
@@ -261,7 +261,7 @@ impl SnapIndex {
         for &item in touched {
             let (id, key) = match item {
                 ItemId::Drawing(k) | ItemId::TableCell { table: k, .. } => {
-                    let drawing = &board.drawings[k as usize];
+                    let drawing = board.drawing(k);
                     let held = at(drawing.uuid(), Key::Drawing(k));
                     if held.is_some() == matches!(drawing, Drawing::Text(_)) {
                         return false;
@@ -271,8 +271,8 @@ impl SnapIndex {
                     }
                     (drawing.uuid(), Key::Drawing(k))
                 }
-                ItemId::Track(k) => (board.tracks[k as usize].uuid(), Key::Track(k)),
-                ItemId::Zone(k) => (board.zones[k as usize].uuid, Key::Zone(k)),
+                ItemId::Track(k) => (board.track(k).uuid(), Key::Track(k)),
+                ItemId::Zone(k) => (board.zone(k).uuid, Key::Zone(k)),
                 ItemId::Point(k) => (board.points[k as usize].uuid, Key::Point(k)),
                 ItemId::Group(k) => (board.groups[k as usize].uuid, Key::Group(k)),
                 _ => continue,
@@ -328,13 +328,6 @@ impl SnapIndex {
             }
         }
         None
-    }
-
-    #[cfg(test)]
-    pub(in crate::core) fn held_bytes(&self) -> (usize, usize, usize) {
-        let boxes = self.boxed.levels.iter().map(|level| level.capacity() * size_of::<[i32; 4]>()).sum::<usize>();
-        let rest = self.keys.capacity() * size_of::<Key>() + self.by_id.capacity() * 4 + self.boxed.ids.capacity() * 4 + self.unboxed.capacity() * 8;
-        (boxes, rest, self.board_boxes.len())
     }
 
     #[cfg(test)]

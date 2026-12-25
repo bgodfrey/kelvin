@@ -5,10 +5,7 @@
 use std::cmp::Ordering;
 
 use crate::font::bezier;
-use crate::font::geometry::V2D as BezierPoint;
 use crate::font::strings::unescape_string;
-use crate::geom::util::ki_round;
-use crate::geom::V2;
 use crate::sch::field::Field;
 use crate::sch::lib_symbol::{LibSymbol, Pin};
 use crate::sch::shape::{Shape, ShapeKind};
@@ -19,15 +16,14 @@ use super::mismatch::{get_pin, matching_field, pins, shape_cmp, shape_set};
 const ARC_LOW_DEF_IU: i32 = 200;
 
 fn shape_description(shape: &Shape) -> String {
-    let mm = |iu: i32| Units::Mm.message_text(iu as f64);
+    let mm = |iu: i32| Units::Mm.message_text(f64::from(iu));
     match shape.kind {
         ShapeKind::Arc => format!("Arc, radius {}", mm(shape.radius())),
         ShapeKind::Circle => format!("Circle, radius {}", mm(shape.radius())),
         ShapeKind::Rectangle => format!("Rectangle, width {} height {}", mm((shape.start.x - shape.end.x).abs()), mm((shape.start.y - shape.end.y).abs())),
         ShapeKind::Poly => format!("Polyline, {} points", shape.points.len()),
         ShapeKind::Bezier => {
-            let control = [shape.start, shape.bezier_c1, shape.bezier_c2, shape.end].into_iter().map(BezierPoint::from).collect();
-            let points: Vec<V2> = bezier::flatten(control, ARC_LOW_DEF_IU as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect();
+            let points = bezier::cubic_points([shape.start, shape.bezier_c1, shape.bezier_c2, shape.end], ARC_LOW_DEF_IU);
             format!("Bezier Curve, {} points", points.len())
         }
     }

@@ -23,7 +23,7 @@ pub struct Typed {
 }
 
 fn staged_item(commit: &mut Commit, args: &Value) -> Result<BoardItem, CommandError> {
-    let index = args.get("index").and_then(Value::as_u64).ok_or_else(|| CommandError::argument("index", "the index of a staged item".to_string()))?;
+    let index = args.get("index").and_then(Value::as_u64).ok_or_else(|| CommandError::bad_argument("index", "the index of a staged item"))?;
     let typed = commit.typed().ok_or_else(|| CommandError::Refused("the call names a staged item and the transaction has none".to_string()))?;
     let item = typed
         .items

@@ -33,8 +33,8 @@ pub(crate) fn transform_pads_to_poly_set(
     error_loc: ErrorLoc,
 ) {
     let footprint = &board.footprints[fp_index];
-    for (pad_index, pad) in footprint.pads.iter().enumerate() {
-        let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index as u32 };
+    for (pad_index, pad) in (0..).zip(footprint.pads.iter()) {
+        let item = ItemRef::Pad { footprint: fp_index as u32, pad: pad_index };
         if !connectivity.flash_layer(board, item, layer) {
             continue;
         }
@@ -42,9 +42,9 @@ pub(crate) fn transform_pads_to_poly_set(
         match layer {
             F_MASK | B_MASK => {
                 let expansion = pad.solder_mask_expansion(board, Some(footprint), layer);
-                clearance = clearance + V2::new(expansion, expansion);
+                clearance += V2::new(expansion, expansion);
             }
-            F_PASTE | B_PASTE => clearance = clearance + pad.solder_paste_margin(board, Some(footprint), layer),
+            F_PASTE | B_PASTE => clearance += pad.solder_paste_margin(board, Some(footprint), layer),
             _ => {}
         }
         if (clearance.x < 0 || clearance.x != clearance.y) && pad.shape(layer) != PadShape::Custom {
@@ -130,8 +130,8 @@ pub fn convert_brd_layer_to_polygonal_contours(
             outlines.append_set(&zone.fill_poly_set(layer));
         }
     }
-    for (index, item) in board.drawings.iter().enumerate() {
-        if !ItemId::Drawing(index as u32).is_on_layer(board, layer) {
+    for (index, item) in (0..).zip(board.drawings.iter()) {
+        if !ItemId::Drawing(index).is_on_layer(board, layer) {
             continue;
         }
         match item {

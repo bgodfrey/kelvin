@@ -269,10 +269,10 @@ impl SpiceValue {
             mantissa *= 10.0;
             scale -= 1;
         }
-        mantissa = ki_round(mantissa * pow10(format.precision - 1)) as f64;
+        mantissa = f64::from(ki_round(mantissa * pow10(format.precision - 1)));
         mantissa *= pow10(scale - format.precision + 1);
         let mut res = format!("{:.*}", (format.precision - scale - 1).max(0) as usize, mantissa);
-        if res.len() as i64 > format.precision as i64 + scale as i64 + 1 {
+        if res.len() as i64 > i64::from(format.precision) + i64::from(scale) + 1 {
             res = format_g(mantissa);
         }
         res + &range

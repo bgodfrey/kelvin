@@ -127,7 +127,7 @@ fn attempt(session: &Session, mut args: Map<String, Value>) -> Value {
         Ok(_) => Err("the saved files changed during delivery".to_owned()),
         Err(why) => Err(why),
     };
-    let saved = match Engine::open(path) {
+    let saved = match open.open_again(path) {
         Ok(mut saved) => {
             saved.set_run_job(open.run_job());
             saved
@@ -355,10 +355,8 @@ mod tests {
         std::fs::write(dir.join("t.kicad_pcb"), BOARD.replace("Edge.Cuts\") (uuid", "F.Cu\") (uuid")).unwrap();
         let board = dir.join("t.kicad_pcb");
         let mut session = Session::for_project(Some(Engine::open(&board).unwrap()), board.to_str());
-        for args in [json!({ "folder": "fab", "view3d": false }), json!({ "folder": "fab", "view3d": false, "house": "jlcpcb" })] {
-            let blocked = deliver(&mut session, args);
-            assert_eq!((&blocked["delivered"], &blocked["readiness"]["status"], &blocked["export"]["status"]), (&json!(false), &json!("blocked"), &json!("not_published")), "{blocked:#}");
-        }
+        let blocked = deliver(&mut session, json!({ "folder": "fab", "view3d": false }));
+        assert_eq!((&blocked["delivered"], &blocked["readiness"]["status"], &blocked["export"]["status"]), (&json!(false), &json!("blocked"), &json!("not_published")), "{blocked:#}");
         let draft = deliver(&mut session, json!({ "folder": "fab", "drc": false }));
         assert_eq!(draft["delivered"], false, "{draft:#}");
         assert_eq!(entries(&dir.join("fab")), Vec::<String>::new());

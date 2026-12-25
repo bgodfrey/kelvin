@@ -25,7 +25,7 @@ pub struct Entry {
 
 impl Entry {
     fn is_drill(&self) -> bool {
-        self.kind == FileKind::Excellon || self.image.file_function.as_ref().is_some_and(|function| function.is_drill_file())
+        self.kind == FileKind::Excellon || self.image.file_function.as_ref().is_some_and(kelvin_engine::gerber::FileFunction::is_drill_file)
     }
 }
 
@@ -231,8 +231,8 @@ impl Regions {
         for run in &mut current {
             run.id = self.parent.len();
             self.parent.push(run.id);
-            self.area.push((run.end - run.start) as u64);
-            self.total += (run.end - run.start) as u64;
+            self.area.push(u64::from(run.end - run.start));
+            self.total += u64::from(run.end - run.start);
             while first_candidate < self.previous.len() && self.previous[first_candidate].end <= run.start {
                 first_candidate += 1;
             }
@@ -277,18 +277,18 @@ fn runs_of_row(words: &[u64], width: u32, out: &mut Vec<Run>) {
 
 fn anchor(shape: &HoleShape) -> (i64, i64) {
     match shape {
-        HoleShape::Round { center, .. } => (center.x as i64, center.y as i64),
-        HoleShape::Slot { start, .. } | HoleShape::Arc { start, .. } => (start.x as i64, start.y as i64),
+        HoleShape::Round { center, .. } => (i64::from(center.x), i64::from(center.y)),
+        HoleShape::Slot { start, .. } | HoleShape::Arc { start, .. } => (i64::from(start.x), i64::from(start.y)),
     }
 }
 
 fn close(a: kelvin_engine::geom::V2, b: kelvin_engine::geom::V2, tolerance: i64) -> bool {
-    (a.x as i64 - b.x as i64).abs() <= tolerance && (a.y as i64 - b.y as i64).abs() <= tolerance
+    (i64::from(a.x) - i64::from(b.x)).abs() <= tolerance && (i64::from(a.y) - i64::from(b.y)).abs() <= tolerance
 }
 
 fn same_hole(a: &Hole, b: &Hole, tolerance_iu: f64) -> bool {
     let tolerance = tolerance_iu.ceil() as i64;
-    let width = |x: i32, y: i32| (x as i64 - y as i64).abs() <= tolerance;
+    let width = |x: i32, y: i32| (i64::from(x) - i64::from(y)).abs() <= tolerance;
     a.plated == b.plated
         && match (a.shape, b.shape) {
             (HoleShape::Round { center: c1, diameter: d1 }, HoleShape::Round { center: c2, diameter: d2 }) => close(c1, c2, tolerance) && width(d1, d2),
@@ -318,7 +318,7 @@ pub fn compare_holes(a: &[Hole], b: &[Hole], tolerance_iu: f64) -> (Vec<Hole>, V
 }
 
 fn describe(hole: &Hole) -> String {
-    let mm = |iu: i32| iu as f64 / 1e5;
+    let mm = |iu: i32| f64::from(iu) / 1e5;
     let plated = match hole.plated {
         Some(true) => "plated",
         Some(false) => "non-plated",

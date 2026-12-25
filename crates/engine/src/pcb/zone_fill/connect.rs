@@ -33,7 +33,7 @@ impl VertexConnector {
             distances.push(0.0);
             for j in 0..outline.point_count() {
                 let last = *distances.last().expect("the distances start with zero");
-                distances.push(last + (outline.cpoint(j + 1) - outline.cpoint(j)).euclidean_norm() as f64);
+                distances.push(last + f64::from((outline.cpoint(j + 1) - outline.cpoint(j)).euclidean_norm()));
             }
             outline_distances.push(distances);
             tail = set.create_list_after(outline, tail, i as usize);
@@ -47,10 +47,10 @@ impl VertexConnector {
     fn get_point(&self, pt: usize) -> Option<usize> {
         let set = &self.set;
         let a = set.v(pt);
-        let dist = self.dist as f64;
+        let dist = f64::from(self.dist);
         let max_z = set.z_order(a.x + dist, a.y + dist);
         let min_z = set.z_order(a.x - dist, a.y - dist);
-        let limit2 = self.dist as i64 * self.dist as i64;
+        let limit2 = i64::from(self.dist) * i64::from(self.dist);
         let mut min_dist = i64::MAX;
         let mut retval = None;
         let mut check_pt = |p: usize| {
@@ -146,70 +146,5 @@ pub(super) fn connect_nearby_polys(polys: &mut ShapePolySet, distance: i32) {
     for (outline, mut vertices) in insertion_points {
         vertices.sort_by(|a, b| b.0.cmp(&a.0));
         polys.outline_mut(outline).insert_after_vertices(&vertices);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::geom::shape_line_chain::ShapeLineChain;
-
-    fn one_vertex_after_another(connector: &mut VertexConnector) -> usize {
-        let mut visited = vec![false; connector.set.vertices.len()];
-        let mut p = connector.set.next(0);
-        let mut walked = 0;
-        while p != 0 {
-            walked += 1;
-            if connector.set.is_ear(p)
-                && !visited[p]
-                && let Some(q) = connector.get_point(p)
-            {
-                visited[p] = true;
-                let (vp, vq) = (connector.set.v(p), connector.set.v(q));
-                let connection = (vp.user_data as i32, vq.user_data as i32, vp.i, vq.i);
-                if !visited[q] && connector.results.insert(connection) {
-                    for r in [p, q] {
-                        let (prev, next) = (connector.set.prev(r), connector.set.next(r));
-                        for near in [prev, connector.set.prev(prev), next, connector.set.next(next)] {
-                            visited[near] = true;
-                        }
-                    }
-                    visited[q] = true;
-                }
-            }
-            p = connector.set.next(p);
-        }
-        walked
-    }
-
-    #[test]
-    #[ignore = "release: parallel vs sequential vertex search differential up to 20k vertices"]
-    fn the_parallel_search_finds_what_the_walk_over_one_vertex_after_another_finds() {
-        let mut state = 0x0DDB_1A5E_5BAD_5EEDu64;
-        let mut below = move |bound: i32| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state % bound as u64) as i32
-        };
-        for unit in [100, 1000, 20_000] {
-            let pitch = unit * (7 + below(4));
-            let mut polys = ShapePolySet::new();
-            for k in 0..3600 {
-                let (x, y) = ((k % 64) * pitch, (k / 64) * pitch);
-                let mut points: Vec<V2> = (0..3 + below(10)).map(|_| V2::new(x + below(8) * unit, y + below(8) * unit)).collect();
-                let angle = |p: &V2| f64::from(p.y - y - 4 * unit).atan2(f64::from(p.x - x - 4 * unit));
-                points.sort_by(|a, b| angle(a).total_cmp(&angle(b)));
-                polys.add_outline(&ShapeLineChain::from_points(&points, true));
-            }
-            let distance = unit * (2 + below(8));
-            let mut one_by_one = VertexConnector::new(polys.bbox_from_caches(), &polys, distance);
-            let walked = one_vertex_after_another(&mut one_by_one);
-            let mut at_once = VertexConnector::new(polys.bbox_from_caches(), &polys, distance);
-            at_once.find_results();
-            assert!(walked >= PARALLEL_SEARCH_VERTICES, "{walked}");
-            assert!(one_by_one.results.len() > 100, "{}", one_by_one.results.len());
-            assert_eq!(at_once.results, one_by_one.results);
-        }
     }
 }

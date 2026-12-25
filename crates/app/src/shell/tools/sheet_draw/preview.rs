@@ -37,9 +37,9 @@ pub(super) fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
         }
         Kind::SheetPin => {
             if let Some(hit) = sheet_edge(s, cursor) {
-                let q = screen(s, hit.at);
+                let [qx, qy] = screen(s, hit.at);
                 let arm = 6.0;
-                shape = shape.fill(vec![[q[0] - arm, q[1]], [q[0], q[1] - arm], [q[0] + arm, q[1]], [q[0], q[1] + arm]], color);
+                shape = shape.fill(vec![[qx - arm, qy], [qx, qy - arm], [qx + arm, qy], [qx, qy + arm]], color);
             }
         }
         Kind::BusEntry => {
@@ -100,7 +100,7 @@ pub(super) fn preview(s: &State, d: &Draw, cursor: V2) -> Shape {
         }
         Kind::Arc => match d.corners.as_slice() {
             [start, mid] => {
-                let points = super::super::symbol_draw::arc(*start, *mid, cursor).into_iter().map(|q| screen(s, V2::new(q[0].round() as i32, q[1].round() as i32)));
+                let points = super::super::symbol_draw::arc(*start, *mid, cursor).into_iter().map(|[qx, qy]| screen(s, V2::new(qx.round() as i32, qy.round() as i32)));
                 shape = shape.stroke_with(points.collect::<Vec<_>>(), false, width, LineCap::Round, color);
             }
             [start] => shape = shape.line(screen(s, *start), p, width, LineCap::Round, color),

@@ -110,6 +110,9 @@ pub(super) fn update_end_item(iface: &KicadIface<'_>, router: &Router<'_>, state
 
 pub(super) fn check_snap(router: &Router<'_>, state: &ToolState, item: Option<ItemId>) -> bool {
     let Some(id) = item else { return false };
+    if matches!(router.get_dragger(), Some(DragAlgo::Bundle(_))) {
+        return false;
+    }
     if state.start_item.is_some() && router.get_state() == RouterState::DragSegment {
         if let Some(DragAlgo::Dragger(dragger)) = router.get_dragger() {
             if dragger.get_original_line().contains_link(id) {

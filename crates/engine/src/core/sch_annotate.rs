@@ -127,12 +127,12 @@ pub(super) const ANNOTATION_CHECK: QueryDef = QueryDef {
 fn annotation_increment(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let first = args.text("first");
     if first.is_empty() {
-        return Err(CommandError::argument("first", "the first reference is empty".to_string()));
+        return Err(CommandError::bad_argument("first", "the first reference is empty"));
     }
     let increment = i32::try_from(args.int("increment"))
         .ok()
         .filter(|increment| (1..=64).contains(increment))
-        .ok_or_else(|| CommandError::argument("increment", "the increment is 1 to 64".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("increment", "the increment is 1 to 64"))?;
     let all_sheets = args.bool("all_sheets");
     let design = commit.design();
     let before = symbol_references(design);
@@ -177,7 +177,7 @@ fn current_sheet(design: &Design, args: &Args, scope: AnnotateScope) -> Result<S
     let schematic = design.schematic();
     let Some(name) = args.opt_text("document") else {
         if scope != AnnotateScope::All {
-            return Err(CommandError::argument("document", "the sheet and selection scopes need a document".to_string()));
+            return Err(CommandError::bad_argument("document", "the sheet and selection scopes need a document"));
         }
         return schematic.hierarchy.first().cloned().ok_or_else(|| CommandError::Refused("the schematic has no sheets".to_string()));
     };
@@ -277,7 +277,7 @@ pub(super) fn annotate_filtered(commit: &mut Commit, args: &Args, filter: Symbol
         Some(number) => i32::try_from(number)
             .ok()
             .filter(|number| (0..=999_999).contains(number))
-            .ok_or_else(|| CommandError::argument("start_number", "the start number is 0 to 999999".to_string()))?,
+            .ok_or_else(|| CommandError::bad_argument("start_number", "the start number is 0 to 999999"))?,
         None => design.annotation.start_number,
     };
     let options = AnnotateOptions {

@@ -31,7 +31,7 @@ pub(super) const DIFF_SYMBOL: QueryDef = QueryDef {
 const MANAGE: &str = "&nbsp;&nbsp;&nbsp<a href='$CONFIG'>Manage Symbol Libraries</a>";
 
 fn diff_symbol(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
-    let id = Kiid::parse(args.text("item")).ok_or_else(|| CommandError::Argument { name: "item".to_string(), reason: format!("{} is not a uuid", args.text("item")) })?;
+    let id = Kiid::parse(args.text("item")).ok_or_else(|| CommandError::argument("item", format!("{} is not a uuid", args.text("item"))))?;
     let design = engine.design();
     let Some(schematic) = design.schematic.as_ref() else {
         return Err(CommandError::Refused("the design has no schematic to inspect".to_string()));

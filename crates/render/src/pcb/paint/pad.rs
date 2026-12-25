@@ -386,9 +386,9 @@ impl Painter<'_> {
         if !self.is_layer_visible(LAYER_PADS) {
             return LOD_HIDE;
         }
-        let ls = pad.padstack.layer_set.seq();
-        let on_front = ls.iter().any(|l| is_front_layer(l.0) || *l == F_CU);
-        let on_back = ls.iter().any(|l| is_back_layer(l.0) || *l == B_CU);
+        let ls = pad.padstack.layer_set;
+        let on_front = ls.seq().any(|l| is_front_layer(l.0) || l == F_CU);
+        let on_back = ls.seq().any(|l| is_back_layer(l.0) || l == B_CU);
         let fr = self.is_layer_visible(LAYER_FOOTPRINTS_FR);
         let bk = self.is_layer_visible(LAYER_FOOTPRINTS_BK);
         if (on_front && !on_back && !fr) || (on_back && !on_front && !bk) || (on_front && on_back && !fr && !bk) {

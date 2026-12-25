@@ -47,7 +47,7 @@ pub fn load(dir: &Path) -> Adapter {
 }
 
 pub fn save(dir: &Path, adapter: &Adapter) -> std::io::Result<()> {
-    let setting = adapter.setting().to_owned();
+    let setting = adapter.setting();
     crate::kelvin_json::update(dir, |settings| settings["rendering"] = json!({ "adapter": setting })).map_err(std::io::Error::other)
 }
 

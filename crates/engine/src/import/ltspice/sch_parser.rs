@@ -813,7 +813,7 @@ fn copy_library(source: &Path, dest: &Path, reports: &mut Vec<String>) {
     }
     let is_utf16 = data.len() >= 4 && data.len() % 2 == 0 && data[1] == 0 && data[3] == 0;
     let mut text = if is_utf16 {
-        let units: Vec<u16> = data.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = data.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8(data.clone()).unwrap_or_default()

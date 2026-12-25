@@ -144,7 +144,7 @@ fn working_run(s: &mut State) -> bool {
         ),
         turn("Move U2 3 mm right so its capacitor fits", &["summary", "find  kind part, ref U2", "edit  item.move U2"], "", Outcome::Running),
     ];
-    s.agent_bar.running = Some(Running { process, run: "scene".into(), started: s.ui.now, sessions: vec![1], reader_done: false, key: String::new() });
+    s.agent_bar.running = Some(Running { process, run: "scene".into(), started: s.ui.now, sessions: vec![1], reader_done: false, key: String::new(), failed: None });
     true
 }
 
@@ -285,7 +285,7 @@ pub fn removed(s: &mut State) {
         eprintln!("kelvin: scene set-up agentbar-removed: no track longer than 10 mm");
         return;
     };
-    proposed(s, vec![Call { command: "item.delete".into(), args: json!({ "ids": [track.clone()] }) }], vec![Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }]);
+    proposed(s, vec![Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }], vec![Call { command: "item.delete".into(), args: json!({ "ids": [track] }) }]);
 }
 
 pub(super) fn user_deletes_u2(s: &mut State) {

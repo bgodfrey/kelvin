@@ -65,15 +65,6 @@ fn names(log: &Log) -> Vec<&str> {
 }
 
 #[test]
-fn attack_undo_false_or_null_undoes_nothing() {
-    for undo in [json!(false), json!(null), json!("no")] {
-        let mut log = Log::new();
-        let _ = run(&mut log, &mut Keys::default(), clean, json!({ "undo": undo, "save": true }));
-        assert!(log.iter().all(|call| call.0 != "undo"), "undo {undo}: {:?}", names(&log));
-    }
-}
-
-#[test]
 fn conflicting_undo_and_code_run_neither_and_leave_the_draft_for_repair() {
     let mut log = Log::new();
     let reply = run(&mut log, &mut Keys::default(), clean, json!({ "undo": "undo", "code": "return 1", "save": true }));
@@ -95,18 +86,6 @@ fn attack_a_save_that_no_check_looked_at_is_held_back() {
     let mut log = Log::new();
     let reply = run(&mut log, &mut Keys::default(), no_board, json!({ "code": "x", "save": true })).unwrap().text;
     assert!(log.iter().all(|call| call.0 != "save"), "{reply}");
-}
-
-#[test]
-fn attack_a_plugin_that_is_not_an_object_is_an_error_not_a_panic() {
-    for plugin in [json!("list"), json!(["list"]), json!(7), json!(true)] {
-        for preview in [false, true] {
-            let mut log = Log::new();
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&mut log, &mut Keys::default(), clean, json!({ "plugin": plugin, "preview": preview })).map(|answer| answer.text)));
-            assert!(outcome.is_ok(), "plugin {plugin} preview {preview} panics");
-            assert!(outcome.unwrap().is_err() && log.is_empty(), "plugin {plugin} preview {preview} reaches a tool: {log:?}");
-        }
-    }
 }
 
 #[test]

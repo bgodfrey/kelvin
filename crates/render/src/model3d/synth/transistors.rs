@@ -1,7 +1,7 @@
 use super::axial::lead_radius;
 use super::local::{Local, LocalPad, Rect};
 use super::marking::{print, shown};
-use super::mesh::{circle, triangulate, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, triangulate, Builder, Frame, V2f};
 use super::palette;
 
 fn through(local: &Local) -> Vec<&LocalPad> {
@@ -28,14 +28,14 @@ pub fn to92(builder: &mut Builder, local: &Local) -> Option<()> {
         let angle = std::f32::consts::PI - start + sweep * step as f32 / 28.0;
         outline.push([angle.cos() * radius, angle.sin() * radius]);
     }
-    let oriented: Vec<V2f> = outline.iter().map(|p| [p[0] + body.center()[0], middle[1] + p[1] * flat_sign]).collect();
+    let oriented: Vec<V2f> = outline.iter().map(|&[px, py]| [px + body.center()[0], middle[1] + py * flat_sign]).collect();
     let (bottom, top) = (2.6, 7.3);
     builder.extrude(palette::EPOXY, &Frame::IDENTITY, &oriented, bottom, top);
     let face = Frame { origin: [body.center()[0], middle[1] + flat_sign * (chord + 0.012), (bottom + top) / 2.0], x: [-flat_sign, 0.0, 0.0], y: [0.0, 0.0, 1.0], z: [0.0, flat_sign, 0.0] };
     print(builder, palette::MARKING, &face, [0.0, 0.5, 0.0], &shown(&local.value), 0.85, [radius * 1.5, 1.4]);
     for pad in pads {
         let wire = 0.23;
-        builder.tube(palette::TIN, &[[pad.at[0], middle[1], bottom + 0.2], [pad.at[0], middle[1], 1.5], [pad.at[0], pad.at[1], 0.4], [pad.at[0], pad.at[1], local.legs_reach()]], wire, 8);
+        builder.tube(palette::TIN, &[[pad.at[0], middle[1], bottom + 0.2], [pad.at[0], middle[1], 1.5], at_height(pad.at, 0.4), at_height(pad.at, local.legs_reach())], wire, 8);
     }
     Some(())
 }
@@ -57,17 +57,17 @@ pub fn to220(builder: &mut Builder, local: &Local, horizontal: bool) -> Option<(
         let reach = up.max(down).max(18.0);
         let frame = Frame { origin: [cx, middle[1], 0.0], x: [away, 0.0, 0.0], y: [0.0, away, 0.0], z: [0.0, 0.0, 1.0] };
         let end = reach;
-        let moulded = [end - 15.6, end - 6.4];
-        builder.body(palette::TIN, &frame, [0.0, (moulded[0] + end) / 2.0 + 0.6], [width, end - moulded[0] - 1.2], [0.02, 1.3], 0.5, 0.12);
-        builder.body(palette::EPOXY, &frame, [0.0, (moulded[0] + moulded[1]) / 2.0], [width, moulded[1] - moulded[0]], [1.3, 4.55], 0.25, 0.3);
+        let [low, high] = [end - 15.6, end - 6.4];
+        builder.body(palette::TIN, &frame, [0.0, (low + end) / 2.0 + 0.6], [width, end - low - 1.2], [0.02, 1.3], 0.5, 0.12);
+        builder.body(palette::EPOXY, &frame, [0.0, (low + high) / 2.0], [width, high - low], [1.3, 4.55], 0.25, 0.3);
         hole(builder, &frame, [0.0, end - 2.9], 1.8, 1.31);
-        print(builder, palette::MARKING, &frame, [0.0, (moulded[0] + moulded[1]) / 2.0, 4.56], &shown(&local.value), 1.5, [width * 0.8, 2.4]);
+        print(builder, palette::MARKING, &frame, [0.0, (low + high) / 2.0, 4.56], &shown(&local.value), 1.5, [width * 0.8, 2.4]);
         for pad in &pads {
             let offset = (pad.at[0] - cx) * away;
             let level = 2.2;
             let wire = lead_radius(pad).min(0.42);
             let at = |along: f32, z: f32| frame.point([offset, along, z]);
-            builder.tube(palette::TIN, &[at(moulded[0] + 0.1, level), at(1.5, level), at(0.4, level - 0.3), at(0.0, level - 1.4), [pad.at[0], pad.at[1], local.legs_reach()]], wire, 8);
+            builder.tube(palette::TIN, &[at(low + 0.1, level), at(1.5, level), at(0.4, level - 0.3), at(0.0, level - 1.4), at_height(pad.at, local.legs_reach())], wire, 8);
         }
         return Some(());
     }
@@ -90,12 +90,12 @@ pub fn to220(builder: &mut Builder, local: &Local, horizontal: bool) -> Option<(
     print(builder, palette::MARKING, &face, [0.0, 0.0, 0.0], &shown(&local.value), 1.6, [width * 0.8, 3.0]);
     for pad in &pads {
         let wire = lead_radius(pad).min(0.42);
-        builder.tube(palette::TIN, &[[pad.at[0], middle[1], bottom + 0.3], [pad.at[0], pad.at[1], bottom - 1.4], [pad.at[0], pad.at[1], local.legs_reach()]], wire, 8);
+        builder.tube(palette::TIN, &[[pad.at[0], middle[1], bottom + 0.3], at_height(pad.at, bottom - 1.4), at_height(pad.at, local.legs_reach())], wire, 8);
     }
     Some(())
 }
 
-fn hole(builder: &mut Builder, frame: &Frame, at: V2f, radius: f32, z: f32) {
-    let disc = triangulate(&circle(radius, 28).iter().map(|p| [p[0] + at[0], p[1] + at[1]]).collect::<Vec<_>>());
+fn hole(builder: &mut Builder, frame: &Frame, [at_x, at_y]: V2f, radius: f32, z: f32) {
+    let disc = triangulate(&circle(radius, 28).iter().map(|&[px, py]| [px + at_x, py + at_y]).collect::<Vec<_>>());
     builder.flat(palette::CAVITY, frame, &disc, z);
 }

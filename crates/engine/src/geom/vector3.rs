@@ -25,13 +25,13 @@ impl Vector3I {
     }
 
     pub fn dot(self, v: Vector3I) -> i64 {
-        self.x as i64 * v.x as i64 + self.y as i64 * v.y as i64 + self.z as i64 * v.z as i64
+        i64::from(self.x) * i64::from(v.x) + i64::from(self.y) * i64::from(v.y) + i64::from(self.z) * i64::from(v.z)
     }
 }
 
 impl From<Vector3I> for Vector3D {
     fn from(v: Vector3I) -> Vector3D {
-        Vector3D::new(v.x as f64, v.y as f64, v.z as f64)
+        Vector3D::new(f64::from(v.x), f64::from(v.y), f64::from(v.z))
     }
 }
 

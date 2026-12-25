@@ -18,7 +18,7 @@ fn dialog(s: &mut State) -> &mut RemoteSymbols {
 }
 
 fn line(c: &Colors, label: &str, control: El) -> El {
-    let label = text(label.to_owned()).font(ty::LABEL).color(c.ink_muted).w(size::COLUMN_M);
+    let label = text(label).font(ty::LABEL).color(c.ink_muted).w(size::COLUMN_M);
     parts::field_row(label, control.grow(1.0).min_w(0.0), false).gap(space::ROW_PAD).min_h(space::ROW_H).px(space::DIALOG_PAD)
 }
 
@@ -28,7 +28,7 @@ fn unsaid(shown_at_the_field: &Option<String>, reason: &str) -> String {
 
 fn message(c: &Colors, error: Option<&str>, hint: &str) -> El {
     let (value, color) = error.map_or((hint, c.ink_muted), |error| (error, c.error));
-    row().pl(space::DIALOG_PAD + size::COLUMN_M + space::ROW_PAD).pr(space::DIALOG_PAD).pb(step::S1).child(text(value.to_owned()).font(ty::LABEL).color(color).min_w(0.0).grow(1.0).wrap_anywhere())
+    row().pl(space::DIALOG_PAD + size::COLUMN_M + space::ROW_PAD).pr(space::DIALOG_PAD).pb(step::S1).child(text(value).font(ty::LABEL).color(color).min_w(0.0).grow(1.0).wrap_anywhere())
 }
 
 fn small(p: &RemoteSymbols, label: &'static str, key: &'static str, enabled: bool, on: fn(&mut State)) -> El {

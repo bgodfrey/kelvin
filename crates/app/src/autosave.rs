@@ -88,7 +88,7 @@ impl AsOpened {
 }
 
 pub fn as_opened(engine: &Engine, in_the_app: bool) -> AsOpened {
-    let directory = engine.design().dir.clone();
+    let directory = &engine.design().dir;
     let settings = Loaded::read();
     let history = LocalHistory::with_config(&directory, settings.config.clone());
     if !in_the_app || !settings.config.enabled || !history.init() {
@@ -782,7 +782,7 @@ pub mod scenes {
     }
 
     fn offered(s: &mut State, changed_since: Vec<(String, Option<SystemTime>)>) {
-        let Some(directory) = s.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
+        let Some(directory) = s.engine.as_ref().map(|engine| &engine.design().dir) else { return };
         let at = |seconds: u64| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
         let offer = RecoveryOffer { head: String::new(), autosaved: at(1_796_400_000), saved: at(1_796_398_200), changed_since, left_alone: Vec::new() };
         let folder = project_folder(&directory);

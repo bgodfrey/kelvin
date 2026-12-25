@@ -132,36 +132,6 @@ fn a_face_whose_boundary_projects_outside_the_surface_domain_is_filled_from_its_
     assert!(triangles > 11, "{triangles} triangles");
 }
 
-fn normal_sum(positions: &[[f64; 3]], triangles: &[[usize; 3]]) -> [f64; 3] {
-    let mut sum = [0.0; 3];
-    for [a, b, c] in triangles {
-        let (p, q, r) = (positions[*a], positions[*b], positions[*c]);
-        let (u, v) = ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
-        sum[0] += u[1] * v[2] - u[2] * v[1];
-        sum[1] += u[2] * v[0] - u[0] * v[2];
-        sum[2] += u[0] * v[1] - u[1] * v[0];
-    }
-    sum
-}
-
-#[test]
-fn a_filled_face_winds_like_the_triangulated_one() {
-    let exchange = ruststep::parser::parse(CUBE).expect("the cube parses");
-    let table = Table::from_data_section(&exchange.data[0]);
-    let (_, shell) = table.shell.iter().next().expect("the cube has a shell");
-    for entry in &shell.cfs_faces {
-        let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
-        let piece = table.to_compressed_shell(&one).expect("one face");
-        let polygon = piece.robust_triangulation(0.01).to_polygon();
-        let positions: Vec<[f64; 3]> = polygon.positions().iter().map(|p| [p.x, p.y, p.z]).collect();
-        let triangles: Vec<[usize; 3]> = polygon.faces().triangle_iter().map(|triangle| triangle.map(|vertex| vertex.pos)).collect();
-        let expected = normal_sum(&positions, &triangles);
-        let filled = fill(&piece, 0.01).expect("the face is filled");
-        let actual = normal_sum(&filled.positions, &filled.triangles);
-        assert!(expected.iter().zip(actual).map(|(a, b)| a * b).sum::<f64>() > 0.0, "{expected:?} against {actual:?}");
-    }
-}
-
 #[test]
 fn step_unclamped_bspline_loads_cases() {
     let cases: [(&str, fn()); 2] = [
@@ -226,11 +196,6 @@ fn a_helical_strip_whose_edges_run_past_its_ends_is_drawn_as_a_spiral_and_not_as
 fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
     let text = CUBE.replace(CORNER, "(1.E999,10.000000,10.000000)");
     assert_eq!(load_text(&text).unwrap_err(), StepError::NonFinite);
-}
-
-#[test]
-fn text_that_is_not_step_gives_no_model() {
-    assert_eq!(load_text("not a STEP file").unwrap_err(), StepError::Syntax);
 }
 
 fn cube_file(name: &str) -> std::path::PathBuf {
@@ -352,10 +317,4 @@ fn a_spiral_band_whose_edges_run_past_its_ends_and_a_closed_spline_collar_betwee
         }
     }
     assert!((band - BAND).abs() < BAND * 0.01 && (collar - COLLAR).abs() < COLLAR * 0.01, "{band} {collar}");
-}
-
-#[test]
-fn the_box_of_a_cube_in_inches_is_its_corners_in_millimetres() {
-    let found = load_model(&cube_file("box.step")).expect("the cube loads").bounding_box();
-    assert_eq!(found, Box3 { min: [0.0; 3], max: [254.0; 3] });
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::io_error::IoError;
 use crate::import::common::pcbnew_jobs_handler::{LIBRARY_PLUGINS, LibraryPlugin};
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE, Footprint, LibId};
@@ -98,7 +99,7 @@ impl FootprintLibrary {
         for (name, path) in files {
             match read_footprint(&row.nickname, &name, &path) {
                 Ok(footprint) => infos.push(FootprintInfo::new(&name, &footprint)),
-                Err(message) => errors.push(ItemError { name, message }),
+                Err(error) => errors.push(ItemError { name, message: error.into() }),
             }
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
@@ -109,7 +110,7 @@ impl FootprintLibrary {
     fn load_with_plugin(row: &LibraryRow, plugin: &'static LibraryPlugin) -> Result<FootprintLibrary, LibraryError> {
         let path = &row.path;
         let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
-        let read_error = |message: String| LibraryError::Read { path: path.clone(), message };
+        let read_error = |error: IoError| LibraryError::Read { path: path.clone(), message: error.into() };
         let mut log = WxLog::default();
         let names = (plugin.footprint_enumerate)(path, &mut log).map_err(read_error)?;
         let mut infos = Vec::new();
@@ -118,7 +119,7 @@ impl FootprintLibrary {
             match (plugin.footprint_load)(path, &name, &mut log) {
                 Ok(Some(footprint)) => infos.push(FootprintInfo::new(&name, &footprint)),
                 Ok(None) => {}
-                Err(message) => errors.push(ItemError { name, message }),
+                Err(error) => errors.push(ItemError { name, message: error.into() }),
             }
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
@@ -150,7 +151,7 @@ impl FootprintLibrary {
 
     pub fn footprint(&self, name: &str) -> Result<Footprint, LibraryError> {
         if let Some(plugin) = self.plugin {
-            let loaded = (plugin.footprint_load)(&self.dir, name, &mut WxLog::default()).map_err(|message| LibraryError::Read { path: self.dir.clone(), message })?;
+            let loaded = (plugin.footprint_load)(&self.dir, name, &mut WxLog::default()).map_err(|error| LibraryError::Read { path: self.dir.clone(), message: error.into() })?;
             let mut footprint = loaded.ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })?;
             footprint.fpid = LibId { library: self.nickname.clone(), item: name.to_string() };
             return Ok(footprint);
@@ -164,7 +165,7 @@ impl FootprintLibrary {
         if !path.is_file() {
             return Err(LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() });
         }
-        read_footprint(&self.nickname, name, &path).map_err(|message| LibraryError::Read { path, message })
+        read_footprint(&self.nickname, name, &path).map_err(|error| LibraryError::Read { path, message: error.into() })
     }
 
     pub fn detail(&self, name: &str) -> Result<FootprintDetail, LibraryError> {
@@ -198,7 +199,7 @@ impl FootprintLibrary {
             value: field(crate::pcb::text::FieldId::Value),
             datasheet: field(crate::pcb::text::FieldId::Datasheet),
             attributes,
-            layers: used.seq().into_iter().map(|layer| layer.name()).collect(),
+            layers: used.seq().map(|layer| layer.name()).collect(),
             pads: footprint.pads.iter().map(pad_info).collect(),
             models_3d: footprint.models.iter().map(|model| model.filename.clone()).collect(),
         })
@@ -261,13 +262,13 @@ fn pad_info(pad: &Pad) -> PadInfo {
         height: i64::from(shape.size.y),
         drill_width: i64::from(pad.padstack.drill.size.x),
         drill_height: i64::from(pad.padstack.drill.size.y),
-        layers: pad.padstack.layer_set.seq().into_iter().map(|layer| layer.name()).collect(),
+        layers: pad.padstack.layer_set.seq().map(|layer| layer.name()).collect(),
     }
 }
 
-pub(crate) fn read_footprint(nickname: &str, name: &str, path: &Path) -> Result<Footprint, String> {
-    let text = crate::richio::read_utf8_text(path).map_err(|error| error.to_string())?;
-    let mut footprint = parse_footprint(&text).map_err(|error| error.to_string())?;
+pub(crate) fn read_footprint(nickname: &str, name: &str, path: &Path) -> Result<Footprint, IoError> {
+    let text = crate::richio::read_utf8_text(path)?;
+    let mut footprint = parse_footprint(&text)?;
     footprint.fpid = LibId { library: nickname.to_string(), item: name.to_string() };
     Ok(footprint)
 }

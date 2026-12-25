@@ -42,7 +42,7 @@ fn unpacked_zone(board: &Board, arguments: &Arguments) -> Result<Option<Zone>, A
     let bytes = hex_bytes(&arguments.text("data")).ok_or_else(|| bad_request("the zone data is not hexadecimal"))?;
     let message = bt::Zone::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the zone data is not a zone: {error}")))?;
     let mut names = net_names(board);
-    Ok(unpack_zone(&message, !arguments.text("footprint").is_empty(), &mut Nets(&mut names))?)
+    Ok(unpack_zone(message, !arguments.text("footprint").is_empty(), &mut Nets(&mut names))?)
 }
 
 fn board_outline(arguments: &Arguments) -> Option<ShapePolySet> {

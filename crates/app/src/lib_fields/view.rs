@@ -106,7 +106,7 @@ fn cell(t: &LibFields, shown_row: usize, at: usize, column_at: usize, column: &C
         raw
     };
     let face = if column.symbol_name() { ty::FIGURE } else { ty::LABEL };
-    let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned()).grow(1.0).min_w(0.0);
+    let body = text(label).font(face).color(ink).truncate().help_when_truncated(label).grow(1.0).min_w(0.0);
     let first = t.shown().first().is_some_and(|(first, _)| *first == column_at);
     let leader = t.is_group(shown_row);
     let lead = if !first {
@@ -165,7 +165,7 @@ fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {
 fn header(t: &LibFields, c: &Colors, wide: bool) -> El {
     let heads = t.shown().into_iter().map(|(at, column)| {
         let arrow = t.sort.filter(|(current, _)| *current == at).map(|(_, ascending)| icon(if ascending { &icons::MOVE_UP } else { &icons::MOVE_DOWN }, 12.0).color(c.ink_muted));
-        let label = text(column.label.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap().grow(1.0).min_w(0.0);
+        let label = text(&column.label).font(ty::LABEL_STRONG).color(c.ink).wrap().grow(1.0).min_w(0.0);
         let head = row().key(format!("libfields-head-{at}")).h(GRID_HEAD_H).px(space::ROW_PAD).gap(4.0).items_center().child(label).children(arrow);
         sized(head, column, wide).hover(c.hover).press(c.pressed).cursor(Cursor::Pointer).focusable(true).role("button").label(format!("Sort by {}", column.label)).on_press(move |s: &mut State| s.lib_fields_sort(at))
     });
@@ -263,7 +263,7 @@ fn detail(t: &LibFields, column: &Column, c: &Colors) -> El {
         .build(k)
         .key("libfields-name");
     let name = if user { name } else { name.help("A mandatory field, the keywords and the attributes keep their names.") };
-    let error = t.field_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().w_full());
+    let error = t.field_error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().w_full());
     let remove = Button::new("Remove")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)

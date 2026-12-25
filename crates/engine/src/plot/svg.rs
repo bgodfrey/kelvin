@@ -81,7 +81,7 @@ impl SvgPlotter {
                 s.push_str(&format!("fill-opacity:{}; ", fixed(self.brush_alpha, precision)));
             }
         }
-        let pen_w = self.base.user_to_device_size(line_width as f64);
+        let pen_w = self.base.user_to_device_size(f64::from(line_width));
         if pen_w <= 0.0 {
             s.push_str("stroke:none;");
         } else {
@@ -95,7 +95,7 @@ impl SvgPlotter {
                     fixed(b.dash_gap_len_iu(line_width), precision)
                 )),
                 LineStyle::Dot => {
-                    s.push_str(&format!("stroke-dasharray:{},{};", f6(b.dot_mark_len_iu(line_width)), f6(b.dash_gap_len_iu(line_width))))
+                    s.push_str(&format!("stroke-dasharray:{},{};", f6(b.dot_mark_len_iu(line_width)), f6(b.dash_gap_len_iu(line_width))));
                 }
                 LineStyle::DashDot => s.push_str(&format!(
                     "stroke-dasharray:{},{},{},{};",
@@ -260,7 +260,7 @@ impl Plotter for SvgPlotter {
                 f6(rect_dev.position().y),
                 f6(rect_dev.size().x),
                 f6(rect_dev.size().y),
-                f6(self.base.user_to_device_size(corner_radius as f64))
+                f6(self.base.user_to_device_size(f64::from(corner_radius)))
             );
             self.base.write(&line);
         }
@@ -268,7 +268,7 @@ impl Plotter for SvgPlotter {
 
     fn circle(&mut self, pos: V2, diametre: i32, fill: FillT, width: i32) {
         let pos_dev = self.base.user_to_device_coordinates(pos);
-        let mut radius = self.base.user_to_device_size(diametre as f64 / 2.0);
+        let mut radius = self.base.user_to_device_size(f64::from(diametre) / 2.0);
         self.set_fill_mode(fill);
         self.set_current_line_width(width, None);
         self.flush_style();
@@ -276,7 +276,7 @@ impl Plotter for SvgPlotter {
             self.set_fill_mode(FillT::FilledShape);
             let width = self.current_line_width();
             self.set_current_line_width(0, None);
-            radius = self.base.user_to_device_size(diametre as f64 / 2.0 + width as f64 / 2.0);
+            radius = self.base.user_to_device_size(f64::from(diametre) / 2.0 + f64::from(width) / 2.0);
         }
         let line = format!("<circle cx=\"{}\" cy=\"{}\" r=\"{}\" /> \n", self.p(pos_dev.x), self.p(pos_dev.y), self.p(radius));
         self.base.write(&line);
@@ -284,7 +284,7 @@ impl Plotter for SvgPlotter {
 
     fn arc(&mut self, center: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, fill: FillT, width: i32) {
         if radius <= 0.0 {
-            self.circle(V2::new(center.x as i32, center.y as i32), width, FillT::FilledShape, 0);
+            self.circle(center.to_v2(), width, FillT::FilledShape, 0);
             return;
         }
         let mut start_angle_v = -start_angle;
@@ -292,7 +292,7 @@ impl Plotter for SvgPlotter {
         if end_angle < start_angle_v {
             std::mem::swap(&mut start_angle_v, &mut end_angle);
         }
-        let centre_device = self.base.user_to_device_coordinates(V2::new(center.x as i32, center.y as i32));
+        let centre_device = self.base.user_to_device_coordinates(center.to_v2());
         let radius_device = self.base.user_to_device_size(radius);
         if self.base.plot_mirror {
             if self.base.mirror_is_horizontal {
@@ -390,7 +390,7 @@ impl Plotter for SvgPlotter {
         match fill {
             FillT::NoFill | FillT::Hatch | FillT::ReverseHatch | FillT::CrossHatch => self.set_svg_plot_style(width, false, "fill:none"),
             FillT::FilledWithBgBodycolor | FillT::FilledShape | FillT::FilledWithColor => {
-                self.set_svg_plot_style(width, false, "fill-rule:evenodd;")
+                self.set_svg_plot_style(width, false, "fill-rule:evenodd;");
             }
         }
         let pos = self.base.user_to_device_coordinates(corner_list[0]);
@@ -412,8 +412,8 @@ impl Plotter for SvgPlotter {
     }
 
     fn plot_image(&mut self, image: &PlotImage, pos: V2, scale_factor: f64) {
-        let draw_size = V2D { x: scale_factor * image.width as f64, y: scale_factor * image.height as f64 };
-        let start = V2::new((pos.x as f64 - draw_size.x / 2.0) as i32, (pos.y as f64 - draw_size.y / 2.0) as i32);
+        let draw_size = V2D { x: scale_factor * f64::from(image.width), y: scale_factor * f64::from(image.height) };
+        let start = V2D::new(f64::from(pos.x) - draw_size.x / 2.0, f64::from(pos.y) - draw_size.y / 2.0).to_v2();
         if draw_size.x == 0.0 || draw_size.y == 0.0 {
             plotter::base_plot_image(self, image, pos, scale_factor);
             return;
@@ -476,12 +476,12 @@ impl Plotter for SvgPlotter {
         let b = &self.base;
         let line = format!(
             "  width=\"{}mm\" height=\"{}mm\" viewBox=\"{} {} {} {}\">\n",
-            self.p(b.paper_size.x as f64 / b.ius_per_decimil * 2.54 / 1000.0),
-            self.p(b.paper_size.y as f64 / b.ius_per_decimil * 2.54 / 1000.0),
+            self.p(f64::from(b.paper_size.x) / b.ius_per_decimil * 2.54 / 1000.0),
+            self.p(f64::from(b.paper_size.y) / b.ius_per_decimil * 2.54 / 1000.0),
             self.p(0.0),
             self.p(0.0),
-            self.p(b.paper_size.x as f64 * b.iu_per_device_unit),
-            self.p(b.paper_size.y as f64 * b.iu_per_device_unit)
+            self.p(f64::from(b.paper_size.x) * b.iu_per_device_unit),
+            self.p(f64::from(b.paper_size.y) * b.iu_per_device_unit)
         );
         self.base.write(&line);
         let file_name = std::path::Path::new(&self.base.filename).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

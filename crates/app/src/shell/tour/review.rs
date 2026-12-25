@@ -65,9 +65,9 @@ impl State {
             Review::Route => {
                 let bend = (b.x - a.x) / 4;
                 let points = [[a.x, a.y], [a.x + bend, a.y + bend], [b.x - bend, b.y + bend], [b.x, b.y]];
-                points.windows(2).map(|pair| Call {
+                points.array_windows().map(|&[a, b]| Call {
                     command: "board.add_track".into(),
-                    args: json!({"layer": "F.Cu", "width": 500_000, "start": pair[0], "end": pair[1]}),
+                    args: json!({"layer": "F.Cu", "width": 500_000, "start": a, "end": b}),
                 }).collect()
             }
             Review::Optimize => vec![Call { command: "board.optimize_tracks".into(), args: json!({"nets": [NET]}) }],

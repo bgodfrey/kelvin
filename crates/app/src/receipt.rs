@@ -72,6 +72,7 @@ pub(crate) fn installed(s: &mut State, elapsed: f64) {
     let project = engine.project.as_ref().map_or(file.as_path(), |project| project.path.as_path());
     let own = !crate::project_manager::demo::is_copy(project);
     let (footprints, layers) = (board.footprints.len(), board.copper_layer_count);
+    crate::usage::took(s, kelvin_engine::usage::Timed::Open, press_to_live_board_ms);
     ledger::record(Event::FirstBoard { own, open_ms: press_to_live_board_ms, footprints, layers });
     if own && s.ui.ai && !crate::dialogs::session_only() {
         let ledger = ledger::read();
@@ -111,6 +112,8 @@ pub(crate) fn opened(s: &mut State, name: &str, ms: u64, footprints: usize, laye
 }
 
 pub(crate) fn check_finished(s: &mut State, ms: u64, violations: usize) {
+    crate::usage::took(s, kelvin_engine::usage::Timed::Check, ms);
+    crate::usage::counted(s, crate::usage::Counter::Checks);
     if let Some(Offer::Waiting(due)) = &mut s.receipt.offer {
         *due = s.ui.now;
     }

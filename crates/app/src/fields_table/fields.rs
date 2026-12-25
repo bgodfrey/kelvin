@@ -31,8 +31,8 @@ impl State {
             return;
         }
         let Some(c) = t.columns.get(at) else { return };
-        t.name_edit = TextEdit::new(c.name.clone());
-        t.label_edit = TextEdit::new(c.label.clone());
+        t.name_edit = TextEdit::new(&c.name);
+        t.label_edit = TextEdit::new(&c.label);
         t.selected = Some(at);
     }
 

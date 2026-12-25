@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_node.cpp (collision queries and lookups).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use crate::geom::box2::Box2I;
 use crate::geom::direction45::CornerMode;
@@ -11,7 +12,7 @@ use crate::geom::V2;
 
 use super::super::pns_item::{collide_simple, BoardItemRef, ItemId, ItemKey, ItemRef, ItemView, NetHandle, Probe, ViaClearances, VIA_T};
 use super::super::pns_itemset::ItemSet;
-use super::super::pns_joint::Joint;
+use super::super::pns_joint::{HashTag, Joint};
 use super::super::pns_layerset::PnsLayerRange;
 use super::super::pns_line::Line;
 use super::super::pns_segment::Segment;
@@ -19,8 +20,15 @@ use super::super::pns_utils::hull_intersection;
 use super::super::pns_via::ViaHandle;
 use super::{CollisionSearchContext, CollisionSearchOptions, NodeId, Obstacle, World};
 
+pub(in crate::router) type SidesSeen = HashMap<(V2, V2), Vec<Obstacle>>;
+
 fn probe_key(item: &ItemRef<'_>) -> ItemKey {
     item.id.map(ItemKey::Stored).unwrap_or(ItemKey::Head)
+}
+
+fn joints_across<'a>(joints: &'a BTreeMap<HashTag, Vec<Joint>>, area: &Box2I) -> impl Iterator<Item = &'a Joint> {
+    let edge = |x: i32, y: i32, net: usize| HashTag { pos: V2::new(x, y), net: NetHandle(net) };
+    joints.range(edge(area.left().min(area.right()), i32::MIN, 0)..=edge(area.right().max(area.left()), i32::MAX, usize::MAX)).flat_map(|(_, at)| at)
 }
 
 fn line_via_probe(line: &Line) -> Probe<'_> {
@@ -37,6 +45,7 @@ impl World<'_> {
         override_node: Option<NodeId>,
         id: ItemId,
         layer: i32,
+        gap: i64,
         via_clearances: Option<&mut ViaClearances>,
     ) -> bool {
         let candidate = self.item(id);
@@ -55,7 +64,7 @@ impl World<'_> {
             return true;
         }
         let this = Probe { item: candidate, key: ItemKey::Stored(id) };
-        if !collide_simple(this, head, self, search_node, layer, &mut Some(&mut *ctx), via_clearances) {
+        if !collide_simple(this, head, self, search_node, layer, gap, &mut Some(&mut *ctx), via_clearances) {
             return true;
         }
         !(ctx.options.limit_count > 0 && ctx.obstacles.len() as i32 >= ctx.options.limit_count)
@@ -77,20 +86,27 @@ impl World<'_> {
         let root = data.root;
         let mut ctx = CollisionSearchContext { obstacles, options: opts };
 
-        data.index.query_item(&head.item, data.max_clearance, &mut |id, layer| {
-            self.visit_candidate(&mut ctx, head, node, None, id, layer, via_clearances.as_deref_mut())
+        data.index.query_item(&head.item, data.max_clearance, &mut |id, layer, gap| {
+            self.visit_candidate(&mut ctx, head, node, None, id, layer, gap, via_clearances.as_deref_mut())
         });
 
         if data.parent.is_some()
             && ((ctx.obstacles.len() as i32) < opts.limit_count || opts.limit_count < 0)
         {
             let root_data = self.node(root);
-            root_data.index.query_item(&head.item, data.max_clearance, &mut |id, layer| {
-                self.visit_candidate(&mut ctx, head, root, Some(node), id, layer, None)
+            root_data.index.query_item(&head.item, data.max_clearance, &mut |id, layer, gap| {
+                self.visit_candidate(&mut ctx, head, root, Some(node), id, layer, gap, None)
             });
         }
 
         ctx.obstacles.len() as i32
+    }
+
+    pub(super) fn query_colliding_here(&self, node: NodeId, item: ItemRef<'_>, obstacles: &mut BTreeSet<Obstacle>, opts: &CollisionSearchOptions<'_>) {
+        let data = self.node(node);
+        let head = Probe { item, key: probe_key(&item) };
+        let mut ctx = CollisionSearchContext { obstacles, options: opts };
+        data.index.query_item(&item, data.max_clearance, &mut |id, layer, gap| self.visit_candidate(&mut ctx, head, node, None, id, layer, gap, None));
     }
 
     pub(in crate::router) fn query_field_via(
@@ -120,11 +136,18 @@ impl World<'_> {
         line: &Line,
         opts: &CollisionSearchOptions<'_>,
         corner_mode: CornerMode,
+        seen: &mut SidesSeen,
     ) -> Option<Obstacle> {
         let mut obstacle_set = BTreeSet::new();
         for i in 0..line.line.segment_count() {
-            let s = Segment::from_line(self, line, line.line.csegment(i));
-            self.query_colliding_probe(node, Probe { item: ItemRef::from(&s), key: ItemKey::Head }, &mut obstacle_set, opts, None);
+            let side = line.line.csegment(i);
+            let hits = seen.entry((side.a, side.b)).or_insert_with(|| {
+                let s = Segment::from_line(self, line, side);
+                let mut hits = BTreeSet::new();
+                self.query_colliding_probe(node, Probe { item: ItemRef::from(&s), key: ItemKey::Head }, &mut hits, opts, None);
+                hits.into_iter().collect()
+            });
+            obstacle_set.extend(hits.iter().copied());
         }
         if line.ends_with_via() {
             self.query_colliding_probe(node, line_via_probe(line), &mut obstacle_set, opts, None);
@@ -140,7 +163,7 @@ impl World<'_> {
         let has_via = line.ends_with_via();
         let line_ref = ItemRef::from(line);
 
-        let make_hull = |cached_hull: ShapeLineChain| {
+        let make_hull = |cached_hull: Rc<ShapeLineChain>| {
             if simplify_hull {
                 let bbox = cached_hull.bbox(0);
                 let mut hull = ShapeLineChain::new();
@@ -148,7 +171,7 @@ impl World<'_> {
                 hull.append_xy(bbox.right(), bbox.top());
                 hull.append_xy(bbox.right(), bbox.bottom());
                 hull.append_xy(bbox.left(), bbox.bottom());
-                return hull;
+                return Rc::new(hull);
             }
             cached_hull
         };
@@ -270,7 +293,7 @@ impl World<'_> {
             self.item(id).shape(-1).is_some_and(|sh| sh.collide(&cp, 0, None, None))
         };
 
-        data.index.query_shape(&shape, data.max_clearance, &mut |id, _| {
+        data.index.query_shape(&shape, data.max_clearance, &mut |id, _, _| {
             if hit(id) {
                 items.add(id);
             }
@@ -279,7 +302,7 @@ impl World<'_> {
 
         if data.parent.is_some() {
             let mut items_root = Vec::new();
-            self.node(data.root).index.query_shape(&shape, data.max_clearance, &mut |id, _| {
+            self.node(data.root).index.query_shape(&shape, data.max_clearance, &mut |id, _, _| {
                 if hit(id) {
                     items_root.push(id);
                 }
@@ -297,8 +320,7 @@ impl World<'_> {
     pub fn query_joints(&self, node: NodeId, b: &Box2I, layer_mask: PnsLayerRange, kind_mask: i32) -> Vec<&Joint> {
         let data = self.node(node);
         let mut joints = Vec::new();
-        super::super::pns_counters::add(super::super::pns_counters::Counter::JointScans, data.joints.len() as u64);
-        for j in data.joints.values().flatten() {
+        for j in joints_across(&data.joints, b) {
             if !j.layers.overlaps(&layer_mask) {
                 continue;
             }
@@ -309,7 +331,7 @@ impl World<'_> {
         if data.parent.is_none() {
             return joints;
         }
-        for j in self.node(data.root).joints.values().flatten() {
+        for j in joints_across(&self.node(data.root).joints, b) {
             if j.layers.overlaps(&layer_mask) && b.contains(j.pos()) && j.link_count(self, kind_mask) != 0 {
                 joints.push(j);
             }

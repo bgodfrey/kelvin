@@ -72,11 +72,10 @@ fn flush_directory(_: &Path) -> io::Result<()> {
 }
 
 fn commit_temp(temp: &Path, target: &Path) -> io::Result<()> {
-    let existing = fs::metadata(target).ok().filter(|meta| meta.is_file()).map(|meta| meta.permissions());
     // Forced by cloud drives and FAT volumes: they refuse a change of permissions.
     #[cfg(unix)]
-    if let Some(permissions) = existing {
-        let _ = fs::set_permissions(temp, permissions);
+    if let Some(existing) = fs::metadata(target).ok().filter(fs::Metadata::is_file) {
+        let _ = fs::set_permissions(temp, existing.permissions());
     }
     fs::rename(temp, target)?;
     let directory = target.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));

@@ -158,59 +158,31 @@ impl PcbIoPads<'_> {
     fn try_form_rectangle(&self, copper_shapes: &[pads::CopperShape], idx: usize) -> Option<(V2, V2)> {
         let is_rect_candidate = |cs: &pads::CopperShape| cs.outline.len() == 2 && !cs.outline[1].is_arc && !cs.filled && !cs.is_cutout;
 
-        if idx + 3 >= copper_shapes.len() {
-            return None;
-        }
-
-        let segs = &copper_shapes[idx..idx + 4];
+        let segs: &[_; 4] = copper_shapes.get(idx..)?.first_chunk()?;
 
         if !segs.iter().all(is_rect_candidate) {
             return None;
         }
 
-        if segs[1..].iter().any(|seg| seg.net_name != segs[0].net_name) {
+        let [first, others @ ..] = segs;
+
+        if others.iter().any(|seg| seg.net_name != first.net_name || seg.layer != first.layer) {
             return None;
         }
 
-        if segs[1..].iter().any(|seg| seg.layer != segs[0].layer) {
+        let sides = segs.each_ref().map(|seg| [0, 1].map(|end| self.point(seg.outline[end].x, seg.outline[end].y)));
+
+        if sides.iter().any(|[s, e]| s.x != e.x && s.y != e.y) {
             return None;
         }
 
-        let mut pts = [V2::default(); 8];
-
-        for i in 0..4 {
-            pts[i * 2] = self.point(segs[i].outline[0].x, segs[i].outline[0].y);
-            pts[i * 2 + 1] = self.point(segs[i].outline[1].x, segs[i].outline[1].y);
-        }
-
-        for i in 0..4 {
-            let (s, e) = (pts[i * 2], pts[i * 2 + 1]);
-
-            if s.x != e.x && s.y != e.y {
-                return None;
-            }
-        }
-
-        for i in 0..3 {
-            if pts[i * 2 + 1] != pts[(i + 1) * 2] {
-                return None;
-            }
-        }
-
-        if pts[7] != pts[0] {
+        if sides.iter().zip(sides.iter().cycle().skip(1)).any(|([_, end], [start, _])| end != start) {
             return None;
         }
 
-        let (mut min_x, mut max_x, mut min_y, mut max_y) = (pts[0].x, pts[0].x, pts[0].y, pts[0].y);
-
-        for pt in &pts {
-            min_x = min_x.min(pt.x);
-            max_x = max_x.max(pt.x);
-            min_y = min_y.min(pt.y);
-            max_y = max_y.max(pt.y);
-        }
-
-        Some((V2 { x: min_x, y: min_y }, V2 { x: max_x, y: max_y }))
+        let [[corner, _], ..] = sides;
+        let (min, max) = sides.iter().flatten().fold((corner, corner), |(min, max), pt| (V2::new(min.x.min(pt.x), min.y.min(pt.y)), V2::new(max.x.max(pt.x), max.y.max(pt.y))));
+        Some((min, max))
     }
 
     pub(super) fn load_copper_shapes(&mut self) {

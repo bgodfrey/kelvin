@@ -108,7 +108,7 @@ fn from_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let library = args.text("library");
     let name = args.text("name");
     if name.is_empty() || dialog_symbol_name(name) != name {
-        return Err(CommandError::argument("name", "use a symbol name without spaces or library separators".to_string()));
+        return Err(CommandError::bad_argument("name", "use a symbol name without spaces or library separators"));
     }
     let doc = commit.open_library(library)?;
     if symbol_name_in_use(commit.design().lib(doc), name) {
@@ -119,7 +119,7 @@ fn from_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         .map_err(|e| CommandError::argument("pins", e.to_string()))?;
     let symbol = crate::parts::create::linked_symbol(
         library, name, args.text("reference"), args.text("description"), &pins, commit.design().footprint(fp),
-    ).map_err(|e| CommandError::Refused(e.to_string()))?;
+    ).map_err(crate::core::refused)?;
     commit.set_library_symbol(doc, name, Some(symbol));
     Ok(())
 }
@@ -337,7 +337,7 @@ fn lib_symbol_create(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let lib = commit.design().lib(doc);
     let mut props = NewSymbolProperties::new(&dialog_symbol_name(args.text("name")));
     if props.name.is_empty() {
-        return Err(CommandError::argument("name", "Symbol must have a name.".to_string()));
+        return Err(CommandError::bad_argument("name", "Symbol must have a name."));
     }
     if !args.bool("overwrite") && symbol_name_in_use(lib, &props.name) {
         return Err(CommandError::Refused(format!("Symbol '{}' already exists in library '{}'.", args.text("name"), args.text("library"))));
@@ -371,7 +371,7 @@ fn lib_symbol_create(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     for name in replaced {
         commit.set_library_symbol(doc, &name, None);
     }
-    commit.set_library_symbol(doc, &props.name.clone(), Some(symbol));
+    commit.set_library_symbol(doc, &props.name, Some(symbol));
     Ok(())
 }
 
@@ -392,7 +392,7 @@ fn lib_symbol_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let old_name = symbol_in(commit.design().lib(doc), args.text("symbol"))?.name.clone();
     let new_name = crate::font::strings::escape_string(args.text("new_name"), crate::font::strings::EscapeContext::LibId);
     if new_name.is_empty() {
-        return Err(CommandError::argument("new_name", "Symbol must have a name.".to_string()));
+        return Err(CommandError::bad_argument("new_name", "Symbol must have a name."));
     }
     if new_name == old_name {
         return Ok(());
@@ -447,7 +447,7 @@ fn lib_symbol_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let text = format!("(kicad_symbol_lib (version {symbol_lib_file_version}) {})", args.text("text"));
     let parsed = parse_symbol_lib(&text).map_err(|error| CommandError::Text(error.to_string()))?;
     if parsed.symbols.is_empty() {
-        return Err(CommandError::argument("text", "the text holds no (symbol ...) list".to_string()));
+        return Err(CommandError::bad_argument("text", "the text holds no (symbol ...) list"));
     }
     for mut symbol in parsed.symbols {
         let lib = commit.design().lib(doc);
@@ -518,7 +518,7 @@ fn lib_symbol_items(engine: &Engine, args: &Args) -> Result<Value, CommandError>
 fn item_json(item: &LibItem) -> Value {
     let at = items::position(item);
     let mut value = json!({
-        "id": item.uuid().to_string(),
+        "id": item.uuid(),
         "kind": item.kind(),
         "unit": item.unit(),
         "body_style": item.body_style(),

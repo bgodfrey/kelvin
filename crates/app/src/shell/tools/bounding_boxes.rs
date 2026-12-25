@@ -79,8 +79,8 @@ fn symbol_boxes(schematic: &Schematic, screen: &Screen, resolver: &TextResolver,
 
 fn painted_items(s: &State, host: &board::Host<'_>) -> Vec<kelvin_render::pcb::ItemId> {
     let scene = &s.canvases[host.canvas].scene;
-    let viewport = s.canvases[host.canvas].viewport();
-    let (lo, hi) = (world(s, [0.0, 0.0]), world(s, [viewport[0] as f32, viewport[1] as f32]));
+    let [width, height] = s.canvases[host.canvas].viewport();
+    let (lo, hi) = (world(s, [0.0, 0.0]), world(s, [width as f32, height as f32]));
     let (lo, hi) = (V2::new(lo.x.min(hi.x), lo.y.min(hi.y)), V2::new(lo.x.max(hi.x), lo.y.max(hi.y)));
     scene.query(lo, hi).into_iter().filter_map(|h| host.pcb.item_of(h)).collect::<BTreeSet<_>>().into_iter().collect()
 }

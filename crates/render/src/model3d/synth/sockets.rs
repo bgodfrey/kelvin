@@ -1,5 +1,5 @@
 use super::local::{Local, LocalPad, Rect};
-use super::mesh::{circle, rect, shift, triangulate, Builder, Frame, V2f};
+use super::mesh::{at_height, circle, rect, shift, triangulate, Builder, Frame, V2f};
 use super::palette;
 
 struct TwoRows<'a> {
@@ -11,9 +11,9 @@ struct TwoRows<'a> {
 }
 
 impl TwoRows<'_> {
-    fn to_local(&self, p: V2f) -> V2f {
-        let d = [p[0] - self.frame.origin[0], p[1] - self.frame.origin[1]];
-        [d[0] * self.frame.x[0] + d[1] * self.frame.x[1], d[0] * self.frame.y[0] + d[1] * self.frame.y[1]]
+    fn to_local(&self, [px, py]: V2f) -> V2f {
+        let [dx, dy] = [px - self.frame.origin[0], py - self.frame.origin[1]];
+        [dx * self.frame.x[0] + dy * self.frame.x[1], dx * self.frame.y[0] + dy * self.frame.y[1]]
     }
 }
 
@@ -23,14 +23,14 @@ fn two_rows(local: &Local) -> Option<TwoRows<'_>> {
         return None;
     }
     let span = Rect::around(pads.iter().map(|pad| pad.at))?;
-    let centre = span.center();
+    let [centre_x, centre_y] = span.center();
     let vertical = span.height() >= span.width() || pads.len() >= 12 && span.height() > span.width() * 0.8;
     let (across, along) = if vertical { (span.width(), span.height()) } else { (span.height(), span.width()) };
-    let first = local.pin_one()?.at;
-    let axis: V2f = if vertical { [0.0, if first[1] <= centre[1] { 1.0 } else { -1.0 }] } else { [if first[0] <= centre[0] { 1.0 } else { -1.0 }, 0.0] };
+    let [first_x, first_y] = local.pin_one()?.at;
+    let axis: V2f = if vertical { [0.0, if first_y <= centre_y { 1.0 } else { -1.0 }] } else { [if first_x <= centre_x { 1.0 } else { -1.0 }, 0.0] };
     let side: V2f = [-axis[1], axis[0]];
-    let first_side = if (first[0] - centre[0]) * side[0] + (first[1] - centre[1]) * side[1] >= 0.0 { 1.0 } else { -1.0 };
-    let frame = Frame { origin: [centre[0], centre[1], 0.0], x: [axis[0], axis[1], 0.0], y: [side[0], side[1], 0.0], z: [0.0, 0.0, 1.0] };
+    let first_side = if (first_x - centre_x) * side[0] + (first_y - centre_y) * side[1] >= 0.0 { 1.0 } else { -1.0 };
+    let frame = Frame { origin: [centre_x, centre_y, 0.0], x: at_height(axis, 0.0), y: at_height(side, 0.0), z: [0.0, 0.0, 1.0] };
     Some(TwoRows { pads, frame, across, along, first_side })
 }
 
@@ -55,8 +55,8 @@ pub fn dip_socket(builder: &mut Builder, local: &Local) -> Option<()> {
         }
     }
     for pad in &rows.pads {
-        let at = rows.to_local(pad.at);
-        let barrel = Frame { origin: frame.point([at[0], at[1], 0.0]), ..*frame };
+        let [at_x, at_y] = rows.to_local(pad.at);
+        let barrel = Frame { origin: frame.point([at_x, at_y, 0.0]), ..*frame };
         builder.revolve(palette::GOLD, &barrel, &[[0.0, 0.02], [0.7, 0.02], [0.7, 0.45], [0.55, 0.6], [0.55, PLATE[0] + 0.02]], 16);
         builder.revolve(palette::TIN, &barrel, &[[0.72, PLATE[1] - 0.05], [0.72, PLATE[1] + 0.05], [0.64, PLATE[1] + 0.06], [0.0, PLATE[1] + 0.06]], 18);
         builder.flat(palette::CAVITY, &barrel, &triangulate(&circle(0.42, 18)), PLATE[1] + 0.075);
@@ -80,10 +80,10 @@ pub fn zif_socket(builder: &mut Builder, local: &Local) -> Option<()> {
     let width = rows.across + 2.0 * ZIF_MARGIN;
     builder.body(palette::ZIF_GREEN, frame, [middle, 0.0], [length, width], [0.2, ZIF_TOP], 0.8, 0.35);
     for pad in local.electrical().filter(|pad| pad.through_hole && pad.number.is_empty()) {
-        let at = rows.to_local(pad.at);
-        let reach = (at[1].abs() + 3.3 - width / 2.0).max(1.0);
-        let centre = at[1].signum() * (width / 2.0 + reach / 2.0 - 0.4);
-        builder.body(palette::ZIF_GREEN, frame, [at[0], centre], [5.0, reach + 0.8], [0.21, 2.3], 1.8, 0.2);
+        let [at_x, at_y] = rows.to_local(pad.at);
+        let reach = (at_y.abs() + 3.3 - width / 2.0).max(1.0);
+        let centre = at_y.signum() * (width / 2.0 + reach / 2.0 - 0.4);
+        builder.body(palette::ZIF_GREEN, frame, [at_x, centre], [5.0, reach + 0.8], [0.21, 2.3], 1.8, 0.2);
     }
     let channel = (rows.across / 2.0 - 2.9).max(0.0);
     if channel > 0.6 {
@@ -91,13 +91,13 @@ pub fn zif_socket(builder: &mut Builder, local: &Local) -> Option<()> {
         builder.flat(palette::ZIF_GROOVE, frame, &groove, ZIF_TOP + 0.006);
     }
     for pad in &rows.pads {
-        let at = rows.to_local(pad.at);
-        let inward = -at[1].signum();
-        let slot = shift(&rect(-0.45, -1.35, 0.45, 1.35), [at[0], at[1] + inward * 0.5]);
+        let [at_x, at_y] = rows.to_local(pad.at);
+        let inward = -at_y.signum();
+        let slot = shift(&rect(-0.45, -1.35, 0.45, 1.35), [at_x, at_y + inward * 0.5]);
         builder.flat(palette::CAVITY, frame, &triangulate(&slot), ZIF_TOP + 0.008);
-        let blade = shift(&rect(-0.2, -1.1, 0.2, 0.35), [at[0], at[1] + inward * 0.5]);
+        let blade = shift(&rect(-0.2, -1.1, 0.2, 0.35), [at_x, at_y + inward * 0.5]);
         builder.flat(palette::TIN, frame, &triangulate(&blade), ZIF_TOP + 0.012);
-        builder.boxed(palette::TIN, frame, [at[0] - 0.15, at[1] - 0.5, local.legs_reach()], [at[0] + 0.15, at[1] + 0.5, 0.25]);
+        builder.boxed(palette::TIN, frame, [at_x - 0.15, at_y - 0.5, local.legs_reach()], [at_x + 0.15, at_y + 0.5, 0.25]);
     }
     let side = rows.first_side;
     let root = -rows.along / 2.0;

@@ -76,7 +76,7 @@ impl Draft {
             row()
                 .gap(8.0)
                 .items_center()
-                .child(Cut::Middle.text(l.name.clone()).font(ty::LABEL).color(c.ink).w(LAYER_W).max_lines(1))
+                .child(Cut::Middle.text(&l.name).font(ty::LABEL).color(c.ink).w(LAYER_W).max_lines(1))
                 .child(field(format!("hatch-x-{}", l.layer), &l.x, |o| &mut o.x))
                 .child(field(format!("hatch-y-{}", l.layer), &l.y, |o| &mut o.y))
         });

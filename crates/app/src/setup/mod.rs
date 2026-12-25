@@ -640,7 +640,7 @@ fn reset_page(s: &mut State) {
 
 fn empty_page(s: &State, message: &str, key: &str, action: &str, press: impl Fn(&mut State, &mut rune::Tx) + 'static) -> El {
     col().gap(space::ROW_PAD).items_start()
-        .child(text(message.to_owned()).font(ty::BODY).color(s.theme.c.ink_muted))
+        .child(text(message).font(ty::BODY).color(s.theme.c.ink_muted))
         .child(chrome::button(&s.theme.kit, key, action, chrome::Weight::Primary).h(space::PRIMARY_H).on_press_tx(press))
 }
 
@@ -763,8 +763,8 @@ pub fn view(s: &State, d: &Dialog, window: [f32; 2]) -> El {
                         if let Some(fault) = s.setup.as_ref().and_then(|d| d.fault.as_ref()) {
                             tx.scroll_into_view(format!("setup-page-{}", fault.page));
                             if !fault.field.is_empty() {
-                                tx.scroll_into_view(fault.field.clone());
-                                tx.focus_when_shown(fault.field.clone(), true);
+                                tx.scroll_into_view(&fault.field);
+                                tx.focus_when_shown(&fault.field, true);
                             }
                         }
                     }),
@@ -817,7 +817,7 @@ fn full_page(s: &State, d: &Dialog, content: El, extra: Vec<dialog_shell::Action
         .child(col().key("setup").w_full().h_full().fill(c.raised).role("dialog").label(d.kind.title())
             .child(parts::header_bar(c, title, dismiss))
             .child(col().key("setup-content").grow(1.0).h(0.0).min_h(0.0).child(content))
-            .children(summary.map(|message| text(message.clone()).key("dialog-summary").role("status").font(ty::LABEL).color(if error { c.error } else { c.ink_muted })
+            .children(summary.map(|message| text(&message).key("dialog-summary").role("status").font(ty::LABEL).color(if error { c.error } else { c.ink_muted })
                 .px(space::DIALOG_PAD).py(step::S1).truncate().help_when_truncated(message)))
             .child(footer))
 }

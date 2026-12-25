@@ -96,13 +96,13 @@ fn build(params: &Params, draw: &mut Draw) {
     max_y = max_y.max(posy);
     draw.line(xstart, posy, xend, posy);
 
-    let mut yend = pad_s0_pos.y as f64 + shl_height / 2.0 + margin;
+    let mut yend = f64::from(pad_s0_pos.y) + shl_height / 2.0 + margin;
     max_y = max_y.max(yend);
     draw.line(xstart, posy, xstart, yend);
     draw.line(-xstart, posy, -xstart, yend);
 
     posy = yend;
-    xend = pad_s0_pos.x as f64 - (shl_width / 2.0 + linewidth + margin * 2.0);
+    xend = f64::from(pad_s0_pos.x) - (shl_width / 2.0 + linewidth + margin * 2.0);
     let mut max_x = -xend;
     draw.line(xstart, posy, xend, posy);
     draw.line(-xstart, posy, -xend, yend);

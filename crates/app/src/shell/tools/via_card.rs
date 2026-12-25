@@ -44,12 +44,12 @@ fn title(via_type: &str) -> &'static str {
 
 pub(super) fn origin(s: &State, rows: usize) -> [f32; 2] {
     let canvas = super::editor(s).canvas();
-    let at = route::head_end(s).map(|end| super::screen(s, end)).unwrap_or([space::EDGE, crate::shell::frame::CANVAS_TOP - crate::shell::frame::BAR_H]);
+    let [at_x, at_y] = route::head_end(s).map_or([space::EDGE, crate::shell::frame::CANVAS_TOP - crate::shell::frame::BAR_H], |end| super::screen(s, end));
     let height = (rows as f32 + 1.0) * space::ROW_H + 9.0 + 8.0;
-    let viewport = s.canvases[canvas].viewport();
+    let [viewport_w, viewport_h] = s.canvases[canvas].viewport();
     let [left, top] = crate::shell::frame::canvas_origin(s, canvas);
-    let floor = viewport[1] as f32 - crate::shell::frame::ABOVE_PALETTE;
-    [left + at[0].min(viewport[0] as f32 - CARD_W - space::EDGE).max(space::EDGE), top + at[1].min(floor - height).max(space::EDGE)]
+    let floor = viewport_h as f32 - crate::shell::frame::ABOVE_PALETTE;
+    [left + at_x.min(viewport_w as f32 - CARD_W - space::EDGE).max(space::EDGE), top + at_y.min(floor - height).max(space::EDGE)]
 }
 
 pub fn view(s: &State) -> Option<El> {

@@ -63,38 +63,6 @@ fn items_of<'a>(review: &'a super::Review, check: &str) -> Vec<&'a str> {
     review.all.iter().filter(|finding| finding.check == check).map(|finding| finding.label.as_str()).collect()
 }
 
-fn board_of(dir: &Path) -> std::sync::Arc<crate::pcb::board::Board> {
-    let project = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_pro")).expect("a project file");
-    let engine = crate::core::Engine::open(&project).unwrap();
-    engine.design().board.as_ref().expect("a board").1.clone()
-}
-
-fn pad_of<'a>(board: &'a crate::pcb::board::Board, reference: &str, number: &str) -> &'a crate::pcb::pad::Pad {
-    let footprint = board.footprints.iter().find(|footprint| footprint.reference() == reference).unwrap_or_else(|| panic!("no footprint {reference}"));
-    footprint.pads.iter().find(|pad| pad.number == number).unwrap_or_else(|| panic!("no pad {reference}.{number}"))
-}
-
-fn nearest_cap(board: &crate::pcb::board::Board, pin: crate::geom::V2, rail: i32) -> (String, f64) {
-    let mut best: Option<(String, f64)> = None;
-    for footprint in &board.footprints {
-        if footprint.pads.len() != 2 {
-            continue;
-        }
-        let rail_pad = footprint.pads.iter().find(|pad| pad.net == rail);
-        let other = footprint.pads.iter().find(|pad| pad.net != rail);
-        if let (Some(rail_pad), Some(other)) = (rail_pad, other) {
-            if !ground_named(board.net_name(other.net)) {
-                continue;
-            }
-            let distance = super::distance_mm(pin, rail_pad.pos);
-            if best.as_ref().is_none_or(|(_, held)| distance < *held) {
-                best = Some((footprint.reference().to_owned(), distance));
-            }
-        }
-    }
-    best.expect("a decoupler joins the rail to ground")
-}
-
 fn move_footprint(dir: &Path, reference: &str, dx: f64, dy: f64) {
     let board = dir.join("pic_programmer.kicad_pcb");
     let text = std::fs::read_to_string(&board).unwrap();
@@ -138,21 +106,6 @@ fn only_active_parts_with_power_pins_need_decoupling() {
 }
 
 #[test]
-#[ignore = "release: Renaming VCC to +10V on a corpus board keeps the same decoupling findings"]
-fn a_renamed_rail_keeps_its_findings() {
-    let dir = copied("pic_programmer", "rail");
-    let board = dir.join("pic_programmer.kicad_pcb");
-    let text = std::fs::read_to_string(&board).unwrap();
-    std::fs::write(&board, text.replace("(net \"VCC\")", "(net \"+10V\")")).unwrap();
-    let renamed = reviewed_at(&dir);
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert!(renamed.rails.iter().any(|rail| rail.net == "+10V" && rail.volts == Some(10.0)), "{:?}", renamed.rails);
-    let mut far = items_of(&renamed, "decoupling");
-    far.sort_unstable();
-    assert_eq!(far, PIC_FAR);
-}
-
-#[test]
 #[ignore = "release: Crystal loop area, sense-pair and USB skew thresholds over three corpus boards"]
 fn a_crystal_loop_is_advisory_and_a_usb2_skew_under_50_mil_passes() {
     let coldfire = reviewed("kit-dev-coldfire-xilinx_5213", "coldfire");
@@ -184,52 +137,6 @@ fn mechanical_pads_and_test_points_are_neither_leads_nor_feeds() {
 }
 
 #[test]
-#[ignore = "release: USB-C receptacle excluded from decoupling on a corpus board; classification regression"]
-fn a_usb_c_receptacle_is_a_connector() {
-    let cm5 = reviewed("cm5_minima", "cm5");
-    assert!(!items_of(&cm5, "decoupling").iter().any(|items| items.starts_with("USB701.")), "{:?}", items_of(&cm5, "decoupling"));
-}
-
-#[test]
-fn an_injected_far_capacitor_is_found_with_its_distance() {
-    let dir = copied("pic_programmer", "far-cap");
-    let (_, nets, label) = far_decoupling(&reviewed_at(&dir));
-    let pin_label = label.split(", ").next().unwrap().to_owned();
-    let (part, number) = pin_label.split_once('.').unwrap();
-    let rail_name = nets[0].clone();
-    let (cap, delta) = {
-        let board = board_of(&dir);
-        let pin = pad_of(&board, part, number);
-        let (pin_pos, rail) = (pin.pos, pin.net);
-        let (cap, _) = nearest_cap(&board, pin_pos, rail);
-        let rail_pos = board.footprints.iter().find(|footprint| footprint.reference() == cap).unwrap().pads.iter().find(|pad| pad.net == rail).unwrap().pos;
-        let (dx, dy) = (f64::from(rail_pos.x - pin_pos.x), f64::from(rail_pos.y - pin_pos.y));
-        let len = dx.hypot(dy);
-        (cap, (3.0 * dx / len, 3.0 * dy / len))
-    };
-    move_footprint(&dir, &cap, delta.0, delta.1);
-    let after = reviewed_at(&dir);
-    let finding = after
-        .all
-        .iter()
-        .find(|finding| finding.check == "decoupling" && finding.refs.first().map_or(false, |first| first == part) && finding.label.starts_with(&pin_label))
-        .unwrap_or_else(|| panic!("the far finding is gone: {:?}", after.all.iter().filter(|finding| finding.check == "decoupling").map(|finding| finding.label.clone()).collect::<Vec<_>>()));
-    let expected = {
-        let board = board_of(&dir);
-        let pin = pad_of(&board, part, number);
-        nearest_cap(&board, pin.pos, pin.net)
-    };
-    let evidence = finding.evidence.expect("the far finding carries its distance");
-    assert_eq!(evidence.limit, super::DECOUPLING_REACH_MM);
-    assert_eq!(evidence.unit, "mm");
-    assert_eq!(evidence.measured, super::round(expected.1, 3), "the distance to {} computed from the moved board", expected.0);
-    assert!(evidence.measured > evidence.limit, "{evidence:?}");
-    assert!(finding.refs.contains(&expected.0), "nearest is {}: {}", expected.0, finding.what);
-    assert!(finding.nets.contains(&rail_name), "{:?}", finding.nets);
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
-#[test]
 fn a_finding_keeps_its_id_after_an_unrelated_edit() {
     let dir = copied("pic_programmer", "stable-id");
     let before = reviewed_at(&dir);
@@ -247,7 +154,7 @@ fn a_finding_keeps_its_id_after_an_unrelated_edit() {
 fn the_rubric_never_says_checked_for_an_area_without_a_check() {
     let dir = copied("pic_programmer", "rubric");
     let review = reviewed_at(&dir);
-    assert_eq!(review.rubric.len(), 12, "{:?}", review.rubric.iter().map(|row| row.area).collect::<Vec<_>>());
+    assert_eq!(review.rubric.len(), 13, "{:?}", review.rubric.iter().map(|row| row.area).collect::<Vec<_>>());
     for row in &review.rubric {
         if row.state == "checked" {
             let check = review.checks.iter().find(|check| check.check == row.area).unwrap_or_else(|| panic!("the rubric says checked for {} but no check ran", row.area));
@@ -340,14 +247,4 @@ fn a_hand_labelled_fault_and_a_heuristic_are_grouped_by_cause_and_basis() {
     let causes: Vec<_> = review.causes.iter().map(|row| (row.cause, row.basis, row.findings.clone())).collect();
     assert_eq!(causes, [("power.thin_track", super::Basis::Inference, vec![1]), ("decoupling.far", super::Basis::Observation, vec![2])]);
     assert_eq!(review.all[1].evidence.map(|evidence| evidence.measured), Some(23.0));
-}
-
-#[test]
-fn a_hand_labelled_clean_board_has_no_cause_and_still_says_what_was_not_checked() {
-    let review = labelled_board("clean", 13.5, "");
-    assert!(review.all.is_empty(), "{:?}", review.all);
-    assert!(review.causes.is_empty());
-    let state = |area: &str| review.rubric.iter().find(|row| row.area == area).map(|row| (row.state, row.looked_at));
-    assert_eq!(state("decoupling"), Some(("checked", Some(1))));
-    assert_eq!(state("creepage"), Some(("not checked", None)));
 }

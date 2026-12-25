@@ -104,7 +104,7 @@ impl State {
 
     pub fn fields_table_save_preset(&mut self) {
         let t = table(self);
-        let Some(name) = t.naming.as_ref().map(|edit| edit.text.trim().to_owned()).filter(|name| !name.is_empty()) else { return };
+        let Some(name) = t.naming.as_ref().map(|edit| edit.text.trim()).filter(|name| !name.is_empty()) else { return };
         if t.presets.iter().any(|p| p.read_only && p.name == name) {
             t.preset_error = Some("Default presets cannot be modified. Use a different name.".into());
             return;

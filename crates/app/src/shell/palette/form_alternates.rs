@@ -104,7 +104,7 @@ fn line(at: usize, alternate: &Alternate, selected: bool, c: &Colors) -> El {
         .label(format!("Alternate {name}"))
         .motion(motion::FAST)
         .on_press(move |s: &mut State| select(s, at))
-        .child(Cut::Middle.text(name.to_owned()).font(ty::LABEL).color(if alternate.name.is_empty() { c.ink_muted } else { c.ink }).grow(1.0).min_w(0.0))
+        .child(Cut::Middle.text(name).font(ty::LABEL).color(if alternate.name.is_empty() { c.ink_muted } else { c.ink }).grow(1.0).min_w(0.0))
         .child(text(type_label(&alternate.kind)).font(ty::LABEL).color(c.ink_muted).w(KIND_W))
         .child(text(shape_label(&alternate.shape)).font(ty::LABEL).color(c.ink_muted).w(KIND_W))
 }

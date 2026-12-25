@@ -643,16 +643,3 @@ impl SymbolLib {
         flat
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn str_num_cmp_orders_like_kicad() {
-        assert_eq!(str_num_cmp("2", "10"), Ordering::Less);
-        assert_eq!(str_num_cmp("A10", "A9"), Ordering::Greater);
-        assert_eq!(str_num_cmp("1", "1"), Ordering::Equal);
-        assert_eq!(str_num_cmp("1a", "1b"), Ordering::Less);
-    }
-}

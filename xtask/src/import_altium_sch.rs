@@ -35,9 +35,9 @@ fn source_records(file: &Path) -> Result<Vec<Props>, String> {
     let bytes = fs::read(file).map_err(|error| error.to_string())?;
     let mut records = Vec::new();
     if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
-        let compound = AltiumCompoundFile::open(file).map_err(|error| error.0)?;
-        let entry = compound.find_stream(&["FileHeader"]).map_err(|error| error.0)?.ok_or("no FileHeader")?;
-        let mut reader = AltiumBinaryParser::from_stream(&compound, &entry).map_err(|error| error.0)?;
+        let compound = AltiumCompoundFile::open(file)?;
+        let entry = compound.find_stream(&["FileHeader"])?.ok_or("no FileHeader")?;
+        let mut reader = AltiumBinaryParser::from_stream(&compound, &entry)?;
         reader.read_properties();
         while reader.get_remaining_bytes() > 0 {
             records.push(reader.read_properties());

@@ -17,6 +17,7 @@ use kelvin_engine::pcb::layer::{
     PcbLayerId, B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, CMTS_USER, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS,
 };
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::resolver::ModelOrigin;
 use kelvin_engine::pcb::model3d::viewer::board_adapter::{Bbox3d, BoardAdapter, RANGE_SCALE_3D};
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::{BoardItemRef, ItemRuns};
 use kelvin_engine::pcb::model3d::viewer::object_2d::{Object2d, Sfvec2f};
@@ -93,8 +94,8 @@ fn tagged_bvh(objects: &[Object2d], runs: &ItemRuns) -> BvhContainer2d {
     container
 }
 
-fn rgb(color: [f32; 4]) -> Vec3 {
-    [color[0], color[1], color[2]]
+fn rgb([r, g, b, _]: [f32; 4]) -> Vec3 {
+    [r, g, b]
 }
 
 fn color3(color: &kelvin_engine::settings::color4d::Color4d) -> Vec3 {
@@ -255,11 +256,11 @@ impl Builder<'_> {
             if layer_id == B_MASK || layer_id == F_MASK {
                 continue;
             }
-            let mut material = self.materials.silk_s.clone();
+            let mut material = &self.materials.silk_s;
             let mut layer_color = [0.0, 0.0, 0.0];
             if layer_id == B_ADHES || layer_id == F_ADHES {
             } else if layer_id == B_PASTE || layer_id == F_PASTE {
-                material = self.materials.paste.clone();
+                material = &self.materials.paste;
                 layer_color = rgb(adapter.solder_paste_color);
             } else if layer_id == B_SILKS {
                 layer_color = rgb(adapter.silk_screen_color_bot);
@@ -281,10 +282,10 @@ impl Builder<'_> {
                     layer_color = rgb(adapter.user_defined_layer_color[(layer_3d - LAYER_3D_USER_1) as usize]);
                 } else if adapter.differentiate_plated_copper() {
                     layer_color = [184.0 / 255.0, 115.0 / 255.0, 50.0 / 255.0];
-                    material = self.materials.non_plated_copper.clone();
+                    material = &self.materials.non_plated_copper;
                 } else {
                     layer_color = rgb(adapter.copper_color);
-                    material = self.materials.copper.clone();
+                    material = &self.materials.copper;
                 }
             }
             let container = self.containers.layer_map.remove(&layer_id).expect("the layer is in the map");
@@ -313,7 +314,7 @@ impl Builder<'_> {
             inner_radius: radius_bui as f32 * unit_scale,
             outer_radius: (radius_bui + adapter.hole_plating_thickness()) as f32 * unit_scale,
         });
-        let copper = self.materials.copper.clone();
+        let copper = &self.materials.copper;
         self.add_layer_item(Item2d::Single(Arc::new(ring)), top_z, bot_z, &copper, rgb(adapter.copper_color));
         let hole_inner_radius = radius_bui as f32 * unit_scale;
         let sides = [(&via.padstack.front_post_machining, front_depth, top_z + front_depth, true), (&via.padstack.back_post_machining, back_depth, bot_z - back_depth, false)];
@@ -346,12 +347,12 @@ impl Builder<'_> {
         let outer_radius = inner_radius + plating_thickness;
         let z_other = if is_front { surface_z - depth } else { surface_z + depth };
         let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
-        let copper = self.materials.copper.clone();
+        let copper = &self.materials.copper;
         let color = rgb(self.adapter.copper_color);
         self.add_layer_item(Item2d::Single(Arc::new(ring)), surface_z.min(z_other), surface_z.max(z_other), &copper, color);
     }
 
-    fn add_countersink_plating(&mut self, center: [f32; 2], top_inner_radius: f32, bottom_inner_radius: f32, surface_z: f32, depth: f32, is_front: bool) {
+    fn add_countersink_plating(&mut self, [center_x, center_y]: [f32; 2], top_inner_radius: f32, bottom_inner_radius: f32, surface_z: f32, depth: f32, is_front: bool) {
         let plating_thickness = self.plating_thickness_3du();
         if plating_thickness <= 0.0 || top_inner_radius <= 0.0 || bottom_inner_radius <= 0.0 || depth <= 0.0 {
             return;
@@ -363,7 +364,7 @@ impl Builder<'_> {
         let largest_diameter = 2.0 * top_inner_radius.max(bottom_inner_radius);
         let segments = self.adapter.circle_segment_count_3du(largest_diameter).max(12);
         let copper_color = convert_srgb_to_linear(rgb(self.adapter.copper_color));
-        let point = |radius: f32, angle: f32, z: f32| -> Vec3 { [center[0] + angle.cos() * radius, center[1] + angle.sin() * radius, z] };
+        let point = |radius: f32, angle: f32, z: f32| -> Vec3 { [center_x + angle.cos() * radius, center_y + angle.sin() * radius, z] };
         let step = 2.0 * std::f32::consts::PI / segments as f32;
         let ring_at = |index: u32| {
             let angle = if index == segments { 0.0 } else { step * index as f32 };
@@ -445,7 +446,7 @@ impl Builder<'_> {
         let mut object_b: Vec<Arc<Object2dTraced>> = Builder::intersecting(&self.containers.th_ids, &item_a.bbox()).into_iter().filter(|hole| item_a.intersects(&hole.bbox)).collect();
         object_b.extend(anti_outline_hits);
         let item = if object_b.is_empty() { item_a } else { Item2d::Csg(Box::new(LayerItem2d::from_item(item_a, object_b))) };
-        let copper = self.materials.copper.clone();
+        let copper = &self.materials.copper;
         self.add_layer_item(item, top_z, bot_z, &copper, rgb(adapter.copper_color));
         if is_round_hole {
             let sides = [(&pad.padstack.front_post_machining, front_depth, top_z + front_depth, true), (&pad.padstack.back_post_machining, back_depth, bot_z - back_depth, false)];
@@ -497,7 +498,7 @@ impl Builder<'_> {
 
     fn add_plug_ring(&mut self, center: [f32; 2], inner_radius: f32, outer_radius: f32, z_min: f32, z_max: f32) {
         let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
-        let epoxy = self.materials.epoxy_board.clone();
+        let epoxy = &self.materials.epoxy_board;
         let color = rgb(self.adapter.board_body_color);
         self.add_layer_item(Item2d::Single(Arc::new(ring)), z_min, z_max, &epoxy, color);
     }
@@ -644,9 +645,9 @@ fn model_materials(adapter: &BoardAdapter, materials: &RaytraceMaterials, model:
                 &materials.defaults,
             );
             if adapter.cfg.render_raytrace_procedural_textures {
-                let diffuse = material.diffuse;
-                let gray = diffuse[0] * 0.2126 + diffuse[1] * 0.7152 + diffuse[2] * 0.0722;
-                let (rg, bg, rb) = ((diffuse[0] - diffuse[1]).abs(), (diffuse[2] - diffuse[1]).abs(), (diffuse[0] - diffuse[2]).abs());
+                let [diffuse_r, diffuse_g, diffuse_b] = material.diffuse;
+                let gray = diffuse_r * 0.2126 + diffuse_g * 0.7152 + diffuse_b * 0.0722;
+                let (rg, bg, rb) = ((diffuse_r - diffuse_g).abs(), (diffuse_b - diffuse_g).abs(), (diffuse_r - diffuse_b).abs());
                 let generator: Option<&MaterialGenerator> = if gray < 0.3 && material.shininess < 0.36 && material.transparency == 0.0 && rg < 0.15 && bg < 0.15 && rb < 0.15 {
                     materials.plastic.as_ref()
                 } else if gray > 0.3 && material.shininess < 0.30 && material.transparency == 0.0 && (rg > 0.25 || bg > 0.25 || rb > 0.25) {
@@ -685,20 +686,19 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         return;
     }
     let material_mode = MaterialMode::from_setting(render.render_material_mode);
-    let mut material_map: HashMap<String, Vec<Arc<Material>>> = HashMap::new();
+    let mut material_map: HashMap<PathBuf, Vec<Arc<Material>>> = HashMap::new();
     let biu = adapter.biu_to_3d_units;
-    let base_paths: Vec<String> = adapter.board.footprints.iter().map(|footprint| cache.footprint_library_path(footprint)).collect();
+    let origins: Vec<ModelOrigin> = adapter.board.footprints.iter().map(|footprint| cache.origin(&adapter.board, footprint)).collect();
     let shown: Vec<bool> = adapter.board.footprints.iter().map(|footprint| !footprint.models.is_empty() && adapter.is_footprint_shown(footprint)).collect();
-    let requests: Vec<(&str, &str)> = adapter
+    let requests: Vec<(&str, &ModelOrigin)> = adapter
         .board
         .footprints
         .iter()
-        .zip(&base_paths)
+        .zip(&origins)
         .zip(&shown)
         .filter(|(_, shown)| **shown)
-        .flat_map(|((footprint, base_path), _)| footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).map(move |model| (model.filename.as_str(), base_path.as_str())))
+        .flat_map(|((footprint, origin), _)| footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).map(move |model| (model.filename.as_str(), origin)))
         .collect();
-    cache.load_embedded(&adapter.board);
     let resolved = cache.preload_resolved(&requests);
     let mut resolved = resolved.into_iter();
     let mut shown_models: Vec<(usize, Vec<(&Model3d, PathBuf)>)> = Vec::new();
@@ -710,7 +710,7 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
             let Some((full, mod_time)) = resolved.next().flatten() else { continue };
             let Some(loaded) = cache.resolved_model(&full, mod_time) else { continue };
-            material_map.entry(model.filename.clone()).or_insert_with(|| model_materials(adapter, builder.materials, loaded));
+            material_map.entry(full.clone()).or_insert_with(|| model_materials(adapter, builder.materials, loaded));
             models.push((model, full));
         }
         shown_models.push((footprint_index, models));
@@ -742,7 +742,7 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
                 model_matrix = glm::rotate(&model_matrix, -(rotation[0] / 180.0) * std::f32::consts::PI, [1.0, 0.0, 0.0]);
                 model_matrix = glm::scale_matrix(&model_matrix, scale);
                 let opacity = (model.opacity as f32).min(1.0).max(0.0);
-                let blinn_materials = &material_map[&model.filename];
+                let blinn_materials = &material_map[full];
                 let normal_matrix = glm::inverse_transpose3(&model_matrix);
                 for mesh in &loaded.meshes {
                     if mesh.face_idx.is_empty() || mesh.positions.is_empty() || mesh.face_idx.len() % 3 != 0 || (mesh.material_idx as usize) >= loaded.materials.len() {
@@ -758,8 +758,8 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
                         }
                         let (i0, i1, i2) = (idx0 as usize, idx1 as usize, idx2 as usize);
                         let vt = [transform_point(&model_matrix, mesh.positions[i0]), transform_point(&model_matrix, mesh.positions[i1]), transform_point(&model_matrix, mesh.positions[i2])];
-                        let nt = [transform_normal(&normal_matrix, mesh.normals[i0]), transform_normal(&normal_matrix, mesh.normals[i1]), transform_normal(&normal_matrix, mesh.normals[i2])];
-                        let mut triangle = Triangle::object_with_vertex_normals(vt[0], vt[2], vt[1], nt[0], nt[2], nt[1]);
+                        let [nt_x, nt_y, nt_z] = [transform_normal(&normal_matrix, mesh.normals[i0]), transform_normal(&normal_matrix, mesh.normals[i1]), transform_normal(&normal_matrix, mesh.normals[i2])];
+                        let mut triangle = Triangle::object_with_vertex_normals(vt[0], vt[2], vt[1], nt_x, nt_z, nt_y);
                         triangle.board_item = Some(BoardItemRef::Footprint(footprint_index as u32));
                         triangle.set_material(blinn.clone());
                         triangle.model_transparency = fp_transparency;
@@ -814,7 +814,7 @@ fn add_floor(builder: &mut Builder) {
     let v2 = [v1[0], v3[1], v1[2]];
     let v4 = [v3[0], v1[1], v1[2]];
     let floor_color = convert_srgb_to_linear(rgb(adapter.bg_color_top));
-    let floor = builder.materials.floor.clone();
+    let floor = &builder.materials.floor;
     let max_z = container_bbox.max[2].max(board_bbox.max[2]);
     let v5 = [v1[0], v1[1], max_z];
     let v6 = [v2[0], v2[1], max_z];
@@ -926,7 +926,7 @@ pub fn reload(adapter: &BoardAdapter, cache: &mut ModelCache, camera: &mut Track
     }
     builder.create_layers();
     if adapter.differentiate_plated_copper() {
-        let copper = materials.copper.clone();
+        let copper = &materials.copper;
         let copper_color = rgb(adapter.copper_color);
         if let Some(container) = builder.containers.plated_pads_front.take() {
             let offset = adapter.front_copper_thickness_3du * 0.1;

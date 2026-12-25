@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/libraries/library_manager.cpp and common/libraries/library_table.cpp (rows, nested tables, scopes).
 
 pub mod footprint;
+mod index;
 pub mod manager;
 pub mod migrate;
 pub mod pattern;

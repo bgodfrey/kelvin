@@ -446,7 +446,7 @@ impl SchLoader<'_> {
         let index = if upper == "COMMENT" {
             symbol.fields.iter().position(|field| field.id == FieldId::Value).expect("a symbol has a value field")
         } else {
-            let mut name = upper.clone();
+            let mut name = upper;
             if name.is_empty() {
                 let mut disambiguate = 1;
                 loop {

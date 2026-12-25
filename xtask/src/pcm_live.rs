@@ -26,7 +26,7 @@ pub fn run(folder: &str) -> ExitCode {
     for made in [&third_party, &settings, &cache] {
         fs::create_dir_all(made).expect("the scratch folder is writable");
     }
-    let (mut manager, _) = ContentManager::new(third_party.clone(), settings.clone(), cache.clone());
+    let (mut manager, _) = ContentManager::new(third_party.clone(), settings, cache.clone());
     manager.set_repository_list(&[("KiCad official repository".to_string(), REPOSITORY.to_string())]);
     let id = repository_id(REPOSITORY);
     if let Err(error) = manager.cache_repository(&id) {

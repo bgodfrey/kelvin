@@ -77,24 +77,24 @@ fn output(i: &CoaxInput, z0: f64, angle: f64, d_in: f64, d_out: f64, length: f64
     } else {
         te_modes.push_str("H(1,1) ");
         let mut m = 2;
-        cutoff = C0 / (2.0 * (d_out - mur) / (m - 1) as f64);
+        cutoff = C0 / (2.0 * (d_out - mur) / f64::from(m - 1));
         while cutoff <= f && m < 10 {
             te_modes.push_str(&format!("H(n,{m}) "));
             m += 1;
-            cutoff = C0 / (2.0 * (d_out - mur) / (m - 1) as f64);
+            cutoff = C0 / (2.0 * (d_out - mur) / f64::from(m - 1));
         }
     }
 
     let mut tm_modes = String::new();
     let mut m = 1;
-    cutoff = C0 / (2.0 * (d_out - mur) / m as f64);
+    cutoff = C0 / (2.0 * (d_out - mur) / f64::from(m));
     if cutoff > f {
         tm_modes.push_str("none");
     } else {
         while cutoff <= f && m < 10 {
             tm_modes.push_str(&format!("E(n,{m}) "));
             m += 1;
-            cutoff = C0 / (2.0 * (d_out - mur) / m as f64);
+            cutoff = C0 / (2.0 * (d_out - mur) / f64::from(m));
         }
     }
 

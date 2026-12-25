@@ -277,9 +277,11 @@ pub static VCS_COMMANDS: &[VcsCommandDef] = &[
         name: "vcs.push",
         title: "Push",
         description: "Pushes the current branch to its remote and makes the remote branch the upstream of a branch that has \
-                      none. Returns success, non_fast_forward (the remote has commits that the branch lacks; push again \
-                      with force to overwrite them), or error.",
-        args: &[ArgDef::new("force", ArgKind::Json, "A JSON boolean: true overwrites the remote branch, dropping its commits that the local branch lacks. Left out, false.").default("false"), TIMEOUT],
+                      none. Returns success, non_fast_forward (the remote has commits that the branch lacks), or error. \
+                      After non_fast_forward, replaceable is null when those commits may be another person's: pull, then \
+                      push. It is a commit id when they are only old versions of commits that this clone pushed and then \
+                      rewrote: push again with replace to overwrite them.",
+        args: &[ArgDef::new("replace", ArgKind::Text, "The replaceable commit id of a refused push. The remote branch is overwritten only if it still is at that commit and holds no one else's work. Left out, nothing is overwritten."), TIMEOUT],
         run: push,
     },
     VcsCommandDef {
@@ -639,8 +641,9 @@ fn pull(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError
 
 fn push(project: Option<&VcsProject>, args: &Args) -> Result<Value, CommandError> {
     let repo = repo(project_of(project)?)?;
-    let (result, message) = repo.push(flag(args, "force")?, limit(args));
-    Ok(json!({ "result": result.name(), "success": result == vcs::PushResult::Success, "message": message, "upstream": repo.upstream_shorthand() }))
+    let (result, message) = repo.push(args.opt_text("replace"), limit(args));
+    let replaceable = (result == vcs::PushResult::NonFastForward).then(|| repo.replaceable(limit(args))).flatten();
+    Ok(json!({ "result": result.name(), "success": result == vcs::PushResult::Success, "message": message, "upstream": repo.upstream_shorthand(), "replaceable": replaceable }))
 }
 
 fn reset_to_upstream(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError> {
@@ -656,11 +659,10 @@ fn rebase(project: Option<&VcsProject>, _: &Args) -> Result<Value, CommandError>
 
 fn pcb_merge(project: &VcsProject, args: &Args) -> Result<Value, CommandError> {
     let merge = repo(project)?.pcb_merge(args.text("path")).map_err(refused)?;
-    let list = |set: &std::collections::BTreeSet<crate::kiid::Kiid>| set.iter().map(|uuid| uuid.to_string()).collect::<Vec<_>>();
     Ok(json!({
-        "we_modified_they_deleted": list(&merge.we_modified_they_deleted),
-        "they_modified_we_deleted": list(&merge.they_modified_we_deleted),
-        "both_modified": list(&merge.both_modified),
+        "we_modified_they_deleted": merge.we_modified_they_deleted,
+        "they_modified_we_deleted": merge.they_modified_we_deleted,
+        "both_modified": merge.both_modified,
     }))
 }
 

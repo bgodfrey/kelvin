@@ -56,7 +56,7 @@ impl Pad {
             .or_else(|| footprint.and_then(|fp| fp.solder_paste_margin_ratio))
             .unwrap_or(board.design.solder_paste_margin_ratio);
         let size = self.size(cu_layer);
-        let mut pad_margin = V2::new(margin + ki_round(size.x as f64 * ratio), margin + ki_round(size.y as f64 * ratio));
+        let mut pad_margin = V2::new(margin + ki_round(f64::from(size.x) * ratio), margin + ki_round(f64::from(size.y) * ratio));
         if self.shape(cu_layer) != PadShape::Custom {
             pad_margin.x = pad_margin.x.max(-size.x / 2);
             pad_margin.y = pad_margin.y.max(-size.y / 2);

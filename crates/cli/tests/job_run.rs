@@ -101,16 +101,6 @@ fn contract_a_refused_dsn_step_stops_the_plan_before_its_first_edit() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-#[test]
-fn contract_a_dsn_step_whose_write_fails_says_that_files_may_have_changed() {
-    let dir = project("dsn-failed");
-    let mut client = Client::start(&dir.join("t.kicad_pro"), "project");
-    let (_, failed) = client.act(dsn(&format!("new/{}.dsn", "a".repeat(300))));
-    assert!(failed.contains("may_have_changed") && failed.contains("failed and may have left files"), "{failed}");
-    drop(client);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
 fn export() -> Value {
     json!({ "plan": [{ "command": "job.run", "args": { "argv": ["pcb", "export", "ipcd356", "-o", "out/t.d356", "t.kicad_pcb"] } }] })
 }

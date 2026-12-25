@@ -98,7 +98,7 @@ pub(in crate::core) const LIB_PIN_PARSE_TABLE: QueryDef = QueryDef {
 
 fn row_of(pin: &Pin) -> Value {
     json!({
-        "id": pin.uuid.to_string(),
+        "id": pin.uuid,
         "number": pin.number,
         "name": pin.name,
         "type": pin_type_name(pin.kind),
@@ -136,7 +136,7 @@ fn pin_of_row(row: &Value) -> Pin {
 fn lib_symbol_pin_table_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let lib = engine.design().library_view(args.text("library"))?;
     let symbol = lib.flatten(symbol_in(&lib, args.text("symbol"))?);
-    let rows = args.json("rows").as_array().ok_or_else(|| CommandError::argument("rows", "a list of pins is expected".to_string()))?;
+    let rows = args.json("rows").as_array().ok_or_else(|| CommandError::bad_argument("rows", "a list of pins is expected"))?;
     let pins: Vec<Pin> = rows.iter().map(pin_of_row).collect();
     let pin_refs: Vec<&Pin> = pins.iter().collect();
     Ok(json!({ "csv": export_data(&symbol, &pin_refs, units(args)) }))
@@ -149,7 +149,7 @@ fn table_text(design: &Design, args: &Args) -> Result<String, CommandError> {
             let file = design.dir.join(path);
             std::fs::read_to_string(&file).map_err(|error| CommandError::Refused(format!("{}: {error}", file.display())))
         }
-        _ => Err(CommandError::argument("text", "give the table as text or as path, one of them".to_string())),
+        _ => Err(CommandError::bad_argument("text", "give the table as text or as path, one of them")),
     }
 }
 

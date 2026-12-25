@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/geda/pcb_io_geda.cpp: parseInt, the board parseParameters and testFlags.
 
+use crate::io_error::IoError;
 use crate::geom::util::ki_round;
 use crate::import::pcad::common::to_c_double;
 use crate::pcb::units::IU_PER_MILS;
@@ -7,7 +8,7 @@ use crate::pcb::units::IU_PER_MILS;
 pub(super) const OLD_GPCB_UNIT_CONV: f64 = IU_PER_MILS;
 pub(super) const NEW_GPCB_UNIT_CONV: f64 = 0.01 * IU_PER_MILS;
 
-pub(super) fn parse_int(value: &str, scalar: f64) -> Result<i32, String> {
+pub(super) fn parse_int(value: &str, scalar: f64) -> Result<i32, IoError> {
     let mut scalar = scalar;
     if value.ends_with("mm") {
         scalar *= 100000.0 / 25.4;
@@ -17,7 +18,7 @@ pub(super) fn parse_int(value: &str, scalar: f64) -> Result<i32, String> {
     let mut parsed = f64::MAX;
     to_c_double(value, &mut parsed);
     if parsed == f64::MAX {
-        return Err(format!("Cannot convert '{value}' to an integer."));
+        return Err(IoError::new(format!("Cannot convert '{value}' to an integer.")));
     }
     Ok(ki_round(parsed * scalar))
 }

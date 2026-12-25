@@ -55,7 +55,7 @@ impl CfbEntry {
     }
 
     fn has_valid_name(&self) -> bool {
-        if self.name_len < 2 || self.name_len > 64 || self.name_len % 2 != 0 {
+        if self.name_len < 2 || self.name_len > 64 || !self.name_len.is_multiple_of(2) {
             return false;
         }
         self.name[self.name_len as usize / 2 - 1] == 0
@@ -162,8 +162,11 @@ impl CompoundFileReader {
         if entry.size < offset as u64 || entry.size - (offset as u64) < len as u64 {
             return Err(CfbError::InvalidArgument);
         }
+        if len > self.buffer.len() {
+            return Err(CfbError::FileCorrupted);
+        }
         let mut out = Vec::with_capacity(len);
-        if entry.size < self.hdr.mini_stream_cutoff_size as u64 {
+        if entry.size < u64::from(self.hdr.mini_stream_cutoff_size) {
             self.read_mini_stream(entry.start_sector_location as usize, offset, len, &mut out)?;
         } else {
             self.read_stream(entry.start_sector_location as usize, offset, len, &mut out)?;

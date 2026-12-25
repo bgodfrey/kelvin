@@ -266,10 +266,10 @@ impl Canvas {
         self.pin = None;
         self.halt();
         self.flight = None;
-        let fixed = self.world_at(point);
-        let offset = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
+        let [fixed_x, fixed_y] = self.world_at(point);
+        let [offset_x, offset_y] = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
         self.points_per_nm = (self.points_per_nm * factor).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
-        self.center = [fixed[0] - offset[0] / self.points_per_nm, fixed[1] - offset[1] / self.points_per_nm];
+        self.center = [fixed_x - offset_x / self.points_per_nm, fixed_y - offset_y / self.points_per_nm];
     }
 
     pub fn zoom_target(&self, point: Option<[f64; 2]>, factor: f64, center_on_point: bool) -> ([f64; 2], f64) {
@@ -279,8 +279,8 @@ impl Canvas {
         if center_on_point {
             return (fixed, points_per_nm);
         }
-        let offset = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
-        ([fixed[0] - offset[0] / points_per_nm, fixed[1] - offset[1] / points_per_nm], points_per_nm)
+        let [offset_x, offset_y] = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
+        ([fixed[0] - offset_x / points_per_nm, fixed[1] - offset_y / points_per_nm], points_per_nm)
     }
 
     pub fn zoom_by_rotation(&mut self, point: [f64; 2], rotation: i32, controller: ZoomController, clock: f64) {
@@ -448,10 +448,10 @@ fn released(velocity: [f64; 2], points_per_nm: f64, smooth: bool) -> [f64; 2] {
     [velocity[0] * kept, velocity[1] * kept]
 }
 
-pub fn fit_scale(min: V2, max: V2, viewport: [f64; 2], margin: f64) -> f64 {
-    let size = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
-    let room = [(viewport[0] - 2.0 * margin).max(1.0), (viewport[1] - 2.0 * margin).max(1.0)];
-    (room[0] / size[0].max(1.0)).min(room[1] / size[1].max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM)
+pub fn fit_scale(min: V2, max: V2, [width, height]: [f64; 2], margin: f64) -> f64 {
+    let [across, down] = [f64::from(max.x) - f64::from(min.x), f64::from(max.y) - f64::from(min.y)];
+    let [room_x, room_y] = [(width - 2.0 * margin).max(1.0), (height - 2.0 * margin).max(1.0)];
+    (room_x / across.max(1.0)).min(room_y / down.max(1.0)).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM)
 }
 
 pub fn slot<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canvas], primary: fn(&mut S, &Drag, &mut Tx)) -> El {
@@ -509,5 +509,3 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
         })
 }
 
-#[cfg(test)]
-mod physics_tests;

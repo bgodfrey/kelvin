@@ -113,7 +113,6 @@ fn package_row(p: &Pcm, c: &Colors, row_data: &Row, index: usize) -> El {
         .role("option")
         .label(row_data.package.name.clone())
         .on_press({
-            let id = id.clone();
             move |s: &mut State| s.pcm_select_package(&id)
         })
         .child(picture)
@@ -158,7 +157,7 @@ fn fact(c: &Colors, name: &str, value: &str) -> El {
         let url = value.to_owned();
         line.child(Cut::Tail.text(value.to_owned()).font(ty::LABEL).color(c.accent).cursor(Cursor::Pointer).grow(1.0).min_w(0.0).on_press(move |_: &mut State| crate::project_manager::files::launch(std::path::Path::new(&url))))
     } else {
-        line.child(text(value.to_owned()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
+        line.child(text(value).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
     }
 }
 
@@ -297,7 +296,7 @@ fn toolbar(p: &Pcm, c: &Colors, layer: &mut Vec<El>) -> El {
 }
 
 fn gauge(c: &Colors, key: &str, fraction: f32, fill: Color) -> El {
-    el().h(4.0).mx(20.0).my(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key.to_owned()).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(radius::FULL).fill(fill).motion(motion::FAST))
+    el().h(4.0).mx(20.0).my(4.0).radius(radius::FULL).fill(c.ink.alpha(0.1)).child(el().key(key).pin(Some(0.0), Some(0.0), None, Some(0.0)).w(420.0 * fraction.clamp(0.0, 1.0)).radius(radius::FULL).fill(fill).motion(motion::FAST))
 }
 
 fn progress_panel(p: &Pcm, c: &Colors) -> Option<El> {
@@ -315,14 +314,14 @@ fn progress_panel(p: &Pcm, c: &Colors) -> Option<El> {
             Step::Failed => ("Failed", c.error),
             Step::Cancelled => ("Cancelled", c.ink_muted),
         };
-        steps = steps.child(row().h(ROW_H).gap(8.0).items_center().child(Cut::Middle.text(name.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0)).child(text(mark).font(ty::LABEL).color(ink)));
+        steps = steps.child(row().h(ROW_H).gap(8.0).items_center().child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0)).child(text(mark).font(ty::LABEL).color(ink)));
     }
     let download_fraction = if progress.download_total == 0 { 0.0 } else { progress.downloaded as f32 / progress.download_total as f32 };
     let download_text = if progress.download_total == 0 { "No download in progress".to_owned() } else { format!("Downloaded {}/{} kB", (progress.downloaded + 999) / 1000, (progress.download_total + 999) / 1000) };
     let downloading = row().gap(12.0).items_center().child(text(download_text).font(ty::FIGURE).color(c.ink_muted).w(220.0).shrink()).child(gauge(c, "pcm-download-fill", download_fraction, c.accent));
     let overall = row().gap(12.0).items_center().child(text(format!("{finished}/{total} processed")).font(ty::LABEL).color(c.ink_muted).w(220.0).shrink()).child(gauge(c, "pcm-progress-fill", fraction, if failed { c.error } else { c.accent }));
     let reports = col().key("pcm-reports").max_h(120.0).scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(24.0).gap(2.0).children(progress.reports.iter().map(|report| match report {
-        kelvin_engine::project::archiver::Report::Info(message) => text(message.clone()).font(ty::LABEL).color(c.ink_muted).wrap(),
+        kelvin_engine::project::archiver::Report::Info(message) => text(message).font(ty::LABEL).color(c.ink_muted).wrap(),
         kelvin_engine::project::archiver::Report::Error(message) => text(error_words(p, message)).font(ty::LABEL).color(c.error).wrap(),
     }));
     let cancelling = p.cancel.load(std::sync::atomic::Ordering::Relaxed);
@@ -393,8 +392,8 @@ fn manage_panel(p: &Pcm, m: &Manage, c: &Colors) -> El {
                 .hover(c.hover).press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .on_press(move |s: &mut State| s.pcm_manage_select(index))
-                .child(Cut::Middle.text(name.clone()).font(ty::LABEL_STRONG).color(c.ink).w(200.0))
-                .child(Cut::Head.text(url.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0)),
+                .child(Cut::Middle.text(name).font(ty::LABEL_STRONG).color(c.ink).w(200.0))
+                .child(Cut::Head.text(url).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0)),
         );
     }
     if m.rows.is_empty() {

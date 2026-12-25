@@ -4,7 +4,7 @@ use kelvin_engine::project::carry_over::{Failed, Ledger, Missing, Part, Problem}
 use kelvin_engine::project::platform::LocalTime;
 use kelvin_engine::text_eval::date;
 use rune::{Cursor, Drag, El, ScrollSpec, Tx, col, el, icon, row, spacer, text};
-use rune_kit::glyphs;
+use rune_kit::{Checkbox, glyphs};
 
 use super::boards::{self, Board, Plate, Source};
 use super::{Blocked, FirstRun, Step, rows};
@@ -32,19 +32,19 @@ const ROW_GAP: f32 = 6.0;
 const NAME_CHARS: usize = 28;
 
 pub fn link(c: &Colors, key: &str, label: &str) -> El {
-    row().key(key.to_owned())
+    row().key(key)
         .h(space::BUTTON_H)
         .px(step::S2H)
         .items_center()
         .radius(radius::BUTTON)
         .role("button")
-        .label(label.to_owned())
+        .label(label)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
         .press(c.pressed)
         .motion(motion::FAST)
         .focus_ring(2.0, 0.0, c.accent)
-        .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted))
+        .child(text(label).font(ty::LABEL_STRONG).color(c.ink_muted))
 }
 
 fn middle(name: &str) -> String {
@@ -59,8 +59,8 @@ fn middle(name: &str) -> String {
 }
 
 fn heading(c: &Colors, title: &str, lead: &str) -> El {
-    col().child(text(title.to_owned()).font(ty::ONBOARD).color(c.ink).wrap())
-        .child(text(lead.to_owned()).font(ty::ONBOARD_LEAD).color(c.ink_muted).wrap().mt(HEADING_GAP))
+    col().child(text(title).font(ty::ONBOARD).color(c.ink).wrap())
+        .child(text(lead).font(ty::ONBOARD_LEAD).color(c.ink_muted).wrap().mt(HEADING_GAP))
 }
 
 fn radio(c: &Colors, on: bool) -> El {
@@ -69,18 +69,18 @@ fn radio(c: &Colors, on: bool) -> El {
 }
 
 fn choice(c: &Colors, key: &str, title: &str, words: &str, on: bool) -> El {
-    let face = col().key(key.to_owned())
+    let face = col().key(key)
         .padding(step::S4)
         .radius(radius::CHOICE)
         .role("radio")
-        .label(title.to_owned())
+        .label(title)
         .checked(on)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .focus_ring(2.0, 2.0, c.accent)
         .child(
             row().gap(step::S3)
-                .child(col().grow(1.0).min_w(0.0).child(text(title.to_owned()).font(ty::BODY_STRONG).color(c.ink)).child(text(words.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap().mt(space::STRIP_GAP)))
+                .child(col().grow(1.0).min_w(0.0).child(text(title).font(ty::BODY_STRONG).color(c.ink)).child(text(words).font(ty::LABEL).color(c.ink_muted).wrap().mt(space::STRIP_GAP)))
                 .child(radio(c, on)),
         );
     if on { face.border(stroke::RING, c.ink) } else { face.border(stroke::HAIRLINE, c.edge).hover(c.hover).press(c.pressed) }
@@ -98,7 +98,7 @@ fn agent_lines(open: &FirstRun, c: &Colors) -> El {
             .gap(step::S4)
             .items_center()
             .child(text(agent.seen.client.name()).font(ty::LABEL_STRONG).color(c.ink).w(AGENT_NAME_W))
-            .child(col().grow(1.0).min_w(0.0).child(crate::shell::chrome::cut(text(agent.config.clone()).font(ty::MONO).color(c.ink_muted), &agent.config, crate::shell::chrome::Cut::Middle)).children(kept))
+            .child(col().grow(1.0).min_w(0.0).child(crate::shell::chrome::cut(text(&agent.config).font(ty::MONO).color(c.ink_muted), &agent.config, crate::shell::chrome::Cut::Middle)).children(kept))
     }));
     let missing_exe = open.agents.exe.is_none().then(|| text("Kelvin's command was not found, so nothing is added to them.").font(ty::LABEL).color(c.warning).wrap());
     list.children(missing_exe)
@@ -161,7 +161,7 @@ fn board_row(c: &Colors, at: usize, board: &Board, on: bool, open_now: bool) -> 
         .motion(motion::FAST)
         .focus_ring(2.0, 2.0, c.accent)
         .child(tray(c, board))
-        .child(col().grow(1.0).min_w(0.0).child(crate::shell::chrome::cut(text(board.name.clone()).font(ty::BODY_MEDIUM).color(c.ink), &board.name, crate::shell::chrome::Cut::Middle)).child(text(facts(board)).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(3)));
+        .child(col().grow(1.0).min_w(0.0).child(crate::shell::chrome::cut(text(&board.name).font(ty::BODY_MEDIUM).color(c.ink), &board.name, crate::shell::chrome::Cut::Middle)).child(text(facts(board)).font(ty::LABEL).color(c.ink_muted).wrap().max_lines(3)));
     let face = if open_now { face.on_press(move |s: &mut State| s.first_run_open_demo(at)) } else { face.on_press(move |s: &mut State| s.first_run_pick_board(at)) };
     if on { face.border(stroke::RING, c.ink) } else { face.border(stroke::RING, rune::Color::TRANSPARENT).hover(c.hover).press(c.pressed) }
 }
@@ -184,9 +184,9 @@ fn failed_step(open: &FirstRun, c: &Colors) -> El {
             .child(icon(&glyphs::CIRCLE_X, 14.0).color(c.warning).a11y_hidden())
             .child(
                 col().grow(1.0).min_w(0.0)
-                    .child(text(failure.what.clone()).font(ty::BODY_MEDIUM).color(c.ink))
+                    .child(text(&failure.what).font(ty::BODY_MEDIUM).color(c.ink))
                     .child(text(words).font(ty::LABEL).color(c.ink).wrap())
-                    .children((!failure.file.is_empty()).then(|| crate::shell::chrome::cut(text(failure.file.clone()).font(ty::MONO).color(c.ink_muted), &failure.file, crate::shell::chrome::Cut::Middle))),
+                    .children((!failure.file.is_empty()).then(|| crate::shell::chrome::cut(text(&failure.file).font(ty::MONO).color(c.ink_muted), &failure.file, crate::shell::chrome::Cut::Middle))),
             )
     }))
 }
@@ -252,6 +252,7 @@ fn gate_footer(s: &State, open: &FirstRun, blocked: &Blocked) -> El {
     col().key("first-run-footer")
         .pt(step::S3)
         .gap(step::S2)
+        .children(improve(s, open))
         .child(face)
         .child(row().h(space::BUTTON_H).mx(ALT_BLEED).items_center().children(left).child(spacer()).children(right))
 }
@@ -310,7 +311,7 @@ fn report_column(s: &State, ledger: &Ledger) -> El {
             Missing::NotFound => "This folder is not there.".to_owned(),
         };
         rows.push(report_block(c, format!("first-run-report-missing-{at}"))
-            .child(text(missing.nickname.clone()).font(ty::BODY_MEDIUM).color(c.ink))
+            .child(text(&missing.nickname).font(ty::BODY_MEDIUM).color(c.ink))
             .child(text(because).font(ty::LABEL).color(c.ink_muted).wrap())
             .child(link(c, &format!("first-run-fix-{at}"), "Fix path").label(format!("Fix path for {}", missing.nickname)).ml(-step::S2H).self_start().on_press(move |s: &mut State| s.first_run_fix_missing(at))));
     }
@@ -340,14 +341,14 @@ fn report_footer(s: &State, open: &FirstRun) -> El {
 fn step_column(s: &State, open: &FirstRun, shown: Step, which: Step) -> El {
     let c = &s.theme.c;
     let (title, lead, body) = match which {
-        Step::Kicad if open.again => ("Bring in your KiCad settings again.", "Kelvin keeps a copy of what it replaces, so you can undo this.".to_owned(), rows::view(s, open)),
-        Step::Kicad => ("We found your KiCad.", "All of this comes with you. Kelvin only reads your KiCad folder and never changes it.".to_owned(), rows::view(s, open)),
-        Step::Ai => ("Use AI in Kelvin?", "Agents can read your design, run the checks and propose edits. Kelvin works the same without them.".to_owned(), ai_step(open, c)),
+        Step::Kicad if open.again => ("Bring in your KiCad settings again.", "Kelvin keeps a copy of what it replaces, so you can undo this.", rows::view(s, open)),
+        Step::Kicad => ("We found your KiCad.", "All of this comes with you. Kelvin only reads your KiCad folder and never changes it.", rows::view(s, open)),
+        Step::Ai => ("Use AI in Kelvin?", "Agents can read your design, run the checks and propose edits. Kelvin works the same without them.", ai_step(open, c)),
         Step::Boards => {
             let lead = if !open.has_recent_board { "Kelvin found no recent board." } else { "Your last boards from KiCad. Pick one." };
-            ("Open a board.", lead.to_owned(), boards_step(open, c))
+            ("Open a board.", lead, boards_step(open, c))
         }
-        Step::Failed => ("Some of it did not come over.", "The rest is in place. Your KiCad folder is unchanged.".to_owned(), failed_step(open, c)),
+        Step::Failed => ("Some of it did not come over.", "The rest is in place. Your KiCad folder is unchanged.", failed_step(open, c)),
     };
     let current = which == shown;
     let column = col().key(format!("first-run-step-{which:?}"))
@@ -368,14 +369,25 @@ fn primary(c: &Colors, label: String, enabled: bool) -> El {
         .radius(radius::CONTROL)
         .fill(c.primary_fill)
         .role("button")
-        .label(label.clone())
+        .label(&label)
         .focus_ring(2.0, 2.0, c.accent)
-        .child(crate::shell::chrome::cut(text(label.clone()).font(ty::BODY_MEDIUM).color(c.primary_ink), &label, crate::shell::chrome::Cut::Middle));
+        .child(crate::shell::chrome::cut(text(&label).font(ty::BODY_MEDIUM).color(c.primary_ink), &label, crate::shell::chrome::Cut::Middle));
     if enabled {
         face.cursor(Cursor::Pointer).hover(c.ground.alpha(0.1)).press(c.ground.alpha(0.18)).motion(motion::FAST)
     } else {
         face.disabled(true).group_opacity(motion::DISABLED_OPACITY, motion::DISABLED_OPACITY)
     }
+}
+
+fn improve(s: &State, open: &FirstRun) -> Option<El> {
+    let c = &s.theme.c;
+    let label = "Help improve Kelvin";
+    let toggle = Checkbox::new(open.improve).on_toggle(|s: &mut State| s.first_run_improve()).build(&s.theme.kit).key("first-run-improve").label(label);
+    let words = col().grow(1.0).min_w(0.0)
+        .child(text(label).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text("Share only how fast Kelvin runs, what fails and how setup went. Never your designs, file names or prompts.").font(ty::LABEL).color(c.ink_muted).wrap().mt(space::STRIP_GAP))
+        .child(text("Basic anonymous counts are on. See Preferences.").font(ty::LABEL).color(c.ink_muted).wrap().mt(step::S2));
+    (!open.again).then(|| row().gap(step::S2H).items_start().pb(step::S2).child(toggle).child(words))
 }
 
 fn footer(s: &State, open: &FirstRun) -> El {
@@ -411,6 +423,7 @@ fn footer(s: &State, open: &FirstRun) -> El {
     col().key("first-run-footer")
         .pt(step::S3)
         .gap(step::S2)
+        .children((open.step == Step::Boards).then(|| improve(s, open)).flatten())
         .child(primary(c, label, !open.busy()).on_press(|s: &mut State| s.first_run_primary(true)))
         .child(row().h(space::BUTTON_H).mx(ALT_BLEED).items_center().children(left).child(spacer()).children(right))
 }
@@ -460,7 +473,7 @@ fn no_drag(_: &mut State, _: &Drag, _: &mut Tx) {}
 
 fn stage(s: &State, open: &FirstRun) -> Vec<El> {
     let c = &s.theme.c;
-    let area = |key: &str| el().key(key.to_owned()).pin(Some(PANEL_W), Some(0.0), Some(0.0), Some(0.0));
+    let area = |key: &str| el().key(key).pin(Some(PANEL_W), Some(0.0), Some(0.0), Some(0.0));
     let mut layers = Vec::new();
     let preview = open.preview.shown.is_some();
     let board = open.board().map(|board| board.project.with_extension("kicad_pcb"));

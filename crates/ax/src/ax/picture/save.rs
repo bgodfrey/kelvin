@@ -19,7 +19,7 @@ pub enum MarkColor {
     Magenta,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkArg {
     #[serde(default)]

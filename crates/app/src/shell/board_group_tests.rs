@@ -7,7 +7,7 @@ use serde_json::json;
 use super::keymap::Action;
 use super::palette::{Target, disabled};
 use super::tools::{Area, Modifiers, click_at_cursor, editor, per_point, screen};
-use super::State;
+use super::{State, View};
 
 
 struct Fixture {
@@ -23,8 +23,19 @@ fn track(s: &mut State, y: i64) -> Kiid {
     std::mem::take(&mut s.last_added).into_iter().next().expect("the track is added")
 }
 
+const EMPTY_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
+  (general (thickness 1.6)) (paper "A4")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0)) (net 0 "")
+  (gr_rect (start 140 80) (end 170 120) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts") (uuid "dddddddd-0000-4000-8000-000000000001")))
+"#;
+
 fn fixture() -> Fixture {
-    let mut s = crate::test_ref::pic_board();
+    let dir = crate::test_ref::scratch("board-group");
+    std::fs::write(dir.join("g.kicad_pcb"), EMPTY_BOARD).unwrap();
+    std::fs::write(dir.join("g.kicad_pro"), "{}").unwrap();
+    let mut s = super::test_support::opened(dir.join("g.kicad_pro"));
+    s.set_view(View::Board);
     let (first, second, outside) = (track(&mut s, 90_000_000), track(&mut s, 93_000_000), track(&mut s, 110_000_000));
     s.run_command("board_item.group", json!({ "ids": [first.to_string(), second.to_string()] }));
     let group = s.engine.as_ref().unwrap().design().pcb().groups.last().expect("the group exists").uuid;

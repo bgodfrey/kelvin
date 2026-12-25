@@ -162,7 +162,7 @@ pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Optio
         .iter()
         .map(|zone| &**zone)
         .filter(|zone| !zone.is_rule_area)
-        .flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer)))
+        .flat_map(|zone| zone.layers.seq().map(move |layer| (zone, layer)))
         .filter(|(zone, layer)| wanted.contains(&(zone.net, *layer)))
         .collect();
     drop(querying);
@@ -178,7 +178,7 @@ pub(super) fn reevaluate_flashing(board: &mut Board, board_cu: Lset, memo: Optio
                 for outline in outlines {
                     hasher.word(outline.points.len() as u64).flag(outline.closed);
                     for point in &outline.points {
-                        hasher.word((point.x as u32 as u64) | ((point.y as u32 as u64) << 32));
+                        hasher.word(u64::from(point.x as u32) | (u64::from(point.y as u32) << 32));
                     }
                 }
                 hasher.finish()
@@ -231,7 +231,7 @@ fn outline_edge_boxes(outline: &ShapePolySet) -> Vec<[i64; 4]> {
             let points = chain.cpoints();
             for (i, a) in points.iter().enumerate() {
                 let b = points[(i + 1) % points.len()];
-                boxes.push([a.x.min(b.x) as i64, a.y.min(b.y) as i64, a.x.max(b.x) as i64, a.y.max(b.y) as i64]);
+                boxes.push([i64::from(a.x.min(b.x)), i64::from(a.y.min(b.y)), i64::from(a.x.max(b.x)), i64::from(a.y.max(b.y))]);
             }
         }
     }
@@ -240,7 +240,7 @@ fn outline_edge_boxes(outline: &ShapePolySet) -> Vec<[i64; 4]> {
 
 fn edge_boxes_touch(edge_boxes: &[[i64; 4]], island: &ShapeLineChain) -> bool {
     let b = island.bbox(0);
-    let (x0, y0, x1, y1) = (b.left() as i64 - 1, b.top() as i64 - 1, b.right() as i64 + 1, b.bottom() as i64 + 1);
+    let (x0, y0, x1, y1) = (i64::from(b.left()) - 1, i64::from(b.top()) - 1, i64::from(b.right()) + 1, i64::from(b.bottom()) + 1);
     edge_boxes.iter().any(|e| e[0] <= x1 && e[2] >= x0 && e[1] <= y1 && e[3] >= y0)
 }
 
@@ -289,8 +289,8 @@ pub(super) fn remove_islands_outside_board(board: &Board, zones: &[u32], state: 
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
     let mut keys: Vec<(FillKey, f64)> = Vec::new();
     for &z in zones {
-        let zone = &board.zones[z as usize];
-        let min_area = zone.min_thickness as f64 * zone.min_thickness as f64 * 3.0;
+        let zone = board.zone(z);
+        let min_area = f64::from(zone.min_thickness) * f64::from(zone.min_thickness) * 3.0;
         for layer in zone.layers.and(board_cu).seq() {
             if state.fills.contains_key(&(z as usize, layer)) {
                 keys.push(((z as usize, layer), min_area));

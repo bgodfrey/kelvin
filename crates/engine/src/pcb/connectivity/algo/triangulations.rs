@@ -14,20 +14,28 @@ pub(super) type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
 #[derive(Default)]
 pub struct ZoneTriangulations {
     pub(super) entries: RwLock<HashMap<(usize, PcbLayerId), (Arc<ShapePolySet>, ZoneLayers)>>,
-    pub fill_memo: Weak<crate::geom::memo::Memo>,
+    fill_memo: RwLock<Weak<crate::geom::memo::Memo>>,
 }
 
 pub(super) fn same_outlines(poly: &ShapePolySet, outlines: &[LineChain]) -> bool {
     poly.outline_count() as usize == outlines.len()
-        && outlines.iter().enumerate().all(|(index, outline)| {
+        && (0..).zip(outlines.iter()).all(|(index, outline)| {
             let points = &outline.points[..];
             let merges = if outline.closed { 2 } else { 1 };
             let kept = (0..merges).fold(points.len(), |kept, _| if kept > 1 && points[0] == points[kept - 1] { kept - 1 } else { kept });
-            poly.coutline(index as i32).cpoints() == &points[..kept]
+            poly.coutline(index).cpoints() == &points[..kept]
         })
 }
 
 impl ZoneTriangulations {
+    pub fn set_fill_memo(&self, memo: Weak<crate::geom::memo::Memo>) {
+        *self.fill_memo.write().expect("no thread panics while it holds the fill memo link") = memo;
+    }
+
+    pub fn fill_memo(&self) -> Weak<crate::geom::memo::Memo> {
+        self.fill_memo.read().expect("no thread panics while it holds the fill memo link").clone()
+    }
+
     #[cfg(test)]
     pub(crate) fn zone_layer_bytes(&self) -> Vec<((usize, i32), usize)> {
         let entries = self.entries.read().expect("no thread panics while it holds the zone triangulations");
@@ -44,7 +52,7 @@ impl ZoneTriangulations {
 
 impl Clone for ZoneTriangulations {
     fn clone(&self) -> ZoneTriangulations {
-        ZoneTriangulations { entries: RwLock::new(self.entries.read().expect("no thread panics while it holds the zone triangulations").clone()), fill_memo: self.fill_memo.clone() }
+        ZoneTriangulations { entries: RwLock::new(self.entries.read().expect("no thread panics while it holds the zone triangulations").clone()), fill_memo: RwLock::new(self.fill_memo()) }
     }
 }
 
@@ -61,16 +69,16 @@ pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) 
 fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId, threads: Threads) -> (Arc<ShapePolySet>, ZoneLayers) {
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.entries;
-    let (cached, twin) = {
+    let twin = {
         let entries = cache.read().expect("no thread panics while it holds the zone triangulations");
-        (entries.get(&(zone, layer)).filter(|(poly, _)| same_outlines(poly, outlines)).cloned(), layer_twin(&entries, zone, layer, outlines))
+        if let Some(entry) = entries.get(&(zone, layer)).filter(|(poly, _)| same_outlines(poly, outlines)) {
+            return entry.clone();
+        }
+        layer_twin(&entries, zone, layer, outlines)
     };
-    if let Some(entry) = cached {
-        return entry;
-    }
     let poly = twin.unwrap_or_else(|| {
         let mut poly = board.zones[zone].fill_poly_set(layer);
-        poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo.upgrade().as_deref());
+        poly.cache_triangulation_memo(true, false, threads, board.zone_triangulations.fill_memo().upgrade().as_deref());
         Arc::new(poly)
     });
     let entry = (poly, ZoneLayers::default());

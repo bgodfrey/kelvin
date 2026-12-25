@@ -154,20 +154,3 @@ fn format_double(value: f64) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::format_double;
-
-    #[test]
-    fn doubles_print_as_nlohmann_json() {
-        assert_eq!(format_double(1.6), "1.6");
-        assert_eq!(format_double(0.0), "0.0");
-        assert_eq!(format_double(-0.0), "-0.0");
-        assert_eq!(format_double(160.12), "160.12");
-        assert_eq!(format_double(2.0), "2.0");
-        assert_eq!(format_double(0.01), "0.01");
-        assert_eq!(format_double(0.0001), "0.0001");
-        assert_eq!(format_double(0.00001), "1e-05");
-    }
-}

@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::font::fontconfig::find_font_report;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::font::KICAD_FONT_NAME;
@@ -32,7 +33,6 @@ use crate::pcb::zone::{IslandRemovalMode, Zone, ZoneConnection};
 use super::base::{arc_center, at, convert, wx_atoi, wx_split, ParserBase};
 use super::common::{footprint_is_on_layer, footprint_layer_bbox, line_chain, set_poly_shape};
 use super::structs::{json_string, json_string_map};
-use super::IoError;
 
 pub(super) const DIRECT_MODEL_UUID_KEY: &str = "JLC_3DModel";
 pub(super) const MODEL_SIZE_KEY: &str = "JLC_3D_Size";
@@ -272,7 +272,7 @@ impl PcbParser {
         let default_accuracy = ShapeArc::default_accuracy_for_pcb();
 
         if let Some(footprint) = container.footprint() {
-            let package = param_map.get("package").map(String::as_str).unwrap_or("");
+            let package = param_map.get("package").map_or("", String::as_str);
             footprint.fpid = easyeda_to_kicad_lib_id("", package);
         }
 
@@ -510,14 +510,14 @@ impl PcbParser {
                 container.add_zone(zone);
             } else if el_type == "SVGNODE" {
                 let node: Value =
-                    serde_json::from_str(at(&arr, 1)).map_err(|error| IoError(format!("[json.exception.parse_error] {error}")))?;
-                let missing = |key: &str| IoError(format!("[json.exception.out_of_range.403] key '{key}' not found"));
+                    serde_json::from_str(at(&arr, 1)).map_err(|error| IoError::new(format!("[json.exception.parse_error] {error}")))?;
+                let missing = |key: &str| IoError::new(format!("[json.exception.out_of_range.403] key '{key}' not found"));
                 let node_type = node.get("nodeType").ok_or_else(|| missing("nodeType"))?;
-                let node_type = node_type.as_f64().ok_or_else(|| IoError("[json.exception.type_error.302] type must be number".into()))? as i32;
+                let node_type = node_type.as_f64().ok_or_else(|| IoError::new("[json.exception.type_error.302] type must be number"))? as i32;
                 let layer = json_string(node.get("layerid").ok_or_else(|| missing("layerid"))?)?;
                 let klayer = layer_to_ki(&layer);
                 if node_type != 1 {
-                    return Err(IoError(format!("Unknown SVGNODE nodeType {node_type}")));
+                    return Err(IoError::new(format!("Unknown SVGNODE nodeType {node_type}")));
                 }
                 let attributes = json_string_map(node.get("attrs").ok_or_else(|| missing("attrs"))?)?;
                 if layer == "19" {

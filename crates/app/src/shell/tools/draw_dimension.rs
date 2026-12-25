@@ -133,8 +133,8 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
         let shape = draw_marks::markers(shape, &ends, ink, halo);
         let mut out = out;
         out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
-        let at = to_screen(d.end);
-        out.push(draw_marks::value_pill(s, dimension_label("", measured, units(s), true), [at[0] + 10.0, at[1] - 22.0]));
+        let [at_x, at_y] = to_screen(d.end);
+        out.push(draw_marks::value_pill(s, dimension_label("", measured, units(s), true), [at_x + 10.0, at_y - 22.0]));
         out
     };
     let Some(engine) = s.engine.as_ref() else { return fallback(out) };
@@ -157,10 +157,10 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     shape = draw_marks::markers(shape, &ends, ink, halo);
     out.push(canvas(shape).key("draw").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
     if !matches!(dimension.kind, DimensionKind::Center) {
-        let label = dimension.text.base.text.clone();
-        let at = to_screen(dimension.text.base.pos);
+        let label = dimension.text.base.text;
+        let [at_x, at_y] = to_screen(dimension.text.base.pos);
         let half = label.chars().count() as f32 * 3.4;
-        out.push(draw_marks::value_pill(s, label, [at[0] - half, at[1] - 18.0]));
+        out.push(draw_marks::value_pill(s, label, [at_x - half, at_y - 18.0]));
     }
     out
 }

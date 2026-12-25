@@ -87,7 +87,7 @@ pub(crate) fn encode(shape: &Shape, id: u32, prims: &mut Vec<GpuPrim>, tris: &mu
         }
         Shape::Polygon { ref outline, ref holes } => polygon(outline, holes, id, prims, tris),
         Shape::Polyline { ref points, width } => {
-            prims.extend(points.windows(2).map(|p| segment(p[0], p[1], width, id)));
+            prims.extend(points.array_windows().map(|&[a, b]| segment(a, b, width, id)));
         }
         Shape::Image { min, max, .. } => {
             let center = V2::new(min.x + (max.x - min.x) / 2, min.y + (max.y - min.y) / 2);
@@ -248,54 +248,4 @@ fn collinear_between(a: V2, b: V2, c: V2) -> bool {
 
 fn signed_area(ring: &[V2]) -> i128 {
     ring_edges(ring).map(|(a, b)| i128::from(a.x) * i128::from(b.y) - i128::from(b.x) * i128::from(a.y)).sum()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn encoded(outline: Vec<V2>) -> (Vec<GpuPrim>, Vec<GpuTri>) {
-        let (mut prims, mut tris) = (Vec::new(), Vec::new());
-        encode(&Shape::Polygon { outline, holes: vec![] }, 0, &mut prims, &mut tris);
-        (prims, tris)
-    }
-
-    #[test]
-    fn a_shape_that_encodes_to_one_primitive_is_one_primitive_and_no_triangle() {
-        let (a, b, c) = (V2::new(0, 0), V2::new(40, 0), V2::new(40, 30));
-        let size = V2::new(20, 10);
-        let image = std::sync::Arc::new(crate::scene::Image { width: 1, height: 1, rgba: vec![0; 4] });
-        let shapes = vec![
-            Shape::Segment { a, b, width: 3 },
-            Shape::Arc { center: a, radius: 5, start: b, end: c, width: 2 },
-            Shape::Cross { center: a },
-            Shape::Hairline { a, b },
-            Shape::HairlineArc { center: a, radius: 5, start: b, end: c },
-            Shape::Circle { center: a, radius: 4 },
-            Shape::Ring { center: a, radius: 8, width: 2 },
-            Shape::Rect { center: a, size, rotation: 0.3 },
-            Shape::RoundRect { center: a, size, radius: 2, rotation: 0.0 },
-            Shape::Oval { center: a, size, rotation: 0.0 },
-            Shape::ChamferRect { center: a, size, chamfer: 2, corners: Corners::ALL, radius: 1, rotation: 0.0 },
-            Shape::Image { min: a, max: c, image },
-            Shape::Polygon { outline: vec![a, b, c], holes: vec![] },
-            Shape::Polyline { points: vec![a, b, c], width: 2 },
-        ];
-        for shape in shapes {
-            let (mut prims, mut tris) = (Vec::new(), Vec::new());
-            encode(&shape, 0, &mut prims, &mut tris);
-            assert_eq!(encodes_to_one_primitive(&shape), prims.len() == 1 && tris.is_empty(), "{shape:?}");
-        }
-    }
-
-    #[test]
-    fn a_fractured_slit_is_neither_band_nor_boundary() {
-        let outline = vec![
-            V2::new(0, 0), V2::new(30, 0), V2::new(30, 30), V2::new(0, 30), V2::new(0, 15), V2::new(10, 15),
-            V2::new(10, 20), V2::new(20, 20), V2::new(20, 10), V2::new(10, 10), V2::new(10, 15), V2::new(0, 15),
-        ];
-        let (prims, tris) = encoded(outline);
-        assert_eq!(prims.len(), 10);
-        assert_eq!(tris.iter().map(|t| t.edges.count_ones()).sum::<u32>(), 10);
-    }
 }

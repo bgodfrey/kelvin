@@ -22,7 +22,7 @@ pub(super) type Flags = BTreeMap<String, BTreeSet<&'static str>>;
 
 pub(super) fn flag<'a>(flags: &mut Flags, check: &'static str, names: impl IntoIterator<Item = &'a str>) {
     for name in names {
-        flags.entry(name.to_string()).or_default().insert(check);
+        flags.entry(name.to_owned()).or_default().insert(check);
     }
 }
 

@@ -43,7 +43,7 @@ const source = { date: '2027-01-05', commit: 'abc1234', command: 'measured by ha
 const inputs = () => ({
   scoreboard: { date: '2027-01-05T10:00:00', head: 'abc1234' },
   idle_memory: { kicad_mb: 600, kelvin_mb: 200, runs: 5, source },
-  agent_tokens: { tasks: 7, kelvin: 10000, kicad: 26000, source: { date: source.date, report: 'docs/agent-test.md' } },
+  agent_tokens: { tasks: 7, kelvin: 10000, kicad: 26000, source: { date: source.date, kicad_date: source.date, report: 'docs/agent-test.md' } },
   frame_cpu: { ms: 1.9, p95_ms: 12.4, source },
   rust_lines: { count: 912345, source },
 });
@@ -87,11 +87,11 @@ test('contract: every measured figure on the site comes from the new run, and a 
 test('contract: the site includes every task in the linked token comparison', () => {
   const tokens = json('measured.json').agent_tokens;
   const report = read(`../${tokens.source.report}`);
-  const tasks = [...report.matchAll(/^\| \d+ [^|]+\| ([\d,]+) \| ([\d,]+) \|$/gm)];
+  const tasks = [...report.matchAll(/^\| (\d+(?:, \d+)*) · [^|]+\| ([\d,]+) \| ([\d,]+) \|/gm)];
   const sum = (column) => tasks.reduce((total, row) => total + Number(row[column].replaceAll(',', '')), 0);
-  assert.equal(tasks.length, tokens.tasks);
-  assert.equal(sum(1), tokens.kelvin);
-  assert.equal(sum(2), tokens.kicad);
+  assert.equal(new Set(tasks.flatMap((row) => row[1].split(', '))).size, tokens.tasks);
+  assert.equal(sum(2), tokens.kelvin);
+  assert.equal(sum(3), tokens.kicad);
   assert.equal(published.copy.agents.report, tokens.source.report);
 });
 

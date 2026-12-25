@@ -310,7 +310,7 @@ fn a_chip_with_a_stated_current_heats_with_the_power_it_takes_in_and_a_guessed_o
     let board = board(2, &items.concat());
     let mut setup = one_amp(0.005);
     setup.loads[0].pin = PinRef::new("U1", "1");
-    let watts = |setup: &Setup| solve_thermal(&board, setup, &ThermalOptions::default()).unwrap().heat_watts;
+    let watts = |setup: &Setup| solve_thermal(&board, setup, &ThermalOptions { cell_mm: 1.0, far_cell_mm: 4.0, sublayers: 1, ..ThermalOptions::default() }).unwrap().heat_watts;
     let known = watts(&setup);
     assert!((known - 1.0).abs() < 0.002, "all 1 W from the source ends as heat, not {known}");
     setup.loads[0].guessed = Some("a guess".to_string());

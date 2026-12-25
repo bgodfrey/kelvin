@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/position_relative_tool.cpp (PositionRelative: the anchor of the selection; RelativeItemSelectionMove; moveSelectionBy) with the reference of pcbnew/dialogs/dialog_position_relative.cpp (getAnchorPos).
 
+use std::collections::HashMap;
+
 use crate::geom::V2;
 use crate::kiid::Kiid;
 
@@ -7,9 +9,10 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::Design;
-use super::pcb_align::refuse_locked;
+use super::pcb_align::{refuse_locked, top_items};
 use super::pcb_edit::expanded;
-use super::pcb_swap::position;
+use super::pcb_item::BoardRef;
+use super::pcb_swap::position_in;
 use super::CommandError;
 
 pub(super) const POSITION_RELATIVE: CommandDef = CommandDef {
@@ -57,7 +60,7 @@ enum Kind {
     Other,
 }
 
-fn entry(design: &Design, id: Kiid) -> Result<(Kind, V2), CommandError> {
+fn entry<'a>(design: &'a Design, id: Kiid, items: &mut Option<HashMap<Kiid, BoardRef<'a>>>) -> Result<(Kind, V2), CommandError> {
     let board = design.pcb();
     if let Some(footprint) = board.footprints.iter().find(|footprint| footprint.uuid == id) {
         return Ok((Kind::Footprint, footprint.pos));
@@ -65,11 +68,12 @@ fn entry(design: &Design, id: Kiid) -> Result<(Kind, V2), CommandError> {
     if let Some(pad) = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).find(|pad| pad.uuid == id) {
         return Ok((Kind::Pad, pad.pos));
     }
-    Ok((Kind::Other, position(design, id)?))
+    Ok((Kind::Other, position_in(design, id, items.get_or_insert_with(|| top_items(design)))?))
 }
 
 pub fn selection_anchor(design: &Design, ids: &[Kiid]) -> Result<V2, CommandError> {
-    let entries = ids.iter().map(|id| entry(design, *id)).collect::<Result<Vec<_>, _>>()?;
+    let mut items = None;
+    let entries = ids.iter().map(|id| entry(design, *id, &mut items)).collect::<Result<Vec<_>, _>>()?;
     let top_left = |wanted: Option<Kind>| {
         entries
             .iter()
@@ -94,12 +98,12 @@ fn position_relative(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let design = commit.design();
     let reference = match args.opt_text("reference").unwrap_or("grid_origin") {
         "item" => {
-            let id = args.opt_id("reference_item").ok_or_else(|| CommandError::argument("reference_item", "Give the reference item.".to_string()))?;
-            entry(design, id)?.1
+            let id = args.opt_id("reference_item").ok_or_else(|| CommandError::bad_argument("reference_item", "Give the reference item."))?;
+            entry(design, id, &mut None)?.1
         }
         "point" => match (args.opt_length("reference_x"), args.opt_length("reference_y")) {
             (Some(x), Some(y)) => design.offset(super::design::DocId::Board, i64::from(x), i64::from(y))?,
-            _ => return Err(CommandError::argument("reference_x", "Give the x and y of the reference point.".to_string())),
+            _ => return Err(CommandError::bad_argument("reference_x", "Give the x and y of the reference point.")),
         },
         _ => design.pcb().design.grid_origin,
     };
@@ -107,9 +111,9 @@ fn position_relative(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let anchor = selection_anchor(design, &ids)?;
     let translation = V2::new(
         i32::try_from(i64::from(reference.x) + i64::from(offset.x) - i64::from(anchor.x))
-            .map_err(|_| CommandError::argument("dx", "the item would leave the board range of about 1 m; move it less".to_string()))?,
+            .map_err(|_| CommandError::bad_argument("dx", "the item would leave the board range of about 1 m; move it less"))?,
         i32::try_from(i64::from(reference.y) + i64::from(offset.y) - i64::from(anchor.y))
-            .map_err(|_| CommandError::argument("dy", "the item would leave the board range of about 1 m; move it less".to_string()))?,
+            .map_err(|_| CommandError::bad_argument("dy", "the item would leave the board range of about 1 m; move it less"))?,
     );
     translate(commit, &ids, translation)
 }

@@ -316,7 +316,7 @@ fn mask_alert(s: &State, c: &Colors) -> Option<El> {
 fn job_settings(args: &Value) -> Value {
     let mut settings: Map<String, Value> = args.as_object().cloned().unwrap_or_default();
     let format = args["format"].as_str().unwrap_or("gerber");
-    let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
+    let text = |name: &str| args[name].as_str().unwrap_or_default();
     let single = args["single_file"].as_bool() == Some(true);
     let number = |name: &str| text(name).parse::<f64>().unwrap_or(1.0);
     settings.insert("hide_dnp_footprints_on_fab_layers".into(), json!(text("dnp") == "hide"));

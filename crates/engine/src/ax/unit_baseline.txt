@@ -29,6 +29,7 @@ Nm board.add_via at diameter drill
 Nm board.add_zone points
 Nm board.add_zone_cutout points
 Nm board.add_zone_similar points
+Nm board.arrange gap
 Nm board.autoroute skew via_cost
 Nm board.autoroute_selected at
 Nm board.cleanup_graphics tolerance
@@ -43,6 +44,7 @@ Nm board.export_vrml origin
 Mm board.import_graphics line_width
 Nm board.import_graphics at origin tolerance
 Nm board.inject_marker point
+Nm board.match_lengths target within
 Nm board.measure from to
 Nm board.move_tuning_pattern dx dy
 Nm board.multichannel_areas after
@@ -52,6 +54,7 @@ Nm board.reannotate grid_x grid_y
 Nm board.repeat_sheet offset
 Nm board.route from to width
 Nm board.route_diff_pair from gap to vias waypoints width
+Nm board.route_ribbon pads path vias
 Nm board.search origin
 Nm board.select_box box
 Nm board.select_lasso points
@@ -160,6 +163,7 @@ Nm route.fix at
 Nm route.move at
 Nm route.set_sizes diff_pair_gap diff_pair_via_gap diff_pair_width via_diameter via_drill width
 Nm route.start at via_diameter via_drill width
+Nm route.start_ribbon at
 Nm rule_area.add points
 Nm sch_item.move_point to
 Sch schematic.connection_at at slop

@@ -52,7 +52,8 @@ mod tests {
         }
         assert!(!lock_path(&project).exists(), "a refused claim leaves no lock behind");
         drop(theirs);
-        let claim = super::take(&project).unwrap();
+        let free = (0..200).find_map(|_| super::take(&project).inspect_err(|_| std::thread::sleep(std::time::Duration::from_millis(10))).ok());
+        let claim = free.expect("the project is free soon after the other process lets go");
         assert!(lock_path(&project).is_file() && lock_path(&board).is_file());
         drop(claim);
         assert!(!lock_path(&project).exists() && !lock_path(&board).exists());

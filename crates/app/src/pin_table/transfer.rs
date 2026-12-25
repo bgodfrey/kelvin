@@ -23,7 +23,7 @@ fn units(t: &PinTable) -> &'static str {
 }
 
 fn row_json(draft: &Draft) -> Value {
-    let text = |at: usize| draft.cells[at].clone();
+    let text = |at: usize| &draft.cells[at];
     let number = |at: usize| draft.cells[at].parse::<i64>().unwrap_or_default();
     json!({
         "number": text(NUMBER),

@@ -8,8 +8,8 @@ use crate::scene::Shape;
 
 const ARC_ERROR: f64 = 500.0;
 
-fn point(p: [f64; 2]) -> V2 {
-    V2::new(p[0].round() as i32, p[1].round() as i32)
+fn point([px, py]: [f64; 2]) -> V2 {
+    V2::new(px.round() as i32, py.round() as i32)
 }
 
 fn on_circle(c: [f64; 2], r: f64, degrees: f64) -> [f64; 2] {

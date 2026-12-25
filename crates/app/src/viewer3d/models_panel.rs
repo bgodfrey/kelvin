@@ -2,7 +2,7 @@
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::model3d::resolver::FilenameResolver;
+use kelvin_engine::pcb::model3d::resolver::{FilenameResolver, ModelOrigin};
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::pcb::footprint::Model3d;
 use rune::{El, Key, TextEdit, Tx, col, el, row, spacer, text};
@@ -259,7 +259,7 @@ impl State {
         let project_dir = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::Path::to_path_buf));
         let resolver = FilenameResolver::new(environment, project_dir.as_deref());
         let tried = resolver.expanded(filename.trim());
-        (!filename.trim().is_empty() && !tried.starts_with("kicad-embed://") && resolver.resolve_for_load(filename.trim(), "").is_none()).then_some(tried)
+        (!filename.trim().is_empty() && !tried.starts_with("kicad-embed://") && resolver.resolve_for_load(filename.trim(), &ModelOrigin::default()).is_none()).then_some(tried)
     }
 
     pub(crate) fn shorten_model_path(&self, full_path: &str) -> String {

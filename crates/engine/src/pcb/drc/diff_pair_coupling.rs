@@ -49,8 +49,8 @@ fn common_parallel_projection(p: Seg, n: Seg) -> Option<(Seg, Seg)> {
     let dp = p.b - p.a;
     let at = |t: i64| {
         V2::new(
-            (p.a.x as i64 + rescale_l(dp.x as i64, t, p_len_sq)) as i32,
-            (p.a.y as i64 + rescale_l(dp.y as i64, t, p_len_sq)) as i32,
+            (i64::from(p.a.x) + rescale_l(i64::from(dp.x), t, p_len_sq)) as i32,
+            (i64::from(p.a.y) + rescale_l(i64::from(dp.y), t, p_len_sq)) as i32,
         )
     };
     let p_clip = Seg::new(at(tv[1]), at(tv[2]));
@@ -60,7 +60,7 @@ fn common_parallel_projection(p: Seg, n: Seg) -> Option<(Seg, Seg)> {
 
 fn arc_radius(track: &Track) -> f64 {
     let center = arc_center(track);
-    center.distance(track.start).min(i32::MAX as f64 / 2.0)
+    center.distance(track.start).min(f64::from(i32::MAX) / 2.0)
 }
 
 fn arc_center(track: &Track) -> V2 {
@@ -79,7 +79,7 @@ fn common_parallel_projection_arc(p: &Track, n: &Track) -> Option<(ShapeArc, Sha
     let (p_radius, n_radius) = (arc_radius(p), arc_radius(n));
     let (p_is_ccw, n_is_ccw) = (arc_is_ccw(p), arc_is_ccw(n));
     let radius_diff_ratio = (p_radius - n_radius).abs() / p_radius.max(n_radius);
-    let center_distance = (p_center - n_center).euclidean_norm() as f64;
+    let center_distance = f64::from((p_center - n_center).euclidean_norm());
     if radius_diff_ratio > 0.5 || center_distance > p_radius.max(n_radius) * 0.5 {
         return None;
     }
@@ -204,7 +204,7 @@ fn extract_diff_pair_coupled_items(run: &DrcRun, dp: &mut DiffPairItems) {
             if ssp.squared_length() > 2 && ssn.squared_length() > 2 && ssp.intersect(&ssn, false, true).is_none() {
                 if let Some((coupled_p, coupled_n)) = common_parallel_projection(ssp, ssn) {
                     let (nearest_p, nearest_n, dist2) = coupled_p.nearest_points(&coupled_n);
-                    let computed_gap = (dist2 as f64).sqrt() as i64 - ((sp.width + sn.width) / 2) as i64;
+                    let computed_gap = (dist2 as f64).sqrt() as i64 - i64::from((sp.width + sn.width) / 2);
                     coupled_vec.push((
                         CoupledSegments {
                             coupled_n,
@@ -250,11 +250,11 @@ fn extract_diff_pair_coupled_items(run: &DrcRun, dp: &mut DiffPairItems) {
             if sn.layer != sp.layer {
                 continue;
             }
-            let sq_width = sp.width as i64 * sp.width as i64;
+            let sq_width = i64::from(sp.width) * i64::from(sp.width);
             if track_length(sp) > 2.0 && track_length(sn) > 2.0 && arc_center(sp).squared_distance(arc_center(sn)) < sq_width {
                 if let Some((coupled_arc_p, coupled_arc_n)) = common_parallel_projection_arc(sp, sn) {
                     let (_, _, dist2) = coupled_arc_p.nearest_points_arc(&coupled_arc_n);
-                    let computed_gap = (dist2 as f64).sqrt() as i64 - ((sp.width + sn.width) / 2) as i64;
+                    let computed_gap = (dist2 as f64).sqrt() as i64 - i64::from((sp.width + sn.width) / 2);
                     let mids = (coupled_arc_n.arc_mid(), coupled_arc_p.arc_mid());
                     coupled_vec.push((
                         CoupledSegments {
@@ -326,7 +326,7 @@ fn layer_of(run: &DrcRun, index: u32) -> PcbLayerId {
 
 pub fn run(run: &mut DrcRun) -> bool {
     let pcb = run.board.board;
-    let epsilon = run.board.drc_epsilon() as i64;
+    let epsilon = i64::from(run.board.drc_epsilon());
     let copper = Lset::all_cu_mask(pcb.copper_layer_count);
     let mut dp_rule_matches: Vec<(DiffPairKey, DiffPairItems)> = Vec::new();
     if [DrcConstraintType::DiffPairGap, DrcConstraintType::MaxUncoupled].into_iter().all(|ty| !run.engine.has_rules_for_constraint_type(ty)) {
@@ -399,7 +399,7 @@ pub fn run(run: &mut DrcRun) -> bool {
                     continue;
                 }
                 let length = track_of(run, index).map_or(0.0, track_length);
-                total = (total as f64 + length) as i32;
+                total = (f64::from(total) + length) as i32;
             }
             total
         };
@@ -411,10 +411,10 @@ pub fn run(run: &mut DrcRun) -> bool {
                 _ => dp.coupled_n.length(),
             };
             if let Some(gap) = key.gap_constraint {
-                if gap.has_min() && gap.min() >= 0 && dp.computed_gap < gap.min() as i64 - epsilon {
+                if gap.has_min() && gap.min() >= 0 && dp.computed_gap < i64::from(gap.min()) - epsilon {
                     dp.coupling_fail_min = true;
                 }
-                if gap.has_max() && gap.max() >= 0 && dp.computed_gap > gap.max() as i64 + epsilon {
+                if gap.has_max() && gap.max() >= 0 && dp.computed_gap > i64::from(gap.max()) + epsilon {
                     dp.coupling_fail_max = true;
                 }
             }
@@ -427,7 +427,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         let mut uncoupled_violation = false;
         if let Some(value) = key.uncoupled_constraint.filter(|_| !item_set.items_p.is_empty() || !item_set.items_n.is_empty()) {
             if value.has_max() && value.max() >= 0 && total_uncoupled > value.max() {
-                let detail = run.format_msg("(%s maximum uncoupled length %s; actual %s)", &key.uncoupled_rule_name, value.max() as f64, total_uncoupled as f64);
+                let detail = run.format_msg("(%s maximum uncoupled length %s; actual %s)", &key.uncoupled_rule_name, f64::from(value.max()), f64::from(total_uncoupled));
                 let mut order: Vec<u32> = Vec::new();
                 let (mut p_it, mut n_it) = (item_set.items_p.iter(), item_set.items_n.iter());
                 let mut anchor = None;
@@ -458,16 +458,16 @@ pub fn run(run: &mut DrcRun) -> bool {
                 let (parent_p, parent_n) = (ItemId::Track(dp.parent_p), ItemId::Track(dp.parent_n));
                 let constraint = run.engine.eval_rules(run.board, DrcConstraintType::DiffPairGap, Some(parent_p), Some(parent_n), layer_of(run, dp.parent_p));
                 let value = constraint.value;
-                if !value.has_min() || value.min() < 0 || dp.computed_gap >= value.min() as i64 {
+                if !value.has_min() || value.min() < 0 || dp.computed_gap >= i64::from(value.min()) {
                     dp.coupling_fail_min = false;
                 }
-                if !value.has_max() || value.max() < 0 || dp.computed_gap <= value.max() as i64 {
+                if !value.has_max() || value.max() < 0 || dp.computed_gap <= i64::from(value.max()) {
                     dp.coupling_fail_max = false;
                 }
                 let detail = if dp.coupling_fail_min {
-                    run.format_msg("(%s minimum gap %s; actual %s)", &key.gap_rule_name, value.min() as f64, dp.computed_gap as f64)
+                    run.format_msg("(%s minimum gap %s; actual %s)", &key.gap_rule_name, f64::from(value.min()), dp.computed_gap as f64)
                 } else if dp.coupling_fail_max {
-                    run.format_msg("(%s maximum gap %s; actual %s)", &key.gap_rule_name, value.max() as f64, dp.computed_gap as f64)
+                    run.format_msg("(%s maximum gap %s; actual %s)", &key.gap_rule_name, f64::from(value.max()), dp.computed_gap as f64)
                 } else {
                     continue;
                 };

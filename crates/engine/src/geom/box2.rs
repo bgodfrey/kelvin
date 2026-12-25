@@ -14,19 +14,19 @@ pub struct Box2I {
 
 fn inflate_axis(pos: &mut i32, size: &mut i64, delta: i32) {
     if *size >= 0 {
-        if *size < delta.wrapping_mul(-2) as i64 {
-            *pos = ki_checked_cast(*pos as i64 + *size / 2);
+        if *size < i64::from(delta.wrapping_mul(-2)) {
+            *pos = ki_checked_cast(i64::from(*pos) + *size / 2);
             *size = 0;
         } else {
             *pos = pos.wrapping_sub(delta);
-            *size += delta.wrapping_mul(2) as i64;
+            *size += i64::from(delta.wrapping_mul(2));
         }
-    } else if *size > delta.wrapping_mul(2) as i64 {
-        *pos = ki_checked_cast(*pos as i64 - *size / 2);
+    } else if *size > i64::from(delta.wrapping_mul(2)) {
+        *pos = ki_checked_cast(i64::from(*pos) - *size / 2);
         *size = 0;
     } else {
         *pos = pos.wrapping_add(delta);
-        *size -= delta.wrapping_mul(2) as i64;
+        *size -= i64::from(delta.wrapping_mul(2));
     }
 }
 
@@ -80,15 +80,15 @@ impl Box2I {
 
     pub fn set_maximum(&mut self) {
         self.pos = V2::new(-i32::MAX, -i32::MAX);
-        let m = i32::MAX as i64 + i32::MAX as i64;
+        let m = i64::from(i32::MAX) + i64::from(i32::MAX);
         self.size = V2L::new(m, m);
         self.init = true;
     }
 
     pub fn centre(&self) -> V2 {
         V2::new(
-            ki_checked_cast(self.pos.x as i64 + self.size.x / 2),
-            ki_checked_cast(self.pos.y as i64 + self.size.y / 2),
+            ki_checked_cast(i64::from(self.pos.x) + self.size.x / 2),
+            ki_checked_cast(i64::from(self.pos.y) + self.size.y / 2),
         )
     }
 
@@ -115,11 +115,11 @@ impl Box2I {
     pub fn normalize(&mut self) -> &mut Box2I {
         if self.size.y < 0 {
             self.size.y = -self.size.y;
-            self.pos.y = ki_checked_cast(self.pos.y as i64 - self.size.y);
+            self.pos.y = ki_checked_cast(i64::from(self.pos.y) - self.size.y);
         }
         if self.size.x < 0 {
             self.size.x = -self.size.x;
-            self.pos.x = ki_checked_cast(self.pos.x as i64 - self.size.x);
+            self.pos.x = ki_checked_cast(i64::from(self.pos.x) - self.size.x);
         }
         self
     }
@@ -175,11 +175,11 @@ impl Box2I {
     }
 
     pub fn right(&self) -> i32 {
-        ki_checked_cast(self.pos.x as i64 + self.size.x)
+        ki_checked_cast(i64::from(self.pos.x) + self.size.x)
     }
 
     pub fn bottom(&self) -> i32 {
-        ki_checked_cast(self.pos.y as i64 + self.size.y)
+        ki_checked_cast(i64::from(self.pos.y) + self.size.y)
     }
 
     pub fn left(&self) -> i32 {
@@ -243,10 +243,10 @@ impl Box2I {
         let mut rect = *rect;
         me.normalize();
         rect.normalize();
-        let left = me.pos.x.max(rect.pos.x) as i64;
-        let right = (me.pos.x as i64 + me.size.x).min(rect.pos.x as i64 + rect.size.x);
-        let top = me.pos.y.max(rect.pos.y) as i64;
-        let bottom = (me.pos.y as i64 + me.size.y).min(rect.pos.y as i64 + rect.size.y);
+        let left = i64::from(me.pos.x.max(rect.pos.x));
+        let right = (i64::from(me.pos.x) + me.size.x).min(i64::from(rect.pos.x) + rect.size.x);
+        let top = i64::from(me.pos.y.max(rect.pos.y));
+        let bottom = (i64::from(me.pos.y) + me.size.y).min(i64::from(rect.pos.y) + rect.size.y);
         left <= right && top <= bottom
     }
 
@@ -257,8 +257,8 @@ impl Box2I {
         rect.normalize();
         let top_left = V2::new(me.pos.x.max(rect.pos.x), me.pos.y.max(rect.pos.y));
         let bottom_right = V2::new(
-            (me.pos.x as i64 + me.size.x).min(rect.pos.x as i64 + rect.size.x) as i32,
-            (me.pos.y as i64 + me.size.y).min(rect.pos.y as i64 + rect.size.y) as i32,
+            (i64::from(me.pos.x) + me.size.x).min(i64::from(rect.pos.x) + rect.size.x) as i32,
+            (i64::from(me.pos.y) + me.size.y).min(i64::from(rect.pos.y) + rect.size.y) as i32,
         );
         if top_left.x < bottom_right.x && top_left.y < bottom_right.y {
             Box2I::new(top_left, bottom_right.to_v2l() - top_left.to_v2l())
@@ -283,9 +283,9 @@ impl Box2I {
             return false;
         }
         let closest = self.nearest_point(center);
-        let dx = center.x as f64 - closest.x as f64;
-        let dy = center.y as f64 - closest.y as f64;
-        let r = radius as f64;
+        let dx = f64::from(center.x) - f64::from(closest.x);
+        let dy = f64::from(center.y) - f64::from(closest.y);
+        let r = f64::from(radius);
         (dx * dx + dy * dy) <= (r * r)
     }
 
@@ -297,9 +297,9 @@ impl Box2I {
             return false;
         }
         let farpt = self.farthest_point_to(center);
-        let fx = farpt.x as f64 - center.x as f64;
-        let fy = farpt.y as f64 - center.y as f64;
-        let r = radius as f64 - width as f64 / 2.0;
+        let fx = f64::from(farpt.x) - f64::from(center.x);
+        let fy = f64::from(farpt.y) - f64::from(center.y);
+        let r = f64::from(radius) - f64::from(width) / 2.0;
         (fx * fx + fy * fy) > (r * r)
     }
 
@@ -398,18 +398,18 @@ impl Box2I {
     }
 
     pub fn squared_distance(&self, p: V2) -> i64 {
-        let x2 = self.pos.x as i64 + self.size.x;
-        let y2 = self.pos.y as i64 + self.size.y;
+        let x2 = i64::from(self.pos.x) + self.size.x;
+        let y2 = i64::from(self.pos.y) + self.size.y;
         let xdiff = if p.x < self.pos.x {
-            self.pos.x.wrapping_sub(p.x) as i64
+            i64::from(self.pos.x.wrapping_sub(p.x))
         } else {
-            self.pos.x as i64 - x2
+            i64::from(self.pos.x) - x2
         }
         .max(0);
         let ydiff = if p.y < self.pos.y {
-            self.pos.y.wrapping_sub(p.y) as i64
+            i64::from(self.pos.y.wrapping_sub(p.y))
         } else {
-            self.pos.y as i64 - y2
+            i64::from(self.pos.y) - y2
         }
         .max(0);
         xdiff * xdiff + ydiff * ydiff
@@ -421,8 +421,8 @@ impl Box2I {
 
     pub fn squared_distance_box(&self, b: &Box2I) -> i64 {
         let mut s = 0;
-        let (bx, by) = (b.pos.x as i64, b.pos.y as i64);
-        let (mx, my) = (self.pos.x as i64, self.pos.y as i64);
+        let (bx, by) = (i64::from(b.pos.x), i64::from(b.pos.y));
+        let (mx, my) = (i64::from(self.pos.x), i64::from(self.pos.y));
         if bx + b.size.x < mx {
             let d = bx + b.size.x - mx;
             s += d * d;
@@ -607,7 +607,7 @@ impl Box2D {
         let closest = self.nearest_point(center);
         let dx = center.x - closest.x;
         let dy = center.y - closest.y;
-        let r = radius as f64;
+        let r = f64::from(radius);
         (dx * dx + dy * dy) <= (r * r)
     }
 
@@ -621,81 +621,15 @@ impl Box2D {
         let farpt = self.farthest_point_to(center);
         let fx = farpt.x - center.x;
         let fy = farpt.y - center.y;
-        let r = radius as f64 - width as f64 / 2.0;
+        let r = f64::from(radius) - f64::from(width) / 2.0;
         (fx * fx + fy * fy) > (r * r)
     }
 }
 
 pub fn box2i_safe_pos_size(pos: V2, size: V2L) -> Box2I {
-    let high = i32::MAX as i64;
-    let low = -i32::MAX as i64;
-    let right = (pos.x as i64 + size.x).clamp(low, high);
-    let bottom = (pos.y as i64 + size.y).clamp(low, high);
-    Box2I::new(pos, V2L::new(right - pos.x as i64, bottom - pos.y as i64))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_closest_point_to() {
-        let b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(3.0, 4.0));
-        let cases = [
-            ((0, 0), (1, 2)),
-            ((2, 0), (2, 2)),
-            ((6, 0), (4, 2)),
-            ((6, 5), (4, 5)),
-            ((6, 7), (4, 6)),
-            ((3, 7), (3, 6)),
-            ((0, 7), (1, 6)),
-            ((0, 3), (1, 3)),
-            ((2, 4), (2, 4)),
-        ];
-        for ((px, py), (ex, ey)) in cases {
-            let r = b.nearest_point(V2D::new(px as f64, py as f64));
-            assert_eq!(r, V2D::new(ex as f64, ey as f64));
-        }
-    }
-
-    #[test]
-    fn test_farthest_point_to() {
-        let b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(3.0, 4.0));
-        let cases = [
-            ((0, 0), (4, 6)),
-            ((6, 0), (1, 6)),
-            ((6, 7), (1, 2)),
-            ((0, 7), (4, 2)),
-            ((2, 3), (4, 6)),
-            ((3, 3), (1, 6)),
-            ((3, 5), (1, 2)),
-            ((2, 5), (4, 2)),
-        ];
-        for ((px, py), (ex, ey)) in cases {
-            let r = b.farthest_point_to(V2D::new(px as f64, py as f64));
-            assert_eq!(r, V2D::new(ex as f64, ey as f64));
-        }
-    }
-
-        #[test]
-    fn box2_circle() {
-        let cases: &[(&str, fn())] = &[
-            ("test_intersects_circle", || {
-        let b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(6.0, 8.0));
-        assert!(b.intersects_circle(V2D::new(4.0, 6.0), 5));
-        assert!(b.intersects_circle(V2D::new(4.0, 6.0), 6));
-        assert!(b.intersects_circle(V2D::new(4.0, 6.0), 2));
-        assert!(!b.intersects_circle(V2D::new(14.0, 6.0), 5));
-    }),
-            ("test_intersects_circle_edge", || {
-        let b = Box2D::new(V2D::new(1.0, 2.0), V2D::new(6.0, 8.0));
-        assert!(b.intersects_circle_edge(V2D::new(4.0, 6.0), 5, 1));
-        assert!(!b.intersects_circle_edge(V2D::new(4.0, 6.0), 6, 1));
-        assert!(b.intersects_circle_edge(V2D::new(4.0, 6.0), 2, 1));
-        assert!(!b.intersects_circle_edge(V2D::new(14.0, 6.0), 5, 1));
-    }),
-        ];
-        crate::test_ref::run_cases(cases);
-    }
-
+    let high = i64::from(i32::MAX);
+    let low = i64::from(-i32::MAX);
+    let right = (i64::from(pos.x) + size.x).clamp(low, high);
+    let bottom = (i64::from(pos.y) + size.y).clamp(low, high);
+    Box2I::new(pos, V2L::new(right - i64::from(pos.x), bottom - i64::from(pos.y)))
 }

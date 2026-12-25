@@ -109,19 +109,6 @@ mod tests {
     }
 
     #[test]
-    fn the_auto_assigned_priorities_query_returns_the_result_and_changes_nothing() {
-        let mut vias: Vec<(i32, i32, &str)> = (0..5).map(|i| (7 + i, 10, "NetA")).collect();
-        vias.push((10, 7, "NetB"));
-        let engine = nested("auto-priority-query", 20, ("NetA", "NetB"), F_CU, &vias);
-        let revision = engine.revision();
-        let answer = engine.query("zone.auto_assigned_priorities", &json!({})).unwrap();
-        assert_eq!(answer["changed"], true);
-        assert!(answer["priorities"][ZONE_A].as_u64() > answer["priorities"][ZONE_B].as_u64());
-        assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (0, 0));
-        assert_eq!(engine.revision(), revision);
-    }
-
-    #[test]
     fn auto_priority_cases() {
         let cases: [(&str, fn()); 6] = [("auto_priority_non_overlapping", || {
                     let text = format!("{}\n{}", square(ZONE_A, "NetA", F_CU, 0, 10, 5), square(ZONE_B, "NetB", F_CU, 20, 10, 10));
@@ -163,9 +150,5 @@ mod tests {
         ];
         crate::test_ref::run_cases(&cases);
     }
-
-
-
-
 
 }

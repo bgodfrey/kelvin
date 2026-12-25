@@ -45,10 +45,10 @@ fn parse(args: &[String]) -> Result<Option<Request>, String> {
         }
     }
     if request.setup.is_some() && !request.power.is_empty() {
-        return Err("--power guesses the rest of the setup; with --setup, edit the supplies in the file".to_string());
+        return Err("--power guesses the rest of the setup; with --setup, edit the supplies in the file".to_owned());
     }
     if request.board.is_none() {
-        return Err(USAGE.to_string());
+        return Err(USAGE.to_owned());
     }
     Ok(Some(request))
 }

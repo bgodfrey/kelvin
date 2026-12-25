@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::io_error::IoError;
 use super::metadata::{AuthType, RemoteProviderMetadata};
 use super::models::{PartAsset, PartManifest};
 use super::symbol_import::{
@@ -78,29 +79,29 @@ fn non_empty(parameters: Value) -> Option<Value> {
     parameters.as_object().is_some_and(|object| !object.is_empty()).then_some(parameters)
 }
 
-fn decode_base64_payload(encoded: &str) -> Result<Vec<u8>, String> {
+fn decode_base64_payload(encoded: &str) -> Result<Vec<u8>, IoError> {
     if encoded.is_empty() {
-        return Err("Missing payload data.".to_owned());
+        return Err(IoError::new("Missing payload data."));
     }
-    base64_decode(encoded).filter(|buffer| !buffer.is_empty()).ok_or_else(|| "Failed to decode base64 payload.".to_owned())
+    base64_decode(encoded).filter(|buffer| !buffer.is_empty()).ok_or(IoError::new("Failed to decode base64 payload."))
 }
 
-fn decompress_if_needed(compression: &str, input: &[u8], max_bytes: u64) -> Result<Vec<u8>, String> {
+fn decompress_if_needed(compression: &str, input: &[u8], max_bytes: u64) -> Result<Vec<u8>, IoError> {
     if compression.is_empty() || compression == "NONE" {
         return Ok(input.to_vec());
     }
     if compression != "ZSTD" {
-        return Err(format!("Unsupported compression '{compression}'."));
+        return Err(IoError::new(format!("Unsupported compression '{compression}'.")));
     }
     if input.is_empty() {
-        return Err("Compressed payload was empty.".to_owned());
+        return Err(IoError::new("Compressed payload was empty."));
     }
     let expected = zstd_safe::get_frame_content_size(input).ok().flatten().unwrap_or(input.len() as u64 * 4);
     if expected > max_bytes {
-        return Err(format!("Decompressed size {expected} exceeds limit {max_bytes}."));
+        return Err(IoError::new(format!("Decompressed size {expected} exceeds limit {max_bytes}.")));
     }
     let mut output = vec![0u8; expected as usize];
-    let written = zstd_safe::decompress(&mut output[..], input).map_err(|code| format!("ZSTD decompression failed: {}", zstd_safe::get_error_name(code)))?;
+    let written = zstd_safe::decompress(&mut output[..], input).map_err(|code| IoError::new(format!("ZSTD decompression failed: {}", zstd_safe::get_error_name(code))))?;
     output.truncate(written);
     Ok(output)
 }
@@ -109,14 +110,14 @@ fn mode_is(params: &Value, wanted: &str) -> bool {
     json_string(params, "mode").eq_ignore_ascii_case(wanted)
 }
 
-pub fn receive_symbol(job: &mut ImportJob, params: &Value, payload: &[u8], footprint_links: &[LibId]) -> Result<Option<ImportedSymbol>, String> {
+pub fn receive_symbol(job: &mut ImportJob, params: &Value, payload: &[u8], footprint_links: &[LibId]) -> Result<Option<ImportedSymbol>, IoError> {
     let mode = json_string(params, "mode");
     let place = mode.eq_ignore_ascii_case("PLACE");
     if !mode.is_empty() && !mode.eq_ignore_ascii_case("SAVE") && !place {
-        return Err(format!("Unsupported transfer mode '{mode}'."));
+        return Err(IoError::new(format!("Unsupported transfer mode '{mode}'.")));
     }
     if !json_string(params, "content_type").eq_ignore_ascii_case("KICAD_SYMBOL_V1") {
-        return Err("Unsupported symbol payload type.".to_owned());
+        return Err(IoError::new("Unsupported symbol payload type."));
     }
     let base_dir = ensure_remote_destination_root(&job.settings, &job.variables)?;
     let symbol_dir = base_dir.join("symbols");
@@ -136,9 +137,9 @@ pub fn receive_symbol(job: &mut ImportJob, params: &Value, payload: &[u8], footp
     Ok(place.then_some(ImportedSymbol { nickname, symbol_name: name }))
 }
 
-pub fn receive_footprint(job: &mut ImportJob, params: &Value, payload: &[u8]) -> Result<LibId, String> {
+pub fn receive_footprint(job: &mut ImportJob, params: &Value, payload: &[u8]) -> Result<LibId, IoError> {
     if !json_string(params, "content_type").eq_ignore_ascii_case("KICAD_FOOTPRINT_V1") {
-        return Err("Unsupported footprint payload type.".to_owned());
+        return Err(IoError::new("Unsupported footprint payload type."));
     }
     let base_dir = ensure_remote_destination_root(&job.settings, &job.variables)?;
     let library = Some(json_string(params, "library")).filter(|library| !library.is_empty()).unwrap_or_else(|| "footprints".to_owned());
@@ -155,7 +156,7 @@ pub fn receive_footprint(job: &mut ImportJob, params: &Value, payload: &[u8]) ->
     Ok(resolved)
 }
 
-fn receive_model(job: &ImportJob, params: &Value, payload: &[u8], folder_suffix: &str, default_extension: &str, force_extension: bool) -> Result<(), String> {
+fn receive_model(job: &ImportJob, params: &Value, payload: &[u8], folder_suffix: &str, default_extension: &str, force_extension: bool) -> Result<(), IoError> {
     let base_dir = ensure_remote_destination_root(&job.settings, &job.variables)?;
     let prefix = remote_library_prefix(&job.settings);
     let default_name = format!("{prefix}_model{default_extension}");
@@ -167,11 +168,11 @@ fn receive_model(job: &ImportJob, params: &Value, payload: &[u8], folder_suffix:
     write_remote_binary_file(&base_dir.join(format!("{prefix}_{folder_suffix}")).join(file_name), payload)
 }
 
-pub fn receive_3d_model(job: &ImportJob, params: &Value, payload: &[u8]) -> Result<(), String> {
+pub fn receive_3d_model(job: &ImportJob, params: &Value, payload: &[u8]) -> Result<(), IoError> {
     receive_model(job, params, payload, "3d", ".step", false)
 }
 
-pub fn receive_spice_model(job: &ImportJob, params: &Value, payload: &[u8]) -> Result<(), String> {
+pub fn receive_spice_model(job: &ImportJob, params: &Value, payload: &[u8]) -> Result<(), IoError> {
     receive_model(job, params, payload, "spice", ".cir", true)
 }
 
@@ -181,18 +182,18 @@ struct Prepared {
     content: Vec<u8>,
 }
 
-pub fn receive_component(job: &mut ImportJob, params: &Value, payload: &[u8], place: bool, max_bytes: u64) -> Result<Option<ImportedSymbol>, String> {
-    let components: Value = serde_json::from_slice(payload).map_err(|error| format!("Failed to parse component list: {error}"))?;
-    let entries = components.as_array().filter(|entries| !entries.is_empty()).ok_or_else(|| "Component list must be a non-empty array.".to_owned())?;
+pub fn receive_component(job: &mut ImportJob, params: &Value, payload: &[u8], place: bool, max_bytes: u64) -> Result<Option<ImportedSymbol>, IoError> {
+    let components: Value = serde_json::from_slice(payload).map_err(|error| IoError::new(format!("Failed to parse component list: {error}")))?;
+    let entries = components.as_array().filter(|entries| !entries.is_empty()).ok_or(IoError::new("Component list must be a non-empty array."))?;
     let library = json_string(params, "library");
     let (mut footprints, mut others, mut symbols) = (Vec::new(), Vec::new(), Vec::new());
     for entry in entries {
         if !entry.is_object() {
-            return Err("Component entries must be objects.".to_owned());
+            return Err(IoError::new("Component entries must be objects."));
         }
         let kind = json_string(entry, "type").to_lowercase();
         if kind.is_empty() {
-            return Err("Component entry was missing a type.".to_owned());
+            return Err(IoError::new("Component entry was missing a type."));
         }
         let mut content = decode_base64_payload(&json_string(entry, "content"))?;
         let compression = json_string(entry, "compression");
@@ -212,7 +213,7 @@ pub fn receive_component(job: &mut ImportJob, params: &Value, payload: &[u8], pl
             "footprint" => ("KICAD_FOOTPRINT_V1", "SAVE"),
             "3dmodel" => ("KICAD_3D_MODEL_STEP", "SAVE"),
             "spice" => ("KICAD_SPICE_MODEL_V1", "SAVE"),
-            _ => return Err(format!("Unsupported component type '{kind}'.")),
+            _ => return Err(IoError::new(format!("Unsupported component type '{kind}'."))),
         };
         entry_params.insert("content_type".to_owned(), json!(content_type));
         entry_params.insert("mode".to_owned(), json!(mode));
@@ -241,8 +242,8 @@ pub fn receive_component(job: &mut ImportJob, params: &Value, payload: &[u8], pl
     Ok(placed)
 }
 
-pub fn receive_component_manifest(job: &mut ImportJob, provider: Option<&RemoteProviderMetadata>, params: &Value, place: bool) -> Result<Option<ImportedSymbol>, String> {
-    let provider = provider.ok_or_else(|| "Remote provider metadata is not loaded.".to_owned())?;
+pub fn receive_component_manifest(job: &mut ImportJob, provider: Option<&RemoteProviderMetadata>, params: &Value, place: bool) -> Result<Option<ImportedSymbol>, IoError> {
+    let provider = provider.ok_or(IoError::new("Remote provider metadata is not loaded."))?;
     let mut manifest = PartManifest {
         part_id: json_string(params, "part_id"),
         display_name: json_string(params, "display_name"),
@@ -263,7 +264,7 @@ pub fn receive_component_manifest(job: &mut ImportJob, provider: Option<&RemoteP
             required: asset.get("required").and_then(Value::as_bool).unwrap_or(false),
         };
         if asset.asset_type.is_empty() || asset.content_type.is_empty() || asset.download_url.is_empty() || asset.size_bytes <= 0 {
-            return Err("Manifest assets require asset_type, content_type, size_bytes, and download_url.".to_owned());
+            return Err(IoError::new("Manifest assets require asset_type, content_type, size_bytes, and download_url."));
         }
         manifest.assets.push(asset);
     }
@@ -423,8 +424,8 @@ impl Session {
             let payload = decode_base64_payload(data).and_then(|decoded| decompress_if_needed(&json_string(params, "compression"), &decoded, max_bytes));
             let payload = match payload {
                 Ok(payload) => payload,
-                Err(message) => {
-                    handled.replies.push(self.error(command, message_id, "INVALID_PAYLOAD", &message));
+                Err(error) => {
+                    handled.replies.push(self.error(command, message_id, "INVALID_PAYLOAD", error.message()));
                     return handled;
                 }
             };
@@ -432,15 +433,15 @@ impl Session {
                 "DL_COMPONENT" | "PLACE_COMPONENT" => receive_component(job, params, &payload, place, max_bytes),
                 "DL_SYMBOL" => receive_symbol(job, params, &payload, &[]),
                 "DL_FOOTPRINT" => receive_footprint(job, params, &payload).map(|_| None),
-                "DL_3DMODEL" => receive_3d_model(job, params, &payload).map(|_| None),
-                _ => receive_spice_model(job, params, &payload).map(|_| None),
+                "DL_3DMODEL" => receive_3d_model(job, params, &payload).map(|()| None),
+                _ => receive_spice_model(job, params, &payload).map(|()| None),
             }
         };
         match result {
             Ok(Some(symbol)) if place => handled.place = Some(PlaceRequest { command: command.to_owned(), message_id, symbol }),
             Ok(_) => handled.replies.push(self.reply(command, message_id, Value::Null)),
-            Err(message) => {
-                let message = if message.is_empty() { "Unable to process provider payload." } else { &message };
+            Err(error) => {
+                let message = if error.message().is_empty() { "Unable to process provider payload." } else { error.message() };
                 handled.replies.push(self.error(command, message_id, "IMPORT_FAILED", message));
             }
         }

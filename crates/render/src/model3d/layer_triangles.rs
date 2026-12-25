@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/opengl/layer_triangles.cpp, with the IntersectAny query of
 // 3d-viewer/3d_rendering/raytracing/accelerators/container_2d.cpp on a grid in place of the BVH.
 
+use crate::model3d::glm::at_height;
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
@@ -127,8 +128,8 @@ impl TriangleDisplayList {
         let contour_normals: Vec<Sfvec2f> = contour_points
             .windows(2)
             .map(|pair| {
-                let n = normalize2([pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]]);
-                if invert_face_direction { [n[1], -n[0]] } else { [-n[1], n[0]] }
+                let [nx, ny] = normalize2([pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]]);
+                if invert_face_direction { [ny, -nx] } else { [-ny, nx] }
             })
             .collect();
         if invert_face_direction {
@@ -147,18 +148,18 @@ impl TriangleDisplayList {
             if dot(n1, next_normal) > 0.5 {
                 n1 = normalize2([n1[0] + next_normal[0], n1[1] + next_normal[1]]);
             }
-            let n3d0 = [n0[0], n0[1], 0.0];
-            let n3d1 = [n1[0], n1[1], 0.0];
+            let n3d0 = at_height(n0, 0.0);
+            let n3d1 = at_height(n1, 0.0);
             let v0 = contour_points[i];
             let v1 = contour_points[i + 1];
             if through_holes.is_some_and(|holes| holes.intersect_any(&RaySeg2d::new(v0, v1))) {
                 continue;
             }
             self.layer_middle_contours_quads.add_quad(
-                [v0[0], v0[1], z_top],
-                [v1[0], v1[1], z_top],
-                [v1[0], v1[1], z_bot],
-                [v0[0], v0[1], z_bot],
+                at_height(v0, z_top),
+                at_height(v1, z_top),
+                at_height(v1, z_bot),
+                at_height(v0, z_bot),
             );
             self.layer_middle_contours_quads.add_normal_quad(n3d0, n3d1, n3d1, n3d0);
         }

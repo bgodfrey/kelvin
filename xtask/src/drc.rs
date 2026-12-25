@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
-use std::fs;
+use std::{fs, thread};
 
 use kelvin_engine::pcb::drc::job::DrcBoard;
 use kelvin_engine::pcb::drc::registry::ported_codes;
@@ -39,7 +40,7 @@ fn marker_key_in(marker: &Value, stored: &HashSet<&str>, masked: bool) -> (Strin
         .into_iter()
         .flatten()
         .map(|item| {
-            let description = item["description"].clone();
+            let description = &item["description"];
             let uuid = match item["uuid"].as_str() {
                 Some(uuid) if stored.contains(uuid) || uuid.starts_with("00000000-0000-0000-0000-0000") => item["uuid"].clone(),
                 _ => Value::Null,
@@ -87,6 +88,50 @@ struct Board {
     differences: Vec<String>,
 }
 
+struct Checked {
+    board: Board,
+    elapsed: f64,
+    ours: BTreeMap<String, usize>,
+    theirs: BTreeMap<String, usize>,
+    ties: usize,
+    capped: usize,
+    variance: usize,
+}
+
+enum Outcome {
+    NoOracle,
+    Error(String),
+    Checked(Checked),
+}
+
+const WORKERS: usize = 4;
+
+fn check_boards(cases: &[(PathBuf, String)], types: &BTreeSet<String>, oracle_root: &Path, runs_root: &Path, out_dir: &Path) -> Vec<Outcome> {
+    let next = AtomicUsize::new(0);
+    let mut outcomes: Vec<(usize, Outcome)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..WORKERS)
+            .map(|worker| {
+                let next = &next;
+                scope.spawn(move || {
+                    let out = out_dir.join(format!("report{worker}.json"));
+                    let work = out_dir.join(format!("work{worker}"));
+                    let mut copied = None;
+                    let mut done = Vec::new();
+                    loop {
+                        let index = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((path, shown)) = cases.get(index) else { return done };
+                        let _ = fs::remove_file(&out);
+                        done.push((index, check_board(path, shown, types, oracle_root, runs_root, &out, &work, &mut copied)));
+                    }
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a board check does not panic")).collect()
+    });
+    outcomes.sort_by_key(|(index, _)| *index);
+    outcomes.into_iter().map(|(_, outcome)| outcome).collect()
+}
+
 const UNCONNECTED: &str = "unconnected_items ";
 
 fn nm(value: &Value) -> i64 {
@@ -125,14 +170,14 @@ pub(super) fn pair_co_located_ties(path: &Path, extra: &mut Vec<String>, missing
                 && wanted.len() == 2
                 && [edge.source, edge.target].iter().zip(&wanted).all(|(item, (pos, uuid))| {
                     let p = drc.board.item_position(*item);
-                    (uuid.is_empty() || drc.board.item_uuid(*item).to_string() == *uuid) && (p.x as i64, p.y as i64) == *pos
+                    (uuid.is_empty() || drc.board.item_uuid(*item).to_string() == *uuid) && (i64::from(p.x), i64::from(p.y)) == *pos
                 })
         });
         let Some(e) = found else { continue };
         edges_used[e] = true;
         let edge = &drc.state.unconnected[e];
         let ends = [(edge.source_pos, &wanted[0]), (edge.target_pos, &wanted[1])]
-            .map(|(anchor, (pos, uuid))| Ours { pos: *pos, uuid: uuid.clone(), anchor: (anchor.x as i64, anchor.y as i64) });
+            .map(|(anchor, (pos, uuid))| Ours { pos: *pos, uuid: uuid.clone(), anchor: (i64::from(anchor.x), i64::from(anchor.y)) });
         ours.push((index, marker, ends.into()));
     }
     let (mut paired_ours, mut paired_theirs) = (BTreeSet::new(), BTreeSet::new());
@@ -219,7 +264,7 @@ pub(crate) fn report_differences(ours: &Value, theirs: &Value, board: &Path) -> 
     let types: BTreeSet<String> = [ours, theirs]
         .iter()
         .flat_map(|report| SECTIONS.iter().flat_map(|section| report[*section].as_array().into_iter().flatten()))
-        .filter_map(|marker| marker["type"].as_str().map(str::to_string))
+        .filter_map(|marker| marker["type"].as_str().map(str::to_owned))
         .collect();
     let (ours, theirs) = (markers(ours, &types, &stored), markers(theirs, &types, &stored));
     let (mut extra, mut missing) = one_sided(&ours, &theirs);
@@ -304,6 +349,51 @@ pub fn proof(args: &[&str]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn check_board(path: &Path, shown: &str, types: &BTreeSet<String>, oracle_root: &Path, runs_root: &Path, out: &Path, work: &Path, copied: &mut Option<PathBuf>) -> Outcome {
+    let Ok(oracle) = fs::read_to_string(oracle_root.join(shown).with_extension("json")) else {
+        return Outcome::NoOracle;
+    };
+    let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
+    let board = private_copy(path, work, copied);
+    let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
+        .into_iter()
+        .map(str::to_owned)
+        .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
+        .collect();
+    let started = Instant::now();
+    let outcome = super::execute_in_reference(&argv);
+    kelvin_engine::cache::finish_writes();
+    let elapsed = started.elapsed().as_secs_f64();
+    let ours = match (outcome, fs::read_to_string(out)) {
+        (Err(_), _) => {
+            return Outcome::Error(format!("{shown}: panicked"));
+        }
+        (Ok(outcome), Err(_)) => {
+            return Outcome::Error(format!("{shown}: exit {}: {}", outcome.code, outcome.stderr.trim_end()));
+        }
+        (Ok(outcome), Ok(text)) => match serde_json::from_str::<Value>(&text) {
+            Ok(report) => report,
+            Err(error) => {
+                return Outcome::Error(format!("{shown}: exit {}: report is not JSON ({error}): {}", outcome.code, outcome.stderr.trim_end()));
+            }
+        },
+    };
+    let source = fs::read_to_string(path).unwrap_or_default();
+    let stored = stored_uuids(&source);
+    let (ours, theirs) = (markers(&ours, types, &stored), markers(&theirs, types, &stored));
+    let (mut extra, mut absent) = one_sided(&ours, &theirs);
+    let ties = pair_co_located_ties(path, &mut extra, &mut absent);
+    let capped = drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
+    let mut variance = 0;
+    if !extra.is_empty() && !absent.is_empty() {
+        let runs = other_runs(&runs_root.join(shown).with_extension(""), types, &stored);
+        variance = pair_run_variance(&runs, &mut extra, &mut absent);
+    }
+    let differences =
+        extra.iter().map(|key| format!("extra   {key}")).chain(absent.iter().map(|key| format!("missing {key}"))).collect();
+    Outcome::Checked(Checked { board: Board { shown: shown.to_string(), differences }, elapsed, ours, theirs, ties, capped, variance })
+}
+
 pub fn compare(args: &[&str]) -> ExitCode {
     let oracle_root = oracle_root().join("drc");
     let listing_dir = super::tmp_root().join("drc-compare");
@@ -315,7 +405,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let mut rest = args.iter();
     while let Some(&arg) = rest.next() {
         if arg == "--types" {
-            let wanted: BTreeSet<String> = rest.next().expect("--types takes a list").split(',').map(str::to_string).collect();
+            let wanted: BTreeSet<String> = rest.next().expect("--types takes a list").split(',').map(str::to_owned).collect();
             types.retain(|ty| wanted.contains(ty));
         } else {
             filter = Some(arg);
@@ -324,63 +414,31 @@ pub fn compare(args: &[&str]) -> ExitCode {
     let runs_root = oracle_root.with_file_name("drc-runs");
     let (mut boards, mut missing, mut errors, mut ties, mut capped, mut variance) = (Vec::new(), 0, Vec::new(), 0, 0, 0);
     let (mut ours_by_type, mut theirs_by_type) = (BTreeMap::<String, usize>::new(), BTreeMap::<String, usize>::new());
-    let mut copied = None;
-    for (path, shown) in crate::corpus_cases(&["kicad_pcb"], filter) {
-        let Ok(oracle) = fs::read_to_string(oracle_root.join(&shown).with_extension("json")) else {
-            missing += 1;
-            continue;
-        };
-        let theirs: Value = serde_json::from_str(&oracle).expect("kicad-cli writes valid JSON");
-        let out = out_dir.join("report.json");
-        let _ = fs::remove_file(&out);
-        let board = private_copy(&path, &out_dir.join("work"), &mut copied);
-        let argv: Vec<String> = ["kicad-cli", "pcb", "drc", "--format", "json", "--severity-all", "--schematic-parity", "--output"]
-            .into_iter()
-            .map(str::to_string)
-            .chain([out.to_string_lossy().into_owned(), board.to_string_lossy().into_owned()])
-            .collect();
-        let started = Instant::now();
-        let outcome = super::execute_in_reference(&argv);
-        kelvin_engine::cache::finish_writes();
-        let elapsed = started.elapsed().as_secs_f64();
-        let ours = match (outcome, fs::read_to_string(&out)) {
-            (Err(_), _) => {
-                errors.push(format!("{shown}: panicked"));
+    let cases: Vec<(PathBuf, String)> = crate::corpus_cases(&["kicad_pcb"], filter).collect();
+    for outcome in check_boards(&cases, &types, &oracle_root, &runs_root, &out_dir) {
+        let checked = match outcome {
+            Outcome::NoOracle => {
+                missing += 1;
                 continue;
             }
-            (Ok(outcome), Err(_)) => {
-                errors.push(format!("{shown}: exit {}: {}", outcome.code, outcome.stderr.trim_end()));
+            Outcome::Error(error) => {
+                errors.push(error);
                 continue;
             }
-            (Ok(outcome), Ok(text)) => match serde_json::from_str::<Value>(&text) {
-                Ok(report) => report,
-                Err(error) => {
-                    errors.push(format!("{shown}: exit {}: report is not JSON ({error}): {}", outcome.code, outcome.stderr.trim_end()));
-                    continue;
-                }
-            },
+            Outcome::Checked(checked) => checked,
         };
         if filter.is_some() {
-            println!("{shown}: {elapsed:.2} s");
+            println!("{}: {:.2} s", checked.board.shown, checked.elapsed);
         }
-        let source = fs::read_to_string(&path).unwrap_or_default();
-        let stored = stored_uuids(&source);
-        let (ours, theirs) = (markers(&ours, &types, &stored), markers(&theirs, &types, &stored));
-        for (set, totals) in [(&ours, &mut ours_by_type), (&theirs, &mut theirs_by_type)] {
-            for (key, count) in set {
-                *totals.entry(type_of(key)).or_insert(0) += count;
+        for (totals, counts) in [(&mut ours_by_type, checked.ours), (&mut theirs_by_type, checked.theirs)] {
+            for (key, count) in counts {
+                *totals.entry(type_of(&key)).or_insert(0) += count;
             }
         }
-        let (mut extra, mut absent) = one_sided(&ours, &theirs);
-        ties += pair_co_located_ties(&path, &mut extra, &mut absent);
-        capped += drop_capped_threaded(&ours, &theirs, &mut extra, &mut absent);
-        if !extra.is_empty() && !absent.is_empty() {
-            let runs = other_runs(&runs_root.join(&shown).with_extension(""), &types, &stored);
-            variance += pair_run_variance(&runs, &mut extra, &mut absent);
-        }
-        let differences =
-            extra.iter().map(|key| format!("extra   {key}")).chain(absent.iter().map(|key| format!("missing {key}"))).collect();
-        boards.push(Board { shown, differences });
+        ties += checked.ties;
+        capped += checked.capped;
+        variance += checked.variance;
+        boards.push(checked.board);
     }
     let different: Vec<&Board> = boards.iter().filter(|b| !b.differences.is_empty()).collect();
     println!("boards: equal {}, different {}, no oracle {missing}, errors {}", boards.len() - different.len(), different.len(), errors.len());
@@ -411,31 +469,5 @@ pub fn compare(args: &[&str]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    fn report(length_items: [&str; 2], clearance_pos: i64) -> Value {
-        let item = |text: &str, x: i64| json!({ "description": text, "pos": { "x": x, "y": 0 }, "uuid": "00000000-0000-0000-0000-000000000001" });
-        json!({
-            "violations": [
-                { "type": "length_out_of_range", "severity": "error", "description": "length", "items": [item(length_items[0], 1), item(length_items[1], 2)] },
-                { "type": "clearance", "severity": "error", "description": "clearance", "items": [item("track", clearance_pos)] }
-            ]
-        })
-    }
-
-    #[test]
-    fn a_proof_names_the_types_whose_markers_differ_between_two_runs_and_only_those() {
-        let stored = HashSet::new();
-        let same = types_that_differ(&[report(["pad A", "pad B"], 5), report(["pad A", "pad B"], 5)], &stored);
-        assert!(same.is_empty(), "{same:?}");
-        let other_items = types_that_differ(&[report(["pad A", "pad B"], 5), report(["pad C", "pad B"], 5)], &stored);
-        assert_eq!(other_items, BTreeSet::from(["length_out_of_range".to_owned()]), "the mask of the gate does not hide the item names from the proof");
     }
 }

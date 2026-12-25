@@ -25,14 +25,14 @@ fn head_cell(c: &Colors, title: &'static str, width: Option<f32>) -> El {
 
 fn line(links: &LibLinks, c: &Colors, index: usize) -> El {
     let entry = &links.rows[index];
-    let refs = col().w(REFS_W).px(8.0).py(8.0).child(text(entry.references.clone()).font(ty::LABEL).color(c.ink).wrap());
+    let refs = col().w(REFS_W).px(8.0).py(8.0).child(text(&entry.references).font(ty::LABEL).color(c.ink).wrap());
     let current_ink = if entry.orphan { c.error } else { c.ink };
     let current = col()
         .w(CURRENT_W)
         .px(8.0)
         .py(8.0)
         .gap(2.0)
-        .child(text(entry.lib_id.clone()).font(ty::FIGURE).color(current_ink).wrap())
+        .child(text(&entry.lib_id).font(ty::FIGURE).color(current_ink).wrap())
         .children(entry.orphan.then(|| text("not found in any library").font(ty::MICRO).color(c.error)));
     let input = TextInput::new(&entry.new)
         .width(None)

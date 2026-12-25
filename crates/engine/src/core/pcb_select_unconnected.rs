@@ -40,11 +40,11 @@ pub(super) const GRAB_UNCONNECTED: QueryDef = QueryDef {
 
 fn pads_of(board: &Board, ids: &[Kiid]) -> Vec<ItemRef> {
     let mut pads = Vec::new();
-    for (footprint, holder) in board.footprints.iter().enumerate() {
+    for (footprint, holder) in (0..).zip(board.footprints.iter()) {
         let whole = ids.contains(&holder.uuid);
-        for (pad, item) in holder.pads.iter().enumerate() {
+        for (pad, item) in (0..).zip(holder.pads.iter()) {
             if whole || ids.contains(&item.uuid) {
-                pads.push(ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 });
+                pads.push(ItemRef::Pad { footprint, pad });
             }
         }
     }
@@ -63,15 +63,16 @@ fn footprint_of(item: ItemRef) -> Option<u32> {
 }
 
 fn listed(board: &Board, footprints: &[u32]) -> Json {
-    json!({ "items": footprints.iter().map(|&at| board.footprints[at as usize].uuid.to_string()).collect::<Vec<_>>() })
+    json!({ "items": footprints.iter().map(|&at| board.footprint(at).uuid).collect::<Vec<_>>() })
 }
 
 fn select_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let (board, data) = board_of(engine)?;
     let mut found: Vec<u32> = Vec::new();
-    for pad in pads_of(board, args.ids("ids")) {
-        for edge in data.ratsnest_for_pad(board, pad) {
-            if let Some(footprint) = footprint_of(other_end(&edge, pad)).filter(|footprint| !found.contains(footprint)) {
+    let pads = pads_of(board, args.ids("ids"));
+    for (pad, edges) in pads.iter().copied().zip(data.ratsnest_for_pads(board, &pads)) {
+        for edge in &edges {
+            if let Some(footprint) = footprint_of(other_end(edge, pad)).filter(|footprint| !found.contains(footprint)) {
                 found.push(footprint);
             }
         }
@@ -82,10 +83,11 @@ fn select_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError
 fn grab_unconnected(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let (board, data) = board_of(engine)?;
     let mut found: Vec<u32> = Vec::new();
-    for pad in pads_of(board, args.ids("ids")) {
+    let pads = pads_of(board, args.ids("ids"));
+    for (pad, edges) in pads.iter().copied().zip(data.ratsnest_for_pads(board, &pads)) {
         let mut nearest: Option<(i32, u32)> = None;
-        for edge in data.ratsnest_for_pad(board, pad) {
-            let other = other_end(&edge, pad);
+        for edge in &edges {
+            let other = other_end(edge, pad);
             let own = footprint_of(pad);
             let Some(footprint) = footprint_of(other) else { continue };
             if Some(footprint) == own {

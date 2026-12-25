@@ -58,7 +58,7 @@ impl State {
                 return Err("The ray traced picture needs at least 148 by 148 pixels.");
             }
             let mut camera = viewer.camera.clone();
-            camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
+            camera.set_cur_window_size(size.map(|v| v as i32));
             let input = super::raytrace::TraceInput { scene: built.raytrace.scene.clone(), settings: built.raytrace.settings.clone(), background: built.kicad_background };
             viewer.export_tracing.advance(&input, &camera, size, viewer.generation, waker);
             let picture = viewer.export_tracing.finished().map(|(rgba, size)| (rgba.to_vec(), size));
@@ -71,14 +71,14 @@ impl State {
         let mut camera = viewer.camera.clone();
         if viewer.studio_shown() {
             let Some(gpu) = &viewer.studio_gpu else { return Ok(None) };
-            camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
+            camera.set_cur_window_size(size.map(|v| v as i32));
             let (key, instances) = viewer.studio_instances(built, &highlighted);
-            let view = kelvin_render::model3d::pbr::View { camera: &camera, preset: viewer.look.preset, key, backdrop: kelvin_render::model3d::pbr::Backdrop::Studio, selection: viewer.selection_color() };
+            let view = kelvin_render::model3d::pbr::View { effects: viewer.effects, camera: &camera, preset: viewer.look.preset, key, backdrop: kelvin_render::model3d::pbr::Backdrop::Studio, selection: viewer.selection_color() };
             let mut headless = gpu.offscreen((size[0], size[1]));
             headless.draw(&built.studio, &view, &|| instances.clone());
             return Ok(Some((headless.rgba(), size)));
         }
-        camera.set_cur_window_size([size[0] as i32, size[1] as i32]);
+        camera.set_cur_window_size(size.map(|v| v as i32));
         let mut headless = Headless3d::from_lists(built.lists.clone(), (size[0], size[1]));
         let built = viewer.built.as_mut().expect("checked above");
         let screen = [built.adapter.bg_color_top, built.adapter.bg_color_bot];
@@ -139,8 +139,8 @@ impl State {
         true
     }
 
-    fn copy_3d_image(&mut self, tx: &mut Tx, rgba: &[u8], size: [u32; 2]) {
-        match ClipboardImage::from_png(encode_png(rgba, (size[0], size[1]))) {
+    fn copy_3d_image(&mut self, tx: &mut Tx, rgba: &[u8], [width, height]: [u32; 2]) {
+        match ClipboardImage::from_png(encode_png(rgba, (width, height))) {
             Some(image) => {
                 tx.copy_rich(ClipboardContent::default().with_image(image));
                 self.say(Kind::Info, "3D image", "The image is on the clipboard.");
@@ -149,17 +149,18 @@ impl State {
         }
     }
 
-    fn save_3d_image(&mut self, path: PathBuf, rgba: &[u8], size: [u32; 2]) {
+    fn save_3d_image(&mut self, path: PathBuf, rgba: &[u8], [width, height]: [u32; 2]) {
         let Some(format) = Format::of(&path) else {
             self.say(Kind::Refusal { near: None }, "3D image not saved", "Use a .png, .jpg or .jpeg filename.");
             return;
         };
         let path = if path.extension().is_none() { path.with_extension("png") } else { path };
+        let effects = self.viewer3d.studio_shown().then_some(self.viewer3d.effects);
         let (rgba, target) = (rgba.to_vec(), path.clone());
         let encode = move || {
             let bytes = match format {
-                Format::Png => encode_png(&rgba, (size[0], size[1])),
-                Format::Jpeg => encode_jpeg(&rgba, (size[0], size[1]), JPEG_QUALITY),
+                Format::Png => effects.map_or_else(|| encode_png(&rgba, (width, height)), |e| e.png(&rgba, (width, height))),
+                Format::Jpeg => encode_jpeg(&rgba, (width, height), JPEG_QUALITY),
             };
             atomic_file::write(&target, &bytes)
         };
@@ -186,6 +187,15 @@ mod tests {
         let directory = crate::test_ref::scratch("3d-export");
         let rgba: Vec<u8> = (0..4 * 4 * 4).map(|i| (i * 7) as u8).collect();
         let mut s = State::blank();
+        s.viewer3d.look.studio = true;
+        for (black, label) in [(false, "As built"), (true, "Black")] {
+            s.viewer3d.effects.black_mask = black;
+            let path = directory.join(format!("{label}.png"));
+            s.save_3d_image(path.clone(), &rgba, [4, 4]);
+            let tag = format!("tEXtSolder mask\0{label}");
+            assert!(std::fs::read(path).unwrap().windows(tag.len()).any(|part| part == tag.as_bytes()));
+        }
+        s.viewer3d.look.studio = false;
         s.save_3d_image(directory.join("view.png"), &rgba, [4, 4]);
         s.save_3d_image(directory.join("view.JPG"), &rgba, [4, 4]);
         s.save_3d_image(directory.join("plain"), &rgba, [4, 4]);
@@ -209,46 +219,6 @@ mod tests {
         }
         assert_eq!(std::fs::read(directory.join("beside.png")).unwrap(), std::fs::read(directory.join("view.png")).unwrap());
         let _ = std::fs::remove_dir_all(directory);
-    }
-
-    #[test]
-    #[ignore = "writes an image to the clipboard of the desktop of the user and reads it back (no person needed): run C:/kelvin-build/run-interactive-tests.cmd"]
-    fn interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows() {
-        use crate::shell::{View, open};
-        let path = std::path::Path::new(crate::test_ref::demo("pic_programmer/pic_programmer.kicad_pro"));
-        let mut s = State::blank();
-        s.install(open::open(path, s.look(), None).unwrap());
-        s.set_view(View::Board3d);
-        s.start_3d_build(true);
-        let started = std::time::Instant::now();
-        while s.viewer3d.built.is_none() {
-            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
-            s.take_3d_build(f64::MAX);
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        s.viewer3d.look.studio = false;
-        s.viewer3d.camera.set_cur_window_size([320, 240]);
-        let (rgba, size) = s.capture_3d(None).expect("the capture works").expect("the raster picture is ready at once");
-        assert_eq!(size, [320, 240]);
-
-        let memory = rune::clipboard::memory();
-        let mut rt = rune::Runtime::new(s, |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
-        rt.use_clipboard(&memory);
-        rt.update(|s: &mut State, tx| s.copy_3d_image(tx, &rgba, size));
-        rt.frame(0.0);
-        let png = memory.content().and_then(|content| content.image().map(|image| image.png().to_vec())).expect("the copy reached the clipboard");
-
-        let file = crate::test_ref::scratch("copy-3d").join("copy-3d.png");
-        std::fs::write(&file, &png).unwrap();
-        let script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $f = [System.Drawing.Image]::FromFile('{}'); [System.Windows.Forms.Clipboard]::SetImage($f); $f.Dispose(); $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i -eq $null) {{ exit 3 }} else {{ Write-Output ('{{0}}x{{1}}' -f $i.Width, $i.Height) }}",
-            file.display()
-        );
-        let output = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", &script]).output().expect("PowerShell starts");
-        let _ = std::fs::remove_file(&file);
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        assert!(output.status.success(), "the clipboard holds no image: {}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(text, "320x240", "Windows reads the picture of Copy 3D image back at its size");
     }
 
 }

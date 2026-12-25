@@ -85,7 +85,7 @@ fn tree(s: &State, p: &Preferences, c: &Colors) -> El {
                 .checked(on)
                 .label(if broken { format!("{}, has an invalid value", page_title(page)) } else { page_title(page) })
                 .motion(motion::FAST)
-                .child(text(title.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL })
+                .child(text(&title).font(if on { ty::LABEL_STRONG } else { ty::LABEL })
                     .color(if on { c.ink } else { c.ink_muted }).min_w(0.0).shrink().truncate().help_when_truncated(title))
                 .children(broken.then(|| el().w(6.0).h(6.0).radius(radius::FULL).fill(c.error)))
                 .on_press_tx(move |s: &mut State, tx| {
@@ -104,16 +104,16 @@ fn labelled(c: &Colors, label: impl AsRef<str>, control: El) -> El {
 
 fn labelled_with_keys(c: &Colors, label: &str, keys: &[String], control: El) -> El {
     let title = row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().gap(space::BUTTON_GAP)
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink).wrap())
+        .child(text(label).font(ty::LABEL).color(c.ink).wrap())
         .children((!keys.is_empty()).then(|| crate::shell::chrome::caps(c, keys)));
     row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(title).child(control)
 }
 
 fn select(p: &Preferences, key: String, label: &str, names: &[impl AsRef<str>], current: Option<&str>) -> Select {
     let open = p.select_open.as_ref() == Some(&key);
-    Select::new(key.clone(), names)
+    Select::new(&key, names)
         .appearance(SelectAppearance::Field)
-        .label(label.to_owned())
+        .label(label)
         .current(current)
         .open(open)
         .on_toggle(move |s: &mut State| super::panel(s).select_open = (!open).then(|| key.clone()))
@@ -148,7 +148,7 @@ fn field(p: &Preferences, (page, index): (usize, usize), unit: &str, width: f32,
         .disabled(p.greyed(page, index))
         .on_edit(move |s: &mut State| edit_of(s, page, index))
         .on_change(move |s: &mut State, _| s.preferences_edited(page, index));
-    let input = if unit.is_empty() { input } else { input.trailing(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted)) };
+    let input = if unit.is_empty() { input } else { input.trailing(text(unit).font(ty::LABEL).color(c.ink_muted)) };
     let input = input.build(&p.kit)
         .key(format!("preferences-field-{page}-{index}"));
     let message = match item {
@@ -267,7 +267,7 @@ fn body_row(s: &State, p: &Preferences, at: (usize, usize), layer: &mut Vec<El>)
             let picker = select(p, key.clone(), label, names, Some(current))
                 .on_choose(move |s: &mut State, name, _| {
                     super::panel(s).select_open = None;
-                    *edit_of(s, page, index) = rune::TextEdit::new(name.to_owned());
+                    *edit_of(s, page, index) = rune::TextEdit::new(name);
                     s.preferences_edited(page, index);
                 }).build(&p.kit, layer);
             let choose = chrome::button(&p.kit, "preferences-font-choose", "Choose…", Weight::Secondary)
@@ -333,11 +333,13 @@ fn body_row(s: &State, p: &Preferences, at: (usize, usize), layer: &mut Vec<El>)
             let check = Checkbox::new(p.flag(item, file)).disabled(p.greyed(page, index)).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
-        Row::KelvinUpdates | Row::KelvinInstall | Row::PointerHints => {
+        Row::KelvinUpdates | Row::KelvinInstall | Row::KelvinUsage | Row::KelvinImprove | Row::PointerHints => {
             let label = item.label().unwrap_or_default();
             let on = match item {
                 Row::PointerHints => p.hints_on,
                 Row::KelvinInstall => p.installs,
+                Row::KelvinUsage => p.usage.0,
+                Row::KelvinImprove => p.usage.1,
                 _ => p.updates,
             };
             let check = Checkbox::new(on).disabled(p.greyed(page, index)).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(label);
@@ -397,7 +399,7 @@ fn toolbars(p: &Preferences, c: &Colors, editor: ToolbarEditor) -> El {
             .focusable(true)
             .role("option")
             .checked(on)
-            .label(name.clone())
+            .label(&name)
             .child(text(name).font(ty::LABEL).color(c.ink))
             .on_press(move |s: &mut State| s.preferences_toolbar_select(index))
     });
@@ -455,8 +457,8 @@ fn grid_list(s: &State, p: &Preferences, c: &Colors) -> El {
             .h(ROW_H).px(space::ROW_PAD).items_center().gap(space::ROW_PAD)
             .radius(radius::ROW).fill(if on { c.active } else { Color::TRANSPARENT })
             .press(c.pressed).cursor(Cursor::Pointer)
-            .focusable(true).role("option").checked(on).label(name.clone())
-            .child(text(name.clone()).font(if on { ty::LABEL_STRONG } else { ty::FIGURE }).color(c.ink)
+            .focusable(true).role("option").checked(on).label(&name)
+            .child(text(&name).font(if on { ty::LABEL_STRONG } else { ty::FIGURE }).color(c.ink)
                 .grow(1.0).min_w(0.0).truncate().help_when_truncated(name))
             .children(on.then(|| text("Current").font(ty::LABEL_STRONG).color(c.ink)))
             .on_press(move |s: &mut State| s.grid_list_select(index))
@@ -484,8 +486,8 @@ fn layer_names(p: &Preferences, c: &Colors) -> El {
         let name = layer.name();
         let input = TextInput::new(edit)
             .width(None)
-            .label(name.clone())
-            .placeholder(name.clone())
+            .label(&name)
+            .placeholder(&name)
             .text_style(ty::LABEL)
             .height(28.0)
             .on_edit(move |s: &mut State| &mut s.preferences.as_mut().expect("open").layer_name_edits[index].1)
@@ -496,7 +498,7 @@ fn layer_names(p: &Preferences, c: &Colors) -> El {
             .child(text(name).font(ty::LABEL).color(c.ink_muted).w(72.0).shrink())
             .child(input.grow(1.0).min_w(0.0))
     });
-    let error = p.layer_name_error.as_ref().map(|message| text(message.clone()).font(ty::LABEL).color(c.error).wrap().px(12.0));
+    let error = p.layer_name_error.as_ref().map(|message| text(message).font(ty::LABEL).color(c.error).wrap().px(12.0));
     col().gap(4.0).px(space::ROW_PAD)
         .child(text("Names for the user layers. Clear a field to remove its name.").font(ty::LABEL).color(c.ink_muted).wrap())
         .child(chrome::scrolled(col().key("preferences-layer-names").gap(1.0).max_h(320.0)).children(items))
@@ -524,13 +526,13 @@ fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> 
         .child(labelled(c, "X", input(&form.x, "X", "preferences-grid-x", super::grid_list::x_of)))
         .child(labelled(c, "Y", input(&form.y, "Y", "preferences-grid-y", super::grid_list::y_of).disabled(form.linked)))
         .child(row().gap(8.0).items_center().px(space::ROW_PAD).child(linked).child(text("Linked").font(ty::LABEL).color(c.ink)))
-        .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
+        .children(form.error.as_ref().map(|error| text(error).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
 }
 
 fn swatch(p: &Preferences, c: &Colors, key: String, label: &str, color: &Color4d, editable: bool, press: impl Fn(&mut State) + Copy + 'static) -> El {
     let hex = if *color == Color4d::UNSPECIFIED { "Default".to_owned() } else { color.to_hex_string() };
     let mut face = color::swatch(color, space::FIELD_H, c).border(1.0, c.ink_muted)
-        .key(key.clone()).label(label.to_owned()).help(hex.clone());
+        .key(&key).label(label).help(&hex);
     if editable {
         face = face.role("button").focusable(true).cursor(Cursor::Pointer).on_press(press);
     }
@@ -538,7 +540,7 @@ fn swatch(p: &Preferences, c: &Colors, key: String, label: &str, color: &Color4d
         .label(format!("Choose {label} color"));
     let choose = if editable { choose.on_press(press) } else { choose };
     row().min_h(ROW_H).px(space::ROW_PAD).gap(space::ROW_PAD).items_center()
-        .child(face).child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W).shrink().wrap())
+        .child(face).child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W).shrink().wrap())
         .child(text(hex).font(ty::FIGURE).color(c.ink_muted).w(FIELD_W)).child(choose)
         .children((color.a == 0.0 && *color != Color4d::UNSPECIFIED).then(|| text("Transparent").font(ty::LABEL).color(c.ink_muted)))
 }
@@ -629,14 +631,14 @@ fn swatch_key((page, index): (usize, usize)) -> String {
     format!("preferences-swatch-{page}-{index}")
 }
 
-pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
+pub fn picker_overlay(s: &State, [width, height]: [f32; 2]) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     if !matches!(picker.host, Host::Preference(..) | Host::Layer(_) | Host::FootprintLayer(_)) {
         return None;
     }
     s.preferences.as_ref()?;
-    let inset = (window[0] - WIDTH.min(window[0] - 2.0 * space::EDGE)) / 2.0 + 16.0;
-    let card = crate::shell::chrome::scrolled(col().key("preferences-picker").max_h(window[1] - space::EDGE * 2.0))
+    let inset = (width - WIDTH.min(width - 2.0 * space::EDGE)) / 2.0 + 16.0;
+    let card = crate::shell::chrome::scrolled(col().key("preferences-picker").max_h(height - space::EDGE * 2.0))
         .child(color::view(picker, &s.theme));
     Some(row().key("preferences-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .items_center().justify_end().pr(inset).modal(true, |s: &mut State| s.ui.layer_picker = None).child(card))
@@ -651,7 +653,7 @@ fn simulator_gestures(p: &Preferences, c: &Colors) -> El {
             let current = p.number_of(file, path);
             let choices = |title: &str, range: std::ops::RangeInclusive<i64>| {
                 row().items_center().flex_wrap().gap(4.0)
-                    .child(text(title.to_owned()).font(ty::LABEL).color(c.ink_muted).w(space::CONTROL * 2.0))
+                    .child(text(title).font(ty::LABEL).color(c.ink_muted).w(space::CONTROL * 2.0))
                     .children(options.iter().filter(|(value, _)| range.contains(value)).map(|&(value, name)| {
                         chip(format!("sim-scroll-{index}-{value}"), name.to_owned(), current == value, c)
                             .on_press(move |s: &mut State| super::panel(s).put(file, path, value.into()))

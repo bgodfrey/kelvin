@@ -139,12 +139,12 @@ pub(super) fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> 
     let DocId::Screen(screen) = doc else { unreachable!("a schematic document") };
     let mut paths = design.schematic().hierarchy.iter().filter(|path| path.screen == screen);
     let Some(page) = page else {
-        return paths.next().cloned().ok_or_else(|| CommandError::argument("page", "the document is on no sheet".to_string()));
+        return paths.next().cloned().ok_or_else(|| CommandError::bad_argument("page", "the document is on no sheet"));
     };
     let found: Vec<&SheetPath> = paths.filter(|path| on_page(path, page)).collect();
     match found.as_slice() {
         [one] => Ok((*one).clone()),
-        [] => Err(CommandError::argument("page", "no sheet of the document has that page number or sheet path".to_string())),
+        [] => Err(CommandError::bad_argument("page", "no sheet of the document has that page number or sheet path")),
         many => Err(CommandError::argument(
             "page",
             format!("{} sheets of the document have page number {page}: pass the sheet path, one of {}", many.len(), many.iter().map(|path| path.path.as_string()).collect::<Vec<_>>().join(", ")),
@@ -154,11 +154,11 @@ pub(super) fn current_sheet(design: &Design, doc: DocId, page: Option<&str>) -> 
 
 fn copy_selection(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<SchItem>), CommandError> {
     let Some(&first) = ids.first() else {
-        return Err(CommandError::argument("ids", "the selection is empty".to_string()));
+        return Err(CommandError::bad_argument("ids", "the selection is empty"));
     };
     let (doc, _) = design.find_one(first)?;
     if !matches!(doc, DocId::Screen(_)) {
-        return Err(CommandError::argument("ids", "the items are not on a schematic".to_string()));
+        return Err(CommandError::bad_argument("ids", "the items are not on a schematic"));
     }
     let screen = design.screen(doc);
     let mut selected: BTreeSet<Kiid> = BTreeSet::new();
@@ -555,8 +555,8 @@ pub(super) fn paste(
     let Some((at, anchor)) = placement else { return Ok(renamed) };
     let Some(reference_point) = reference_point(commit.design(), doc, &selection, anchor) else { return Ok(renamed) };
     let delta = V2::new(
-        i32::try_from(i64::from(at.x) - i64::from(reference_point.x)).map_err(|_| CommandError::argument("at", "the move is too large".to_string()))?,
-        i32::try_from(i64::from(at.y) - i64::from(reference_point.y)).map_err(|_| CommandError::argument("at", "the move is too large".to_string()))?,
+        i32::try_from(i64::from(at.x) - i64::from(reference_point.x)).map_err(|_| CommandError::bad_argument("at", "the move is too large"))?,
+        i32::try_from(i64::from(at.y) - i64::from(reference_point.y)).map_err(|_| CommandError::bad_argument("at", "the move is too large"))?,
     );
     if delta != V2::ZERO {
         for id in moved {

@@ -40,11 +40,11 @@ fn number(p: &RenderJob, at: usize) -> El {
 }
 
 fn line(c: &Colors, label: &str, control: El) -> El {
-    row().min_h(ROW_H + 8.0).px(space::ROW_PAD).gap(8.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control)
+    row().min_h(ROW_H + 8.0).px(space::ROW_PAD).gap(8.0).items_center().child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control)
 }
 
 fn field_error(p: &RenderJob, c: &Colors, fields: Range<usize>, line: El) -> El {
-    let message = p.error.as_ref().filter(|(at, _)| fields.contains(at)).map(|(_, message)| row().pl(space::ROW_PAD + LABEL_W + 8.0).pb(4.0).child(text(message.clone()).font(ty::MICRO).color(c.error)));
+    let message = p.error.as_ref().filter(|(at, _)| fields.contains(at)).map(|(_, message)| row().pl(space::ROW_PAD + LABEL_W + 8.0).pb(4.0).child(text(message).font(ty::MICRO).color(c.error)));
     col().child(line).children(message)
 }
 
@@ -99,7 +99,6 @@ fn left(p: &RenderJob, c: &Colors, layer: &mut Vec<El>) -> El {
         .on_toggle(|s: &mut State| s.render_job_set(|p| p.preset_menu = !p.preset_menu))
         .on_close(|s: &mut State| s.render_job_set(|p| p.preset_menu = false))
         .on_choose(|s: &mut State, chosen, _| {
-            let chosen = chosen.to_owned();
             s.render_job_set(move |p| {
                 p.preset = p.presets.iter().position(|name| *name == chosen).unwrap_or(0);
                 p.preset_menu = false;
@@ -146,7 +145,6 @@ fn right(p: &RenderJob, c: &Colors, layer: &mut Vec<El>) -> El {
         .on_toggle(|s: &mut State| s.render_job_set(|p| p.side_menu = !p.side_menu))
         .on_close(|s: &mut State| s.render_job_set(|p| p.side_menu = false))
         .on_choose(|s: &mut State, chosen, _| {
-            let chosen = chosen.to_owned();
             s.render_job_set(move |p| {
                 p.side = SIDES.iter().position(|(name, _)| *name == chosen).unwrap_or(0);
                 p.side_menu = false;

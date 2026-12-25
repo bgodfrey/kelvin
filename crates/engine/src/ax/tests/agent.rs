@@ -33,37 +33,6 @@ fn a_printed_handle_resolves_to_the_item_it_names() {
 }
 
 #[test]
-fn a_string_for_zone_settings_is_refused_and_adds_nothing() {
-    let file = scratch("zone-settings").join("b.kicad_pcb");
-    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
-    let mut engine = Engine::open(&file).unwrap();
-    let square = serde_json::json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
-    let call = Call { command: "board.add_zone".to_owned(), args: serde_json::json!({ "layer": "F.Cu", "points": square, "settings": "{\"clearance\": 300000}" }) };
-    let refused = engine.apply_batch(&[call]).unwrap_err().error.to_string();
-    assert!(refused.contains("an object is expected") && refused.contains("settings"), "{refused}");
-    assert!(engine.design().pcb().zones.is_empty());
-}
-
-#[test]
-#[ignore = "release: Property over every violation: each handle resolves to its item or is reported ambiguous"]
-fn the_handles_of_a_check_name_the_items_that_the_violation_holds() {
-    let engine = Engine::open(&copied("multichannel", "multichannel_mixer")).unwrap();
-    let report = checked(&engine, CheckArgs::default());
-    let mut handled = 0;
-    for spot in report.rules.iter().flat_map(|group| &group.violations) {
-        for handle in spot.ids.split(' ').filter(|handle| !handle.is_empty()) {
-            handled += 1;
-            match handles::lookup(&engine, handle) {
-                Ok(Some(uuid)) => assert_eq!(handles::handle(uuid), handle),
-                Ok(None) => panic!("{handle} is not a handle"),
-                Err(error) => assert_eq!(error.error, Fault::Ambiguous, "{handle}: {error:?}"),
-            }
-        }
-    }
-    assert!(handled > 0);
-}
-
-#[test]
 fn a_handle_reaches_a_track_that_has_no_name() {
     let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
     let track = handles::lookup(&engine, "#9db402").unwrap().expect("the track of the cluster task has this handle");

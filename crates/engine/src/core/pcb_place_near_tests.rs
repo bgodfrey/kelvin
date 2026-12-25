@@ -2,7 +2,6 @@ use serde_json::{Value, json};
 
 use crate::geom::V2;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::layer::B_CU;
 
 use super::pcb_tests::{call, project_with_library_and};
 use super::*;
@@ -76,16 +75,6 @@ fn place_footprint_near_a_crowded_pin_says_where_it_went_and_why() {
     let at = output["at_mm"].as_array().unwrap();
     assert_eq!(placed(&engine).pos, V2::new((at[0].as_f64().unwrap() * 1e6) as i32, (at[1].as_f64().unwrap() * 1e6) as i32), "{output}");
     assert!(left["fix"].as_str().unwrap().starts_with("pass at: ["), "{output}");
-}
-
-#[test]
-fn a_footprint_placed_near_a_back_part_goes_to_the_back_and_a_point_is_in_nanometres() {
-    let mut engine = project_with_library_and(&format!("{}{}", outline(30.0, 30.0), part("B.Cu", "B.Cu")));
-    place(&mut engine, near(json!("U1"))).unwrap();
-    assert_eq!(placed(&engine).layer, B_CU);
-    let mut point = project_with_library_and(&outline(30.0, 30.0));
-    place(&mut point, json!({ "footprint": "Test:R", "reference": "R9", "near": [5_000_000, 5_000_000] })).unwrap();
-    assert!((placed(&point).pos - V2::new(5_000_000, 5_000_000)).euclidean_norm() <= 1_000_000, "{:?}", placed(&point).pos);
 }
 
 #[test]

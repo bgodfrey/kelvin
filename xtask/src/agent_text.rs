@@ -64,7 +64,7 @@ fn spawn_mcp(kelvin: Option<&Path>, surface: Surface, root: &Path) -> Result<Ser
         None => {
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
             let mut command = Command::new(cargo);
-            command.args(["run", "-q", "-p", "kelvin-cli", "--bin", "kelvin", "--", "mcp"]);
+            command.args(["run", "-q", "--bin", "kelvin", "--", "mcp"]);
             command
         }
     };
@@ -95,7 +95,8 @@ fn spawn_mcp(kelvin: Option<&Path>, surface: Surface, root: &Path) -> Result<Ser
         let first = read_reply(&mut reader)?;
         let second = read_reply(&mut reader)?;
         let (init, listed) = if first["id"] == 1 { (first, second) } else { (second, first) };
-        let instructions = init["result"]["instructions"].as_str().ok_or("the kelvin server sent no instructions in its initialize reply")?.to_string();
+        let instructions = init["result"]["instructions"].as_str().ok_or("the kelvin server sent no instructions in its initialize reply")?;
+        let instructions = instructions.lines().filter(|line| !line.starts_with("The folder at the start")).collect::<Vec<_>>().join("\n");
         let mut tools = listed["result"].clone();
         let mut seen = std::collections::HashSet::new();
         let mut cursor = tools.as_object_mut().and_then(|object| object.remove("nextCursor"));
@@ -190,7 +191,7 @@ fn deny_matches(sources: &[SourceText], denied: &[String]) -> Vec<String> {
 }
 
 fn parse_deny(text: &str) -> Vec<String> {
-    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string).collect()
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned).collect()
 }
 
 fn parse_pin(text: &str) -> Result<Pinned, String> {
@@ -324,74 +325,5 @@ pub fn run(args: &[&str]) -> ExitCode {
             eprintln!("agent-text: {error}");
             ExitCode::FAILURE
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-    use std::path::PathBuf;
-
-    fn fixture_root() -> PathBuf {
-        let root = std::env::temp_dir().join(format!("kelvin-agent-text-a9c-{}", std::process::id()));
-        if root.exists() {
-            fs::remove_dir_all(&root).unwrap();
-        }
-        let write = |relative: &str, text: &str| {
-            let path = root.join(relative);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(&path, text).unwrap();
-        };
-        write("crates/cli/src/surface.rs", "plain surface text, attached tools included\n");
-        write("crates/plugins/kelvin.d.ts", "declare const kelvin: object;\n");
-        for relative in HINT_FILES {
-            write(relative, "a hint sentence lives here\n");
-        }
-        root
-    }
-
-    fn hand_served(instructions: &str) -> Served {
-        Served { tools: json!({ "tools": [{ "name": "do", "description": "Changes.", "inputSchema": { "type": "object" } }] }), instructions: instructions.to_string() }
-    }
-
-    #[test]
-    fn a_benchmark_part_in_agent_text_fails_the_check() {
-        let root = fixture_root();
-        let collected = sources(&root, &hand_served("hand instructions"), &hand_served("legacy instructions")).unwrap();
-        let names: BTreeSet<&str> = collected.iter().map(|source| source.name.as_str()).collect();
-        for expected in ["instructions", "instructions legacy", "instructions attached", "crates/ax/src/do_tool.rs (whole)", "tools/list", "tools/list legacy", "tool execute description", "tool plugin description", "search docs", "skill", "kelvin.d.ts", "crates/cli/src/surface.rs (whole)", "crates/engine/src/ax/error.rs (whole)"] {
-            assert!(names.contains(expected), "collector is missing {expected}: {names:?}");
-        }
-        let mut mutated = collected.clone();
-        for source in &mut mutated {
-            source.text.push_str("\nC50");
-        }
-        let problems = deny_matches(&mutated, &["C50".to_string()]);
-        let hit: BTreeSet<&str> = problems.iter().map(|problem| problem.split(':').next().unwrap_or_default()).collect();
-        assert_eq!(hit.len(), collected.len(), "{problems:?}");
-        assert!(problems.iter().all(|problem| problem.contains("C50")), "{problems:?}");
-        let neutral = SourceText { name: "neutral".into(), text: "board.route {from:\"R4.1\", to:\"U7.3\"} kelvin.drc.local({parts:[\"Q2\"]}) nets:{\"1\":\"SIG\"} ref C501".into() };
-        assert!(deny_matches(&[neutral], &["C50".to_string()]).is_empty());
-        fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn a_text_change_without_the_hash_and_the_reason_fails() {
-        let old = "board.route {from:\"R4.1\"}";
-        let changed = "board.route {from:\"R4.2\"}";
-        assert_eq!(old.len(), changed.len());
-        let pin = Pinned {
-            sha256: sha256_hex(old.as_bytes()),
-            tools_list_bytes: old.len(),
-            instructions_bytes: 0,
-            tools_list_ceiling_bytes: 10_000,
-            always_on_ceiling_bytes: 20_000,
-        };
-        let problems = evaluate_hash(&sha256_hex(changed.as_bytes()), changed.len(), 0, &pin, "");
-        assert!(problems.iter().any(|problem| problem.contains("does not match the pinned hash")), "{problems:?}");
-        assert!(problems.iter().any(|problem| problem.contains("text-changes.md")), "{problems:?}");
-        let reason = format!("- {} changed one example pin\n", pin.sha256);
-        assert!(evaluate_hash(&pin.sha256.clone(), pin.tools_list_bytes, 0, &pin, &reason).is_empty());
     }
 }

@@ -53,7 +53,7 @@ pub(super) use export::EXPORT_FOOTPRINTS;
 pub(super) use export_file::EXPORT_FILE;
 pub use from_board::library_copy;
 pub(super) use from_board::LOAD_FROM_BOARD;
-pub(super) use items::{ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_GROUP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE, ITEM_UNGROUP};
+pub(super) use items::{place_child, ITEM_ADD, ITEM_DELETE, ITEM_DUPLICATE, ITEM_FLIP, ITEM_GROUP, ITEM_MIRROR, ITEM_MOVE, ITEM_REPLACE, ITEM_ROTATE, ITEM_UNGROUP};
 pub(super) use libraries::{LIBRARY_ADD, LIBRARY_CREATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use cleanup::CLEANUP_GRAPHICS;
@@ -187,7 +187,7 @@ pub(super) fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, 
         }
         doc = Some(found);
     }
-    doc.ok_or_else(|| CommandError::argument("ids", "no item is named".to_string()))
+    doc.ok_or_else(|| CommandError::bad_argument("ids", "no item is named"))
 }
 
 pub(super) fn child_item(design: &Design, doc: DocId, id: Kiid) -> Option<BoardItem> {

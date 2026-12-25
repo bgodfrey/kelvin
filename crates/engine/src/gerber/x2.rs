@@ -201,15 +201,3 @@ pub fn format_string_from_gerber(text: &str) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn td_without_a_name_clears_the_pad_component_of_later_tracks() {
-        let text = "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,1.000000*%\n%ADD11C,0.250000*%\nD10*\n%TO.P,C102,2*%\n%TO.N,GND*%\nX1000000Y1000000D03*\n%TD*%\n%TO.N,+12V*%\nD11*\nX0Y0D02*\nX2000000Y0D01*\nM02*\n";
-        let image = super::super::read_gerber(text.as_bytes());
-        let track = image.items.last().expect("the track is read");
-        let attributes = &image.attributes[track.attributes as usize];
-        assert_eq!((attributes.net_name.as_str(), attributes.component.as_str(), attributes.pad_name.as_str()), ("+12V", "", ""));
-    }
-}

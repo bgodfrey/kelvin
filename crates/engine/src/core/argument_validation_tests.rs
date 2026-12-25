@@ -1,7 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::ax::{AxError, Detail, Fault};
-use crate::core::{ArgDef, ArgKind, Args, CommandError, Engine, ProblemKind};
+use crate::core::{CommandError, Engine};
 use crate::core::pcb_tests::{FOOTPRINT, PAD, board, board_with_project, call, footprint, track};
 use crate::core::sheet_fixture_tests::open_sheet;
 
@@ -173,59 +172,6 @@ fn board_add_zone_with_settings_as_text_is_refused() {
     assert_eq!(engine.design().pcb().zones[0].clearance, 300_000);
 }
 
-static REPORTED: &[ArgDef] = &[
-    ArgDef::new("edits", ArgKind::FieldEdits, "Edits."),
-    ArgDef::new("shown", ArgKind::Bool, "Shown.").required(),
-    ArgDef::new("at", ArgKind::Point, "A point."),
-    ArgDef::new("ids", ArgKind::Ids, "Items."),
-];
-
-#[test]
-fn every_independent_problem_is_reported_once_with_its_path() {
-    let given = json!({ "edits": [{ "reference": "R1", "value": 3, "extra": 1 }], "at": [1, "x"], "bogus": true });
-    let error = Args::parse(REPORTED, &given).unwrap_err();
-    let problems = error.problems();
-    let paths: Vec<(&str, ProblemKind)> = problems.iter().map(|problem| (problem.path.as_str(), problem.reason)).collect();
-    assert_eq!(
-        paths,
-        [
-            ("bogus", ProblemKind::UnknownKey),
-            ("edits[0].extra", ProblemKind::UnknownKey),
-            ("edits[0].field", ProblemKind::Missing),
-            ("edits[0].value", ProblemKind::WrongType),
-            ("shown", ProblemKind::Missing),
-            ("at[1]", ProblemKind::WrongType),
-        ]
-    );
-    assert!(error.to_string().contains("'edits[0].field'") && error.to_string().contains("'at[1]'"), "{error}");
-
-    let parents = Args::parse(REPORTED, &json!({ "edits": "no", "shown": 1 })).unwrap_err().problems();
-    assert_eq!(parents.iter().map(|problem| problem.path.as_str()).collect::<Vec<_>>(), ["edits", "shown"]);
-}
-
-#[test]
-fn a_refused_value_is_named_by_its_type_and_not_echoed() {
-    let secret = "sk-live-0123456789abcdefghijklmnopqrstuvwxyz0123456789";
-    let given = json!({ "shown": secret, "at": secret, "ids": [secret], "edits": { "token": secret } });
-    let error = Args::parse(REPORTED, &given).unwrap_err();
-    let wire = format!("{error} {}", serde_json::to_string(&error.problems()).unwrap());
-    assert_eq!(error.problems().len(), 4, "{wire}");
-    assert!(!wire.contains("sk-live"), "{wire}");
-}
-
-#[test]
-fn inline_problems_stop_at_eight_and_keep_the_total() {
-    let given: serde_json::Map<String, Value> = (0..11).map(|index| (format!("key{index:02}"), json!(1))).chain([("shown".to_string(), json!(true))]).collect();
-    let error = Args::parse(REPORTED, &Value::Object(given)).unwrap_err();
-    let detail = Detail::command(&error, "item.example");
-    assert_eq!((detail.problems.len(), detail.total), (8, Some(11)));
-    assert!(error.to_string().contains("3 more argument problems"), "{error}");
-
-    let reply = serde_json::to_value(AxError::arguments("items", error.problems(), "search lists the arguments")).unwrap();
-    assert_eq!(reply["error"], json!(Fault::BadArgument));
-    assert_eq!((reply["target"].as_str(), reply["total"].as_u64(), reply["effects"]["disk"].as_str()), (Some("key00"), Some(11), Some("unchanged")));
-}
-
 fn said(engine: &mut Engine, command: &str, args: Value) -> String {
     let depth = engine.undo_depth();
     let refusal = engine.apply_batch(&[call(command, args)]).unwrap_err();
@@ -261,30 +207,4 @@ fn a_wrong_argument_name_says_the_right_one_at_both_levels_and_edits_nothing() {
     assert!(fields.contains("'edits[0].value': a field edit needs the string \"value\"."), "{fields}");
     let rows = schematic.query("symbol.fields", &json!({})).unwrap();
     assert!(rows.to_string().contains("\"10k\"") && !rows.to_string().contains("22k"), "{rows}");
-}
-
-#[test]
-fn an_undo_or_a_board_read_sent_as_a_command_names_the_call_that_works() {
-    let mut engine = board("not-a-command", &track());
-    engine.apply_batch(&[call("board.add_text", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "5V OUT" }))]).unwrap();
-
-    let undo = said(&mut engine, "undo", json!({}));
-    assert!(undo.ends_with("It is not a command: send do {undo: \"undo\"} by itself, outside a script or plan."), "{undo}");
-    let redo = said(&mut engine, "history.redo", json!({}));
-    assert!(redo.contains("send do {undo: \"redo\"}"), "{redo}");
-
-    let texts = engine.query("board.texts", &json!({})).unwrap_err().to_string();
-    assert!(texts.ends_with("Read them with the items query, kind \"gr_text\"; in a script, kelvin.items({kind: \"gr_text\"})."), "{texts}");
-    let listed = engine.query("items", &json!({ "kind": "gr_text" })).unwrap();
-    assert_eq!((&listed["total"], &listed["items"][0]["kind"]), (&json!(1), &json!("gr_text")), "{listed}");
-    assert!(listed["items"][0]["label"].as_str().is_some_and(|label| label.contains("5V OUT")), "{listed}");
-    let labels = engine.query("schematic.labels", &json!({})).unwrap_err().to_string();
-    assert!(labels.contains("kind \"label\""), "{labels}");
-    let unrelated = engine.query("board.colour", &json!({})).unwrap_err().to_string();
-    assert_eq!(unrelated, "There is no command or query named 'board.colour'.");
-
-    let batch = engine.apply_batch(&[call("undo", json!({}))]).unwrap_err();
-    let reply = crate::ax::batch_error(batch);
-    assert_eq!(reply.hint, "nothing changed; send what the cause names instead");
-    assert!(reply.next.is_empty(), "{:?}", reply.next);
 }

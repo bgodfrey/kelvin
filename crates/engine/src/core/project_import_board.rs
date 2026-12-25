@@ -1,6 +1,7 @@
 // Port of the importFile of the board editor (pcbnew/files.cpp) and FOOTPRINT_IMPORT_RECONCILER
 // (pcbnew/footprint_import_reconciler.cpp), for the Eagle and the Altium board of an imported project.
 
+use crate::io_error::IoError;
 use crate::core::FileArg;
 use crate::core::ReadScope;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,7 +27,7 @@ use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::{write_board, write_footprint};
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 
-use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write_text};
+use super::project_import::{IMPORT_CACHE_OPTION, kicad_row, project_table, write_text, UnmappedLayers};
 use super::project_import_settings::store_loaded_settings;
 use super::project_import_sch::SchematicFormat;
 use super::args::{ArgDef, ArgKind};
@@ -135,7 +136,7 @@ impl<'a> SourceLibraries<'a> {
     }
 }
 
-fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, schematics: &[PathBuf], pcb_id: Option<&str>, log: &mut WxLog) -> Result<(Board, Vec<Footprint>), String> {
+fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, schematics: &[PathBuf], pcb_id: Option<&str>, unmapped: UnmappedLayers, log: &mut WxLog) -> Result<(Board, Vec<Footprint>), IoError> {
     if format == SchematicFormat::Altium {
         let extension = input.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         let board = match extension.as_str() {
@@ -156,17 +157,20 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     }
     let source = project_dir.join(format!("{project_name}.brd"));
     let copied = !source.exists() && fs::copy(input, &source).is_ok();
-    let loaded = pcb_io_eagle::load_board_with_templates(if copied { &source } else { input }, log, true);
+    let loaded = match unmapped {
+        UnmappedLayers::Skip => pcb_io_eagle::load_board_with_templates(if copied { &source } else { input }, log, true),
+        UnmappedLayers::Keep => pcb_io_eagle::load_board_keeping_layers(if copied { &source } else { input }, log),
+    };
     if copied {
         let _ = fs::remove_file(&source);
     }
-    loaded.map_err(|error| error.to_string())
+    loaded
 }
 
-pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String], schematics: &[PathBuf], pcb_id: Option<&str>) -> Result<BoardResult, CommandError> {
+pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String], schematics: &[PathBuf], pcb_id: Option<&str>, unmapped: UnmappedLayers) -> Result<BoardResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = WxLog::default();
-    let (mut board, templates) = load_board(format, input, dir, project_name, schematics, pcb_id, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
+    let (mut board, templates) = load_board(format, input, dir, project_name, schematics, pcb_id, unmapped, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
 
     if format == SchematicFormat::Pads {
         store_loaded_settings(project_file, &mut board)?;
@@ -239,11 +243,11 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })
 }
 
-fn load_error_words(error: LoadError) -> String {
+fn load_error_words(error: LoadError) -> IoError {
     match error {
         LoadError::Io(message) => message,
-        LoadError::NoBoard => "Failed to load board".to_string(),
-        LoadError::Unhandled(exception) => format!("Unhandled exception class: {}  what: {}", exception.class, exception.what),
+        LoadError::NoBoard => IoError::new("Failed to load board"),
+        LoadError::Unhandled(exception) => IoError::new(format!("Unhandled exception class: {}  what: {}", exception.class, exception.what)),
     }
 }
 

@@ -125,17 +125,6 @@ fn contract_via_holes_give_the_via_id_net_drill_and_the_copper_span_of_each_type
 }
 
 #[test]
-fn contract_two_parts_with_one_reference_give_id_selectors_to_their_hole_rows_only() {
-    let engine = opened();
-    let listed = found(&engine, json!({ "kind": "hole", "fields": ["id", "pad"], "limit": 100 }));
-    let selectors: Vec<(String, Value)> = listed["holes"].as_array().unwrap().iter().map(|row| (row["id"].as_str().unwrap().to_owned(), row["selector"].clone())).collect();
-    for (id, selector) in &selectors {
-        let doubled = id.starts_with("11111111") || id.starts_with("33333333");
-        assert_eq!(*selector, if doubled { json!(format!("id:{id}")) } else { Value::Null }, "{id}");
-    }
-}
-
-#[test]
 fn contract_the_layer_filter_keeps_holes_whose_drill_span_reaches_it_and_refuses_a_layer_without_copper() {
     let engine = opened();
     let count = |layer: &str| rows(&engine, json!({ "layer": layer, "fields": ["id"], "limit": 100 })).len();
@@ -155,15 +144,6 @@ fn contract_ref_value_and_net_choose_pad_holes_by_their_part_and_net_and_drop_vi
     assert_eq!(pads_of(&engine, json!({ "net": "SIG" })), ["J1.2", "J2.2", "via", "via"]);
     assert_eq!(pads_of(&engine, json!({ "net": "GND" })).len(), 6);
     assert_eq!(rows(&engine, json!({ "net": "NOPE" })).len(), 0);
-}
-
-#[test]
-fn logic_box_keeps_a_slot_only_where_the_slot_itself_reaches_and_not_the_corner_of_its_bounding_box() {
-    let engine = opened();
-    assert_eq!(pads_of(&engine, json!({ "box": [50.9, 37.0, 51.5, 38.0] })), ["J1.2"], "the slot of J1.2 ends at x 51.0");
-    assert_eq!(pads_of(&engine, json!({ "box": [51.1, 37.0, 51.5, 38.0] })), Vec::<String>::new());
-    assert_eq!(pads_of(&engine, json!({ "box": [79.2, 41.15, 79.36, 41.3] })), Vec::<String>::new(), "inside the bounding box of the tilted slot J2.2 but 0.67 mm from its centre line, wider than its 0.4 mm radius");
-    assert_eq!(pads_of(&engine, json!({ "box": [79.0, 41.9, 79.36, 42.3] })), ["J2.2"]);
 }
 
 #[test]

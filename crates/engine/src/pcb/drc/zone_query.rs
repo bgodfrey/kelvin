@@ -67,7 +67,7 @@ fn nearest(layers: &[Arc<ZoneLayer>], query: [i32; 4], ref_shape: ShapeRef, clea
 impl CopperZone {
     pub fn new(board: &ExprBoard, item: ItemId) -> Option<CopperZone> {
         let zone = zone_of(board.board, item)?;
-        let layers: Vec<PcbLayerId> = zone.layers.seq().into_iter().filter(|layer| layer.is_copper()).collect();
+        let layers: Vec<PcbLayerId> = zone.layers.seq().filter(|layer| layer.is_copper()).collect();
         let indexed = match item {
             ItemId::Zone(index) => layers
                 .iter()

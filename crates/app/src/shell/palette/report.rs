@@ -194,6 +194,26 @@ pub fn open(s: &mut State) {
     begin(s, setup);
 }
 
+pub fn redacted(text: &str) -> String {
+    Identity::of_this_computer().redact(text)
+}
+
+pub fn open_about(s: &mut State, title: &str, body: &str) {
+    open(s);
+    with(s, |report| {
+        let body = report.identity.redact(body);
+        if report.titled() || !report.body.text.trim().is_empty() {
+            report.body = TextEdit::new(format!("{}\n\n{body}", report.body.text.trim_end()));
+        } else {
+            report.title = TextEdit::new(report.identity.redact(title));
+            report.body = TextEdit::new(body);
+        }
+        if report.stage == Stage::Ask {
+            report.stage = Stage::Draft;
+        }
+    });
+}
+
 fn begin(s: &mut State, setup: Setup) {
     s.ui.palette_open = true;
     s.palette.form = None;
@@ -272,7 +292,7 @@ pub fn leave(s: &mut State) -> bool {
             }
             _ => match report.saved() {
                 Some(saved) => {
-                    s.palette.report_drafts.insert(report.document.clone(), saved);
+                    s.palette.report_drafts.insert(report.document, saved);
                 }
                 None => {
                     s.palette.report_drafts.remove(&report.document);
@@ -285,7 +305,7 @@ pub fn leave(s: &mut State) -> bool {
 }
 
 pub fn escape(s: &mut State) {
-    let Some(stage) = s.palette.report.as_ref().map(|report| report.stage.clone()) else { return };
+    let Some(stage) = s.palette.report.as_ref().map(|report| &report.stage) else { return };
     match stage {
         Stage::Drafting => stop_drafting(s),
         Stage::Checking | Stage::Filing => stop_job(s),
@@ -301,8 +321,8 @@ fn drafted(report: &mut Report, done: Done) {
     let unusable = match done {
         Done::Answer(text) => match draft::parse_reply(&text) {
             Some(reply) => {
-                report.title = TextEdit::new(&report.identity.redact(&reply.title));
-                report.body = TextEdit::new(&report.identity.redact(&reply.body));
+                report.title = TextEdit::new(report.identity.redact(&reply.title));
+                report.body = TextEdit::new(report.identity.redact(&reply.body));
                 report.agent_draft = Some(AgentDraft { board: report.run_board, title: report.title.text.clone(), body: report.body.text.clone() });
                 report.notice = None;
                 None
@@ -313,7 +333,7 @@ fn drafted(report: &mut Report, done: Done) {
     };
     if let Some(notice) = unusable {
         if report.title.text.trim().is_empty() && report.body.text.trim().is_empty() {
-            report.title = TextEdit::new(&report.identity.redact(report.line.text.trim()));
+            report.title = TextEdit::new(report.identity.redact(report.line.text.trim()));
         }
         report.notice = Some(report.identity.redact(&notice));
     }
@@ -538,7 +558,6 @@ fn file_now(s: &mut State) {
     report.detached = false;
     let waits = report.waits;
     let (title, body) = report.outgoing();
-    let repo = repo.to_owned();
     let cancel = Arc::new(AtomicBool::new(false));
     let flag = cancel.clone();
     let (send, receive) = channel();
@@ -559,13 +578,13 @@ fn file_now(s: &mut State) {
 }
 
 fn open_issue(s: &mut State) {
-    if let Some(Stage::Filed(url)) = s.palette.report.as_ref().map(|report| report.stage.clone()) {
+    if let Some(Stage::Filed(url)) = s.palette.report.as_ref().map(|report| &report.stage) {
         launch_browser(&url);
     }
 }
 
 fn copy_link(s: &mut State, tx: &mut Tx) {
-    if let Some(Stage::Filed(url)) = s.palette.report.as_ref().map(|report| report.stage.clone()) {
+    if let Some(Stage::Filed(url)) = s.palette.report.as_ref().map(|report| &report.stage) {
         tx.copy(url);
     }
 }
@@ -578,7 +597,7 @@ fn check_github(s: &mut State) {
 }
 
 fn discard(s: &mut State) {
-    let document = s.palette.report.as_ref().map(|report| report.document.clone());
+    let document = s.palette.report.as_ref().map(|report| &report.document);
     if let Some(document) = document {
         s.palette.report_drafts.remove(&document);
     }

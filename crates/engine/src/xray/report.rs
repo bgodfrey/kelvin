@@ -116,12 +116,12 @@ fn densest_of(dc: &DcResult) -> Option<Densest> {
             if best.as_ref().is_some_and(|best| density <= best.amps_per_mm2) {
                 continue;
             }
-            let [a, b, c] = corners.map(|index| field.points[index as usize].map(f64::from));
-            let twice_area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * 1e-12;
+            let [[ax, ay], [bx, by], [cx, cy]] = corners.map(|index| field.points[index as usize].map(f64::from));
+            let twice_area = ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)).abs() * 1e-12;
             if twice_area < 0.005 {
                 continue;
             }
-            let at = [((a[0] + b[0] + c[0]) / 3.0) as i32, ((a[1] + b[1] + c[1]) / 3.0) as i32];
+            let at = [ax + bx + cx, ay + by + cy].map(|sum| (sum / 3.0) as i32);
             best = Some(Densest { net: field.net.clone(), layer: field.layer.clone(), at, amps_per_mm2: density });
         }
     }
@@ -300,10 +300,10 @@ pub(super) fn report_on(xray: &Xray, heat: Option<&ThermalOptions>) -> Result<Re
     let setup = &network.setup;
     let celsius = setup.copper.temperature_c;
     let started = Instant::now();
-    let dc = network.result(factored, &|_, _, _| celsius)?;
+    let dc = network.result(factored, &|_, _| celsius)?;
     let found = chips(network, setup);
     let injections: Vec<Vec<(usize, f64)>> = found.iter().map(one_amp_into).collect();
-    let probes = network.probe(factored, &|_, _, _| celsius, &injections);
+    let probes = network.probe(factored, &|_, _| celsius, &injections);
     let solve = xray.factor_seconds + started.elapsed().as_secs_f64();
     let paths = ranked(found.iter().zip(&probes).filter_map(|(chip, probe)| path_of(chip, probe, setup)).collect());
 

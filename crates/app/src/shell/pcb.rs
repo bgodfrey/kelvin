@@ -77,6 +77,7 @@ pub struct Pcb {
     pub extent: (V2, V2),
     tables: Tables,
     fill_stopped: Arc<AtomicBool>,
+    pub(super) carried: Vec<super::tools::route::Carried>,
     snapshot: Arc<Board>,
     carried_to: Option<Arc<Board>>,
     fill_waits: bool,
@@ -238,6 +239,7 @@ impl Pcb {
             extent,
             tables,
             fill_stopped,
+            carried: Vec::new(),
             snapshot: snapshot.clone(),
             carried_to: None,
             fill_waits: true,
@@ -320,7 +322,7 @@ impl Pcb {
             hairlines.push((start + V2::new(-len, len), start + V2::new(len, -len)));
         } else {
             hairlines.push((start, end));
-            let (dx, dy) = ((start.x - end.x) as f64, (start.y - end.y) as f64);
+            let (dx, dy) = (f64::from(start.x - end.x), f64::from(start.y - end.y));
             let length = dx.hypot(dy);
             let stop = V2::new((-dy * reach / length).round() as i32, (dx * reach / length).round() as i32);
             hairlines.push((start + stop, start - stop));
@@ -478,18 +480,6 @@ impl Pcb {
         scene.build_hit_index();
     }
 
-    #[cfg(test)]
-    pub fn ratsnest_drawn(&self, scene: &Scene) -> Vec<String> {
-        let mut v: Vec<String> = self.ratsnest_shapes.iter().map(|&(h, l)| format!("{:?} {:?}", scene.layer_style(l), scene.bounds(h))).collect();
-        v.sort();
-        v
-    }
-
-    #[cfg(test)]
-    pub fn ratsnest_lines(&self) -> usize {
-        self.ratsnest_shapes.len()
-    }
-
     pub fn set_ratsnest_rules(&mut self, scene: &mut Scene, rules: Rules) {
         if rules == self.rules {
             return;
@@ -549,12 +539,6 @@ impl Pcb {
         std::mem::swap(scene, &mut self.builder.scene);
     }
 
-    #[cfg(test)]
-    #[cfg(test)]
-    pub fn catch_ups(&self) -> u32 {
-        self.builder.catch_ups()
-    }
-
     pub fn set_zoom(&mut self, scene: &mut Scene, points_per_nm: f64) -> bool {
         if points_per_nm == self.builder.pixels_per_nm() {
             return false;
@@ -603,7 +587,7 @@ impl Pcb {
 
     pub fn appear(&mut self, scene: &mut Scene, board: &Board, hidden: &HashSet<i32>, opacity: Opacities, mode: HighContrastMode, hi_contrast_factor: f64) {
         self.with(scene, |b, inputs| {
-            let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility.clone() };
+            let visibility = Visibility { hidden_elements: hidden.clone(), ..b.view().visibility };
             b.set_visibility(board, inputs, visibility);
             b.set_active_layer(board, inputs, b.view().active_layer, mode);
             if b.view().opacity != opacity {
@@ -798,7 +782,7 @@ impl Pcb {
     }
 
     pub fn keep_references_of(&mut self, pads: &[Kiid]) {
-        let board = self.board().clone();
+        let board = self.board();
         self.kept = board
             .footprints
             .iter()
@@ -833,7 +817,7 @@ impl Pcb {
 
     pub fn hide_removed(&mut self, scene: &mut Scene, board: &Board) {
         let kept: HashSet<Kiid> = top_level_ids(board).collect();
-        let removed: Vec<Kiid> = top_level_ids(&self.snapshot.clone()).filter(|id| !kept.contains(id)).collect();
+        let removed: Vec<Kiid> = top_level_ids(&self.snapshot).filter(|id| !kept.contains(id)).collect();
         self.hide(scene, &removed);
     }
 

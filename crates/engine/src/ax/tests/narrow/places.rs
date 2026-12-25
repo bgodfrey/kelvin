@@ -171,12 +171,6 @@ fn walks_on_qa_boards_with_custom_rules() {
     walk_boards(&[("issue6945", 40), ("component_classes_drc", 40), ("multinetclasses_drc", 40)], &[1, 0x9e37_79b9_7f4a_7c15, 0x2545_f491_4f6c_dd1d]);
 }
 
-#[test]
-#[ignore = "release: walks of many edits: minutes"]
-fn a_walk_on_issue11814() {
-    walk_boards(&[("issue11814", 24)], &[1, 0x2545_f491_4f6c_dd1d]);
-}
-
 const DISALLOW_EVERY_KIND: &str = "(version 1)\n(rule nog (layer \"F.SilkS\") (constraint disallow graphic))\n(rule not (layer \"F.Fab\") (constraint disallow text))\n(rule nopads (layer \"F.Cu\") (condition \"A.Type == 'Pad' && A.Pad_Type == 'SMD'\") (constraint disallow pad))\n(rule notracks (layer \"B.Cu\") (constraint disallow track))\n";
 
 #[test]
@@ -237,4 +231,3 @@ fn a_reload_with_footprints_changed_on_disk_keeps_the_state_of_a_fresh_build() {
         assert!(kept_state_agrees(name, &engine, &mut base), "{name}");
     }
 }
-

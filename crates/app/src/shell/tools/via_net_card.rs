@@ -77,14 +77,14 @@ pub fn view(s: &State) -> Option<El> {
         .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text("Select Net:").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .child(chrome::glide(List::ViaNets, chrome::hovered(s, List::ViaNets), space::ROW_H, card.nets.len(), rows, c));
-    let placed = rune::memo::layout_size("shell").map(|window| {
+    let placed = rune::memo::layout_size("shell").map(|[width, height]| {
         let canvas = &s.canvases[super::super::BOARD];
-        let origin = super::super::frame::canvas_origin(s, super::super::BOARD);
-        let local = super::screen(s, card.at);
-        let x = origin[0] + if canvas.scene.mirror { canvas.viewport()[0] as f32 - local[0] } else { local[0] };
-        let y = origin[1] + local[1];
+        let [origin_x, origin_y] = super::super::frame::canvas_origin(s, super::super::BOARD);
+        let [local_x, local_y] = super::screen(s, card.at);
+        let x = origin_x + if canvas.scene.mirror { canvas.viewport()[0] as f32 - local_x } else { local_x };
+        let y = origin_y + local_y;
         let h = 45.0 + card.nets.len() as f32 * space::ROW_H;
-        let clear = [window[0], (origin[1] + canvas.viewport()[1] as f32 - crate::shell::frame::ABOVE_PALETTE + space::EDGE).min(window[1])];
+        let clear = [width, (origin_y + canvas.viewport()[1] as f32 - crate::shell::frame::ABOVE_PALETTE + space::EDGE).min(height)];
         super::super::palette::menu::place_popup([x, y, x, y], [CARD_W, h], None, clear)
     });
     match placed {

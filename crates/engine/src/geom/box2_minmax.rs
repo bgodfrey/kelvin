@@ -55,14 +55,14 @@ impl Box2IMinMax {
 
     pub fn center(&self) -> V2 {
         V2::new(
-            ((self.left as i64 + self.right as i64) / 2) as i32,
-            ((self.top as i64 + self.bottom as i64) / 2) as i32,
+            ((i64::from(self.left) + i64::from(self.right)) / 2) as i32,
+            ((i64::from(self.top) + i64::from(self.bottom)) / 2) as i32,
         )
     }
 
     pub fn diameter(&self) -> f64 {
-        let dx = self.right as i64 - self.left as i64;
-        let dy = self.bottom as i64 - self.top as i64;
+        let dx = i64::from(self.right) - i64::from(self.left);
+        let dy = i64::from(self.bottom) - i64::from(self.top);
         (dx as f64).hypot(dy as f64)
     }
 }

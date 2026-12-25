@@ -462,7 +462,7 @@ pub fn lone_field(s: &State, id: Kiid) -> Option<(Kiid, String)> {
     let design = s.engine.as_ref()?.design();
     let screen = s.sheets.as_ref()?.screen(design.schematic.as_ref()?);
     screen.items.iter().find_map(|item| match item {
-        SchItem::Symbol(symbol) => symbol.fields.iter().enumerate().find(|&(index, _)| kelvin_engine::sch::field::symbol_field_item_id(symbol.uuid, index) == id).map(|(_, field)| (symbol.uuid, field.display_name())),
+        SchItem::Symbol(symbol) => symbol.fields.iter().enumerate().find(|&(index, _)| kelvin_engine::sch::field::symbol_field_item_id(symbol.uuid, index) == id).map(|(_, field)| (symbol.uuid, field.display_name().into_owned())),
         _ => None,
     })
 }
@@ -479,19 +479,19 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
     let sheets = s.sheets.as_ref()?;
     let screen = sheets.screen(design.schematic.as_ref()?);
     match screen.items.iter().find(|item| item.uuid() == id)? {
-        SchItem::Symbol(symbol) => symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name()),
+        SchItem::Symbol(symbol) => symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name().into_owned()),
         SchItem::Sheet(sheet) => sheet
             .fields
             .iter()
             .find(|field| field.text.visible && sheet_field_bbox(sheet, field, &field_shown_text(field, &field.text.text)).contains(at))
-            .map(|field| field.canonical_name(FieldParent::Sheet)),
+            .map(|field| field.canonical_name(FieldParent::Sheet).to_owned()),
         SchItem::Label(label) => {
             let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
             label
                 .fields
                 .iter()
                 .find(|field| field.text.visible && !field.text.text.is_empty() && label_field_bbox(label, field, &field_shown_text(field, &field.text.text), &design.drawing).contains(at))
-                .map(|field| field.canonical_name(parent))
+                .map(|field| field.canonical_name(parent).to_owned())
         }
         _ => None,
     }
@@ -851,7 +851,7 @@ pub fn table_cell_point_editor_scene(s: &mut State) {
 
 fn table_scene(s: &mut State, picks: impl FnOnce(usize) -> Vec<usize>) {
     s.set_view(View::Board);
-    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| &row.name) else { return };
     s.run_command("board.add_table", serde_json::json!({ "layer": layer, "start": [60_000_000, 120_000_000], "end": [150_000_000, 140_000_000] }));
     let Some(host) = board::host(s) else { return };
     let Some(table) = host.board.drawings.iter().rposition(|drawing| matches!(drawing, kelvin_engine::pcb::item::Drawing::Table(_))) else { return };
@@ -871,12 +871,10 @@ fn cells_overlay(s: &State) -> Vec<El> {
         let (lo, hi) = (b.origin(), b.end());
         [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].into_iter().map(|p| screen(s, p)).collect::<Vec<_>>()
     };
-    let mut tables: Vec<usize> = Vec::new();
-    for id in s.selected.iter() {
-        if let Some((table, _)) = board::cell_of(host.board, *id) && !tables.contains(&table) {
-            tables.push(table);
-        }
-    }
+    let tables: Vec<usize> = host.board.drawings.iter().enumerate()
+        .filter(|(_, drawing)| matches!(drawing, kelvin_engine::pcb::item::Drawing::Table(table) if table.cells.iter().any(|cell| s.selected.contains(&cell.textbox.uuid))))
+        .map(|(table, _)| table)
+        .collect();
     if tables.is_empty() {
         return Vec::new();
     }

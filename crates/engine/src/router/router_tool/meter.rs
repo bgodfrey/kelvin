@@ -84,7 +84,8 @@ impl RouterTool {
             let (length, skew) = match measured.as_slice() {
                 [(_, drawn)] => (*drawn, None),
                 [(p, drawn_p), (n, drawn_n)] => ((drawn_p + drawn_n) / 2, Some(p.length - n.length)),
-                _ => return None,
+                [] => return None,
+                several => (several.iter().map(|(_, drawn)| drawn).sum::<i64>() / several.len() as i64, None),
             };
             let routed = measured.into_iter().map(|(net, _)| net).collect();
             let heads: Vec<ItemRef<'_>> = heads.items.iter().map(|entry| entry.get(world)).collect();

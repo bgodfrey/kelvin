@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_track_via_properties.cpp (TransferDataFromWindow: the connected tracks, the shorting nets, confirmShortingNets, confirmPadChange and the net change).
 
+use crate::pcb::board::indices;
 use std::collections::BTreeSet;
 
 use crate::kiid::Kiid;
@@ -31,7 +32,7 @@ pub(super) fn connected_tracks(commit: &Commit, selection: &[Kiid]) -> Vec<Kiid>
         let connected = data.map(|data| data.connected_items_clean(board, ItemRef::Track(index as u32), false, true)).unwrap_or_default();
         for item in connected {
             if let ItemRef::Track(other) = item {
-                let other = board.tracks[other as usize].uuid();
+                let other = board.track(other).uuid();
                 if !found.contains(&other) {
                     found.push(other);
                 }
@@ -46,7 +47,7 @@ fn net_name(board: &Board, code: i32) -> &str {
 }
 
 fn collide(expr: &ExprBoard, board: &Board, a: ItemId, b: ItemId) -> bool {
-    a.layer_set(board).and(b.layer_set(board)).seq().into_iter().any(|layer| {
+    a.layer_set(board).and(b.layer_set(board)).seq().any(|layer| {
         let (shape_a, shape_b) = (expr.effective_shape(a, layer), expr.effective_shape(b, layer));
         shape_a.as_ref().collide(&shape_b.as_ref(), 0, None, None)
     })
@@ -81,9 +82,9 @@ pub(super) fn apply(commit: &mut Commit, args: &Args, connected: &[Kiid], name: 
             let Some(index) = scratch.tracks.iter().position(|track| track.uuid() == *id) else { continue };
             let track_net = board.item_net(ItemRef::Track(index as u32));
             let track = ItemId::Track(index as u32);
-            for other in 0..scratch.tracks.len() {
-                let other_net = board.item_net(ItemRef::Track(other as u32));
-                if other_net != track_net && other_net != new_net && collide(&expr, &scratch, track, ItemId::Track(other as u32)) {
+            for other in indices(&scratch.tracks) {
+                let other_net = board.item_net(ItemRef::Track(other));
+                if other_net != track_net && other_net != new_net && collide(&expr, &scratch, track, ItemId::Track(other)) {
                     shorting.insert(other_net);
                 }
             }

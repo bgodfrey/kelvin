@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use crate::io_error::IoError;
 use crate::import::altium::project_files::altium_project_documents;
 use crate::import::altium::sch_file as altium_load;
 use crate::import::altium::sch_project as altium_project;
@@ -90,10 +91,10 @@ impl Loaded {
     }
 }
 
-fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, properties: &BTreeMap<String, String>, log: &mut WxLog) -> Result<Loaded, String> {
+fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, properties: &BTreeMap<String, String>, log: &mut WxLog) -> Result<Loaded, IoError> {
     match format {
         SchematicFormat::Eagle => {
-            let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
+            let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log)?;
             Ok(Loaded {
                 sheet_names: imported.sheet_names,
                 library: Some((imported.library_name, imported.library)),
@@ -101,7 +102,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             })
         }
         SchematicFormat::Cadstar => {
-            let imported = cadstar_load::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
+            let imported = cadstar_load::load_schematic_file(input, dir, project_name, log)?;
             Ok(Loaded {
                 library: Some((imported.library_name, imported.library)),
                 text_variables: imported.text_vars.into_iter().collect(),
@@ -130,11 +131,11 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             })
         }
         SchematicFormat::Easyeda => {
-            let imported = easyeda_load::load_schematic_file(input, dir, project_name).map_err(|error| error.to_string())?;
+            let imported = easyeda_load::load_schematic_file(input, dir, project_name)?;
             Ok(Loaded::of(imported.schematic))
         }
         SchematicFormat::Easyedapro => {
-            let imported = easyedapro_load::load_schematic_file(input, dir, project_name, sch_id, log).map_err(|error| error.to_string())?;
+            let imported = easyedapro_load::load_schematic_file(input, dir, project_name, sch_id, log)?;
             Ok(Loaded {
                 sheet_names: vec![imported.root_name],
                 library: Some((imported.library_name, imported.library)),
@@ -142,7 +143,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             })
         }
         SchematicFormat::Geda => {
-            let imported = geda::load_schematic_file(input, project_name, properties.clone()).map_err(|error| error.0)?;
+            let imported = geda::load_schematic_file(input, project_name, properties.clone())?;
             for report in &imported.reports {
                 log.message(report);
             }
@@ -276,7 +277,7 @@ pub(super) fn import_schematic(
         .zip(&imported.sheet_names)
         .map(|(top, name)| {
             let file = schematic.screens[top.screen].file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            json!({ "filename": file, "name": name, "uuid": top.uuid.to_string() })
+            json!({ "filename": file, "name": name, "uuid": top.uuid })
         })
         .collect();
     let mut project = ProjectFile::parse(&fs::read_to_string(project_file).map_err(refused)?).map_err(refused)?;

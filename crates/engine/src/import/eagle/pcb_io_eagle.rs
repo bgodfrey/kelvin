@@ -30,6 +30,7 @@ use crate::properties::units::string_from_value;
 pub(super) use crate::import::common::board::line_thickness;
 
 use super::parser::*;
+use super::pcb_io_eagle_load::text_size;
 use super::pcb_io_eagle_elements::*;
 use super::xml::XmlNode;
 use super::super::common::wx_log::WxLog;
@@ -85,15 +86,15 @@ impl Default for Erules {
             sr_min_roundness: 0,
             sr_max_roundness: 0,
             rv_pad_top: 0.25,
-            rl_min_pad_top: mils_to_iu(10.0) as f64,
-            rl_max_pad_top: mils_to_iu(20.0) as f64,
+            rl_min_pad_top: f64::from(mils_to_iu(10.0)),
+            rl_max_pad_top: f64::from(mils_to_iu(20.0)),
             rl_min_pad_inner: 0.0,
             rl_max_pad_inner: 0.0,
             rl_min_pad_bottom: 0.0,
             rl_max_pad_bottom: 0.0,
             rv_via_outer: 0.25,
-            rl_min_via_outer: mils_to_iu(10.0) as f64,
-            rl_max_via_outer: mils_to_iu(20.0) as f64,
+            rl_min_via_outer: f64::from(mils_to_iu(10.0)),
+            rl_max_via_outer: f64::from(mils_to_iu(20.0)),
             md_wire_wire: 0.0,
         }
     }
@@ -129,16 +130,16 @@ impl Erules {
                 "psBottom" => self.ps_bottom = atoi(value),
                 "psFirst" => self.ps_first = atoi(value),
                 "rvPadTop" => double(value, &mut self.rv_pad_top),
-                "rlMinPadTop" => self.rl_min_pad_top = parse_eagle(value)? as f64,
-                "rlMaxPadTop" => self.rl_max_pad_top = parse_eagle(value)? as f64,
-                "rlMinPadInner" => self.rl_min_pad_inner = parse_eagle(value)? as f64,
-                "rlMaxPadInner" => self.rl_max_pad_inner = parse_eagle(value)? as f64,
-                "rlMinPadBottom" => self.rl_min_pad_bottom = parse_eagle(value)? as f64,
-                "rlMaxPadBottom" => self.rl_max_pad_bottom = parse_eagle(value)? as f64,
+                "rlMinPadTop" => self.rl_min_pad_top = f64::from(parse_eagle(value)?),
+                "rlMaxPadTop" => self.rl_max_pad_top = f64::from(parse_eagle(value)?),
+                "rlMinPadInner" => self.rl_min_pad_inner = f64::from(parse_eagle(value)?),
+                "rlMaxPadInner" => self.rl_max_pad_inner = f64::from(parse_eagle(value)?),
+                "rlMinPadBottom" => self.rl_min_pad_bottom = f64::from(parse_eagle(value)?),
+                "rlMaxPadBottom" => self.rl_max_pad_bottom = f64::from(parse_eagle(value)?),
                 "rvViaOuter" => double(value, &mut self.rv_via_outer),
-                "rlMinViaOuter" => self.rl_min_via_outer = parse_eagle(value)? as f64,
-                "rlMaxViaOuter" => self.rl_max_via_outer = parse_eagle(value)? as f64,
-                "mdWireWire" => self.md_wire_wire = parse_eagle(value)? as f64,
+                "rlMinViaOuter" => self.rl_min_via_outer = f64::from(parse_eagle(value)?),
+                "rlMaxViaOuter" => self.rl_max_via_outer = f64::from(parse_eagle(value)?),
+                "mdWireWire" => self.md_wire_wire = f64::from(parse_eagle(value)?),
                 _ => {}
             }
         }
@@ -175,6 +176,7 @@ pub struct PcbIoEagle {
     pub(super) xpath: Xpath,
     pub(super) library_cache: bool,
     pub(super) auto_match_layers: bool,
+    pub(super) kept_layers: Option<std::cell::RefCell<BTreeMap<i32, PcbLayerId>>>,
     pub(super) log: WxLog,
     pub(super) file_name: String,
 }
@@ -201,6 +203,7 @@ impl PcbIoEagle {
             xpath: Xpath::default(),
             library_cache: false,
             auto_match_layers: false,
+            kept_layers: None,
             log: WxLog::default(),
             file_name: String::new(),
         }
@@ -224,7 +227,7 @@ impl PcbIoEagle {
     }
 
     pub(super) fn kicad_layer(&self, eagle_layer: i32) -> PcbLayerId {
-        self.layer_map.get(self.eagle_layer_name(eagle_layer)).copied().unwrap_or(UNDEFINED_LAYER)
+        self.noted(eagle_layer, self.layer_map.get(self.eagle_layer_name(eagle_layer)).copied().unwrap_or(UNDEFINED_LAYER))
     }
 
     pub(super) fn eagle_layer_name(&self, layer: i32) -> &str {
@@ -274,7 +277,7 @@ impl PcbIoEagle {
         Ok(())
     }
 
-    fn default_kicad_layer(&self, eagle_layer: i32, is_library_cache: bool) -> PcbLayerId {
+    pub(super) fn default_kicad_layer(&self, eagle_layer: i32, is_library_cache: bool) -> PcbLayerId {
         use super::parser::layer::*;
         if (1..17).contains(&eagle_layer) {
             return PcbLayerId(self.cu_map[eagle_layer as usize]);
@@ -313,6 +316,7 @@ impl PcbIoEagle {
             let id = self.default_kicad_layer(self.eagle_layer_id(&layer.name), false);
             map.entry(layer.name.clone()).or_insert(id);
         }
+        self.keep_layers(&mut map);
         if self.auto_match_layers {
             map.retain(|_, id| *id != UNSELECTED_LAYER && *id != UNDEFINED_LAYER);
         }
@@ -440,7 +444,7 @@ impl PcbIoEagle {
                         text.layer = layer;
                         text.base.text = interpret_text(&t.text);
                         let ratio = t.ratio.unwrap_or(8.0);
-                        let thickness = ki_round(t.size.to_pcb_units() as f64 * ratio / 100.0);
+                        let thickness = ki_round(f64::from(t.size.to_pcb_units()) * ratio / 100.0);
                         text.base.stroke_width = thickness;
                         text.base.set_text_size(Self::kicad_fontsize(t.size, thickness));
                         text.base.keep_upright = false;
@@ -534,7 +538,7 @@ impl PcbIoEagle {
         let mut text_size = text_size(layer);
         let mut text_thickness = line_thickness(layer);
         if let Some(size) = d.textsize {
-            text_thickness = ki_round(size.to_pcb_units() as f64 * 8.0 / 100.0);
+            text_thickness = ki_round(f64::from(size.to_pcb_units()) * 8.0 / 100.0);
             text_size = Self::kicad_fontsize(size, text_thickness);
         }
         if layer == UNDEFINED_LAYER {
@@ -558,7 +562,7 @@ impl PcbIoEagle {
         dimension.precision = 2;
         dimension.start = pt1;
         dimension.end = pt2;
-        if matches!(kind, Some("radius") | Some("leader")) {
+        if matches!(kind, Some("radius" | "leader")) {
             dimension.text.base.pos = pt3;
         }
         dimension.text.base.set_text_size(text_size);
@@ -580,8 +584,8 @@ impl PcbIoEagle {
                 let offset = pt3.y - pt1.y;
                 if pt1.x > pt2.x { -offset } else { offset }
             } else {
-                let dx = (pt3.x - pt1.x) as f64;
-                let dy = (pt3.y - pt1.y) as f64;
+                let dx = f64::from(pt3.x - pt1.x);
+                let dy = f64::from(pt3.y - pt1.y);
                 let offset = ki_round((dx * dx + dy * dy).sqrt());
                 if pt1.y > pt2.y { offset } else { -offset }
             };
@@ -622,10 +626,10 @@ impl PcbIoEagle {
                 let end = Self::point(v2.x, v2.y);
                 let center = convert_arc_center(V2 { x: x1, y: y1 }, end, curve).map_err(EagleError::Io)?;
                 let angle = curve.to_radians();
-                let end_angle = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
-                let radius = (((center.x - x1) as f64).powi(2) + ((center.y - y1) as f64).powi(2)).sqrt();
+                let end_angle = f64::from(end.y - center.y).atan2(f64::from(end.x - center.x));
+                let radius = (f64::from(center.x - x1).powi(2) + f64::from(center.y - y1).powi(2)).sqrt();
                 let seg_count = arc_to_segment_count(ki_round(radius), ARC_HIGH_DEF, EdaAngle(curve));
-                let delta = angle / seg_count as f64;
+                let delta = angle / f64::from(seg_count);
                 let mut a = end_angle + angle;
                 while (a - end_angle).abs() > delta.abs() {
                     polygon.append_xy(ki_round(radius * a.cos()) + center.x, ki_round(radius * a.sin()) + center.y, -1, -1, false);
@@ -696,7 +700,7 @@ impl PcbIoEagle {
                     let value = string_from_value(
                         &PCB_IU_SCALE,
                         EdaUnits::Mm,
-                        pt.to_pcb_units() as f64,
+                        f64::from(pt.to_pcb_units()),
                         false,
                         EdaDataType::Distance,
                     );
@@ -803,10 +807,10 @@ impl PcbIoEagle {
                             let mid = match w.curve {
                                 Some(curve) => {
                                     let center = convert_arc_center(start, end, curve).map_err(EagleError::Io)?;
-                                    let radius = (((center.x - start.x) as f64).powi(2) + ((center.y - start.y) as f64).powi(2)).sqrt();
+                                    let radius = (f64::from(center.x - start.x).powi(2) + f64::from(center.y - start.y).powi(2)).sqrt();
                                     let mut mid = calc_arc_mid(start, end, center, true);
                                     let mut other = calc_arc_mid(start, end, center, false);
-                                    let norm = |p: V2| (((p.x - center.x) as f64).powi(2) + ((p.y - center.y) as f64).powi(2)).sqrt();
+                                    let norm = |p: V2| (f64::from(p.x - center.x).powi(2) + f64::from(p.y - center.y).powi(2)).sqrt();
                                     if (norm(mid) - radius).abs() > (norm(other) - radius).abs() {
                                         std::mem::swap(&mut mid, &mut other);
                                     }
@@ -891,17 +895,17 @@ impl PcbIoEagle {
         let kidiam = match v.diam {
             Some(diam) => diam.to_pcb_units(),
             None => {
-                let annulus = eagle_clamp(rules.rl_min_via_outer, drillz as f64 * rules.rv_via_outer, rules.rl_max_via_outer);
-                ki_round(drillz as f64 + 2.0 * annulus)
+                let annulus = eagle_clamp(rules.rl_min_via_outer, f64::from(drillz) * rules.rv_via_outer, rules.rl_max_via_outer);
+                ki_round(f64::from(drillz) + 2.0 * annulus)
             }
         };
         via.padstack.set_size(V2 { x: kidiam, y: kidiam }, F_CU);
         via.padstack.drill.size = V2 { x: drillz, y: drillz };
         let via_width = via.padstack.copper_layer(F_CU).shape.size.x;
         if v.diam.is_none() || via_width <= drillz {
-            let annular = (via_width - drillz) as f64 / 2.0;
+            let annular = f64::from(via_width - drillz) / 2.0;
             let clamped = eagle_clamp(rules.rl_min_via_outer, annular, rules.rl_max_via_outer);
-            let width = (drillz as f64 + 2.0 * clamped) as i32;
+            let width = (f64::from(drillz) + 2.0 * clamped) as i32;
             via.padstack.set_size(V2 { x: width, y: width }, F_CU);
         }
         via.via_type = if front == F_CU && back == B_CU {
@@ -933,19 +937,6 @@ fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
         B_CU => i32::MAX,
         _ => (layer.0 - IN1_CU.0) / 2 + 1,
     }
-}
-
-pub(super) fn set_copper_layer_count(board: &mut Board, count: i32) {
-    board.copper_layer_count = count;
-    board.enabled_layers = board.enabled_layers.without(Lset::all_cu());
-    if count > 0 {
-        board.enabled_layers = board.enabled_layers.or(Lset::all_cu_mask(count));
-    }
-}
-
-fn text_size(layer: PcbLayerId) -> V2 {
-    let size = if layer.is_copper() && layer != F_SILKS && layer != B_SILKS { mm_to_iu(1.5) } else { mm_to_iu(1.0) };
-    V2 { x: size, y: size }
 }
 
 pub(super) fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
@@ -1008,10 +999,18 @@ pub(super) fn rect_center(r: &Erect) -> V2 {
     V2 { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }
 }
 
+pub(super) fn set_copper_layer_count(board: &mut Board, count: i32) {
+    board.copper_layer_count = count;
+    board.enabled_layers = board.enabled_layers.without(Lset::all_cu());
+    if count > 0 {
+        board.enabled_layers = board.enabled_layers.or(Lset::all_cu_mask(count));
+    }
+}
+
 pub(super) fn append_circle_zone(zone: &mut Zone, center: V2, radius: i32, width: i32) {
     let ring = |zone: &mut Zone, r: i32, hole: i32| {
         let segments = arc_to_segment_count(r, ARC_HIGH_DEF, ANGLE_360);
-        let delta = 360.0 / segments as f64;
+        let delta = 360.0 / f64::from(segments);
         let mut angle = ANGLE_0;
         while angle.degrees() < ANGLE_360.degrees() {
             append_corner(zone, center + rotate_point(V2 { x: r, y: 0 }, angle), hole);
@@ -1025,4 +1024,4 @@ pub(super) fn append_circle_zone(zone: &mut Zone, center: V2, radius: i32, width
     }
 }
 
-pub use super::pcb_io_eagle_load::{can_read_board, check_header, load_board, load_board_with_templates};
+pub use super::pcb_io_eagle_load::{can_read_board, check_header, load_board, load_board_keeping_layers, load_board_with_templates};

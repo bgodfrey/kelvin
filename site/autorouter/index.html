@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The industry-leading PCB autorouter | Kelvin</title>
+    <meta name="description" content="Kelvin routed 100% of an 8-layer board and 99.9% of a 10-layer, 2,347-connection board with no new DRC errors. Freerouting managed 92.4% and 11.7%." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>The industry-leading PCB autorouter</h1>
+      <p class="doc-lead">Kelvin routed 100% of an 8-layer board and 99.9% of a 10-layer board with 2,347 connections, with no new DRC errors. Freerouting managed 92.4% and 11.7%.</p>
+      <p>The router runs inside Kelvin’s board editor and works on KiCad 10 files directly, so there’s no DSN export or plugin. It routes the whole board, your selection or a list of nets, then you choose which nets to keep. It’s free and open source. <a href="/#download">Download Kelvin</a> for macOS, Windows or Linux.</p>
+
+      <h2 id="big-boards">Which autorouter handles 8, 10 and 12-layer boards?</h2>
+      <p>These are the three boards with the most layers in our 21-board core set. Each figure is the share of connections routed.</p>
+      <div class="table-wrap">
+        <table class="dt">
+          <thead><tr><th scope="col">Board</th><th scope="col">Layers</th><th scope="col">Connections</th><th scope="col">Kelvin 0.2.4</th><th scope="col">Freerouting 2.6.0</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">RoyalBlue54L Feather</th><td>8</td><td>146</td><td>100%</td><td>92.4%</td></tr>
+            <tr><th scope="row">Jetson AGX Thor</th><td>10</td><td>2,347</td><td>99.9%</td><td>11.7%</td></tr>
+            <tr><th scope="row">VME-WREN</th><td>12</td><td>3,745</td><td>83.4%</td><td>46.6%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Kelvin added no new DRC errors on any of them. Freerouting added 201 on VME-WREN and none on the other two.</p>
+
+      <h2 id="results">Kelvin vs Freerouting on 41 boards</h2>
+      <p>We removed every track and via from 41 boards: KiCad’s demo and test boards, plus 20 public boards by 20 authors. Each router got the same processor cores and the same limit of 15 or 20 minutes. KiCad 10 then filled the zones and checked the results.</p>
+      <div class="table-wrap">
+        <table class="dt">
+          <thead><tr><th scope="col">41 boards</th><th scope="col">Kelvin 0.2.4</th><th scope="col">Freerouting 2.6.0</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Boards finished</th><td>31</td><td>7</td></tr>
+            <tr><th scope="row">Connections left open</th><td>1,243</td><td>6,107</td></tr>
+            <tr><th scope="row">New errors in KiCad’s check</th><td>0</td><td>691</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Freerouting’s column uses the best of its settings. It can’t read some of KiCad’s design rules, which accounts for part of its errors. On one board, zynq7035, KiCad’s error count was already at its limit, so new length errors there can’t be seen.</p>
+      <p>We ran the full set on a build shortly before 0.2.4 and repeated 23 boards on the release. On a separate set of 20 boards kept aside during development, Kelvin finished 10, left 327 connections open on the others and added no new errors. <a href="https://github.com/hridaya423/kelvin/blob/main/docs/release/0.2.4-router.md#measured">Read the full method</a>.</p>
+
+      <h2 id="use">How do I autoroute a KiCad board?</h2>
+      <ol>
+        <li>Open the <code>.kicad_pro</code> project in Kelvin. Place the parts and set your track widths and clearances first.</li>
+        <li>Press <kbd>Shift</kbd>+<kbd>F</kbd>. Choose the whole board, your selection or a list of nets.</li>
+        <li>Inspect the preview, tick the nets you want and press <strong>Keep</strong>. One undo removes the run.</li>
+        <li>Refill zones and run a <a href="/manual/checks/">design rule check</a>.</li>
+      </ol>
+      <p>Existing tracks stay where they are unless you allow Kelvin to move them. Save, and the same board opens in KiCad.</p>
+
+      <h2 id="layers">Does it route multilayer boards, BGAs and differential pairs?</h2>
+      <p>Yes. The test boards have up to 12 layers. On a whole-board run, Kelvin plans the way out of each BGA and QFN chip, then routes differential pairs before other nets. If a pair blocks a net that can’t get around it, Kelvin may separate the pair. Check your pairs before you keep the result.</p>
+
+      <h2 id="limits">When should I route by hand?</h2>
+      <ul class="dots">
+        <li><strong>Very dense boards.</strong> Some connections can stay open. The panel lists them, and you can finish with the push-and-shove router.</li>
+        <li><strong>Blind, buried or microvias.</strong> The autorouter places through vias only.</li>
+        <li><strong>High-speed and high-current nets.</strong> Check return paths and power track widths yourself. A board can pass the design rule check while a signal crosses a gap in its reference plane.</li>
+        <li><strong>Fewest vias.</strong> Kelvin often uses more than a person would.</li>
+      </ul>
+
+      <h2 id="agents">Can an AI agent run the autorouter?</h2>
+      <p>Yes. Claude Code, Codex and Cursor can call it through Kelvin’s <a href="/mcp/">MCP server</a> and run the design rule check on the result. Use <a href="/mcp/#modes">live attach</a> to accept or reject the tracks on the open board.</p>
+    </main>
+  </body>
+</html>

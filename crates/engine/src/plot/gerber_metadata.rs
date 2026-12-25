@@ -99,7 +99,7 @@ impl GbrNetlistMetadata {
             return;
         }
         match name {
-            None | Some("") | Some(".CN") => {
+            None | Some("" | ".CN") => {
                 self.net_attrib_type = GBR_NETINFO_UNSPECIFIED;
                 clear_all(self);
             }
@@ -220,38 +220,42 @@ pub fn format_aperture_attribute(attribute: GbrApertureAttrib, use_x1_structured
 }
 
 pub fn convert_not_allowed_chars_in_gerber(text: &str, allow_utf8_chars: bool, quote_string: bool) -> String {
-    let mut units: Vec<u16> = Vec::new();
+    let mut out = String::with_capacity(text.len() + 2);
+    push_gerber_text(&mut out, text, allow_utf8_chars, quote_string);
+    out
+}
+
+fn push_gerber_text(out: &mut String, text: &str, allow_utf8_chars: bool, quote_string: bool) {
     if quote_string {
-        units.push(u16::from(b'"'));
+        out.push('"');
     }
-    for code in text.encode_utf16() {
-        let mut convert = matches!(code, 0x5C | 0x25 | 0x2A | 0x2C) || (code == 0x22 && quote_string);
-        if !allow_utf8_chars && code > 0x7F {
-            convert = true;
-        }
-        if convert {
-            units.extend(format!("\\u{code:04X}").encode_utf16());
+    for c in text.chars() {
+        if matches!(c, '\\' | '%' | '*' | ',') || (c == '"' && quote_string) || (!allow_utf8_chars && !c.is_ascii()) {
+            for unit in c.encode_utf16(&mut [0; 2]) {
+                let _ = write!(out, "\\u{unit:04X}");
+            }
         } else {
-            units.push(code);
+            out.push(c);
         }
     }
     if quote_string {
-        units.push(u16::from(b'"'));
+        out.push('"');
     }
-    String::from_utf16_lossy(&units)
 }
 
 impl GbrDataField {
-    pub fn gerber_string(&self) -> String {
-        if self.field.is_empty() { String::new() } else { convert_not_allowed_chars_in_gerber(&self.field, self.use_utf8, self.escape_string) }
+    fn push_gerber_string(&self, out: &mut String) {
+        if !self.field.is_empty() {
+            push_gerber_text(out, &self.field, self.use_utf8, self.escape_string);
+        }
     }
 }
 
-pub fn format_string_to_gerber(text: &str) -> String {
-    if !text.is_empty() && !(text.starts_with('"') && text.ends_with('"')) {
-        convert_not_allowed_chars_in_gerber(text, false, false)
+fn push_string_to_gerber(out: &mut String, text: &str) {
+    if text.starts_with('"') && text.ends_with('"') {
+        out.push_str(text);
     } else {
-        text.to_string()
+        push_gerber_text(out, text, false, false);
     }
 }
 
@@ -260,57 +264,60 @@ pub fn format_net_attribute(last_net_attributes: &mut String, data: &GbrNetlistM
     if data.net_attrib_type == GBR_NETINFO_UNSPECIFIED {
         return Option::None;
     }
-    let mut pad_attribute = String::new();
-    let mut net_attribute = String::new();
-    let mut cmp_attribute = String::new();
+    let mut full = String::with_capacity(last_net_attributes.len() + 32);
     if data.net_attrib_type & GBR_NETINFO_PAD != 0 {
-        pad_attribute = format!("{prepend}TO.P,{},", format_string_to_gerber(&data.cmpref));
-        if data.padname.is_empty() {
-            pad_attribute.push_str(&format_string_to_gerber(""));
-        } else {
-            pad_attribute.push_str(&data.padname.gerber_string());
+        full.push_str(prepend);
+        full.push_str("TO.P,");
+        push_string_to_gerber(&mut full, &data.cmpref);
+        full.push(',');
+        if !data.padname.is_empty() {
+            data.padname.push_gerber_string(&mut full);
             if !data.pad_pin_function.is_empty() {
-                pad_attribute.push(',');
-                pad_attribute.push_str(&data.pad_pin_function.gerber_string());
+                full.push(',');
+                data.pad_pin_function.push_gerber_string(&mut full);
             }
         }
-        pad_attribute.push_str(eol);
+        full.push_str(eol);
     }
+    let pad_end = full.len();
     if data.net_attrib_type & GBR_NETINFO_NET != 0 {
-        net_attribute = format!("{prepend}TO.N,");
-        if data.netname.is_empty() {
-            if !data.not_in_net {
-                net_attribute.push_str(&format_string_to_gerber("N/C"));
-            }
-        } else {
-            net_attribute.push_str(&format_string_to_gerber(&data.netname));
+        full.push_str(prepend);
+        full.push_str("TO.N,");
+        if !data.netname.is_empty() {
+            push_string_to_gerber(&mut full, &data.netname);
+        } else if !data.not_in_net {
+            full.push_str("N/C");
         }
-        net_attribute.push_str(eol);
+        full.push_str(eol);
     }
+    let net_end = full.len();
     if data.net_attrib_type & GBR_NETINFO_CMP != 0 && data.net_attrib_type & GBR_NETINFO_PAD == 0 {
-        cmp_attribute = format!("{prepend}TO.C,{}{eol}", format_string_to_gerber(&data.cmpref));
+        full.push_str(prepend);
+        full.push_str("TO.C,");
+        push_string_to_gerber(&mut full, &data.cmpref);
+        full.push_str(eol);
     }
-    let full = format!("{pad_attribute}{net_attribute}{cmp_attribute}");
     if *last_net_attributes == full {
         return Some((String::new(), false));
     }
+    let (pad_attribute, net_attribute, cmp_attribute) = (&full[..pad_end], &full[pad_end..net_end], &full[net_end..]);
     let mut short = String::new();
     let mut clear_dict = false;
-    let parts = [("TO.P", &pad_attribute, true), ("TO.N", &net_attribute, true), ("TO.C", &cmp_attribute, pad_attribute.is_empty())];
+    let parts = [("TO.P,", pad_attribute, true), ("TO.N,", net_attribute, true), ("TO.C,", cmp_attribute, pad_attribute.is_empty())];
     for (key, attribute, may_clear_only) in parts {
-        if !last_net_attributes.contains(&format!("{key},")) {
+        if !last_net_attributes.contains(key) {
             short.push_str(attribute);
         } else if attribute.is_empty() {
             if !data.try_keep_previous_attributes {
                 clear_dict = true;
             } else if may_clear_only {
-                short.insert_str(0, &format!("{prepend}{key}{eol}"));
+                short.insert_str(0, &format!("{prepend}{}{eol}", key.trim_end_matches(',')));
             }
-        } else if !last_net_attributes.contains(attribute.as_str()) {
+        } else if !last_net_attributes.contains(attribute) {
             short.push_str(attribute);
         }
     }
-    *last_net_attributes = full.clone();
+    last_net_attributes.clone_from(&full);
     Some((if clear_dict { full } else { short }, clear_dict))
 }
 

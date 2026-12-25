@@ -467,7 +467,7 @@ impl<'a> Lexer<'a> {
     pub fn parse_hex(&mut self) -> Result<i32> {
         self.next_tok()?;
         // Forced by MSVC: KiCad's parseHex returns strtol's long, which has 32 bits there, so a mask above LONG_MAX saturates.
-        Ok(strtol(self.text(), 16).clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+        Ok(strtol(self.text(), 16).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
     }
 }
 
@@ -482,7 +482,7 @@ pub fn strtol(text: &str, radix: u32) -> i64 {
     let mut value: i64 = 0;
     for c in digits.chars() {
         let Some(d) = c.to_digit(radix) else { break };
-        value = value.saturating_mul(radix as i64).saturating_add(d as i64);
+        value = value.saturating_mul(i64::from(radix)).saturating_add(i64::from(d));
     }
     if negative { -value } else { value }
 }

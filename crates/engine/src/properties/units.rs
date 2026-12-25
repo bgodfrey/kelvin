@@ -101,7 +101,7 @@ pub fn message_text_from_value(scale: &IuScale, units: EdaUnits, value: f64, add
     let short_form = scale.iu_per_mm == SCH_IU_SCALE.iu_per_mm || matches!(data_type, EdaDataType::Volume | EdaDataType::Area);
     let value = to_user(scale, units, value, data_type);
     let digits = match units {
-        EdaUnits::Um => if short_form { 0 } else { 1 },
+        EdaUnits::Um => usize::from(!short_form),
         EdaUnits::Mm => if short_form { 3 } else { 4 },
         EdaUnits::Cm => if short_form { 3 } else { 5 },
         EdaUnits::Mils => if short_form { 0 } else { 2 },
@@ -110,7 +110,7 @@ pub fn message_text_from_value(scale: &IuScale, units: EdaUnits, value: f64, add
         EdaUnits::Unscaled => 0,
         EdaUnits::Fs => 4,
         EdaUnits::Ps | EdaUnits::PsPerInch | EdaUnits::PsPerCm | EdaUnits::PsPerMm => 2,
-        EdaUnits::Percent => if short_form { 0 } else { 1 },
+        EdaUnits::Percent => usize::from(!short_form),
     };
     let mut text = format!("{value:.digits$}");
     if value != 0.0 && !text.chars().any(|c| ('1'..='9').contains(&c)) {

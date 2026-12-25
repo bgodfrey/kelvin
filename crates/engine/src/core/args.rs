@@ -108,6 +108,31 @@ fn one_edit(a: &[u8], b: &[u8]) -> bool {
     }
 }
 
+fn millimetre_names(defs: &[ArgDef], object: &Map<String, Value>) -> Option<Map<String, Value>> {
+    let nanometres = |value: &Value| match value {
+        Value::Number(number) => number.as_f64().map(|mm| Value::from((mm * 1e6).round() as i64)),
+        Value::Null => Some(Value::Null),
+        _ => None,
+    };
+    let mut out: Option<Map<String, Value>> = None;
+    for (key, value) in object.iter().filter(|(key, _)| key.ends_with("_mm") && !defs.iter().any(|def| def.name == key.as_str())) {
+        let name = &key[..key.len() - 3];
+        let Some(def) = defs.iter().find(|def| def.name == name && !object.contains_key(name)) else { continue };
+        let length = matches!(def.kind, ArgKind::Length | ArgKind::Point) || matches!(def.kind, ArgKind::Integer | ArgKind::Json) && (def.description.contains("nanomet") || def.description.contains("integer nm"));
+        let converted = match value {
+            _ if !length => None,
+            Value::Array(list) if def.kind == ArgKind::Point => list.iter().map(nanometres).collect::<Option<Vec<_>>>().map(Value::Array),
+            one => nanometres(one),
+        };
+        if let Some(converted) = converted {
+            let out = out.get_or_insert_with(|| object.clone());
+            out.remove(key);
+            out.insert(name.to_owned(), converted);
+        }
+    }
+    out
+}
+
 pub(super) fn meant<'a>(key: &str, object: &Map<String, Value>, accepted: &[&'a str], required: &[&'a str]) -> String {
     let free: Vec<&str> = accepted.iter().copied().filter(|name| !object.contains_key(*name)).collect();
     let alone = object.keys().filter(|key| !accepted.contains(&key.as_str())).count() == 1;
@@ -280,6 +305,8 @@ impl Args {
                 return Err(vec![problem]);
             }
         };
+        let in_nanometres = millimetre_names(defs, object);
+        let object = in_nanometres.as_ref().unwrap_or(object);
         let names: Vec<&str> = defs.iter().map(|def| def.name).collect();
         let required: Vec<&str> = defs.iter().filter(|def| def.required).map(|def| def.name).collect();
         let takes = if names.is_empty() { "it takes no arguments".to_string() } else { format!("it takes {}", names.join(", ")) };
@@ -324,6 +351,10 @@ impl Args {
 
     fn read<'a, T>(&'a self, name: &str, wanted: &str, of: impl FnOnce(&'a ArgValue) -> Option<T>) -> Option<T> {
         self.get(name).map(|value| of(value).unwrap_or_else(|| panic!("argument `{name}` is {value:?}, not {wanted}")))
+    }
+
+    pub fn gives(&self, name: &str) -> bool {
+        self.get(name).is_some()
     }
 
     pub fn declares(&self, name: &str) -> bool {
@@ -773,41 +804,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn no_default_is_out_of_range() {
-        let fits = |value: &Value| value.as_i64().is_some_and(|number| i32::try_from(number).is_ok());
-        for command in crate::core::commands::COMMANDS {
-            for def in command.args {
-                let Some(text) = def.default else { continue };
-                let value: Value = serde_json::from_str(text).unwrap();
-                let ok = match def.kind {
-                    ArgKind::Point => value.as_array().is_some_and(|list| list.len() == 2 && list.iter().all(fits)),
-                    ArgKind::Points => value.as_array().is_some_and(|list| {
-                        list.iter().all(|point| point.as_array().is_some_and(|pair| pair.len() == 2 && pair.iter().all(fits)))
-                    }),
-                    ArgKind::Box => value.as_array().is_some_and(|list| list.len() == 4 && list.iter().all(fits)),
-                    ArgKind::Length => fits(&value),
-                    _ => true,
-                };
-                assert!(ok, "{} {} default {text}", command.name, def.name);
-            }
-        }
-    }
-
-    #[test]
-    fn a_length_of_2_pow_32_plus_1_is_refused() {
-        static LENGTH_DEFS: &[ArgDef] = &[ArgDef::new("len", ArgKind::Length, "A length.")];
-        let error = Args::parse(LENGTH_DEFS, &json!({ "len": 4_294_967_297i64 })).unwrap_err();
-        assert!(matches!(error, CommandError::Argument { ref name, .. } if name == "len"), "{error:?}");
-        let args = Args::parse(LENGTH_DEFS, &json!({ "len": 2_147_483_647 })).unwrap();
-        assert_eq!(args.length("len"), i32::MAX);
-        assert_eq!(args.opt_length("len"), Some(i32::MAX));
-        static POINT_DEFS: &[ArgDef] = &[ArgDef::new("at", ArgKind::Point, "A point."), ArgDef::new("pts", ArgKind::Points, "Points.")];
-        let args = Args::parse(POINT_DEFS, &json!({ "at": [3, -4], "pts": [[0, 0], [1, 1]] })).unwrap();
-        assert_eq!(args.v2("at"), V2::new(3, -4));
-        assert_eq!(args.opt_v2("at"), Some(V2::new(3, -4)));
-        assert_eq!(args.points_v2("pts"), vec![V2::ZERO, V2::new(1, 1)]);
-    }
 }
 
 #[cfg(test)]

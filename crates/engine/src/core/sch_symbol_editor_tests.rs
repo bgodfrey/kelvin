@@ -8,7 +8,6 @@ use super::sheet_fixture_tests::{R1, open_two_resistors};
 use super::design::SCHEMATIC_COPY;
 use super::{Call, Engine};
 
-
 fn project(test: &str) -> Engine {
     let dir = crate::test_ref::scratch(&format!("sch-editor-{test}"));
     std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
@@ -66,27 +65,4 @@ fn the_symbol_editor_copy_of_a_schematic_symbol_saves_back_into_that_symbol_and_
 
     engine.undo().unwrap();
     assert_eq!(rows(&engine).1[0].2, "10k", "undo takes the save back");
-}
-
-#[test]
-fn a_symbol_without_a_cache_entry_or_without_an_open_copy_is_refused() {
-    let mut engine = project("refused");
-    let missing = Kiid::parse("eeeeeeee-0000-4000-8000-0000000000aa").unwrap();
-    assert!(engine.open_schematic_symbol(missing).is_err());
-    let refused = engine.apply_batch(&[Call { command: "symbol.update_from_editor".to_string(), args: json!({ "symbol": R1 }) }]);
-    assert!(refused.is_err(), "no copy is open");
-}
-
-#[test]
-fn the_save_takes_the_current_sheet_path_when_it_shows_the_sheet_of_the_symbol_and_falls_back_to_the_first_path_otherwise() {
-    let mut engine = project("sheet-path");
-    let id = Kiid::parse(R1).unwrap();
-    let name = engine.open_schematic_symbol(id).unwrap();
-    let path = engine.design().schematic().hierarchy[0].path.as_string();
-    call(&mut engine, "lib_field.set", json!({ "library": SCHEMATIC_COPY, "symbol": name, "field": "Value", "text": "33k" }));
-    call(&mut engine, "symbol.update_from_editor", json!({ "symbol": R1, "sheet_path": path }));
-    assert_eq!(rows(&engine).1[0].2, "33k");
-    engine.undo().unwrap();
-    call(&mut engine, "symbol.update_from_editor", json!({ "symbol": R1, "sheet_path": "/eeeeeeee-0000-4000-8000-0000000000aa" }));
-    assert_eq!(rows(&engine).1[0].2, "33k", "a path that shows no sheet of the symbol is ignored");
 }

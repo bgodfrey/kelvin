@@ -161,7 +161,7 @@ fn swap_nets(commit: &mut Commit, args: &Args, title: &str, moves: &[(PadAt, i32
             ItemRef::Pad { footprint, pad } if include && !swapped.contains(&(footprint as usize, pad as usize)) => {
                 pad_nets.entry(footprint as usize).or_default().push((pad as usize, net));
             }
-            ItemRef::Track(index) => track_nets.push((board.tracks[index as usize].uuid(), net)),
+            ItemRef::Track(index) => track_nets.push((board.track(index).uuid(), net)),
             _ => {}
         }
     }
@@ -185,7 +185,7 @@ fn swap_pad_nets(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().loaded_board()?;
     let pads = args.ids("ids").iter().map(|&id| find_pad(board, id)).collect::<Result<Vec<PadAt>, _>>()?;
     if pads.len() < 2 {
-        return Err(CommandError::argument("ids", "Swap Pad Nets needs two or more pads".to_string()));
+        return Err(CommandError::bad_argument("ids", "Swap Pad Nets needs two or more pads"));
     }
     let original: Vec<i32> = pads.iter().map(|&(footprint, pad)| board.footprints[footprint].pads[pad].net).collect();
     if original.iter().all(|&net| net == original[0]) {

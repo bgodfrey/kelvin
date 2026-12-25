@@ -7,29 +7,32 @@ use super::model::{Category, ParamInfo, SimModelPin};
 use super::types::Type;
 use super::value::ValueType;
 
-fn make(name: &str, value_type: ValueType, unit: &str, default: &str, description: &str, spice_model_name: &str) -> ParamInfo {
+fn make(name: &'static str, value_type: ValueType, unit: &'static str, default: &'static str, description: &'static str, spice_model_name: &'static str) -> ParamInfo {
     ParamInfo {
-        name: name.to_string(),
+        name: name.into(),
         value_type,
-        unit: unit.to_string(),
+        unit: unit.into(),
         category: Category::Principal,
-        default_value: default.to_string(),
-        description: description.to_string(),
-        spice_model_name: spice_model_name.to_string(),
+        default_value: default.into(),
+        description: description.into(),
+        spice_model_name: spice_model_name.into(),
         ..ParamInfo::default()
     }
 }
 
 pub fn param_infos(model_type: Type) -> Vec<Arc<ParamInfo>> {
     let voltage = model_type == Type::SwV;
-    let (unit, threshold, hysteresis) = if voltage { ("V", "vt", "vh") } else { ("A", "it", "ih") };
-    let quantity = if voltage { "voltage" } else { "current" };
+    let (threshold, hysteresis) = if voltage {
+        (make("thr", ValueType::Float, "V", "0", "Threshold voltage", "vt"), make("his", ValueType::Float, "V", "0", "Hysteresis voltage", "vh"))
+    } else {
+        (make("thr", ValueType::Float, "A", "0", "Threshold current", "it"), make("his", ValueType::Float, "A", "0", "Hysteresis current", "ih"))
+    };
     let mut ic = make("ic", ValueType::String, "", if voltage { "none" } else { "1" }, "Initial state", "");
     ic.is_spice_instance_param = true;
-    ic.enum_values = vec!["none".to_string(), "off".to_string(), "on".to_string()];
+    ic.enum_values = &["none", "off", "on"];
     vec![
-        Arc::new(make("thr", ValueType::Float, unit, "0", &format!("Threshold {quantity}"), threshold)),
-        Arc::new(make("his", ValueType::Float, unit, "0", &format!("Hysteresis {quantity}"), hysteresis)),
+        Arc::new(threshold),
+        Arc::new(hysteresis),
         Arc::new(make("ron", ValueType::Float, "Ω", "1", "Resistance when closed", "")),
         Arc::new(make("roff", ValueType::Float, "Ω", "1e+12", "Resistance when open", "")),
         Arc::new(ic),

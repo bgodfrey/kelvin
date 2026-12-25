@@ -52,7 +52,7 @@ pub fn f64_arg(list: &List<'_>, index: usize) -> R<f64> {
 
 pub fn int_arg(list: &List<'_>, index: usize) -> R<i32> {
     let node = arg(list, index)?;
-    let raw = node.as_atom().filter(|atom| !atom.quoted).map(|atom| atom.raw).unwrap_or("");
+    let raw = node.as_atom().filter(|atom| !atom.quoted).map_or("", |atom| atom.raw);
     if raw.parse::<f64>().is_err() {
         return Err(parse_err(node.span().start, "Expecting number"));
     }
@@ -68,15 +68,15 @@ pub fn strtol(text: &str) -> i32 {
     };
     let mut value: i64 = 0;
     for &b in digits.iter().take_while(|b| b.is_ascii_digit()) {
-        value = (value * 10 + (b - b'0') as i64).min(i64::from(i32::MAX) + 1);
+        value = (value * 10 + i64::from(b - b'0')).min(i64::from(i32::MAX) + 1);
     }
     let value = if negative { -value } else { value };
-    value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 #[allow(clippy::approx_constant)]
 pub fn iu_arg(list: &List<'_>, index: usize) -> R<i32> {
-    let limit = i32::MAX as f64 * 0.7071;
+    let limit = f64::from(i32::MAX) * 0.7071;
     Ok(ki_round((f64_arg(list, index)? * IU_PER_MM).clamp(-limit, limit)))
 }
 
@@ -103,9 +103,9 @@ pub fn maybe_absent_bool(node: &Node<'_>, default: bool) -> R<bool> {
 
 pub fn color_args(list: &List<'_>, index: usize) -> R<Color> {
     Ok(Color {
-        r: int_arg(list, index)? as f64 / 255.0,
-        g: int_arg(list, index + 1)? as f64 / 255.0,
-        b: int_arg(list, index + 2)? as f64 / 255.0,
+        r: f64::from(int_arg(list, index)?) / 255.0,
+        g: f64::from(int_arg(list, index + 1)?) / 255.0,
+        b: f64::from(int_arg(list, index + 2)?) / 255.0,
         a: f64_arg(list, index + 3)?.clamp(0.0, 1.0),
     })
 }
@@ -140,7 +140,7 @@ pub fn parse_stroke(list: &List<'_>, stroke: &mut Stroke) -> R<()> {
 fn stroke_color_args(list: &List<'_>) -> R<Color> {
     let atoi = |index: usize| -> R<f64> {
         f64_arg(list, index)?;
-        Ok(strtol(raw_arg(list, index)?) as f64 / 255.0)
+        Ok(f64::from(strtol(raw_arg(list, index)?)) / 255.0)
     };
     Ok(Color { r: atoi(0)?, g: atoi(1)?, b: atoi(2)?, a: f64_arg(list, 3)?.clamp(0.0, 1.0) })
 }

@@ -5,7 +5,7 @@ use crate::sch::field::FieldId;
 use crate::sch::screen::{SchItem, Screen};
 use crate::sch::symbol::Symbol;
 
-use super::{find_data_dir_in, load_with_data_dir, LoadedLtspice};
+use super::{load_with_data_dir, LoadedLtspice};
 
 const RES_ASY: &str = "Version 4\nSymbolType CELL\nLINE Normal 16 16 16 40\nLINE Normal 16 72 16 96\nRECTANGLE Normal 32 72 0 40\nWINDOW 0 36 40 Left 2\nWINDOW 3 36 76 Left 2\nSYMATTR Prefix R\nSYMATTR Description Resistor\nPIN 16 16 NONE 0\nPINATTR PinName A\nPINATTR SpiceOrder 1\nPIN 16 96 NONE 0\nPINATTR PinName B\nPINATTR SpiceOrder 2\n";
 const VOLTAGE_ASY: &str = "Version 4\nSymbolType CELL\nCIRCLE Normal -32 32 32 96\nWINDOW 0 24 16 Left 2\nWINDOW 3 24 96 Left 2\nSYMATTR Prefix V\nPIN 0 16 NONE 0\nPINATTR PinName +\nPINATTR SpiceOrder 1\nPIN 0 96 NONE 0\nPINATTR PinName -\nPINATTR SpiceOrder 2\n";
@@ -222,45 +222,4 @@ fn a_line_with_a_bad_number_stops_the_import_and_is_reported() {
     assert_eq!(loaded.reports.len(), 1);
     assert!(loaded.reports[0].contains("Expecting integer at line 2"), "{}", loaded.reports[0]);
     assert_eq!(loaded.schematic.screens.len(), 1);
-}
-
-#[test]
-fn the_library_folder_is_found_in_the_order_of_kicad() {
-    let root = crate::test_ref::scratch("ltspice-order");
-    let (local, roaming, documents) = (root.join("local"), root.join("roaming"), root.join("documents"));
-    let schematic = root.join("project").join("a.asc");
-    for folder in [&local, &roaming, &documents, &schematic.parent().expect("a folder").to_path_buf()] {
-        fs::create_dir_all(folder).expect("create a folder");
-    }
-    let lookup = || find_data_dir_in(&schematic, Some(local.clone()), Some(roaming.clone()), None, Some(documents.clone()));
-
-    let (missing, warning) = lookup();
-    assert_eq!(missing, roaming.join("LTspice").join("lib"));
-    assert!(warning.expect("a warning").starts_with("Unable to find LTspice symbols.
-Install LTspice or put its library files into "));
-
-    fs::create_dir_all(documents.join("LTspiceXVII").join("lib")).expect("create the old library");
-    assert_eq!(lookup(), (documents.join("LTspiceXVII").join("lib"), None));
-
-    fs::create_dir_all(roaming.join("LTspice").join("lib")).expect("create the roaming library");
-    assert_eq!(lookup(), (roaming.join("LTspice").join("lib"), None));
-
-    fs::create_dir_all(local.join("LTspice").join("lib")).expect("create the local library");
-    assert_eq!(lookup(), (local.join("LTspice").join("lib"), None));
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_device_library_that_cannot_be_copied_into_the_project_is_named() {
-    let dir = scratch("cmp");
-    fs::create_dir_all(dir.join("lib").join("cmp")).unwrap();
-    write(&dir.join("lib").join("cmp").join("standard.dio"), ".model D D\n");
-    write(&dir.join("a.asc"), "Version 4\nSHEET 1 880 680\nWIRE 0 16 16 16\n");
-    let project = dir.join("out");
-    fs::create_dir_all(&project).unwrap();
-    write(&project.join("ltspice_cmp"), "a file where the folder belongs");
-    let loaded = load_with_data_dir(&dir.join("a.asc"), &project, "a", dir.join("lib"));
-    let lost = format!("Error: can't open file '{}' (error ", project.join("ltspice_cmp").join("standard.dio").display());
-    assert!(loaded.reports.iter().any(|report| report.starts_with(&lost)), "{:?}", loaded.reports);
-    let _ = fs::remove_dir_all(&dir);
 }

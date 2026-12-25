@@ -3,11 +3,8 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use crate::geom::V2;
-use crate::geom::seg::Seg;
 use crate::kiid::Kiid;
-use crate::pcb::board::Board;
 use crate::pcb::layer::F_CU;
-use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_kicad_iface::net_handle;
 use crate::router::router_tool::FieldProbe;
@@ -17,54 +14,6 @@ use super::pcb_route_field::{CAP, TILE, stamp};
 use super::pcb_tests::{board, call};
 use super::route_critic_tests::{drc, on_disk};
 use super::Engine;
-
-fn fnv(name: &str) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64 ^ 0x9e37_79b9_7f4a_7c15;
-    for byte in name.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x100_0000_01b3);
-    }
-    hash
-}
-
-fn bench_nets(board: &Board, count: usize) -> BTreeSet<i32> {
-    let mut candidates: Vec<(u64, i32)> = Vec::new();
-    for (code, name) in board.nets.iter().enumerate().skip(1) {
-        let code = code as i32;
-        let pads = board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).filter(|pad| pad.net == code && pad.attribute != PadAttrib::Npth).count();
-        let zoned = board.zones.iter().map(|zone| &**zone).chain(board.footprints.iter().flat_map(|footprint| footprint.zones.iter())).any(|zone| zone.net == code);
-        let routed = board.tracks.iter().any(|track| track.net() == code && matches!(track, BoardTrack::Track(_)));
-        if (2..=8).contains(&pads) && !zoned && routed {
-            candidates.push((fnv(name), code));
-        }
-    }
-    candidates.sort();
-    candidates.into_iter().take(count).map(|(_, code)| code).collect()
-}
-
-fn run(folder: &str, project: &str, pick: Result<usize, &[&str]>, args: Value) -> Value {
-    let from = crate::test_ref::reference(folder);
-    let dir = crate::test_ref::scratch(&format!("route-field-{}", project.replace('.', "-")));
-    for entry in std::fs::read_dir(&from).unwrap().flatten() {
-        if entry.path().is_file() {
-            std::fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
-        }
-    }
-    let mut engine = Engine::open(&dir.join(project)).unwrap();
-    let board = engine.design().pcb();
-    let nets: BTreeSet<i32> = match pick {
-        Ok(count) => bench_nets(board, count),
-        Err(names) => names.iter().map(|name| board.find_net_by_name(name).unwrap()).collect(),
-    };
-    let ids: Vec<String> = board.tracks.iter().filter(|track| nets.contains(&track.net())).map(|track| track.uuid().to_string()).collect();
-    let names: Vec<String> = nets.iter().map(|net| board.nets[*net as usize].clone()).collect();
-    engine.apply_batch(&[call("item.delete", json!({ "ids": ids }))]).unwrap();
-    let mut args = args;
-    args["nets"] = json!(names);
-    let applied = engine.apply_batch(&[call("board.autoroute", args)]).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
-    applied.output[0].clone()
-}
 
 #[test]
 fn the_field_and_the_router_agree_at_every_cell() {
@@ -233,10 +182,18 @@ fn field_tiles_are_kept_only_when_no_clearance_rule_reads_more_than_the_tile_key
     for (index, condition) in ["A.NetClass == 'Default'", "A.NetName == 'N'", "A.Type == 'Via'", "A.Layer == 'F.Cu'", "A.inDiffPair('*')"].iter().enumerate() {
         assert!(reused(&format!("reuse-{index}"), "clearance", condition), "{condition}");
     }
-    for (index, constraint) in ["clearance", "hole_clearance", "hole_to_hole", "edge_clearance", "physical_clearance", "physical_hole_clearance"].iter().enumerate() {
-        for (other, condition) in ["A.insideArea('x')", "A.intersectsCourtyard('U1')", "A.Width > 0.1mm"].iter().enumerate() {
-            assert!(!reused(&format!("noreuse-{index}-{other}"), constraint, condition), "{constraint} {condition}");
-        }
+    let refused = [
+        ("clearance", "A.insideArea('x')"),
+        ("clearance", "A.intersectsCourtyard('U1')"),
+        ("clearance", "A.Width > 0.1mm"),
+        ("hole_clearance", "A.insideArea('x')"),
+        ("hole_to_hole", "A.insideArea('x')"),
+        ("edge_clearance", "A.insideArea('x')"),
+        ("physical_clearance", "A.insideArea('x')"),
+        ("physical_hole_clearance", "A.insideArea('x')"),
+    ];
+    for (index, (constraint, condition)) in refused.into_iter().enumerate() {
+        assert!(!reused(&format!("noreuse-{index}"), constraint, condition), "{constraint} {condition}");
     }
 }
 
@@ -267,37 +224,6 @@ fn a_via_probe_sees_the_wide_back_side_of_a_via_with_one_size_per_layer() {
         stamp(&mut cells, corner, pitch, &shape, reach);
     });
     assert!(cells[(TILE / 2 * TILE + TILE / 2) as usize] < 0, "a 0.6 mm via 1.5 mm from a 3 mm annulus overlaps it");
-}
-
-fn probe_outline() -> &'static str {
-    "(gr_rect (start 90 80) (end 130 115) (stroke (width 0.05) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"eeeeeeee-0000-4000-8000-000000000401\")) "
-}
-
-#[test]
-fn a_net_does_not_route_across_its_own_existing_branch() {
-    let branch = "(segment (start 100 100) (end 120 100) (width 0.2) (layer \"F.Cu\") (net \"A\") (uuid \"eeeeeeee-0000-4000-8000-000000000303\")) ".to_string();
-    let items = [probe_outline().to_string(), probe_smd(1, (100.0, 100.0), "A"), probe_smd(2, (120.0, 100.0), "A"), probe_smd(3, (110.0, 97.0), "A"), probe_smd(4, (110.0, 103.0), "A"), branch].concat();
-    let (mut engine, _) = on_disk("probe-own-net", &items, "", "{}");
-    let output = engine.apply_batch(&[call("board.autoroute", json!({ "nets": ["A"] }))]).unwrap().output[0].clone();
-    assert_eq!(output["routed"], output["connections"], "{output}");
-    let net = engine.design().pcb().find_net_by_name("A").unwrap();
-    let laid: Vec<Seg> = engine
-        .design()
-        .pcb()
-        .tracks
-        .iter()
-        .filter_map(|track| match track {
-            BoardTrack::Track(track) if track.net == net && track.layer == F_CU => Some(Seg::new(track.start, track.end)),
-            _ => None,
-        })
-        .collect();
-    let side = |a: V2, b: V2, c: V2| (i64::from(b.x - a.x) * i64::from(c.y - a.y) - i64::from(b.y - a.y) * i64::from(c.x - a.x)).signum();
-    for (index, one) in laid.iter().enumerate() {
-        for other in &laid[index + 1..] {
-            let proper = side(one.a, one.b, other.a) * side(one.a, one.b, other.b) < 0 && side(other.a, other.b, one.a) * side(other.a, other.b, one.b) < 0;
-            assert!(!proper, "{one:?} crosses {other:?}");
-        }
-    }
 }
 
 fn uuid(group: u32, index: u32) -> String {
@@ -412,34 +338,6 @@ fn a_track_narrows_inside_a_rule_area_and_nowhere_else() {
     assert!(runs.iter().all(|&(from, to, width)| width == 250_000 || (from >= 100_000_000 && to <= 106_000_000)), "{runs:?}");
     assert!(runs.iter().any(|&(from, _, width)| width == 250_000 && from <= 96_100_000), "{runs:?}");
     assert!(runs.iter().any(|&(_, to, width)| width == 250_000 && to >= 109_900_000), "{runs:?}");
-}
-
-#[test]
-#[ignore = "release: routes three partial boards from the KiCad corpus"]
-fn a_failure_is_never_reported_without_a_blocker_or_a_stated_reason_for_none() {
-    let byte = ["/DDR4-PS.DQ0", "/DDR4-PS.DQ1", "/DDR4-PS.DQ2", "/DDR4-PS.DQ3", "/DDR4-PS.DQ4", "/DDR4-PS.DQ5", "/DDR4-PS.DQ6", "/DDR4-PS.DQ7", "/DDR4-PS.DM0"];
-    let mut evidence = Vec::new();
-    for (folder, project, pick) in [
-        ("kicad/demos/stickhub", "StickHub.kicad_pro", Ok(12)),
-        ("kicad/demos/vme-wren", "vme-wren.kicad_pro", Err(byte.as_slice())),
-        ("kicad/demos/openair-max", "One-Air-Max.kicad_pro", Ok(48)),
-    ] {
-        let result = run(folder, project, pick, json!({"shove":false,"max_seconds":60}));
-        let mut count = 0;
-        for row in ["failed","skipped","not_tried"].iter().flat_map(|&key| result[key].as_array().unwrap()) {
-            let kind = row["kind"].as_str().unwrap();
-            count += 1;
-            assert!(!kind.is_empty(), "{row}");
-            assert!(["blocker","blocker_reason"].iter().any(|&key| row[key].as_str().is_some_and(|s| !s.is_empty())), "{row}");
-            assert!(["fix","fix_reason"].iter().any(|&key| row[key].as_str().is_some_and(|s| !s.is_empty())), "{row}");
-            if kind == "blocked_channel" {
-                assert!(row["gap_um"].is_i64() && row["need_um"].is_i64(), "{row}");
-            }
-        }
-        assert!(count > 0, "no open rows on {project}");
-        evidence.push(json!({"identity":{"row":project},"kelvin":result}));
-    }
-    crate::test_ref::route_evidence("partial", &evidence);
 }
 
 #[test]

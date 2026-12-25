@@ -664,12 +664,12 @@ pub fn run(args: &[&str]) -> ExitCode {
     let mut words = rest.iter();
     while let Some(&word) = words.next() {
         match word {
-            "--jobs" => wanted = words.next().map(|list| list.split(',').map(str::to_string).collect()).unwrap_or_default(),
+            "--jobs" => wanted = words.next().map(|list| list.split(',').map(str::to_owned).collect()).unwrap_or_default(),
             "--report" => report_only = true,
             "--resume" => resume = true,
             "--threads" => threads = words.next().map(|list| list.split(',').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default(),
             "--per-group" => per_group = words.next().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX),
-            list => filters = list.split(',').map(str::to_string).collect(),
+            list => filters = list.split(',').map(str::to_owned).collect(),
         }
     }
     if !report_only {

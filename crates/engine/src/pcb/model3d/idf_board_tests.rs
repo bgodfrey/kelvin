@@ -41,13 +41,6 @@ fn a_millimetre_board_from_kicad_keeps_its_units_and_lists_the_holes_of_the_boar
 }
 
 #[test]
-fn a_board_without_a_library_file_still_gives_its_outline_and_drills() {
-    let board = read_board(EXAMPLE, None).expect("the board reads without a library");
-    assert!(board.library.is_empty());
-    assert_eq!(board.outline.len(), 2);
-}
-
-#[test]
 fn the_plugin_loads_a_board_with_its_library_as_a_scene_with_the_board_the_components_and_the_holes() {
     let mut manager = PluginManager::default();
     let scene = manager.load_3d_model(&fixtures().join("idf_example.emn")).expect("the board loads");

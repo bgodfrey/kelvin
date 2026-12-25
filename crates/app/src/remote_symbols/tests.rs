@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
+use kelvin_engine::io_error::IoError;
 use kelvin_engine::oauth::token_store::{MemorySecretBackend, SecureTokenStore};
 use kelvin_engine::remote_provider::client::{HttpRequest, HttpResponse, RemoteProviderClient};
 use kelvin_engine::remote_provider::settings::RemoteProviderSettings;
@@ -34,7 +35,7 @@ fn provider_document(auth: serde_json::Value) -> String {
     .to_string()
 }
 
-pub(crate) fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<HttpResponse, String> {
+pub(crate) fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<HttpResponse, IoError> {
     let ok = |body: String| Ok(HttpResponse { status_code: 200, body });
     let url = request.url.as_str();
     if url.ends_with("/.well-known/kicad-remote-provider") {
@@ -47,7 +48,7 @@ pub(crate) fn answer(request: &HttpRequest, auth: serde_json::Value) -> Result<H
         REVOKED.lock().unwrap().push(request.body.clone());
         ok(String::new())
     } else {
-        Err(format!("Couldn't connect to {url}"))
+        Err(format!("Couldn't connect to {url}").into())
     }
 }
 

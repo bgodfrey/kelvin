@@ -42,7 +42,7 @@ pub fn open(s: &mut State, midpoint: bool) {
 }
 
 fn args_of(values: &Values, key: &str) -> Values {
-    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default();
     let number = |name: &str| values.get(name).and_then(Value::as_i64).unwrap_or(0);
     let mut args = Values::new();
     args.insert("id".into(), json!(text("id")));

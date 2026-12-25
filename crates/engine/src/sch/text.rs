@@ -92,8 +92,8 @@ impl TextBox {
 
     pub fn legacy_text_margin(&self) -> i32 {
         match self.layer {
-            TextBoxLayer::Device => ki_round(self.text.size.y as f64 * 0.8),
-            TextBoxLayer::Notes => ki_round(self.stroke.width as f64 / 2.0) + ki_round(self.text.size.y as f64 * 0.75),
+            TextBoxLayer::Device => ki_round(f64::from(self.text.size.y) * 0.8),
+            TextBoxLayer::Notes => ki_round(f64::from(self.stroke.width) / 2.0) + ki_round(f64::from(self.text.size.y) * 0.75),
         }
     }
 

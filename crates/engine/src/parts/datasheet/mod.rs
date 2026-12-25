@@ -60,7 +60,7 @@ fn choose<'a>(tables: &'a [PinTable], hint: &str) -> Result<Chosen<'a>, PartErro
             if !hint.is_empty() && !matches(label, hint) {
                 continue;
             }
-            if let Some(family) = Family::of(hint).or_else(|| label.split(',').find_map(|part| Family::of(part))) {
+            if let Some(family) = Family::of(hint).or_else(|| label.split(',').find_map(Family::of)) {
                 return Ok(Chosen { table, column, family });
             }
         }

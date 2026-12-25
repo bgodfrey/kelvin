@@ -9,6 +9,10 @@ impl Engine {
         self.route.lend(board)
     }
 
+    pub fn hurry_route(&self) {
+        self.route.hurry();
+    }
+
     pub fn lend_route_start(&mut self) -> Option<route_steps::RouteLoan> {
         if self.drafting() {
             return None;

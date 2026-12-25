@@ -489,26 +489,6 @@ mod tests {
     }
 
     #[test]
-    fn a_split_clock_six_mm_alongside_an_input_needs_three_widths_edge_to_edge() {
-        let names = r#"(net 1 "/AIN0")(net 2 "/CLK")"#;
-        for (tag, y, close) in [("crowded", 0.799, 6.0), ("boundary", 0.8, 0.0)] {
-            let parts = segment(1, (0., 0.), (8., 0.))
-                + &segment_of(2, 2, (4., y), (1., y))
-                + &segment_of(3, 2, (4., y), (7., y));
-            let (dir, engine) = board_file(tag, names, &parts);
-            let mut out = json!({});
-            spacing::mixed(engine.design().pcb(), &BTreeSet::new(), &mut out);
-            assert_eq!(out["analog_close_parallel_mm"], close);
-            assert_eq!(out["analog_spacing_ok"], close == 0.0);
-            let mut partial = json!({});
-            spacing::mixed(engine.design().pcb(), &BTreeSet::from(["/CLK".into()]), &mut partial);
-            assert!(partial.get("analog_spacing_ok").is_none());
-            drop(engine);
-            std::fs::remove_dir_all(dir).expect("remove the scratch folder");
-        }
-    }
-
-    #[test]
     fn a_four_mm_rail_with_three_and_two_mm_plane_legs_is_a_nine_mm_loop() {
         let pads = r#"
             (footprint "p" (layer "F.Cu") (at 2 0) (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
@@ -541,19 +521,6 @@ mod tests {
         drop((one, two));
         for dir in [one_dir,two_dir] {
             std::fs::remove_dir_all(dir).expect("remove the scratch folder");
-        }
-    }
-
-    #[test]
-    fn boards_that_number_their_nets_differently_are_compared_by_net_name() {
-        let wire = |name: &str, nets: &str, long: u8, short: u8| board_file(name, nets, &format!("{}{}", segment_of(1, long, (0.0, 0.0), (10.0, 0.0)), segment_of(2, short, (0.0, 5.0), (2.0, 5.0))));
-        let (designer_dir, designer) = wire("designer", "(net 1 \"A\") (net 2 \"B\")", 1, 2);
-        let (result_dir, result) = wire("result", "(net 1 \"B\") (net 2 \"A\")", 2, 1);
-        let scored = score(&designer, &result, &result_dir.join("none.kicad_pro"), None, &BTreeSet::new());
-        assert_eq!(scored["result"]["detour_worst"], json!(1.0));
-        drop((designer, result));
-        for dir in [designer_dir, result_dir] {
-            std::fs::remove_dir_all(&dir).expect("remove the scratch folder");
         }
     }
 

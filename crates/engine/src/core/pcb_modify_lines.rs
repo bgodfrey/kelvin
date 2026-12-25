@@ -214,7 +214,7 @@ impl Run {
                 let dist_start = (intersection - segment.a).euclidean_norm();
                 let dist_end = (intersection - segment.b).euclidean_norm();
                 let furthest = if dist_start < dist_end { segment.b } else { segment.a };
-                let new_end = get_clamped_coords_l(V2L::new(intersection.x as i64, intersection.y as i64), mm_to_iu(200.0) as u32);
+                let new_end = get_clamped_coords_l(V2L::new(i64::from(intersection.x), i64::from(intersection.y)), mm_to_iu(200.0) as u32);
                 let line = &mut self.lines[line];
                 line.modified = true;
                 (line.shape.base.start, line.shape.base.end) = (furthest, new_end);
@@ -302,10 +302,10 @@ fn modify_lines(commit: &mut Commit, args: &Args, routine: Routine) -> Result<()
     let (lines, removed) = selection(commit, args.ids("ids"))?;
     let count = lines.len();
     if matches!(routine, Routine::Extend) && count != 2 {
-        return Err(CommandError::argument("ids", "exactly two lines must be selected to extend them".to_string()));
+        return Err(CommandError::bad_argument("ids", "exactly two lines must be selected to extend them"));
     }
     if count < 2 {
-        return Err(CommandError::argument("ids", "a shape with at least two lines must be selected".to_string()));
+        return Err(CommandError::bad_argument("ids", "a shape with at least two lines must be selected"));
     }
     let mut run = Run { lines, added: Vec::new(), successes: 0 };
     for a in 0..count {
@@ -349,7 +349,7 @@ fn nonzero(args: &Args, name: &str) -> Result<i32, CommandError> {
     i32::try_from(args.int(name))
         .ok()
         .filter(|&value| value != 0)
-        .ok_or_else(|| CommandError::argument(name, "The value must not be 0 and must fit the board.".to_string()))
+        .ok_or_else(|| CommandError::bad_argument(name, "The value must not be 0 and must fit the board."))
 }
 
 fn fillet_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -363,6 +363,6 @@ fn chamfer_lines(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn dogbone_corners(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let radius = i32::try_from(args.int("radius")).map_err(|_| CommandError::argument("radius", "the radius does not fit a coordinate".to_string()))?;
+    let radius = i32::try_from(args.int("radius")).map_err(|_| CommandError::bad_argument("radius", "the radius does not fit a coordinate"))?;
     modify_lines(commit, args, Routine::Dogbone { radius, add_slots: args.bool("add_slots") })
 }

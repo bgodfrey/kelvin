@@ -238,7 +238,7 @@ fn symbol_field_move(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let id = args.id("id");
     let (doc, owner) = owner_of(commit, id)?;
     if matches!(owner, Owner::Symbol(_)) {
-        return Err(CommandError::argument("id", "a symbol has no Move Up and Move Down for its fields".to_string()));
+        return Err(CommandError::bad_argument("id", "a symbol has no Move Up and Move Down for its fields"));
     }
     let name = args.text("field");
     let Some(row) = owner.row_of(name) else {

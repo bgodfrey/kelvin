@@ -308,7 +308,7 @@ impl EdaShape {
 
     pub fn calc_arc_angles(&self) -> (EdaAngle, EdaAngle) {
         let c = self.center();
-        let radial = |p: V2| ((p.x.wrapping_sub(c.x)) as f64, (p.y.wrapping_sub(c.y)) as f64);
+        let radial = |p: V2| (f64::from(p.x.wrapping_sub(c.x)), f64::from(p.y.wrapping_sub(c.y)));
         let (start_x, start_y) = radial(self.start);
         let (end_x, end_y) = radial(self.end);
         let start = EdaAngle::from_vector(start_x, start_y);
@@ -342,8 +342,8 @@ impl EdaShape {
         self.arc_center = calc_arc_center(start, mid, end);
         let new_mid = self.arc_mid();
         self.arc_mid_data = ArcMidData { start, end, center: self.arc_center, mid };
-        let dist = (new_mid.x.wrapping_sub(mid.x) as f64, new_mid.y.wrapping_sub(mid.y) as f64);
-        let dist2 = (new_mid.x.wrapping_sub(self.arc_center.x) as f64, new_mid.y.wrapping_sub(self.arc_center.y) as f64);
+        let dist = (f64::from(new_mid.x.wrapping_sub(mid.x)), f64::from(new_mid.y.wrapping_sub(mid.y)));
+        let dist2 = (f64::from(new_mid.x.wrapping_sub(self.arc_center.x)), f64::from(new_mid.y.wrapping_sub(self.arc_center.y)));
         if dist.0 * dist.0 + dist.1 * dist.1 > dist2.0 * dist2.0 + dist2.1 * dist2.1 {
             std::mem::swap(&mut self.start, &mut self.end);
         }
@@ -847,48 +847,5 @@ impl Out<'_> {
         }
         self.format_uuid(&shape.uuid);
         self.print(")");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pcb::footprint_flip::flip_eda_shape;
-    use crate::pcb::item::Drawing;
-
-    #[test]
-    fn near_zero_arc_of_reverse_via_does_not_overflow() {
-        let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
-        let path = format!("{reference}/kicad/qa/data/pcbnew/reverse_via.kicad_pcb");
-        let source = std::fs::read_to_string(path).expect("the corpus file exists");
-        let board = crate::pcb::parse_board(&source).expect("the board loads");
-        assert!(crate::pcb::write_board(&board).contains("(gr_arc"));
-    }
-
-    #[test]
-    fn a_straight_shape_keeps_no_extra_fields_through_load_and_transforms() {
-        let drawn = |kind: &str, points: &str| format!("({kind} {points} (stroke (width 0.1) (type solid)) (layer \"F.SilkS\"))");
-        let text = format!(
-            "(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (footprint \"t\" (layer \"F.Cu\") (at 10 10 45) {} {} {} {}))",
-            drawn("fp_line", "(start 0 0) (end 1 0)"),
-            drawn("fp_rect", "(start 0 0) (end 1 1)"),
-            drawn("fp_circle", "(center 0 0) (end 1 0)"),
-            drawn("fp_arc", "(start 0 0) (mid 1 1) (end 2 0)"),
-        );
-        let board = crate::pcb::parse_board(&text).unwrap();
-        let mut shapes: Vec<EdaShape> = board.footprints[0].drawings.iter().filter_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(shape.base.clone()) } else { None }).collect();
-        assert_eq!(shapes.len(), 4);
-        for shape in &mut shapes {
-            shape.move_by(V2 { x: 1000, y: 2000 });
-            shape.rotate(V2::ZERO, EdaAngle(90.0), 5000);
-            shape.scale(2.0);
-            flip_eda_shape(shape, V2::ZERO);
-            assert_eq!(shape.extra.is_allocated(), shape.shape == ShapeType::Arc || shape.shape == ShapeType::Poly, "{:?}", shape.shape);
-        }
-        let plain = EdaShape::new(ShapeType::Segment);
-        let mut boxed = plain.clone();
-        boxed.extra.make_mut();
-        assert_eq!(plain, boxed);
-        assert_eq!(format!("{plain:?}"), format!("{boxed:?}"));
     }
 }

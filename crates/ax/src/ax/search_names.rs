@@ -1,4 +1,5 @@
-use super::{Detailed, Doc, Explained, compact, exact_entry_for, explained, facade, json, next_from_of};
+use super::facade::Need;
+use super::{Detailed, Doc, Explained, SearchArgs, best_of, compact, exact_entry_for, explained, facade, gist, json, next_from_of};
 
 pub(super) fn collection(name: &str) -> Option<facade::Kind> {
     let word = name.strip_prefix("board.").or_else(|| name.strip_prefix("pcb.")).unwrap_or(name);
@@ -18,7 +19,7 @@ pub(super) fn exact<'d>(docs: &'d [Doc], word: &str) -> Option<&'d Doc> {
             .find(|doc| doc.name.starts_with(char::is_uppercase) && doc.name.eq_ignore_ascii_case(name.trim()));
     }
     let name = word.strip_suffix("()").unwrap_or(word);
-    if word != name
+    if (word != name || name.contains('.') && !docs.iter().any(|doc| doc.name == name))
         && let Some(hit) = docs.iter().find(|doc| doc.name.strip_prefix("kelvin.") == Some(name))
     {
         return Some(hit);
@@ -87,7 +88,24 @@ pub(super) fn batch(docs: &[Doc], query: &str, from: usize, limit: usize, prose:
         showing,
         next_from,
         results,
+        also: Vec::new(),
     })
+}
+
+const ANSWERS_MOST: usize = 8;
+const ANSWER_BYTES: usize = 3_000;
+const ANSWERS_BYTES: usize = 7_000;
+const NEIGHBOURS: usize = 4;
+
+pub(super) fn answers(found: &[&Doc], asked: &[Need], recipe: Option<String>, needs: Vec<String>, args: &SearchArgs) -> Detailed {
+    let wanted = asked.iter().filter(|need| !need.limit).count();
+    let top: Vec<&Doc> = found.iter().copied().take(wanted.clamp(1, ANSWERS_MOST)).collect();
+    let (results, _) = within_budget(&top, if top.len() > 1 { ANSWERS_BYTES } else { ANSWER_BYTES }, args.prose);
+    let neighbours = args.limit.map_or(NEIGHBOURS, |limit| limit.saturating_sub(top.len()).min(super::SEARCH_LIMIT_MOST));
+    let also = if wanted > 1 { Vec::new() } else { found.iter().skip(top.len()).take(neighbours).map(|doc| format!("{}: {}", doc.name, gist(&doc.about))).collect() };
+    let unclear = |need: &&Need| need.limit || need.hits.is_empty() || need.read_as.is_some() || !need.choices.is_empty() || need.lookup_example().is_some() || wanted > 1 && need.hits.first().is_some_and(|doc| !doc.name.ends_with(need.text.trim()));
+    let needs = needs.into_iter().chain(asked.iter().filter(unclear).map(|need| best_of(need, need.lookup_example().is_none()))).collect();
+    Detailed { needs, recipe, matches: found.len(), showing: None, next_from: None, results, also }
 }
 
 const ENVELOPE_BYTES: usize = 400;

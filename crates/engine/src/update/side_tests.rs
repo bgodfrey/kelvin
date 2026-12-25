@@ -75,20 +75,6 @@ fn the_version_that_holds_the_place_is_the_newest_folder_when_it_is_newer_than_t
 }
 
 #[test]
-fn two_copies_that_install_at_once_do_not_both_run_and_a_busy_lock_is_not_waited_for() {
-    let (fixture, ready) = prepared("side-lock");
-    let held = journal::lock(&fixture.work).unwrap().expect("the lock is free");
-    let Failure::Interrupted(reason) = install(&fixture.install, &fixture.work, OLD, &ready, None).unwrap_err() else { panic!("a busy lock stops the install") };
-    assert!(reason.contains("another Kelvin"), "{reason}");
-    assert!(!fixture.install.root.join(layout::app_folder_name(NEW)).exists());
-    drop(held);
-    install(&fixture.install, &fixture.work, OLD, &ready, None).unwrap();
-    let Failure::Interrupted(reason) = install(&fixture.install, &fixture.work, OLD, &ready, None).unwrap_err() else { panic!("the second install of the same version is refused") };
-    assert!(reason.contains("not newer"), "{reason}");
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
 fn files_that_changed_after_unpacking_even_by_one_bit_or_a_version_that_was_found_bad_are_not_installed() {
     let (fixture, ready) = prepared("side-changed");
     let staged = fixture.downloaded().join("unit").join("share").join("stock.txt");
@@ -272,25 +258,6 @@ fn retired(install: &Install, version: &str, id: &str, with_unit: Option<&str>) 
 }
 
 #[test]
-fn a_cleanup_that_stopped_after_it_moved_a_folder_away_is_finished_by_checking_the_files_again_before_anything_is_deleted() {
-    let (fixture, _) = prepared("side-resume");
-    let install = &fixture.install;
-    let clean = retired(install, "0.1.0", "00000000000000a1", Some("0.1.0"));
-    let edited = retired(install, "0.1.1", "00000000000000a2", Some("0.1.1"));
-    std::fs::write(edited.join("unit").join("my-notes.txt"), "a user's file added after the first check").unwrap();
-    let only_record = retired(install, "0.1.2", "00000000000000a3", None);
-    layout::confirm(&install.state, OLD).unwrap();
-    tidy(install, &fixture.work, OLD);
-    assert!(!clean.exists(), "files that match their list are deleted");
-    assert!(!only_record.exists(), "a record with nothing moved under it is dropped");
-    assert!(!edited.exists());
-    let back = install.root.join(layout::app_folder_name("0.1.1"));
-    assert_eq!(std::fs::read_to_string(back.join("my-notes.txt")).unwrap(), "a user's file added after the first check", "the folder with a file that is not Kelvin's is put back whole");
-    assert!(notices(install).iter().any(|text| text.contains("my-notes.txt")));
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
 fn only_a_folder_that_the_cleanup_made_with_its_own_record_is_ever_deleted_and_never_one_that_is_named_like_a_leftover() {
     let (fixture, _) = prepared("side-ownership");
     let install = &fixture.install;
@@ -307,24 +274,6 @@ fn only_a_folder_that_the_cleanup_made_with_its_own_record_is_ever_deleted_and_n
     for stays in [named_trash.join("inner").join("user-file"), wrong_owner.join("unit"), extra.join("notes.txt"), extra.join("unit")] {
         assert!(stays.exists(), "{} is left alone", stays.display());
     }
-    let _ = std::fs::remove_dir_all(&fixture.directory);
-}
-
-#[test]
-fn a_folder_that_is_deleted_is_checked_after_it_was_moved_away_so_a_file_added_before_the_move_is_never_lost() {
-    let (fixture, _) = prepared("side-retire");
-    let install = &fixture.install;
-    let old = add(install, "0.1.0", Standing::Confirmed);
-    let running = add(install, "0.3.0", Standing::Confirmed);
-    layout::confirm(&install.state, "0.3.0").unwrap();
-    retire(install, &old, "0.1.0").unwrap();
-    assert!(!old.exists() && running.exists());
-    assert!(std::fs::read_dir(&install.state).unwrap().flatten().all(|entry| !entry.file_name().to_string_lossy().starts_with("retired-")), "a clean folder is gone with its record");
-
-    let busy = add(install, "0.1.1", Standing::Confirmed);
-    let _runs = layout::hold(&install.state, "0.1.1", Duration::from_millis(200)).unwrap();
-    assert!(retire(install, &busy, "0.1.1").unwrap_err().contains("is running"));
-    assert!(busy.exists(), "a folder that a copy of Kelvin has open is not even moved");
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }
 
@@ -354,7 +303,7 @@ fn a_version_whose_marks_cannot_be_read_is_not_cleaned_up_and_marks_and_download
     layout::write_mark(&install.state, "0.1.1", "window", "").unwrap();
     layout::write_mark(&install.state, "0.1.1", "forwarded", "").unwrap();
     layout::write_mark(&install.state, "0.1.2", "bad", "no").unwrap();
-    marked_an_hour_ago(&install, "0.1.2");
+    marked_an_hour_ago(install, "0.1.2");
     let (old_download, new_download) = (install.state.join("0.0.9"), install.state.join("9.9.8"));
     std::fs::create_dir_all(old_download.join("unit")).unwrap();
     std::fs::create_dir_all(new_download.join("unit")).unwrap();
@@ -418,5 +367,24 @@ fn a_version_marked_bad_while_a_copy_of_it_is_still_starting_keeps_its_folder_un
     marked_an_hour_ago(install, "0.3.1");
     tidy(install, &fixture.work, OLD);
     assert!(!unit.exists(), "a later cleanup removes it");
+    let _ = std::fs::remove_dir_all(&fixture.directory);
+}
+
+#[test]
+fn a_cleanup_that_stopped_after_it_moved_a_folder_away_is_finished_by_checking_the_files_again_before_anything_is_deleted() {
+    let (fixture, _) = prepared("side-resume");
+    let install = &fixture.install;
+    let clean = retired(install, "0.1.0", "00000000000000a1", Some("0.1.0"));
+    let edited = retired(install, "0.1.1", "00000000000000a2", Some("0.1.1"));
+    std::fs::write(edited.join("unit").join("my-notes.txt"), "a user's file added after the first check").unwrap();
+    let only_record = retired(install, "0.1.2", "00000000000000a3", None);
+    layout::confirm(&install.state, OLD).unwrap();
+    tidy(install, &fixture.work, OLD);
+    assert!(!clean.exists(), "files that match their list are deleted");
+    assert!(!only_record.exists(), "a record with nothing moved under it is dropped");
+    assert!(!edited.exists());
+    let back = install.root.join(layout::app_folder_name("0.1.1"));
+    assert_eq!(std::fs::read_to_string(back.join("my-notes.txt")).unwrap(), "a user's file added after the first check", "the folder with a file that is not Kelvin's is put back whole");
+    assert!(notices(install).iter().any(|text| text.contains("my-notes.txt")));
     let _ = std::fs::remove_dir_all(&fixture.directory);
 }

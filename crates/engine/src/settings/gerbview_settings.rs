@@ -11,7 +11,7 @@ settings_struct! {
         param appearance_show_border_and_titleblock: bool = Param::new("appearance.show_border_and_titleblock", false),
         param appearance_show_dcodes: bool = Param::new("appearance.show_dcodes", false),
         param appearance_show_negative_objects: bool = Param::new("appearance.show_negative_objects", false),
-        param appearance_page_type: String = Param::new("appearance.page_type", "GERBER".to_string()),
+        param appearance_page_type: String = Param::text("appearance.page_type", "GERBER"),
         param appearance_show_page_limit: bool = Param::new("appearance.show_page_limit", false),
         param appearance_mode_opacity_value: f64 = Param::new("appearance.mode_opacity_value", 0.6),
         param system_drill_file_history: Vec<String> = Param::new("system.drill_file_history", Vec::<String>::new()),

@@ -10,9 +10,7 @@ The user raised the cap of child agents from seven to eight on 2026-11-21 for th
 2. Read the hand-over of lane interchange: `docs/progress/lane-interchange.md`, heading `## For the orchestrator`, and `docs/progress/ipc-api.md`.
 3. The scope `ipc-api` moves to you from lane interchange with its rows in `docs/parity` (stream `ipc-api`), the crate `crates/api`, the gates `xtask/src/kipy.rs` with `kipy_calls.py`, `kipy_plugin.py` and `xtask/fixtures/kipy/`, and `xtask/src/api.rs` with the folder `xtask/src/api`. Lane interchange keeps the importers and version control and touches these files no more.
 
-## Build directory on drive D (since 2026-11-22 00:20)
-
-The relay's ruling of 2026-11-22 00:22: the start mode below is lifted. Your build directory is `D:/kelvin/build/target-plugins` (not `C:/kelvin-build/target-plugins`; read this path wherever the brief names the other). Every cargo command: `CARGO_TARGET_DIR=D:/kelvin/build/target-plugins TMP=C:/kelvin-build/tmp-plugins TEMP=C:/kelvin-build/tmp-plugins KICAD_CLI=D:/KiCad/bin/kicad-cli.exe cargo ...`. Rule 33 b of `lanes.md` gives the limits of drive D (floor 60 GB free, two engine builds at one time; a third waits and is then refused: run it again). Your first build is cold: about 7 minutes for the engine test program and 12 minutes for the app; build the app only when a row needs it. The whole brief applies now: step 0 item 3 (the scope `ipc-api` with the Rust side moves to you; lane interchange writes its hand-over), scopes 1 and 2, and `compare.py` gets its `xtask` command. Use the `kelvin` program of your own build from then on; the copy in `C:/kelvin-build/plugins-bin` is for the time before your first build ends. Write the time of each edit loop (`cargo te <filter>` after an engine or API edit) in your reports: if a loop takes more than 3 minutes, say so under `## For the orchestrator`.
+## For the orchestrator`.
 
 ## Start mode: no build directory (2026-11-21 23:20 to 2026-11-22 00:20; lifted, kept for the record)
 

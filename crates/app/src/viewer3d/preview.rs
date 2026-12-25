@@ -57,6 +57,13 @@ impl Preview3d {
         self.running.is_some()
     }
 
+    pub(super) fn stop_drawing(&mut self) {
+        self.running = None;
+        self.built = None;
+        self.moving = false;
+        self.failed = Some("An error stopped the 3D preview.".to_owned());
+    }
+
     pub(super) fn forget_models(&mut self) {
         self.cache = None;
         self.running = None;
@@ -147,12 +154,12 @@ fn fitted_camera(window: [i32; 2], built: &Built) -> TrackBall {
 
 fn sphere(min: [f32; 3], max: [f32; 3]) -> ([f32; 3], f32) {
     let center = [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0, (min[2] + max[2]) / 2.0];
-    let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
-    (center, 0.5 * (size[0] * size[0] + size[1] * size[1] + size[2] * size[2]).sqrt())
+    let [size_x, size_y, size_z] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+    (center, 0.5 * (size_x * size_x + size_y * size_y + size_z * size_z).sqrt())
 }
 
-fn fit_factor(window: [i32; 2], radius: f32) -> f32 {
-    let aspect = if window[0] > 0 && window[1] > 0 { window[0] as f32 / window[1] as f32 } else { 1.6 };
+fn fit_factor([width, height]: [i32; 2], radius: f32) -> f32 {
+    let aspect = if width > 0 && height > 0 { width as f32 / height as f32 } else { 1.6 };
     let tan_v = 22.5f32.to_radians().tan();
     let fit_tan = tan_v.min(tan_v * aspect);
     let dist = radius / (fit_tan * FILL);
@@ -168,14 +175,14 @@ impl State {
         self.start_preview(lib_id, footprint);
     }
 
-    pub(super) fn start_preview(&mut self, key: &str, footprint: Option<Result<Footprint, String>>) {
+    pub(crate) fn start_preview(&mut self, key: &str, footprint: Option<Result<Footprint, String>>) {
         let viewer = &mut self.viewer3d;
         viewer.preview.running = None;
         viewer.preview.built = None;
         viewer.preview.failed = None;
         viewer.preview.lib_id = key.to_owned();
         if !viewer.settings_loaded {
-            viewer.cfg = appearance::load_settings();
+            viewer.cfg = appearance::load_settings(viewer.look.studio);
             viewer.settings_loaded = true;
         }
         let chrome = self.theme.c.ground.premul_srgb(1.0);
@@ -217,6 +224,7 @@ impl State {
     pub fn take_footprint_3d(&mut self, now: f64) -> bool {
         let received = self.take_preview_result(now);
         self.refresh_models_preview();
+        self.refresh_footprint_editor_3d();
         received
     }
 

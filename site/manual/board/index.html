@@ -80,6 +80,21 @@
 <p>By default a track leaves and enters a pad straight along one of the pad&#39;s axes, for one track width past the pad edge, before it bends. For a pad that is turned by an angle that is not a multiple of 45 degrees, the bend after that stub can be shallower than 45 degrees. To turn this off, clear <strong>Leave and enter pads straight</strong> in <strong>Interactive Router Settings...</strong> (<code>Ctrl+Shift+,</code>), or run <strong>Straight pad exits</strong> to switch it. The routing readout shows <strong>Straight pad exits</strong> or <strong>Free pad exits</strong>. The setting belongs to the router session: Kelvin writes it to no board, project or settings file, and the command line router and agents start with it on.</p>
 <p>You can also switch router modes directly with <strong>Router Shove Mode</strong>, <strong>Router Walkaround Mode</strong>, and <strong>Router Highlight Mode</strong>.</p>
 <p>To route a selected connection directly, press <code>Shift+X</code> (<strong>Route Selected</strong>), or press <code>Shift+E</code> to route it from the other end. To adjust an existing track, select it and press <code>D</code> (<strong>Drag 45 Degree Mode</strong>) or <code>G</code> (<strong>Drag Free Angle</strong>). To remove copper from a selected track, press <code>Backspace</code> (<strong>Unroute Segment</strong>) or <code>Shift+Delete</code> (<strong>Delete Full Track</strong>).</p>
+<h3 id="route-several-traces-at-once">Route several traces at once</h3>
+<p>Select pads, or the loose ends of tracks, on two or more nets and press <code>X</code>. The traces leave together as one ribbon of 2 to 64 traces, in an order in which none of them cross, and follow the pointer with the spacing your rules ask for.</p>
+<ul class="dots">
+<li><strong>Draw the path:</strong> Each click fixes a point of the path. <code>Backspace</code> takes the last point back.</li>
+<li><strong>Change layer:</strong> Press <code>V</code>. Every trace gets its via in a staggered bank, and the click that places the bank carries the ribbon on to the other layer.</li>
+<li><strong>Finish:</strong> While you hold still, Kelvin draws the rest of the way as a dashed path. Press <code>F</code> to lay exactly what is shown, or bring the ribbon to its pads and click.</li>
+</ul>
+<p>A ribbon is laid as a whole or not at all, and one undo removes it. When it cannot reach its pads, the readout says why: there is no room, the pads are on another layer, or they are in another order and traces would cross. In shove mode the ribbon pushes other tracks aside once you hold still.</p>
+<p>The dashed path also appears for a single track, and <code>F</code> takes it there too. Scripts and agents route a ribbon with the command <code>board.route_ribbon</code>.</p>
+<h3 id="drag-parts-and-pairs-with-their-tracks">Drag parts and pairs with their tracks</h3>
+<ul class="dots">
+<li><strong>A part:</strong> Select a footprint and press <code>D</code>. Its tracks follow, and tracks and vias in the way move aside. Hold <code>Alt</code> to push other parts aside as well. Locked items stay where they are.</li>
+<li><strong>A differential pair:</strong> Press <code>D</code> on one of its tracks. Both tracks move together and keep their gap. To drag only one of them, press <code>G</code>.</li>
+</ul>
+<p>If there is no room, the drag stops at the last position that keeps your rules. Kelvin also checks the copper when you hold still and before you drop it. If the drag would have broken a clearance or opened a connection, it goes back to the last clean position.</p>
 <h3 id="tune-length">Tune length</h3>
 <p>Run <strong>Route &gt; Tune Length of a Single Track</strong> (<code>7</code>), <strong>Tune Length of a Differential Pair</strong> (<code>8</code>), or <strong>Tune Skew of a Differential Pair</strong> (<code>9</code>) to add meanders to a track. Press <code>1</code> and <code>2</code> to increase and decrease meander spacing, and <code>3</code> and <code>4</code> to increase and decrease amplitude. Run <strong>Length Tuning Settings</strong> (<code>Ctrl+L</code>) to open the tuner settings.</p>
 <h3 id="optimize-tracks">Optimize tracks</h3>
@@ -92,7 +107,8 @@
 <p>Differential pair lines, lines with arcs and locked tracks stay as they are. One undo step reverts the whole run. When nothing improves, Kelvin says that nothing changed. An agent runs the same command through the edit tools and its change goes through review like any other edit. The command line version is <code>kelvin pcb optimize-tracks</code> in <a href="/manual/command-line/#edit-a-board-from-the-shell">Command line</a>.</p>
 <h3 id="autoroute">Autoroute</h3>
 <p>Run <strong>Attempt Finish Selected (Autoroute)</strong> (<code>Shift+F</code>) to open the <strong>Autoroute</strong> tab in the bottom panel. It routes the whole board, the selected items, or a list of nets in the background. You can stop a run while it is working, inspect routed and failed connections, choose which nets to keep, and press <strong>Keep</strong> (<code>Ctrl+Enter</code>) or <strong>Discard</strong> (<code>Ctrl+Backspace</code>). One undo removes everything the run added. Existing tracks and vias stay in place unless you allow Kelvin to move them.</p>
-<p>The autorouter uses through vias and targets small and medium two-layer boards and selected nets. Dense or multilayer boards can leave connections open, and Kelvin does not plan BGA escapes. Check its report, refill zones, and run DRC before fabrication. See the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/release/0.2.0-router.md" rel="noopener">router guide</a> for the full checks and limits.</p>
+<p>When you route the whole board, Kelvin plans every net together and lets nets trade places until none of them overlap. It plans the way out of BGA and QFN chips and keeps differential pairs side by side. Every route passes Kelvin&#39;s design rules before you see it.</p>
+<p>Very dense boards can still leave connections open, and boards with thousands of connections can run into the time limit. Kelvin uses through vias only. Check the report, refill zones, and run DRC before fabrication. See the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/release/0.2.4-router.md" rel="noopener">router guide</a> for the full checks and limits.</p>
 <h2 id="zones">Zones</h2>
 <ul class="dots">
 <li>To draw a filled zone, choose <strong>Zone</strong> in the tool strip or press <code>Alt+Z</code>.</li>
@@ -123,6 +139,14 @@
 <li><strong>Footprints and libraries:</strong> Run <strong>Inspect &gt; Compare Footprint with Library</strong> to check a placed footprint against its library, or <strong>Tools &gt; Update Footprints from Library...</strong> to refresh footprints. Press <code>Ctrl+E</code> (<strong>Open in Footprint Editor</strong>) to open the selected footprint in the footprint editor.</li>
 <li><strong>Ratsnest:</strong> The ratsnest shows unrouted connections as thin lines. Control it with <strong>Show Ratsnest</strong>, <strong>Curved Ratsnest Lines</strong>, and <strong>Local Ratsnest</strong> (for one footprint). Run <strong>Hide Net in Ratsnest</strong> and <strong>Show Net in Ratsnest</strong> to hide or restore one net&#39;s lines.</li>
 </ul>
+<h2 id="crosstalk-between-two-traces">Crosstalk between two traces</h2>
+<p>Select a trace that switches, <code>Shift</code>-click a quiet one, and press <strong>Estimate Crosstalk</strong> in the inspector. Kelvin finds where the two run side by side, marks those stretches on the board, and estimates the noise that arrives at the quiet trace&#39;s input. <strong>Swap</strong> estimates the other direction.</p>
+<ul class="dots">
+<li><strong>Your circuit:</strong> The voltage step, rise time, drivers and input capacitance start as guesses. Type the values from your datasheets and the estimate follows. A slower edge or a wider gap lowers the noise.</li>
+<li><strong>SPICE model:</strong> <strong>Save SPICE Model...</strong> writes the coupled traces as a subcircuit for ngspice. <code>A1</code> and <code>A2</code> are the ends of the switching trace, <code>B1</code> and <code>B2</code> the ends of the quiet one, and <code>REF</code> is the plane.</li>
+<li><strong>What it covers:</strong> Straight tracks on the top or bottom layer over one poured plane. Vias, arcs, inner layers and stretches with other copper between the traces are left out, and the inspector says how much. Solder mask and pours beside the traces are left out too.</li>
+</ul>
+<p>An agent or script asks for the same numbers with <code>kelvin.query(&quot;board.crosstalk&quot;, {aggressor: &quot;CLK&quot;, victim: &quot;ADC_IN&quot;})</code>.</p>
 <h2 id="x-ray-voltage-loss-current-and-heat">X-ray: voltage loss, current and heat</h2>
 <p>Run <strong>X-ray</strong> from the command palette on a routed board to see how much voltage each part loses on its way from the supply, where the copper is crowded, and where the board gets warm. <code>Esc</code> closes it.</p>
 <ul class="dots">

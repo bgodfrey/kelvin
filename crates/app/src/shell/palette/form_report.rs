@@ -105,7 +105,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
                 .on_press(move |s: &mut State| select_row(s, at))
         });
         let missing = group.missing.iter().map(|words| text(words.clone()).font(ty::LABEL).color(c.warning).wrap().w_full());
-        col().key(format!("details-{}", group.name)).gap(8.0).w_full().child(text(group.name.clone()).font(ty::LABEL_STRONG).color(c.ink)).children(rows).children(missing)
+        col().key(format!("details-{}", group.name)).gap(8.0).w_full().child(text(&group.name).font(ty::LABEL_STRONG).color(c.ink)).children(rows).children(missing)
     };
     let panel = col()
         .key("arg-details")
@@ -116,7 +116,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
         .shrink()
         .min_h(0.0);
     crate::shell::chrome::scrolled(panel)
-        .child(parts::section_heading(c, details.title.clone()))
+        .child(parts::section_heading(c, &details.title))
         .children(details.table.as_ref().map(|table| table_panel(table, c)))
         .children(details.groups.iter().map(group))
 }
@@ -124,7 +124,7 @@ fn details_panel(details: &Details, c: &Colors) -> El {
 fn table_panel(table: &Table, c: &Colors) -> El {
     let cells = |cells: [&str; 4], strong: bool| {
         row().gap(12.0).w_full().children(cells.into_iter().map(|cell| {
-            let words = text(cell.to_owned()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(if strong { c.ink_muted } else { c.ink }).wrap().w_full();
+            let words = text(cell).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(if strong { c.ink_muted } else { c.ink }).wrap().w_full();
             el().grow(1.0).w(0.0).min_w(0.0).child(words)
         }))
     };
@@ -155,7 +155,7 @@ fn report_panel(form: &Form, c: &Colors) -> Option<El> {
     }
     if let Some(log) = form.export.as_ref().and_then(|export| export.log.as_ref()) {
         let title = form.export.as_ref().and_then(|export| export.spec.job).map_or("Report", |job| job.report);
-        let lines: Vec<El> = log.iter().map(|line| text(line.trim_end().to_owned()).font(ty::LABEL).color(c.ink).wrap().w_full()).collect();
+        let lines = log.iter().map(|line| text(line.trim_end()).font(ty::LABEL).color(c.ink).wrap().w_full());
         let well = col().key("arg-messages").w_full().h(DIALOG_MESSAGES_H * 2.0).px(crate::theme::step::S2H).py(8.0).gap(4.0).fill(c.well).radius(radius::ROW).border(0.5, c.edge);
         let well = crate::shell::chrome::scrolled(well).role("log").label(title).children(lines);
         return Some(col().px(space::DIALOG_PAD).py(crate::theme::step::S2H).gap(crate::theme::step::S1H).child(parts::section_heading(c, title)).child(well));
@@ -299,7 +299,7 @@ fn filter_chip(form: &Form, index: usize, name: &'static str, c: &Colors) -> Opt
         .focusable(true)
         .role("radio")
         .checked(on)
-        .label(label.clone())
+        .label(&label)
         .motion(motion::FAST)
         .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
         .on_press(move |s: &mut State| {

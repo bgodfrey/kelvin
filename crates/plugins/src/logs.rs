@@ -55,7 +55,7 @@ impl LogSink {
             logs.files_untracked = true;
             return;
         }
-        logs.files.insert(path.to_string(), removed);
+        logs.files.insert(path.to_owned(), removed);
     }
 
     pub fn files(&self) -> BTreeMap<String, bool> {

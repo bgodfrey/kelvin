@@ -75,14 +75,14 @@ pub fn stroke(shape: &StrokeShape, style: LineStyle, width: i32, ratios: &DashRa
             }
             let mut element = 0;
             let mut remaining = strokes[0];
-            for pair in points.windows(2) {
-                let seg = V2D::from(pair[1] - pair[0]);
+            for &[a, b] in points.array_windows() {
+                let seg = V2D::from(b - a);
                 let seg_length = seg.euclidean_norm();
                 if seg_length == 0.0 {
                     continue;
                 }
                 let step = seg / seg_length;
-                let mut start = V2D::from(pair[0]);
+                let mut start = V2D::from(a);
                 let mut walked = 0.0;
                 while walked < seg_length {
                     let length = remaining.min(seg_length - walked);

@@ -1,20 +1,9 @@
 // Port of KiCad 10.0.8 common/io/cadstar/cadstar_archive_parser.cpp (LoadArchiveFile and the attribute helpers).
 
-use std::fmt;
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::lexer::{Lexer, Tok};
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct IoError(pub String);
-
-impl fmt::Display for IoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for IoError {}
 
 pub type Result<T> = std::result::Result<T, IoError>;
 
@@ -28,23 +17,23 @@ pub struct XNode {
 }
 
 pub fn missing_node(nodename: &str, location: &str) -> IoError {
-    IoError(format!("Missing node '{nodename}' in '{location}'"))
+    IoError::new(format!("Missing node '{nodename}' in '{location}'"))
 }
 
 pub fn unknown_node(nodename: &str, location: &str) -> IoError {
-    IoError(format!("Unknown node '{nodename}' in '{location}'"))
+    IoError::new(format!("Unknown node '{nodename}' in '{location}'"))
 }
 
 pub fn missing_parameter(param: &str, location: &str) -> IoError {
-    IoError(format!("Missing Parameter '{param}' in '{location}'"))
+    IoError::new(format!("Missing Parameter '{param}' in '{location}'"))
 }
 
 pub fn unknown_parameter(param: &str, location: &str) -> IoError {
-    IoError(format!("Unknown Parameter '{param}' in '{location}'"))
+    IoError::new(format!("Unknown Parameter '{param}' in '{location}'"))
 }
 
 pub fn parsing_error(param: &str, location: &str) -> IoError {
-    IoError(format!("Unable to parse '{param}' in '{location}'"))
+    IoError::new(format!("Unable to parse '{param}' in '{location}'"))
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -116,7 +105,7 @@ pub fn decode_windows_1252(bytes: &[u8]) -> String {
 }
 
 fn not_valid() -> IoError {
-    IoError("The selected file is not valid or might be corrupt!".to_string())
+    IoError::new("The selected file is not valid or might be corrupt!")
 }
 
 pub fn load_archive_file(text: &str, file_type_identifier: &str) -> Result<XNode> {
@@ -125,7 +114,7 @@ pub fn load_archive_file(text: &str, file_type_identifier: &str) -> Result<XNode
     let mut root: Option<XNode> = None;
     let mut cadstar_file_check_done = false;
     loop {
-        let tok = lexer.next_tok().map_err(|e| IoError(e.message))?;
+        let tok = lexer.next_tok().map_err(|e| IoError::new(e.message))?;
         match tok {
             Tok::Eof => break,
             Tok::Right => {
@@ -140,7 +129,7 @@ pub fn load_archive_file(text: &str, file_type_identifier: &str) -> Result<XNode
                 }
             }
             Tok::Left => {
-                lexer.next_tok().map_err(|e| IoError(e.message))?;
+                lexer.next_tok().map_err(|e| IoError::new(e.message))?;
                 let name = lexer.text().to_string();
                 match stack.last_mut() {
                     Some(parent) => parent.attrs.push(name.clone()),
@@ -179,7 +168,7 @@ pub fn to_long(text: &str) -> Option<i64> {
     }
     let magnitude: i128 = digits.parse().ok()?;
     let value = if negative { -magnitude } else { magnitude };
-    if value < i32::MIN as i128 || value > i32::MAX as i128 {
+    if value < i128::from(i32::MIN) || value > i128::from(i32::MAX) {
         return None;
     }
     Some(value as i64)

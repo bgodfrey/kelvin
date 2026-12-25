@@ -52,7 +52,7 @@ impl Side {
     pub(super) fn layers(self) -> Vec<PcbLayerId> {
         let copper = self.copper();
         let side = if copper == F_CU { Lset::front_mask() } else { Lset::back_mask() };
-        let mut layers = side.or(Lset::of(&[EDGE_CUTS])).seq();
+        let mut layers: Vec<PcbLayerId> = side.or(Lset::of(&[EDGE_CUTS])).seq().collect();
         layers.sort_by_key(|&layer| layer != copper);
         layers
     }
@@ -79,7 +79,7 @@ pub(super) fn scope_focus(engine: &Engine, args: &mut RenderArgs) -> Result<(), 
     {
         let copper = board.footprints[i as usize].layer;
         let silk = if copper == B_CU { B_SILKS } else { F_SILKS };
-        args.layers = [copper, silk, EDGE_CUTS].map(|layer| layer.standard_name()).into();
+        args.layers = [copper, silk, EDGE_CUTS].map(kelvin_engine::pcb::layer::PcbLayerId::standard_name).into();
     }
     args.view = Some(view);
     args.focus = Some(name.to_owned());
@@ -121,7 +121,7 @@ pub(super) fn render_3d(engine: &Engine, args: &RenderArgs, size: u32, save: Opt
     let mut reporter = Reporter::default();
     let Some(traced) = trace_picture_owned(&job, (**shared).clone(), &board_file, &mut reporter) else {
         let why = reporter.messages.iter().filter(|(severity, _)| *severity == Severity::Error).map(|(_, message)| message.trim()).filter(|message| !message.is_empty()).collect::<Vec<_>>().join("; ");
-        let cause = if why.is_empty() { "the 3D picture could not be rendered".to_string() } else { format!("the 3D picture could not be rendered: {why}") };
+        let cause = if why.is_empty() { "the 3D picture could not be rendered".to_owned() } else { format!("the 3D picture could not be rendered: {why}") };
         return Err(AxError::new(Fault::Refused, None, cause, "run kelvin pcb render in a shell, or open the board in the 3D viewer"));
     };
     let pixels = (traced.size[0], traced.size[1]);
@@ -153,13 +153,15 @@ pub(super) fn layers_view(shown: &[PcbLayerId], numbers: bool) -> ViewOptions {
 
 pub(super) fn render_library(engine: &Engine, views: &mut Views, args: &RenderArgs, size: u32, save: Option<SaveSpec>, show: bool, footprint: bool) -> Result<(Picture, Vec<u8>), AxError> {
     let view_name = if footprint { "footprint" } else { "symbol" };
+    let named = args.focus.as_ref().filter(|focus| args.of.is_none() && focus.contains(':')).map(|focus| RenderArgs { of: Some(focus.clone()), focus: None, ..args.clone() });
+    let args = named.as_ref().unwrap_or(args);
     plain_view(args, if footprint { "a footprint picture" } else { "a symbol picture" })?;
     let Some(of) = args.of.as_deref() else {
         return Err(AxError::argument("of", format!("a {view_name} view names its library part"), "pass of: \"Lib:Name\""));
     };
     let (nickname, name) = split_lib_id(of).map_err(|error| AxError::argument("of", format!("{of:?} is not a library name: {error}"), "pass of as \"Lib:Name\", such as \"Device:R\""))?;
     let (design, libraries) = (engine.design(), engine.libraries());
-    let gone = || LibraryError::NoSuchItem { library: nickname.to_string(), name: name.to_string() };
+    let gone = || LibraryError::NoSuchItem { library: nickname.to_owned(), name: name.to_owned() };
     let package = || {
         if !footprint {
             return None;
@@ -198,5 +200,5 @@ pub(super) fn render_library(engine: &Engine, views: &mut Views, args: &RenderAr
     let png = gpu.png(&mut preview.scene, &preview.camera, (size, size));
     let rendered = [(size, png, (size, size))];
     let Delivered { pixels: shown, png, saved } = deliver(&rendered, size, size, show, save.as_ref(), (size, size), [0.0; 4])?;
-    Ok((Picture { view: if footprint { View::Footprint } else { View::Symbol }, sheet: None, box_mm: [0.0; 4], size: [shown.0, shown.1], revision: engine.revision(), drawn: vec![of.to_string()], saved }, png))
+    Ok((Picture { view: if footprint { View::Footprint } else { View::Symbol }, sheet: None, box_mm: [0.0; 4], size: [shown.0, shown.1], revision: engine.revision(), drawn: vec![of.to_owned()], saved }, png))
 }

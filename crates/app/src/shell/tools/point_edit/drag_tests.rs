@@ -44,20 +44,15 @@ impl Drag {
         (self.window.0 + x, self.window.1 + y)
     }
 
-    fn wait(&mut self, seconds: f32) {
-        let mut t = 0.0;
-        while t < seconds {
-            self.rt.frame(1.0 / 60.0);
-            t += 1.0 / 60.0;
-        }
-    }
-
-    fn drag(&mut self, press_off_by: [f32; 2], hold: f32, steps: u32, per_step: f32) {
+    fn drag(&mut self, press_off_by: [f32; 2], hold: f64, steps: u32, per_step: f32) {
         let (x, y) = self.pointer_at([self.handle[0] + press_off_by[0], self.handle[1] + press_off_by[1]]);
         self.rt.pointer_move(x, y);
         self.rt.frame(1.0 / 60.0);
         self.rt.pointer_down(x, y);
-        self.wait(hold);
+        if hold > 0.0 {
+            self.rt.frame(1.0 / 60.0);
+            self.rt.frame(hold);
+        }
         for step in 1..=steps {
             self.rt.pointer_move(x + per_step * step as f32, y + per_step * step as f32);
             self.rt.frame(1.0 / 60.0);

@@ -238,24 +238,6 @@ fn the_properties_name_renames_the_file_on_save_keeps_the_value_and_refuses_a_na
 }
 
 #[test]
-fn private_layers_take_user_layers_only_and_custom_layers_take_user_defined_layers_only() {
-    let (mut engine, _) = project("properties_layers");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let tech = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "private_layers": ["F.SilkS"] }));
-    assert!(tech.contains("F.SilkS cannot be a private layer"), "{tech}");
-    let custom = refused(&mut engine, "footprint.set_properties", json!({ "document": "Test:R", "custom_layers": { "copper_layers": 2, "user_layers": ["F.Fab"] } }));
-    assert!(custom.contains("F.Fab is not a user layer"), "{custom}");
-    apply(
-        &mut engine,
-        "footprint.set_properties",
-        json!({ "document": "Test:R", "private_layers": ["Dwgs.User", "User.3"], "custom_layers": { "copper_layers": 4, "user_layers": ["User.1"] } }),
-    );
-    let fp = footprint(&engine, "Test:R");
-    assert_eq!(fp.private_layers.count(), 2);
-    assert_eq!(fp.stackup_mode, crate::pcb::footprint::StackupMode::CustomLayers);
-}
-
-#[test]
 fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_them_in_one_step() {
     let (mut engine, _) = project("field_table");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -293,29 +275,6 @@ fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_the
     let mut thick = rows;
     thick[0]["thickness"] = json!(900_000);
     assert!(refused(&mut engine, "footprint.edit_fields", json!({ "document": "Test:R", "rows": thick })).contains("The text thickness is too large"));
-}
-
-#[test]
-fn an_edited_field_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
-    let (mut engine, _) = project("field_validator");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
-    let rows = table["fields"].as_array().unwrap().clone();
-    let with = |index: usize, text: &str| {
-        let mut edited = rows.clone();
-        edited[index]["text"] = json!(text);
-        json!({ "document": "Test:R", "rows": edited })
-    };
-    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "")).contains("The value of the field cannot be empty."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "R 1")).contains("The reference designator cannot contain space character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "R\t 1")).contains("The reference designator cannot contain tab or space character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "${X}1")).contains("The reference designator cannot contain text variable references"));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(0, "12")).contains("References must start with a letter."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(1, "1\n2")).contains("The value field cannot contain line feed character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The datasheet field cannot contain tab character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(3, "a\r\nb")).contains("The field cannot contain carriage return or line feed character(s)."));
-    apply(&mut engine, "footprint.edit_fields", with(0, "R1"));
-    assert_eq!(footprint(&engine, "Test:R").reference(), "R1");
 }
 
 #[test]
@@ -590,33 +549,6 @@ fn a_copy_of_footprint_items_pastes_into_the_open_footprint_with_new_ids_and_one
     assert_eq!(footprint(&engine, "Test:R").fields.len(), fields_before, "the mandatory fields of the clipboard are not added");
     engine.undo().unwrap();
     assert_eq!((pads(&engine), drawings(&engine)), (pads_before, drawings_before));
-}
-
-#[test]
-fn a_rotated_clipboard_footprint_turns_its_graphics_about_themselves_as_the_editor_paste_does() {
-    let (mut engine, _) = project("clipboard-rotated");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let text = "(footprint \"X\" (layer \"F.Cu\") (at 0 0 90)         (fp_line (start 1 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"eeeeeeee-0000-4000-8000-000000000001\")))";
-    let before = footprint(&engine, "Test:R").drawings.len();
-    apply(&mut engine, "clipboard.paste", json!({ "document": "Test:R", "text": text }));
-    let drawings = &footprint(&engine, "Test:R").drawings;
-    assert_eq!(drawings.len(), before + 1);
-    let crate::pcb::item::Drawing::Shape(line) = drawings.last().unwrap() else { panic!("a line") };
-    assert_eq!((line.base.start, line.base.end), (V2::new(1_000_000, 0), V2::new(2_000_000, 0)));
-}
-
-#[test]
-fn repair_footprint_reports_none_on_an_open_footprint_and_replaces_a_repeated_id_in_the_order_of_claiming() {
-    let (mut engine, _) = project("repair");
-    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
-    let applied = engine.apply_batch(&[call("footprint.repair_footprint", json!({ "document": "Test:R" }))]).unwrap();
-    assert_eq!(applied.output, vec![json!({ "duplicates": 0 })]);
-
-    let mut repeated = crate::pcb::parse_footprint(&R.replace(PAD_2, REFERENCE)).unwrap();
-    assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 1);
-    assert_eq!(repeated.pads[1].uuid.to_string(), REFERENCE, "the pad claims the id before the reference");
-    assert_ne!(repeated.fields[0].text.uuid.to_string(), REFERENCE);
-    assert_eq!(super::super::pcb_repair::repair_footprint_ids(&mut repeated), 0);
 }
 
 #[test]

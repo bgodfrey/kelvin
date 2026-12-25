@@ -94,18 +94,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_lookahead_may_sit_anywhere_in_a_pattern() {
-        let matches = |pattern: &str, text: &str| Matcher::new(pattern).unwrap().matches(text);
-        assert!(matches("^A(?!B)C", "ACx"));
-        assert!(!matches("^A(?!B)C", "ABC"));
-        assert!(!matches("^A(?!B)C", "AXC"));
-        assert!(matches("^(?!SOP-18)SOP", "SOP-8"));
-        assert!(!matches("^(?!SOP-18)SOP", "SOP-18"));
-        assert!(matches("^X(?!(?:1|2)_)\\d", "X3"));
-        assert!(!matches("^X(?!(?:1|2)_)\\d", "X2_"));
-    }
-
-    #[test]
     fn the_community_table_corrects_common_packages() {
         let rotation = |name: &str| lookup(name, "").map(|c| c.rotation);
         assert_eq!(rotation("SOT-23"), Some(180.0));

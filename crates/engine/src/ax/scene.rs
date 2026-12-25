@@ -342,7 +342,7 @@ impl Scene {
         let mut narrowed = Narrowed::default();
         let mut examined: Arc<HashSet<Kiid>> = Arc::default();
         let kept_layers = match (&diff.tracks, &diff.footprints) {
-            (Some(tracks), Some(footprints)) => Some(LayersCarry { previous: base.layers.clone(), same_drawings: std::ptr::eq(&*base.source.drawings, &*prepared.drawings), tracks: tracks.clone(), footprints: footprints.clone() }),
+            (Some(tracks), Some(footprints)) => Some(LayersCarry { previous: base.layers.clone(), same_drawings: std::ptr::eq(&raw const *base.source.drawings, &raw const *prepared.drawings), tracks: tracks.clone(), footprints: footprints.clone() }),
             _ => None,
         };
         let kept_courtyards: Vec<Option<Arc<Courtyard>>> = match &diff.footprints {
@@ -631,7 +631,7 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
     }
     let mut changes = Vec::new();
     let (mut before, mut after) = (Vec::new(), Vec::new());
-    let footprints = paired(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b)?;
+    let footprints = paired(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&raw const **a, &raw const **b) || **a == **b)?;
     for (was, now) in footprints {
         let mut change = Change { nets: Some(Vec::new()), boxes: Vec::new(), items: Vec::new(), part_or_zone: true, full: false, touch: Touch::ANYTHING };
         for (board, footprint, side) in [(old, was, &mut before), (new, now, &mut after)] {
@@ -647,7 +647,7 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
         }
         changes.push(change);
     }
-    if !std::ptr::eq(&*old.tracks, &*new.tracks) {
+    if !std::ptr::eq(&raw const *old.tracks, &raw const *new.tracks) {
         for (was, now) in paired(&old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b)? {
             let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, track)| Some(track_bbox(board, track?))).collect();
             before.extend(was.map(BoardTrack::uuid));
@@ -660,7 +660,7 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
     }
     if !crate::pcb::shared::Shared::all_ptr_eq(&old.zones, &new.zones) {
         for (was, now) in paired(&old.zones, &new.zones, unique, |zone| zone.uuid, |a, b| a == b)? {
-            let full = [was, now].into_iter().flatten().any(|zone| zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer));
+            let full = [was, now].into_iter().flatten().any(|zone| zone.is_rule_area || zone.layers.seq().any(outline_layer));
             before.extend(was.map(|zone| zone.uuid));
             after.extend(now.map(|zone| zone.uuid));
             let items = [was, now].into_iter().flatten().map(|zone| zone.uuid).collect();
@@ -668,7 +668,7 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
             changes.push(Change { nets, boxes: [was, now].into_iter().flatten().map(|zone| zone_bbox(zone)).collect(), items, part_or_zone: true, full, touch: Touch::ANYTHING });
         }
     }
-    if !std::ptr::eq(&*old.drawings, &*new.drawings) {
+    if !std::ptr::eq(&raw const *old.drawings, &raw const *new.drawings) {
         for (was, now) in paired(&old.drawings, &new.drawings, unique, Drawing::uuid, |a, b| a == b)? {
             let full = [was, now].into_iter().flatten().any(|drawing| outline_layer(drawing.layer()));
             let boxes = [(old, was), (new, now)].into_iter().filter_map(|(board, drawing)| drawing_bbox(board, None, drawing?)).collect();
@@ -687,8 +687,8 @@ fn changes(old: &Board, new: &Board, unique: bool) -> Option<Diff> {
     if shares_a_uuid(old, &before) || shares_a_uuid(new, &after) {
         return None;
     }
-    let footprints = aligned(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&**a, &**b) || **a == **b);
-    let tracks = if std::ptr::eq(&*old.tracks, &*new.tracks) { Some(Vec::new()) } else { aligned(&old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b) };
+    let footprints = aligned(&old.footprints, &new.footprints, unique, |footprint| footprint.uuid, |a, b| std::ptr::eq(&raw const **a, &raw const **b) || **a == **b);
+    let tracks = if std::ptr::eq(&raw const *old.tracks, &raw const *new.tracks) { Some(Vec::new()) } else { aligned(&old.tracks, &new.tracks, unique, BoardTrack::uuid, |a, b| a == b) };
     Some(Diff { changes, footprints, tracks })
 }
 
@@ -705,13 +705,13 @@ fn shares_a_uuid(board: &Board, changed: &[Kiid]) -> bool {
             entry.2 += 1;
         }
     };
-    for footprint in board.footprints.iter() {
+    for footprint in &board.footprints {
         count(footprint.uuid);
         each_child_id(BoardRef::Footprint(footprint), &mut count);
     }
     board.tracks.iter().for_each(|track| count(track.uuid()));
     board.zones.iter().for_each(|zone| count(zone.uuid));
-    for drawing in board.drawings.iter() {
+    for drawing in &board.drawings {
         count(drawing.uuid());
         each_child_id(BoardRef::Drawing(drawing), &mut count);
     }

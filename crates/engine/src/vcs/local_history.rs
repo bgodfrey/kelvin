@@ -285,19 +285,58 @@ impl LocalHistory {
         self.git.run(&["update-index", "--add", "--cacheinfo", &format!("100644,{blob},{path}")]).map(drop)
     }
 
+    fn batch_status<'a>(&self, paths: &'a [String]) -> Option<BTreeSet<&'a str>> {
+        if paths.len() < 2 {
+            return None;
+        }
+        let mut names = BTreeMap::new();
+        let mut args = vec!["status", "--porcelain", "--ignored", "-z", "--"];
+        for path in paths {
+            if path.split('/').any(|part| matches!(part, "" | "." | "..")) || path.contains('\u{fffd}') {
+                return None;
+            }
+            if names.insert(path.to_lowercase(), path.as_str()).is_some_and(|previous| previous != path.as_str()) {
+                return None;
+            }
+            args.push(path);
+        }
+        let output = self.git.output(&args).ok().filter(|output| output.status.success())?;
+        let status = std::str::from_utf8(&output.stdout).ok()?;
+        let mut changed = BTreeSet::new();
+        if !status.is_empty() {
+            for row in status.strip_suffix('\0')?.split('\0') {
+                match row.get(..3)? {
+                    "?? " | "!! " | " M " | " D " | " T " | "M  " | "A  " | "D  " | "T  " | "MM " | "AM " => {}
+                    _ => return None,
+                }
+                let path = &row[3..];
+                let &name = names.get(&path.to_lowercase())?;
+                if name != path {
+                    return None;
+                }
+                changed.insert(name);
+            }
+        }
+        Some(changed)
+    }
+
     fn stage_changes(&self, files: &[PathBuf], held: &[(String, String)], title: &str, over: Option<&str>) -> Result<Option<String>, ()> {
+        let paths: Vec<_> = files.iter().map(|file| self.relative(file)).collect();
+        let changed = self.batch_status(&paths);
         let mut wanted = Vec::new();
-        for file in files {
-            let relative = self.relative(file);
-            let status = self.git.try_run(&["status", "--porcelain", "--ignored", "-z", "--", &relative]);
-            if status.is_none_or(|status| !status.is_empty()) {
+        for relative in &paths {
+            let include = match &changed {
+                Some(names) => names.contains(relative.as_str()),
+                None => self.git.try_run(&["status", "--porcelain", "--ignored", "-z", "--", relative]).is_none_or(|status| !status.is_empty()),
+            };
+            if include {
                 wanted.push(relative);
             }
         }
         if wanted.is_empty() && held.is_empty() {
             return Ok(None);
         }
-        let existing: Vec<&str> = wanted.iter().map(String::as_str).filter(|path| self.project.join(path).is_file()).collect();
+        let existing: Vec<&str> = wanted.into_iter().map(String::as_str).filter(|path| self.project.join(path).is_file()).collect();
         if !existing.is_empty() {
             let mut args = vec!["add", "--force", "--"];
             args.extend(&existing);

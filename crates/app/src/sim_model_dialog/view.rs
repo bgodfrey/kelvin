@@ -325,7 +325,7 @@ fn params_list(d: &SimModelDialog, c: &Colors) -> El {
                 .child(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted).w(56.0).truncate().help_when_truncated(unit.to_owned()));
             let label = col().grow(1.0).min_w(0.0)
                 .child(text(label.clone()).font(ty::LABEL).color(c.ink).truncate().help_when_truncated(label))
-                .children((!hint.is_empty()).then(|| text(hint.clone()).font(ty::LABEL).color(c.ink_muted).wrap()));
+                .children((!hint.is_empty()).then(|| text(hint).font(ty::LABEL).color(c.ink_muted).wrap()));
             sections.push(parts::field_row(label, control, false).px(16.0).py(4.0));
         }
     }

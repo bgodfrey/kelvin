@@ -13,12 +13,14 @@ use crate::kiid::Kiid;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::item::Drawing;
-use crate::pcb::layer::{Lset, PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
+use crate::pcb::layer::{Lset, PcbLayerId, B_CU, F_CU};
 use crate::pcb::track::ViaType as BoardViaType;
 use crate::project::layer_pairs::{LayerPair, LayerPairSettings};
 use crate::project::project_file::ProjectFile;
 
+use super::ghost::GhostFinder;
+use super::maze::Patience;
+use super::part_dragger::PartDragger;
 use super::pns_router::{DM_ANY, DM_FREE_ANGLE, RouterState};
 use super::pns_item::{BoardItemRef, ItemId, ItemKey, ItemRef, NetHandle, ANY_T, ARC_T, MK_LOCKED, SEGMENT_T, SOLID_T, VIA_T};
 use super::pns_drag_algo::DragAlgo;
@@ -35,11 +37,17 @@ use super::pns_via::ViaType;
 
 mod events;
 mod field;
+mod ghost;
 mod meter;
 mod optimize;
+mod pair;
+mod parts;
+mod ribbon;
 
 use events::{idle_layer_event, prepare_interactive, update_end_item, on_track_via_size_changed, switch_layer_on_via_placement, update_sizes_after_router_event, handle_layer_switch, blocking_item};
 
+pub use super::ghost::GhostEffort;
+pub use super::maze::Patience as RoutePatience;
 pub use field::FieldProbe;
 pub use meter::{RouteMeter, RouteNear, RouteNet};
 pub use optimize::{OptimizeEffort, OptimizeOptions, OptimizeReport};
@@ -89,8 +97,11 @@ struct ToolState {
     highlight: Vec<NetHandle>,
     dragged_footprints: Vec<Kiid>,
     drag_start: V2,
+    moved_parts: Option<Vec<(Kiid, V2)>>,
     dirty: bool,
     vias_at_least_board_minimum: bool,
+    ghosts: GhostFinder,
+    patience: Patience,
 }
 
 pub struct RouterTool {
@@ -124,11 +135,14 @@ impl RouterTool {
             original_active_layer: F_CU,
             dirty: false,
             vias_at_least_board_minimum: false,
+            ghosts: GhostFinder::default(),
+            patience: Patience::default(),
             start_with_via: false,
             layer_pairs,
             highlight: Vec::new(),
             dragged_footprints: Vec::new(),
             drag_start: V2::default(),
+            moved_parts: None,
         };
         let mut tool = RouterTool { base, state };
         tool.change_settings(|settings| {
@@ -382,7 +396,7 @@ impl RouterTool {
         })
     }
 
-    pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool, warp_cursor: bool) -> Result<(), RouteFailure> {
+    pub fn start_drag(&mut self, at: V2, items: &[Kiid], free_angle: bool, warp_cursor: bool, together: bool) -> Result<(), RouteFailure> {
         self.with(|iface, router, state| {
             let board = iface.board();
             let Some(first) = items.first() else {
@@ -394,6 +408,7 @@ impl RouterTool {
                 return Err(RouteFailure::new("Only tracks, vias and footprints can be dragged.", at));
             }
             state.dirty = true;
+            router.follow_a_hand();
             for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, *first) {
                 router.get_world_mut().base_mut(id).unmark(MK_LOCKED);
             }
@@ -411,13 +426,7 @@ impl RouterTool {
                     return Err(RouteFailure::new("Footprints can be dragged only with other footprints.", at));
                 }
                 for footprint in &footprints {
-                    let parts = footprint
-                        .pads
-                        .iter()
-                        .map(|pad| pad.uuid)
-                        .chain(footprint.zones.iter().map(|zone| zone.uuid))
-                        .chain(footprint.drawings.iter().filter(|drawing| matches!(drawing.layer(), EDGE_CUTS | MARGIN) || drawing.layer().is_copper()).map(Drawing::uuid));
-                    for uuid in parts {
+                    for uuid in parts::copper_of(footprint) {
                         for id in router.get_world().find_items_by_uuid(super::pns_node::World::ROOT, uuid) {
                             to_drag.add(id);
                         }
@@ -452,13 +461,23 @@ impl RouterTool {
 
             state.mouse = at;
             let mode = if free_angle { DM_ANY | DM_FREE_ANGLE } else { DM_ANY };
-            if !router.start_dragging_set(start, to_drag, mode) {
+            let tidy = first_is_footprint && router.settings().mode() != PnsMode::MarkObstacles;
+            let started = if tidy {
+                let bodies = parts::bodies(router.get_world(), footprints.iter().copied());
+                let dragged = bodies.len();
+                router.start_dragging_parts(start, PartDragger::new(super::pns_node::World::ROOT, bodies, dragged))
+            } else {
+                together && router.start_dragging_bundle(start, &to_drag) || router.start_dragging_set(start, to_drag, mode)
+            };
+            state.moved_parts = tidy.then(Vec::new);
+            if !started {
                 state.start_item = None;
                 return Err(RouteFailure::new(router.failure_reason(), start));
             }
             state.dragged_footprints = if first_is_footprint { footprints.iter().map(|footprint| footprint.uuid).collect() } else { Vec::new() };
             state.drag_start = start;
-            state.highlight = closest.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()).into_iter().collect();
+            let bundled = matches!(router.get_dragger(), Some(DragAlgo::Bundle(_))).then(|| router.get_current_nets());
+            state.highlight = bundled.unwrap_or_else(|| closest.map(|id| router.get_world().item(id).net()).filter(|net| !net.is_null()).into_iter().collect());
             router.move_to(start, None);
             Ok(())
         })
@@ -471,6 +490,7 @@ impl RouterTool {
             }
             state.mouse = at;
             update_end_item(iface, router, state);
+            router.settle(&RoutePatience::default());
             router.fix_route(state.end_snap, state.end_item, false, force_commit)
         });
         self.commit_and_finish();
@@ -501,6 +521,7 @@ impl RouterTool {
             state.mouse = to;
             update_end_item(iface, router, state);
             router.move_to(state.end_snap, state.end_item);
+            state.moved_parts = router.part_dragger_mut().map(|dragger| dragger.offsets());
         });
     }
 
@@ -588,13 +609,19 @@ impl RouterTool {
             state.end_item = None;
             state.highlight.clear();
             state.dragged_footprints.clear();
+            state.moved_parts = None;
             state.active_layer = state.original_active_layer;
         });
     }
 
     pub fn footprint_drag(&self) -> Option<(&[Kiid], V2)> {
         let state = &self.state;
-        (!state.dragged_footprints.is_empty()).then(|| (state.dragged_footprints.as_slice(), state.end_snap - state.drag_start))
+        let first = state.dragged_footprints.first()?;
+        let offset = match &state.moved_parts {
+            Some(moved) => moved.iter().find(|(uuid, _)| uuid == first).map_or(V2::ZERO, |(_, offset)| *offset),
+            None => state.end_snap - state.drag_start,
+        };
+        Some((state.dragged_footprints.as_slice(), offset))
     }
 
     pub fn undo_segment(&mut self) -> Option<V2> {

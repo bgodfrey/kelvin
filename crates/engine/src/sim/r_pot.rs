@@ -8,19 +8,19 @@ use super::value::{self, ValueType};
 
 pub fn param_infos() -> Vec<Arc<ParamInfo>> {
     let r = ParamInfo {
-        name: "r".to_string(),
+        name: "r".into(),
         value_type: ValueType::String,
-        unit: "Ω".to_string(),
+        unit: "Ω".into(),
         category: Category::Principal,
-        description: "Resistance".to_string(),
+        description: "Resistance".into(),
         ..ParamInfo::default()
     };
     let pos = ParamInfo {
-        name: "pos".to_string(),
+        name: "pos".into(),
         value_type: ValueType::Float,
         category: Category::Principal,
-        default_value: "0.5".to_string(),
-        description: "Wiper position".to_string(),
+        default_value: "0.5".into(),
+        description: "Wiper position".into(),
         ..ParamInfo::default()
     };
     vec![Arc::new(r), Arc::new(pos)]

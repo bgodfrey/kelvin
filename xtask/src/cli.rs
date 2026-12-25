@@ -58,7 +58,7 @@ fn subcommand_names(help: &str) -> Vec<String> {
         .skip_while(|line| *line != "Subcommands:")
         .skip(1)
         .take_while(|line| !line.trim().is_empty())
-        .filter_map(|line| line.split_whitespace().next().map(str::to_string))
+        .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
         .collect()
 }
 

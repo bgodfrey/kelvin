@@ -86,12 +86,34 @@ fn copy_demo_as(name: &str, folder: &str) -> PathBuf {
     target
 }
 
+fn small_project() -> PathBuf {
+    let dir = folder("mcp-small");
+    let sheet = |uuid: &str, items: &str| format!("(kicad_sch (version 20250114) (generator \"eeschema\") (generator_version \"9.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols) {items})\n");
+    let wire = |y: &str, uuid: &str| format!("(wire (pts (xy 50.8 {y}) (xy 63.5 {y})) (stroke (width 0) (type default)) (uuid \"{uuid}\"))");
+    let property = |name: &str, value: &str, y: u32| format!("(property \"{name}\" \"{value}\" (at 101.6 {y} 0) (effects (font (size 1.27 1.27))))");
+    let child = format!(
+        "(sheet (at 101.6 50.8) (size 20.32 10.16) (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"aaaaaaaa-0000-4000-8000-0000000000c1\") {} {})",
+        property("Sheetname", "child", 50),
+        property("Sheetfile", "child.kicad_sch", 62),
+    );
+    let root = format!("{} {} {child}", wire("50.8", "aaaaaaaa-0000-4000-8000-0000000000d1"), wire("76.2", "aaaaaaaa-0000-4000-8000-0000000000d2"));
+    let note = "(text \"note\" (exclude_from_sim no) (at 50.8 50.8 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid \"aaaaaaaa-0000-4000-8000-0000000000e1\"))";
+    let square = "(pts (xy 100 100) (xy 120 100) (xy 120 120) (xy 100 120))";
+    let track = "(segment (start 130 110) (end 135 110) (width 0.25) (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000b1\"))";
+    let zone = format!("(zone (net \"\") (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000f1\") (hatch edge 0.5) (connect_pads (clearance 0.5)) (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon {square}) (filled_polygon (layer \"F.Cu\") {square}))");
+    let board = format!("(kicad_pcb (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user)) (gr_rect (start 80 80) (end 160 140) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000a1\")) {track} {zone})\n");
+    std::fs::write(dir.join("t.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(dir.join("t.kicad_sch"), sheet("aaaaaaaa-0000-4000-8000-000000000001", &root)).unwrap();
+    std::fs::write(dir.join("child.kicad_sch"), sheet("aaaaaaaa-0000-4000-8000-000000000002", note)).unwrap();
+    std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
+    dir
+}
+
 #[test]
-fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
-    let dir = copy_demo("complex_hierarchy");
-    let project = dir.join("complex_hierarchy.kicad_pro");
-    let root = dir.join("complex_hierarchy.kicad_sch");
-    let original = std::fs::read(&root).unwrap();
+fn an_agent_opens_changes_undoes_and_saves_a_project() {
+    let dir = small_project();
+    let project = dir.join("t.kicad_pro");
+    let root = dir.join("t.kicad_sch");
     let mut client = Client::start(&project);
 
     client.request("initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -110,12 +132,12 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert!(names.iter().all(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')));
 
     let summary = client.call("open", json!({ "path": project })).unwrap();
-    assert_eq!(summary["project"], "complex_hierarchy");
+    assert_eq!(summary["project"], "t");
     assert_eq!(client.call("summary", json!({})).unwrap()["documents"], summary["documents"]);
     let documents: Vec<&str> = summary["documents"].as_array().unwrap().iter().map(|doc| doc["document"].as_str().unwrap()).collect();
-    assert_eq!(documents, ["complex_hierarchy.kicad_sch", "ampli_ht.kicad_sch", "complex_hierarchy.kicad_pcb"]);
+    assert_eq!(documents, ["t.kicad_sch", "child.kicad_sch", "t.kicad_pcb"]);
 
-    let wires = client.call("items", json!({ "document": "complex_hierarchy.kicad_sch", "kind": "wire", "limit": 2 })).unwrap();
+    let wires = client.call("items", json!({ "document": "t.kicad_sch", "kind": "wire", "limit": 2 })).unwrap();
     let first = wires["items"][0]["id"].as_str().unwrap().to_string();
     let second = wires["items"][1]["id"].as_str().unwrap().to_string();
     let calls = json!([
@@ -130,7 +152,7 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     let applied = client.call("apply_batch", json!({ "calls": calls })).unwrap();
     assert_eq!(applied["revision"], 1);
     assert_eq!(applied["diff"], preview["diff"]);
-    assert_eq!(applied["diff"]["removed"][0], json!({ "document": "complex_hierarchy.kicad_sch", "id": second, "kind": "wire" }));
+    assert_eq!(applied["diff"]["removed"][0], json!({ "document": "t.kicad_sch", "id": second, "kind": "wire" }));
     assert!(client.call("item", json!({ "id": second })).unwrap_err().contains("is no longer in the design"));
 
     let failed = client.call("apply_batch", json!({ "calls": [
@@ -143,22 +165,21 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     assert_eq!(undone["revision"], 2);
     assert_eq!(undone["diff"]["added"][0]["id"], second.as_str());
     let written = client.call("save", json!({})).unwrap();
-    let mut files: Vec<&str> = written["written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    files.sort_unstable();
-    assert_eq!(files, ["ampli_ht.kicad_sch", "complex_hierarchy.kicad_sch"], "a sheet change writes every sheet, as eeschema's SaveProject does");
-    let original_text = String::from_utf8_lossy(&original).replace("\r\n", "\n");
-    let platform_line_ends = kelvin_engine::richio::text_mode(&original_text);
-    assert_eq!(std::fs::read_to_string(&root).unwrap(), platform_line_ends);
+    let files: Vec<&str> = written["written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(files.contains(&"t.kicad_sch") && files.contains(&"child.kicad_sch"), "a sheet change writes every sheet, as eeschema's SaveProject does: {files:?}");
+    let saved_root = std::fs::read_to_string(&root).unwrap();
+    for restored in ["(xy 50.8 50.8) (xy 63.5 50.8)", "(xy 50.8 76.2) (xy 63.5 76.2)"] {
+        assert!(saved_root.contains(restored), "{restored} is not in {saved_root}");
+    }
 
-    let child = dir.join("ampli_ht.kicad_sch");
-    let notes = client.call("items", json!({ "document": "ampli_ht.kicad_sch", "kind": "text", "limit": 1 })).unwrap();
+    let notes = client.call("items", json!({ "document": "child.kicad_sch", "kind": "text", "limit": 1 })).unwrap();
     let note = notes["items"][0]["id"].as_str().unwrap().to_string();
     let moved = client.call("item_move", json!({ "ids": [note], "dy": -2_540_000 })).unwrap();
     assert_eq!(moved["diff"]["modified"][0]["kind"], "text");
     client.call("save", json!({})).unwrap();
-    assert_eq!(std::fs::read_to_string(&root).unwrap(), platform_line_ends, "the unchanged sheet is written with the same content");
-    let ampli_ht = String::from_utf8_lossy(&std::fs::read(reference_file("ampli_ht.kicad_sch")).unwrap()).replace("\r\n", "\n");
-    assert_ne!(std::fs::read_to_string(&child).unwrap(), kelvin_engine::richio::text_mode(&ampli_ht));
+    assert_eq!(std::fs::read_to_string(&root).unwrap(), saved_root, "the unchanged sheet is written with the same content");
+    let saved_child = std::fs::read_to_string(dir.join("child.kicad_sch")).unwrap();
+    assert!(saved_child.contains("(at 50.8 48.26 0)"), "{saved_child}");
 
     client.call("open", json!({ "path": project })).unwrap();
     let reopened = client.call("item", json!({ "id": note })).unwrap();
@@ -167,46 +188,16 @@ fn an_agent_opens_changes_undoes_and_saves_a_demo_project() {
     let start = format!("(at {} {} ", mm(before["x"].as_i64().unwrap()), mm(before["y"].as_i64().unwrap() - 2_540_000));
     assert!(text.contains(&start), "{start} is not in {text}");
 
-    let board = dir.join("complex_hierarchy.kicad_pcb");
-    let footprints = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
-    let footprint = footprints["items"][0]["id"].as_str().unwrap().to_string();
-    let zero = client.call("item_move", json!({ "ids": [footprint], "dx": 0 })).unwrap();
-    assert_eq!(zero["diff"], json!({"added":[], "modified":[], "removed":[]}), "an unchanged footprint must not regenerate a teardrop");
-    client.call("item_move", json!({ "ids": [footprint], "dx": 1_000_000 })).unwrap();
-    client.call("item_move", json!({ "ids": [footprint], "dx": -1_000_000 })).unwrap();
+    let board = dir.join("t.kicad_pcb");
+    let original_board = std::fs::read(&board).unwrap();
+    client.call("item_move", json!({ "ids": ["aaaaaaaa-0000-4000-8000-0000000000b1"], "dx": -20_000_000 })).unwrap();
     let stale = client.call("save", json!({})).unwrap_err();
     assert!(stale.contains("DRC used stale copper"), "{stale}");
+    assert_eq!(std::fs::read(&board).unwrap(), original_board, "a held save writes nothing");
     client.call("zone_fill_dirty", json!({})).unwrap();
-    assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));
-    let board_original = std::fs::read(&board).unwrap();
-    let moved = client.call("item_move", json!({ "ids": [footprint], "dx": 1_000_000 })).unwrap();
-    assert_eq!(
-        moved["diff"]["modified"],
-        json!([
-            { "document": "complex_hierarchy.kicad_pcb", "id": footprint, "kind": "footprint" },
-            { "document": "complex_hierarchy.kicad_pcb", "id": "42671f6f-c2e7-0389-0d4f-54aa4165dee0", "kind": "zone" },
-        ])
-    );
-    assert_eq!(moved["diff"]["added"], json!([]));
-    assert_eq!(moved["diff"]["removed"], json!([]));
-    let listed = client.call("items", json!({ "document": "complex_hierarchy.kicad_pcb", "kind": "footprint", "limit": 1 })).unwrap();
-    assert_eq!(listed["items"][0]["x"].as_i64().unwrap(), footprints["items"][0]["x"].as_i64().unwrap() + 1_000_000);
-    client.call("item_move", json!({ "ids": [footprint], "dx": 200_000_000 })).unwrap();
-    let held = client.call("save", json!({})).unwrap_err();
-    assert!(held.contains("connections are open"), "{held}");
-    assert_eq!(std::fs::read(&board).unwrap(), board_original, "a held save writes nothing");
-    client.call("undo", json!({})).unwrap();
-    client.call("undo", json!({})).unwrap();
-    client.call("board_set_page_settings", json!({ "title": "saved by the legacy tool" })).unwrap();
-    assert_eq!(client.call("save", json!({})).unwrap()["written"], json!(["complex_hierarchy.kicad_pcb"]));
-    assert_ne!(std::fs::read(&board).unwrap(), board_original);
-    client.call("undo", json!({})).unwrap();
-    client.call("save", json!({})).unwrap();
-    assert_eq!(std::fs::read(&board).unwrap(), board_original);
-}
-
-fn reference_file(name: &str) -> PathBuf {
-    PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/demos/complex_hierarchy").join(name)
+    let written = client.call("save", json!({})).unwrap();
+    assert!(written["written"].as_array().unwrap().contains(&json!("t.kicad_pcb")), "{written}");
+    assert_ne!(std::fs::read(&board).unwrap(), original_board);
 }
 
 fn mm(nanometres: i64) -> String {
@@ -393,7 +384,10 @@ fn contract_an_attached_bridge_ends_when_one_side_of_its_client_closes_while_a_c
             output
         } else {
             drop(output);
-            writeln!(input.as_mut().unwrap(), "{}", json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" })).unwrap();
+            let ping = json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" });
+            writeln!(input.as_mut().unwrap(), "{ping}").unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = writeln!(input.as_mut().unwrap(), "{ping}");
             None
         };
         let left = heard.next().is_none_or(|line| line.is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset));

@@ -10,7 +10,7 @@ pub fn generate_deterministic_uuid(identifier: &str) -> String {
     let hash = |salt: &str| {
         let mut value = FNV_OFFSET;
         for byte in format!("{salt}{identifier}").bytes() {
-            value ^= byte as u64;
+            value ^= u64::from(byte);
             value = value.wrapping_mul(FNV_PRIME);
         }
         value

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use super::common::{bytes_to_text, parse_int};
 use super::parser_decal::{read_finger, read_thermal, set_corner};
 use super::parser_types::*;
@@ -49,25 +50,43 @@ pub struct Parser {
 pub(super) const INT_MIN: i32 = i32::MIN;
 
 fn expand_shortcut_pattern(pattern: &str, log: &mut PadsLog) -> Vec<String> {
-    let (Some(brace_start), Some(brace_end)) = (pattern.find('{'), pattern.find('}')) else { return vec![pattern.to_string()] };
-    if brace_end <= brace_start {
-        return vec![pattern.to_string()];
-    }
-    let prefix = &pattern[..brace_start];
-    let suffix = if brace_end + 1 < pattern.len() { &pattern[brace_end + 1..] } else { "" };
-    let range = &pattern[brace_start + 1..brace_end];
-    let Some(dash_pos) = range.find('-') else { return vec![pattern.to_string()] };
-    let start = parse_int(&range[..dash_pos], INT_MIN);
-    let end = parse_int(&range[dash_pos + 1..], INT_MIN);
-    if start == INT_MIN || end == INT_MIN {
-        return vec![pattern.to_string()];
-    }
     const MAX_EXPANSION: i64 = 10000;
-    if (end as i64 - start as i64).abs() > MAX_EXPANSION {
+    let unexpanded = || vec![pattern.to_owned()];
+    let Some((head, suffix)) = pattern.split_once('}') else { return unexpanded() };
+    let Some((prefix, range)) = head.split_once('{') else { return unexpanded() };
+    let Some((start, end)) = range.split_once('-') else { return unexpanded() };
+    let (start, end) = (parse_int(start, INT_MIN), parse_int(end, INT_MIN));
+    if start == INT_MIN || end == INT_MIN {
+        return unexpanded();
+    }
+    if (i64::from(end) - i64::from(start)).abs() > MAX_EXPANSION {
         log.push((format!("PADS Import: shortcut range {{{start}-{end}}} exceeds limit, skipped"), Severity::Warning));
-        return vec![pattern.to_string()];
+        return unexpanded();
     }
     (start..=end).map(|i| format!("{prefix}{i}{suffix}")).collect()
+}
+
+fn expand_shortcut_pin(token: &str) -> Vec<String> {
+    let unexpanded = || vec![token.to_owned()];
+    let mut names = vec![String::new()];
+    let mut rest = token;
+    while let Some((literal, after)) = rest.split_once('{') {
+        names.iter_mut().for_each(|name| name.push_str(literal));
+        let Some((range, after)) = after.split_once('}') else { return unexpanded() };
+        rest = after;
+        let Some((start, end)) = range.split_once('-') else {
+            names.iter_mut().for_each(|name| name.push_str(range));
+            continue;
+        };
+        let (start, end) = (parse_int(start, INT_MIN), parse_int(end, INT_MIN));
+        if start == INT_MIN || end == INT_MIN {
+            return unexpanded();
+        }
+        let numbers: Vec<i32> = if start <= end { (start..=end).collect() } else { (end..=start).rev().collect() };
+        names = names.iter().flat_map(|name| numbers.iter().map(move |number| format!("{name}{number}"))).collect();
+    }
+    names.iter_mut().for_each(|name| name.push_str(rest));
+    names
 }
 
 impl Parser {
@@ -75,14 +94,14 @@ impl Parser {
         Parser::default()
     }
 
-    pub fn parse(&mut self, bytes: &[u8]) -> Result<(), String> {
+    pub fn parse(&mut self, bytes: &[u8]) -> Result<(), IoError> {
         self.text = bytes_to_text(bytes).split('\n').map(str::to_string).collect();
         if self.text.last().is_some_and(String::is_empty) {
             self.text.pop();
         }
         self.next_line = 0;
         self.pushed_line = None;
-        let Some(line) = self.read_line() else { return Err("Empty file".to_string()) };
+        let Some(line) = self.read_line() else { return Err(IoError::new("Empty file")) };
 
         self.is_basic_units = false;
         self.file_header.file_type = PadsFileType::Pcb;
@@ -106,23 +125,19 @@ impl Parser {
             let close_pos = line[1..].find('!').map_or(line.len(), |at| at + 1);
             let header = &line[1..close_pos];
             let parts: Vec<&str> = header.split('-').collect();
-            if parts.len() >= 4 {
-                self.file_header.product = parts[1].to_string();
-                self.file_header.version = parts[2].to_string();
-                self.file_header.units = parts[3].to_string();
-                if parts.len() >= 5 {
-                    self.file_header.mode = parts[4].to_string();
-                }
-                if parts.len() >= 6 {
-                    self.file_header.encoding = parts[5].to_string();
-                }
-            } else if parts.len() >= 2 {
-                self.file_header.product = parts[0].to_string();
-                self.file_header.version = parts[1].to_string();
-                if parts.len() >= 3 {
-                    self.file_header.units = parts[2].to_string();
-                }
+            let (named, options) = match parts[..] {
+                [_, product, version, units, ref options @ ..] => (Some((product, version, Some(units))), options),
+                [product, version, ref units @ ..] => (Some((product, version, units.first().copied())), &[][..]),
+                _ => (None, &[][..]),
+            };
+            if let Some((product, version, units)) = named {
+                product.clone_into(&mut self.file_header.product);
+                version.clone_into(&mut self.file_header.version);
+                units.unwrap_or_default().clone_into(&mut self.file_header.units);
             }
+            let mut options = options.iter().copied();
+            options.next().unwrap_or_default().clone_into(&mut self.file_header.mode);
+            options.next().unwrap_or_default().clone_into(&mut self.file_header.encoding);
             match self.file_header.units.as_str() {
                 "BASIC" => self.is_basic_units = true,
                 "MILS" | "MIL" => self.parameters.units = UnitType::Mils,
@@ -225,19 +240,18 @@ impl Parser {
     fn parse_section_pcb(&mut self) {
         while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
-            let token = iss.next_word();
-            match token.as_str() {
-                "UNITS" => {
-                    let value = iss.next_word();
-                    match value.as_str() {
-                        "0" => self.parameters.units = UnitType::Mils,
-                        "1" => self.parameters.units = UnitType::Metric,
-                        "2" => self.parameters.units = UnitType::Inches,
-                        _ => {}
-                    }
-                }
+            match iss.next_word() {
+                "UNITS" => match iss.next_word() {
+                    "0" => self.parameters.units = UnitType::Mils,
+                    "1" => self.parameters.units = UnitType::Metric,
+                    "2" => self.parameters.units = UnitType::Inches,
+                    _ => {}
+                },
                 "USERGRID" => iss.f64(&mut self.parameters.user_grid),
-                "MAXIMUMLAYER" => iss.i32(&mut self.parameters.layer_count),
+                "MAXIMUMLAYER" => {
+                    self.parameters.layer_count_text = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                    iss.i32(&mut self.parameters.layer_count);
+                }
                 "ORIGIN" => {
                     iss.f64(&mut self.parameters.origin.x);
                     iss.f64(&mut self.parameters.origin.y);
@@ -246,7 +260,7 @@ impl Parser {
                 "THERSMDWID" => iss.f64(&mut self.parameters.thermal_smd_width),
                 "THERFLAGS" => {
                     let flags = iss.next_word();
-                    self.parameters.thermal_flags = stoi_auto_base(&flags).map_or(0, |(value, _)| value);
+                    self.parameters.thermal_flags = stoi_auto_base(flags).map_or(0, |(value, _)| value);
                 }
                 "DRLOVERSIZE" => iss.f64(&mut self.parameters.drill_oversize),
                 "VIAPSHVIA" => iss.word(&mut self.parameters.default_signal_via),
@@ -296,62 +310,23 @@ impl Parser {
                 part.decal = parttype_string[at_pos + 1..].to_string();
                 part.explicit_decal = true;
             } else {
-                let mut pos = 0;
-                let mut first = true;
-                while let Some(colon) = parttype_string[pos..].find(':') {
-                    let decal_name = parttype_string[pos..pos + colon].to_string();
-                    if first {
-                        part.decal = decal_name;
-                        first = false;
-                    } else {
-                        part.alternate_decals.push(decal_name);
-                    }
-                    pos += colon + 1;
-                }
-                let last_decal = parttype_string[pos..].to_string();
-                if first {
-                    part.decal = last_decal;
-                } else {
-                    part.alternate_decals.push(last_decal);
-                }
+                let mut decals = parttype_string.split(':').map(str::to_owned);
+                part.decal = decals.next().unwrap_or_default();
+                part.alternate_decals.extend(decals);
             }
 
-            let mut tokens = Vec::new();
-            loop {
-                let mut token = String::new();
-                iss.word(&mut token);
-                if iss.fail() {
-                    break;
-                }
-                tokens.push(token);
+            let tokens: Vec<&str> = std::iter::from_fn(|| iss.try_word()).collect();
+            part.glued |= tokens.contains(&"G");
+            part.bottom_layer |= tokens.iter().any(|&token| token == "M");
+            if let Some(alt) = tokens.get(2).map(|token| parse_int(token, -1)).filter(|&alt| alt >= 0) {
+                part.alt_decal_index = alt;
             }
-
-            let mut labels = 0;
-            for (i, token) in tokens.iter().enumerate() {
-                if token == "G" {
-                    part.glued = true;
-                } else if token == "M" {
-                    part.bottom_layer = true;
-                }
-                if i == 2 {
-                    let alt = parse_int(token, -1);
-                    if alt >= 0 {
-                        part.alt_decal_index = alt;
-                    }
-                }
-                if i == tokens.len() - 1 {
-                    labels = match stoi(token) {
-                        Some((value, pos)) if pos == token.len() => value,
-                        _ => 0,
-                    };
-                }
-            }
+            let labels = tokens.last().map_or(0, |token| stoi(token).filter(|&(_, end)| end == token.len()).map_or(0, |(value, _)| value));
 
             if let Some(next) = self.read_line() {
                 if next.starts_with(".REUSE.") {
                     let mut riss = Iss::new(&next);
-                    let mut reuse_keyword = String::new();
-                    riss.word(&mut reuse_keyword);
+                    riss.next_word();
                     riss.word(&mut part.reuse_instance);
                     riss.word(&mut part.reuse_part);
                 } else {
@@ -383,110 +358,34 @@ impl Parser {
     }
 
     fn parse_section_nets(&mut self) {
-        let parse_pin_token = |token: &str, pin: &mut NetPin| -> bool {
-            let Some(dot_pos) = token.find('.') else { return false };
-            pin.ref_des = token[..dot_pos].to_string();
-            pin.pin_name = token[dot_pos + 1..].to_string();
-            true
-        };
-
-        let expand_shortcut_pin = |token: &str| -> Vec<String> {
-            if !token.contains('{') {
-                return vec![token.to_string()];
-            }
-            struct RangePart {
-                prefix: String,
-                start: i32,
-                end: i32,
-                is_range: bool,
-            }
-            let mut parts: Vec<RangePart> = Vec::new();
-            let mut pos = 0;
-            let mut current_prefix = String::new();
-            let bytes = token.as_bytes();
-            while pos < token.len() {
-                if bytes[pos] == b'{' {
-                    let Some(close) = token[pos..].find('}').map(|at| at + pos) else { return vec![token.to_string()] };
-                    let range_str = &token[pos + 1..close];
-                    if let Some(dash_pos) = range_str.find('-') {
-                        let start = parse_int(&range_str[..dash_pos], INT_MIN);
-                        let end = parse_int(&range_str[dash_pos + 1..], INT_MIN);
-                        if start == INT_MIN || end == INT_MIN {
-                            return vec![token.to_string()];
-                        }
-                        parts.push(RangePart { prefix: std::mem::take(&mut current_prefix), start, end, is_range: true });
-                    } else {
-                        current_prefix.push_str(range_str);
-                    }
-                    pos = close + 1;
-                } else {
-                    current_prefix.push(bytes[pos] as char);
-                    pos += 1;
-                }
-            }
-            if !current_prefix.is_empty() || parts.is_empty() {
-                parts.push(RangePart { prefix: current_prefix, start: 0, end: 0, is_range: false });
-            }
-            let mut results = vec![String::new()];
-            for part in &parts {
-                let mut new_results = Vec::new();
-                if part.is_range {
-                    for base in &results {
-                        let step: i64 = if part.start <= part.end { 1 } else { -1 };
-                        let mut i = part.start as i64;
-                        while if step > 0 { i <= part.end as i64 } else { i >= part.end as i64 } {
-                            new_results.push(format!("{base}{}{i}", part.prefix));
-                            i += step;
-                        }
-                    }
-                } else {
-                    for base in &results {
-                        new_results.push(format!("{base}{}", part.prefix));
-                    }
-                }
-                results = new_results;
-            }
-            results
-        };
-
-        let mut current_net: Option<usize> = None;
+        let first_net = self.nets.len();
         while let Some(line) = self.read_data_line() {
             let mut iss = Iss::new(&line);
             let mut token = iss.next_word();
             if token == "SIGNAL" {
-                let mut net = Net::default();
-                iss.word(&mut net.name);
-                self.nets.push(net);
-                let index = self.nets.len() - 1;
-                current_net = Some(index);
-                iss.word(&mut token);
-                if iss.fail() {
-                    continue;
-                }
+                self.nets.push(Net { name: iss.next_word().to_owned(), ..Net::default() });
+                let Some(first) = iss.try_word() else { continue };
+                token = first;
             }
-            if let Some(index) = current_net {
-                loop {
-                    if token == ".REUSE." {
-                        let (mut instance, mut rsignal) = (String::new(), String::new());
-                        iss.word(&mut instance);
-                        iss.word(&mut rsignal);
-                        if !iss.fail() && let Some(pin) = self.nets[index].pins.last_mut() {
-                            pin.reuse_instance = instance;
-                            pin.reuse_signal = rsignal;
-                        }
-                    } else {
-                        for expanded in expand_shortcut_pin(&token) {
-                            let mut pin = NetPin::default();
-                            if parse_pin_token(&expanded, &mut pin) {
-                                self.nets[index].pins.push(pin);
-                            }
-                        }
+            let Some(net) = self.nets[first_net..].last_mut() else { continue };
+            loop {
+                if token == ".REUSE." {
+                    let instance = iss.next_word();
+                    if let Some(signal) = iss.try_word()
+                        && let Some(pin) = net.pins.last_mut()
+                    {
+                        instance.clone_into(&mut pin.reuse_instance);
+                        signal.clone_into(&mut pin.reuse_signal);
                     }
-                    iss.word(&mut token);
-                    if iss.fail() {
-                        break;
-                    }
+                } else {
+                    net.pins.extend(expand_shortcut_pin(token).iter().filter_map(|pin| pin.split_once('.')).map(|(ref_des, pin_name)| NetPin {
+                        ref_des: ref_des.to_owned(),
+                        pin_name: pin_name.to_owned(),
+                        ..NetPin::default()
+                    }));
                 }
+                let Some(next) = iss.try_word() else { break };
+                token = next;
             }
         }
     }

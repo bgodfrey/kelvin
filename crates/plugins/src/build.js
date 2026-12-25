@@ -24,13 +24,15 @@
     return a.localeCompare(b);
   };
   const byClass = (a, b) => rankOf(a.ref) - rankOf(b.ref) || natural(a.ref, b.ref);
+  const TIDY_PARTS = 250;
   const PAPERS = [["A4", 297, 210], ["A3", 420, 297], ["A2", 594, 420], ["A1", 841, 594], ["A0", 1189, 841]];
   const textMm = (text) => String(text).length * 1.1;
   const grid = (mm) => mm100(Math.round(mm / 1.27) * 1.27);
   const powerAngle = (name, side) => (/GND|VSS|VEE|Earth|^-/i.test(name) ? { left: 270, right: 90, top: 180, bottom: 0 } : { left: 90, right: 270, top: 0, bottom: 180 })[side];
   const shelve = (boxes, top) => {
+    const wide = Math.ceil(Math.sqrt(boxes.reduce((area, [w, h]) => area + (w + 5) * (h + 5), 0) * 1.6));
     let found;
-    for (const [paper, width, height] of PAPERS) {
+    for (const [paper, width, height] of [...PAPERS, ["A0", Math.max(PAPERS.at(-1)[1], wide), Infinity]]) {
       let x = 12, y = top, tall = 0, fits = true;
       const spots = boxes.map(([w, h]) => {
         const blocked = () => x + w > width - 12 || (x + w > width - 120 && y + h > height - 46);
@@ -106,8 +108,18 @@
       const lower = token.toLowerCase();
       found = pins.filter((pin) => (pin.name || "").toLowerCase() === lower);
       if (!found.length) found = pins.filter((pin) => segmentsOf(pin.name || "").some((segment) => segment.toLowerCase() === lower));
+      if (!found.length) {
+        const other = pins.filter((pin) => sameWord(lower, (pin.name || "").toLowerCase()));
+        if (other.length && isOnePin(other)) found = other;
+      }
     }
     return found;
+  };
+  const sameWords = [["vin", "vi", "in"], ["vout", "vo", "out"], ["vcc", "vdd"], ["gnd", "vss"], ["a", "anode"], ["k", "cathode"], ["en", "enable"], ["d+", "dp"], ["d-", "dn", "dm"]];
+  const sameWord = (one, two) => sameWords.some((words) => words.includes(one) && words.includes(two));
+  const isOnePin = (found) => {
+    const [first] = found;
+    return !!first.name && !/^(~|n\.?c\.?|dnc|dnu)$/i.test(first.name) && found.every((pin) => pin.name === first.name && pin.unit === first.unit && pin.kind !== "no_connect");
   };
   const pinLabel = (pin) => (pin.name ? `${pin.n} ${pin.name}` : String(pin.n));
   const pinsShown = (found, token) => {
@@ -178,7 +190,7 @@
 
   const symbolPins = (symbol) => k.query("library.item", {kind:"symbol", lib_id:symbol}).item.pin_list
     .filter(pin => pin.body_style <= 1)
-    .map(pin => ({n:pin.number, name:pin.name === "~" ? "" : pin.name, kind:pin.type, unit:pin.unit}));
+    .map(pin => ({n:pin.number, name:pin.name === "~" ? "" : pin.name, kind:pin.type, unit:pin.unit, side:pin.side}));
   const copperPads = (id) => new Set(k.query("library.item", {kind:"footprint", lib_id:id}).item.pads
     .filter(p => p.number && p.type !== "np_thru_hole" && p.layers.some(layer => layer.endsWith(".Cu"))).map(p => p.number));
 
@@ -289,15 +301,19 @@
     });
   };
 
+  const KIND_OF = { R: "resistor", C: "capacitor", L: "inductor", D: "diode", LED: "led", F: "fuse", FB: "ferrite", Y: "crystal", X: "crystal", RV: "potentiometer", TP: "test point", H: "mounting", SW: "switch", TH: "thermistor" };
   const HOLE_SYMBOL = "Mechanical:MountingHole";
-  const BOARD_KEYS = ["place", "size_mm", "holes", "anchors_mm", "preferred_mm", "preferred_max_shift_mm", "keepouts"];
+  const BOARD_KEYS = ["place", "size_mm", "origin_mm", "radius_mm", "holes", "labels", "anchors_mm", "preferred_mm", "preferred_max_shift_mm", "keepouts"];
   const BOARD_ADVICE = [
     [/width|height|^size|dimension/i, "write size_mm: [width, height]"],
+    [/origin|offset|top.?left/i, "write origin_mm: [x, y], the board point of the top left corner"],
+    [/radius|round|corner/i, "write radius_mm: 3 for rounded corners"],
+    [/label|silk|text|legend/i, 'write labels: [{text: "5V", near: "J1.1"}]'],
     [/outline|shape|polygon/i, "draw it with kelvin.board.setOutline before build"],
     [/keep.?out|rule.?area|antenna/i, "write keepouts: [{name, box_mm, layers, forbids}]"],
     [/prefer|near|approx|close/i, "write preferred_mm: {U1: [x, y]} for a soft point, or anchors_mm for an exact one"],
     [/anchor|position|fixed/i, "write anchors_mm: {J1: [x, y]}"],
-    [/hole/i, "write holes: 4"],
+    [/hole/i, 'write holes: 4, or holes: {count: 4, size: "M2.5", inset_mm: 3.5}'],
     [/place/i, 'write place: "auto"'],
     [/pour|zone|ground/i, "use the top-level finish: {pour: {net, layers}}"],
     [/route|finish/i, "use the top-level finish: true"],
@@ -388,7 +404,7 @@
       else if (outlineMm && !(box[0] < outlineMm[2] && box[2] > outlineMm[0] && box[1] < outlineMm[3] && box[3] > outlineMm[1])) wrong(`box_mm ${shown(box)} is wholly outside the board`, `box_mm is in absolute board mm; the outline spans ${shown(outlineMm)}`);
       else {
         const same = held.filter((zone) => zone.name === name);
-        const found = same.length === 1 ? ruleAreas(k.query("item", { id: same[0].id }).text, copper)[0] : null;
+        const found = same.length === 1 ? ruleAreas(k.query("item", { document: "board", id: same[0].id }).text, copper)[0] : null;
         if (same.length > 1) wrong(`names ${shown(name)}, which ${same.length} rule areas on the board already have`, "rename or delete the extra rule areas first");
         else if (found && !(isRectangle(found, corners) && sameSet(found.layers, layers) && sameSet(found.forbids, forbids))) {
           const xs = found.corners.map(([x]) => x / 1e6), ys = found.corners.map(([, y]) => y / 1e6);
@@ -399,107 +415,12 @@
     return keepouts;
   };
 
-  const connectedMoves = ({ free, moves, rects, rectAt, gap, fits, clash, poured, nearTarget }) => {
-    const nets = new Map();
-    const counts = new Map();
-    const pins = new Map();
-    for (const pad of k.pads()) {
-      counts.set(pad.reference, (counts.get(pad.reference) ?? 0) + 1);
-      if (!pad.net || pad.net === poured || pad.net.startsWith("unconnected-")) continue;
-      if (!nets.has(pad.net)) nets.set(pad.net, []);
-      if (!pins.has(pad.reference)) pins.set(pad.reference, []);
-      const point = { ref: pad.reference, number: pad.number, x: pad.x / 1e6, y: pad.y / 1e6, net: nets.get(pad.net) };
-      point.net.push(point);
-      pins.get(point.ref).push(point);
-    }
-    const turn = (x, y, n) => n === 1 ? [y, -x] : n === 2 ? [-x, -y] : n === 3 ? [-y, x] : [x, y];
-    const distance = (x, y) => Math.max(x, y) + (Math.SQRT2 - 1) * Math.min(x, y);
-    const moved = new Map();
-    let costBefore = 0, costAfter = 0;
-    for (let pass = 0; pass < 2; pass++) {
-      for (const { ref } of free) {
-        if (counts.get(ref) !== 2) continue;
-        const target = nearTarget.get(ref);
-        const links = [];
-        for (const from of pins.get(ref) ?? []) {
-          const found = from.net.filter(p => p.ref !== ref);
-          const d = p => Math.hypot(from.x - p.x, from.y - p.y);
-          const must = target && found.find(p => p.ref === target.ref && String(p.number) === String(target.number));
-          const to = must || found.reduce((a, b) => !a || d(b) < d(a) ? b : a, null);
-          if (to) links.push({ from, to, weight: 1 / Math.sqrt(found.length), radius: must ? d(to) : Infinity });
-        }
-        if (!links.length) continue;
-        const index = rects.findIndex(r => r.ref === ref);
-        const [old] = rects.splice(index, 1);
-        const w = old.x2 - old.x1, h = old.y2 - old.y1;
-        const cx = old.x1 + w / 2, cy = old.y1 + h / 2;
-        let chosen, initial, best;
-        for (let n = 0; n < 4; n++) {
-          const width = n % 2 ? h : w, height = n % 2 ? w : h;
-          const edges = links.map(({ from, to, weight, radius }) => {
-            const [dx, dy] = turn(from.x - cx, from.y - cy, n);
-            return { x: to.x - dx, y: to.y - dy, weight, radius };
-          });
-          const cost = (x, y) => {
-            let sum = 0;
-            for (const e of edges) {
-              const dx = Math.abs(x - e.x), dy = Math.abs(y - e.y);
-              if (dx * dx + dy * dy > e.radius ** 2 + 1e-9) return Infinity;
-              sum += e.weight * distance(dx, dy);
-            }
-            return sum;
-          };
-          if (n === 0) {
-            initial = cost(cx, cy);
-            best = initial - 0.3;
-          }
-          const axis = (key, center, span) => {
-            const sites = new Set([center]);
-            for (const e of edges) sites.add(e[key]);
-            for (const r of rects) {
-              sites.add(r[key + "1"] - span / 2 - gap - 0.01);
-              sites.add(r[key + "2"] + span / 2 + gap + 0.01);
-            }
-            const score = v => edges.reduce((s, e) => s + e.weight * Math.abs(v - e[key]), 0);
-            return [...sites].map(v => [v, score(v)]).sort((a, b) => a[1] - b[1]).slice(0, 12);
-          };
-          const xs = axis("x", cx, width), ys = axis("y", cy, height);
-          for (const [x] of xs) for (const [y] of ys) {
-            const score = cost(x, y);
-            if (score >= best) continue;
-            const padded = rectAt(width + 2 * gap, height + 2 * gap, x, y);
-            if (!fits(padded) || clash(ref, padded, x, y)) continue;
-            chosen = { x, y, n, width, height };
-            best = score;
-          }
-        }
-        costBefore += initial;
-        costAfter += chosen ? best : initial;
-        if (chosen) {
-          const { x, y, n, width, height } = chosen;
-          const rotate = p => {
-            const [dx, dy] = turn(p.x - cx, p.y - cy, n);
-            return { x: x + dx, y: y + dy };
-          };
-          for (const p of pins.get(ref)) Object.assign(p, rotate(p));
-          const move = moved.get(ref) ?? moves.find(m => m.ref === ref);
-          moved.set(ref, { ref, ...rotate(move), angle: (move.angle + n * 90) % 360 });
-          Object.assign(old, rectAt(width, height, x, y));
-        }
-        rects.push(old);
-      }
-    }
-    return costAfter < 0.9 * costBefore ? [...moved.values()].map(movePart) : [];
-  };
-
   const movePart = move => ({
     command: "board.set_footprint_properties",
     args: { selection: [move.ref], x: Math.round(move.x * 1e6), y: Math.round(move.y * 1e6), orientation: move.angle },
   });
 
-  const libraryRules = new Set(["lib_footprint_issues", "lib_footprint_mismatch"]);
-
-  const build = (spec, pourForBuild, copperState) => {
+  const build = (spec, pourForBuild, copperState, layouts, hideReferences, traced) => {
     const problems = [];
     const problem = (entry) => {
       if (problems.length < 100) problems.push(entry);
@@ -517,7 +438,7 @@
         problem({ part, field, why: `${at}.${field} is not supported`, fix });
       }
     };
-    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "board", "finish", "dry_run"]);
+    checkKeys(spec, "spec", "spec", ["parts", "nets", "rails", "ignore", "unused", "sheet", "board", "finish", "dry_run"]);
     const cards = new Map();
     const cardOf = (symbol) => {
       if (cards.has(symbol)) return cards.get(symbol);
@@ -528,7 +449,6 @@
         card = { failed: causeOf(error), choices: Array.isArray(error?.candidates) ? error.candidates.slice(0, 5) : [] };
       }
       if (!card.failed) {
-        card.sides = card.pins;
         card.pins = symbolPins(symbol);
       }
       cards.set(symbol, card);
@@ -548,23 +468,106 @@
     };
     const parts = [];
     const partsByRef = new Map();
-    if (!Array.isArray(spec.parts) || spec.parts.length === 0) {
-      problem({ part: "spec", why: "parts is missing or empty", fix: 'give parts: [{ref: "U1", symbol: "Device:R"}] or {ref: "R1", pick: "res 10k 0603"}' });
+    const wantedParts = isObject(spec.parts)
+      ? Object.entries(spec.parts).map(([ref, given]) => (typeof given === "string" ? { ref, pick: given } : isObject(given) ? { ref, ...given } : given))
+      : Array.isArray(spec.parts) ? spec.parts : [];
+    const assumed = [];
+    const railsNamed = Array.isArray(spec.rails) ? spec.rails.map(String) : [];
+    if (!wantedParts.length) {
+      problem({ part: "spec", why: "parts is missing or empty", fix: 'give parts: {R1: "10k 0805", U1: "NE555 DIP-8", J1: "screw terminal 2"} or [{ref: "U1", symbol: "Timer:NE555P"}]' });
     }
     const existingByRef = new Map();
-    for (const row of k.find({ kind: "symbol", fields: ["ref", "lib", "value", "footprint"], limit: 1000000 })) {
+    for (const row of k.find({ kind: "symbol", fields: ["ref", "lib", "value", "footprint", "sheet"], limit: 1000000 })) {
       if (!existingByRef.has(row.ref)) existingByRef.set(row.ref, []);
       existingByRef.get(row.ref).push(row);
     }
-    for (const [index, raw] of (Array.isArray(spec.parts) ? spec.parts : []).entries()) {
+    const documents = k.query("summary").sheets;
+    const top = { sheet: "/", document: (documents.find((sheet) => sheet.path.split("/").length === 2) || documents[0])?.document, uses: ["/"] };
+    const sheets = [...k.find({ kind: "sheet", fields: ["sheet"], limit: 1000 })].map(({ sheet }, index) => ({ sheet, document: documents[index]?.document })).filter(({ sheet }) => sheet !== "/");
+    for (const one of sheets) one.uses = sheets.filter((other) => other.document === one.document).map((other) => other.sheet);
+    const sheetNamed = (name) => {
+      const want = `/${String(name).replace(/^\/+|\/+$/g, "")}/`.toLowerCase();
+      if (want === "//" || String(name) === top.document) return top;
+      return sheets.find(({ sheet }) => sheet.toLowerCase() === want) ?? sheets.find(({ sheet }) => sheet.toLowerCase().endsWith(want)) ?? sheets.find(({ document }) => document === name);
+    };
+    const sheetOf = (name, part) => {
+      const found = typeof name === "string" ? sheetNamed(name) : undefined;
+      if (!found) problem({ part, field: "sheet", why: `sheet ${shown(name)} is not a sheet of this design`, fix: `use one of ${["/", ...sheets.map(({ sheet }) => sheet)].slice(0, 12).join(", ")}` });
+      return found ?? top;
+    };
+    const design = new Map();
+    let wantedNets = isObject(spec.nets) ? spec.nets : {};
+    const pinNumber = (row) => String(row.pin).slice(String(row.pin).lastIndexOf(".") + 1);
+    const lastName = (net) => net.slice(net.lastIndexOf("/") + 1);
+    const placeOf = (name) => sheets.find(({ sheet }) => sheet === name) ?? top;
+    const refOf = (entry) => (typeof entry === "string" ? entry.trim().split(".")[0] : undefined);
+    const ports = [];
+    let home = spec.sheet == null ? top : sheetOf(spec.sheet, "spec");
+    if (existingByRef.size) {
+      for (const row of k.find({ kind: "pin", fields: ["*"], limit: 1000000 })) {
+        if (!row.net) continue;
+        if (!design.has(row.net)) design.set(row.net, []);
+        design.get(row.net).push(row);
+      }
+      if (spec.sheet == null && sheets.length) {
+        const near = new Map();
+        for (const [name, entries] of Object.entries(wantedNets)) {
+          if (railByName(name) || railsNamed.includes(name) || !Array.isArray(entries) || !entries.some((entry) => refOf(entry) && !existingByRef.has(refOf(entry)))) continue;
+          for (const row of entries.flatMap((entry) => existingByRef.get(refOf(entry)) ?? []).slice(0, 64)) near.set(row.sheet, (near.get(row.sheet) ?? 0) + 1);
+        }
+        const [busiest] = [...near].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+        if (busiest) home = placeOf(busiest[0]);
+      }
+      wantedNets = Object.fromEntries(Object.entries(wantedNets).map(([name, entries]) => {
+        const leaving = Array.isArray(entries) ? entries.find(isObject) : undefined;
+        if (!leaving) return [name, entries];
+        const from = sheets.find(({ uses }) => uses.length === Object.keys(leaving).length && Object.keys(leaving).every((use) => uses.includes(sheetNamed(use)?.sheet)));
+        const inside = entries.filter((entry) => entry !== leaving);
+        if (!from || !inside.length || !Object.values(leaving).every((to) => typeof to === "string" && to.trim())) {
+          problem({ net: name, why: `${shown(leaving)} does not say where net ${name} leaves each use of a sheet`, fix: `name every use of the sheet once, each with a pin or a net outside, such as ${name}: ["R101.1", ${shown(Object.fromEntries((sheets.find(({ sheet }) => sheet === home.sheet) ?? sheets[0])?.uses.map((use, index) => [use.split("/").at(-2), `J4.${index + 1}`]) ?? []))}]` });
+          return [name, inside];
+        }
+        ports.push({ name, from, entries: inside, leaving: Object.fromEntries(Object.entries(leaving).map(([use, to]) => [sheetNamed(use).sheet, to.trim()])) });
+        return [name, inside];
+      }));
+      for (const port of ports) {
+        const uses = Object.keys(port.leaving).map((use) => use.split("/").at(-2));
+        const shared = uses.length > 1 ? uses[0].slice(0, [...uses[0]].findIndex((_, at) => uses.some((use) => use[at] !== uses[0][at]))) : "";
+        port.outside = Object.entries(port.leaving).map(([use, to]) => {
+          const parent = use.replace(/[^/]+\/$/, "");
+          const pin = /^[A-Za-z][A-Za-z0-9_]*\.[^.]+$/.test(to);
+          const [listed] = Object.entries(wantedNets).find(([, entries]) => pin && Array.isArray(entries) && entries.includes(to)) ?? [];
+          const [held] = [...design].find(([, rows]) => pin && rows.some((row) => `${row.ref}.${pinNumber(row)}` === to || `${row.ref}.${row.name}` === to)) ?? [];
+          const net = listed ?? (!pin ? to.replace(/^\/+/, "") : held && !held.startsWith("Net-(") && !held.startsWith("unconnected-") ? lastName(held)
+            : `${port.name}_${use.split("/").at(-2).slice(shared.length).replace(/[^A-Za-z0-9]+/g, "_")}`);
+          if (!listed) wantedNets[net] = [...(wantedNets[net] ?? []), ...(pin ? [to] : [])];
+          return { use, parent, net };
+        });
+      }
+      wantedNets = Object.fromEntries(Object.entries(wantedNets).map(([name, pins]) => {
+        const [row] = name.startsWith("Net-(") && Array.isArray(pins) ? design.get(name) ?? [] : [];
+        return row ? [`${row.ref}_${pinNumber(row)}`, [...new Set([...pins, `${row.ref}.${pinNumber(row)}`])]] : [name, pins];
+      }));
+      for (const entry of Object.values(wantedNets).flat()) {
+        const ref = refOf(entry);
+        const [row] = existingByRef.get(ref) ?? [];
+        if (!row || partsByRef.has(ref) || wantedParts.some((part) => part?.ref === ref)) continue;
+        const pins = [...k.find({ kind: "pin", ref, fields: ["*"], limit: 1000000 })].map((pin) => ({ n: pinNumber(pin), name: pin.name || "", kind: pin.type || "", unit: Number(pin.unit) || 1 }));
+        const part = { ref, symbol: row.lib, footprint: row.footprint || "", value: row.value || "", card: { pins }, kept: true, blocked: false, implied: true, home: placeOf(row.sheet) };
+        partsByRef.set(ref, part);
+        parts.push(part);
+      }
+    }
+    const heldNet = (name) => [`${home.sheet}${name}`, `/${name}`, name].find((one) => design.has(one)) ?? (([only, ...more]) => more.length ? undefined : only)([...design.keys()].filter((one) => !one.startsWith("Net-(") && lastName(one) === name));
+    for (const [index, raw] of wantedParts.entries()) {
       const at = `parts[${index}]`;
       if (!isObject(raw)) {
         problem({ part: at, why: `expected an object with ref and symbol or pick, found ${shown(raw)}`, fix: '{ref: "R1", pick: "res 10k 0603"}' });
         continue;
       }
       const ref = raw.ref;
-      checkKeys(raw, at, typeof ref === "string" && ref || at, ["ref", "pick", "symbol", "value", "footprint"]);
-      if (typeof ref !== "string" || !/^[A-Za-z][A-Za-z0-9_]*$/.test(ref)) {
+      checkKeys(raw, at, typeof ref === "string" && ref || at, ["ref", "pick", "symbol", "value", "footprint", "sheet", "at_mm"]);
+      if (typeof ref !== "string" || (!traced && !/^[A-Za-z][A-Za-z0-9_]*$/.test(ref))) {
         problem({ part: typeof ref === "string" && ref ? ref : at, why: `${shown(ref)} is not a reference such as R1`, fix: 'write ref: "R1"' });
         continue;
       }
@@ -572,7 +575,7 @@
         problem({ part: ref, why: `${ref} is listed twice in parts`, fix: "give each part its own ref" });
         continue;
       }
-      const part = { ref, symbol: null, footprint: "", value: "", card: null, kept: false, blocked: false };
+      const part = { ref, symbol: null, footprint: "", value: "", card: null, kept: false, blocked: false, home: raw.sheet == null ? home : sheetOf(raw.sheet, ref) };
       partsByRef.set(ref, part);
       parts.push(part);
       for (const field of ["symbol", "footprint", "value"]) {
@@ -590,7 +593,10 @@
           continue;
         }
         try {
-          picked = k.lib.pick(raw.pick);
+          const kind = KIND_OF[ref.match(/^[A-Za-z]+/)[0].toUpperCase()];
+          const lib = /^[^\s:]+:[^\s:]+$/.test(raw.pick);
+          picked = lib ? { symbol: raw.pick } : k.lib.pick(kind ? `${raw.pick} ${kind}` : raw.pick);
+          if (picked.assumed && raw.footprint == null) assumed.push(`${ref} ${picked.note?.startsWith("took ") ? `${picked.symbol} ` : ""}${picked.footprint}`);
         } catch (error) {
           problem({ part: ref, why: `pick ${shown(raw.pick)}: ${causeOf(error)}`, fix: `${Array.isArray(error?.candidates) && error.candidates.length ? `closest: ${error.candidates.slice(0, 5).join(", ")}; ` : ""}give symbol for ${ref} instead, such as {ref: "${ref}", symbol: "Device:R"}` });
           part.blocked = true;
@@ -618,6 +624,7 @@
         const libs = [...new Set(existing.map(row => row.lib))];
         if (libs.length === 1 && libs[0] === symbol) {
           part.kept = true;
+          part.home = placeOf(existing[0].sheet);
           for (const field of ["value", "footprint"]) {
             if (raw[field] == null && !picked?.[field]) continue;
             const requested = part[field];
@@ -648,6 +655,7 @@
       return `use a pin of ${part.symbol} such as ${part.ref}.${pins[0].n} (pins: ${pins.slice(0, 8).map(pinLabel).join(", ")}${pins.length > 8 ? `, ... ${pins.length} in all` : ""}); ${lists}`;
     };
     const parseRefPin = (entry) => {
+      if (traced && isObject(entry)) return entry;
       if (typeof entry !== "string") return null;
       const match = /^([A-Za-z][A-Za-z0-9_]*)\.(.+)$/.exec(entry.trim());
       return match ? { ref: match[1], token: match[2] } : null;
@@ -678,7 +686,7 @@
           const part = partsByRef.get(parsed.ref);
           if (!part || !part.card) continue;
           const found = resolvePin(part, parsed.token);
-          if (found.length === 1) ignoreResolved.add(`${part.ref}.${found[0].n}#${found[0].unit}`);
+          if (found.length === 1 || found.length > 1 && isOnePin(found)) for (const pin of found) ignoreResolved.add(`${part.ref}.${pin.n}#${pin.unit}`);
           else if (found.length > 1) problem({ part: part.ref, why: `${parsed.ref}.${parsed.token} in ignore matches pins ${pinsShown(found, parsed.token)}`, fix: `write the pin number in ignore, such as "${part.ref}.${found[0].n}"` });
           else problem({ part: part.ref, why: `${part.ref} has no pin ${shown(parsed.token)} for ignore`, fix: pinFix(part, parsed.token) });
         }
@@ -686,19 +694,24 @@
     }
 
     const nets = [];
+    const together = [];
     const visited = new Map();
     const pads = new Map();
     if (spec.nets !== undefined && spec.nets !== null && !isObject(spec.nets)) {
       problem({ part: "spec", why: `nets is ${shown(spec.nets)}`, fix: 'write nets: {"EN": ["U1.45", "R1.2"]}' });
     }
-    for (const [rawName, rawPins] of Object.entries(isObject(spec.nets) ? spec.nets : {})) {
-      const name = rawName.replace(/^\/+/, "");
+    for (const [rawName, rawPins] of Object.entries(wantedNets)) {
+      const given = traced?.get(rawName);
+      const asked = given ? given.label : rawName.replace(/^\/+/, "");
+      const name = !given && asked.includes("/") && design.has(`/${asked}`) ? lastName(asked) : asked;
       if (!name) {
         problem({ net: rawName, why: "a net has no name", fix: 'write nets: {"EN": ["U1.45", "R1.2"]}' });
         continue;
       }
-      const rail = railsGiven ? railsGiven.has(name) : railByName(name);
-      const net = { name, rail, pins: [] };
+      const held = given ? undefined : asked === name ? heldNet(name) : `/${asked}`;
+      const port = ports.some((one) => one.outside.some(({ net }) => net === name) || one.name === name);
+      const rail = given ? Boolean(given.power) : railsGiven?.has(name) || (held ? !held.startsWith("/") && !held.startsWith("Net-(") : !railsGiven && railByName(name));
+      const net = { name, rail, pins: [], held, wide: Boolean(given?.global) };
       nets.push(net);
       if (!Array.isArray(rawPins)) {
         problem({ net: name, why: `net ${name} is ${shown(rawPins)}`, fix: `write "${name}": ["U1.3", "R1.1"]` });
@@ -724,10 +737,11 @@
           problem({ net: name, why: `${part.ref} has no pin ${shown(parsed.token)}`, fix: pinFix(part, group ? parsed.token.slice(0, -3) : parsed.token) });
           continue;
         }
-        if (found.length > 1 && !group) {
+        if (found.length > 1 && !group && !traced && !isOnePin(found)) {
           problem({ net: name, why: `${part.ref}.${parsed.token} matches pins ${pinsShown(found, parsed.token)} of ${part.symbol}`, fix: `write a pin number such as "${part.ref}.${(found.find((pin) => pin.n !== parsed.token) || found[0]).n}"` + (found.every(pin => pin.name === parsed.token) ? `, or "${entry}[*]" for all of them` : "") });
           continue;
         }
+        if (found.length > 1 && !group) together.push(`${part.ref}.${found[0].name} ${found.map((pin) => pin.n).join(",")}`);
         for (const pin of found) {
           const key = `${part.ref}.${pin.n}#${pin.unit}`;
           const logical = logicalNumbers(pin.n);
@@ -755,8 +769,8 @@
           net.pins.push({ ref: part.ref, number: pin.n, unit: pin.unit, name: pin.name || "", kind: pin.kind || "" });
         }
       }
-      if (!rawPins.length) problem({ net: name, why: `net ${name} has no pins`, fix: `connect at least two pins to ${name}, or remove the net` });
-      else if (rawPins.length - aliases === 1 && net.pins.length === 1 && !rail) problem({ net: name, why: `net ${name} has one pin, ${net.pins[0].ref}.${net.pins[0].number}`, fix: "connect at least two pins, or list the net in rails to allow one pin" });
+      if (!rawPins.length && !port) problem({ net: name, why: `net ${name} has no pins`, fix: `connect at least two pins to ${name}, or remove the net` });
+      else if (rawPins.length - aliases === 1 && net.pins.length === 1 && !traced && !rail && !held && !port) problem({ net: name, why: `net ${name} has one pin, ${net.pins[0].ref}.${net.pins[0].number}`, fix: "connect at least two pins, or list the net in rails to allow one pin" });
     }
 
     const unwired = [];
@@ -774,7 +788,7 @@
         if (pin.kind !== "no_connect" && pin.n) terminals.add(pin.n);
         if (ignoreResolved.has(key)) continue;
         if (pin.kind !== "no_connect") unchecked = true;
-        if (pin.kind === "power_in") {
+        if (pin.kind === "power_in" && !part.implied && !traced) {
           problem({ part: part.ref, why: `${part.ref}.${pin.n} (${pin.name || pin.n}) is power_in and in no net`, fix: `connect ${part.ref}.${pin.n}, or add "${part.ref}.${pin.n}" to ignore` });
         }
       }
@@ -785,13 +799,22 @@
       problem({ part: "spec", why: `dry_run is ${shown(spec.dry_run)}`, fix: "write dry_run: true or leave it out" });
     }
 
-    const boardSpec = spec.board === undefined || spec.board === null ? null : spec.board;
+    const seated = wantedParts.filter((part) => isObject(part) && typeof part.ref === "string" && part.at_mm != null).map((part) => [part.ref, part.at_mm]);
+    const boardSpec = !seated.length ? spec.board ?? null : spec.board == null || isObject(spec.board) ? { ...spec.board, anchors_mm: { ...spec.board?.anchors_mm, ...Object.fromEntries(seated) } } : spec.board;
     if (boardSpec !== null && !isObject(boardSpec)) {
       problem({ part: "board", why: `board is ${shown(boardSpec)}`, fix: 'write board: {place: "auto", size_mm: [30, 45], holes: 4}' });
     }
-    const boardPlace = isObject(boardSpec) ? boardSpec.place : undefined;
+    const boardPlace = !isObject(boardSpec) ? undefined
+      : boardSpec.place === undefined && ["size_mm", "holes", "anchors_mm", "preferred_mm", "keepouts", "radius_mm"].some((key) => boardSpec[key] != null) ? "auto" : boardSpec.place;
     const boardSize = isObject(boardSpec) ? boardSpec.size_mm : undefined;
-    const boardHoles = isObject(boardSpec) && boardSpec.holes !== undefined && boardSpec.holes !== null ? boardSpec.holes : 0;
+    const boardOrigin = isObject(boardSpec) ? boardSpec.origin_mm ?? undefined : undefined;
+    const holeSpec = isObject(boardSpec) && isObject(boardSpec.holes) ? boardSpec.holes : {};
+    const holePoints = Array.isArray(holeSpec.at_mm) ? holeSpec.at_mm : null;
+    const holeNeed = `hole ${typeof holeSpec.size === "number" ? `M${holeSpec.size}` : holeSpec.size ?? "M2"}`;
+    const holeInset = holeSpec.inset_mm ?? 3.5;
+    const boardHoles = !isObject(boardSpec) ? 0 : isObject(boardSpec.holes) ? holePoints?.length ?? holeSpec.count ?? 4 : boardSpec.holes ?? 0;
+    const boardRadius = isObject(boardSpec) ? boardSpec.radius_mm ?? 0 : 0;
+    const boardLabels = isObject(boardSpec) ? boardSpec.labels ?? [] : [];
     const anchors = new Map();
     const preferred = new Map();
     let preferredLimit = Infinity;
@@ -836,16 +859,32 @@
       if (boardSize !== undefined && boardSize !== null && (!Array.isArray(boardSize) || boardSize.length !== 2 || boardSize.some((value) => typeof value !== "number" || !Number.isFinite(value) || value <= 0))) {
         problem({ part: "board", why: `board.size_mm is ${shown(boardSize)}`, fix: "give size_mm as [width, height] in millimetres, such as [30, 45]" });
       }
+      const originValid = boardOrigin === undefined || (Array.isArray(boardOrigin) && boardOrigin.length === 2 && boardOrigin.every(Number.isFinite));
+      if (!originValid || (boardOrigin !== undefined && (polygons.length || !boardSize))) {
+        problem({ part: "board", why: `board.origin_mm is ${shown(boardOrigin)}${polygons.length ? " and the board already has an outline" : ""}`, fix: polygons.length ? "leave origin_mm out" : "give origin_mm as [x, y] of the top left corner in millimetres, with size_mm" });
+      }
       if (!Number.isInteger(boardHoles) || boardHoles < 0 || boardHoles > 8) {
         problem({ part: "board", why: `board.holes is ${shown(boardSpec.holes)}`, fix: "give holes as a count from 0 to 8, such as holes: 4" });
+      } else if (Object.keys(holeSpec).some((key) => !["count", "size", "inset_mm", "at_mm"].includes(key)) || typeof holeInset !== "number" || !(holeInset > 0)
+          || (holeSpec.at_mm !== undefined && !(holePoints ?? [null]).every((at) => Array.isArray(at) && at.length === 2 && at.every(Number.isFinite)))) {
+        problem({ part: "board", why: `board.holes is ${shown(boardSpec.holes)}`, fix: 'write holes: {count: 4, size: "M2.5", inset_mm: 3.5}, or {size: "M3", at_mm: [[105, 105], [135, 105]]}' });
       } else if (boardHoles > 0) {
         try {
-          k.lib.pick("hole M2");
+          k.lib.pick(holeNeed);
           const missing = cardOf(HOLE_SYMBOL).failed;
           if (missing) throw new Error(missing);
         } catch (error) {
           problem({ part: "board", why: `holes: ${causeOf(error)}`, fix: "remove holes, or place mounting holes with board.place_footprint" });
         }
+      }
+      if (typeof boardRadius !== "number" || !(boardRadius >= 0) || (Array.isArray(boardSize) && boardRadius * 2 > Math.min(...boardSize))) {
+        problem({ part: "board", why: `board.radius_mm is ${shown(boardRadius)}`, fix: "give the corner radius in millimetres, at most half of the shorter side, such as 3" });
+      } else if (boardRadius && polygons.length) {
+        problem({ part: "board", why: "board.radius_mm does nothing: the board already has an outline", fix: "leave radius_mm out, or draw the outline with kelvin.board.setOutline({rect, radius})" });
+      }
+      const pinNamed = (near) => typeof near === "string" && near.includes(".") && partsByRef.get(near.slice(0, near.indexOf(".")))?.footprint;
+      if (!Array.isArray(boardLabels) || !boardLabels.every((label) => isObject(label) && typeof label.text === "string" && label.text && pinNamed(label.near) && Object.keys(label).every((key) => ["text", "near", "size_mm"].includes(key)))) {
+        problem({ part: "board", why: `board.labels is ${shown(boardLabels)}`, fix: 'write labels: [{text: "5V", near: "J1.1"}, {text: "GND", near: "J1.2"}]; near is a part of this spec and its pad number' });
       }
       if (polygons.length) {
         const limits = [Infinity, Infinity, -Infinity, -Infinity];
@@ -857,7 +896,10 @@
         }
         outlineMm = limits;
       } else if (boardPlace === "auto") {
-        if (Array.isArray(boardSize) && boardSize.length === 2) outlineMm = [100, 100, 100 + boardSize[0], 100 + boardSize[1]];
+        if (Array.isArray(boardSize) && boardSize.length === 2) {
+          const [left, top] = originValid && boardOrigin ? boardOrigin : [100, 100];
+          outlineMm = [left, top, left + boardSize[0], top + boardSize[1]];
+        }
         else problem({ part: "board", why: "board.place auto needs a board outline and board.size_mm is not given", fix: 'give board: {place: "auto", size_mm: [30, 45]}' });
       }
       keepouts = keepoutsOf(boardSpec.keepouts, outlineMm, problem);
@@ -870,7 +912,7 @@
           } else if (!Array.isArray(at) || ![2,3].includes(at.length) || !Array.from(at).every(Number.isFinite)
               || (at.length === 3 && (!partsByRef.has(ref) || at[2] % 90 !== 0 || Math.abs(at[2]) > 360))
               || (outlineMm && at.slice(0,2).some((v, i) => v < outlineMm[i] || v > outlineMm[i+2]))) {
-            problem({part:ref, why:"invalid board anchor", fix:`give [x,y] in mm within ${shown(outlineMm)}, optionally followed for parts by a multiple of 90 degrees from -360 to 360`});
+            problem({part:ref, why:"invalid board anchor", fix:`give [x,y] in mm within ${shown(outlineMm)}${polygons.length || boardOrigin ? "" : ", or set board.origin_mm: [x,y] of the top left corner to use another board's coordinates"}, optionally followed for parts by a multiple of 90 degrees from -360 to 360`});
           } else anchors.set(ref, at);
         }
       }
@@ -899,7 +941,8 @@
       }
     }
 
-    const targetNet = (net) => (net.rail ? net.name : `/${net.name}`);
+    const homeOf = (net) => partsByRef.get(net.pins[0]?.ref)?.home ?? top;
+    const targetNet = (net) => net.wide ? net.name : net.held ?? (net.rail ? net.name : `${homeOf(net).sheet}${net.name}`);
     let finishing = null;
     if (spec.finish !== undefined && spec.finish !== null && spec.finish !== false) {
       const options = spec.finish === true ? {} : spec.finish;
@@ -937,14 +980,29 @@
       }
       return rows;
     };
+    const rowsByRef = new WeakMap();
+    const rowsOf = (rows, ref) => {
+      let held = rowsByRef.get(rows);
+      if (!held) {
+        held = new Map();
+        for (const row of rows) {
+          if (!held.has(row.ref)) held.set(row.ref, []);
+          held.get(row.ref).push(row);
+        }
+        rowsByRef.set(rows, held);
+      }
+      return held.get(ref) ?? [];
+    };
     const rowFor = (rows, pin) => {
-      const byNumber = rows.filter((row) => row.ref === pin.ref && String(row.pin).slice(row.pin.lastIndexOf(".") + 1) === String(pin.number));
+      const byNumber = rowsOf(rows, pin.ref).filter((row) => String(row.pin).slice(row.pin.lastIndexOf(".") + 1) === String(pin.number));
       if (byNumber.length === 1) return byNumber[0];
       const byUnit = byNumber.filter((row) => Number(row.unit) === Number(pin.unit));
       if (byUnit.length === 1) return byUnit[0];
       const byName = byNumber.filter((row) => row.name === pin.name);
       return byName.length === 1 ? byName[0] : byUnit[0] || byNumber[0] || null;
     };
+    const rewire = [];
+    const splits = [];
     const keptRefs = parts.filter((part) => part.kept).map((part) => part.ref);
     if (keptRefs.length) {
       const existing = pinRowsOf(keptRefs);
@@ -953,24 +1011,51 @@
         for (const pin of net.pins) {
           if (!partsByRef.get(pin.ref).kept) continue;
           const row = rowFor(existing, pin);
-          if (row && row.net && row.net !== target) {
-            problem({ net: net.name, why: `${pin.ref}.${pin.number} is already on net ${row.net}`, fix: `remove ${pin.ref}.${pin.number} from ${row.net} first, or change the spec net for it` });
-          }
+          if (!row || row.net === target) continue;
+          const joined = row.net?.startsWith("Net-(") ?? false;
+          rewire.push({ net, pin: `${pin.ref}.${pin.number}`, from: row.net, keep: joined, sheet: row.sheet });
         }
       }
+      for (const from of new Set(rewire.filter((one) => one.keep).map((one) => one.from))) {
+        const halves = Map.groupBy(rewire.filter((one) => one.from === from), (one) => one.net);
+        if (halves.size < 2) continue;
+        const [stays] = [...halves].reduce((best, half) => half[1].length > best[1].length ? half : best);
+        const named = new Set(nets.flatMap((net) => net.pins.map((pin) => `${pin.ref}.${pin.number}`)));
+        const rest = (design.get(from) ?? []).map((row) => `${row.ref}.${pinNumber(row)}`).filter((pin) => !named.has(pin));
+        for (const one of rewire) if (one.from === from) one.keep = one.net === stays;
+        if (rest.length) splits.push(`${from} is split into ${[...halves.keys()].map((net) => net.name).join(" and ")}; ${rest.join(", ")} stayed on ${stays.name} because no net of the spec names ${rest.length > 1 ? "them" : "it"}`);
+      }
+    }
+    for (const net of nets) {
+      const rows = rewire.filter((one) => one.net === net);
+      const crossed = new Set([...rows.map((one) => one.sheet), ...(design.get(net.held) ?? []).map((row) => row.sheet), ...net.pins.map((pin) => partsByRef.get(pin.ref).home.sheet), ...ports.flatMap((port) => port.outside.filter((one) => one.net === net.name).map((one) => one.parent))]);
+      const joining = [...rows.map((one) => one.sheet), ...net.pins.map((pin) => partsByRef.get(pin.ref)).filter((part) => !part.kept).map((part) => part.home.sheet)];
+      const named = net.held && joining.every((sheet) => `${sheet}${net.name}` === net.held) && !ports.some((port) => port.outside.some((one) => one.net === net.name));
+      if (net.rail || crossed.size < 2 || named) continue;
+      const repeated = sheets.find(({ sheet, uses }) => crossed.has(sheet) && uses.length > 1);
+      if (repeated && !ports.some((port) => port.outside.some((one) => one.net === net.name))) {
+        const inside = net.pins.find((pin) => partsByRef.get(pin.ref).home.sheet === repeated.sheet) ?? net.pins[0];
+        problem({ net: net.name, why: `${net.name} joins ${[...crossed].join(" and ")}, but ${repeated.document} is drawn once and used as ${repeated.uses.join(", ")}`,
+          fix: `say where the net leaves each use: ${net.name}: ["${inside.ref}.${inside.number}", ${shown(Object.fromEntries(repeated.uses.map((use, index) => [use.split("/").at(-2), `J4.${index + 1}`])))}]` });
+        continue;
+      }
+      net.wide = true;
+      const [row] = design.get(net.held) ?? [];
+      if (row) rewire.push({ net, pin: `${row.ref}.${pinNumber(row)}`, from: net.held, keep: true, named: true });
     }
     if (problems.length) return { error: "spec", problems: problems.slice(0, 20) };
 
-    const partRefs = () => new Set(k.find({ kind: "part", fields: ["ref"], limit: 1000000 }).map((row) => row.ref));
+    const hasBoard = k.documents().some((one) => one.kind === "board");
+    const partRefs = () => new Set(!hasBoard ? [] : k.find({ kind: "part", fields: ["ref"], limit: 1000000 }).map((row) => row.ref));
     let holeFootprint = null;
     const holeSymbols = new Set();
     if (boardHoles > 0) {
-      holeFootprint = k.lib.pick("hole M2").footprint || "MountingHole:MountingHole_2.2mm_M2";
+      holeFootprint = k.lib.pick(holeNeed).footprint;
       const onBoardNow = partRefs();
       for (let i = 1; i <= boardHoles; i += 1) {
         const ref = `H${i}`;
         if (partsByRef.has(ref) || existingByRef.has(ref) || onBoardNow.has(ref)) continue;
-        const part = { ref, symbol: HOLE_SYMBOL, footprint: holeFootprint, value: "", card: cardOf(HOLE_SYMBOL), kept: false, blocked: false, hole: true };
+        const part = { ref, symbol: HOLE_SYMBOL, footprint: holeFootprint, value: "", card: cardOf(HOLE_SYMBOL), kept: false, blocked: false, hole: true, home: top };
         parts.push(part);
         partsByRef.set(ref, part);
         holeSymbols.add(ref);
@@ -984,13 +1069,45 @@
       return {count: rules.reduce((total, row) => total + row.count, 0), conflicts};
     };
     let before = null;
-    let shorter = [];
+    let laid = null;
+    const NUDGE_MM = 6;
+    const nudged = (conflicts) => {
+      const moves = [];
+      const pairs = conflicts.map((row) => row.parts.map((name) => name.split(" ")[0]));
+      for (const ref of laid.anchored) {
+        if (!pairs.some((pair) => pair.includes(ref) && pair.every((one) => laid.fixed.has(one)))) continue;
+        const own = laid.fixed.get(ref);
+        const others = [...laid.fixed.values()].filter((one) => one.ref !== ref);
+        const touches = (at) => others.some((one) => at.x1 < one.x2 && one.x1 < at.x2 && at.y1 < one.y2 && one.y1 < at.y2);
+        if (!touches(own)) continue;
+        const [ox1, oy1, ox2, oy2] = outlineMm;
+        const over = (r) => [ox1 - r.x1, oy1 - r.y1, r.x2 - ox2, r.y2 - oy2].map((by) => Math.max(0, by));
+        const allowed = over(own);
+        const steps = (low, high) => [0, ...others.flatMap((one) => [one[low] - own[high] - 0.05, one[high] - own[low] + 0.05])].filter((by) => Math.abs(by) <= NUDGE_MM);
+        let best = null;
+        for (const dx of steps("x1", "x2")) for (const dy of steps("y1", "y2")) {
+          const shift = Math.hypot(dx, dy);
+          if (!shift || shift > NUDGE_MM || (best && shift >= best.shift)) continue;
+          const at = { x1: own.x1 + dx, y1: own.y1 + dy, x2: own.x2 + dx, y2: own.y2 + dy };
+          if (touches(at)) continue;
+          if (over(at).some((by, side) => by > allowed[side] + 1e-9)) continue;
+          best = { shift, dx, dy, at };
+        }
+        if (!best) return [];
+        const from = anchors.get(ref);
+        const to = [from[0] + best.dx, from[1] + best.dy].map((v) => Math.round(v * 1000) / 1000);
+        anchors.set(ref, [...to, ...from.slice(2)]);
+        laid.fixed.set(ref, { ...own, ...best.at });
+        moves.push({ ref, asked_mm: from.slice(0, 2), at_mm: to });
+      }
+      return moves;
+    };
 
     const flagPin = (net) => net.pins.find((pin) => partsByRef.get(pin.ref).card.pins.length <= 2) || net.pins[0];
     const boxOf = ({ part, unit }, pins) => {
       const width = part.card.w_mm || 5;
       const height = part.card.h_mm || 5;
-      const sides = pins.map(({ number, x, y }) => part.card.sides?.find((pin) => pin.n === number && (!pin.unit || pin.unit === unit))?.side
+      const sides = pins.map(({ number, x, y }) => part.card.pins?.find((pin) => pin.n === number && (!pin.unit || pin.unit === unit))?.side
         || (Math.abs(x) * height > Math.abs(y) * width ? (x < 0 ? "left" : "right") : (y < 0 ? "top" : "bottom")));
       let l = Math.min(0, ...pins.map((pin) => pin.x)), r = Math.max(0, ...pins.map((pin) => pin.x));
       let t = Math.min(0, ...pins.map((pin) => pin.y)), b = Math.max(0, ...pins.map((pin) => pin.y));
@@ -1015,30 +1132,32 @@
         if (!net) return reach(side, 2, 1);
         if (!net.rail || !powerOf(net.name)) reach(side, textMm(net.name) + 4, 1.5);
         else reach(side, textMm(net.name) + 4, side === "left" || side === "right" ? 2 : textMm(net.name) / 2 + 1);
-        const flagged = net.rail && flagPin(net);
+        const flagged = net.rail ? flagPin(net) : !net.held && net.pins.some((pin) => pin.kind === "power_in") && flagPin({ pins: net.pins.filter((pin) => !partsByRef.get(pin.ref).kept) });
         if (flagged && flagged.ref === part.ref && flagged.number === number) {
           if (side === "top" || side === "bottom") reach("left", 13, 4);
           else reach("top", 6, 6);
         }
       });
       const words = Math.max(textMm(part.ref), textMm(part.value || part.symbol.split(":").pop())) + 2;
-      if (!has("left") && !has("right")) r += words;
-      else {
-        t -= 6;
-        r = Math.max(r, l + words);
-      }
+      const free = ["right", "top", "left", "bottom"].find((side) => !has(side));
+      if (free === "right") r += words;
+      else if (free === "left") l -= words;
+      else if (free === "bottom") { b += 6; r = Math.max(r, l + words); }
+      else { t -= 6; r = Math.max(r, l + words); }
       return { l, t, r, b };
     };
-    const sheetBottom = (document) => {
+    const sheetBottom = ({ sheet, document }) => {
       let low = 0;
       for (const ref of ["*", "#*"]) {
-        for (const pin of k.find({ kind: "pin", ref, fields: ["sheet", "y"], limit: 1000000 })) if (pin.sheet === "/") low = Math.max(low, pin.y + 8);
+        for (const pin of k.find({ kind: "pin", ref, fields: ["sheet", "y"], limit: 1000000 })) if (pin.sheet === sheet) low = Math.max(low, pin.y + 8);
       }
       for (const item of k.items({ document })) low = Math.max(low, item.y / 1e6 + (item.kind === "sheet" ? 50 : 8));
-      for (const label of k.find({ kind: "label", fields: ["sheet", "y", "text"], limit: 1000000 })) if (label.sheet === "/") low = Math.max(low, label.y + textMm(label.text) + 4);
+      for (const label of k.find({ kind: "label", fields: ["sheet", "y", "text"], limit: 1000000 })) if (label.sheet === sheet) low = Math.max(low, label.y + textMm(label.text) + 4);
       return low;
     };
-    const layout = (fresh, document) => {
+    const pages = new Map();
+    const drawnIds = () => new Set(["label", "symbol", "power", "sheet"].flatMap((kind) => [...k.find({ kind, fields: ["id"], limit: 1000000 })].map((row) => row.id)));
+    const layout = (fresh, { sheet, document }) => {
       const units = fresh.flatMap((part) => Array.from({ length: Math.max(1, part.card.units || 1) }, (_, index) => ({ part, unit: index + 1 })));
       const commandAt = ({ part, unit }, at) => {
         const args = { document, lib_id: part.symbol, at, reference: part.ref, annotate: false, unit };
@@ -1055,20 +1174,20 @@
       });
       if (probe.error) throw probe.error;
       const boxes = units.map((one) => boxOf(one, placed
-        .filter((row) => row.sheet === "/" && row.ref === one.part.ref && (!Number(row.unit) || Number(row.unit) === one.unit))
+        .filter((row) => row.sheet === sheet && row.ref === one.part.ref && (!Number(row.unit) || Number(row.unit) === one.unit))
         .map((row) => ({ number: String(row.pin).slice(String(row.pin).lastIndexOf(".") + 1), x: row.x - probeAt[0] / 1e6, y: row.y - probeAt[1] / 1e6 }))));
-      const low = sheetBottom(document);
+      const low = sheetBottom({ sheet, document });
       const { paper, spots } = shelve(boxes.map(({ l, t, r, b }) => [r - l, b - t]), low ? low + 8 : 15);
-      const calls = paper === "A4" ? [] : [{ command: "schematic.set_page_settings", args: { document, paper } }];
+      if (paper !== "A4") pages.set(document, paper);
+      const calls = [];
       units.forEach((one, index) => calls.push(commandAt(one, [grid(spots[index][0] - boxes[index].l + 0.635), grid(spots[index][1] - boxes[index].t + 0.635)])));
       return calls;
     };
 
     const run = () => {
       const fresh = parts.filter((part) => !part.kept && part.card).sort(byClass);
-      const sheets = k.query("summary").sheets;
-      const document = (sheets.find((sheet) => sheet.path.split("/").length === 2) || sheets[0])?.document;
-      if (fresh.length) k.apply(layout(fresh, document));
+      const had = drawnIds();
+      for (const place of new Set(fresh.map((part) => part.home))) k.apply(layout(fresh.filter((part) => part.home === place), place));
 
       const rows = [...k.find({ kind: "pin", fields: ["*"], limit: 1000000 })].map((row) => ({ ...row, pin: row.pin !== undefined ? row.pin : row.pad }));
       const countByNumber = new Map();
@@ -1084,7 +1203,9 @@
       const connect = [];
       let labels = 0;
       const drivers = new Set(rows.filter(pin => pin.type === "power_out" || pin.type === "output").map(pin => pin.net));
-      if (existingByRef.size && nets.some(net => net.rail)) {
+      const supplied = (net) => net.rail || net.pins.some((pin) => pin.kind === "power_in");
+      const flags = [];
+      if (existingByRef.size && nets.some(supplied)) {
         for (const pin of k.find({ kind: "pin", ref: "#*", fields: ["net", "type"], limit: 1000000 })) {
           if (pin.type === "power_out") drivers.add(pin.net);
         }
@@ -1094,20 +1215,23 @@
         const target = targetNet(net);
         const powerId = net.rail ? powerOf(net.name) : null;
         const powered = new Set();
-        const unflagged = net.rail && !drivers.has(target) && !net.pins.some((pin) => pin.kind === "power_out" || pin.kind === "output" || rowFor(rows, pin)?.net === target);
-        const first = net.rail && flagPin(net);
+        const unflagged = supplied(net) && !net.held && !drivers.has(target) && !net.pins.some((pin) => pin.kind === "power_out" || pin.kind === "output" || rowFor(rows, pin)?.net === target);
+        const first = net.rail ? flagPin(net) : unflagged && net.pins.filter((pin) => !partsByRef.get(pin.ref).kept).find((pin, _, own) => pin === flagPin({ pins: own }));
         for (const pin of first ? [first, ...net.pins.filter((one) => one !== first)] : net.pins) {
           const { row, at } = anchorOf(pin);
-          if (row && row.net === target) continue;
+          if ((row && row.net === target) || partsByRef.get(pin.ref).kept) continue;
+          const { document, sheet } = partsByRef.get(pin.ref).home;
           if (!powerId) {
-            connect.push({ command: "label.add", args: { document, kind: net.rail ? "global_label" : "label", text: net.name, at, auto_rotate: true } });
+            const leaves = ports.find((port) => port.name === net.name && port.from.document === document && !port.drawn);
+            if (leaves) leaves.drawn = true;
+            connect.push({ command: "label.add", args: { document, kind: leaves ? "hierarchical_label" : net.rail || net.wide ? "global_label" : "label", ...(leaves ? { shape: "passive" } : {}), text: net.name, at, auto_rotate: true } });
             labels += 1;
           }
-          if (!net.rail || !row) continue;
+          if (!net.rail && !unflagged || !row) continue;
           const point = [mm100(row.x), mm100(row.y)];
-          if (powered.has(String(point))) continue;
+          if (powered.has(`${document}:${point}`)) continue;
           const card = partsByRef.get(pin.ref).card;
-          const side = card.sides?.find((one) => one.n === pin.number && (!one.unit || one.unit === pin.unit))?.side;
+          const side = card.pins?.find((one) => one.n === pin.number && (!one.unit || one.unit === pin.unit))?.side;
           if (powerId) {
             connect.push({ command: "symbol.place", args: { document, lib_id: powerId, at: point, angle: powerAngle(net.name, side) ?? 0 } });
             powerSymbols += 1;
@@ -1116,60 +1240,106 @@
             const flag = powerOf("PWR_FLAG");
             if (flag) {
               connect.push({ command: "symbol.place", args: { document, lib_id: flag, at: point, angle: side === "top" || side === "bottom" ? 90 : 0 } });
+              flags.push(net.name);
               powerSymbols += 1;
             }
           }
-          powered.add(String(point));
+          powered.add(`${document}:${point}`);
         }
       }
       let noConnects = 0;
       if ((spec.unused || "no_connect") === "no_connect") {
-        const spot = (x, y) => `${Math.round(x / 100)},${Math.round(y / 100)}`;
+        const spot = (document, x, y) => `${document}:${Math.round(x / 100)},${Math.round(y / 100)}`;
         const taken = new Set();
-        for (const item of k.items({ kind: "no_connect" })) {
-          if (typeof item.x === "number" && typeof item.y === "number") taken.add(spot(item.x, item.y));
+        for (const document of new Set([top, ...sheets].map((one) => one.document))) {
+          for (const item of k.items({ kind: "no_connect", document })) {
+            if (typeof item.x === "number" && typeof item.y === "number") taken.add(spot(document, item.x, item.y));
+          }
         }
         for (const net of nets) {
           for (const pin of net.pins) {
             const row = rowFor(rows, pin);
-            if (row) taken.add(spot(mm100(row.x), mm100(row.y)));
+            if (row) taken.add(spot(partsByRef.get(pin.ref).home.document, mm100(row.x), mm100(row.y)));
           }
         }
         for (const part of fresh) {
           for (const pin of part.card.pins || []) {
             const key = `${part.ref}.${pin.n}#${pin.unit}`;
-            if (visited.has(key) || ignoreResolved.has(key) || pin.kind === "power_in") continue;
+            if (visited.has(key) || ignoreResolved.has(key) || (pin.kind === "power_in" && !traced)) continue;
             const resolved = { ref: part.ref, number: pin.n, unit: pin.unit, name: pin.name || "", kind: pin.kind || "" };
             const { row, at } = anchorOf(resolved);
             if (row) {
-              const here = spot(mm100(row.x), mm100(row.y));
+              const here = spot(part.home.document, mm100(row.x), mm100(row.y));
               if (taken.has(here)) continue;
               taken.add(here);
             }
-            connect.push({ command: "no_connect.add", args: { document, at } });
+            connect.push({ command: "no_connect.add", args: { document: part.home.document, at } });
             noConnects += 1;
           }
         }
       }
+      const sheetPins = (port) => port.outside.map(({ use, parent, net }) => {
+        const frame = k.items({ kind: "sheet", document: placeOf(parent).document }).find((item) => item.label === use.split("/").at(-2));
+        const outer = nets.find((one) => one.name === net);
+        return { command: "sheet_pin.add", args: { sheet: frame.id, name: port.name, side: "right", shape: "passive", net, global: Boolean(outer?.wide || outer?.rail) } };
+      });
+      for (const port of ports) {
+        const inner = nets.find((one) => one.name === port.name);
+        if (!port.drawn) connect.push({ command: "label.add", args: { document: port.from.document, kind: "hierarchical_label", shape: "passive", text: port.name, at: `${inner.pins[0].ref}:${inner.pins[0].number}`, auto_rotate: true } });
+        connect.push(...sheetPins(port));
+      }
       if (connect.length) k.apply(connect);
+      if (rewire.length) k.apply("pin.connect", { pins: Object.fromEntries(rewire.map(({ net, pin, keep }) => [pin, { net: net.name, keep, global: Boolean(net.rail || net.wide) }])) });
       const added = new Set(fresh.map((part) => part.ref));
-      const addedRows = [...k.find({ kind: "symbol", fields: ["id", "ref", "sheet"], limit: 1000000 })].filter((row) => row.sheet === "/" && added.has(row.ref));
-      const ids = addedRows.map((row) => row.id);
-      if (ids.length) k.apply("item.autoplace_fields", { ids });
+      const symbolRows = [...k.find({ kind: "symbol", fields: ["id", "ref", "sheet"], limit: 1000000 })];
+      const addedRows = symbolRows.filter((row) => added.has(row.ref));
+      const repeats = {};
+      for (const { id, ref } of addedRows) {
+        const twins = symbolRows.filter((row) => row.id === id && row.ref !== ref).map((row) => row.ref);
+        if (twins.length) repeats[ref] = twins;
+      }
+      const undrawn = [];
+      const fromBuild = [...drawnIds()].filter((id) => !had.has(id));
+      for (const sheet of new Set(addedRows.map((row) => row.sheet))) {
+        const rows = addedRows.filter((row) => row.sheet === sheet);
+        const document = placeOf(sheet).document;
+        const tidied = traced && rows.length > TIDY_PARTS
+          ? { error: new Error(`${rows.length} parts are more than the ${TIDY_PARTS} that are laid out from a board`) }
+          : k.attempt(() => k.apply("schematic.tidy", { document, refs: [...new Set(rows.map((row) => row.ref))], added: fromBuild }));
+        if (tidied.error) {
+          if (pages.has(document)) k.apply("schematic.set_page_settings", { document, paper: pages.get(document) });
+          undrawn.push(`The new parts on ${sheet} stay in rows with labels: ${causeOf(tidied.error)}`);
+          k.apply("item.autoplace_fields", { ids: rows.map((row) => row.id) });
+          k.attempt(() => k.apply("schematic.tidy", { document, refs: [], added: fromBuild }));
+        }
+      }
       const holeIds = addedRows.filter((row) => holeSymbols.has(row.ref)).map((row) => row.id);
       if (holeIds.length) k.apply("item.set_attribute", { ids: holeIds, attribute: "exclude_from_pos_files", value: true });
 
+      const netChanges = () => {
+        const was = new Map([...design].flatMap(([net, held]) => held.map((row) => [`${row.ref}.${pinNumber(row)}`, net])));
+        const changed = [];
+        for (const row of k.find({ kind: "pin", fields: ["*"], limit: 1000000 })) {
+          const pin = `${row.ref}.${pinNumber(row)}`;
+          if (existingByRef.has(row.ref) && (was.get(pin) ?? "") !== (row.net ?? "")) changed.push({ ref: row.ref, pin, left: rewire.some((one) => !one.keep && one.from === was.get(pin)) });
+        }
+        return { changed, references: [...new Set(changed.map((one) => one.ref))] };
+      };
       const unresolved = parts.filter((part) => !part.footprint).map((part) => part.ref);
-      const ignored = [];
+      const ignored = [...splits, ...undrawn];
       if (unwired.length) ignored.push(`No pins connected on ${unwired.slice(0, 12).join(", ")}${unwired.length > 12 ? " and " + (unwired.length - 12) + " more" : ""}. Check nets before routing.`);
       const refused = [];
       const refuse = (part, why, fix) => refused.push({ part, why, fix });
       let boardReport = null;
       if (boardSpec) {
-        if (boardPlace === "auto" && !polygons.length) k.board.setOutline({ rect: outlineMm });
+        if (boardPlace === "auto" && !polygons.length) k.board.setOutline({ rect: outlineMm, radius: boardRadius });
         const boardBefore = partRefs();
         before = { refs: boardBefore, overlaps: finishing && boardBefore.size ? courtyardOverlaps() : {count: 0, conflicts: []} };
-        k.apply("board.update_from_schematic", {});
+        const rewired = netChanges();
+        const cut = [...new Set(rewired.changed.filter((one) => one.left).map((one) => one.ref))].filter((ref) => boardBefore.has(ref));
+        const joins = !finishing && spec.dry_run !== true && boardBefore.size && !noCopper();
+        const seats = joins && cut.length ? layouts().padRows(cut) : [];
+        k.apply("board.update_from_schematic", boardBefore.size ? { references: [...new Set([...addedRows.map((row) => row.ref), ...Object.values(repeats).flat(), ...rewired.references])] } : {});
         const rotations = [];
         for (const [ref, at] of [...anchors, ...preferred]) {
           if (at.length === 3 && !boardBefore.has(ref)) {
@@ -1224,7 +1394,7 @@
         const copper = k.summary().board?.copper ?? [];
         const through = new Set();
         const textOf = (row) => {
-          const text = k.query("item", { id: row.id }).text;
+          const text = k.query("item", { document: "board", id: row.id }).text;
           if (/\(pad "(?:[^"\\]|\\.)*" (?:np_)?thru_hole |\(layers "B\.Cu"/.test(text)) through.add(row.ref);
           return text;
         };
@@ -1244,7 +1414,7 @@
         }
 
         if (boardPlace === "auto" && outlineMm) {
-          const areas = ruleAreaRows().flatMap((zone) => barring(ruleAreas(k.query("item", { id: zone.id }).text, copper), `keepout ${zone.name || "(unnamed)"}`));
+          const areas = ruleAreaRows().flatMap((zone) => barring(ruleAreas(k.query("item", { document: "board", id: zone.id }).text, copper), `keepout ${zone.name || "(unnamed)"}`));
           const own = new Map();
           for (const row of boardRows) {
             const list = barring(ruleAreas(texts.get(row.ref), copper), `keepout of ${row.ref}`);
@@ -1294,19 +1464,13 @@
           if (boardHoles > 0) {
             const holeCard = k.lib.footprint(holeFootprint);
             const holeSize = holeCard && holeCard.size_mm[0] > 0 ? holeCard.size_mm : [5, 5];
-            const centers = [
-              [ox1 + 3.5, oy1 + 3.5],
-              [ox2 - 3.5, oy1 + 3.5],
-              [ox1 + 3.5, oy2 - 3.5],
-              [ox2 - 3.5, oy2 - 3.5],
-              [ox1 + 3.5, (oy1 + oy2) / 2],
-              [ox2 - 3.5, (oy1 + oy2) / 2],
-              [(ox1 + ox2) / 2, oy1 + 3.5],
-              [(ox1 + ox2) / 2, oy2 - 3.5],
-            ];
+            const given = isObject(boardSpec.holes);
+            const [hx1, hy1, hx2, hy2] = [ox1 + holeInset, oy1 + holeInset, ox2 - holeInset, oy2 - holeInset];
+            const [mx, my] = [(ox1 + ox2) / 2, (oy1 + oy2) / 2];
+            const centers = holePoints ?? [[hx1, hy1], [hx2, hy1], [hx1, hy2], [hx2, hy2], [hx1, my], [hx2, my], [mx, hy1], [mx, hy2]];
             const free = (ref, [x, y]) => !clash(ref, rectAt(holeSize[0], holeSize[1], x, y), x, y, 0, true);
             for (let i = 0; i < boardHoles; i += 1) through.add(`H${i + 1}`);
-            const spare = centers.slice(boardHoles).filter((center) => free("H1", center));
+            const spare = given ? [] : centers.slice(boardHoles).filter((center) => free("H1", center));
             for (let i = 0; i < boardHoles; i += 1) {
               const href = `H${i + 1}`;
               if (holeSymbols.has(href) ? !boardByRef.has(href) : boardByRef.has(href)) continue;
@@ -1338,6 +1502,7 @@
             }
           }
           if (refused.length) return { error: "spec", problems: refused.slice(0, 20) };
+          laid = { anchored: onBoard.filter((part) => !boardBefore.has(part.ref) && anchors.has(part.ref)).map((part) => part.ref), fixed: new Map(rects.map((rect) => [rect.ref, rect])) };
           const relief = finishing?.pour?.settings;
           const thermalChannel = relief && !["full", "solid", "none"].includes(relief.pad_connection)
             ? 2 * (relief.thermal_gap_mm ?? 0.5) + (relief.spoke_width_mm ?? 0.5) : 0;
@@ -1351,34 +1516,6 @@
           const available = (usable[2] - usable[0]) * (usable[3] - usable[1]) - occupied;
           const channel = thermalChannel > 1.27 && paddedArea(thermalChannel) <= available ? thermalChannel : 1.27;
           const spacious = paddedArea(channel) <= available;
-          const shelf = (part, edge = false) => {
-            const { w, h } = bounds.get(part.ref);
-            const rotate = edge && w > 2 * h;
-            const width = rotate ? h : w;
-            const height = rotate ? w : h;
-            const candidates = (low, high, ends) => [...new Set([low, ...ends.map(v => v + 0.1)])]
-              .filter(v => v >= low && v <= high + 1e-9).sort((a, b) => a - b);
-            const gaps = spacious ? [channel, 0] : [0];
-            if (prefixOf(part.ref) === "U") gaps.unshift(3);
-            const angle = rotate ? 90 : 0;
-            const mine = ownAt(part.ref, 0, 0, angle);
-            for (const gap of gaps) {
-              const xs = candidates(usable[0], usable[2] - width - 2 * gap, [...rects, ...areas].map(r => r.x2)
-                .concat(mine.flatMap(a => rects.map(r => r.x2 - a.x1 - gap - width / 2))));
-              const ys = candidates(usable[1], usable[3] - height - 2 * gap, [...rects, ...areas].map(r => r.y2)
-                .concat(mine.flatMap(a => rects.map(r => r.y2 - a.y1 - gap - height / 2))));
-              for (const line of edge ? xs : ys) {
-                for (const slot of edge ? ys : xs) {
-                  const x = (edge ? line : slot) + gap + width / 2;
-                  const y = (edge ? slot : line) + gap + height / 2;
-                  const padded = rectAt(width + 2 * gap, height + 2 * gap, x, y);
-                  if (!hits(padded) && !clash(part.ref, padded, x, y, angle)) return placeAt(part, x, y, width, height, angle);
-                }
-              }
-            }
-            outside.push(part.ref);
-            return false;
-          };
           const wishing = [];
           for (let i = arriving.length - 1; i >= 0; i -= 1) if (preferred.has(arriving[i].ref)) wishing.unshift(...arriving.splice(i, 1));
           const nearestSlot = (ref, [tx, ty], gap) => {
@@ -1440,80 +1577,19 @@
             const kept = [...preferred.keys()].filter((ref) => boardBefore.has(ref));
             if (kept.length) boardReport.preferred.kept = kept;
           }
-          for (const part of arriving.filter((part) => rankOf(part.ref) === 1).sort(byClass)) shelf(part, true);
-          const nearPassives = [];
-          const nearTarget = new Map();
-          const preferredNets = nets.slice().sort((a, b) => Number(a.name === "GND") - Number(b.name === "GND"));
-          for (const part of arriving) {
-            const prefix = prefixOf(part.ref);
-            if (!["R", "C", "L", "D"].includes(prefix)) continue;
-            for (const net of preferredNets) {
-              const mine = net.pins.find((pin) => pin.ref === part.ref);
-              if (!mine) continue;
-              const icPin = net.pins.find((pin) => prefixOf(pin.ref) === "U");
-              if (icPin) {
-                nearPassives.push(part);
-                nearTarget.set(part.ref, icPin);
-                break;
-              }
-            }
-          }
-          const nearSet = new Set(nearPassives.map((part) => part.ref));
-          const area = ({ ref }) => bounds.get(ref).w * bounds.get(ref).h;
-          const ics = arriving.filter((part) => prefixOf(part.ref) === "U").sort((a, b) => area(b) - area(a) || byClass(a, b));
-          const rest = arriving.filter((part) => prefixOf(part.ref) !== "U" && rankOf(part.ref) !== 1 && !nearSet.has(part.ref)).sort(byClass);
-          for (const part of ics) shelf(part);
-          const centersByRef = new Map([...[...boardBefore].filter((ref) => boardByRef.has(ref)).map((ref) => [ref, boardByRef.get(ref)]), ...moves.map((move) => [move.ref, move])]);
-          const padsByRef = new Map();
-          for (const part of nearPassives) {
-            const target = nearTarget.get(part.ref);
-            if (!padsByRef.has(target.ref)) {
-              padsByRef.set(target.ref, k.pads([target.ref]));
-            }
-            const numbers = logicalNumbers(String(target.number));
-            const pad = padsByRef.get(target.ref).find((one) => numbers.includes(String(one.number)));
-            const icMove = centersByRef.get(target.ref);
-            const icRow = boardByRef.get(target.ref);
-            const { w, h } = bounds.get(part.ref);
-            let done = false;
-            if (pad && icMove && icRow) {
-              const px = icMove.x + (pad.x / 1e6 - icRow.x);
-              const py = icMove.y + (pad.y / 1e6 - icRow.y);
-              const base = Math.hypot(w, h) / 2 + 1.5;
-              const away = Math.atan2(py - icMove.y, px - icMove.x);
-              const dirs = [away, 0, Math.PI / 2, Math.PI, -Math.PI / 2, away + Math.PI / 4, away - Math.PI / 4, away + Math.PI / 2, away - Math.PI / 2, away + (3 * Math.PI) / 4, away - (3 * Math.PI) / 4, away + Math.PI];
-              for (const extra of [0, 0.5, 1, 1.5, 2, 3, 4, 6, 9]) {
-                if (done) break;
-                for (const dir of dirs) {
-                  const cx = px + Math.cos(dir) * (base + extra);
-                  const cy = py + Math.sin(dir) * (base + extra);
-                  const gap = spacious && extra < 3 ? channel / 2 : 0;
-                  const padded = rectAt(w + 2 * gap, h + 2 * gap, cx, cy);
-                  if (fits(padded) && !clash(part.ref, padded, cx, cy)) {
-                    placeAt(part, cx, cy, w, h, 0);
-                    done = true;
-                    break;
-                  }
-                }
-              }
-            }
-            if (!done) shelf(part);
-          }
-          for (const part of rest) shelf(part);
           const moveCalls = [];
           if (holeCalls.length) {
             k.apply(holeCalls);
             const selection = holeCalls.map(call => call.args.reference);
             moveCalls.push({ command: "board.set_footprint_properties", args: { selection, board_only: true, exclude_from_position_files: true, exclude_from_bom: true } });
           }
+          const newHoles = [...holeCalls.map((call) => call.args.reference), ...[...holeSymbols].filter((ref) => !boardBefore.has(ref) && boardByRef.has(ref))];
+          if (newHoles.length) moveCalls.push(hideReferences(newHoles));
           moveCalls.push(...moves.map(movePart));
           if (moveCalls.length) k.apply(moveCalls);
-          if (finishing && !spec.dry_run && finishing.seconds >= 10 && !outside.length && !boardBefore.size && boardRows.length <= 120) {
-            const free = arriving.filter(({ ref }) => !preferred.has(ref) && ["R", "C", "L", "D"].includes(prefixOf(ref))
-              && !own.has(ref) && !through.has(ref)).sort(byClass);
-            if (free.length) {
-              shorter = connectedMoves({ free, moves, rects, rectAt, gap: spacious ? channel : channel / 2, fits, clash, poured: finishing.pour?.net, nearTarget });
-            }
+          if (arriving.length) {
+            const arranged = k.apply("board.arrange", { refs: arriving.map(({ ref }) => ref), poured: finishing?.pour ? [finishing.pour.net] : [] }).output[0];
+            outside.push(...(arranged.no_room ?? []));
           }
           boardReport.outside_outline = outside;
           if (outside.length) boardReport.unplaced = outside.slice(0, 8).map(ref => {
@@ -1526,6 +1602,8 @@
             const known = new Set(before.overlaps.conflicts.map(row => JSON.stringify(row)));
             boardReport.conflicts = conflicts.filter(row => !known.has(JSON.stringify(row))).slice(0, 8);
           }
+          const fresh = [...partRefs()].filter((ref) => !boardBefore.has(ref));
+          if (joins && (fresh.length || cut.length)) Object.assign(boardReport, layouts().follow([...fresh, ...cut], seats));
         }
       }
 
@@ -1533,6 +1611,22 @@
       for (const net of nets) {
         const boardName = targetNet(net);
         if (boardName !== net.name && Object.keys(boardNetNames).length < 10) boardNetNames[net.name] = boardName;
+      }
+      const onBoard = boardSpec || traced ? new Set() : partRefs();
+      if (onBoard.size) {
+        const added = fresh.filter((part) => part.footprint).flatMap((part) => [part.ref, ...(repeats[part.ref] ?? [])]);
+        const { references, changed } = netChanges();
+        const moved = [...new Set(changed.filter((one) => one.left).map((one) => one.ref))].filter((ref) => onBoard.has(ref));
+        const expected = new Set(rewire.flatMap((one) => [one.pin, ...(one.keep ? design.get(one.from) ?? [] : []).concat(design.get(targetNet(one.net)) ?? []).map((row) => `${row.ref}.${pinNumber(row)}`), ...one.net.pins.map((pin) => `${pin.ref}.${pin.number}`)]));
+        const twins = home.uses.length > 1 ? [] : changed.map((one) => one.pin).filter((pin) => !expected.has(pin));
+        const seats = moved.length ? layouts().padRows(moved) : [];
+        const copper = !noCopper();
+        if (added.length || references.length) k.apply("board.update_from_schematic", { references: [...new Set([...added, ...references])] });
+        if (added.length) layouts().arrange({ parts: added }, false);
+        const routes = copper ? layouts().follow([...added, ...moved], seats) : undefined;
+        const at = added.length ? Object.fromEntries([...k.find({ kind: "part", ref: added, fields: ["ref", "x", "y"], limit: 1000000 })].map((row) => [row.ref, [row.x, row.y]])) : {};
+        if (twins.length) ignored.push(`${[...new Set(rewire.map((one) => one.pin.split(".")[0]))].join(", ")} is on a sheet that the design uses more than once, so ${twins.join(", ")} joined too. Use other nets, or give each use its own sheet file.`);
+        boardReport = { placed: at, ...(routes ?? {}) };
       }
       const report = {
         parts: parts.filter((part) => !part.hole).length,
@@ -1547,12 +1641,56 @@
         board_net_names: boardNetNames,
         next: ignored,
       };
+      if (flags.length) report.power_flags = flags;
+      if (home !== top) report.sheet = home.sheet;
+      if (Object.keys(repeats).length) report.other_uses = repeats;
+      if (rewire.length) report.rewired = Object.fromEntries(rewire.map(({ net, pin, from, keep }) => [pin, keep ? `${from} is now ${net.name}` : `${from ?? "no net"} to ${net.name}`]));
+      if (together.length) report.joined_pins = together.join("; ");
+      if (assumed.length) report.assumed_footprints = assumed;
       if (boardReport) report.board = boardReport;
       if (unresolved.length) report.next.push("Check the footprint assignments of the unresolved references before routing.");
-      if (boardReport?.outside_outline.length) {
+      if (boardReport?.outside_outline?.length) {
         report.next.unshift('Some parts did not fit. Check courtyard and keepouts. In a dry run set board.anchors_mm by reference. For placed parts use board.set_footprint_properties with selection, x and y in nm.');
       }
       return report;
+    };
+
+    const placeLabels = () => {
+      const held = new Set(k.find({ kind: "text", fields: ["text", "layer"], limit: 1000000 }).filter((row) => row.layer === "F.SilkS").map((row) => row.text));
+      const left = [];
+      const groups = new Map();
+      for (const { text, near, size_mm: size = 1 } of boardLabels) {
+        if (held.has(text)) continue;
+        const [ref, number] = [near.slice(0, near.indexOf(".")), near.slice(near.indexOf(".") + 1)];
+        const pad = k.pads([ref]).find((one) => String(one.number) === number);
+        if (!pad) left.push({ text, why: `no pad ${near} on the board` });
+        else groups.set(ref, [...(groups.get(ref) ?? []), { text, near, size, x: pad.x / 1e6, y: pad.y / 1e6, w: text.length * size * 0.95, h: size * 1.2 }]);
+      }
+      const at = (x, y) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100];
+      for (const [ref, group] of groups) {
+        const [part] = k.find({ kind: "part", ref, fields: ["ref", "x1", "y1", "x2", "y2", "courtyard"], limit: 1000000 });
+        const [x1, y1, x2, y2] = part.courtyard ? part.courtyard.split(",").map(Number) : [part.x1, part.y1, part.x2, part.y2];
+        const sidesOf = (rows) => [0.2, 0.6, 1.1, 1.8, 2.6].flatMap((gap) => {
+          const [w, h] = [Math.max(...rows.map((row) => row.w)), Math.max(...rows.map((row) => row.h))];
+          return [
+            rows.map((row) => at(row.x, y1 - gap - h / 2)), rows.map((row) => at(row.x, y2 + gap + h / 2)),
+            rows.map((row) => at(x1 - gap - w / 2, row.y)), rows.map((row) => at(x2 + gap + w / 2, row.y)),
+          ];
+        }).filter((spots) => !outlineMm || rows.every((a, i) => spots[i][0] - a.w / 2 > outlineMm[0] + 0.4 && spots[i][0] + a.w / 2 < outlineMm[2] - 0.4 && spots[i][1] - a.h / 2 > outlineMm[1] + 0.4 && spots[i][1] + a.h / 2 < outlineMm[3] - 0.4))
+          .filter((spots) => rows.every((a, i) => rows.every((b, j) => j <= i || Math.abs(spots[i][0] - spots[j][0]) > (a.w + b.w) / 2 || Math.abs(spots[i][1] - spots[j][1]) > (a.h + b.h) / 2)));
+        const settle = (rows) => {
+          const away = (spots) => spots.reduce((sum, [x, y], i) => sum + Math.hypot(x - rows[i].x, y - rows[i].y), 0);
+          const layouts = sidesOf(rows).sort((a, b) => away(a) - away(b));
+          for (let from = 0; from < layouts.length; from += 8) {
+            const candidates = layouts.slice(from, from + 8).map((spots) => spots.map((spot, i) => ({ text: rows[i].text, centered: true, layer: "F.SilkS", size: [k.mm(rows[i].size), k.mm(rows[i].size)], at: spot.map(k.mm) })));
+            if (k.tryLabels({ candidates }).accepted != null) return true;
+          }
+          return false;
+        };
+        if (group.length <= 64 && settle(group)) continue;
+        for (const row of group) if (group.length < 2 || !settle([row])) left.push({ text: row.text, why: `no free silkscreen within reach of ${row.near}` });
+      }
+      return left;
     };
 
     const noCopper = () => ["track", "via"].every(kind => !k.find({ kind, fields: ["id"], limit: 1 }).matches);
@@ -1611,7 +1749,13 @@
       return removed;
     };
 
-    const finish = (report, seconds, note, viaCost) => {
+    const placement = () => {
+      const near = (v) => String(Math.round(v * 100) / 100);
+      const rows = [...k.find({ kind: "part", fields: ["ref", "x", "y", "angle", "side"], limit: 1000000 })];
+      return rows.length > 60 ? undefined : rows.map(({ ref, x, y, angle, side }) => `${ref} ${near(x)},${near(y)}${angle ? ` ${near(angle)}deg` : ""}${side === "back" ? " back" : ""}`).join("; ");
+    };
+
+    const finish = (report, seconds) => {
       const onBoard = partRefs();
       const blocked = [];
       const missing = parts.filter((part) => !onBoard.has(part.ref)).map((part) => part.ref);
@@ -1631,45 +1775,79 @@
 
       const done = { applied: spec.dry_run !== true };
       const added = [...onBoard].filter((ref) => !before.refs.has(ref));
+      const fitted = added.length ? k.apply("constraints.set", { fit_parts: true }).output[0] : [];
+      if (fitted.length) done.rules_fitted = fitted.map((row) => `${row.rule} ${row.from_mm} to ${row.to_mm} mm for ${row.for_parts.join(", ")}`);
       const wanted = new Set(nets.map(targetNet));
       const open = Object.keys(k.board.opens({ limit: 0 }).nets).filter((net) => wanted.has(net));
       let routed = 0;
-      let held;
-      if (open.length && spec.dry_run === true) {
-        done.route = { nets: open.length, run: false };
-      } else if (open.length) {
-        const shove = noCopper();
-        if (finishing.pour) held = new Set(shove ? [] : copperRows().map(row => row.id));
-        const options = { nets: open, retry: true, shove, max_seconds: seconds, check: "fast" };
-        if (viaCost !== undefined) options.via_cost = k.mm(viaCost);
-        const result = k.apply("board.autoroute", options).output[0];
-        routed = result.routed;
-        done.route = { routed, of: result.connections, vias: result.vias, shove };
-        if (viaCost !== undefined) done.route.via_cost_mm = viaCost;
-        if (result.stopped) done.route.stopped = result.stopped;
-        if (result.open_by?.next) done.route.next = result.open_by.next;
-      }
-
-      const zones = k.find({ kind: "zone", fields: ["net", "layers", "keepout", "teardrop"], limit: 1000000 }).filter((zone) => !zone.teardrop && !zone.keepout);
       let poured = false;
-      if (finishing.pour) {
+      let zones;
+      const lay = (planeFirst) => {
+        const shove = noCopper();
+        const held = finishing.pour && new Set(shove ? [] : copperRows().map(row => row.id));
+        const vias = planeFirst ? layouts().plane_vias(finishing.pour.net, finishing.pour.layers) : 0;
+        const signals = planeFirst ? open.filter((net) => net !== finishing.pour.net) : open;
+        routed = 0;
+        poured = false;
+        if (signals.length && spec.dry_run !== true) {
+          const options = { nets: signals, retry: true, shove, max_seconds: seconds, check: "fast" };
+          const result = layouts().autoroute(options);
+          routed = result.routed;
+          done.route = { routed, of: result.connections, vias: result.vias + vias, shove };
+          if (result.high_voltage) done.route.high_voltage = result.high_voltage;
+          if (result.stopped) done.route.stopped = result.stopped;
+          if (result.open_by?.next) done.route.next = result.open_by.next;
+        }
+        zones = k.find({ kind: "zone", fields: ["net", "layers", "keepout", "teardrop"], limit: 1000000 }).filter((zone) => !zone.teardrop && !zone.keepout);
+        if (!finishing.pour) return;
         const { net, layers, settings } = finishing.pour;
         const kept = layers.filter((layer) => zones.some((zone) => zone.net === net && zone.layers.split(" ").includes(layer)));
         const missingLayers = layers.filter((layer) => !kept.includes(layer));
         const routedHere = held && copperRows(true).filter((row) => row.net === net && !held.has(row.id));
         done.pour = { net, added: missingLayers, kept };
+        if (vias) done.pour.plane_vias = vias;
         if (missingLayers.length) {
-          const result = pourForBuild({ bridge: true, ...settings, net, layers: missingLayers }, note);
+          const result = pourForBuild({ bridge: true, ...(settings.pad_connection || settings.thermal ? {} : { thermal: "auto" }), ...settings, net, layers: missingLayers });
+          if (result.plane_vias) done.pour.plane_vias = vias + result.plane_vias;
           if (result.bridges) done.pour.bridges = result.bridges;
           if (result.starved_thermal) done.pour.starved_thermal = result.starved_thermal;
           poured = true;
-        }
-        if (routedHere?.length) {
+        } else if (planeFirst) layouts().join_plane(net);
+        if (!planeFirst && routedHere?.length) {
           const live = poured && new Set(copperRows().map(row => row.id));
           const removed = leaveToPour(net, live ? routedHere.filter(row => live.has(row.id)) : routedHere);
-          const vias = removed.filter((row) => row.x1 === undefined).length;
-          if (removed.length) done.pour.replaced = { tracks: removed.length - vias, vias };
-          if (done.route) done.route.vias -= vias;
+          const gone = removed.filter((row) => row.x1 === undefined).length;
+          if (removed.length) done.pour.replaced = { tracks: removed.length - gone, vias: gone };
+          if (done.route) done.route.vias -= gone;
+        }
+      };
+      if (spec.dry_run === true) {
+        if (open.length) done.route = { nets: open.length, run: false };
+        lay(false);
+      } else {
+        const gaps = () => {
+          const nets = k.board.opens({ limit: 0 }).nets;
+          return Object.keys(nets).reduce((sum, net) => sum + (wanted.has(net) ? nets[net] : 0), 0);
+        };
+        let planed = Infinity;
+        const planeFirst = (good) => k.attempt(() => {
+          lay(true);
+          planed = gaps();
+          return good();
+        }).ok;
+        const again = () => {
+          delete done.route;
+          delete done.pour;
+          return true;
+        };
+        const plane = finishing.pour && open.includes(finishing.pour.net) && k.board.opens({ limit: 0 }).total <= layouts().PLANE_FIRST_MOST;
+        if (!(plane && planeFirst(() => !planed && !done.pour?.starved_thermal)) && again()) {
+          const kept = k.attempt(() => {
+            lay(false);
+            return gaps() <= planed;
+          });
+          if (kept.error) throw kept.error;
+          if (!kept.ok && again()) planeFirst(() => true);
         }
       }
       if (!poured && !routed && added.length && zones.length) {
@@ -1679,7 +1857,13 @@
         }
       }
       if (added.length) {
-        const tidy = k.apply("board.tidy_silkscreen", { refs: added, rotate: true, apply: true }).output[0];
+        const tidyUp = () => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, apply: true }).output[0];
+        let tidy = tidyUp();
+        if (boardLabels.length) {
+          const left = placeLabels();
+          done.labels = { placed: boardLabels.length - left.length, ...(left.length ? { left } : {}) };
+          tidy = tidyUp();
+        }
         done.silk = { moved: tidy.moves.length, left: tidy.stays.slice(0, 8) };
         if (tidy.stays.length > done.silk.left.length) done.silk.left_more = tidy.stays.length - done.silk.left.length;
         const turned = tidy.moves.filter(m => m.turn_degrees).length;
@@ -1694,53 +1878,28 @@
 
     if (spec.dry_run !== true && !finishing && !boardSpec) return run();
     let report = null;
-    const tried = k.attempt(() => {
+    let shifted = [];
+    const once = () => k.attempt(() => {
       report = run();
       if (report.error) return false;
+      if (shifted.length) report.board.anchors_moved = shifted;
       if (finishing) {
-        let seconds = finishing.seconds;
-        if (shorter.length && !report.board.courtyard_overlaps && !report.board.conflicts?.length && noCopper()) {
-          const start = Date.now();
-          const budget = Math.floor(seconds / 2);
-          let remaining = budget;
-          for (const viaCost of [undefined, 2]) {
-            const notes = [];
-            let blockedByCopper = false;
-            const trial = k.attempt(() => {
-              k.apply(shorter);
-              if (courtyardOverlaps().count) return false;
-              const candidate = { ...report, next: [...report.next] };
-              const done = finish(candidate, remaining, text => notes.push(text), viaCost);
-              if (!done.applied || done.route?.stopped) return false;
-              if (done.unconnected.total || done.pour?.starved_thermal) {
-                blockedByCopper = true;
-                return false;
-              }
-              const drc = k.drc({ refill: true, parity: true });
-              const libraryFindings = severity => drc.rules.filter(row => row.severity === severity && libraryRules.has(row.rule)).reduce((total, row) => total + row.count, 0);
-              if (drc.errors > libraryFindings("error") || drc.warnings > libraryFindings("warning") || drc.unconnected.length || drc.parity.length || drc.coverage?.parity !== "compared" || drc.zone_fill?.complete !== true) return false;
-              done.repositioned = shorter.length;
-              return { ...candidate, finish: done };
-            });
-            if (trial.error) throw trial.error;
-            if (trial.ok) {
-              for (const text of notes) k.log(text);
-              report = trial.value;
-              break;
-            }
-            const spent = Math.ceil((Date.now() - start) / 1000);
-            remaining = budget - spent;
-            if (!blockedByCopper || remaining < Math.max(2, spent)) break;
-          }
-          seconds -= Math.min(budget, Math.ceil((Date.now() - start) / 1000));
-        }
-        if (!report.finish) report.finish = finish(report, seconds);
+        report.finish = finish(report, finishing.seconds);
+        if (report.finish.applied) report.board.at = placement();
+      } else if (report.board?.placed === "auto") {
+        const added = [...partRefs()].filter((ref) => !before.refs.has(ref));
+        if (added.length) k.attempt(() => k.apply("board.tidy_silkscreen", { refs: added, rotate: true, apply: true }));
       }
       return spec.dry_run !== true && report.finish?.applied !== false;
     });
+    let tried = once();
+    if (!tried.error && laid && report.finish?.applied === false && report.board.conflicts?.length) {
+      shifted = nudged(report.board.conflicts);
+      if (shifted.length) tried = once();
+    }
     if (tried.error) throw tried.error;
     return report;
   };
 
-  return { build, resolve };
+  return { build, resolve, logicalNumbers };
 })();

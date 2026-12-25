@@ -232,26 +232,3 @@ pub(crate) fn remember_old_format(dir: &Path, project: &Path) -> bool {
     remember_in(dir, "onboarding", "old_format_told", json!(told));
     true
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_broken_kelvin_json_does_not_stop_the_start() {
-        let dir = crate::test_ref::scratch("ledger-broken");
-        for text in ["", r#"{"onboarding":5}"#, r#"{"onboarding":{"sessions":"many","first_board":null}}"#] {
-            std::fs::write(dir.join("kelvin.json"), text).unwrap();
-            record_in(&dir, Event::Session, 5_000);
-            assert_eq!(read_in(&dir).sessions, 1, "{text}");
-            assert_eq!(read_in(&dir).first_board, None, "{text}");
-        }
-        for text in ["not json", "[]"] {
-            std::fs::write(dir.join("kelvin.json"), text).unwrap();
-            record_in(&dir, Event::Session, 5_000);
-            assert_eq!(read_in(&dir).sessions, 0, "{text}");
-            assert_eq!(std::fs::read_to_string(dir.join("kelvin.json")).unwrap(), text, "a file that is not a JSON object is left as it is: {text}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}

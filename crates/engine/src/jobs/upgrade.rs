@@ -208,7 +208,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
             }
             reporter.report("Saving symbol library in updated format\n", Severity::Action);
             let target = if job.output_library_path.is_empty() { library.as_path() } else { output };
-            if crate::atomic_file::write_text(target.as_ref(), &sch::write_symbol_lib(&symbols)).is_err() {
+            if crate::atomic_file::write_text(target, &sch::write_symbol_lib(&symbols)).is_err() {
                 reporter.report("Unable to save library\n", Severity::Error);
                 return ERR_UNKNOWN;
             }
@@ -216,7 +216,7 @@ fn sym_upgrade(job: &SymUpgrade, reporter: &mut Reporter) -> i32 {
         SymbolLibraryKind::Legacy => {
             let converted = LegacyLibCache::load(&library).map(|cache| sch::write_symbol_lib(&cache.convert()));
             match converted {
-                Ok(text) if crate::atomic_file::write_text(output.as_ref(), &text).is_ok() => {}
+                Ok(text) if crate::atomic_file::write_text(output, &text).is_ok() => {}
                 _ => {
                     reporter.report("Unable to convert library\n", Severity::Error);
                     return ERR_UNKNOWN;

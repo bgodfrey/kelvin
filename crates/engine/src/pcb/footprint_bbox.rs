@@ -118,7 +118,7 @@ pub fn pcb_text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) 
     let mut rect = font_box.geom();
     if text.knockout {
         let pen_width = base.effective_pen_width();
-        rect.inflate_by((pen_width as f64 / 2.0).round().max((base.size.y as f64 / 9.0).round()) as i32);
+        rect.inflate_by((f64::from(pen_width) / 2.0).round().max((f64::from(base.size.y) / 9.0).round()) as i32);
     }
     if angle.degrees() != 0.0 {
         rect = rect.bounding_box_rotated(base.pos, geom_angle(angle));
@@ -170,7 +170,7 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
         bbox.merge(&zone_bbox(zone));
     }
     for point in &footprint.points {
-        bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
+        bbox.merge(&Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size))));
     }
     let no_draw_items = footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty();
     if include_text || no_draw_items {
@@ -204,8 +204,8 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
 pub fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
     let data = base64_decode(&image.data).unwrap_or_default();
     let pixels = png_size(&data).unwrap_or(V2::ZERO);
-    let scaling = 25_400_000.0 / png_ppi(&data) as f64 * image.scale;
-    let size = V2L::new(ki_round(pixels.x as f64 * scaling) as i64, ki_round(pixels.y as f64 * scaling) as i64);
+    let scaling = 25_400_000.0 / f64::from(png_ppi(&data)) * image.scale;
+    let size = V2L::new(i64::from(ki_round(f64::from(pixels.x) * scaling)), i64::from(ki_round(f64::from(pixels.y) * scaling)));
     Box2I::by_center(image.pos, size)
 }
 
@@ -270,7 +270,7 @@ pub fn compute_bounding_box(board: &Board, visibility: &BoardVisibility, board_e
             }
         }
         for point in &board.points {
-            bbox.merge(&Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)));
+            bbox.merge(&Box2I::by_center(point.pos, V2L::new(i64::from(point.size), i64::from(point.size))));
         }
     }
     bbox

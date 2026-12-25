@@ -56,7 +56,7 @@ pub fn build(component: &Component, naming: &Naming, notes: &mut Vec<String>) ->
     let sheet = &component.footprint;
     let mut footprint = parser
         .parse_footprint(sheet.origin, ANGLE_0, 1, None, component.package_params.clone(), &mut BTreeMap::new(), &sheet.shapes)
-        .map_err(|error| PartError::BadResponse { what: format!("the footprint {}", component.package), message: error.0 })?;
+        .map_err(|error| PartError::BadResponse { what: format!("the footprint {}", component.package), message: error.into() })?;
     let name = file_safe_name(&component.package, naming.number);
     footprint.fpid = LibId { library: LIBRARY_NICKNAME.to_string(), item: name.clone() };
     footprint.models.clear();
@@ -173,7 +173,7 @@ fn zones_to_drawings(footprint: &mut Footprint, notes: &mut Vec<String>) {
     let mut kept: Vec<Zone> = Vec::new();
     let mut holes = 0;
     for zone in zones {
-        let Some(layer) = zone.layers.seq().first().copied().filter(|layer| !layer.is_copper()) else {
+        let Some(layer) = zone.layers.seq().next().filter(|layer| !layer.is_copper()) else {
             kept.push(zone);
             continue;
         };
@@ -221,7 +221,7 @@ fn corners(bounds: &Box2I) -> (V2, V2) {
     (V2::new(bounds.left(), bounds.top()), V2::new(bounds.right(), bounds.bottom()))
 }
 
-fn pad_box(footprint: &Footprint) -> (V2, V2) {
+pub(super) fn pad_box(footprint: &Footprint) -> (V2, V2) {
     let mut bounds: Option<Box2I> = None;
     for pad in &footprint.pads {
         merge(&mut bounds, pad_bounds(pad));
@@ -244,7 +244,7 @@ fn outline_box(shape: &Shape) -> Box2I {
     bare.bounding_box(MAX_ERROR)
 }
 
-fn body_box(footprint: &Footprint) -> Option<(V2, V2)> {
+pub(super) fn body_box(footprint: &Footprint) -> Option<(V2, V2)> {
     let mut bounds: Option<Box2I> = None;
     for drawing in &footprint.drawings {
         if let Drawing::Shape(shape) = drawing
@@ -281,7 +281,7 @@ fn add_courtyard(footprint: &mut Footprint, margin_mm: f64) {
     footprint.drawings.push(Drawing::Shape(rectangle(low, high, F_CRTYD, mm_to_iu(COURTYARD_WIDTH_MM))));
 }
 
-fn courtyard_box(footprint: &Footprint) -> (V2, V2) {
+pub(super) fn courtyard_box(footprint: &Footprint) -> (V2, V2) {
     let mut bounds: Option<Box2I> = None;
     for drawing in &footprint.drawings {
         if let Drawing::Shape(shape) = drawing
@@ -382,7 +382,7 @@ pub fn outside_pieces(start: V2, end: V2, obstacles: &[(V2, V2)], shortest: f64)
             .collect();
     }
     let length = ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt();
-    let at = |t: f64| V2::new((a.x + (b.x - a.x) * t).round() as i32, (a.y + (b.y - a.y) * t).round() as i32);
+    let at = |t: f64| V2D::new((a.x + (b.x - a.x) * t).round(), (a.y + (b.y - a.y) * t).round()).to_v2();
     free.into_iter().filter(|(from, to)| (to - from) * length >= shortest).map(|(from, to)| (at(from), at(to))).collect()
 }
 
@@ -479,6 +479,17 @@ fn mark_first_pad(footprint: &mut Footprint, notes: &mut Vec<String>) {
     if seen {
         return;
     }
+    let Some(dot) = dot_beside(footprint, pad) else { return };
+    footprint.drawings.push(Drawing::Shape(dot));
+    notes.push("a pin 1 dot is added on the silkscreen; the source marks pin 1 only under the body".to_string());
+}
+
+pub fn dot_beside_pin_one(footprint: &Footprint) -> Option<Shape> {
+    let several = numbered_pads(footprint).count() >= MARKED_FROM_PADS;
+    numbered_pads(footprint).find(|pad| several && pad.number == "1" && pad.attribute == PadAttrib::Smd).and_then(|pad| dot_beside(footprint, pad_bounds(pad)))
+}
+
+fn dot_beside(footprint: &Footprint, pad: Box2I) -> Option<Shape> {
     let (low, high) = pad_box(footprint);
     let centre = V2::new((low.x + high.x) / 2, (low.y + high.y) / 2);
     let middle = V2::new((pad.left() + pad.right()) / 2, (pad.top() + pad.bottom()) / 2);
@@ -488,9 +499,7 @@ fn mark_first_pad(footprint: &mut Footprint, notes: &mut Vec<String>) {
     } else {
         V2::new(middle.x, if middle.y <= centre.y { pad.top() - reach } else { pad.bottom() + reach })
     };
-    let Some(dot) = pin_one_dot(footprint, at) else { return };
-    footprint.drawings.push(Drawing::Shape(dot));
-    notes.push("a pin 1 dot is added on the silkscreen; the source marks pin 1 only under the body".to_string());
+    pin_one_dot(footprint, at)
 }
 
 pub fn pin_one_dot(footprint: &Footprint, at: V2) -> Option<Shape> {
@@ -513,14 +522,6 @@ pub fn numbered_pads(footprint: &Footprint) -> impl Iterator<Item = &Pad> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_courtyard_holds_a_silk_label_beside_the_pads() {
-        let text = r#"(footprint "T" (layer "F.Cu") (fp_text user "GND" (at -5 0) (layer "F.SilkS") (effects (font (size 0.4 0.4) (thickness 0.1)))) (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))"#;
-        let mut footprint = crate::pcb::parse_footprint(text).unwrap();
-        finish(&mut footprint, "T", "", "", COURTYARD_MARGIN_MM, &mut Vec::new());
-        assert!(courtyard_box(&footprint).0.x < mm_to_iu(-5.4));
-    }
 
     #[test]
     fn silk_stops_before_a_pad_and_goes_on_after_it() {

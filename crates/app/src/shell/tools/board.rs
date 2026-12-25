@@ -194,15 +194,11 @@ pub fn cell_box(board: &Board, table: usize, cell: usize) -> Option<Box2I> {
     (cell.col_span > 0 && cell.row_span > 0).then(|| cell.textbox.shape.bounding_box(board.design.max_error))
 }
 
-fn table_cells(board: &Board) -> impl Iterator<Item = (usize, usize, Kiid)> + '_ {
-    board.drawings.iter().enumerate().flat_map(|(t, drawing)| match drawing {
-        Drawing::Table(table) => table.cells.iter().enumerate().map(move |(c, cell)| (t, c, cell.textbox.uuid)).collect::<Vec<_>>(),
-        _ => Vec::new(),
-    })
-}
-
 pub fn cell_of(board: &Board, id: Kiid) -> Option<(usize, usize)> {
-    table_cells(board).find(|&(_, _, uuid)| uuid == id).map(|(table, cell, _)| (table, cell))
+    board.drawings.iter().enumerate().find_map(|(t, drawing)| match drawing {
+        Drawing::Table(table) => table.cells.iter().position(|cell| cell.textbox.uuid == id).map(|c| (t, c)),
+        _ => None,
+    })
 }
 
 pub fn cell_at(s: &State, at: V2, slop: i32) -> Option<(usize, usize)> {
@@ -437,8 +433,8 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
     if !host.footprint_editor {
         let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(&s.doc.layers) } else { Lset::of(&[PcbLayerId(i32::from(s.doc.active_layer.0))]) };
         let canvas = &s.canvases[host.canvas];
-        let half = [canvas.viewport()[0] / canvas.points_per_nm / 2.0, canvas.viewport()[1] / canvas.points_per_nm / 2.0];
-        let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half[0]) as i32, (canvas.center[1] - half[1]) as i32), V2::new((canvas.center[0] + half[0]) as i32, (canvas.center[1] + half[1]) as i32));
+        let [half_x, half_y] = [canvas.viewport()[0] / canvas.points_per_nm / 2.0, canvas.viewport()[1] / canvas.points_per_nm / 2.0];
+        let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half_x) as i32, (canvas.center[1] - half_y) as i32), V2::new((canvas.center[0] + half_x) as i32, (canvas.center[1] + half_y) as i32));
         let narrowing = !mods.additive && !mods.subtractive && !mods.exclusive_or;
         let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
         let single = if selected.is_empty() { None } else { single_footprint_of(pcb, board, &selected) };
@@ -487,9 +483,9 @@ pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[
                 hit.cover = footprint_cover(pcb, board, scene, f as usize, reach);
             }
         }
-        let viewport = s.canvases[host.canvas].viewport();
+        let [width, height] = s.canvases[host.canvas].viewport();
         let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
-        let screen = [viewport[0] * per_point, viewport[1] * per_point];
+        let screen = [width * per_point, height * per_point];
         let active = PcbLayerId(i32::from(s.doc.active_layer.0));
         let ratio = s.ui.advanced.pcb_selection_visibility_ratio;
         if ratio != 1.0 {
@@ -538,8 +534,8 @@ fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, rea
     }
     let Some(bbox) = layer_bounding_box(board, footprint, layers) else { return false };
     bbox.contains(at)
-        && layers.seq().into_iter().any(|layer| hit_test_on_layer_rect(board, footprint, viewport, layer))
-        && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
+        && layers.seq().any(|layer| hit_test_on_layer_rect(board, footprint, viewport, layer))
+        && (!direct_hit || layers.seq().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
 fn owning_footprint(item: ItemId) -> Option<usize> {
@@ -569,17 +565,22 @@ fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {
     footprint_parts(board, f).chain(fields).flat_map(|part| pcb.handles(part).iter().copied()).collect()
 }
 
+pub(super) fn part_handles(pcb: &Pcb, part: Kiid) -> Vec<Handle> {
+    let board = pcb.board();
+    board.footprints.iter().position(|footprint| footprint.uuid == part).map(|f| footprint_handles(pcb, board, f)).unwrap_or_default()
+}
+
 fn footprint_cover(pcb: &Pcb, board: &Board, scene: &Scene, f: usize, text_margin: i32) -> Vec<(V2, V2)> {
     let fp = &board.footprints[f];
     let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
     let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
     let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
-    let pads: Vec<(V2, V2)> = pads.filter_map(|part| box_of(scene, pcb.handles(part))).collect();
+    let pads = pads.filter_map(|part| box_of(scene, pcb.handles(part)));
     let margin = |(lo, hi): (V2, V2)| (V2::new(lo.x - text_margin, lo.y - text_margin), V2::new(hi.x + text_margin, hi.y + text_margin));
-    pads.into_iter().chain(fields.chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).map(margin)).collect()
+    pads.chain(fields.chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).map(margin)).collect()
 }
 
-fn hit_distance(board: &Board, geometry: &PickGeometry, hit: &Hit, at: V2, max_slop: f64, screen: [f64; 2]) -> f64 {
+fn hit_distance(board: &Board, geometry: &PickGeometry, hit: &Hit, at: V2, max_slop: f64, [screen_x, screen_y]: [f64; 2]) -> f64 {
     match hit.item.view(board) {
         ItemRef::PcbField(_) | ItemRef::PcbText(_) | ItemRef::PcbTextBox(_) if hit.distance <= max_slop => (hit.distance - max_slop / 2.0).max(0.0),
         ItemRef::Zone(zone) => {
@@ -595,7 +596,7 @@ fn hit_distance(board: &Board, geometry: &PickGeometry, hit: &Hit, at: V2, max_s
         ItemRef::Footprint(_) => {
             let ItemId::Footprint(f) = hit.item else { unreachable!("a footprint hit is a footprint") };
             let (lo, hi) = hit.bounds;
-            if f64::from(hi.x - lo.x) > screen[0] || f64::from(hi.y - lo.y) > screen[1] {
+            if f64::from(hi.x - lo.x) > screen_x || f64::from(hi.y - lo.y) > screen_y {
                 return f64::from(i32::MAX / 2);
             }
             footprint_hull_distance(geometry, board, f as usize, at, max_slop).unwrap_or_else(|| {
@@ -616,7 +617,7 @@ pub(super) fn footprint_hull_distance(geometry: &PickGeometry, board: &Board, fo
 }
 
 fn zone_edge_distance(outline: &[kelvin_engine::pcb::polyline::LineChain], at: V2) -> f64 {
-    let p = [f64::from(at.x), f64::from(at.y)];
+    let [px, py] = [f64::from(at.x), f64::from(at.y)];
     outline
         .iter()
         .flat_map(|chain| {
@@ -627,8 +628,8 @@ fn zone_edge_distance(outline: &[kelvin_engine::pcb::polyline::LineChain], at: V
             let (a, b) = ([f64::from(a.x), f64::from(a.y)], [f64::from(b.x), f64::from(b.y)]);
             let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
             let length = dx * dx + dy * dy;
-            let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-            (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+            let t = if length > 0.0 { (((px - a[0]) * dx + (py - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+            (px - a[0] - t * dx).hypot(py - a[1] - t * dy)
         })
         .fold(f64::INFINITY, f64::min)
 }
@@ -770,8 +771,8 @@ fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits:
     }
     for hit in &mut kept {
         if matches!(hit.item, ItemId::Group(_) | ItemId::FpGroup { .. }) {
-            let boxes: Vec<(V2, V2)> = host.pcb.painted(&hit.item.uuid(board)).iter().filter_map(|&painted| box_of(scene, host.pcb.handles(painted))).collect();
-            if let Some(joined) = boxes.into_iter().reduce(|(alo, ahi), (blo, bhi)| (V2::new(alo.x.min(blo.x), alo.y.min(blo.y)), V2::new(ahi.x.max(bhi.x), ahi.y.max(bhi.y)))) {
+            let boxes = host.pcb.painted(&hit.item.uuid(board)).iter().filter_map(|&painted| box_of(scene, host.pcb.handles(painted)));
+            if let Some(joined) = boxes.reduce(|(alo, ahi), (blo, bhi)| (V2::new(alo.x.min(blo.x), alo.y.min(blo.y)), V2::new(ahi.x.max(bhi.x), ahi.y.max(bhi.y)))) {
                 hit.bounds = joined;
             }
         }

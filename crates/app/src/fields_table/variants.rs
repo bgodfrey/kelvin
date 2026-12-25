@@ -140,7 +140,7 @@ pub fn strip(t: &FieldsTable, c: &Colors, layer: &mut Vec<El>, compact: bool) ->
             let empty = entry.input.text.trim().is_empty() && entry.action != Action::Description;
             let ok = Button::new("Save variant name").control_size(ControlSize::Regular).disabled(empty).on_press(|s: &mut State| s.fields_table_variant_commit()).build(k).key("fields-variant-ok");
             let cancel = Button::new("Cancel").variant(ButtonVariant::Neutral).control_size(ControlSize::Regular).on_press(|s: &mut State| s.fields_table_variant_cancel()).build(k).key("fields-variant-cancel");
-            let error = entry.error.as_ref().map(|message| Cut::Tail.text(message.clone()).font(ty::LABEL).color(c.error).min_w(0.0).shrink());
+            let error = entry.error.as_ref().map(|message| Cut::Tail.text(message).font(ty::LABEL).color(c.error).min_w(0.0).shrink());
             line.child(input.grow(1.0).min_w(0.0)).child(ok).child(cancel).children(error)
         }
     }
@@ -169,7 +169,7 @@ impl State {
                 self.fields_table_load();
                 table(self).say(format!("The table shows the variant {}.", if name.is_empty() { DEFAULT } else { name }), false);
             }
-            Err(error) => table(self).refuse(error.to_string()),
+            Err(error) => table(self).refuse(error),
         }
     }
 
@@ -214,7 +214,7 @@ impl State {
             }
             Err(error) => {
                 if let Some(entry) = table(self).variants.entry.as_mut() {
-                    entry.error = Some(error.to_string());
+                    entry.error = Some(error);
                 }
             }
         }
@@ -231,7 +231,7 @@ impl State {
                 self.fields_table_load();
                 table(self).say(format!("Variant {name} deleted."), true);
             }
-            Err(error) => table(self).refuse(error.to_string()),
+            Err(error) => table(self).refuse(error),
         }
     }
 }

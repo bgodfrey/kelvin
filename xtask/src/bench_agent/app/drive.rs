@@ -56,7 +56,7 @@ fn flags(args: &[&str]) -> Result<Flags, String> {
     let mut flags = Flags { board: "pic_programmer".into(), mode: "review".into(), kelvin: None, steps: None, label: "run".into(), out: None };
     let mut words = args.iter();
     while let Some(word) = words.next() {
-        let mut value = || words.next().map(|text| text.to_string()).ok_or_else(|| format!("{word} needs a value"));
+        let mut value = || words.next().map(std::string::ToString::to_string).ok_or_else(|| format!("{word} needs a value"));
         match *word {
             "--board" => flags.board = value()?,
             "--mode" => flags.mode = value()?,

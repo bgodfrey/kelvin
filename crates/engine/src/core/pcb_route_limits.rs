@@ -14,6 +14,7 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::track::BoardTrack;
 use crate::router::pns_kicad_iface::BoardChange;
 
+use super::pcb_route_field::Bias;
 use super::pcb_route_auto::{Connection, Entry, Layers, PAD_ERROR, Plan};
 use super::pcb_route_verify::{Breach, Remedy};
 
@@ -31,11 +32,13 @@ pub(super) struct Limit {
     pub(super) crossing: Option<Crossing>,
     pub(super) no_vias: bool,
     pub(super) no_pair: bool,
+    pub(super) keep_off: Vec<(PcbLayerId, V2, i32)>,
     pub(super) refused: bool,
     pub(super) because: String,
 }
 
 const SQUARE: i32 = 1_000_000;
+const KEEP_OFFS: usize = 4;
 
 struct Soldered<'b> {
     pad: &'b Pad,
@@ -70,7 +73,7 @@ pub(super) struct ViaBan<'b> {
     holes: FxHashMap<(i32, i32), Vec<(V2, i32)>>,
     pads: Vec<Soldered<'b>>,
     on_pads: FxHashMap<(i32, i32), Vec<u32>>,
-    contacts: Vec<ShapePolySet>,
+    contacts: Vec<(crate::geom::box2::Box2I, ShapePolySet)>,
     accuracy: i32,
     pub(super) gap: i32,
 }
@@ -113,7 +116,7 @@ impl<'b> ViaBan<'b> {
         }
         let connectors = board.footprints.iter().filter(|footprint| footprint.pads.iter().any(|pad| pad.attribute == PadAttrib::Conn));
         let courtyards = connectors.map(|footprint| Courtyard::build(footprint, board.design.max_error));
-        let contacts = courtyards.flat_map(|courtyard| [courtyard.front, courtyard.back]).filter(|area| area.outline_count() > 0).collect();
+        let contacts = courtyards.flat_map(|courtyard| [courtyard.front, courtyard.back]).filter(|area| area.outline_count() > 0).map(|area| (area.bbox(accuracy + 1), area)).collect();
         ViaBan { holes, pads, on_pads, contacts, accuracy, gap }
     }
 
@@ -121,7 +124,7 @@ impl<'b> ViaBan<'b> {
         let cell = square(at);
         self.holes.get(&cell).is_none_or(|found| found.iter().all(|&(other, keep)| apart(at, other) >= f64::from(keep)))
             && self.on_pads.get(&cell).is_none_or(|found| found.iter().all(|&index| !self.pads[index as usize].under(at, self.accuracy)))
-            && self.contacts.iter().all(|area| !area.contains(at, -1, self.accuracy, false))
+            && self.contacts.iter().all(|(near, area)| !near.contains(at) || !area.contains(at, -1, self.accuracy, false))
     }
 }
 
@@ -141,6 +144,10 @@ pub(super) fn narrowed(plan: &Plan, limits: &BTreeMap<usize, Limit>) -> Vec<Laye
                 }
                 layers.vias &= !limit.no_vias;
                 layers.avoid_pour = limit.avoid_pour;
+                if let Some(radius) = limit.keep_off.iter().map(|&(_, _, radius)| radius).max() {
+                    let necks = limit.keep_off.iter().map(|&(layer, at, _)| (Some(layer), at)).collect();
+                    layers.bias = Some(Bias { partner: Vec::new(), necks, pitch: radius });
+                }
             }
             layers
         })
@@ -193,6 +200,10 @@ pub(super) fn limit(limits: &mut BTreeMap<usize, Limit>, entry: &Entry, breach: 
             continue;
         }
         match (breach.remedy, broke) {
+            (Remedy::KeepOff(layer, at, radius), _) if limit.keep_off.len() < KEEP_OFFS && !limit.keep_off.contains(&(layer, at, radius)) => {
+                limit.keep_off.push((layer, at, radius));
+                changed = true;
+            }
             (Remedy::AroundPour(net), _) if limit.avoid_pour.is_none() => {
                 limit.avoid_pour = Some(net);
                 changed = true;

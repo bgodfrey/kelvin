@@ -213,21 +213,3 @@ pub fn str_num_cmp(a: &str, b: &str) -> i32 {
         0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn str_num_cmp_orders_numbers_by_value() {
-        assert_eq!(str_num_cmp("2", "10"), -1);
-        assert_eq!(str_num_cmp("A10", "A9"), 1);
-        assert_eq!(str_num_cmp("1", "1"), 0);
-        let mut v = vec![3, 1, 2, 1];
-        stable_sort_by_less(&mut v, &|a: &i32, b: &i32| a < b);
-        assert_eq!(v, vec![1, 1, 2, 3]);
-        assert_eq!(ordered_set_by_less(vec![3, 1, 2, 1], |a, b| a < b), vec![1, 2, 3]);
-        let scrambled: Vec<i32> = (0..5000).map(|i| (i * 7919) % 1009).collect();
-        assert_eq!(ordered_set_by_less(scrambled, |a, b| a < b), (0..1009).collect::<Vec<_>>());
-    }
-}

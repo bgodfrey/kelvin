@@ -25,18 +25,18 @@ const COPPER: Rgb = [150, 146, 136];
 const PIN_ONE: Rgb = [214, 82, 44];
 
 struct View {
-    origin: [f64; 2],
+    origin: (f64, f64),
     scale: f64,
-    corner: [f64; 2],
+    corner: (f64, f64),
     mirrored: bool,
     width: f64,
 }
 
 impl View {
-    fn at(&self, x: f64, y: f64) -> (f64, f64) {
-        let across = (x - self.origin[0]) * self.scale;
+    fn at(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let across = (x - self.origin.0) * self.scale;
         let across = if self.mirrored { self.width - across } else { across };
-        (self.corner[0] + across, self.corner[1] + (y - self.origin[1]) * self.scale)
+        (self.corner.0 + across, self.corner.1 + (y - self.origin.1) * self.scale)
     }
 }
 
@@ -58,7 +58,7 @@ fn pad_points(geometry: &serde_json::Value) -> Option<Vec<Vec<(f64, f64)>>> {
                 .get(1)?
                 .as_array()?
                 .iter()
-                .filter_map(|ring| Some(ring.as_array()?.chunks_exact(2).filter_map(|pair| Some((pair[0].as_f64()?, pair[1].as_f64()?))).collect()))
+                .filter_map(|ring| Some(ring.as_array()?.as_chunks().0.iter().filter_map(|[x, y]| Some((x.as_f64()?, y.as_f64()?))).collect()))
                 .collect(),
         ),
     }
@@ -72,11 +72,9 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
         .flat_map(|polygon| polygon.iter())
         .map(|chain| chain.cpoints().iter().map(|point| (f64::from(point.x) / 1000.0, f64::from(point.y) / 1000.0)).collect())
         .collect();
-    let boxes = listed.iter().filter(|part| part.has_pads).flat_map(|part| {
-        let corners = geometry::outline_box(board, &board.footprints[part.index]);
-        corners.chunks_exact(2).map(|pair| (pair[0] as f64, pair[1] as f64)).collect::<Vec<_>>()
-    });
-    let bounds = rings
+    let corners = |part: &Part| geometry::outline_box(board, &board.footprints[part.index]).map(|[x, y]| (x as f64, y as f64));
+    let boxes = listed.iter().filter(|part| part.has_pads).flat_map(|part| corners(part));
+    let [left_most, top_most, right_most, bottom_most] = rings
         .iter()
         .flatten()
         .copied()
@@ -86,12 +84,12 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
             Some([a.min(x), b.min(y), c.max(x), d.max(y)])
         })
         .unwrap_or_else(|| geometry::footprint_bounds(board).map(|value| value as f64));
-    let (w, h) = ((bounds[2] - bounds[0]).max(1.0), (bounds[3] - bounds[1]).max(1.0));
+    let (w, h) = ((right_most - left_most).max(1.0), (bottom_most - top_most).max(1.0));
     let scale = ((width - 24) as f64 / w).min((VIEW - 48) as f64 / h);
     let view = View {
-        origin: [bounds[0], bounds[1]],
+        origin: (left_most, top_most),
         scale,
-        corner: [left as f64 + (width as f64 - w * scale) / 2.0, (HEAD + 36) as f64 + ((VIEW - 48) as f64 - h * scale) / 2.0],
+        corner: (left as f64 + (width as f64 - w * scale) / 2.0, (HEAD + 36) as f64 + ((VIEW - 48) as f64 - h * scale) / 2.0),
         mirrored: back,
         width: w * scale,
     };
@@ -101,15 +99,13 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
     let count = format!("{} parts", here.len());
     canvas.text((left + width - 16) as f64 - canvas.text_width(&count, 14.0), (HEAD + 20) as f64, 14.0, MUTED, &count);
     for ring in &rings {
-        for index in 0..ring.len() {
-            let (a, b) = (ring[index], ring[(index + 1) % ring.len()]);
-            canvas.line(view.at(a.0, a.1), view.at(b.0, b.1), 1.4, EDGE);
+        for (&from, &to) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            canvas.line(view.at(from), view.at(to), 1.4, EDGE);
         }
     }
     for part in &here {
         let footprint = &board.footprints[part.index];
-        let corners = geometry::outline_box(board, footprint);
-        let quad: Vec<(f64, f64)> = corners.chunks_exact(2).map(|pair| view.at(pair[0] as f64, pair[1] as f64)).collect();
+        let quad = corners(part).map(|corner| view.at(corner));
         canvas.polygon(&quad, BODY, if part.dnp { 0.12 } else { 0.34 });
         let layer = if back { 2 } else { 1 };
         for pad in geometry::pads(board, footprint) {
@@ -118,7 +114,7 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
             }
             let one = pad["one"].as_bool().unwrap_or(false);
             for ring in pad_points(&pad["g"]).into_iter().flatten() {
-                let ring: Vec<(f64, f64)> = ring.into_iter().map(|(x, y)| view.at(x, y)).collect();
+                let ring: Vec<(f64, f64)> = ring.into_iter().map(|point| view.at(point)).collect();
                 canvas.polygon(&ring, if one { PIN_ONE } else { COPPER }, 1.0);
                 if one {
                     let n = ring.len() as f64;
@@ -129,8 +125,7 @@ fn side(canvas: &mut Canvas, board: &Board, listed: &[&Part], back: bool, left: 
         }
     }
     for part in &here {
-        let corners = geometry::outline_box(board, &board.footprints[part.index]);
-        let quad: Vec<(f64, f64)> = corners.chunks_exact(2).map(|pair| view.at(pair[0] as f64, pair[1] as f64)).collect();
+        let quad = corners(part).map(|corner| view.at(corner));
         let (x0, x1) = quad.iter().fold((f64::MAX, f64::MIN), |range, p| (range.0.min(p.0), range.1.max(p.0)));
         let (y0, y1) = quad.iter().fold((f64::MAX, f64::MIN), |range, p| (range.0.min(p.1), range.1.max(p.1)));
         let size = ((y1 - y0) * 0.55).clamp(0.0, 13.0);

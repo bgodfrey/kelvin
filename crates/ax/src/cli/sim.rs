@@ -117,22 +117,22 @@ fn wanted(signal: &str, sim_type: SimType) -> Result<(String, &'static str), Str
         Some('P') => "W",
         _ => return Err(format!("'{signal}' is not a V(...), I(...) or P(...) signal")),
     };
-    Ok((label.to_string(), unit))
+    Ok((label.to_owned(), unit))
 }
 
 fn readout(command: &str, signals: &[String], at: &[String], cross: &[String], brief: bool) -> Result<Readout, String> {
     if signals.is_empty() {
-        return Err(NEEDS_SIGNAL.to_string());
+        return Err(NEEDS_SIGNAL.to_owned());
     }
     if signals.len() > MAX_SUMMARIZED || at.len() > MAX_SUMMARIZED || cross.len() > MAX_SUMMARIZED {
         return Err(format!("with --brief, --at or --cross, give --signal, --at and --cross at most {MAX_SUMMARIZED} times each"));
     }
     let sim_type = command_to_sim_type(command);
     if !matches!(sim_type, SimType::Op | SimType::Dc | SimType::Ac | SimType::Tran) {
-        return Err("--brief, --at and --cross read .op, .dc, .ac and .tran results. Run other analyses without them".to_string());
+        return Err("--brief, --at and --cross read .op, .dc, .ac and .tran results. Run other analyses without them".to_owned());
     }
     if sim_type == SimType::Op && !cross.is_empty() {
-        return Err("--cross needs a sweep. Omit --cross for an operating point.".to_string());
+        return Err("--cross needs a sweep. Omit --cross for an operating point.".to_owned());
     }
     let axis_unit = axis_unit(sim_type, command);
     let at = coordinates(axis_unit, at)?;
@@ -187,10 +187,10 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
             "--command" => {
                 args.command = value()?;
                 if args.command.trim().is_empty() {
-                    return Err("--command: expected a simulation command, such as '.tran 1u 10m' or '.ac dec 10 1 1meg'; it is empty".to_string());
+                    return Err("--command: expected a simulation command, such as '.tran 1u 10m' or '.ac dec 10 1 1meg'; it is empty".to_owned());
                 }
             }
-            "--options" => args.options = value()?.parse().map_err(|_| "--options: expected a number".to_string())?,
+            "--options" => args.options = value()?.parse().map_err(|_| "--options: expected a number".to_owned())?,
             "--signal" => args.signals.push(value()?),
             "--brief" => brief = true,
             "--json" => args.json = true,
@@ -200,7 +200,7 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
             "--tune" => {
                 let tune = value()?;
                 let (reference, text) = tune.split_once('=').ok_or_else(|| format!("--tune: expected REF=VALUE, not '{tune}'"))?;
-                args.tuners.push((reference.to_string(), tuned("--tune", text)?));
+                args.tuners.push((reference.to_owned(), tuned("--tune", text)?));
             }
             "--multi-run" => {
                 let tune = value()?;
@@ -213,41 +213,41 @@ fn parse(argv: &[String]) -> Result<Option<SimArgs>, String> {
                         };
                         let steps: i32 = steps.parse().map_err(|_| format!("--multi-run: expected a number of steps, not '{steps}'"))?;
                         let range = (tuned("--multi-run", min)?, tuned("--multi-run", max)?, steps.clamp(2, 100));
-                        (reference.to_string(), Some(range))
+                        (reference.to_owned(), Some(range))
                     }
                 };
                 args.multi_run.push(multi_run);
             }
             "--fourier" => {
                 let signal = value()?;
-                let fundamental = value().map_err(|_| "--fourier: expected two arguments".to_string())?;
+                let fundamental = value().map_err(|_| "--fourier: expected two arguments".to_owned())?;
                 if fundamental_hz(&fundamental).is_none() {
                     return Err(format!("--fourier: '{fundamental}' is not a positive frequency such as 1k"));
                 }
                 args.fourier.push((signal, fundamental));
             }
             "-o" | "--output" => args.output = Some(value()?),
-            "--timeout" => args.timeout = value()?.parse().map_err(|_| "--timeout: expected a number".to_string())?,
+            "--timeout" => args.timeout = value()?.parse().map_err(|_| "--timeout: expected a number".to_owned())?,
             other if other.starts_with('-') => return Err(format!("Unknown argument: {other}")),
-            other if args.input.is_empty() => args.input = other.to_string(),
+            other if args.input.is_empty() => args.input = other.to_owned(),
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
     if args.input.is_empty() {
-        return Err("INPUT_FILE: 1 argument(s) expected. 0 provided.".to_string());
+        return Err("INPUT_FILE: 1 argument(s) expected. 0 provided.".to_owned());
     }
     if !args.fourier.is_empty() && !args.command.is_empty() && command_to_sim_type(&args.command) != SimType::Tran {
-        return Err("--fourier needs a .tran --command, such as '.tran 1u 10m'".to_string());
+        return Err("--fourier needs a .tran --command, such as '.tran 1u 10m'".to_owned());
     }
     if args.json && !args.fourier.is_empty() {
-        return Err("--json cannot be combined with --fourier. Run --fourier without --json to read its tables".to_string());
+        return Err("--json cannot be combined with --fourier. Run --fourier without --json to read its tables".to_owned());
     }
     let asked = brief || args.json || !at.is_empty() || !cross.is_empty();
     if asked && args.signals.is_empty() {
-        return Err(NEEDS_SIGNAL.to_string());
+        return Err(NEEDS_SIGNAL.to_owned());
     }
     if args.workbook.is_some() && (asked || !args.signals.is_empty() || !args.command.is_empty()) {
-        return Err("--workbook runs the tabs of that workbook; it cannot be combined with --command, --signal, --brief, --json, --at or --cross".to_string());
+        return Err("--workbook runs the tabs of that workbook; it cannot be combined with --command, --signal, --brief, --json, --at or --cross".to_owned());
     }
     if asked {
         args.wanted = Some(Wanted { brief, at, cross });
@@ -291,7 +291,7 @@ fn report(simulation: &Simulation) -> String {
 
 fn next_step(simulation: &Simulation) -> Vec<String> {
     let listed = matches!(simulation.sim_type, SimType::Ac | SimType::Dc | SimType::Tran) && !simulation.signals.is_empty();
-    listed.then(|| "No values yet: add --signal NAME --brief, with a name from this list".to_string()).into_iter().collect()
+    listed.then(|| "No values yet: add --signal NAME --brief, with a name from this list".to_owned()).into_iter().collect()
 }
 
 fn notes(simulation: &Simulation) -> String {
@@ -317,7 +317,7 @@ fn nearest(signal: &str, known: &[String]) -> String {
     choices.sort_by_cached_key(|name| (levenshtein(&wanted, &name.to_ascii_lowercase()), name.to_string()));
     choices.dedup();
     choices.truncate(3);
-    if choices.is_empty() { "Run --command without --signal to list the signals.".to_string() } else { format!("Try {}.", choices.join(", ")) }
+    if choices.is_empty() { "Run --command without --signal to list the signals.".to_owned() } else { format!("Try {}.", choices.join(", ")) }
 }
 
 fn sweep_axis(simulation: &Simulation, readout: &Readout) -> Result<Vec<f64>, String> {
@@ -328,10 +328,10 @@ fn sweep_axis(simulation: &Simulation, readout: &Readout) -> Result<Vec<f64>, St
     let op = readout.sim_type == SimType::Op;
     let axis = if op { Vec::new() } else { results.get_real_vector(&results.get_x_axis(readout.sim_type), None) };
     if !op && axis.is_empty() {
-        return Err("ngspice returned no sweep points".to_string());
+        return Err("ngspice returned no sweep points".to_owned());
     }
-    if !axis.windows(2).all(|pair| pair[1] >= pair[0]) && !axis.windows(2).all(|pair| pair[1] <= pair[0]) {
-        return Err("the sweep repeats, as with a second DC source. Vary the second value with --multi-run, or export CSV".to_string());
+    if !axis.array_windows().all(|&[a, b]| b >= a) && !axis.array_windows().all(|&[a, b]| b <= a) {
+        return Err("the sweep repeats, as with a second DC source. Vary the second value with --multi-run, or export CSV".to_owned());
     }
     if let Some(&end) = axis.last()
         && let Some(stop) = short_of_tstop(&simulation.command, end)
@@ -345,7 +345,7 @@ fn signal_values(simulation: &Simulation, sim_type: SimType, label: &str, expect
     let (name, trace_type) = vector_name_from_signal_name(label, sim_type, &simulation.command, &BTreeMap::new());
     let vector = match name.split_once('(') {
         Some((_, inner)) if trace_type & trace::POWER != 0 => format!("{}:power", inner.trim_end_matches(')')),
-        _ => name.clone(),
+        _ => name,
     };
     let values = simulation.results.get_complex_vector(&vector, None);
     if values.len() != expected {
@@ -365,7 +365,7 @@ fn measured(simulation: &Simulation, readout: &Readout) -> Result<String, String
             "{}: {} points from {} to {} {}\n",
             type_to_name(readout.sim_type, false), axis.len(), format_g(*first), format_g(*last), readout.axis_unit
         ),
-        _ => "DC operating point\n".to_string(),
+        _ => "DC operating point\n".to_owned(),
     };
     let expected = if op { 1 } else { axis.len() };
     let mut problems = Vec::new();
@@ -463,7 +463,7 @@ fn unanalyzed(simulation: &Simulation, fourier: &[(String, String)]) -> Result<(
         }
         let why = unfit.unwrap_or_else(|| {
             let known = simulation.signals.iter().any(|name| base_name(name).eq_ignore_ascii_case(base_name(signal)));
-            if known { "ngspice returned no table for it".to_string() } else { format!("ngspice returned no table for it. {}", nearest(signal, &simulation.signals)) }
+            if known { "ngspice returned no table for it".to_owned() } else { format!("ngspice returned no table for it. {}", nearest(signal, &simulation.signals)) }
         });
         problems.push(format!("no Fourier result for {signal} at {fundamental}: {why}"));
     }
@@ -483,7 +483,7 @@ fn solved(simulation: &Simulation, fourier: &[(String, String)]) -> Result<(), S
 fn csv(multi: &MultiRun, signals: &[String]) -> Result<String, String> {
     let simulation = multi.last();
     if simulation.sim_type == SimType::Op {
-        return Err("An operating point has no plot to export as CSV. Add --brief to print its values.".to_string());
+        return Err("An operating point has no plot to export as CSV. Add --brief to print its values.".to_owned());
     }
     let mut traces: BTreeMap<String, PlotTrace> = BTreeMap::new();
     let mut problems = Vec::new();
@@ -493,14 +493,14 @@ fn csv(multi: &MultiRun, signals: &[String]) -> Result<String, String> {
             Ok(data) => {
                 traces.insert(trace_id(&vector, data.trace_type), data);
             }
-            Err(error) if simulation.signals.iter().any(|name| base_name(name).eq_ignore_ascii_case(base_name(signal))) => problems.push(error.0),
-            Err(error) => problems.push(format!("{} {}", error.0, nearest(signal, &simulation.signals))),
+            Err(error) if simulation.signals.iter().any(|name| base_name(name).eq_ignore_ascii_case(base_name(signal))) => problems.push(error.into()),
+            Err(error) => problems.push(format!("{error} {}", nearest(signal, &simulation.signals))),
         }
     }
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
-    export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces).ok_or_else(|| "no signal to export".to_string())
+    export_csv(&simulation.results.get_x_axis(simulation.sim_type), &traces).ok_or_else(|| "no signal to export".to_owned())
 }
 
 const MAX_QUOTED_COMMAND: usize = 120;
@@ -513,7 +513,7 @@ fn command_form(line: &str) -> String {
     if line.chars().count() <= MAX_QUOTED_COMMAND && !line.chars().any(|c| c == '\'' || c.is_control()) {
         format!("--command '{line}'")
     } else {
-        "--command with that directive's text".to_string()
+        "--command with that directive's text".to_owned()
     }
 }
 
@@ -522,7 +522,7 @@ fn embedded_command(netlist: &Netlist) -> Result<(String, String), String> {
     let command = sch_text_sim_command(&mut exporter);
     let analysis = checked_analysis(&command)?.ok_or_else(|| {
         "The schematic holds no simulation directive (a text item such as '.ac dec 10 1 1Meg'). \
-         Give --command '.tran 1u 10m', --command '.ac dec 10 1 1Meg' or --command '.op'".to_string()
+         Give --command '.tran 1u 10m', --command '.ac dec 10 1 1Meg' or --command '.op'".to_owned()
     })?.to_owned();
     Ok((command, analysis))
 }
@@ -559,7 +559,7 @@ fn multi_run_tuners(netlist: &Netlist, args: &SimArgs) -> Result<Vec<MultiRunTun
     args.multi_run
         .iter()
         .map(|(reference, range)| {
-            let mut tuner = new_multi_run_tuner(netlist, reference).map_err(|error| error.0)?;
+            let mut tuner = new_multi_run_tuner(netlist, reference)?;
             if let Some((min, max, step_count)) = *range {
                 (tuner.min, tuner.max, tuner.step_count) = (min, max, step_count);
             }
@@ -575,7 +575,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
         Some(file) => {
             let mut workbook = Workbook::default();
             let contents = std::fs::read_to_string(file).map_err(|error| format!("Failed to read {file}: {error}"))?;
-            workbook.load(&contents).map_err(|error| error.0)?;
+            workbook.load(&contents)?;
             workbook
         }
         None => {
@@ -587,7 +587,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
         }
     };
     if workbook.tabs.is_empty() {
-        return Err("The schematic has no simulation command and the project has no workbook. Give --command, such as '.tran 1u 10m'.".to_string());
+        return Err("The schematic has no simulation command and the project has no workbook. Give --command, such as '.tran 1u 10m'.".to_owned());
     }
     for (index, tab) in workbook.tabs.iter().enumerate() {
         if index == 0 && tab.last_sch_text_sim_command.is_empty() {
@@ -602,7 +602,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
     let fourier = engine_fourier(&args.fourier);
     let mut transients = 0;
     for index in 0..workbook.tabs.len() {
-        let run = workbook.run_tab(netlist, ngspice, index, &args.tuners, &multi_run, &fourier, timeout).map_err(|error| error.0)?;
+        let run = workbook.run_tab(netlist, ngspice, index, &args.tuners, &multi_run, &fourier, timeout)?;
         transients += usize::from(run.simulation.sim_type == SimType::Tran);
         solved(&run.simulation, &args.fourier).map_err(|problem| format!("Analysis {}: {problem}", index + 1))?;
         text.push_str(&format!("Analysis {} - {}\n", index + 1, type_to_name(run.simulation.sim_type, true)));
@@ -617,7 +617,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice, args: &SimArgs, timeout: O
         text.push('\n');
     }
     if !args.fourier.is_empty() && transients == 0 {
-        return Err("--fourier needs a .tran analysis and no tab has one. Give --command, such as '.tran 1u 10m'.".to_string());
+        return Err("--fourier needs a .tran analysis and no tab has one. Give --command, such as '.tran 1u 10m'.".to_owned());
     }
     Ok(text)
 }
@@ -646,7 +646,7 @@ pub fn run(argv: &[String]) -> Outcome {
     let ngspice = match Ngspice::locate() {
         Ok(ngspice) => ngspice,
         Err(error) => {
-            json::refuse(&mut out, args.json, ERR_UNKNOWN, &error.0);
+            json::refuse(&mut out, args.json, ERR_UNKNOWN, error.message());
             return out;
         }
     };
@@ -658,17 +658,17 @@ pub fn run(argv: &[String]) -> Outcome {
     let (mut misuse, mut incomplete) = (false, false);
     let result = with_netlist(Path::new(&args.input), |netlist| {
         if args.command.is_empty() && args.signals.is_empty() {
-            return run_workbook(netlist, &ngspice, &args, timeout).map(|text| (text, Vec::new()));
+            return Ok((run_workbook(netlist, &ngspice, &args, timeout)?, Vec::new()));
         }
         let Resolved { command, note, readout: inferred } = resolve(netlist, &args).inspect_err(|_| misuse = true)?;
         let extras = RunExtras { tuners: args.tuners.clone(), fourier: engine_fourier(&args.fourier), ..RunExtras::default() };
         let multi_run = multi_run_tuners(netlist, &args)?;
-        let multi = simulate_multi_run(netlist, &ngspice, &command, args.options, &extras, &multi_run, timeout).map_err(|error| error.0)?;
+        let multi = simulate_multi_run(netlist, &ngspice, &command, args.options, &extras, &multi_run, timeout)?;
         for run in &multi.runs {
             solved(run, &args.fourier)?;
         }
         let mut notes: Vec<String> = note.into_iter().collect();
-        match inferred.as_ref().or(args.readout.as_ref()) {
+        let answer = match inferred.as_ref().or(args.readout.as_ref()) {
             Some(readout) if args.json => summary_json(&multi, readout, &command, notes).map(|(text, ok)| {
                 incomplete = !ok;
                 (format!("{text}\n"), Vec::new())
@@ -681,11 +681,12 @@ pub fn run(argv: &[String]) -> Outcome {
             None => csv(&multi, &args.signals).map(|text| {
                 notes.extend(refused_tunes(&multi));
                 if !args.fourier.is_empty() {
-                    notes.extend(multi.runs.iter().filter_map(fourier_text).map(|tables| tables.trim_end().to_string()));
+                    notes.extend(multi.runs.iter().filter_map(fourier_text).map(|tables| tables.trim_end().to_owned()));
                 }
                 (text, notes)
             }),
-        }
+        };
+        Ok(answer?)
     });
     let result = result.map(|(text, warnings): (String, Vec<String>)| {
         for warning in warnings {
@@ -705,7 +706,7 @@ pub fn run(argv: &[String]) -> Outcome {
             out.stdout.push_str(&text);
             out.code = if incomplete { ERR_UNKNOWN } else { EXIT_OK };
         }
-        (Err(error), _) => json::refuse(&mut out, args.json, if misuse { ERR_ARGS } else { ERR_UNKNOWN }, &error),
+        (Err(error), _) => json::refuse(&mut out, args.json, if misuse { ERR_ARGS } else { ERR_UNKNOWN }, error.message()),
     }
     out
 }

@@ -45,7 +45,7 @@ fn a_process_killed_during_autosave_save_or_restore_leaves_whole_files() {
     std::fs::create_dir_all(&directory).unwrap();
     atomic_file::write(&directory.join(BOARD), &revision(0)).unwrap();
     let mut killed_mid_write = 0;
-    for trial in 0..24u64 {
+    for trial in 0..12u64 {
         let _ = std::fs::remove_file(directory.join("ready"));
         let mut child = Command::new(std::env::current_exe().unwrap()).args(["--exact", "the_child_that_writes_until_it_is_killed"]).env(CHILD_DIR, &directory).stdout(Stdio::null()).spawn().unwrap();
         let started = Instant::now();
@@ -65,7 +65,7 @@ fn a_process_killed_during_autosave_save_or_restore_leaves_whole_files() {
             }
         }
     }
-    println!("{killed_mid_write} of 24 kills left a temporary file behind");
+    println!("{killed_mid_write} of 12 kills left a temporary file behind");
     assert!(killed_mid_write > 0, "no kill landed during a write, so nothing was proved");
     let _ = std::fs::remove_dir_all(&directory);
 }

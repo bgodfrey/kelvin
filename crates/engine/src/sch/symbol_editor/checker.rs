@@ -64,8 +64,7 @@ fn check_duplicate_pins(checker: &Checker, messages: &mut Vec<String>) {
         }
         order == Ordering::Less
     });
-    for pair in logical.windows(2) {
-        let ((prev_index, prev_number), (next_index, next_number)) = (&pair[0], &pair[1]);
+    for [(prev_index, prev_number), (next_index, next_number)] in logical.array_windows() {
         if prev_number != next_number || prev_index == next_index {
             continue;
         }

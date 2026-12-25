@@ -140,7 +140,7 @@ fn appearance(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), token: &str) {
             },
         ),
     ] {
-        send(&format!("SetBoardEditorAppearanceSettings ({label})"), request(token, &bc::SetBoardEditorAppearanceSettings { settings: Some(settings.clone()) }), ok(token, &()));
+        send(&format!("SetBoardEditorAppearanceSettings ({label})"), request(token, &bc::SetBoardEditorAppearanceSettings { settings: Some(settings) }), ok(token, &()));
         send(&format!("GetBoardEditorAppearanceSettings ({label})"), request(token, &bc::GetBoardEditorAppearanceSettings::default()), ok(token, &settings));
     }
 }

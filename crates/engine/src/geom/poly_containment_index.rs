@@ -66,7 +66,7 @@ impl PolyContainmentIndex {
         if accuracy > 1 {
             let edge_min = [pt.x.wrapping_sub(accuracy), pt.y.wrapping_sub(accuracy)];
             let edge_max = [pt.x.wrapping_add(accuracy), pt.y.wrapping_add(accuracy)];
-            let accuracy_sq = accuracy as i64 * accuracy as i64;
+            let accuracy_sq = i64::from(accuracy) * i64::from(accuracy);
             let mut on_edge = false;
             self.tree.search(edge_min, edge_max, |idx| {
                 let seg = &self.segments[idx];

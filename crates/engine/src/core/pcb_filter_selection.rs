@@ -60,6 +60,6 @@ fn included(args: &Args, candidate: Candidate) -> bool {
 
 fn filter_selection(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::with_filter(engine, SelectionFilter::ALL, None)?;
-    let kept: Vec<String> = args.ids("ids").iter().filter(|id| scope.find(**id).is_some_and(|candidate| included(args, candidate))).map(ToString::to_string).collect();
+    let kept: Vec<_> = args.ids("ids").iter().filter(|id| scope.find(**id).is_some_and(|candidate| included(args, candidate))).collect();
     Ok(json!({ "ids": kept }))
 }

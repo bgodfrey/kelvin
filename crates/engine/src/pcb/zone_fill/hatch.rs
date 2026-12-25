@@ -149,7 +149,7 @@ impl Filler<'_> {
         let minimal_hole_area = hole_base.area(true) * z.hatch_hole_min_area;
 
         if z.hatch_smoothing_level > 0 {
-            let mut smooth_value = ki_round(z.hatch_gap as f64 * z.hatch_smoothing_value / 2.0);
+            let mut smooth_value = ki_round(f64::from(z.hatch_gap) * z.hatch_smoothing_value / 2.0);
             if smooth_value > mm_to_iu(SMOOTH_MIN_VAL_MM) {
                 let mut smooth_hole = ShapePolySet::new();
                 smooth_hole.add_outline(&hole_base);
@@ -319,7 +319,7 @@ impl Filler<'_> {
         add_hash(&mut hash, &diff_net_knockouts);
         add_hash(&mut hash, &same_net_knockouts);
         let digest = hash.digest();
-        let knockout_hash = (digest.value64[0] as u128) | ((digest.value64[1] as u128) << 64);
+        let knockout_hash = u128::from(digest.value64[0]) | (u128::from(digest.value64[1]) << 64);
         if let Some((cached_hash, cached)) = self.state.refill_results.get(&key) {
             if *cached_hash == knockout_hash {
                 return Some(Refilled { fill: cached.clone(), cache: None });
@@ -329,7 +329,7 @@ impl Filler<'_> {
         let empty = ShapePolySet::new();
         let apron_cache = self.state.same_net_apron.get(&key).unwrap_or(&empty);
         let memo_key = (self.zones[zone].zone.fill_mode != ZoneFillMode::HatchPattern)
-            .then(|| self.memo.and_then(|memo| memo.poly_key(5, &[&fill, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[self.zones[zone].zone.min_thickness as i64, self.max_error as i64, knockouts_applied as i64])))
+            .then(|| self.memo.and_then(|memo| memo.poly_key(5, &[&fill, apron_cache, &diff_net_knockouts, &same_net_knockouts], &[i64::from(self.zones[zone].zone.min_thickness), i64::from(self.max_error), i64::from(knockouts_applied)])))
             .flatten();
         let started = std::time::Instant::now();
         if let Some(done) = memo_key.and_then(|key| super::memo::get_refill(self.memo, key)) {

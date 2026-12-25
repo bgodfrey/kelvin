@@ -87,22 +87,6 @@ fn a_kill_at_each_step_of_an_install_leaves_a_version_that_starts_and_the_next_s
 }
 
 #[test]
-fn an_install_whose_rename_was_not_synced_and_is_lost_in_a_power_cut_leaves_the_staged_unit_and_a_pending_mark_that_the_next_cleanup_drops() {
-    let (directory, install, work, ready) = setup("install-revert");
-    let mut actor = running_install(&install, &work, &ready);
-    actor.until("renamed");
-    actor.crash();
-    let placed = install.root.join(layout::app_folder_name(NEW));
-    std::fs::rename(&placed, work.0.join(NEW).join("unit")).unwrap();
-    assert!(starts(&install));
-    tidy(&install, &work, OLD);
-    assert!(!layout::mark(&install.state, NEW, "pending").exists(), "the pending mark of a folder that is not there is dropped");
-    super::install(&install, &work, OLD, &ready, None).unwrap();
-    assert_eq!(layout::standing(&install.state, NEW), Standing::Pending);
-    let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
 fn two_copies_that_install_at_once_do_not_both_install_and_an_older_download_never_goes_over_a_newer_version() {
     let (directory, install, work, ready) = setup("install-two");
     let older = staged_release(&install, &work, "9.9.8");

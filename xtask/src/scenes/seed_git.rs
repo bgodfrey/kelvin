@@ -91,7 +91,7 @@ fn shift_at(text: &mut String, within: (usize, usize), dx: f64, dy: f64) -> Resu
         seen[slot] = text[begin..cursor]
             .trim()
             .parse()
-            .map_err(|_| "the (at ...) coordinate is not a number".to_string())?;
+            .map_err(|_| "the (at ...) coordinate is not a number")?;
         spans[slot] = (begin, cursor);
     }
     let shifted = [format!("{}", seen[0] + dx), format!("{}", seen[1] + dy)];
@@ -191,7 +191,7 @@ fn change_value(text: &mut String, nth: usize) -> Result<(), String> {
         }
         let closing = closing.ok_or("the symbol value string is unbalanced")?;
         if count == nth {
-            let old = text[value_at..value_at + closing].to_string();
+            let old = &text[value_at..value_at + closing];
             let new = rev_value(&old, nth);
             text.replace_range(value_at..value_at + closing, &new);
             return Ok(());
@@ -251,7 +251,7 @@ pub fn apply(design: &Path, scratch: &Path, scene: &str) -> Result<(), String> {
         write(&ignore, GITIGNORE)?;
     }
     commit_at(design, "Initial design", 0)?;
-    let mut routed_schematic = schematic.clone();
+    let mut routed_schematic = schematic;
     change_value(&mut routed_schematic, 0)?;
     write(&board_path, &routed_board(&board)?)?;
     write(&schematic_path, &routed_schematic)?;

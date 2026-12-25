@@ -81,10 +81,10 @@ fn lib_symbol_save_as(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let shown_name = args.opt_text("new_name").map(str::to_string).unwrap_or_else(|| unescape_string(&symbol_name));
     let new_name = dialog_symbol_name(shown_name.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}'));
     if new_lib.is_empty() {
-        return Err(CommandError::argument("new_library", "A library must be specified.".to_string()));
+        return Err(CommandError::bad_argument("new_library", "A library must be specified."));
     }
     if new_name.is_empty() {
-        return Err(CommandError::argument("new_name", "Symbol must have a name.".to_string()));
+        return Err(CommandError::bad_argument("new_name", "Symbol must have a name."));
     }
     let target_doc = commit.open_library(&new_lib)?;
     let same_lib = target_doc == doc;

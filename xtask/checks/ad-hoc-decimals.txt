@@ -4,8 +4,6 @@ drawing_sheet_editor/mod.rs|let zoom = format!("{:.0}%", canvas.points_per_nm / 
 gerbview/print.rs|Some(typed) if typed < MIN_SCALE => Some(format!("Warning: custom scale is too small.\nIt will be clamped to {MIN_SCALE:.6}.")),
 gerbview/print.rs|Some(typed) if typed > MAX_SCALE => Some(format!("Warning: custom scale is too large.\nIt will be clamped to {MAX_SCALE:.6}.")),
 gerbview/print.rs|print.custom = TextEdit::new(format!("{value:.6}"));
-interactive_bench.rs|"interactive_bench: {adapter} run {run}: board: first frame {:?} ms, first full frame {:?} ms after start (app clock), {:.0} ms wall from spawn; GPU {}",
-interactive_bench.rs|println!("interactive_bench: {adapter} run {run}: no board: first frame {:?} ms after start (app clock), {:.0} ms wall from spawn; GPU {}", start.first_frame_ms, start.wall_ms, start.gpu);
 main.rs|eprintln!("kelvin: first frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
 pcm_dialog/view.rs|Some(b) if b >= 1024 * 1024 => format!("{:.1} MB", b as f64 / 1000.0 / 1000.0),
 preferences/mod.rs|_ if *path == "appearance.hicontrast_dimming_factor" => TextEdit::new(format!("{value:.0}")),

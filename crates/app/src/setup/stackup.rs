@@ -162,7 +162,7 @@ fn draft(s: &mut State) -> &mut Draft {
 }
 
 fn number_text(value: &Value) -> TextEdit {
-    TextEdit::new(&ui_double_2_str(value.as_f64().unwrap_or(0.0)))
+    TextEdit::new(ui_double_2_str(value.as_f64().unwrap_or(0.0)))
 }
 
 impl Draft {
@@ -534,7 +534,7 @@ impl Draft {
         let kind: El = if item.dielectric() && j == 0 {
             let key = format!("stackup-type-{i}");
             let toggle = key.clone();
-            Select::new(key.clone(), &CORE_PREPREG)
+            Select::new(&key, &CORE_PREPREG)
                 .appearance(SelectAppearance::Field)
                 .width(TYPE_W)
                 .current(Some(if item.type_name == "core" { "Core" } else { "PrePreg" }))
@@ -562,7 +562,7 @@ impl Draft {
             let toggle = key.clone();
             let material_kit = if sub.material.text == NOT_SPECIFIED { hint } else { k };
             let field = input(material_kit, &sub.material, format!("stackup-material-text-{i}-{j}"), false, MATERIAL_W, move |s: &mut State| &mut draft(s).items[i].subs[j].material);
-            let pick = Select::new(key.clone(), &labels)
+            let pick = Select::new(&key, &labels)
                 .details(&details)
                 .width(PICK_W)
                 .current(None)
@@ -619,7 +619,7 @@ impl Draft {
             let last = labels.len() - 1;
             let chosen = labels.clone();
             let unspecified = current == NOT_SPECIFIED;
-            let select = Select::new(key.clone(), &labels)
+            let select = Select::new(&key, &labels)
                 .appearance(SelectAppearance::Field)
                 .width(COLOR_W)
                 .current((!unspecified).then_some(current.as_str()))
@@ -700,8 +700,8 @@ fn choose_material(d: &mut Draft, i: usize, j: usize, name: &str, epsilon: f64, 
         .to_owned();
     }
     if has_epsilon {
-        sub.epsilon = TextEdit::new(&ui_double_2_str(epsilon));
-        sub.loss = TextEdit::new(&ui_double_2_str(loss));
+        sub.epsilon = TextEdit::new(ui_double_2_str(epsilon));
+        sub.loss = TextEdit::new(ui_double_2_str(loss));
     }
 }
 

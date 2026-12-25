@@ -63,9 +63,9 @@ struct Target {
 }
 
 fn targets(args: &Args) -> Result<Vec<Target>, CommandError> {
-    let Value::Array(given) = args.json("targets") else { return Err(CommandError::argument("targets", "the value is a list".to_string())) };
+    let Value::Array(given) = args.json("targets") else { return Err(CommandError::bad_argument("targets", "the value is a list")) };
     if given.is_empty() {
-        return Err(CommandError::argument("targets", "name at least one target".to_string()));
+        return Err(CommandError::bad_argument("targets", "name at least one target"));
     }
     given
         .iter()
@@ -75,19 +75,19 @@ fn targets(args: &Args) -> Result<Vec<Target>, CommandError> {
             if let Some(key) = entry.as_object().and_then(|fields| fields.keys().find(|key| !TARGET_KEYS.contains(&key.as_str()))) {
                 return Err(CommandError::argument(&arg, format!("a target takes {}, not {key}", TARGET_KEYS.join(", "))));
             }
-            let netclass = entry.get("netclass").and_then(Value::as_str).filter(|name| !name.is_empty()).ok_or_else(|| CommandError::argument(&arg, "netclass names a net class".to_string()))?;
-            let ohms = entry.get("ohms").and_then(Value::as_f64).filter(|ohms| *ohms > 1.0 && *ohms < 500.0).ok_or_else(|| CommandError::argument(&arg, "ohms is a number between 1 and 500".to_string()))?;
+            let netclass = entry.get("netclass").and_then(Value::as_str).filter(|name| !name.is_empty()).ok_or_else(|| CommandError::bad_argument(&arg, "netclass names a net class"))?;
+            let ohms = entry.get("ohms").and_then(Value::as_f64).filter(|ohms| *ohms > 1.0 && *ohms < 500.0).ok_or_else(|| CommandError::bad_argument(&arg, "ohms is a number between 1 and 500"))?;
             let differential = match entry.get("type").map_or(Some("single"), Value::as_str) {
                 Some("single") => false,
                 Some("differential") => true,
                 _ => return Err(CommandError::argument(&arg, format!("type is single or differential, not {}", entry["type"]))),
             };
             let gap = match entry.get("gap") {
-                Some(value) => Some(value.as_i64().and_then(|gap| i32::try_from(gap).ok()).filter(|gap| *gap > 0).ok_or_else(|| CommandError::argument(&arg, "gap is a length in nanometres".to_string()))?),
+                Some(value) => Some(value.as_i64().and_then(|gap| i32::try_from(gap).ok()).filter(|gap| *gap > 0).ok_or_else(|| CommandError::bad_argument(&arg, "gap is a length in nanometres"))?),
                 None => None,
             };
             if gap.is_some() && !differential {
-                return Err(CommandError::argument(&arg, "only a differential target has a gap".to_string()));
+                return Err(CommandError::bad_argument(&arg, "only a differential target has a gap"));
             }
             Ok(Target { netclass: netclass.to_owned(), ohms, gap: if differential { Some(gap.unwrap_or(0)) } else { None } })
         })

@@ -105,7 +105,7 @@ impl Side {
         Ok(Side { shown: root.to_path_buf(), file, version: Version::Working, contents: None, _scratch: Some(scratch) })
     }
 
-    pub(crate) fn on_disk(path: PathBuf, version: Version) -> Result<Side, DiffError> {
+    pub fn on_disk(path: PathBuf, version: Version) -> Result<Side, DiffError> {
         if !path.is_file() {
             return Err(DiffError::Argument(format!("{} does not exist", path.display())));
         }
@@ -118,6 +118,19 @@ impl Side {
             Version::File => self.shown.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
             Version::Commit(revision) => format!("{} {}", revision.short, revision.subject),
         }
+    }
+
+    pub fn project(&self) -> Option<serde_json::Value> {
+        let beside = self.shown.with_extension("kicad_pro");
+        let bytes = match &self.version {
+            Version::Commit(revision) => {
+                let (repo, inside) = repository(&beside).ok()?;
+                let output = repo.git().output(&["cat-file", "blob", &format!("{}:{inside}", revision.id)]).ok()?;
+                output.status.success().then_some(output.stdout)?
+            }
+            Version::Working | Version::File => std::fs::read(&beside).ok()?,
+        };
+        serde_json::from_slice(&bytes).ok()
     }
 
     fn bytes(&self) -> Result<Vec<u8>, DiffError> {

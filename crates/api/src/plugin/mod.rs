@@ -60,7 +60,7 @@ pub fn plugin_directories(stock_plugins: Option<PathBuf>) -> Vec<PathBuf> {
 fn find_plugin_files(directory: &Path, found: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(directory) else { return };
     let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let path = entry.path();
         if path.is_dir() {
@@ -227,8 +227,8 @@ impl PluginManager {
         let name = action.name.clone();
         let mut environment = process_environment();
         environment.retain(|(key, _)| key != "KICAD_API_SOCKET" && key != "KICAD_API_TOKEN");
-        environment.push(("KICAD_API_SOCKET".to_string(), socket_path.to_string()));
-        environment.push(("KICAD_API_TOKEN".to_string(), token.to_string()));
+        environment.push(("KICAD_API_SOCKET".to_owned(), socket_path.to_owned()));
+        environment.push(("KICAD_API_TOKEN".to_owned(), token.to_owned()));
         match plugin.runtime {
             PluginRuntimeType::Python => {
                 let Some(interpreter) = python::virtual_python(&environments, &plugin.identifier) else {
@@ -241,7 +241,7 @@ impl PluginManager {
                 }
                 if let Some(home) = python::python_environment(&environments, &plugin.identifier) {
                     environment.retain(|(key, _)| key != "VIRTUAL_ENV");
-                    environment.push(("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned()));
+                    environment.push(("VIRTUAL_ENV".to_owned(), home.to_string_lossy().into_owned()));
                 }
                 if let Some((key, value)) = system_root() {
                     environment.retain(|(existing, _)| *existing != key);

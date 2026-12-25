@@ -96,19 +96,19 @@ pub fn new_dimension(msg: &bt::Dimension) -> Option<Dimension> {
     Some(Dimension::new(kind))
 }
 
-pub fn unpack_dimension(msg: &bt::Dimension, mut dimension: Dimension) -> Result<Option<Dimension>, UnpackError> {
+pub fn unpack_dimension(msg: bt::Dimension, mut dimension: Dimension) -> Result<Option<Dimension>, UnpackError> {
     use bt::dimension::DimensionStyle;
     dimension.text.layer = layer_from_proto(msg.layer);
     dimension.text.uuid = kiid_or_random(msg.id.as_ref());
     dimension.text.locked = is_locked(msg.locked);
-    unpack_text(&mut dimension.text.base, &msg.text.clone().unwrap_or_default())?;
-    dimension.override_text = msg.override_text_enabled.then(|| msg.override_text.clone());
-    dimension.prefix = msg.prefix.clone();
-    dimension.suffix = msg.suffix.clone();
-    dimension.set_units_mode(shifted_from_proto(msg.unit, UNITS_AUTOMATIC));
-    dimension.units_format = shifted_from_proto(msg.unit_format, UNITS_FORMAT_NO_SUFFIX);
     dimension.arrow_direction =
         if msg.arrow_direction() == bt::DimensionArrowDirection::DadInward { ArrowDirection::Inward } else { ArrowDirection::Outward };
+    unpack_text(&mut dimension.text.base, msg.text.unwrap_or_default())?;
+    dimension.override_text = msg.override_text_enabled.then_some(msg.override_text);
+    dimension.prefix = msg.prefix;
+    dimension.suffix = msg.suffix;
+    dimension.set_units_mode(shifted_from_proto(msg.unit, UNITS_AUTOMATIC));
+    dimension.units_format = shifted_from_proto(msg.unit_format, UNITS_FORMAT_NO_SUFFIX);
     dimension.precision = shifted_from_proto(msg.precision, PRECISION_V_VV);
     dimension.suppress_zeroes = msg.suppress_trailing_zeroes;
     dimension.line_thickness = unpack_distance(msg.line_thickness.as_ref(), "line_thickness")?;

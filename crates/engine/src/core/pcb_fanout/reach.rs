@@ -18,7 +18,7 @@ pub(super) fn copper(board: &Board, pad: &Pad) -> Lset {
 
 pub(super) fn stub_layers(board: &Board, pad: &Pad) -> Vec<PcbLayerId> {
     let layers = copper(board, pad);
-    if layers.count() > 1 { [F_CU, B_CU].into_iter().filter(|&layer| layers.contains(layer)).collect() } else { layers.seq() }
+    if layers.count() > 1 { [F_CU, B_CU].into_iter().filter(|&layer| layers.contains(layer)).collect() } else { layers.seq().collect() }
 }
 
 pub(super) fn plane_sized(outline: &LineChain) -> bool {
@@ -51,16 +51,16 @@ impl<'a> Reach<'a> {
     pub(super) fn drops(&self, item: ItemRef, layer: PcbLayerId) -> Vec<(V2, &'static str)> {
         let Some(pad) = super::is_pad(self.board, item) else { return Vec::new() };
         let mut drops = Vec::new();
-        for (index, track) in self.board.tracks.iter().enumerate() {
+        for (index, track) in (0..).zip(self.board.tracks.iter()) {
             let BoardTrack::Via(via) = track else { continue };
-            let id = ItemRef::Track(index as u32);
+            let id = ItemRef::Track(index);
             if via.net == pad.net && self.near(pad, via.pos, 0) && self.board.item_layer_set(id).contains(layer) && self.joins_another(id, layer) {
                 drops.push((via.pos, "existing via"));
             }
         }
-        for (footprint, owner) in self.board.footprints.iter().enumerate() {
-            for (index, other) in owner.pads.iter().enumerate() {
-                let id = ItemRef::Pad { footprint: footprint as u32, pad: index as u32 };
+        for (footprint, owner) in (0..).zip(self.board.footprints.iter()) {
+            for (index, other) in (0..).zip(owner.pads.iter()) {
+                let id = ItemRef::Pad { footprint, pad: index };
                 let layers = copper(self.board, other);
                 if id != item && other.net == pad.net && layers.count() > 1 && layers.contains(layer) && self.near(pad, other.pos, 0) && self.joins_another(id, layer) {
                     drops.push((other.pos, "existing through-hole pad"));
@@ -80,7 +80,7 @@ impl<'a> Reach<'a> {
             for &next in items[id].connected_items() {
                 let other = &items[next];
                 let (Some(island), ItemRef::Zone(index)) = (&other.zone, other.parent) else { continue };
-                let zone = &self.board.zones[index as usize];
+                let zone = self.board.zone(index);
                 let layer = other.board_layer();
                 let outline = zone.fills.get(&layer).and_then(|fill| fill.outlines.get(island.subpoly_index as usize));
                 if other.valid() && zone.net == net && !zone.is_teardrop_area() && outline.is_some_and(plane_sized) {

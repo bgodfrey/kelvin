@@ -111,7 +111,7 @@ fn net_swatch(s: &State, name: &str, code: i32) -> El {
 }
 
 fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
-    let Some(name) = s.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+    let Some(name) = s.doc.nets.iter().find(|net| net.code == code).map(|net| &net.name) else { return };
     let item = |label: &str, pick: NetPick, disabled: Option<&'static str>| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Net(pick), disabled, checked: None };
     let has_color = assigned_color(s, &name).is_some();
     let rows = vec![
@@ -152,7 +152,7 @@ fn net_row(s: &State, position: usize) -> El {
         None => return el(),
     };
     let net = &s.doc.nets[at];
-    let (name, code) = (net.name.clone(), net.code);
+    let (name, code) = (&net.name, net.code);
     let visible = !s.appearance.hidden_nets.contains(&net.name);
     let lit = s.net == Some(code);
     let toggle = name.clone();
@@ -355,7 +355,7 @@ impl State {
     }
 
     pub fn press_net_color(&mut self, code: i32) {
-        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| &net.name) else { return };
         let current = assigned_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
         self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Net(code))));
     }
@@ -386,7 +386,7 @@ impl State {
     }
 
     pub fn set_net_color(&mut self, code: i32, css: &str) {
-        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| &net.name) else { return };
         let call = Call { command: "net_color.set".into(), args: serde_json::json!({ "net": name, "color": css }) };
         match self.engine_apply(call) {
             Ok(_) => self.refresh_net_colors(),

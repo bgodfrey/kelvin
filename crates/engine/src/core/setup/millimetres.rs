@@ -20,9 +20,9 @@ pub(super) fn fold_millimetres(entry: &mut Value, names: &[(&str, &str)], at: &s
     for &(name, alias) in names {
         let Some(mm) = fields.remove(alias).filter(|mm| !mm.is_null()) else { continue };
         let arg = format!("{at}.{alias}");
-        let mm = mm.as_f64().ok_or_else(|| CommandError::argument(&arg, "the value is a number in millimetres".to_string()))?;
+        let mm = mm.as_f64().ok_or_else(|| CommandError::bad_argument(&arg, "the value is a number in millimetres"))?;
         let nm = match fields.get(name).filter(|value| !value.is_null()) {
-            Some(value) => Some(value.as_i64().ok_or_else(|| CommandError::argument(&format!("{at}.{name}"), "a length is an integer in nanometres".to_string()))?),
+            Some(value) => Some(value.as_i64().ok_or_else(|| CommandError::bad_argument(&format!("{at}.{name}"), "a length is an integer in nanometres"))?),
             None => None,
         };
         let nm = from_millimetres(nm, mm, name, &arg)?;
@@ -43,7 +43,7 @@ pub(super) fn first_of_each_name<T>(items: Vec<T>, name: fn(&T) -> &str) -> Vec<
 }
 
 pub(super) fn refuse_unknown(entry: &Value, known: &[&str], at: &str) -> Result<(), CommandError> {
-    let fields = entry.as_object().ok_or_else(|| CommandError::argument(at, "the entry is an object".to_string()))?;
+    let fields = entry.as_object().ok_or_else(|| CommandError::bad_argument(at, "the entry is an object"))?;
     match fields.keys().find(|key| !known.contains(&key.as_str())) {
         Some(unknown) => Err(CommandError::argument(&format!("{at}.{unknown}"), format!("the entry has no field of this name{}; its fields are {}", meant(unknown, fields, known, &[]), known.join(", ")))),
         None => Ok(()),

@@ -152,7 +152,7 @@ impl PcbHandler {
         if !request.zones.is_empty() {
             return Err(status(ApiStatusCode::AsUnimplemented, ""));
         }
-        apply_as(engine, client, &[Call { command: "zone.fill".to_string(), args: serde_json::json!({}) }])
+        apply_as(engine, client, &[Call { command: "zone.fill".to_owned(), args: serde_json::json!({}) }])
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
     }
@@ -166,15 +166,15 @@ impl PcbHandler {
         if !items.is_empty() {
             args["items"] = serde_json::json!(items);
         }
-        let applied = apply_as(engine, client, &[Call { command: "board.inject_marker".to_string(), args }]).map_err(|error| bad_request(error.to_string()))?;
-        let id = applied.output.first().and_then(|output| output["id"].as_str()).unwrap_or_default().to_string();
+        let applied = apply_as(engine, client, &[Call { command: "board.inject_marker".to_owned(), args }]).map_err(|error| bad_request(error.to_string()))?;
+        let id = applied.output.first().and_then(|output| output["id"].as_str()).unwrap_or_default().to_owned();
         Ok(bc::InjectDrcErrorResponse { marker: Some(ct::Kiid { value: id }) })
     }
 
     pub(super) fn handle_fill_zones(&self, engine: &mut Engine, client: &str, request: &bc::KelvinFillZones) -> Result<(), ApiResponseStatus> {
         Self::validate_item_header_document(engine, request.header.as_ref()).map_err(|_| unhandled())?;
         let zones: Vec<String> = request.zones.iter().map(|zone| zone.value.clone()).collect();
-        apply_as(engine, client, &[Call { command: "zone.fill_selected".to_string(), args: serde_json::json!({ "zones": zones }) }])
+        apply_as(engine, client, &[Call { command: "zone.fill_selected".to_owned(), args: serde_json::json!({ "zones": zones }) }])
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
     }

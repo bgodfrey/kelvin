@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_nearest_points.cpp.
 
+use super::box2::Box2I;
 use super::seg::Seg;
 use super::shape::ShapeRef;
 use super::shape_arc::ShapeArc;
@@ -8,6 +9,12 @@ use super::shape_line_chain_base::LineChainBase;
 use super::shape_rect::ShapeRect;
 use super::shape_segment::ShapeSegment;
 use super::vector2d::V2;
+
+const ROUNDING_SLACK: i32 = 100;
+
+fn ordered_box(a: V2, b: V2) -> Box2I {
+    Box2I::by_corners(V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)))
+}
 
 fn np_circle_circle(a: &ShapeCircle, b: &ShapeCircle, pt_a: &mut V2, pt_b: &mut V2) -> bool {
     let delta = b.center() - a.center();
@@ -325,12 +332,16 @@ fn nearest_points_single_shapes(a: ShapeRef<'_>, b: ShapeRef<'_>, pt_a: &mut V2,
     }
     if let S::PolySet(poly_set) = b {
         let mut min_dist_sq = i64::MAX;
+        let reach = a.bbox(ROUNDING_SLACK);
         let mut it = poly_set.citerate_segments();
         while it.valid() {
-            let seg = ShapeSegment::from_seg(it.get(poly_set), 0);
-            let (mut pa, mut pb) = (V2::ZERO, V2::ZERO);
-            if nearest_points_single_shapes(a, ShapeRef::Segment(&seg), &mut pa, &mut pb) {
-                keep_nearest(&mut min_dist_sq, pa, pb, (pb - pa).squared_euclidean_norm(), pt_a, pt_b);
+            let edge = it.get(poly_set);
+            if reach.squared_distance_box(&ordered_box(edge.a, edge.b)) < min_dist_sq {
+                let seg = ShapeSegment::from_seg(edge, 0);
+                let (mut pa, mut pb) = (V2::ZERO, V2::ZERO);
+                if nearest_points_single_shapes(a, ShapeRef::Segment(&seg), &mut pa, &mut pb) {
+                    keep_nearest(&mut min_dist_sq, pa, pb, (pb - pa).squared_euclidean_norm(), pt_a, pt_b);
+                }
             }
             it.advance(poly_set);
         }

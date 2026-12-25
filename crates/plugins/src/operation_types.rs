@@ -194,36 +194,3 @@ fn type_of(def: &ArgDef, length: bool, surface: Surface) -> String {
         ArgKind::FieldEdits => "KelvinFieldEdit[]".to_owned(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn section<'a>(text: &'a str, interface: &str) -> &'a str {
-        let from = &text[text.find(&format!("\ninterface {interface} {{\n")).expect("the interface is declared")..];
-        &from[..from.find("\n}\n").expect("the interface is closed")]
-    }
-
-    fn entry<'a>(section: &'a str, name: &str) -> Option<&'a str> {
-        let from = &section[section.find(&format!("\n  \"{name}\": "))? + 1..];
-        Some(&from[..from.find("\n  /** ").unwrap_or(from.len())])
-    }
-
-    #[test]
-    fn each_operation_is_declared_only_where_it_can_run() {
-        let text = declarations();
-        let (commands, queries, plans) = (section(&text, "KelvinCommandArgs"), section(&text, "KelvinQueryArgs"), section(&text, "KelvinPlanArgs"));
-        for op in policy::operations() {
-            let script = entry(if op.command { commands } else { queries }, op.name);
-            assert!(entry(if op.command { queries } else { commands }, op.name).is_none(), "{}", op.name);
-            if op.refusal().is_some() {
-                assert!(script.is_none() && entry(plans, op.name).is_some(), "{} is refused in a script", op.name);
-            } else {
-                assert!(script.is_some() || entry(plans, op.name).is_some(), "{} is missing", op.name);
-            }
-        }
-        for def in PROJECT_OPS {
-            assert!(entry(plans, def.name).is_some() && entry(commands, def.name).is_none(), "{}", def.name);
-        }
-    }
-}

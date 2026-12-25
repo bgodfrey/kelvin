@@ -3,16 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>KiCad MCP server for Claude Code, Codex and Cursor | Kelvin</title>
-    <meta name="description" content="Use Kelvin’s free MCP server to edit KiCad 10 files without installing KiCad. Connect Claude Code, Codex or Cursor, review changes and run board checks." />
+    <title>The most agentic PCB design suite | KiCad MCP server | Kelvin</title>
+    <meta name="description" content="Claude used 78.4% fewer tokens with Kelvin than with KiCad and finished 6.5× faster. Free MCP server for KiCad files with Claude Code, Codex and Cursor." />
     <style>html { background: #ededee; }</style>
     <script type="module" src="/src/docs/main.ts"></script>
   </head>
   <body>
     <main id="doc" class="doc">
-      <h1>MCP server for KiCad files</h1>
+      <h1>The most agentic PCB design suite</h1>
       <h2 id="connect" class="sr-only">Connect an MCP client</h2>
-      <p class="doc-lead">Kelvin lets Claude Code, Codex and Cursor read and edit KiCad 10 boards and schematics. The MCP server runs locally without KiCad installed. Use file mode for scripts or review proposed edits in Kelvin.</p>
+      <p class="doc-lead">Give Claude Code, Codex or Cursor the whole board. Across eight PCB tasks, Claude used <strong>78.4% fewer tokens</strong> with Kelvin than with KiCad, finished <strong>6.5× faster</strong> and cost a fifth as much.</p>
+      <p>Kelvin’s built-in MCP server lets agents place parts, route, run checks and export KiCad 10 files. It runs locally without KiCad installed. Let the agent work on project files, or approve each edit on the board you have open.</p>
       <p><a href="/#download">Download Kelvin</a>, then choose your client. The examples use macOS. On Windows and Linux, <a href="#binary">substitute your executable path</a>.</p>
       <div class="doc-tabs">
         <div class="tab-list" role="tablist" aria-label="MCP client">
@@ -35,7 +36,7 @@
             <div class="term-head"><span>macOS terminal</span></div>
             <pre><code><span class="p">$&nbsp;</span><span class="cmd">/Applications/Kelvin.app/Contents/MacOS/kelvin ax setup --install codex</span></code></pre>
           </div>
-          <p>Run it once to register Kelvin in Codex. For Droid, use <code>--install droid</code>.</p>
+          <p>Run it once to register Kelvin in Codex. For Droid, use <code>--install droid</code>. For OpenCode, use <code>--install opencode</code>.</p>
           <p>If Codex lists Kelvin but a call is blocked, check your tool approval settings. Test <a href="#first-check">a read-only request</a> on a copy first. In file mode, edits can change the project on disk.</p>
         </section>
         <section class="tab-panel" id="client-cursor">
@@ -93,7 +94,7 @@
         <div><dt>MCP version, over stdio</dt><dd>2025-06-18</dd></div>
         <div><dt>default tools</dt><dd>4</dd></div>
         <div><dt>full tool list per page</dt><dd>32<small>tools</small></dd></div>
-        <div><dt>fewer tokens on 8 measured tasks</dt><dd>56.3%</dd></div>
+        <div><dt>fewer tokens on 8 measured tasks</dt><dd>78.4%</dd></div>
         <div><dt>local port for live attach</dt><dd>47913</dd></div>
         <div><dt>KiCad install needed</dt><dd>None</dd></div>
       </dl>
@@ -110,7 +111,8 @@
       <p>For the HiFive1 example, give your agent the full path to <code>review.kicad_pcb</code> and ask it to open the board, report the part count, net count and copper layers, and make no edits.</p>
       <p>Kelvin’s <code>open</code> tool returned <strong>116 parts, 78 nets and two copper layers</strong> on our Mac. The board file had the same SHA-256 checksum before and after the call. For a different file type, <a href="/compare/">check the source editor</a> first.</p>
 
-      <h2 id="modes">File mode and live attach</h2>
+      <h2 id="modes">Can I approve each change the agent makes?</h2>
+      <p>Yes, in live attach. The agent works on the board you have open, and each proposal waits for you to accept or reject it. File mode can save to disk without asking you first.</p>
       <div class="split">
         <div>
           <h3>File mode</h3>
@@ -119,7 +121,7 @@
         </div>
         <div>
           <h3>Live attach</h3>
-          <p>Choose <a href="/manual/ai/#review-accept-reject-and-undo">Review</a> to see the proposed edit and DRC changes before you accept or reject it.</p>
+          <p>Choose <a href="/manual/ai/#review-accept-reject-and-undo">Review</a> to preview the edit on the board, with the DRC changes near it. You can also have the agent <a href="/design-review/">check the design against its datasheets</a>.</p>
           <span class="run">kelvin mcp --attach · Cmd+J</span>
         </div>
       </div>
@@ -187,48 +189,48 @@ next[2]{call,why}:
       <p>Start <code>kelvin mcp</code> in a project folder and <code>do {path:"."}</code> opens that project.</p>
       <p>In live attach, the desktop app listens on <code>127.0.0.1</code> port 47913, only while AI is on. It writes a fresh 64-hex-digit token each time it starts listening. <code>kelvin mcp --attach</code> reads that token, or <code>KELVIN_ATTACH_TOKEN</code> when it is set.</p>
 
-      <h2 id="tokens">How many tokens did the agent use?</h2>
-      <p>Claude Sonnet 5.5 used <strong>56.3% fewer tokens in total</strong> with Kelvin across eight PCB tasks. The median reduction per task was 25.4%. Both tools passed all eight tasks.</p>
-      <p>On December 17, 2026, we ran each task once with Kelvin’s four MCP tools and once with KiCad 10.0.7. The totals include cache reads. The two board design tasks accounted for 75% of the savings. Your <a href="/pricing/#agents">model costs</a> depend on the provider and task.</p>
+      <h2 id="tokens">Which PCB tool uses the fewest agent tokens?</h2>
+      <p>Kelvin beat KiCad by a wide margin. Claude Sonnet 5.5 used <strong>78.4% fewer tokens in total</strong> with Kelvin across eight PCB tasks. It finished 6.5 times faster at a fifth of the cost. Both tools passed all eight tasks.</p>
+      <p>We ran each task once per tool: KiCad 10.0.7 on December 17, 2026, and Kelvin 0.2.5 with its four MCP tools on December 25. The totals include cache reads. The two board design tasks accounted for 81% of the savings. Your <a href="/pricing/#agents">model costs</a> depend on the provider and task.</p>
       <div class="race" style="--race-ms: 1400ms">
         <p class="race-key"><span>KiCad 10.0.7</span><span>Kelvin MCP</span></p>
         <div class="race-row">
           <p class="race-name">Total tokens<small>8 tasks, cache reads included</small></p>
           <div class="race-bars">
             <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">2,334,646</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.4372"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">1,020,715</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.2160"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">504,316</span></div>
           </div>
-          <p class="race-gain">−56.3%</p>
+          <p class="race-gain">−78.4%</p>
         </div>
         <div class="race-row">
           <p class="race-name">Tokens without cache reads</p>
           <div class="race-bars">
             <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">350,416</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.3741"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">131,091</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.2139"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">74,943</span></div>
           </div>
-          <p class="race-gain">−62.6%</p>
+          <p class="race-gain">−78.6%</p>
         </div>
         <div class="race-row">
           <p class="race-name">API cost</p>
           <div class="race-bars">
             <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">$2.12</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.3160"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">$0.67</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.1994"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">$0.42</span></div>
           </div>
-          <p class="race-gain">3.2×</p>
+          <p class="race-gain">5.0×</p>
         </div>
         <div class="race-row">
           <p class="race-name">Wall-clock time</p>
           <div class="race-bars">
             <div class="race-lane" style="--w: 1"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">13m 23s</span></div>
-            <div class="race-lane is-kelvin" style="--w: 0.2478"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">3m 19s</span></div>
+            <div class="race-lane is-kelvin" style="--w: 0.1532"><div class="race-track"><i class="race-bar"></i></div><span class="race-val">2m 3s</span></div>
           </div>
-          <p class="race-gain">4.0×</p>
+          <p class="race-gain">6.5×</p>
         </div>
       </div>
       <div class="note">
-        <p>KiCad used fewer tokens on two tasks, checking fabrication files and configuring a board, because Kelvin's opening digest has a fixed cost. Most of the savings came from layout, routing and DRC fixes. On task 02, a board layout, KiCad took 926k tokens and 6 tool errors; Kelvin took 131k tokens and none.</p>
+        <p>KiCad used fewer tokens on two short tasks, checking fabrication files and running a simulation, because Kelvin's tool descriptions add a fixed cost to every reply. Most of the savings came from board design. On the two design tasks together, KiCad took 1.71M tokens and 10 tool errors; Kelvin took 220k tokens and one.</p>
       </div>
-      <p>Per-task numbers are in <a href="https://github.com/hridaya423/kelvin/blob/main/docs/ax/agent-tokens.md">agent-tokens.md</a>. Cost, time and the counts without cache reads come from the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/audit/2026-12-16/round5/README.md">round 5 receipts</a>.</p>
+      <p>Per-task numbers are in <a href="https://github.com/hridaya423/kelvin/blob/main/docs/ax/agent-tokens.md">agent-tokens.md</a>. Cost, time and the counts without cache reads come from the records of the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/audit/2026-12-25/eight-tasks.json">Kelvin runs</a> and the <a href="https://github.com/hridaya423/kelvin/blob/main/docs/audit/2026-12-16/round5/README.md">KiCad runs</a>.</p>
 
       <h2 id="limits">Current limits</h2>
       <ul class="dots">

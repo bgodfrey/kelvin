@@ -38,7 +38,7 @@ pub(super) fn layer_names(board: &Board, layers: Lset) -> String {
     if copper >= 2 && copper == Lset::all_cu_mask(board.copper_layer_count).count() {
         return "all copper layers".into();
     }
-    layers.seq().iter().map(|&layer| layer_name(board, layer)).collect::<Vec<_>>().join(", ")
+    layers.seq().map(|layer| layer_name(board, layer)).collect::<Vec<_>>().join(", ")
 }
 
 pub(super) struct Nets<'a> {
@@ -48,7 +48,7 @@ pub(super) struct Nets<'a> {
 }
 
 impl<'a> Nets<'a> {
-    fn new(before: &'a Board, after: &'a Board) -> Nets<'a> {
+    pub(super) fn new(before: &'a Board, after: &'a Board) -> Nets<'a> {
         let codes = after.nets.iter().enumerate().map(|(code, name)| (name.as_str(), code as i32)).collect();
         Nets { before, codes, renames: BTreeMap::new() }
     }
@@ -147,7 +147,7 @@ pub(super) fn track_net(item: &BoardTrack) -> i32 {
     }
 }
 
-fn via_width(via: &Via) -> i32 {
+pub(super) fn via_width(via: &Via) -> i32 {
     via.width(via.padstack.drill.start)
 }
 
@@ -365,7 +365,7 @@ fn fill_square_mm(zone: &Zone, layer: PcbLayerId) -> f64 {
         .sum()
 }
 
-fn zone_name(board: &Board, zone: &Zone) -> String {
+pub(super) fn zone_name(board: &Board, zone: &Zone) -> String {
     if !zone.name.is_empty() {
         zone.name.clone()
     } else if zone.is_rule_area {
@@ -395,7 +395,7 @@ fn same_zone_settings(old: &Zone, new: &Zone) -> bool {
     strip(old) == strip(new)
 }
 
-fn zone_properties(boards: &Boards, was: &Zone, old: &Zone, new: &Zone) -> Vec<Property> {
+pub(super) fn zone_properties(boards: &Boards, was: &Zone, old: &Zone, new: &Zone) -> Vec<Property> {
     let mut properties = Vec::new();
     let mut add = |name: &str, before: String, after: String| {
         if before != after {
@@ -444,8 +444,8 @@ fn zone_properties(boards: &Boards, was: &Zone, old: &Zone, new: &Zone) -> Vec<P
 }
 
 fn fill_property(old: &Zone, new: &Zone) -> Property {
-    let layers: Vec<PcbLayerId> = new.layers.seq();
-    let total = |zone: &Zone| layers.iter().map(|&layer| fill_square_mm(zone, layer)).sum::<f64>();
+    let layers = new.layers;
+    let total = |zone: &Zone| layers.seq().map(|layer| fill_square_mm(zone, layer)).sum::<f64>();
     let (before, after) = (total(old), total(new));
     match (new.is_filled, old.is_filled) {
         (false, true) => Property::new("fill removed", "", ""),
@@ -463,10 +463,10 @@ fn fill_property(old: &Zone, new: &Zone) -> Property {
     }
 }
 
-type TeardropShape = (String, Vec<PcbLayerId>, Vec<Vec<V2>>);
+type TeardropShape = (String, Lset, Vec<Vec<V2>>);
 
 fn teardrop_shape(net: &str, zone: &Zone) -> TeardropShape {
-    (net.to_string(), zone.layers.seq(), zone.outline.iter().map(|chain| chain.points.clone()).collect())
+    (net.to_string(), zone.layers, zone.outline.iter().map(|chain| chain.points.clone()).collect())
 }
 
 fn teardrop_record(status: Status) -> Change {
@@ -508,7 +508,7 @@ fn zone_changes(boards: &Boards) -> Vec<Change> {
         old.uuid = uuid;
         old
     };
-    let key = |net: &str, zone: &Zone| (net.to_string(), zone.layers.seq(), zone.outline.first().and_then(|chain| chain.points.first().copied()));
+    let key = |net: &str, zone: &Zone| (net.to_string(), zone.layers, zone.outline.first().and_then(|chain| chain.points.first().copied()));
     let pairs = paired(
         boards.before.zones.iter().map(|zone| &**zone).filter(plain).collect(),
         boards.after.zones.iter().map(|zone| &**zone).filter(plain).collect(),
@@ -575,7 +575,7 @@ fn drawing_kind(drawing: &Drawing) -> ItemKind {
     }
 }
 
-fn drawing_text(drawing: &Drawing) -> Option<&str> {
+pub(super) fn drawing_text(drawing: &Drawing) -> Option<&str> {
     match drawing {
         Drawing::Text(text) => Some(&text.base.text),
         Drawing::TextBox(textbox) => Some(&textbox.text.text),

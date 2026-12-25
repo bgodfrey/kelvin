@@ -5,7 +5,11 @@ use super::excellon::ExcellonState;
 use super::image::{Aperture, ApertureKind, DrawItem, FIRST_DCODE, GerberImage, LayerParams, Shape};
 use super::math::{add, angle_of, arc_to_segment_count, euclidean_norm, IU_PER_MM, kiround, rotate_point, scale_to_iu, sub};
 use super::x2::{NET_COMPONENT, NET_NET, NET_PAD, NetAttributes};
+use crate::claimed;
 use crate::geom::V2;
+use crate::io_error::IoError;
+
+pub const REPEATED_ITEM: usize = 2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Interpolation {
@@ -70,6 +74,7 @@ pub(super) struct Parser {
     pub swap_axis: bool,
     pub mirror_a: bool,
     pub mirror_b: bool,
+    pub refused: Option<IoError>,
     pub step_repeat: StepRepeat,
     pub excellon: ExcellonState,
 }
@@ -144,6 +149,7 @@ impl Parser {
             swap_axis: false,
             mirror_a: false,
             mirror_b: false,
+            refused: None,
             step_repeat: StepRepeat { step_x: 0.0, step_y: 0.0, x_count: 1, y_count: 1, metric: false, collecting: false, start_index: 0 },
             excellon: ExcellonState::default(),
         }
@@ -361,8 +367,22 @@ impl Parser {
         self.img.items.len() - 1
     }
 
+    pub fn may_repeat(&mut self, count: u64) -> bool {
+        if self.refused.is_none() {
+            self.refused = claimed::check("The number of repeated items", self.img.items.len() as u64 + count, REPEATED_ITEM, 0).err();
+        }
+        self.refused.is_none()
+    }
+
+    fn repeats(&self) -> u64 {
+        u64::from(self.step_repeat.x_count.max(0).unsigned_abs()) * u64::from(self.step_repeat.y_count.max(0).unsigned_abs())
+    }
+
     pub fn step_and_repeat_last(&mut self) {
         if self.step_repeat.collecting || (self.step_repeat.x_count < 2 && self.step_repeat.y_count < 2) {
+            return;
+        }
+        if !self.may_repeat(self.repeats()) {
             return;
         }
         let template = self.img.items.last().expect("an item was just added").clone();
@@ -391,6 +411,9 @@ impl Parser {
         }
         let start = self.step_repeat.start_index;
         if self.img.items.len() <= start {
+            return;
+        }
+        if !self.may_repeat(self.repeats().saturating_mul((self.img.items.len() - start) as u64)) {
             return;
         }
         let block: Vec<DrawItem> = self.img.items[start..].to_vec();

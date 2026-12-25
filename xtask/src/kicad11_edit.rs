@@ -102,7 +102,7 @@ pub fn run(filter: Option<&str>) -> ExitCode {
         entry.files += 1;
         let before = entry.faults.len();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let path = if upgrade { upgraded(&path, &dir.join("upgraded"))? } else { path.clone() };
+            let path = if upgrade { upgraded(&path, &dir.join("upgraded"))? } else { path };
             one(kind, &path, &shown, &dir, cli.is_some(), entry)
         }));
         match outcome {
@@ -457,7 +457,7 @@ fn uuids<'a>(list: &List<'a>, found: &mut BTreeMap<&'a str, usize>) {
 }
 
 fn numbers(list: &List, found: &mut Vec<f64>) {
-    found.extend(list.items.iter().filter_map(Node::as_atom).filter_map(|atom| atom.f64()));
+    found.extend(list.items.iter().filter_map(Node::as_atom).filter_map(kelvin_engine::sexpr::Atom::f64));
     list.children().for_each(|child| numbers(child, found));
 }
 

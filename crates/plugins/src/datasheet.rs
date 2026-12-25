@@ -13,6 +13,7 @@ use crate::policy::{Level, Permissions};
 
 const OP: &str = "kelvin.datasheet";
 const PAGE_BYTES: usize = 3 * 1024;
+const WHOLE_BYTES: usize = 14 * 1024;
 const SNIPPET: usize = 100;
 const DEFAULT_MAX: usize = 5;
 
@@ -34,7 +35,7 @@ pub(crate) fn datasheet(engine: &Engine, reach: &Reach, cache: &mut HashMap<Path
     if args.page.is_some() && args.find.is_some() {
         return Err(Failure::new("bad arguments", OP, "page and find name two modes; give page or find, not both", "give page or find alone, or neither for the outline"));
     }
-    if args.find.as_ref().is_some_and(|phrases| phrases.is_empty()) {
+    if args.find.as_ref().is_some_and(std::vec::Vec::is_empty) {
         return Err(Failure::new("bad arguments", OP, "`find` is empty", "give at least one phrase in find, or leave find out for the outline"));
     }
     if args.find.as_ref().is_some_and(|phrases| phrases.iter().any(|phrase| phrase.split_whitespace().next().is_none())) {
@@ -49,6 +50,10 @@ pub(crate) fn datasheet(engine: &Engine, reach: &Reach, cache: &mut HashMap<Path
     }
     if let Some(phrases) = args.find {
         return find_reply(&args.file, doc, &phrases, args.max.unwrap_or(DEFAULT_MAX));
+    }
+    let texts: Vec<String> = doc.iter().map(|page| page_lines(page).join("\n")).collect();
+    if texts.iter().map(String::len).sum::<usize>() <= WHOLE_BYTES && texts.iter().any(|text| !text.is_empty()) {
+        return Ok(json!({ "file": args.file, "pages": doc.len(), "text": texts }));
     }
     let headings: Vec<Value> = outline(doc).into_iter().map(|(page, title)| json!({ "page": page, "title": title })).collect();
     Ok(json!({ "file": args.file, "pages": doc.len(), "outline": headings }))
@@ -199,21 +204,21 @@ fn joined(page: &Page) -> String {
     page.lines.iter().map(|line| line.cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("\n")
 }
 
+fn page_lines(page: &Page) -> Vec<String> {
+    page.lines
+        .iter()
+        .map(|line| match line.cells.len() {
+            0 | 1 => line.text(),
+            _ => line.cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>().join(" | "),
+        })
+        .collect()
+}
+
 fn page_reply(file: &str, doc: &[Page], number: usize, from: usize) -> Result<Value, Failure> {
     if number == 0 || number > doc.len() {
         return Err(Failure::new("page out of range", OP, format!("page {number} is not in the document; the valid pages are 1 to {}", doc.len()), format!("give a page between 1 and {}, or leave page out for the outline", doc.len())));
     }
-    let lines: Vec<String> = doc[number - 1]
-        .lines
-        .iter()
-        .map(|line| {
-            if line.cells.len() >= 2 {
-                line.cells.iter().map(|cell| cell.text.as_str()).collect::<Vec<_>>().join(" | ")
-            } else {
-                line.text()
-            }
-        })
-        .collect();
+    let lines = page_lines(&doc[number - 1]);
     if from > 0 && from >= lines.len() {
         return Err(Failure::new("bad arguments", OP, format!("`from` {from} is past the end of page {number}, which has {} lines", lines.len()), "leave `from` out to start at the first line"));
     }

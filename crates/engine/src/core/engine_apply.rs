@@ -68,7 +68,7 @@ impl Engine {
                 return Err(BatchError {
                     index: 0,
                     command: tx.calls.first().map_or_else(|| typed_items::ADD_TYPED.to_string(), |call| call.command.clone()),
-                    error: CommandError::argument("index", "the item would leave the board range of about 1 m".to_string()),
+                    error: CommandError::bad_argument("index", "the item would leave the board range of about 1 m"),
                 });
             }
         }
@@ -97,10 +97,9 @@ impl Engine {
         }
         let fills_dirty = tx.calls.iter().any(|call| call.command == "zone.fill_dirty");
         if fills_dirty && !self.dirty_zones.is_empty() {
-            let dirty: Vec<String> = self.dirty_zones.iter().map(Kiid::to_string).collect();
             for call in tx.calls.iter_mut().filter(|call| call.command == "zone.fill_dirty") {
                 if call.args.get("zones").is_none() {
-                    call.args = serde_json::json!({ "zones": dirty });
+                    call.args = serde_json::json!({ "zones": self.dirty_zones });
                 }
             }
         }
@@ -109,30 +108,9 @@ impl Engine {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
         };
-        let parts = files.iter().any(|op| matches!(op, crate::design_block::FileOp::Parts(_)));
-        if parts && self.parts_library_has_unsaved_edits() {
+        if let Err(error) = self.write_files(&files) {
             self.put_back(pickers);
-            return Err(refuse(format!("the library {} has unsaved edits; save or revert it first", crate::parts::LIBRARY_NICKNAME)));
-        }
-        if let Err(error) = crate::design_block::apply(&files) {
-            self.put_back(pickers);
-            return Err(refuse(error.0));
-        }
-        self.disk.renote(files.iter().filter_map(|op| match op {
-            crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } => Some(path.as_path()),
-            _ => None,
-        }));
-        if let Some(project_file) = self.created_project(&files) {
-            self.adopt_created_project_warn(&project_file);
-        }
-        let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } | crate::design_block::FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
-        };
-        if files.iter().any(table_written) {
-            self.design.library_manager.reload_tables();
-        }
-        if parts {
-            self.reread_parts_library();
+            return Err(refuse(error));
         }
         let dirty_before = self.dirty_zones.clone();
         settle_filled(&tx.calls, &output, &mut self.dirty_zones);
@@ -170,6 +148,32 @@ impl Engine {
             None => self.push_entry(tx.label.clone(), tx.author, pickers, Named::of(&tx.calls), dirty),
         }
         Ok(Applied { revision: self.revision, description: tx.label, diff, output })
+    }
+
+    pub(super) fn write_files(&mut self, files: &[crate::design_block::FileOp]) -> Result<(), String> {
+        use crate::design_block::FileOp;
+        let parts = files.iter().any(|op| matches!(op, FileOp::Parts(_)));
+        if parts && self.parts_library_has_unsaved_edits() {
+            return Err(format!("the library {} has unsaved edits; save or revert it first", crate::parts::LIBRARY_NICKNAME));
+        }
+        crate::design_block::apply(files)?;
+        self.disk.renote(files.iter().filter_map(|op| match op {
+            FileOp::Write { path, .. } | FileOp::WriteText { path, .. } => Some(path.as_path()),
+            _ => None,
+        }));
+        if let Some(project_file) = self.created_project(files) {
+            self.adopt_created_project_warn(&project_file);
+        }
+        let table_written = |op: &FileOp| {
+            matches!(op, FileOp::Write { path, .. } | FileOp::WriteText { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
+        };
+        if files.iter().any(table_written) {
+            self.design.library_manager.reload_tables();
+        }
+        if parts {
+            self.reread_parts_library();
+        }
+        Ok(())
     }
 
     pub fn preview_batch(&mut self, calls: &[Call]) -> Result<Diff, BatchError> {
@@ -282,7 +286,7 @@ impl Engine {
         if self.run_job.keeps_drafts() && calls.iter().any(|call| call.command == "board.autoroute") {
             super::pcb_route_auto::draft::begin(self, calls);
         }
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take().map(|filled| *filled)).with_route_tool(lent.take()).with_run_job(self.run_job.clone());
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take().map(|filled| *filled)).with_route_tool(lent.take()).with_run_job(self.run_job.clone()).with_interrupt(self.interrupt.clone());
         let can_resume = publish && calls.last().is_some_and(|call| call.command == "board.autoroute");
         if can_resume {
             commit.resume_at = Some((calls.len() - 1, stamp.revision));
@@ -417,10 +421,19 @@ impl Engine {
         let project = self.project.as_ref().and_then(|p| p.path.file_name().and_then(|n| n.to_str()));
         let touch = lookup_carry::touch_of(diff, board.as_deref(), project);
         self.board_lineage.note(from, self.revision, touch);
+        self.mark_changed(pickers);
+    }
+
+    pub(super) fn mark_changed(&mut self, pickers: &[Picker]) {
         let loaded = |picker: &&Picker| {
             matches!(picker, Picker::New { doc: DocId::Footprint(index), .. } if self.design.library_footprints[*index].on_disk.is_some())
         };
         self.modified.extend(pickers.iter().filter(|picker| !loaded(picker)).filter_map(Picker::doc));
+        if pickers.iter().any(|picker| matches!(picker, Picker::Schematic { .. })) {
+            self.modified.insert(DocId::Screen(0));
+            let design = &self.design;
+            self.modified.retain(|&doc| design.holds_document(doc));
+        }
         self.drc_rules_modified |= pickers.iter().any(Picker::is_drc_rules);
         self.project_modified |= pickers.iter().any(Picker::changes_project);
     }

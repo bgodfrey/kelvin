@@ -163,7 +163,7 @@ fn read_ply(bytes: &[u8]) -> Result<Vec<Piece>, String> {
                 current = "face";
             }
             ["element", ..] => current = "other",
-            ["property", "list", rest @ ..] if current == "face" => face_props.push(rest.iter().map(|s| s.to_string()).collect()),
+            ["property", "list", rest @ ..] if current == "face" => face_props.push(rest.iter().map(std::string::ToString::to_string).collect()),
             ["property", kind, name] if current == "vertex" => vertex_props.push((kind.to_string(), name.to_string())),
             ["property", kind, _] if current == "face" => face_props.push(vec![kind.to_string()]),
             _ => {}
@@ -228,7 +228,7 @@ fn read_ply(bytes: &[u8]) -> Result<Vec<Piece>, String> {
         let mut lines = text.lines();
         for _ in 0..vertex_count {
             let values: Vec<f64> = lines.next().ok_or("a PLY ends inside the vertices")?.split_whitespace().filter_map(|word| word.parse().ok()).collect();
-            let at = |name: &str| vertex_props.iter().position(|(_, n)| n == name).map(|i| values[i]).unwrap_or(0.0);
+            let at = |name: &str| vertex_props.iter().position(|(_, n)| n == name).map_or(0.0, |i| values[i]);
             points.push([at("x"), at("y"), at("z")]);
         }
         for _ in 0..face_count {
@@ -331,7 +331,7 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
         let matrix = matrix_multiply(&parent, &node_matrix(node));
         let group = group.unwrap_or(index);
         if let Some(children) = node["children"].as_array() {
-            for child in children.iter().rev().filter_map(|c| c.as_u64()) {
+            for child in children.iter().rev().filter_map(serde_json::Value::as_u64) {
                 let child_group = if roots.contains(&index) { child as usize } else { group };
                 stack.push((child as usize, matrix, Some(child_group)));
             }
@@ -387,7 +387,7 @@ fn read_glb(bytes: &[u8]) -> Result<Vec<Piece>, String> {
             }
             None => {
                 let group_name = json["nodes"][group]["name"].as_str().filter(|name| !name.starts_with("=>"));
-                let name = group_name.map_or(piece.name.clone(), str::to_string);
+                let name = group_name.map_or(piece.name, str::to_owned);
                 merged.push((group, Piece { name, ..piece }));
             }
         }
@@ -590,7 +590,7 @@ fn compare_pieces(format: &str, expected: &[Piece], actual: &[Piece]) -> Vec<Str
 
 fn brep_source(format: &str, path: &Path) -> Result<String, String> {
     let text = fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    if format == "xao" { crate::brep_read::brep_in_xao(&text).map(str::to_string) } else { Ok(text) }
+    if format == "xao" { crate::brep_read::brep_in_xao(&text).map(str::to_owned) } else { Ok(text) }
 }
 
 fn brep_differences(format: &str, expected_path: &Path, actual_path: &Path, reference: &Path) -> Result<(Vec<String>, String), String> {
@@ -682,8 +682,8 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         let started = Instant::now();
         let argv: Vec<String> = ["kelvin", "pcb", "export", format]
             .iter()
-            .map(|s| s.to_string())
-            .chain(options.iter().map(|s| s.to_string()))
+            .map(std::string::ToString::to_string)
+            .chain(options.iter().map(std::string::ToString::to_string))
             .chain(["-o".into(), actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
             .collect();
         let outcome = kelvin_ax::cli::execute(&argv);
@@ -725,7 +725,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         if matches!(format, "step" | "stpz") {
             match (step_meta(&expected_path), step_meta(&actual_path)) {
                 (Ok((expected_names, expected_colours)), Ok((actual_names, actual_colours))) => {
-                    let mut unmatched = expected_names.clone();
+                    let mut unmatched = expected_names;
                     let extra: Vec<&String> = actual_names
                         .iter()
                         .filter(|name| match unmatched.iter().position(|candidate| candidate == *name) {

@@ -44,7 +44,7 @@ impl DrawParams {
 
 impl super::Gerbview {
     pub(super) fn set_draw_params(&mut self, scope: usize, offset_mm: (f64, f64), rotation: f64) {
-        let slots: Vec<(usize, usize)> = self.slots.iter().enumerate().filter_map(|(slot, file)| file.map(|f| (slot, f))).collect();
+        let slots = self.slots.iter().enumerate().filter_map(|(slot, file)| file.map(|f| (slot, f)));
         for (slot, file) in slots {
             let chosen = match scope {
                 0 => slot == self.active,

@@ -281,8 +281,8 @@ impl State {
 
     pub fn export_symbol_view_to(&mut self, path: &std::path::Path) {
         let canvas = &self.canvases[SYMBOL];
-        let viewport = canvas.viewport();
-        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        let [width, height] = canvas.viewport();
+        let size = (width.round() as u32, height.round() as u32);
         if size.0 == 0 || size.1 == 0 {
             self.say(Kind::Refusal { near: None }, "Export View as PNG", "The view has no size yet.");
             return;
@@ -341,7 +341,7 @@ impl State {
         editor.expanded.clear();
         editor.failed.clear();
         let libraries = engine.libraries();
-        for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()).collect::<Vec<_>>() {
+        for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()) {
             match libraries.symbol_library(&nickname) {
                 Ok(_) => editor.expanded.push(nickname),
                 Err(error) => editor.failed.push((nickname, error.to_string())),
@@ -671,7 +671,7 @@ impl State {
                 Ok(())
             }
             Err(error) => Err(match error.error {
-                kelvin_engine::core::CommandError::Argument { reason, .. } => reason,
+                kelvin_engine::core::CommandError::Argument { reason, .. } => reason.into_owned(),
                 other => other.to_string(),
             }),
         }
@@ -754,7 +754,7 @@ impl State {
             PowerKind::Global => Some("Power symbol"),
             PowerKind::Local => Some("Local power symbol"),
         };
-        editor.fields = symbol.ordered_fields().into_iter().map(|field| FieldRow { name: field.display_name(), text: field.text.text.clone(), visible: field.text.visible }).collect();
+        editor.fields = symbol.ordered_fields().into_iter().map(|field| FieldRow { name: field.display_name().into_owned(), text: field.text.text.clone(), visible: field.text.visible }).collect();
         editor.keywords = symbol.keywords.clone();
         editor.filters = symbol.fp_filters.join(" ");
         let (unit, body_style) = (editor.unit, editor.body_style);

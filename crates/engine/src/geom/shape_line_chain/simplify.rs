@@ -150,8 +150,8 @@ impl PointInsideTracker {
 
     fn cross_state(&mut self, ip: V2, ip_next: V2) -> bool {
         let m = self.point;
-        let d = (ip.x.wrapping_sub(m.x)) as f64 * (ip_next.y.wrapping_sub(m.y)) as f64
-            - (ip_next.x.wrapping_sub(m.x)) as f64 * (ip.y.wrapping_sub(m.y)) as f64;
+        let d = f64::from(ip.x.wrapping_sub(m.x)) * f64::from(ip_next.y.wrapping_sub(m.y))
+            - f64::from(ip_next.x.wrapping_sub(m.x)) * f64::from(ip.y.wrapping_sub(m.y));
         if d == 0.0 {
             self.state = -1;
             return false;

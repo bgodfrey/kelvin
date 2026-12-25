@@ -164,39 +164,37 @@ fn text_child(netlist: &Netlist, parent: ItemRef, text: &str) -> Option<Option<I
 
 fn deserialize(netlist: &Netlist, data: &str) -> Option<Marker> {
     let props: Vec<&str> = data.split('|').collect();
-    if props.len() != 8 {
-        return None;
-    }
-    let code = ErcCode::from_key(props[0])?;
+    let [code, x, y, main_id, aux_id, specific_sheet, main_sheet, aux_sheet] = props.try_into().ok()?;
+    let code = ErcCode::from_key(code)?;
     let generic = matches!(code, ErcCode::GenericWarning | ErcCode::GenericError | ErcCode::UnresolvedVariable);
     let resolve = |text: &str| resolve_item(netlist, kiid_from_string(text));
-    let mut main = resolve(props[3]);
-    if generic && !props[4].is_empty() {
+    let mut main = resolve(main_id);
+    if generic && !aux_id.is_empty() {
         let (sheet, parent) = main?;
-        main = text_child(netlist, parent, props[4])?.map(|child| (sheet, child));
+        main = text_child(netlist, parent, aux_id)?.map(|child| (sheet, child));
     }
     let mut item = ErcItem::new(code);
     item.main = main.map(|(_, item)| item);
     if !generic {
-        item.aux = resolve(props[4]).map(|(_, item)| item);
+        item.aux = resolve(aux_id).map(|(_, item)| item);
     }
     let sheet = |path: &str| (0..netlist.design.sheets.len()).find(|&s| netlist.design.sheets[s].path.as_string() == path);
-    if !props[5].is_empty() {
-        item.specific_sheet = sheet(props[5]);
+    if !specific_sheet.is_empty() {
+        item.specific_sheet = sheet(specific_sheet);
     }
-    if !props[6].is_empty()
-        && let Some(main_sheet) = sheet(props[6])
+    if !main_sheet.is_empty()
+        && let Some(main_sheet) = sheet(main_sheet)
     {
-        if props[7].is_empty() {
+        if aux_sheet.is_empty() {
             item.main_sheet = Some(main_sheet);
-        } else if let Some(aux_sheet) = sheet(props[7]) {
+        } else if let Some(aux_sheet) = sheet(aux_sheet) {
             item.main_sheet = Some(main_sheet);
             item.aux_sheet = Some(aux_sheet);
         }
     }
     let root = netlist.design.sheets[netlist.loaded.hierarchy[0]].screen;
     let screen = main.map_or(root, |(sheet, _)| netlist.design.sheets[sheet].screen);
-    let position = V2::new(strtol(props[1]), strtol(props[2]));
+    let position = V2::new(strtol(x), strtol(y));
     Some(Marker { item, position, screen, excluded: false, comment: String::new() })
 }
 

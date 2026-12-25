@@ -107,7 +107,7 @@ pub(super) fn notice(s: &State, view: View) -> Option<El> {
         .gap(space::ROW_PAD)
         .items_center()
         .role("status")
-        .label(words.clone())
+        .label(&words)
         .child(el().size(size::STATUS_DOT, size::STATUS_DOT).radius(radius::FULL).fill(c.warning).a11y_hidden())
         .child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink).max_w((room - ACTION_ROOM).max(size::DOT * 12.0)))
         .child(chrome::button(&s.theme.kit, "split-missing-action", label, Weight::Secondary).on_press(move |s: &mut State| s.run(action)));

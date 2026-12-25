@@ -75,7 +75,7 @@ fn save_to_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let mut updated = false;
             let exchanged = exchange_footprint(commit.design().pcb(), &existing, new, &ExchangeFlags::ALL, &mut updated);
             commit.modify(DocId::Board, existing.uuid, |slot| *slot = Item::Board(BoardItem::Footprint(exchanged)))?;
-            commit.output(json!({ "footprint": existing.uuid.to_string() }));
+            commit.output(json!({ "footprint": existing.uuid }));
         }
         None => {
             let delta = -footprint.pos;
@@ -83,7 +83,7 @@ fn save_to_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             let BoardItem::Footprint(placed) = &item else { unreachable!("the item is a footprint") };
             let id = placed.uuid;
             commit.add(DocId::Board, Item::Board(item))?;
-            commit.output(json!({ "footprint": id.to_string() }));
+            commit.output(json!({ "footprint": id }));
         }
     }
     Ok(())

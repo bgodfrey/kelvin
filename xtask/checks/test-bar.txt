@@ -1,4 +1,3 @@
-crates/api/tests/plugin_python.rs::a_real_python_makes_the_environment_and_runs_the_entrypoint	the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/app/src/autosave/tests.rs::a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy	the test waits on a real timer; seeded 2026-12-09
 crates/app/src/autosave/tests.rs::a_history_without_save_marks_is_not_offered_even_when_it_is_newer_than_the_files	the test waits on a real timer; seeded 2026-12-09
 crates/app/src/autosave/tests.rs::an_autosave_that_every_file_has_passed_is_not_offered_and_the_next_session_starts_from_the_files	the test waits on a real timer; seeded 2026-12-09
@@ -6,47 +5,25 @@ crates/app/src/autosave/tests.rs::an_edit_is_written_as_an_autosave_file_and_the
 crates/app/src/autosave/tests.rs::an_edit_made_while_a_save_is_still_writing_is_autosaved_again_and_offered_after_a_kill	the test waits on a real timer; seeded 2026-12-09
 crates/app/src/autosave/tests.rs::autosave_outside_change_cases	the test waits on a real timer; merged 2026-12-09
 crates/app/src/autosave/tests.rs::cancel_open_ends_the_open_and_a_directory_without_autosave_files_opens_at_once	the test waits on a real timer; seeded 2026-12-09
-crates/app/src/interactive_bench.rs::interactive_bench_first_presented_frame_on_both_adapters	the test prints what it measures; seeded 2026-12-09
 crates/app/src/package_window_tests.rs::interactive_the_packaged_app_opens_a_window	the test prints what it measures; seeded 2026-12-09; also: the test waits on a real timer; seeded 2026-12-09
 crates/app/src/remote_panel/interactive.rs::interactive_the_web_view_follows_its_region_exchanges_provider_messages_and_follows_the_theme	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/datasheet.rs::interactive_show_datasheet_opens_a_local_file_in_the_program_of_the_system	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/edit_counts_tests.rs::a_net_changed_in_place_keeps_the_net_tables_and_the_highlight_of_a_whole_build	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/edit_counts_tests.rs::an_edited_jetson_scene_equals_a_scene_built_from_scratch	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/edit_counts_tests.rs::the_frame_of_an_edit_shows_the_ratsnest_that_the_rebuild_will_show	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/edit_counts_tests.rs::what_the_jetson_scene_holds	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/edit_counts_tests.rs::what_the_shown_selection_costs_with_everything_selected_on_jetson	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/export_frame_tests.rs::the_files_of_each_export_for_a_byte_comparison	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/export_frame_tests.rs::what_an_edit_costs_while_the_jetson_board_is_exported	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/export_frame_tests.rs::what_the_frame_waits_for_during_each_export_on_the_jetson_board	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/frame_blocking_tests.rs::what_the_frame_thread_waits_for_on_the_jetson_board	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/saving.rs::a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends	the test waits on a real timer; seeded 2026-12-09
-crates/app/src/shell/tools/snap_drag_tests.rs::the_parts_of_a_drag_frame_on_jetson	the test prints what it measures; seeded 2026-12-09
-crates/app/src/shell/tools/snap_drag_tests.rs::the_snap_of_a_drag_with_the_part_boxes_equals_the_snap_of_the_start_commit_on_real_boards	the test prints what it measures; seeded 2026-12-09
 crates/app/src/shell/workspace/recheck_tests.rs::recheck_i2_bom_of_two_projects_in_one_folder_placed_value	the test prints what it measures; seeded 2026-12-09
 crates/app/src/vcs/mod.rs::the_repository_form_loads_an_entry_checks_it_and_keeps_the_form_when_the_list_is_not_saved	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/cli/src/replay.rs::attack2_a_clearance_override_on_a_footprint_does_not_hide_a_new_error	the test prints what it measures; seeded 2026-12-09
-crates/cli/src/replay.rs::attack2_repeat_sheet_with_a_huge_offset_is_an_error_and_keeps_the_design	the test prints what it measures; seeded 2026-12-09
-crates/cli/src/replay.rs::attack3_a_drc_rule_change_without_a_board_is_not_saved	the test prints what it measures; seeded 2026-12-09
 crates/cli/src/replay.rs::attack3_an_erc_rule_change_without_a_schematic_is_not_saved	the test prints what it measures; seeded 2026-12-09
 crates/cli/src/replay.rs::attack_a_schematic_change_that_adds_an_erc_error_is_not_saved	the test prints what it measures; seeded 2026-12-09
 crates/cli/src/replay.rs::gate_a_fill_still_marks_the_footprints_whose_pads_changed	the test prints what it measures; seeded 2026-12-09
 crates/cli/src/replay.rs::gate_do_writes_nothing_outside_the_project_and_no_design_file	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/ax/tests/narrow.rs::a_track_that_only_a_via_joins_to_a_deleted_track_is_checked_again	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/ax/tests/narrow/places.rs::walks_with_disallow_rules_on_every_kind_of_item	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/cache/tests.rs::a_warm_open_installs_the_same_triangulations_as_a_cold_open_on_every_corpus_board_with_zones	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/board_items_tests.rs::the_sorted_item_table_answers_what_the_hash_maps_answered_on_the_corpus	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/drawing_sheet/tests.rs::appending_a_file_adds_its_items_and_undo_removes_them	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/core/edit_speed_tests.rs::the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/edit_speed_tests.rs::the_incremental_net_propagation_equals_a_full_propagation_after_each_edit_undo_and_redo	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/engine/src/core/impedance_targets_tests.rs::four_and_six_layer_widths_hold_the_target_in_the_routing_card_calculator_and_bind_classes_without_their_own_width	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/lookup_carry_attack_tests.rs::many_commands_in_a_row_keep_the_lookups_equal	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/lookup_carry_attack_tests.rs::real_path_delete_and_add_of_footprints_and_tracks_then_undo	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/lookup_carry_tests.rs::the_carried_lookups_equal_fresh_ones_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_cleanup_tracks_tests.rs::the_tracks_cleaner_finds_the_items_that_kicads_regression_test_expects	the test returns early when its environment variable is unset; seeded 2026-12-09
-crates/engine/src/core/pcb_courtyard_conflicts_tests.rs::a_warmed_session_answers_the_first_query_at_once_follows_an_edit_and_goes_when_it_is_idle	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/pcb_inspect_tests.rs::export_specctra_dsn_names_the_output_path_and_places_the_footprint	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/core/pcb_route_spec/tests.rs::a_cached_answer_equals_a_fresh_one_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/pcb_route_spec/tests.rs::planned_from_to_paths_name_the_rules_that_drc_finds_on_the_routed_board	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_spec/tests.rs::the_timed_nets_of_the_corpus_all_read	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_tune/tests.rs::a_net_of_pic_programmer_is_tuned_without_a_new_violation	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/pcb_route_tune/tests.rs::a_short_net_is_meandered_into_its_window	the test prints what it measures; seeded 2026-12-09
@@ -57,72 +34,41 @@ crates/engine/src/core/route_critic_tests.rs::crit_default_run_with_locked_arcs_
 crates/engine/src/core/route_critic_tests.rs::crit_kept_world_nonet_cases	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_length_window_is_refused_and_named	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_critic_tests.rs::crit_one_cutter_does_not_refuse_the_innocent	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_run_tests.rs::a_from_to_rule_on_an_open_connection_ends	no assert in the test body or a same-file helper; seeded 2026-12-09; also: the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_run_tests.rs::a_proven_neck_stands_on_the_board_that_the_run_left	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::a_refused_net_that_a_later_shove_moved_does_not_fail_the_run_or_stay_on_the_board	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::dense_fuzz_adds_no_violation_and_repeats	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::no_via_below_the_board_minimum_is_added	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_run_tests.rs::plane_pour_whole_cases	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_run_tests.rs::seed_28_puts_no_via_on_a_solder_pad	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_safety_tests.rs::the_safety_matrix_of_the_default_autoroute	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_tune_run_tests.rs::a_pair_with_length_and_skew_ends_inside_both	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::a_refused_meander_of_a_three_pad_net_reports_only_what_is_connected	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_tune_run_tests.rs::a_rule_for_another_layer_does_not_switch_tuning_off	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/core/route_tune_run_tests.rs::a_tee_net_ends_in_its_window_or_is_failed	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::real_boards_keep_other_copper_and_add_nothing	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/route_tune_run_tests.rs::routing_part_of_a_net_does_not_meander_the_part_to_the_whole_length	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/core/vcs_tests.rs::a_remote_with_a_password_or_key_checks_its_sign_in_before_it_changes_anything	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/database/tests_odbc_files.rs::dbase_a_folder_of_dbf_tables_connects_and_selects_one	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/geom/tests/test_shape_arc.rs::basic_cpa_geom	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/geom/tests/test_shape_arc.rs::basic_sme_geom	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/geom/tests/test_shape_arc.rs::basic_ttr_geom	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/http_lib/tests.rs::a_fetched_part_is_fetched_again_after_its_lifetime	the test waits on a real timer; seeded 2026-12-09
 crates/engine/src/http_lib/tests.rs::a_metadata_change_materializes_again	the test waits on a real timer; seeded 2026-12-09
-crates/engine/src/http_lib/tests.rs::identical_metadata_does_not_materialize_again	the test waits on a real timer; seeded 2026-12-09
-crates/engine/src/import/altium/tests_sch.rs::a_schematic_import_writes_the_smallest_line_widths_into_the_default_net_class	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/import/kicad_legacy/schematic_write_tests.rs::every_legacy_schematic_of_the_corpus_reads_again_as_it_was_written	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/libeval/tests_drc.rs::corpus_dru_files_parse	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/libeval/tests_drc.rs::help_page_examples_parse	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/pcb/model3d/stock_tests.rs::a_cancel_stops_a_download_whose_server_never_finishes_the_tls_handshake	the test waits on a real timer; seeded 2026-12-09
 crates/engine/src/pcb/model3d/stock_tests.rs::a_model_path_never_leaves_the_cache_folder_and_a_download_has_a_size_cap	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/pcb/zone_fill/dag_tests.rs::an_inner_pool_thread_has_room_for_the_fills_of_every_zone_thread_nested_on_it	the test prints what it measures; seeded 2026-12-09
-crates/engine/src/project/advanced_config.rs::advanced_config_parse_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/project/library_table.rs::library_table_write_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/project/manager_tests.rs::archiving_keeps_the_partial_archive_when_a_file_cannot_be_read	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/project/manager_tests.rs::every_stock_template_creates_a_project_by_kicads_rules	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/project/pcm_tests.rs::archive_entry_names_split_as_wx_filename_does	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/project/start_wizard_tests.rs::migrate_built_in_libraries_cases	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/remote_provider/stand_in_tests.rs::interactive_sign_in_against_a_real_provider	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/sch/bom_plugins.rs::an_xsl_generator_runs_xsltproc_and_a_missing_script_says_so	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/sch/bom_plugins.rs::the_command_line_expands_the_four_symbols_and_the_command_runs	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/sch/hierarchy.rs::the_prefetched_sub_sheets_load_the_same_schematic_as_reading_them_one_after_another	the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/engine/src/sch/legacy_lib/write_tests.rs::every_corpus_library_reads_again_as_it_was_written	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/settings/tests.rs::clearing_the_file_history_empties_the_open_recent_lists_and_keeps_every_other_value	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/settings/tests.rs::resetting_all_settings_writes_the_defaults_and_keeps_the_file_history	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/specctra/tests.rs::kicad_dsn_files_round_trip	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/vcs/diff/tests.rs::every_corpus_file_equals_itself	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/vcs/preferences.rs::a_repository_keeps_one_entry_with_its_key	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/src/vcs/ssh.rs::the_key_goes_to_ssh_quoted_and_a_key_without_a_password_never_prompts	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/vcs/tests_remote.rs::a_command_that_outlives_its_limit_is_killed	the test waits on a real timer; seeded 2026-12-09
 crates/engine/src/vcs/tests_remote.rs::connection_types_and_remote_addresses_follow_kicad	the test spells a drive-letter corpus path; seeded 2026-12-09
-crates/engine/src/vcs/tests_remote.rs::kux_git_itself_reads_each_address_as_the_connection_type_says	the test prints what it measures; seeded 2026-12-09
 crates/engine/src/vcs/tests_remote.rs::setup_remote_creates_then_updates_origin	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::a_process_killed_during_autosave_save_or_restore_leaves_whole_files	the test prints what it measures; seeded 2026-12-09
 crates/engine/tests/kill_mid_save.rs::the_child_that_writes_until_it_is_killed	the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/engine/tests/undo_redo_save.rs::a_random_walk_of_edits_undos_redos_and_saves_loses_nothing	the test prints what it measures; seeded 2026-12-09
 crates/plugins/src/tests.rs::an_agent_names_no_worksheet_outside_the_project	the test spells a drive-letter corpus path; seeded 2026-12-09
 crates/plugins/src/trust.rs::a_link_into_a_folder_named_like_finder_data_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
-crates/plugins/src/trust.rs::an_entry_in_a_folder_named_like_finder_data_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/plugins/src/trust.rs::an_entry_in_repository_data_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/plugins/src/trust.rs::an_entry_that_is_a_cache_file_is_covered	no assert in the test body or a same-file helper; seeded 2026-12-09
 crates/render/src/export/tests.rs::the_short_layer_path_agrees_on_corpus_boards	the test prints what it measures; seeded 2026-12-09
 crates/render/src/model3d/synth/tests.rs::every_corpus_footprint_synthesizes_a_finite_part_near_its_footprint	the test prints what it measures; seeded 2026-12-09
-crates/render/src/pcb/paint/mod.rs::the_unconnected_marks_are_the_old_marks_of_the_items_that_read_them	the test prints what it measures; seeded 2026-12-09; also: the test returns early when its environment variable is unset; seeded 2026-12-09
 crates/render/src/pcb/run_tests.rs::kux_a_bulk_highlight_of_joined_slots_draws_the_pixels_of_one_slot_for_each_shape	the test prints what it measures; seeded 2026-12-09
-crates/render/src/pcb/run_tests.rs::kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit	the test prints what it measures; seeded 2026-12-09
-crates/render/src/sch/dangling.rs::the_segment_grid_finds_the_same_dangling_labels_as_a_scan_of_every_line	the test prints what it measures; seeded 2026-12-09
-xtask/src/test_bar.rs::a_drive_letter_literal_fails	the test spells a drive-letter corpus path; seeded 2026-12-09
-xtask/src/test_bar.rs::a_stale_allow_entry_fails	the test prints what it measures; seeded 2026-12-09
-xtask/src/test_bar.rs::a_test_that_prints_fails	the test prints what it measures; seeded 2026-12-09
-xtask/src/test_bar.rs::a_test_that_returns_early_without_an_environment_variable_fails	the test returns early when its environment variable is unset; seeded 2026-12-09
-xtask/src/test_bar.rs::a_test_that_sleeps_a_second_or_more_fails	the test waits on a real timer; seeded 2026-12-09

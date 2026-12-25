@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::io_error::IoError;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 
@@ -48,16 +49,15 @@ impl DatabaseCache {
         }
     }
 
-    fn get(&mut self, query: &str) -> Option<Table> {
+    fn get(&mut self, query: &str) -> Option<&Table> {
         let at = self.most_recent_first.iter().position(|(name, _, _)| name == query)?;
         if unix_seconds() - self.most_recent_first[at].1 > self.max_age {
             self.most_recent_first.remove(at);
             return None;
         }
         let entry = self.most_recent_first.remove(at);
-        let result = entry.2.clone();
         self.most_recent_first.insert(0, entry);
-        Some(result)
+        Some(&self.most_recent_first[0].2)
     }
 
     fn clear(&mut self, query: &str) {
@@ -96,7 +96,7 @@ impl Backend {
         }
     }
 
-    fn catalog(&self, table: &str) -> Result<Option<Catalog>, String> {
+    fn catalog(&self, table: &str) -> Result<Option<Catalog>, IoError> {
         match self {
             Backend::Sqlite(conn) => sqlite_catalog(conn, table),
             Backend::Odbc(odbc) => match odbc.find_table(table)? {
@@ -109,7 +109,7 @@ impl Backend {
         }
     }
 
-    fn query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
+    fn query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, IoError> {
         match self {
             Backend::Sqlite(conn) => sqlite_query(conn, query, parameter),
             Backend::Odbc(odbc) => odbc.query(query, parameter),
@@ -117,7 +117,7 @@ impl Backend {
     }
 }
 
-fn sqlite_catalog(conn: &Connection, table: &str) -> Result<Option<Catalog>, String> {
+fn sqlite_catalog(conn: &Connection, table: &str) -> Result<Option<Catalog>, IoError> {
     let found = conn
         .query_row(
             "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name LIKE ?1 ESCAPE '\\' ORDER BY name LIMIT 1",
@@ -128,30 +128,28 @@ fn sqlite_catalog(conn: &Connection, table: &str) -> Result<Option<Catalog>, Str
         .or_else(|error| match error {
             rusqlite::Error::QueryReturnedNoRows => Ok(None),
             other => Err(other),
-        })
-        .map_err(|error| error.to_string())?;
+        })?;
     let Some((key, kind)) = found else { return Ok(None) };
     let columns: Result<Vec<(String, String)>, rusqlite::Error> = conn
         .prepare(&format!("PRAGMA table_info(\"{}\")", key.replace('"', "\"\"")))
         .and_then(|mut statement| statement.query_map([], |row| Ok((row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?.collect());
-    let columns = columns.map_err(|error| error.to_string())?.into_iter().map(|(name, declared)| (name, sql_type_of_declared(&declared))).collect();
+    let columns = columns?.into_iter().map(|(name, declared)| (name, sql_type_of_declared(&declared))).collect();
     Ok(Some((key, kind.to_uppercase(), columns)))
 }
 
-fn sqlite_query(conn: &Connection, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
-    let mut statement = conn.prepare(query).map_err(|error| error.to_string())?;
-    let names: Vec<String> = statement.column_names().into_iter().map(String::from).collect();
+fn sqlite_query(conn: &Connection, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, IoError> {
+    let mut statement = conn.prepare(query)?;
+    let names: Vec<String> = statement.column_names().map(String::from).collect();
     let declared: Vec<i32> = statement.columns().map(|column| column.decl_type().map_or(SQL_VARCHAR, sql_type_of_declared)).collect();
     let mut rows = match parameter {
         Some(value) => statement.query([value]),
         None => statement.query([]),
-    }
-    .map_err(|error| error.to_string())?;
+    }?;
     let mut results = Vec::new();
-    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+    while let Some(row) = rows.next()? {
         let mut result = Row::new();
         for (index, name) in names.iter().enumerate() {
-            let value = row.get_ref(index).map_err(|error| error.to_string())?;
+            let value = row.get_ref(index)?;
             result.insert(name.clone(), value_text(value, declared[index]));
         }
         results.push(result);
@@ -263,7 +261,7 @@ impl DatabaseConnection {
         match self.open() {
             Ok(connection) => self.conn = Some(connection),
             Err(message) => {
-                self.last_error = message;
+                self.last_error = message.into();
                 return false;
             }
         }
@@ -274,7 +272,7 @@ impl DatabaseConnection {
         true
     }
 
-    fn open(&self) -> Result<Backend, String> {
+    fn open(&self) -> Result<Backend, IoError> {
         if self.connection_string.is_empty() {
             return OdbcBackend::connect("", &self.dsn, &self.user, &self.password, self.timeout).map(Backend::Odbc);
         }
@@ -284,10 +282,10 @@ impl DatabaseConnection {
         if !driver.to_ascii_lowercase().starts_with("sqlite3") {
             return OdbcBackend::connect(&self.connection_string, "", "", "", self.timeout).map(Backend::Odbc);
         }
-        let path = find(&["database", "dbq"]).ok_or_else(|| "The connection string has no Database".to_string())?;
+        let path = find(&["database", "dbq"]).ok_or(IoError::new("The connection string has no Database"))?;
         Connection::open_with_flags(Path::new(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map(Backend::Sqlite)
-            .map_err(|error| error.to_string())
+            .map_err(IoError::from)
     }
 
     pub fn disconnect(&mut self) -> bool {
@@ -315,7 +313,7 @@ impl DatabaseConnection {
             Ok(Some(found)) => found,
             Ok(None) => return false,
             Err(error) => {
-                self.last_error = error;
+                self.last_error = error.into();
                 return false;
             }
         };
@@ -346,15 +344,13 @@ impl DatabaseConnection {
         }
     }
 
-    fn run_query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, String> {
-        let conn = self.conn.as_ref().ok_or_else(|| "Called a query without a valid connection".to_string())?;
+    fn run_query(&self, query: &str, parameter: Option<&str>) -> Result<Vec<Row>, IoError> {
+        let conn = self.conn.as_ref().ok_or(IoError::new("Called a query without a valid connection"))?;
         conn.query(query, parameter)
     }
 
     pub fn select_one(&mut self, table: &str, where_clause: (&str, &str)) -> Option<Row> {
-        if self.conn.is_none() {
-            return None;
-        }
+        self.conn.as_ref()?;
         let table_name = self.tables.get_key_value(table)?.0.clone();
         let (where_column, where_value) = where_clause;
 
@@ -383,7 +379,7 @@ impl DatabaseConnection {
         match self.run_query(&query, Some(where_value)) {
             Ok(rows) => rows.into_iter().next(),
             Err(message) => {
-                self.last_error = message;
+                self.last_error = message.into();
                 self.disconnect();
                 None
             }
@@ -395,7 +391,7 @@ impl DatabaseConnection {
         let rows = match self.run_query(&query, None) {
             Ok(rows) => rows,
             Err(message) => {
-                self.last_error = message;
+                self.last_error = message.into();
                 self.disconnect();
                 return false;
             }
@@ -420,6 +416,6 @@ impl DatabaseConnection {
             }
             entry = self.cache.get(table);
         }
-        Some(entry?.into_values().collect())
+        Some(entry?.values().cloned().collect())
     }
 }

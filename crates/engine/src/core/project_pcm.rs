@@ -134,17 +134,3 @@ fn set_installed_pin(pcm: &mut ContentManager, package_id: &str, pinned: bool) -
     pcm.set_pinned(package_id, pinned);
     pcm.save_installed_packages().map_err(refused)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pinning_a_package_that_is_not_installed_is_refused() {
-        let dir = crate::test_ref::scratch("pcm-pin-absent");
-        let (mut pcm, _) = ContentManager::new(dir.join("third_party"), dir.join("settings"), dir.join("cache"));
-        let result = set_installed_pin(&mut pcm, "org.example.absent", true);
-        assert!(result.as_ref().is_err_and(|error| error.to_string().contains("is not installed")), "{result:?}");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-}

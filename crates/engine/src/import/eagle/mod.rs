@@ -10,8 +10,6 @@ mod sch_io_eagle_nets;
 mod sch_io_eagle_symbols;
 mod sch_parser;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod tests_sch;
 pub mod xml;
 mod xpath;

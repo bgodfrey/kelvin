@@ -122,7 +122,7 @@ pub fn plan_import(library: &PartLibrary, prepared: Prepared, options: ImportOpt
     )?;
     let (symbol_name, existing) = library.free_symbol_name(&built)?;
     built.name = symbol_name.clone();
-    built.lib_id.item_name = symbol_name.clone();
+    built.lib_id.item_name = symbol_name;
     let already_present = existing.is_some();
 
     let mut writes = Vec::new();

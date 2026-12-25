@@ -53,7 +53,7 @@ pub fn eseries_in_decade(series: ESeries, decade_exponent: i32) -> Vec<f64> {
     let decade_multiplier = 10f64.powi(decade_exponent);
     values
         .iter()
-        .map(|&v| decade_multiplier * v as f64 / decade_base as f64)
+        .map(|&v| decade_multiplier * f64::from(v) / f64::from(decade_base))
         .collect()
 }
 

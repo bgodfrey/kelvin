@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use crate::font::{Metrics, TextItem};
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -20,7 +21,6 @@ use super::parser_pcb::{barcode_type, text_position, text_type};
 use super::parser_pcb_records::AText6;
 use super::parser_utils::altium_pcb_special_strings_to_kicad_strings;
 use super::pcb::AltiumPcb;
-use super::AltiumError;
 
 const KICAD_FONT_NAME: &str = "KiCad Font";
 
@@ -51,7 +51,7 @@ fn is_stroke(text: &EdaText) -> bool {
 }
 
 fn margin(elem: &AText6) -> i32 {
-    if elem.is_offset_border { elem.text_offset_width as i32 } else { elem.margin_border_width as i32 }
+    if elem.is_offset_border { elem.text_offset_width } else { elem.margin_border_width }
 }
 
 fn justification(elem: &AText6) -> i32 {
@@ -59,19 +59,19 @@ fn justification(elem: &AText6) -> i32 {
 }
 
 fn convert_texts6_to_eda_text_settings(elem: &AText6, text: &mut EdaText) {
-    let height = elem.height as i32;
+    let height = elem.height;
     text.set_text_size(V2::new(height, height));
     if elem.fonttype == text_type::TRUETYPE {
         if is_outline_font_name(&elem.fontname) {
             text.font_name = elem.fontname.clone();
             let scale = if elem.fontname.contains("Arial") { 0.63 } else { 0.5 };
-            let size = (elem.height as f64 * scale) as i32;
+            let size = (f64::from(elem.height.cast_unsigned()) * scale) as i32;
             text.set_text_size(V2::new(size, size));
         } else {
             text.font_name.clear();
         }
     }
-    text.stroke_width = elem.strokewidth as i32;
+    text.stroke_width = elem.strokewidth;
     text.bold = elem.is_bold;
     text.italic = elem.is_italic;
     text.mirrored = elem.is_mirrored;
@@ -80,8 +80,8 @@ fn convert_texts6_to_eda_text_settings(elem: &AText6, text: &mut EdaText) {
 fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &str) {
     let mut kposition = elem.position;
     let margin = margin(elem);
-    let mut rect_width = (elem.textbox_rect_width as i32).wrapping_sub(margin * 2);
-    let rect_height = elem.height as i32;
+    let mut rect_width = elem.textbox_rect_width.wrapping_sub(margin * 2);
+    let rect_height = elem.height;
     if !elem.is_frame {
         let item = TextItem { shown_text: shown.to_string(), draw_pos: text.pos, attributes: attributes(text, text.angle) };
         rect_width = item.text_box(-1, &Metrics::DEFAULT).width as i32;
@@ -134,8 +134,8 @@ fn helper_set_text_alignment_and_pos(elem: &AText6, text: &mut EdaText, shown: &
     };
     text.h_align = h_align;
     text.v_align = v_align;
-    let y = kposition.y as f64;
-    let (char_width, char_height) = (text.size.x as f64, text.size.y as f64);
+    let y = f64::from(kposition.y);
+    let (char_width, char_height) = (f64::from(text.size.x), f64::from(text.size.y));
     kposition.y = if is_stroke(text) {
         match v_align {
             VAlign::Top => (y - char_height * 0.0407) as i32,
@@ -159,14 +159,14 @@ fn helper_set_textbox_alignment_and_pos(elem: &AText6, textbox: &mut TextBox, ma
     textbox.border_enabled = false;
     let mut kposition = elem.position;
     if elem.is_mirrored {
-        kposition.x = kposition.x.wrapping_sub(elem.textbox_rect_width as i32);
+        kposition.x = kposition.x.wrapping_sub(elem.textbox_rect_width);
     }
-    kposition.y = kposition.y.wrapping_sub(elem.textbox_rect_height as i32);
+    kposition.y = kposition.y.wrapping_sub(elem.textbox_rect_height);
     textbox.margin_bottom = margin;
     textbox.margin_left = margin;
     textbox.margin_right = margin;
     textbox.margin_top = margin;
-    textbox.shape.end = V2::new(elem.textbox_rect_width as i32, elem.textbox_rect_height as i32);
+    textbox.shape.end = V2::new(elem.textbox_rect_width, elem.textbox_rect_height);
     let rotation = EdaAngle(elem.rotation);
     let kposition = rotate_point_about(kposition, elem.position, rotation);
     let start = textbox.shape.start;
@@ -188,8 +188,8 @@ fn barcode(elem: &AText6, layer: PcbLayerId) -> Barcode {
         pos: elem.position,
         angle: ANGLE_0,
         layer,
-        width: elem.textbox_rect_width as i32,
-        height: elem.textbox_rect_height as i32,
+        width: elem.textbox_rect_width,
+        height: elem.textbox_rect_height,
         text: elem.text.clone(),
         text_size: mils_to_iu(50.0),
         show_text: true,
@@ -212,7 +212,7 @@ enum FootprintTextTarget {
 }
 
 impl AltiumPcb<'_> {
-    pub(super) fn parse_texts6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_texts6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AText6::read(reader, &self.unicode_strings)?;
             if elem.component == super::parser_pcb::ALTIUM_COMPONENT_NONE {

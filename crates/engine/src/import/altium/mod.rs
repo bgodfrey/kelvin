@@ -40,24 +40,13 @@ mod tests;
 #[cfg(test)]
 mod tests_sch;
 
-use std::fmt;
 
+use crate::io_error::IoError;
 use compound_file_reader::CfbError;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AltiumError(pub String);
-
-impl fmt::Display for AltiumError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for AltiumError {}
-
-impl From<CfbError> for AltiumError {
-    fn from(error: CfbError) -> AltiumError {
-        AltiumError(error.to_string())
+impl From<CfbError> for IoError {
+    fn from(error: CfbError) -> IoError {
+        IoError::new(error.to_string())
     }
 }
 

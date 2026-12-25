@@ -23,7 +23,7 @@ pub struct Mmh3Hash {
 
 impl Mmh3Hash {
     pub fn new(seed: u32) -> Mmh3Hash {
-        Mmh3Hash { h1: seed as u64, h2: seed as u64, blocks: [0; 4], len: 0 }
+        Mmh3Hash { h1: u64::from(seed), h2: u64::from(seed), blocks: [0; 4], len: 0 }
     }
 
     pub fn add(&mut self, input: i32) {
@@ -80,7 +80,7 @@ impl Mmh3Hash {
     }
 
     fn block64(&self, i: usize) -> u64 {
-        self.blocks[2 * i] as u64 | (self.blocks[2 * i + 1] as u64) << 32
+        u64::from(self.blocks[2 * i]) | u64::from(self.blocks[2 * i + 1]) << 32
     }
 
     fn hash_block(&mut self) {
@@ -101,14 +101,14 @@ impl Mmh3Hash {
         if rem > 8 {
             let mut k2: u64 = 0;
             for (i, &byte) in tail.iter().enumerate().take(rem).skip(8) {
-                k2 ^= (byte as u64) << ((i - 8) * 8);
+                k2 ^= u64::from(byte) << ((i - 8) * 8);
             }
             self.h2 ^= k2.wrapping_mul(C2).rotate_left(33).wrapping_mul(C1);
         }
         if rem > 0 {
             let mut k1: u64 = 0;
             for (i, &byte) in tail.iter().enumerate().take(rem.min(8)) {
-                k1 ^= (byte as u64) << (i * 8);
+                k1 ^= u64::from(byte) << (i * 8);
             }
             self.h1 ^= k1.wrapping_mul(C1).rotate_left(31).wrapping_mul(C2);
         }
@@ -124,8 +124,8 @@ impl Mmh3Hash {
     }
 
     fn hash_final(&mut self) -> Hash128 {
-        self.h1 ^= self.len as u64;
-        self.h2 ^= self.len as u64;
+        self.h1 ^= u64::from(self.len);
+        self.h2 ^= u64::from(self.len);
         self.h1 = self.h1.wrapping_add(self.h2);
         self.h2 = self.h2.wrapping_add(self.h1);
         self.h1 = Mmh3Hash::fmix64(self.h1);

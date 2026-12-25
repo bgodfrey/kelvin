@@ -1,10 +1,10 @@
 use super::*;
 
-pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
+pub fn sheet_scene_at(s: &mut State, [at_x, at_y]: [f64; 2], points_per_mm: f64) {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
-    let target = V2::new((at[0] * 1e4) as i32, (at[1] * 1e4) as i32);
+    let target = V2::new((at_x * 1e4) as i32, (at_y * 1e4) as i32);
     let symbol = s.engine.as_ref().and_then(|engine| {
         let design = engine.design();
         let document = crate::shell::palette::form::sheet_of(s).0?;
@@ -27,7 +27,7 @@ pub fn sheet_scene_at(s: &mut State, at: [f64; 2], points_per_mm: f64) {
     });
     let Some((id, position)) = symbol else {
         eprintln!("kelvin: scene set-up craft-rubber: no wired symbol near the target");
-        s.canvases[super::super::SHEET].jump_to(([at[0] * 1e4, at[1] * 1e4], points_per_mm * 1e-4));
+        s.canvases[super::super::SHEET].jump_to(([at_x * 1e4, at_y * 1e4], points_per_mm * 1e-4));
         return;
     };
     s.canvases[super::super::SHEET].jump_to(([f64::from(position.x), f64::from(position.y)], points_per_mm * 1e-4));

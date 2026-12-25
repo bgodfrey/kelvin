@@ -66,8 +66,8 @@ impl State {
         let camera = (canvas.center, canvas.points_per_nm, canvas.viewport());
         let moved = m.camera.replace(camera) != Some(camera);
         if !m.fixed && let Some(p) = self.ui.pointer {
-            let w = canvas.world_at(p.map(f64::from));
-            let end = V2::new(w[0].round() as i32, w[1].round() as i32);
+            let [wx, wy] = canvas.world_at(p.map(f64::from));
+            let end = V2::new(wx.round() as i32, wy.round() as i32);
             return std::mem::replace(&mut m.end, end) != end || moved;
         }
         moved

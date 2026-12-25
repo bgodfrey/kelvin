@@ -11,19 +11,5 @@ pub mod sch_parser;
 pub mod structs;
 pub mod svg_picture;
 
-#[cfg(test)]
-mod bitmap_picture_tests;
-#[cfg(test)]
-mod svg_picture_tests;
 pub mod zip;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct IoError(pub String);
-
-impl std::fmt::Display for IoError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for IoError {}

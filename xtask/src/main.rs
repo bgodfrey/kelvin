@@ -47,6 +47,7 @@ mod words;
 mod kicad11;
 mod kicad11_edit;
 mod kicad_cli;
+mod kicad_cli_check;
 mod fp_svg;
 mod cli;
 mod cli_jobs;
@@ -67,6 +68,7 @@ mod project;
 mod fab;
 mod fab_export;
 mod gerber_export;
+mod gerber_read;
 mod import_cadstar_sch;
 mod import_pads_sch;
 mod import_project_sch;
@@ -119,8 +121,6 @@ mod render3d;
 mod route_bench;
 mod router_bench;
 mod router_fixtures;
-mod router_vs_freerouting;
-mod router_review_pack;
 mod router;
 mod sim;
 mod specctra;
@@ -130,11 +130,13 @@ mod vcs;
 mod text_vars;
 mod sync;
 mod kernel_fuzz;
+mod refill_diff;
 mod zones;
 mod zones_attack;
 mod api;
 mod cache_compare;
 mod weird;
+mod tidy;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 
@@ -248,6 +250,7 @@ fn run() -> ExitCode {
         ["sym-compare", rest @ ..] => plot::sym_compare(rest),
         ["plot-order", rest @ ..] => plot_order::run(rest),
         ["gerber-export-roundtrip", rest @ ..] if rest.len() <= 1 => gerber_export::run_gate(rest.first().copied()),
+        ["gerber-read", rest @ ..] if rest.len() <= 1 => gerber_read::compare_all(rest.first().copied()),
         ["variants", rest @ ..] if rest.len() <= 1 => variants::compare(rest),
         ["pcb-roundtrip", rest @ ..] if rest.len() <= 1 => pcb::pcb_roundtrip(rest.first().copied()),
         ["erc-compare", rest @ ..] => erc::compare(rest),
@@ -261,6 +264,7 @@ fn run() -> ExitCode {
         ["netlist-write", format, file] => netlist::write_one(format, file.as_ref()),
         ["netlist-read"] => netlist_read::compare(),
         ["sch-build"] => sch_edit::build(),
+        ["tidy-gate", rest @ ..] => tidy::gate(rest),
         ["fp-assign-gate", rest @ ..] => fp_assign::gate(rest),
         ["fp-edit-oracle", rest @ ..] if rest.len() <= 2 => fp_edit::oracle(rest),
         ["symbol-edit"] => symbol_edit::gate(),
@@ -310,7 +314,7 @@ fn run() -> ExitCode {
         ["package-check", folder] => package::check(folder, None),
         ["package-check", folder, "--archives", archives] => package::check(folder, Some(archives)),
         ["journey-oracle", kind @ ("drc" | "drc-saved" | "erc" | "sym" | "fp" | "gerbers" | "drills" | "drills-separate"), input, output] => kicad_cli::journey(kind, input, output),
-        ["kicad-cli-check"] => kicad_cli::check(),
+        ["kicad-cli-check"] => kicad_cli_check::check(),
         ["network-check"] => network_check(),
         ["barcode-compare", rest @ ..] if rest.len() <= 1 => barcode::compare(rest),
         ["pns-regressions"] => pns::regressions(false),
@@ -332,8 +336,7 @@ fn run() -> ExitCode {
         ["render3d-compare-presets", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Presets, rest.first().copied()),
         ["render3d-compare-quality", rest @ ..] if rest.len() <= 1 => render3d::compare(render3d::Gate::Quality, rest.first().copied()),
         ["render3d-bench", rest @ ..] if rest.len() <= 1 => render3d::bench(rest.first().copied()),
-        ["router-vs-freerouting", rest @ ..] => router_vs_freerouting::run(rest),
-        ["router-review-pack", rest @ ..] => router_review_pack::run(rest),
+        ["router-arena", rest @ ..] => router_bench::arena::run(rest),
         ["route-oracle", rest @ ..] if rest.len() <= 2 => router::route_oracle(rest),
         ["route-bench", rest @ ..] => route_bench::run(rest),
         ["router-fixtures", rest @ ..] => router_fixtures::run(rest),
@@ -353,6 +356,7 @@ fn run() -> ExitCode {
         ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
         ["zones-incremental", rest @ ..] if rest.len() <= 1 => zones::incremental(rest),
         ["zones-attack", rest @ ..] => zones_attack::run(rest),
+        ["refill-diff", rest @ ..] => refill_diff::run(rest),
         ["kernel-diff", rest @ ..] if rest.len() <= 1 => zones::kernel_diff(rest),
         ["kernel-fuzz", rest @ ..] if rest.len() <= 3 => kernel_fuzz::run(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),

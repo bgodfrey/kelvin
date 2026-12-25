@@ -128,7 +128,7 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
-        .help(tooltip.to_owned())
+        .help(tooltip)
         .child(el().w(SECTION_W).center().children(swatch))
         .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, false, ink))
         .child(spacer())

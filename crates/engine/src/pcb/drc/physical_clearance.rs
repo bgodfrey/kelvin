@@ -112,7 +112,7 @@ impl Physical<'_, '_> {
     }
 
     fn report(&mut self, code: DrcCode, items: &[ItemId], pos: V2, layer: PcbLayerId, constraint: &Constraint, clearance: i32, actual: i32, path: Option<(V2, V2)>) {
-        let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), clearance as f64, actual as f64);
+        let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), f64::from(clearance), f64::from(actual));
         let mut violation = self.run.item(code, items, pos, layer);
         violation.set_error_detail(&detail);
         violation.rule = self.run.violating_rule(constraint);
@@ -273,7 +273,7 @@ impl Physical<'_, '_> {
         if self.ignored(constraint) || clearance - epsilon <= 0 {
             return;
         }
-        let min_length = (epsilon as i64 * 2) * (epsilon as i64 * 2);
+        let min_length = (i64::from(epsilon) * 2) * (i64::from(epsilon) * 2);
         let seg_angle = |index: i32| {
             let seg = outline.csegment(index);
             geom_angle_of(seg.b - seg.a)
@@ -331,7 +331,7 @@ impl Physical<'_, '_> {
                     let second_point = candidate.nearest_point_seg(&seg);
                     let pos = (first_point + second_point) / 2.0;
                     if let Some(last) = collisions.last_mut() {
-                        if ((pos - last.0).euclidean_norm() as i64) < clearance as i64 * 2 {
+                        if i64::from((pos - last.0).euclidean_norm()) < i64::from(clearance) * 2 {
                             if actual < last.1 {
                                 *last = (pos, actual);
                             }
@@ -352,8 +352,8 @@ impl Physical<'_, '_> {
             let message = self.run.format_msg(
                 "Internal clearance violation (%s clearance %s; actual %s)",
                 &constraint.name(self.run.engine),
-                clearance as f64,
-                actual as f64,
+                f64::from(clearance),
+                f64::from(actual),
             );
             let mut violation = self.run.item(DrcCode::Clearance, &[parent], pt, layer);
             violation.message = message;
@@ -434,7 +434,7 @@ impl Physical<'_, '_> {
                         let steps = get_arc_to_segment_count(radius, max_error, geom_angle(angle));
                         as_poly.append(shape.start, false);
                         for step in 1..=steps {
-                            let rotation = EdaAngle(angle.degrees() * step as f64 / steps as f64);
+                            let rotation = EdaAngle(angle.degrees() * f64::from(step) / f64::from(steps));
                             as_poly.append(rotate_point_about(shape.start, center, rotation), false);
                         }
                         self.test_shape_line_chain(&as_poly, width, layer, item, &constraint);
@@ -529,7 +529,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let polygonal_count: usize = polygonal
         .iter()
         .filter(|&&item| !zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area))
-        .map(|&item| item.layer_set(pcb).and(board_copper).seq().len())
+        .map(|&item| item.layer_set(pcb).and(board_copper).count() as usize)
         .sum();
     let mut done = 0;
     for item in polygonal {

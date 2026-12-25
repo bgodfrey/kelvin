@@ -38,7 +38,7 @@ fn library_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Down | Key::Up => s.sv_step_library(ev.key == Key::Down),
         Key::Tab if !ev.mods.shift => {
-            tx.focus_when_shown(SYMBOL_FILTER.to_owned(), false);
+            tx.focus_when_shown(SYMBOL_FILTER, false);
             tx.instant();
             return true;
         }
@@ -53,7 +53,7 @@ fn symbol_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Down | Key::Up => s.sv_step_symbol(ev.key == Key::Down),
         Key::Enter if viewer(s).is_some_and(|v| v.symbol_index().is_some()) => s.sv_add_to_schematic(),
         Key::Tab if ev.mods.shift => {
-            tx.focus_when_shown(LIBRARY_FILTER.to_owned(), false);
+            tx.focus_when_shown(LIBRARY_FILTER, false);
             tx.instant();
             return true;
         }

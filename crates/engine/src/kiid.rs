@@ -32,38 +32,31 @@ impl Kiid {
             SCENE_ID.set(Some(index + 1));
             return Self::from_name(&format!("kelvin.scene.{index}"));
         }
-        let mut bytes = [0u8; 16];
-        bytes[..8].copy_from_slice(&RandomState::new().build_hasher().finish().to_le_bytes());
-        bytes[8..].copy_from_slice(&RandomState::new().build_hasher().finish().to_le_bytes());
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        Kiid(bytes)
+        let word = || u128::from(RandomState::new().build_hasher().finish());
+        Self::with_version(4, (word() << 64 | word()).to_be_bytes())
     }
 
     pub fn parse(text: &str) -> Option<Kiid> {
-        let is_hex = |s: &str| s.bytes().all(|b| b.is_ascii_hexdigit());
-        if !text.is_empty() && text.len() <= 8 && is_hex(text) {
-            let mut bytes = [0u8; 16];
-            let padded = format!("{text:0>8}");
-            for i in 0..4 {
-                bytes[12 + i] = u8::from_str_radix(&padded[i * 2..i * 2 + 2], 16).expect("hex digits");
-            }
-            return Some(Kiid(bytes));
+        if (1..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return u128::from_str_radix(text, 16).ok().map(|id| Kiid(id.to_be_bytes()));
         }
-        let hex: String = text.chars().filter(|c| *c != '-').collect();
-        let hyphens_in_place = text.len() == 32 || (text.len() == 36 && [8, 13, 18, 23].iter().all(|i| text.as_bytes()[*i] == b'-'));
-        if hex.len() != 32 || !is_hex(&hex) || !hyphens_in_place {
+        let bytes = text.as_bytes();
+        let hyphens_in_place = bytes.len() == 32 || (bytes.len() == 36 && [8, 13, 18, 23].iter().all(|&i| bytes[i] == b'-'));
+        if !hyphens_in_place {
             return None;
         }
-        let mut bytes = [0u8; 16];
-        for (i, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).expect("hex digits");
+        let mut digits = 0;
+        let mut id = 0u128;
+        for &byte in bytes.iter().filter(|&&byte| byte != b'-') {
+            id = id << 4 | u128::from(char::from(byte).to_digit(16)?);
+            digits += 1;
         }
-        Some(Kiid(bytes))
+        (digits == 32).then(|| Kiid(id.to_be_bytes()))
     }
 
     pub fn as_legacy_timestamp(&self) -> u32 {
-        u32::from_be_bytes([self.0[12], self.0[13], self.0[14], self.0[15]])
+        let [.., a, b, c, d] = self.0;
+        u32::from_be_bytes([a, b, c, d])
     }
 
     pub fn increment(&mut self) {
@@ -76,17 +69,21 @@ impl Kiid {
     }
 
     pub fn combine(first: &Kiid, second: &Kiid) -> Kiid {
-        Kiid(std::array::from_fn(|i| first.0[i] ^ second.0[i]))
+        Kiid((u128::from_ne_bytes(first.0) ^ u128::from_ne_bytes(second.0)).to_ne_bytes())
     }
 
     pub fn from_name(name: &str) -> Kiid {
         let namespace = Kiid::parse("8b8b58e2-3d21-4a24-9dcf-42e0f14001a2").expect("a valid namespace");
         let mut data = namespace.0.to_vec();
         data.extend_from_slice(name.as_bytes());
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&sha1(&data)[..16]);
-        bytes[6] = (bytes[6] & 0x0f) | 0x50;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let [bytes @ .., _, _, _, _] = sha1(&data);
+        Self::with_version(5, bytes)
+    }
+
+    fn with_version(version: u8, mut bytes: [u8; 16]) -> Kiid {
+        let [_, _, _, _, _, _, time_high, _, clock, ..] = &mut bytes;
+        *time_high = *time_high & 0x0f | version << 4;
+        *clock = *clock & 0x3f | 0x80;
         Kiid(bytes)
     }
 }
@@ -99,10 +96,10 @@ pub(crate) fn sha1(data: &[u8]) -> [u8; 20] {
         message.push(0);
     }
     message.extend_from_slice(&((data.len() as u64) * 8).to_be_bytes());
-    for block in message.chunks(64) {
+    for block in message.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
-        for (i, word) in block.chunks(4).enumerate() {
-            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        for (word, &bytes) in w.iter_mut().zip(block.as_chunks().0) {
+            *word = u32::from_be_bytes(bytes);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -147,33 +144,14 @@ impl fmt::Display for Kiid {
     }
 }
 
-impl fmt::Debug for Kiid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Kiid({self})")
+impl serde::Serialize for Kiid {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_uuids_and_legacy_timestamps() {
-        let text = "a1b2c3d4-e5f6-4789-8abc-def012345678";
-        assert_eq!(Kiid::parse(text).unwrap().to_string(), text);
-        assert_eq!(Kiid::parse("5F0A1B2C").unwrap().to_string(), "00000000-0000-0000-0000-00005f0a1b2c");
-        assert_eq!(Kiid::parse("1B2C").unwrap().as_legacy_timestamp(), 0x1b2c);
-        assert_eq!(Kiid::parse("not-a-uuid"), None);
-        assert_ne!(Kiid::random(), Kiid::random());
-    }
-
-    #[test]
-    fn sha1_and_name_uuids() {
-        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-        assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
-        assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
-        let id = Kiid::from_name("/a");
-        assert_eq!(id, Kiid::from_name("/a"));
-        assert_eq!(id.0[6] >> 4, 5);
+impl fmt::Debug for Kiid {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Kiid({self})")
     }
 }

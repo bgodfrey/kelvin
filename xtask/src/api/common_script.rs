@@ -85,7 +85,7 @@ pub fn run_read_only(tally: &mut Tally, client: &mut RequestClient, name: &str, 
     let mut text = vec!["${PROJECTNAME}".to_string(), "$(PROJECTNAME)".to_string(), "${NO_SUCH_VARIABLE_FOR_THE_GATE}".to_string(), "no variable".to_string()];
     let mut text_expanded = vec![project_name.clone(), "$(PROJECTNAME)".to_string(), "${NO_SUCH_VARIABLE_FOR_THE_GATE}".to_string(), "no variable".to_string()];
     let mut text_with_environment = text_expanded.clone();
-    text_with_environment[1] = project_name.clone();
+    text_with_environment[1] = project_name;
     for (variable, value) in &plain_variables {
         text.push(format!("a${{{variable}}}b"));
         text_expanded.push(format!("a{value}b"));
@@ -165,12 +165,12 @@ pub fn run_set_variables(tally: &mut Tally, name: &str, copy: &Path, scratch: &P
     let merged: Vec<(&str, &str)> = vec![("GATE_A", "1"), ("GATE B", "two ${GATE_A}"), ("", "empty name")];
     let response = api.handle(1, &request(&token, &set(&merged, ct::MapMergeMode::MmmMerge)));
     tally.response(name, "SetTextVariables (merge)", &response, &ok(&token, &()));
-    let mut expected = before.clone();
+    let mut expected = before;
     expected.extend(merged.iter().map(|(name, value)| (name.to_string(), value.to_string())));
     let saved = saved_variables(&project_file);
     tally.check(name, "SetTextVariables (merge, saved file)", saved.as_ref() == Some(&expected), || format!("saved {saved:?}, expected {expected:?}"));
     let get = api.handle(1, &request(&token, &cmd::GetTextVariables { document: Some(project_document()) }));
-    let expected_get = ok(&token, &cp::TextVariables { variables: expected.clone().into_iter().collect() });
+    let expected_get = ok(&token, &cp::TextVariables { variables: expected.into_iter().collect() });
     tally.response(name, "GetTextVariables (after merge)", &get, &expected_get);
 
     let replaced: Vec<(&str, &str)> = vec![("GATE_Z", "9")];
@@ -293,7 +293,7 @@ pub fn run_stackup(tally: &mut Tally, client: &mut RequestClient, name: &str, sn
         }
         let kind = layer.child("type").and_then(|child| child.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_default();
         let kind = stackup_kind(&kind);
-        let thickness = layer.child("thickness").and_then(|child| child.atom(0)).and_then(|atom| atom.f64()).unwrap_or(0.0);
+        let thickness = layer.child("thickness").and_then(|child| child.atom(0)).and_then(kelvin_engine::sexpr::Atom::f64).unwrap_or(0.0);
         let id = if kind == BoardStackupLayerType::BsltDielectric { kelvin_engine::pcb::layer::UNDEFINED_LAYER } else { layer_id(&snapshot.board, &layer_name) };
         let user_name = if kind == BoardStackupLayerType::BsltDielectric { String::new() } else { snapshot.board.layer_name(id) };
         expected.push(ExpectedLayer { kind, layer: kelvin_api::enums::layer_to_proto(id), thickness: (thickness * 1e6).round() as i64, user_name });
@@ -302,7 +302,7 @@ pub fn run_stackup(tally: &mut Tally, client: &mut RequestClient, name: &str, sn
         response.layers.iter().map(|layer| (layer.r#type, layer.layer, layer.thickness.as_ref().map_or(0, |d| d.value_nm), layer.user_name.clone())).collect();
     let want: Vec<(i32, i32, i64, String)> = expected.iter().map(|layer| (layer.kind as i32, layer.layer, layer.thickness, layer.user_name.clone())).collect();
     tally.check(name, "GetBoardStackup (layers)", got == want, || format!("got {got:?}, expected {want:?}"));
-    let finish = stackup.child("copper_finish").and_then(|child| child.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_else(|| "None".to_string());
+    let finish = stackup.child("copper_finish").and_then(|child| child.atom(0)).map_or_else(|| "None".to_string(), |atom| atom.text().into_owned());
     let finish_got = response.finish.as_ref().map(|finish| finish.type_name.clone()).unwrap_or_default();
     tally.check(name, "GetBoardStackup (finish)", finish_got == finish, || format!("got {finish_got:?}, expected {finish:?}"));
     let controlled = stackup.child("dielectric_constraints").and_then(|child| child.atom(0)).is_some_and(|atom| atom.raw == "yes");

@@ -16,7 +16,7 @@
         <div class="workflow"><span>DRC</span><span>ERC</span><span>Fab output</span><small>25 s on the PIC programmer demo with Kelvin 0.2.0</small></div>
       </div>
       <h2 id="workflow">The workflow</h2>
-      <p>Save this as <code>.github/workflows/kelvin.yml</code> and change the board paths. The example pins Kelvin 0.2.3. We measured the <a href="#timings">original run</a> with Kelvin 0.2.0 on GitHub’s <code>ubuntu-24.04</code> runner using KiCad’s PIC programmer demo on December 18, 2026.</p>
+      <p>Save this as <code>.github/workflows/kelvin.yml</code> and change the board paths. The example pins Kelvin 0.2.5. We measured the <a href="#timings">original run</a> with Kelvin 0.2.0 on GitHub’s <code>ubuntu-24.04</code> runner using KiCad’s PIC programmer demo on December 18, 2026.</p>
       <div class="term doc-hero" data-name="workflow" data-copy>
         <div class="term-head"><span>.github/workflows/kelvin.yml</span></div>
         <pre><code><span class="k">name</span>: Kelvin checks
@@ -27,7 +27,7 @@
   contents: read
 
 <span class="k">env</span>:
-  KELVIN_VERSION: 0.2.3
+  KELVIN_VERSION: 0.2.5
 
 <span class="k">jobs</span>:
   board:
@@ -99,13 +99,13 @@
 
       <h2 id="libraries">Why does a clean board fail DRC in CI?</h2>
       <p>On a fresh Linux runner, Kelvin can find the footprints on disk but still lack the tables that map library names to files. Look for <code>lib_footprint_issues</code> in <code>drc.rpt</code> or <code>footprint_link_issues</code> in <code>erc.rpt</code>.</p>
-      <p>The install step copies <code>fp-lib-table</code> and <code>sym-lib-table</code> into a temporary settings folder. We tested the commands with Kelvin 0.2.3 on Linux. The PIC programmer demo went from 41 DRC and 44 ERC warnings to zero, with the same board and the same checks. If you use custom libraries, include their tables and files too.</p>
+      <p>The install step copies <code>fp-lib-table</code> and <code>sym-lib-table</code> into a temporary settings folder. We tested the commands with Kelvin 0.2.5 on Linux. The PIC programmer demo went from 41 DRC and 44 ERC warnings to zero, with the same board and the same checks. If you use custom libraries, include their tables and files too.</p>
 
       <h2 id="steps">What each step does</h2>
       <dl class="tools">
         <div><dt>cache</dt><dd>Keeps the 107 MB download between runs. On the tested runner it saved no time: restoring took 3 s and downloading took 3 s. Keep it to spare the release server.</dd></div>
         <div><dt>verify</dt><dd>Checks the archive against <code>SHA256SUMS</code> on every run, including cache hits.</dd></div>
-        <div><dt>install</dt><dd>Unpacks to <code>Kelvin/</code> in about 7 s and puts <code>Kelvin/app-0.2.3/bin</code> on <code>PATH</code>. KiCad's stock symbols and footprints ship in <code>Kelvin/app-0.2.3/share/kicad</code>, and the install step loads their tables.</dd></div>
+        <div><dt>install</dt><dd>Unpacks to <code>Kelvin/</code> in about 7 s and puts <code>Kelvin/app-0.2.5/bin</code> on <code>PATH</code>. KiCad's stock symbols and footprints ship in <code>Kelvin/app-0.2.5/share/kicad</code>, and the install step loads their tables.</dd></div>
         <div><dt>drc</dt><dd>Writes <code>drc.rpt</code> and exits 5 when it finds a violation.</dd></div>
         <div><dt>erc</dt><dd>The same for the schematic, with <code>erc.rpt</code>.</dd></div>
         <div><dt>fab</dt><dd>Writes Gerbers and drill files, also zipped, a BOM, a placement CSV, a preflight image and a JSON report into <code>fab/</code>. Its <code>--help</code> says it exits 5 when a preflight row fails.</dd></div>
@@ -146,8 +146,8 @@ Saved DRC Report to drc.rpt</span>
       <h2 id="notes">Notes</h2>
       <ul class="dots">
         <li>With both <code>push</code> and <code>pull_request</code>, a branch with an open pull request runs the job twice. Use <code>on: { push: { branches: [main] }, pull_request: }</code> to run it once.</li>
-        <li><code>Kelvin/kelvin</code> starts the desktop app. CI wants <code>Kelvin/app-0.2.3/bin/kelvin</code>, the program of that one version.</li>
-        <li><code>kelvin version</code> prints the bare number, <code>0.2.3</code>, so a step can check it.</li>
+        <li><code>Kelvin/kelvin</code> starts the desktop app. CI wants <code>Kelvin/app-0.2.5/bin/kelvin</code>, the program of that one version.</li>
+        <li><code>kelvin version</code> prints the bare number, <code>0.2.5</code>, so a step can check it.</li>
         <li>If you already run <code>kicad-cli</code> in the <code>kicad/kicad</code> Docker image or through KiBot, Kelvin takes the same <code>pcb</code>, <code>sch</code>, <code>fp</code>, <code>sym</code> and <code>jobset</code> subcommands, so one step can switch at a time.</li>
       </ul>
     </main>

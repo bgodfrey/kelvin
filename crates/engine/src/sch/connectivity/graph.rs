@@ -13,7 +13,7 @@ use crate::sch::std_sort;
 use super::connection::{ConnId, ConnectionType, Connections, DriverKind, NO_NET};
 use super::design::Design;
 use super::grid::SegmentGrid;
-use super::items::{GraphItem, ItemId, ItemTable, ItemType, default_net_name, is_point_on_segment, symbol_pins, test_segment_hit};
+use super::items::{GraphItem, ItemId, ItemTable, ItemType, PinData, default_net_name, is_point_on_segment, symbol_pins, test_segment_hit};
 
 pub type SgId = usize;
 
@@ -76,14 +76,16 @@ pub fn insert_unique<T: PartialEq>(list: &mut Vec<T>, value: T) {
 }
 
 pub fn map_entry<K: PartialEq + Copy, V: Default>(map: &mut Vec<(K, V)>, key: K) -> &mut V {
-    let at = match map.iter().position(|(k, _)| *k == key) {
-        Some(at) => at,
-        None => {
-            map.push((key, V::default()));
-            map.len() - 1
-        }
-    };
+    let at = map.iter().position(|(k, _)| *k == key).unwrap_or_else(|| {
+        map.push((key, V::default()));
+        map.len() - 1
+    });
     &mut map[at].1
+}
+
+pub(super) fn bus_prefix_only(name: &str) -> String {
+    let prefix = name.split_once('[').map_or(name, |(prefix, _)| prefix);
+    format!("{prefix}[]")
 }
 
 pub struct ConnectionGraph<'a> {
@@ -183,11 +185,14 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     pub fn subgraph_for_item(&self, item: ItemId) -> Option<SgId> {
-        let mut sg = *self.item_to_subgraph.get(&item)?.last()?;
-        while self.subgraphs[sg].absorbed {
-            sg = self.subgraphs[sg].absorbed_by?;
+        let mut id = *self.item_to_subgraph.get(&item)?.last()?;
+        loop {
+            let sg = &self.subgraphs[id];
+            if !sg.absorbed {
+                return Some(id);
+            }
+            id = sg.absorbed_by?;
         }
-        Some(sg)
     }
 
     pub(super) fn label_cache_has(&self, name: &str, sheet: usize, local_name: &str) -> bool {
@@ -195,24 +200,23 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     fn mark_bus_junctions(&mut self) {
-        let junctions: Vec<ItemId> = (0..self.table.items.len()).filter(|&id| self.table.items[id].ty == ItemType::Junction).collect();
-        for id in junctions {
+        for id in 0..self.table.items.len() {
             let item = &self.table.items[id];
-            let bus = self.get_bus(item.screen, item.start).is_some();
-            self.table.items[id].bus_junction = bus;
+            if item.ty == ItemType::Junction {
+                self.table.items[id].bus_junction = self.get_bus(item.screen, item.start).is_some();
+            }
         }
     }
 
     fn sheet_items(&self, sheet: usize) -> Vec<usize> {
-        let screen = self.design.sheet_screen(sheet);
-        self.item_orders[self.design.sheets[sheet].screen]
+        let screen_index = self.design.sheets[sheet].screen;
+        let screen = self.design.screen(screen_index);
+        let first = &self.table.first[screen_index];
+        self.item_orders[screen_index]
             .iter()
             .copied()
             .filter(|&i| match &screen.items[i] {
-                SchItem::Line(_) => {
-                    let id = self.table.first[self.design.sheets[sheet].screen][i];
-                    id.is_some_and(|id| matches!(self.table.items[id].ty, ItemType::Wire | ItemType::Bus))
-                }
+                SchItem::Line(_) => first[i].is_some_and(|id| matches!(self.item(id).ty, ItemType::Wire | ItemType::Bus)),
                 SchItem::BusEntry(_) | SchItem::Junction(_) | SchItem::NoConnect(_) | SchItem::Label(_) => true,
                 SchItem::Sheet(_) | SchItem::Symbol(_) => true,
                 _ => false,
@@ -273,13 +277,12 @@ impl<'a> ConnectionGraph<'a> {
         }
     }
 
-    pub fn connected_items(&self, item: ItemId, sheet: usize) -> Vec<ItemId> {
-        self.connected[item].iter().find(|(at, _)| *at == sheet).map(|(_, list)| list.clone()).unwrap_or_default()
+    pub fn connected_items(&self, item: ItemId, sheet: usize) -> &[ItemId] {
+        self.connected[item].iter().find(|(at, _)| *at == sheet).map_or(&[], |(_, list)| list)
     }
 
     fn lines_near(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {
-        let lines = &self.screen_lines[screen];
-        self.line_grids[screen].near(point).map(move |index| lines[index as usize])
+        self.line_grids[screen].near_of(&self.screen_lines[screen], point).copied()
     }
 
     pub(super) fn get_bus(&self, screen: usize, point: V2) -> Option<ItemId> {
@@ -289,15 +292,11 @@ impl<'a> ConnectionGraph<'a> {
         })
     }
 
-    fn buses_and_wires_through(&self, screen: usize, point: V2) -> Vec<ItemId> {
-        self.lines_near(screen, point)
-            .filter(|&id| {
-                let item = &self.table.items[id];
-                matches!(item.ty, ItemType::Wire | ItemType::Bus)
-                    && !item.is_end_point(point)
-                    && is_point_on_segment(item.start, item.end, point)
-            })
-            .collect()
+    fn buses_and_wires_through(&self, screen: usize, point: V2) -> impl Iterator<Item = ItemId> + '_ {
+        self.lines_near(screen, point).filter(move |&id| {
+            let item = self.item(id);
+            matches!(item.ty, ItemType::Wire | ItemType::Bus) && !item.is_end_point(point) && is_point_on_segment(item.start, item.end, point)
+        })
     }
 
     fn driver_kind(&self, item: Option<ItemId>) -> DriverKind {
@@ -334,23 +333,24 @@ impl<'a> ConnectionGraph<'a> {
                 _ => {
                     let Some(id) = self.table.first[screen_index][index] else { continue };
                     self.update_generic_item_connectivity(sheet, id, &mut connection_map);
-                    let item = self.table.items[id].clone();
-                    if item.is_label() {
-                        let point = item.start;
-                        let overlapping: Vec<ItemId> = self
-                            .lines_near(screen_index, point)
-                            .filter(|&other| {
-                                let o = &self.table.items[other];
-                                matches!(o.ty, ItemType::Wire | ItemType::Bus | ItemType::Notes) && o.line_hit_test(point, -1)
-                            })
-                            .collect();
-                        if overlapping.len() >= 2 {
-                            connection_map.entry(point).or_default().extend(overlapping);
+                    let GraphItem { ty, start: point, .. } = self.table.items[id];
+                    match ty {
+                        ItemType::Label(_) => {
+                            let overlapping: Vec<ItemId> = self
+                                .lines_near(screen_index, point)
+                                .filter(|&other| {
+                                    let o = self.item(other);
+                                    matches!(o.ty, ItemType::Wire | ItemType::Bus | ItemType::Notes) && o.line_hit_test(point, -1)
+                                })
+                                .collect();
+                            if overlapping.len() >= 2 {
+                                connection_map.entry(point).or_default().extend(overlapping);
+                            }
                         }
-                    }
-                    if item.ty == ItemType::Junction {
-                        let wires = self.buses_and_wires_through(screen_index, item.start);
-                        connection_map.entry(item.start).or_default().extend(wires);
+                        ItemType::Junction => {
+                            connection_map.entry(point).or_default().extend(self.buses_and_wires_through(screen_index, point));
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -366,25 +366,19 @@ impl<'a> ConnectionGraph<'a> {
             connection_vec.dedup();
             let bus_line = self.get_bus(screen_index, point);
             for &connected_item in &connection_vec {
-                let ty = self.table.items[connected_item].ty;
-                if ty == ItemType::Junction {
-                    self.table.items[connected_item].bus_junction = bus_line.is_some();
+                let connected = &mut self.table.items[connected_item];
+                if connected.ty == ItemType::Junction {
+                    connected.bus_junction = bus_line.is_some();
                 }
                 for &test_item in &connection_vec {
                     if test_item == connected_item {
                         continue;
                     }
-                    let test_is_bus = self.table.items[test_item].ty == ItemType::Bus;
-                    let connected_is_bus = self.table.items[connected_item].ty == ItemType::Bus;
-                    let bus_connection_ok = if ty == ItemType::BusWireEntry {
-                        bus_line.is_none() || test_is_bus
-                    } else if self.table.items[test_item].ty == ItemType::BusWireEntry {
-                        bus_line.is_none() || connected_is_bus
-                    } else {
-                        true
+                    let (a, b) = (self.item(connected_item), self.item(test_item));
+                    let bus_connection_ok = match (a.ty, b.ty) {
+                        (ItemType::BusWireEntry, other) | (other, ItemType::BusWireEntry) => bus_line.is_none() || other == ItemType::Bus,
+                        _ => true,
                     };
-                    let a = &self.table.items[connected_item];
-                    let b = &self.table.items[test_item];
                     if a.connection_propagates_to(b) && b.connection_propagates_to(a) && bus_connection_ok {
                         self.add_connection_to(connected_item, sheet, test_item);
                     }
@@ -396,14 +390,13 @@ impl<'a> ConnectionGraph<'a> {
     fn test_dangling_ends(&mut self, sheet: usize) {
         let screen_index = self.design.sheets[sheet].screen;
         let screen = self.design.screen(screen_index);
-        let order = self.item_orders[screen_index].clone();
         let mut ends: Vec<(EndType, Option<ItemId>, V2)> = Vec::new();
         let mut labels: Vec<ItemId> = Vec::new();
-        for index in order {
+        for &index in &self.item_orders[screen_index] {
             let Some(first) = self.table.first[screen_index][index] else { continue };
+            let item = self.item(first);
             match &screen.items[index] {
                 SchItem::Line(_) => {
-                    let item = &self.table.items[first];
                     let ty = match item.ty {
                         ItemType::Wire => EndType::Wire,
                         ItemType::Bus => EndType::Bus,
@@ -413,24 +406,23 @@ impl<'a> ConnectionGraph<'a> {
                     ends.push((ty, Some(first), item.end));
                 }
                 SchItem::Label(_) => {
-                    ends.push((EndType::Label, Some(first), self.table.items[first].start));
+                    ends.push((EndType::Label, Some(first), item.start));
                     labels.push(first);
                 }
                 SchItem::Sheet(sheet_item) => {
                     for id in first..first + sheet_item.pins.len() {
-                        ends.push((EndType::SheetLabel, Some(id), self.table.items[id].start));
+                        ends.push((EndType::SheetLabel, Some(id), self.item(id).start));
                         labels.push(id);
                     }
                 }
                 SchItem::Symbol(symbol) => {
                     for pin in symbol_pins(&self.table, self.design, screen_index, index, symbol, sheet) {
-                        ends.push((EndType::Pin, None, self.table.items[pin].start));
+                        ends.push((EndType::Pin, None, self.item(pin).start));
                     }
                 }
-                SchItem::Junction(_) => ends.push((EndType::Junction, None, self.table.items[first].start)),
-                SchItem::NoConnect(_) => ends.push((EndType::NoConnect, Some(first), self.table.items[first].start)),
+                SchItem::Junction(_) => ends.push((EndType::Junction, None, item.start)),
+                SchItem::NoConnect(_) => ends.push((EndType::NoConnect, Some(first), item.start)),
                 SchItem::BusEntry(_) => {
-                    let item = &self.table.items[first];
                     ends.push((EndType::WireEntry, None, item.start));
                     ends.push((EndType::WireEntry, None, item.end));
                 }
@@ -440,16 +432,19 @@ impl<'a> ConnectionGraph<'a> {
         let mut by_pos = ends.clone();
         std_sort::sort_by(&mut by_pos, |a, b| if a.2.y != b.2.y { a.2.y < b.2.y } else { a.2.x < b.2.x });
         ends.sort_by_key(|&(ty, _, _)| ty);
-        let line_pairs: Vec<(Vec<&[(EndType, Option<ItemId>, V2)]>, SegmentGrid)> = [EndType::Bus, EndType::Wire]
-            .into_iter()
-            .map(|wanted| {
-                let pairs: Vec<&[(EndType, Option<ItemId>, V2)]> = ends.chunks(2).filter(|pair| pair[0].0 == wanted).collect();
-                let grid = SegmentGrid::new(pairs.iter().map(|pair| (pair[0].2, pair[1].2, 1)));
-                (pairs, grid)
-            })
-            .collect();
+        let line_pairs = [EndType::Bus, EndType::Wire].map(|wanted| {
+            let segments: Vec<(Option<ItemId>, V2, V2)> = ends
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .filter(|[(ty, _, _), _]| *ty == wanted)
+                .map(|&[(_, line, start), (_, _, end)]| (line, start, end))
+                .collect();
+            let grid = SegmentGrid::new(segments.iter().map(|&(_, start, end)| (start, end, 1)));
+            (segments, grid)
+        });
         for label in labels {
-            let position = self.table.items[label].start;
+            let position = self.item(label).start;
             let mut pin_or_no_connect = false;
             let start = by_pos.partition_point(|&(_, _, p)| (p.y, p.x) < (position.y, position.x));
             for &(ty, item, _) in by_pos[start..].iter().take_while(|&&(_, _, p)| p == position) {
@@ -471,13 +466,9 @@ impl<'a> ConnectionGraph<'a> {
             if pin_or_no_connect {
                 continue;
             }
-            for (pairs, grid) in &line_pairs {
-                let segment = grid
-                    .near(position)
-                    .map(|index| pairs[index as usize])
-                    .find(|pair| test_segment_hit(position, pair[0].2, pair[1].2, 1))
-                    .and_then(|pair| pair[0].1);
-                if let Some(line) = segment {
+            for (segments, grid) in &line_pairs {
+                let hit = grid.near_of(segments, position).find(|&&(_, start, end)| test_segment_hit(position, start, end, 1));
+                if let Some(&(Some(line), ..)) = hit {
                     self.add_connection_to(label, sheet, line);
                     self.add_connection_to(line, sheet, label);
                     break;
@@ -500,16 +491,19 @@ impl<'a> ConnectionGraph<'a> {
             self.m_items.push(pin);
             let conn = self.initialize_connection(pin, sheet);
             self.update_pin(sheet, pin, conn);
-            connection_map.entry(self.table.items[pin].start).or_default().push(pin);
-            let number = self.table.items[pin].pin.as_ref().expect("a pin item has pin data").number.clone();
+            let item = self.item(pin);
+            connection_map.entry(item.start).or_default().push(pin);
+            let number = item.pin.as_ref().expect("a pin item has pin data").number.clone();
             pin_number_map.entry(number).or_default().push(pin);
         }
         let link = |graph: &mut ConnectionGraph, group: &[ItemId]| {
-            for i in 0..group.len() {
-                for j in i + 1..group.len() {
-                    graph.add_connection_to(group[i], sheet, group[j]);
-                    graph.add_connection_to(group[j], sheet, group[i]);
+            let mut rest = group;
+            while let Some((&a, others)) = rest.split_first() {
+                for &b in others {
+                    graph.add_connection_to(a, sheet, b);
+                    graph.add_connection_to(b, sheet, a);
                 }
+                rest = others;
             }
         };
         let Some(lib) = self.design.lib_symbol(screen, symbol) else { return };
@@ -523,12 +517,11 @@ impl<'a> ConnectionGraph<'a> {
             let mut members: Vec<ItemId> = Vec::new();
             for number in group {
                 let all = first.map(|f| f..f + symbol.pins.len()).into_iter().flatten();
-                let mut found = all.clone().find(|&id| self.table.items[id].pin.as_ref().is_some_and(|p| &p.number == number));
-                if found.is_none() {
-                    found = pins.iter().copied().find(|&id| {
-                        self.table.items[id].pin.as_ref().is_some_and(|p| p.stacked_numbers().contains(number))
-                    });
-                }
+                let pin = |id: ItemId| self.item(id).pin.as_ref();
+                let found = all
+                    .into_iter()
+                    .find(|&id| pin(id).is_some_and(|p| &p.number == number))
+                    .or_else(|| pins.iter().copied().find(|&id| pin(id).is_some_and(|p| p.stacked_numbers().contains(number))));
                 if let Some(found) = found {
                     insert_unique(&mut members, found);
                 }
@@ -541,70 +534,54 @@ impl<'a> ConnectionGraph<'a> {
         self.conns.set_type(conn, ConnectionType::Net);
         let name = default_net_name(&self.table, self.design, pin, sheet, false);
         self.clear_connected_items(pin, sheet);
-        if self.table.items[pin].pin.as_ref().is_some_and(|p| p.is_global_power()) {
+        if self.item(pin).pin.as_ref().is_some_and(PinData::is_global_power) {
             self.conns.set_name(conn, &name);
             self.global_power_pins.push((sheet, pin));
         }
     }
 
     fn update_generic_item_connectivity(&mut self, sheet: usize, item: ItemId, connection_map: &mut BTreeMap<V2, Vec<ItemId>>) {
-        let points = self.table.items[item].connection_points();
         self.clear_connected_items(item, sheet);
         self.m_items.push(item);
         let conn = self.initialize_connection(item, sheet);
-        match self.table.items[item].ty {
-            ItemType::Wire => self.conns.set_type(conn, ConnectionType::Net),
+        let graph_item = &self.table.items[item];
+        match graph_item.ty {
+            ItemType::Wire | ItemType::BusWireEntry => self.conns.set_type(conn, ConnectionType::Net),
             ItemType::Bus => self.conns.set_type(conn, ConnectionType::Bus),
-            ItemType::BusWireEntry => self.conns.set_type(conn, ConnectionType::Net),
             _ => {}
         }
-        for point in points {
+        for point in graph_item.connection_points() {
             connection_map.entry(point).or_default().push(item);
         }
     }
 
     fn build_item_subgraphs(&mut self) {
-        let items = self.m_items.clone();
-        for item in items {
+        for item in self.m_items.clone() {
             let mut ordered = self.item_conns[item].clone();
             ordered.sort_by_key(|(sheet, _)| *sheet);
             for (sheet, conn) in ordered {
                 if self.conns.get(conn).subgraph_code != 0 {
                     continue;
                 }
-                let sg = self.subgraphs.len();
-                let mut subgraph = Subgraph { code: self.last_subgraph_code, sheet, ..Subgraph::default() };
-                self.last_subgraph_code += 1;
-                self.subgraphs.push(std::mem::take(&mut subgraph));
+                let (sg, code) = self.new_subgraph(Subgraph { sheet, ..Subgraph::default() });
                 self.add_item(sg, item);
-                self.conns.list[conn].subgraph_code = self.subgraphs[sg].code;
+                self.conns.list[conn].subgraph_code = code;
                 self.item_to_subgraph.entry(item).or_default().push(sg);
                 let mut memberlist: Vec<ItemId> = Vec::new();
-                for connected in self.connected_items(item, sheet) {
-                    if self.get_items(connected, sheet) {
-                        memberlist.push(connected);
-                    }
-                }
-                let mut i = 0;
-                while i < memberlist.len() {
-                    let connected_item = memberlist[i];
-                    i += 1;
-                    if self.table.items[connected_item].ty == ItemType::NoConnect {
+                self.gather_connected_items(item, sheet, &mut memberlist);
+                let mut visited = 0;
+                while let Some(&connected_item) = memberlist.get(visited) {
+                    visited += 1;
+                    if self.item(connected_item).ty == ItemType::NoConnect {
                         self.subgraphs[sg].no_connect = Some(connected_item);
                     }
                     let Some(connected_conn) = self.connection(connected_item, sheet) else { continue };
-                    if self.conns.get(connected_conn).subgraph_code == 0 {
-                        self.conns.list[connected_conn].subgraph_code = self.subgraphs[sg].code;
+                    let connected_code = &mut self.conns.list[connected_conn].subgraph_code;
+                    if *connected_code == 0 {
+                        *connected_code = code;
                         self.item_to_subgraph.entry(connected_item).or_default().push(sg);
                         self.add_item(sg, connected_item);
-                        for citem in self.connected_items(connected_item, sheet) {
-                            if self.candidate[citem] {
-                                continue;
-                            }
-                            if self.get_items(citem, sheet) {
-                                memberlist.push(citem);
-                            }
-                        }
+                        self.gather_connected_items(connected_item, sheet, &mut memberlist);
                     }
                 }
                 for connected_item in memberlist {
@@ -613,6 +590,20 @@ impl<'a> ConnectionGraph<'a> {
                 self.subgraphs[sg].dirty = true;
             }
         }
+    }
+
+    fn new_subgraph(&mut self, subgraph: Subgraph) -> (SgId, i64) {
+        let code = self.last_subgraph_code;
+        self.last_subgraph_code += 1;
+        self.subgraphs.push(Subgraph { code, ..subgraph });
+        (self.subgraphs.len() - 1, code)
+    }
+
+    fn gather_connected_items(&mut self, item: ItemId, sheet: usize, memberlist: &mut Vec<ItemId>) {
+        let Some(slot) = self.connected[item].iter().position(|(at, _)| *at == sheet) else { return };
+        let connected = std::mem::take(&mut self.connected[item][slot].1);
+        memberlist.extend(connected.iter().copied().filter(|&other| self.get_items(other, sheet)));
+        self.connected[item][slot].1 = connected;
     }
 
     fn get_items(&mut self, item: ItemId, sheet: usize) -> bool {
@@ -630,11 +621,12 @@ impl<'a> ConnectionGraph<'a> {
         // Forced by Backplane's KiCad 10.99 (backplane-kicad-v10.99.0-bp.17.3) eeschema/connectivity/conn_facts.cpp: a pin of a part outside the netlist names no net.
         let names_nothing = crate::backplane::compatible() && self.table.items[item].ty == ItemType::Pin && self.driver_priority(Some(item)) == Priority::None;
         let subgraph = &mut self.subgraphs[sg];
+        let graph_item = &self.table.items[item];
         subgraph.items.insert(item);
-        if self.table.items[item].is_driver() && !names_nothing {
+        if graph_item.is_driver() && !names_nothing {
             subgraph.drivers.insert(item);
         }
-        match self.table.items[item].ty {
+        match graph_item.ty {
             ItemType::SheetPin => {
                 subgraph.hier_pins.insert(item);
             }
@@ -647,18 +639,18 @@ impl<'a> ConnectionGraph<'a> {
 
     fn collect_all_driver_values(&mut self) {
         for sg in self.driver_subgraphs.clone() {
-            let conn = self.subgraphs[sg].driver_connection.expect("a driven subgraph has a driver connection");
+            let conn = self.driver_conn(sg);
             let full_name = self.conns.name(conn, false).to_string();
-            let name = self.conns.name(conn, true).to_string();
-            self.net_name_to_subgraphs.entry(full_name.clone()).or_default().push(sg);
             if self.conns.kind(conn) == ConnectionType::Bus {
-                let prefix_only = format!("{}[]", full_name.split('[').next().unwrap_or(""));
-                self.net_name_to_subgraphs.entry(prefix_only).or_default().push(sg);
+                self.net_name_to_subgraphs.entry(bus_prefix_only(&full_name)).or_default().push(sg);
             }
-            self.subgraphs[sg].dirty = true;
-            if self.subgraphs[sg].strong_driver {
-                let driver = self.subgraphs[sg].driver.expect("a driven subgraph has a driver");
-                let sheet = self.subgraphs[sg].sheet;
+            self.net_name_to_subgraphs.entry(full_name).or_default().push(sg);
+            let subgraph = &mut self.subgraphs[sg];
+            subgraph.dirty = true;
+            if subgraph.strong_driver {
+                let driver = subgraph.driver.expect("a driven subgraph has a driver");
+                let sheet = subgraph.sheet;
+                let name = self.conns.name(conn, true).to_string();
                 let item = &self.table.items[driver];
                 match item.ty {
                     ItemType::Label(LabelKind::Local | LabelKind::Hierarchical) => {
@@ -680,23 +672,18 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     fn generate_global_power_pin_subgraphs(&mut self) {
-        let mut pins = self.global_power_pins.clone();
-        let key = |graph: &ConnectionGraph, (sheet, pin): (usize, ItemId)| {
-            let item = &graph.table.items[pin];
-            let symbol = graph.design.symbol(item.screen, item.index);
-            let reference = graph.design.symbol_ref(item.screen, symbol, sheet, false);
-            (graph.design.sheets[sheet].path.clone(), reference, item.pin.as_ref().expect("pin data").number.clone())
+        let key = |&(sheet, pin): &(usize, ItemId)| {
+            let item = self.item(pin);
+            let symbol = self.design.symbol(item.screen, item.index);
+            let reference = self.design.symbol_ref(item.screen, symbol, sheet, false);
+            (&self.design.sheets[sheet].path, reference, &item.pin.as_ref().expect("pin data").number)
         };
-        let mut keyed: Vec<_> = pins.drain(..).map(|p| (key(self, p), p)).collect();
-        keyed.sort_by(|a, b| {
-            let (pa, ra, na) = &a.0;
-            let (pb, rb, nb) = &b.0;
-            pa.cmp(pb).then_with(|| wx_cmp(ra, rb)).then_with(|| wx_cmp(na, nb))
-        });
+        let mut keyed: Vec<_> = self.global_power_pins.iter().map(|p| (key(p), *p)).collect();
+        keyed.sort_by(|((pa, ra, na), _), ((pb, rb, nb), _)| pa.cmp(pb).then_with(|| wx_cmp(ra, rb)).then_with(|| wx_cmp(na, nb)));
+        let pins: Vec<(usize, ItemId)> = keyed.into_iter().map(|(_, pin)| pin).collect();
         let mut by_code: HashMap<i32, SgId> = HashMap::new();
-        for (_, (sheet, pin)) in keyed {
-            let pin_data = self.table.items[pin].pin.clone().expect("pin data");
-            let lib_global = pin_data.lib_parent_global_power();
+        for (sheet, pin) in pins {
+            let lib_global = self.item(pin).pin.as_ref().expect("pin data").lib_parent_global_power();
             if !self.connected_items(pin, sheet).is_empty() && !lib_global {
                 continue;
             }
@@ -704,25 +691,21 @@ impl<'a> ConnectionGraph<'a> {
             if self.conns.get(conn).subgraph_code > 0 {
                 continue;
             }
-            let name = if lib_global {
-                let item = &self.table.items[pin];
+            let item = &self.table.items[pin];
+            if lib_global {
                 let symbol = self.design.symbol(item.screen, item.index);
-                self.design.symbol_value(item.screen, symbol, sheet)
+                self.conns.set_name(conn, &self.design.symbol_value(item.screen, symbol, sheet));
             } else {
-                pin_data.shown_name.clone()
-            };
-            self.conns.set_name(conn, &name);
+                self.conns.set_name(conn, &item.pin.as_ref().expect("pin data").shown_name);
+            }
             let code = self.assign_new_net_code(conn);
-            self.conns.list[conn].net_code = code;
             let sg = match by_code.get(&code) {
                 Some(&sg) => {
                     self.add_item(sg, pin);
                     sg
                 }
                 None => {
-                    let sg = self.subgraphs.len();
-                    self.subgraphs.push(Subgraph { code: self.last_subgraph_code, sheet, ..Subgraph::default() });
-                    self.last_subgraph_code += 1;
+                    let (sg, _) = self.new_subgraph(Subgraph { sheet, ..Subgraph::default() });
                     self.add_item(sg, pin);
                     self.resolve_drivers(sg);
                     let net_name = self.subgraph_net_name(sg);
@@ -746,7 +729,7 @@ impl<'a> ConnectionGraph<'a> {
             for item in self.all_bus_labels(sg) {
                 let sheet = self.subgraphs[sg].sheet;
                 let dummy = self.conns.create(Some(item), sheet);
-                let text = self.design.field_shown_text(&self.table.items[item].text, sheet);
+                let text = self.design.field_shown_text(&self.item(item).text, sheet);
                 self.conns.configure_from_label(dummy, &text);
                 for member in self.conns.members(dummy) {
                     if !self.conns.is_net(member) {
@@ -757,16 +740,13 @@ impl<'a> ConnectionGraph<'a> {
                     self.conns.set_name(new_conn, &name);
                     self.conns.set_type(new_conn, ConnectionType::Net);
                     let code = self.assign_new_net_code(new_conn);
-                    let new_sg = self.subgraphs.len();
-                    self.subgraphs.push(Subgraph {
+                    let (new_sg, _) = self.new_subgraph(Subgraph {
                         driver_connection: Some(new_conn),
-                        code: self.last_subgraph_code,
                         sheet,
                         is_bus_member: true,
                         strong_driver: true,
                         ..Subgraph::default()
                     });
-                    self.last_subgraph_code += 1;
                     let net_name = self.subgraph_net_name(new_sg);
                     self.net_map_push((net_name, code), new_sg);
                     self.net_name_to_subgraphs.entry(name).or_default().push(new_sg);
@@ -778,14 +758,14 @@ impl<'a> ConnectionGraph<'a> {
     }
 
     fn all_bus_labels(&self, sg: SgId) -> Vec<ItemId> {
-        let sheet = self.subgraphs[sg].sheet;
-        self.subgraphs[sg]
+        let subgraph = &self.subgraphs[sg];
+        subgraph
             .drivers
             .iter()
             .copied()
             .filter(|&item| {
-                matches!(self.table.items[item].ty, ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical))
-                    && self.connection(item, sheet).is_some_and(|c| self.conns.is_bus(c))
+                matches!(self.item(item).ty, ItemType::Label(LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical))
+                    && self.connection(item, subgraph.sheet).is_some_and(|c| self.conns.is_bus(c))
             })
             .collect()
     }
@@ -821,10 +801,9 @@ impl<'a> ConnectionGraph<'a> {
 
     pub(super) fn assign_net_codes_to_bus(&mut self, conn: ConnId) {
         let mut to_check = self.conns.members(conn);
-        let mut i = 0;
-        while i < to_check.len() {
-            let member = to_check[i];
-            i += 1;
+        let mut checked = 0;
+        while let Some(&member) = to_check.get(checked) {
+            checked += 1;
             if self.conns.is_bus(member) {
                 to_check.extend(self.conns.members(member));
                 continue;

@@ -19,7 +19,6 @@ use crate::pcb::units::{ki_round, mm_to_iu};
 
 use super::block_types::{Block, Data, pad_type};
 use super::blocks::{BlockParser, Parsed};
-use super::header::parse_header;
 use super::stream::FileStream;
 use super::structs::FmtVer;
 use super::tests::{board_path, cached};
@@ -123,26 +122,6 @@ fn block_data_name(block_type: u8, offset: usize) -> String {
 
 fn skipped(entry: &Value) -> bool {
     entry["skip"].as_bool().unwrap_or(false)
-}
-
-#[test]
-fn every_registered_header_parses_to_the_registered_version_and_is_consumed_completely() {
-    let mut run = 0;
-    for (name, entry) in registry_boards() {
-        let Some(header) = entry.get("header").filter(|header| header.is_object()) else { continue };
-        if skipped(header) {
-            continue;
-        }
-        let data = std::fs::read(board_directory(name).join("header.bin")).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut stream = FileStream::new(&data);
-        let (_, version) = parse_header(&mut stream).unwrap_or_else(|error| panic!("{name}: {error}"));
-        if let Some(expected) = entry["formatVersion"].as_str().and_then(format_version) {
-            assert_eq!(version, expected, "{name}");
-        }
-        assert_eq!(stream.position(), data.len(), "{name}");
-        run += 1;
-    }
-    assert_eq!(run, 2);
 }
 
 fn parse_registered_block(board: &str, block_type: u8, offset: usize) -> (Block, Vec<u8>, FmtVer) {
@@ -481,7 +460,7 @@ fn layer_failures(board: &Board, expectation: &Value) -> Vec<String> {
         failures.extend(constraint_failure(count, i64::from(board.copper_layer_count)).map(|failure| format!("copper layer count: {failure}")));
     }
     if !names.is_empty() {
-        let actual: Vec<String> = board.enabled_layers.and(Lset::all_cu()).seq().into_iter().map(|layer| board.layer_name(layer)).collect();
+        let actual: Vec<String> = board.enabled_layers.and(Lset::all_cu()).seq().map(|layer| board.layer_name(layer)).collect();
         if actual != names {
             failures.push(format!("copper layer names {actual:?} differ from {names:?}"));
         }

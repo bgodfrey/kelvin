@@ -12,6 +12,7 @@ use kelvin_engine::core::{Applied, Author, COMMANDS, Call, DocId, Editor, Engine
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use rune::Waker;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::model::{AgentMode, AgentSession, Proposal};
@@ -27,6 +28,7 @@ mod do_tests;
 mod show_tests;
 pub(super) mod level;
 mod follow;
+pub(super) mod here;
 mod observe;
 mod outside;
 pub(super) mod owner;
@@ -92,6 +94,7 @@ pub struct Agents {
     bound: BTreeMap<u64, bound::Binding>,
     now: f64,
     seen: stale::SeenBy,
+    pub(super) told: here::Told,
     pub(super) pointing: Option<show::Pointing>,
 }
 
@@ -180,7 +183,7 @@ fn in_memory_only(calls: &[Call]) -> bool {
 
 fn calls_of(tool: &str, args: &Value) -> Result<Option<Vec<Call>>, String> {
     if tool == "apply_batch" {
-        return serde_json::from_value(args["calls"].clone()).map(Some).map_err(|error| format!("argument `calls`: {error}"));
+        return Vec::deserialize(&args["calls"]).map(Some).map_err(|error| format!("argument `calls`: {error}"));
     }
     Ok(COMMANDS.iter().find(|def| tool_name(def.name) == tool).map(|def| vec![Call { command: def.name.to_owned(), args: args.clone() }]))
 }
@@ -369,6 +372,7 @@ impl State {
         self.agents.sessions.retain(|s| s.0 != session);
         self.agents.bound.remove(&session);
         self.agents.seen.remove(&session);
+        self.agents.told.forget(session);
     }
 
     pub(crate) fn agents_forget_project(&mut self) {
@@ -416,6 +420,12 @@ impl State {
         self.agent_joined(true);
         if self.engine.is_some() {
             super::agentbar::follow_project(self);
+            let name = self.agent_name(session);
+            if let Some(news) = self.news_for(session, &name)
+                && let Some(owner) = self.agents.owners.get(session)
+            {
+                owner.tell(news);
+            }
         }
         if self.engine.is_none() {
             let _ = reply.send(Err(self.no_design_refusal(session)));
@@ -515,7 +525,7 @@ impl State {
 
     fn agent_tool(&mut self, session: u64, tool: &str, mut args: Value, reply: Answer) {
         let name = self.agent_name(session);
-        let author = Author::Agent { name: name.clone() };
+        let author = Author::Agent { name };
         let engine = self.engine.as_mut().expect("calls arrive only with a project open");
         let answer = match tool {
             "open" | "edit" | "undo" => {
@@ -530,7 +540,7 @@ impl State {
                 match tool {
                     "open" => Err(out.error(&AxError::new(Fault::Refused, None, "the app holds its own project", "open the other project in the app"))),
                     "edit" if args["preview"].as_bool() != Some(true) => {
-                        let asked = serde_json::from_value::<Vec<Call>>(args["calls"].clone()).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
+                        let asked = Vec::<Call>::deserialize(&args["calls"]).map_err(|error| AxError::argument("calls", error.to_string(), "pass [{command, args}]"));
                         match asked.and_then(|asked| engine.ax().resolve(&asked).map(|calls| (asked, calls))) {
                             Ok((asked, calls)) => return self.propose(session, calls, Some(asked), Some(out), reply),
                             Err(error) => Err(out.error(&error)),
@@ -885,10 +895,18 @@ impl State {
             return;
         }
         let Pending { session, author, revision, change, asked, named, reply, .. } = pending;
+        if !accept && !matches!(change, Change::File(..)) {
+            crate::usage::settled(self, self.agent_name(session), false);
+        }
         let calls = match change {
             Change::Calls(calls) => calls,
             Change::Parked(change) => return self.settle_parked(*change, reply, named, accept, session),
-            Change::Write => return self.settle_write(accept),
+            Change::Write => {
+                if accept {
+                    crate::usage::settled(self, author, true);
+                }
+                return self.settle_write(accept);
+            }
             Change::File(tool, args) if accept && self.engine.as_ref().is_some_and(|engine| engine.revision() != revision) => {
                 self.say(Kind::Refusal { near: None }, "The design changed", "Review the current design before continuing.");
                 return self.propose_file_call(session, &tool, args, reply.expect("a file call carries its reply"));
@@ -916,6 +934,7 @@ impl State {
             Ok((answer, applied)) => {
                 let board = self.board_change(&applied.diff);
                 let _ = reply.send(Ok(answer));
+                crate::usage::settled(self, author.clone(), true);
                 if self.tour.is_none() {
                     crate::ledger::record(crate::ledger::Event::Agent { stage: "first_accepted".into() });
                     self.say(Kind::HiddenEdit { undo: !applied.diff.is_empty() }, "Proposal accepted", format!("{title}, by {author}."));

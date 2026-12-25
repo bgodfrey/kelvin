@@ -81,7 +81,7 @@ fn load(path: &Path) -> Result<(Board, Option<ProjectFile>), String> {
 }
 
 fn comparable(text: &str) -> Vec<String> {
-    text.replace("\r\n", "\n").lines().skip(1).map(str::to_string).collect()
+    text.replace("\r\n", "\n").lines().skip(1).map(str::to_owned).collect()
 }
 
 fn first_difference(expected: &[String], actual: &[String]) {

@@ -431,12 +431,12 @@ pub fn check_precision_range(precision: i32) -> Result<i32, ClipperError> {
 
 #[inline]
 pub fn tri_sign(x: i64) -> i32 {
-    (x > 0) as i32 - (x < 0) as i32
+    i32::from(x > 0) - i32::from(x < 0)
 }
 
 #[inline]
 pub fn products_are_equal(a: i64, b: i64, c: i64, d: i64) -> bool {
-    a as i128 * b as i128 == c as i128 * d as i128
+    i128::from(a) * i128::from(b) == i128::from(c) * i128::from(d)
 }
 
 #[inline]
@@ -445,8 +445,8 @@ pub fn cross_product_sign(pt1: Point64, pt2: Point64, pt3: Point64) -> i32 {
     let b = pt3.y - pt2.y;
     let c = pt2.y - pt1.y;
     let d = pt3.x - pt2.x;
-    let ab = a as i128 * b as i128;
-    let cd = c as i128 * d as i128;
+    let ab = i128::from(a) * i128::from(b);
+    let cd = i128::from(c) * i128::from(d);
     if ab > cd {
         1
     } else if ab < cd {

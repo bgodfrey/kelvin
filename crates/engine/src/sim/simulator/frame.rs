@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::io_error::IoError;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::netlist::Netlist;
 use crate::sch::netlist::spice::{
@@ -12,7 +13,6 @@ use crate::sch::netlist::spice::{
 };
 use crate::sch::netlist::spice_run::net_node_name;
 use crate::sch::std_sort;
-use crate::sim::SimError;
 use crate::sim::generator::SpiceGenerator;
 use crate::sim::spice_value::SpiceValue;
 use crate::sim::value;
@@ -73,25 +73,25 @@ pub fn simulate(
     options: u32,
     extras: &RunExtras,
     timeout: Option<Duration>,
-) -> Result<Simulation, SimError> {
+) -> Result<Simulation, IoError> {
     let mut exporter = SpiceExporter::new(netlist, false);
     let sch_command = sch_text_sim_command(&mut exporter);
     let command = if command.trim().is_empty() { sch_command.clone() } else { command.to_string() };
     let sim_type = command_to_sim_type(&command);
     let (circuit_command, after_run) = if sim_type == SimType::Fft {
         if command_to_sim_type(&sch_command) != SimType::Tran {
-            return Err(SimError("You must run a TRAN simulation first; its results will be used for the fast Fourier transform.".to_string()));
+            return Err(IoError::new("You must run a TRAN simulation first; its results will be used for the fast Fourier transform."));
         }
-        (sch_command.clone(), command.split('\n').map(str::to_string).collect())
+        (sch_command, command.split('\n').map(str::to_string).collect())
     } else {
         (command.clone(), Vec::new())
     };
     if circuit_command.is_empty() {
-        return Err(SimError("The schematic has no simulation command.".to_string()));
+        return Err(IoError::new("The schematic has no simulation command."));
     }
     let text = exporter.circuit_netlist(&circuit_command, options);
     if exporter.reporter.has_error() {
-        return Err(SimError(format!("Errors during netlist generation.\n{}", exporter.reporter.text())));
+        return Err(IoError::new(format!("Errors during netlist generation.\n{}", exporter.reporter.text())));
     }
     let mut after_load = Vec::new();
     if options & OPTION_SAVE_ALL_EVENTS == 0 {
@@ -301,7 +301,7 @@ pub fn vector_name_from_signal_name(
     (name.to_string(), trace_type)
 }
 
-pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Result<Trace, SimError> {
+pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Result<Trace, IoError> {
     let sim_type = command_to_sim_type(&simulation.command);
     let trace_type = (trace_type & trace::Y_AXIS_MASK) | x_axis_type(sim_type);
     let results = &simulation.results;
@@ -313,7 +313,7 @@ pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Res
         vector.to_string()
     };
     if !is_plottable(sim_type) {
-        return Err(SimError(format!("A {} analysis has no plot.", super::type_to_name(sim_type, true))));
+        return Err(IoError::new(format!("A {} analysis has no plot.", super::type_to_name(sim_type, true))));
     }
     let x_axis = results.get_x_axis(sim_type);
     let x = results.get_gain_vector(&x_axis, None);
@@ -323,12 +323,12 @@ pub fn trace_data(simulation: &Simulation, vector: &str, trace_type: u32) -> Res
         SimType::Ac if trace_type & trace::AC_PHASE != 0 => results.get_phase_vector(&sim_vector, size),
         SimType::Sp if trace_type & trace::SP_AMP != 0 => results.get_gain_vector(&sim_vector, size),
         SimType::Sp if trace_type & trace::AC_PHASE != 0 => results.get_phase_vector(&sim_vector, size),
-        SimType::Ac | SimType::Sp => return Err(SimError(format!("The signal '{vector}' needs a (gain), (amplitude) or (phase) suffix."))),
+        SimType::Ac | SimType::Sp => return Err(IoError::new(format!("The signal '{vector}' needs a (gain), (amplitude) or (phase) suffix."))),
         SimType::Dc => results.get_gain_vector(&sim_vector, None),
         _ => results.get_gain_vector(&sim_vector, size),
     };
     if y.is_empty() || y.len() < x.len() {
-        return Err(SimError(format!("The simulation has no vector '{sim_vector}'.")));
+        return Err(IoError::new(format!("The simulation has no vector '{sim_vector}'.")));
     }
     let mut sweep_count = 1;
     let mut sweep_size = usize::MAX;

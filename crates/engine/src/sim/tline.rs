@@ -7,14 +7,14 @@ use super::model::{Category, ParamInfo};
 use super::types::Type;
 use super::value::{self, ValueType};
 
-fn make(name: &str, unit: &str, default: &str, description: &str, is_instance_param: bool) -> Arc<ParamInfo> {
+fn make(name: &'static str, unit: &'static str, default: &'static str, description: &'static str, is_instance_param: bool) -> Arc<ParamInfo> {
     Arc::new(ParamInfo {
-        name: name.to_string(),
+        name: name.into(),
         value_type: ValueType::Float,
-        unit: unit.to_string(),
+        unit: unit.into(),
         category: Category::Principal,
-        default_value: default.to_string(),
-        description: description.to_string(),
+        default_value: default.into(),
+        description: description.into(),
         is_instance_param,
         ..ParamInfo::default()
     })

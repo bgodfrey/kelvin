@@ -176,7 +176,7 @@ pub fn make_regular_polygon_points_radius(
 ) -> Vec<V2> {
     let mut radius = radius;
     if !across_corners {
-        radius = (radius as f64 / (FULL_CIRCLE / (n * 2) as f64).cos()) as i32;
+        radius = (f64::from(radius) / (FULL_CIRCLE / (n * 2) as f64).cos()) as i32;
     }
     let pt0 = center + get_rotated(V2::new(radius, 0), angle);
     make_regular_polygon_points(center, n, pt0)

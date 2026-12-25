@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::claimed;
+use crate::io_error::IoError;
 use crate::drawing_sheet::{PageInfo, PageSizeType, TitleBlock};
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -21,7 +23,6 @@ use crate::pcb::units::{ki_round, mm_to_iu, IU_PER_MILS, IU_PER_MM};
 
 use super::super::common::wx_log::WxLog;
 use super::cline::{from_utf8, replace_illegal_file_name_chars, str_purge, CLine, LineReader};
-use super::IoError;
 
 pub const LEGACY_BOARD_FILE_VERSION: i32 = 2;
 
@@ -41,10 +42,10 @@ pub fn can_read_board(path: &Path) -> bool {
         && fs::read(path).is_ok_and(|bytes| get_version(&mut LineReader::new(&bytes), "").is_ok())
 }
 
-pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let source = path.display().to_string();
-    let bytes = fs::read(path).map_err(|_| format!("Unable to open file '{source}'"))?;
-    load_board(&source, &bytes, log).map_err(|error| error.0)
+    let bytes = fs::read(path).map_err(|_| IoError::new(format!("Unable to open file '{source}'")))?;
+    load_board(&source, &bytes, log)
 }
 
 pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, IoError> {
@@ -89,7 +90,7 @@ pub fn load_board(source: &str, bytes: &[u8], log: &mut WxLog) -> Result<Board, 
 pub fn get_version(reader: &mut LineReader, source: &str) -> Result<i32, IoError> {
     let line = reader.read_line().unwrap_or_else(|| CLine::new(b""));
     if !line.testline("PCBNEW-BOARD") {
-        return Err(IoError("Unknown file type".into()));
+        return Err(IoError::new("Unknown file type"));
     }
     let rest = line.c_str(0);
     let mut version = 1;
@@ -104,7 +105,7 @@ pub fn get_version(reader: &mut LineReader, source: &str) -> Result<i32, IoError
         version = 2;
     }
     if version > LEGACY_BOARD_FILE_VERSION {
-        return Err(IoError(format!("File '{source}' has an unrecognized version: {version}.")));
+        return Err(IoError::new(format!("File '{source}' has an unrecognized version: {version}.")));
     }
     Ok(version)
 }
@@ -254,7 +255,7 @@ impl LegacyBoard {
     }
 
     pub(super) fn float_error(&self, kind: &str, pos: usize) -> IoError {
-        IoError(format!(
+        IoError::new(format!(
             "{kind} floating point number in file: '{}'\nline: {}, offset: {}",
             self.source,
             self.reader.line_number(),
@@ -322,7 +323,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndBOARD'".into()))
+        Err(IoError::new("Missing '$EndBOARD'"))
     }
 
 
@@ -341,7 +342,7 @@ impl LegacyBoard {
                 saw_layer_count = true;
             } else if line.testline("EnabledLayers") {
                 if !saw_layer_count {
-                    return Err(IoError("Missing '$GENERAL's LayerCount".into()));
+                    return Err(IoError::new("Missing '$GENERAL's LayerCount"));
                 }
                 let enabled = line.hex_parse(13).0;
                 let mask = leg_mask2new(self.cu_count, enabled);
@@ -366,16 +367,16 @@ impl LegacyBoard {
                 let (_, end) = self.biu_parse(&line, end)?;
                 self.biu_parse(&line, end)?;
             } else if line.testline("Nnets") {
-                let count = line.int_parse(5).0;
-                self.net_codes.resize(count.max(0) as usize, 0);
+                let count = claimed::check_i32("The number of nets", line.int_parse(5).0, size_of::<i32>(), 0)?;
+                self.net_codes.resize(count, 0);
             } else if line.testline("Nn") {
-                let count = line.int_parse(2).0;
-                self.net_codes.resize(count.max(0) as usize, 0);
+                let count = claimed::check_i32("The number of nets", line.int_parse(2).0, size_of::<i32>(), 0)?;
+                self.net_codes.resize(count, 0);
             } else if line.testline("$EndGENERAL") {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndGENERAL'".into()))
+        Err(IoError::new("Missing '$EndGENERAL'"))
     }
 
     pub(super) fn load_sheet(&mut self) -> Result<(), IoError> {
@@ -387,14 +388,14 @@ impl LegacyBoard {
                 let Some(name_at) = line.strtok(Some(5), &mut save) else { continue };
                 let name = from_utf8(line.c_str(name_at));
                 let Some(mut page) = PageInfo::from_name(&name) else {
-                    return Err(IoError(format!("Unknown sheet type '{name}' on line: {}.", self.reader.line_number())));
+                    return Err(IoError::new(format!("Unknown sheet type '{name}' on line: {}.", self.reader.line_number())));
                 };
                 let width = line.strtok(None, &mut save);
                 let height = line.strtok(None, &mut save);
                 let orient = line.strtok(None, &mut save);
                 if page.page_type == PageSizeType::User && let (Some(w), Some(h)) = (width, height) {
-                    page.set_width_mils(line.int_parse(w).0 as f64);
-                    page.set_height_mils(line.int_parse(h).0 as f64);
+                    page.set_width_mils(f64::from(line.int_parse(w).0));
+                    page.set_height_mils(f64::from(line.int_parse(h).0));
                 }
                 if orient.is_some_and(|o| line.c_str(o) == b"portrait") {
                     page.set_portrait(true);
@@ -415,7 +416,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndSHEETDESCR'".into()))
+        Err(IoError::new("Missing '$EndSHEETDESCR'"))
     }
 
     pub(super) fn load_setup(&mut self) -> Result<(), IoError> {
@@ -426,7 +427,7 @@ impl LegacyBoard {
             if line.testline("PcbPlotParams") {
                 let rest = from_utf8(line.c_str(13));
                 let mut parser = Parser::new(&rest);
-                let params = parser.parse_plot_params().map_err(|e| IoError(e.message))?;
+                let params = parser.parse_plot_params().map_err(|e| IoError::new(e.message))?;
                 if let Some(tent) = params.legacy_plot_via_on_mask_layer {
                     self.board.design.tent_vias_front = tent;
                     self.board.design.tent_vias_back = tent;
@@ -522,7 +523,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndSETUP'".into()))
+        Err(IoError::new("Missing '$EndSETUP'"))
     }
 
     pub(super) fn set_layer_name(&mut self, layer: PcbLayerId, name: &str) {
@@ -587,7 +588,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndDRAWSEGMENT'".into()))
+        Err(IoError::new("Missing '$EndDRAWSEGMENT'"))
     }
 
     pub(super) fn load_netinfo_item(&mut self) -> Result<(), IoError> {
@@ -599,7 +600,7 @@ impl LegacyBoard {
                 net_code = code;
                 let name = from_utf8(&line.read_delimited_text_limited(end, 1024).0);
                 if net.is_some() {
-                    return Err(IoError("Two net definitions in  '$EQUIPOT' block".into()));
+                    return Err(IoError::new("Two net definitions in  '$EQUIPOT' block"));
                 }
                 net = Some((convert_to_new_overbar_notation(&name), code));
             } else if line.testline("$EndEQUIPOT") {
@@ -611,7 +612,8 @@ impl LegacyBoard {
                             self.board.nets.len() as i32 - 1
                         }
                     };
-                    if self.net_codes.len() as i64 <= net_code as i64 {
+                    if self.net_codes.len() as i64 <= i64::from(net_code) {
+                        claimed::check_i32("A net number", net_code, size_of::<i32>(), 0)?;
                         self.net_codes.resize(net_code as usize + 1, 0);
                     }
                     self.net_codes[net_code as usize] = new_code;
@@ -619,12 +621,12 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndEQUIPOT'".into()))
+        Err(IoError::new("Missing '$EndEQUIPOT'"))
     }
 
     pub(super) fn load_pcb_text(&mut self) -> Result<(), IoError> {
         let mut text = Text::new_on_board();
-        let mut result = Err(IoError("Missing '$EndTEXTPCB'".into()));
+        let mut result = Err(IoError::new("Missing '$EndTEXTPCB'"));
         while let Some(mut line) = self.read_line() {
             if line.testline("Te") {
                 let content = from_utf8(&line.read_delimited_text_limited(2, 1024).0);
@@ -745,7 +747,7 @@ impl LegacyBoard {
                 self.board.tracks.push(BoardTrack::Track(track));
             }
         }
-        Err(IoError("Missing '$EndTRACK'".into()))
+        Err(IoError::new("Missing '$EndTRACK'"))
     }
 
     pub(super) fn set_via_layer_pair(&self, via: &mut Via, top: PcbLayerId, bottom: PcbLayerId) {
@@ -769,7 +771,7 @@ impl LegacyBoard {
                 name = from_utf8(&line.read_delimited_text_limited(4, 1024).0);
             } else if line.testline("$EndNCLASS") {
                 if self.net_settings.net_classes.contains_key(&name) {
-                    return Err(IoError(format!("Duplicate NETCLASS name '{name}'.")));
+                    return Err(IoError::new(format!("Duplicate NETCLASS name '{name}'.")));
                 }
                 let mut netclass = NetClass::new(&name, true);
                 let [clearance, track_width, via_diameter, via_drill, uvia_diameter, uvia_drill] = values;
@@ -789,7 +791,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndNCLASS'".into()))
+        Err(IoError::new("Missing '$EndNCLASS'"))
     }
 }
 

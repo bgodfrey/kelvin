@@ -35,7 +35,7 @@ impl Erc<'_, '_> {
                 let resolve = |text: &str, depth: i32| design.symbol_text(screen, symbol, &unescape_string(text), current, depth);
                 let mut reporter = Reporter::default();
                 if let Err(error) = lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut reporter) {
-                    reporter.report(&error.0, Severity::Error);
+                    reporter.report(error.message(), Severity::Error);
                 }
                 if reporter.has_message() {
                     let message = reporter.text().trim_end().to_string();

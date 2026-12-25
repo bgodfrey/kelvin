@@ -3,7 +3,6 @@
 // https://github.com/NilujePerchut/kicad_scripts/tree/master/teardrops.
 
 use crate::font::bezier;
-use crate::font::geometry::V2D as BezierPoint;
 use crate::geom::convex_hull::build_convex_hull;
 use crate::geom::eda_angle::{EdaAngle, ANGLE_0};
 use crate::geom::seg::Seg;
@@ -43,8 +42,7 @@ fn std_min(a: f64, b: f64) -> f64 {
 }
 
 fn bezier_poly(start: V2, ctrl1: V2, ctrl2: V2, end: V2, max_error: i32) -> Vec<V2> {
-    let control = [start, ctrl1, ctrl2, end].into_iter().map(BezierPoint::from).collect();
-    bezier::flatten(control, max_error as f64).into_iter().map(|p| V2::new(ki_round(p.x), ki_round(p.y))).collect()
+    bezier::cubic_points([start, ctrl1, ctrl2, end], max_error)
 }
 
 fn compute_corner_tangent_control_point(anchor: V2, corner_center: V2, bias: f64, desired_dir: V2) -> V2 {
@@ -112,20 +110,20 @@ impl TeardropManager<'_> {
     ) {
         let max_error = self.max_error;
         let mut v_percent = params.best_width_ratio;
-        let td_height = ki_round(get_width(board, other, layer) as f64 * v_percent);
+        let td_height = ki_round(f64::from(get_width(board, other, layer)) * v_percent);
         if params.max_width > 0 && params.max_width < td_height {
-            v_percent *= params.max_width as f64 / td_height as f64;
+            v_percent *= f64::from(params.max_width) / f64::from(td_height);
         }
         let mut radius = get_width(board, other, layer) / 2;
         if radius == 0 {
             radius = 1;
         }
-        let min_v_percent = track_half_width as f64 / radius as f64;
-        let weaken = (v_percent - min_v_percent) / (1.0 - min_v_percent) / radius as f64;
+        let min_v_percent = f64::from(track_half_width) / f64::from(radius);
+        let weaken = (v_percent - min_v_percent) / (1.0 - min_v_percent) / f64::from(radius);
         let mut on_circle = |index: usize| -> V2 {
             let vector = pts[index] - other_pos;
-            let dist = vector.euclidean_norm() as f64;
-            if dist > 0.0 && (dist - radius as f64).abs() > max_error as f64 {
+            let dist = f64::from(vector.euclidean_norm());
+            if dist > 0.0 && (dist - f64::from(radius)).abs() > f64::from(max_error) {
                 pts[index] = other_pos + vector.resize(radius);
                 return pts[index] - other_pos;
             }
@@ -133,14 +131,14 @@ impl TeardropManager<'_> {
         };
         let vec_c = on_circle(2);
         let vec_e = on_circle(4);
-        let bias_bc = 0.5 * Seg::new(pts[1], pts[2]).length() as f64;
-        let bias_ae = 0.5 * Seg::new(pts[4], pts[0]).length() as f64;
+        let bias_bc = 0.5 * f64::from(Seg::new(pts[1], pts[2]).length());
+        let bias_ae = 0.5 * f64::from(Seg::new(pts[4], pts[0]).length());
         let tangent_c =
-            truncated(pts[2].x as f64 - vec_c.y as f64 * bias_bc * weaken, pts[2].y as f64 + vec_c.x as f64 * bias_bc * weaken);
+            truncated(f64::from(pts[2].x) - f64::from(vec_c.y) * bias_bc * weaken, f64::from(pts[2].y) + f64::from(vec_c.x) * bias_bc * weaken);
         let tangent_e =
-            truncated(pts[4].x as f64 + vec_e.y as f64 * bias_ae * weaken, pts[4].y as f64 - vec_e.x as f64 * bias_ae * weaken);
-        let tangent_b = truncated(pts[1].x as f64 - track_dir.x * bias_bc, pts[1].y as f64 - track_dir.y * bias_bc);
-        let tangent_a = truncated(pts[0].x as f64 - track_dir.x * bias_ae, pts[0].y as f64 - track_dir.y * bias_ae);
+            truncated(f64::from(pts[4].x) + f64::from(vec_e.y) * bias_ae * weaken, f64::from(pts[4].y) - f64::from(vec_e.x) * bias_ae * weaken);
+        let tangent_b = truncated(f64::from(pts[1].x) - track_dir.x * bias_bc, f64::from(pts[1].y) - track_dir.y * bias_bc);
+        let tangent_a = truncated(f64::from(pts[0].x) - track_dir.x * bias_ae, f64::from(pts[0].y) - track_dir.y * bias_ae);
         poly.extend(bezier_poly(pts[1], tangent_b, tangent_c, pts[2], max_error));
         poly.push(pts[3]);
         poly.extend(bezier_poly(pts[4], tangent_e, tangent_a, pts[0], max_error));
@@ -167,7 +165,7 @@ impl TeardropManager<'_> {
             } else {
                 None
             };
-            center.map_or(default, |center| compute_corner_tangent_control_point(anchor, center, 0.5 * side.euclidean_norm() as f64, toward_track))
+            center.map_or(default, |center| compute_corner_tangent_control_point(anchor, center, 0.5 * f64::from(side.euclidean_norm()), toward_track))
         };
         let ctrl1 = pts[1] + track_dir.resize(side1.euclidean_norm() / 4);
         let ctrl2 = tangent_control(pts[2], (pts[2] + intersection) / 2.0, side1);
@@ -179,7 +177,7 @@ impl TeardropManager<'_> {
     }
 
     fn compute_anchor_points(&self, board: &Board, params: &Teardrop, layer: PcbLayerId, item: ItemId, pos: V2, pts: &mut Anchors) -> bool {
-        let preferred_width = ki_round(get_width(board, item, layer) as f64 * params.best_width_ratio);
+        let preferred_width = ki_round(f64::from(get_width(board, item, layer)) * params.best_width_ratio);
         let force_clip = params.best_width_ratio < 1.0 || !is_round(board, item, layer);
         let mut c_buffer = anchor_polygon(board, item, pos, layer, self.max_error);
         if force_clip || (params.max_width > 0 && params.max_width < preferred_width) {
@@ -258,7 +256,7 @@ impl TeardropManager<'_> {
         let mut track = track.clone();
         let (mut start, mut end) = (track.track.start, track.track.end);
         let layer = track.track.layer;
-        let mut target_length = ki_round(get_width(board, other, layer) as f64 * params.best_length_ratio);
+        let mut target_length = ki_round(f64::from(get_width(board, other, layer)) * params.best_length_ratio);
         if params.max_len > 0 {
             target_length = params.max_len.min(target_length);
         }
@@ -359,7 +357,7 @@ impl TeardropManager<'_> {
         let vec_via = if two_segments && start != intersection { normalize_vector(start - intersection) } else { vec_t };
         let t = &anchor_track.track;
         let track_halfwidth = if t.is_arc() { (t.width / 4).max(t.width / 2 - self.max_error) } else { t.width / 2 };
-        let (stub, hw) = (track_stub_len as f64, track_halfwidth as f64);
+        let (stub, hw) = (f64::from(track_stub_len), f64::from(track_halfwidth));
         let point_b = start + truncated(vec_t.x * stub + vec_t.y * hw, vec_t.y * stub - vec_t.x * hw);
         let point_a = start + truncated(vec_t.x * stub - vec_t.y * hw, vec_t.y * stub + vec_t.x * hw);
         let layer = t.layer;
@@ -373,13 +371,13 @@ impl TeardropManager<'_> {
         let pad_radius = get_width(board, other, layer) / 2;
         let int_to_pad = V2D::from(other_pos - intersection);
         let proj_on_track = -(int_to_pad.x * vec_via.x + int_to_pad.y * vec_via.y);
-        let offset = mm_to_iu(0.001) as f64;
+        let offset = f64::from(mm_to_iu(0.001));
         let is_custom_pad = pad_of(board, other).is_some_and(|pad| pad.shape(layer) == PadShape::Custom);
-        let mut effective_dist = if is_custom_pad { pad_radius as f64 } else { std_max(proj_on_track, pad_radius as f64) };
+        let mut effective_dist = if is_custom_pad { f64::from(pad_radius) } else { std_max(proj_on_track, f64::from(pad_radius)) };
         if let Some(pad) = pad_of(board, other).filter(|_| !round) {
             let mut pad_poly = ShapePolySet::new();
             pad.transform_shape_to_polygon(&mut pad_poly, layer, 0, self.max_error, ErrorLoc::Inside, self.max_error);
-            let reach = effective_dist + 2.0 * pad.bounding_radius(self.max_error) as f64 + offset;
+            let reach = effective_dist + 2.0 * f64::from(pad.bounding_radius(self.max_error)) + offset;
             let ray = Seg::new(intersection, intersection + V2::new(ki_round(-vec_via.x * reach), ki_round(-vec_via.y * reach)));
             let mut hits: Vec<Intersection> = Vec::new();
             for ii in 0..pad_poly.outline_count() {
@@ -393,7 +391,7 @@ impl TeardropManager<'_> {
                 }
             }
             let mut crossings: Vec<f64> =
-                hits.iter().map(|hit| (hit.p - intersection).euclidean_norm() as f64).filter(|&d| d > offset).collect();
+                hits.iter().map(|hit| f64::from((hit.p - intersection).euclidean_norm())).filter(|&d| d > offset).collect();
             crossings.sort_by(f64::total_cmp);
             let mut exit_edge = 0.0;
             for d in crossings {
@@ -405,7 +403,7 @@ impl TeardropManager<'_> {
             }
             effective_dist = std_min(effective_dist, std_max(0.0, exit_edge - 2.0 * offset));
         } else {
-            let r = pad_radius as f64;
+            let r = f64::from(pad_radius);
             let dist_center_sq = int_to_pad.x * int_to_pad.x + int_to_pad.y * int_to_pad.y;
             let disc = proj_on_track * proj_on_track - (dist_center_sq - r * r);
             if disc >= 0.0 {
@@ -496,25 +494,25 @@ impl TeardropManager<'_> {
         let perp_via = V2D::new(-vec_via.y, vec_via.x);
         let pad_offset = V2D::from(other_pos - intersection);
         let perp_dist_to_center = pad_offset.x * perp_via.x + pad_offset.y * perp_via.y;
-        if perp_dist_to_center.abs() <= pad_radius as f64 * 0.1 {
+        if perp_dist_to_center.abs() <= f64::from(pad_radius) * 0.1 {
             return;
         }
         let d = perp_dist_to_center.abs();
-        if d >= pad_radius as f64 {
+        if d >= f64::from(pad_radius) {
             return;
         }
-        let max_symmetric = pad_radius as f64 - d;
-        let preferred_width = ki_round(get_width(board, other, layer) as f64 * params.best_width_ratio);
+        let max_symmetric = f64::from(pad_radius) - d;
+        let preferred_width = ki_round(f64::from(get_width(board, other, layer)) * params.best_width_ratio);
         let mut max_half_width = preferred_width / 2;
         if params.max_width > 0 {
             max_half_width = max_half_width.min(params.max_width / 2);
         }
-        let sym_half_width = std_min(max_symmetric, max_half_width as f64);
-        if sym_half_width <= track_halfwidth as f64 {
+        let sym_half_width = std_min(max_symmetric, f64::from(max_half_width));
+        if sym_half_width <= f64::from(track_halfwidth) {
             return;
         }
         let center = V2D::from(other_pos);
-        let r = pad_radius as f64;
+        let r = f64::from(pad_radius);
         let find_circle_line_intersection = |perp_dist: f64| -> V2 {
             let proj_along_track = pad_offset.x * vec_via.x + pad_offset.y * vec_via.y;
             let line_origin = V2D::from(intersection) + vec_via * proj_along_track + perp_via * perp_dist;

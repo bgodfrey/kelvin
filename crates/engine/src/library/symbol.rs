@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 
+use crate::io_error::IoError;
 use crate::database::sch_io_database::SchIoDatabase;
 use crate::import::common::eeschema_jobs_handler::{SYMBOL_LIBRARY_PLUGINS, SymbolLibraryPlugin};
 use crate::import::common::wx_log::WxLog;
@@ -61,6 +62,7 @@ pub struct PinInfo {
     pub shape: &'static str,
     pub visible: bool,
     pub alternates: Vec<String>,
+    pub side: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,19 +94,19 @@ impl SymbolLibrary {
     pub fn load(row: &LibraryRow, loader: &dyn Fn(&LibId) -> Option<LibSymbol>) -> Result<SymbolLibrary, LibraryError> {
         let path = &row.path;
         let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
-        let read_error = |message: String| LibraryError::Read { path: path.clone(), message };
+        let read_error = |error: IoError| LibraryError::Read { path: path.clone(), message: error.into() };
         let lib = match row.library_type.as_str() {
             "KiCad" => {
-                let text = std::fs::read_to_string(path).map_err(|error| read_error(error.to_string()))?;
-                parse_symbol_lib(&text).map_err(|error| read_error(error.to_string()))?
+                let text = std::fs::read_to_string(path).map_err(|error| read_error(error.into()))?;
+                parse_symbol_lib(&text).map_err(|error| read_error(error.into()))?
             }
-            "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string()))?.symbol_lib(),
+            "Legacy" => LegacyLibCache::load(path).map_err(|error| read_error(error.to_string().into()))?.symbol_lib(),
             "Database" => {
-                let symbols = SchIoDatabase::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(|error| read_error(error.0))?;
+                let symbols = SchIoDatabase::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(read_error)?;
                 live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
             }
             "HTTP" => {
-                let symbols = SchIoHttpLib::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(|error| read_error(error.0))?;
+                let symbols = SchIoHttpLib::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(read_error)?;
                 live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
             }
             other => {
@@ -144,7 +146,7 @@ impl SymbolLibrary {
         let fields = flat
             .ordered_fields()
             .into_iter()
-            .map(|field| FieldInfo { name: field.display_name(), value: field.text.text.clone(), visible: field.text.visible })
+            .map(|field| FieldInfo { name: field.display_name().into_owned(), value: field.text.text.clone(), visible: field.text.visible })
             .collect();
         let mut pin_list: Vec<PinInfo> = flat
             .items
@@ -258,6 +260,7 @@ fn pin_info(pin: &Pin) -> PinInfo {
         shape: pin_shape_token(pin.shape),
         visible: pin.visible,
         alternates: pin.alternates.keys().cloned().collect(),
+        side: crate::ax::pin_side(pin),
     }
 }
 

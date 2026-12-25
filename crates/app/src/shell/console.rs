@@ -40,7 +40,7 @@ pub struct Console {
 }
 
 pub(crate) fn failure_words(lines: &[String]) -> String {
-    let missing = lines.iter().rev().find_map(|line| line.trim().strip_prefix("ModuleNotFoundError: No module named ").map(|name| name.trim_matches(['\'', '"']).to_owned()));
+    let missing = lines.iter().rev().find_map(|line| line.trim().strip_prefix("ModuleNotFoundError: No module named ").map(|name| name.trim_matches(['\'', '"'])));
     match missing {
         Some(module) => format!("The Python console did not start: the Python package {module} is missing. Install it with pip install {module} in the interpreter of Preferences \u{203a} Plugins \u{203a} KiCad API, then open the console again."),
         None => "The Python console did not start. Check Path to Python interpreter in Preferences \u{203a} Plugins \u{203a} KiCad API, then open the console again.".to_owned(),
@@ -142,7 +142,7 @@ impl Console {
             return;
         }
         let Some(process) = &mut self.process else { return };
-        let line = std::mem::replace(&mut self.edit, TextEdit::new("")).text.clone();
+        let line = &std::mem::replace(&mut self.edit, TextEdit::new("")).text;
         self.lines.push(format!("{}{line}", self.prompt));
         if !line.trim().is_empty() && self.history.last() != Some(&line) {
             self.history.push(line.clone());
@@ -296,7 +296,7 @@ pub fn view(s: &State) -> Option<El> {
                     console.details = !console.details;
                 }
             });
-        col().key("console-failure").px(12.0).pt(12.0).gap(8.0).child(text(failure.clone()).font(ty::BODY).color(c.ink).wrap()).child(row().child(toggle))
+        col().key("console-failure").px(12.0).pt(12.0).gap(8.0).child(text(failure).font(ty::BODY).color(c.ink).wrap()).child(row().child(toggle))
     });
     let shown_lines = if console.failure.is_some() && !console.details { &[][..] } else { &console.lines[..] };
     let output = col()
@@ -310,7 +310,7 @@ pub fn view(s: &State) -> Option<El> {
         .scroll(ScrollSpec { stick_bottom: true }).scroll_edge_fade(24.0)
         .children(shown_lines.iter().map(|line| {
             let echoed = line.starts_with(">>> ") || line.starts_with("... ");
-            let shown = text(line.clone()).font(ty::MONO).color(c.ink).wrap_anywhere();
+            let shown = text(line).font(ty::MONO).color(c.ink).wrap_anywhere();
             if echoed { shown.spans(console_syntax::spans(&line[4..], &palette, 4)) } else { shown }
         }));
     let body = panel(c).key("console-panel").w_full().h_full().min_h(0.0).children(summary).child(output);
@@ -332,7 +332,7 @@ pub fn view(s: &State) -> Option<El> {
         }))
         .spans(console_syntax::spans(&console.edit.text, &palette, 0))
         .on_input_key(on_key);
-    let line = row().h(32.0).px(12.0).gap(6.0).items_center().child(text(console.prompt.clone()).font(ty::MONO).color(c.accent)).child(input);
+    let line = row().h(32.0).px(12.0).gap(6.0).items_center().child(text(&console.prompt).font(ty::MONO).color(c.accent)).child(input);
     Some(body.child(line))
 }
 

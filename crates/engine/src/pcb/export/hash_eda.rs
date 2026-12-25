@@ -58,20 +58,19 @@ fn write_shape_key(key: &mut String, shape: &Shape, footprint: Option<&Footprint
         let _ = write!(key, " {}", base.radius());
     }
     if flags & HASH_POS != 0 {
-        let mut points = vec![base.start, base.end];
-        match base.shape {
-            ShapeType::Circle => points.push(base.start),
-            ShapeType::Arc => points.push(base.arc_mid()),
-            ShapeType::Poly => points.extend(poly_set_vertices(&base.poly)),
-            ShapeType::Bezier => points.extend([base.bezier_c1, base.bezier_c2]),
-            _ => {}
-        }
-        let mut points: Vec<V2> = points.into_iter().map(|p| fp_relative(footprint, p, flags)).collect();
-        if points[0].x > points[1].x || points[0].y > points[1].y {
-            points.swap(0, 1);
-        }
-        for p in points {
+        let mut push = |p: V2| {
             let _ = write!(key, " {},{}", p.x, p.y);
+        };
+        let relative = |p: V2| fp_relative(footprint, p, flags);
+        let (start, end) = (relative(base.start), relative(base.end));
+        let ends = if start.x > end.x || start.y > end.y { [end, start] } else { [start, end] };
+        ends.into_iter().for_each(&mut push);
+        match base.shape {
+            ShapeType::Circle => push(start),
+            ShapeType::Arc => push(relative(base.arc_mid())),
+            ShapeType::Poly => poly_set_vertices(&base.poly).into_iter().map(relative).for_each(push),
+            ShapeType::Bezier => [base.bezier_c1, base.bezier_c2].map(relative).into_iter().for_each(push),
+            _ => {}
         }
     }
 }
@@ -227,7 +226,7 @@ fn digest(text: &str) -> u128 {
     let mut low = DefaultHasher::new();
     low.write_u8(2);
     low.write(text.as_bytes());
-    (high.finish() as u128) << 64 | low.finish() as u128
+    u128::from(high.finish()) << 64 | u128::from(low.finish())
 }
 
 fn footprint_head(footprint: &Footprint, flags: i32) -> String {
@@ -265,7 +264,7 @@ pub fn footprint_digest(board: &Board, footprint: &Footprint, flags: i32, pad_fl
         high.write_u128(value);
         low.write_u128(value);
     }
-    (high.finish() as u128) << 64 | low.finish() as u128
+    u128::from(high.finish()) << 64 | u128::from(low.finish())
 }
 
 pub fn footprint_item_keys(

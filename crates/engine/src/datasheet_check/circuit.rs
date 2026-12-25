@@ -78,7 +78,7 @@ impl Circuit {
 
     fn of_schematic(engine: &Engine) -> Result<Circuit, CheckError> {
         let loaded = erc_input(engine).map_err(|error| CheckError::Netlist(error.to_string()))?;
-        let root = with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_SYMBOLS | GNL_NETS | GNL_OPT_KICAD, Syntax::Sexpr))).map_err(CheckError::Netlist)?;
+        let root = with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_SYMBOLS | GNL_NETS | GNL_OPT_KICAD, Syntax::Sexpr))).map_err(|error| CheckError::Netlist(error.into()))?;
         let netlist = read_netlist(root).map_err(|error| CheckError::Netlist(error.to_string()))?;
         let parts = netlist.components.iter().map(|component| {
             let mut fields: Vec<(String, String)> = component.fields.iter().filter(|(name, text)| name != "Footprint" && !text.is_empty() && text != "~").cloned().collect();

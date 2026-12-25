@@ -54,7 +54,7 @@ fn reaches_outline(footprint: &Footprint) -> bool {
 }
 
 fn zone_reaches_outline(zone: &Zone) -> bool {
-    zone.is_rule_area || zone.layers.seq().into_iter().any(outline_layer)
+    zone.is_rule_area || zone.layers.seq().any(outline_layer)
 }
 
 pub(super) fn track_copper_layers(board: &Board, track: &BoardTrack) -> Lset {

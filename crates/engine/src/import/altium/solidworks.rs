@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
 
@@ -40,10 +41,10 @@ pub fn can_read_board(path: &Path) -> bool {
     can_read_board_with(path, "SWPcbDoc")
 }
 
-pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     load_board_for_job_with(path, log, &mapping(), true, &[], &mut LayerMapping::default())
 }
 
-pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
+pub fn load_board_in_project(path: &Path, schematics: &[PathBuf], log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, IoError> {
     load_board_for_job_with(path, log, &mapping(), true, schematics, layer_mapping)
 }

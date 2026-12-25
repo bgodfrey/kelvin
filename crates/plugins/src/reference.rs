@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use kelvin_engine::ax::Doc;
 use kelvin_engine::core::{ArgDef, ArgKind};
@@ -9,13 +10,18 @@ use crate::policy::{self, Operation};
 
 pub const TYPES: &str = include_str!("../kelvin.d.ts");
 const GROUPS_SHOWN: usize = 24;
+const COMMANDS_FOUND: usize = 8;
+const COMMANDS_USAGE: usize = 3;
+const TITLE_SHOWN: usize = 90;
 const CALLS: &str = " Calls: ";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Named {
-    pub name: &'static str,
+    pub name: String,
     pub kind: &'static str,
-    pub title: &'static str,
+    pub title: String,
+    #[serde(rename = "use", skip_serializing_if = "Option::is_none")]
+    pub usage: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -73,7 +79,7 @@ pub fn groups() -> Value {
         "commands": commands,
         "queries": queries,
         "groups": format!("{}, and {} smaller groups", shown.join(", "), sizes.len().saturating_sub(GROUPS_SHOWN)),
-        "hint": "kelvin.commands(\"words\") lists the commands and queries whose name or text holds every word; kelvin.help(name) gives the arguments",
+        "hint": "kelvin.commands(\"words\") finds the calls for a need, best first, with the arguments of the first ones; kelvin.help(name) gives every argument",
     })
 }
 
@@ -138,8 +144,15 @@ pub(crate) fn kelvin_name(op: &str) -> &'static str {
         "review" => "kelvin.review",
         "stitch_plan" => "kelvin.board.stitchPlan",
         "pours" => "kelvin.board.pours",
+        "file_write" => "kelvin.write",
+        "file_read" => "kelvin.read",
+        "conflicts" => "kelvin.conflicts",
+        "file_list" => "kelvin.files",
+        "diff" => "kelvin.diff",
+        "xray" => "kelvin.xray",
         "export_fab" => "kelvin.export.fab",
         "fab_check" => "kelvin.fab.check",
+        "fab_read" => "kelvin.fab.read",
         "export_ibom" => "kelvin.export.ibom",
         "export_model" => "kelvin.export.model",
         "export_layers" => "kelvin.export.layers",
@@ -163,6 +176,7 @@ pub(crate) fn kelvin_name(op: &str) -> &'static str {
         "commands" => "kelvin.commands",
         "intent" => "kelvin.intent",
         "help" => "kelvin.help",
+        "import" => "kelvin.import",
         "outline" => "kelvin.board.outline",
         "selection" => "kelvin.selection",
         "plugins" => "kelvin.plugins",
@@ -215,7 +229,7 @@ pub(crate) fn sdk_entry<'d>(docs: &'d [Doc], name: &str) -> Option<&'d Doc> {
 }
 
 pub fn docs() -> Vec<Doc> {
-    let mut docs = Vec::new();
+    let mut docs: Vec<Doc> = Vec::new();
     let mut scopes: Vec<Scope> = Vec::new();
     let mut interfaces: Vec<Interface> = Vec::new();
     let mut comment: Vec<&str> = Vec::new();
@@ -242,8 +256,12 @@ pub fn docs() -> Vec<Doc> {
             let held = interfaces.last_mut().expect("the interface was opened");
             held.body.extend(text.iter().copied().chain([line]));
             text.push(line);
-            declared.push((held.name.to_string(), line));
+            declared.push((held.name.to_owned(), line));
             held.members.push((name, line, text.join(" ")));
+        } else if let Some((from, to)) = line.strip_prefix("export { ").and_then(|pair| pair.strip_suffix(" };")?.split_once(" as ")) {
+            let (from, to) = (path(&scopes, from), path(&scopes, to));
+            declared.iter_mut().filter(|(name, _)| *name == from).for_each(|(name, _)| name.clone_from(&to));
+            docs.iter_mut().filter(|doc| doc.name == from).for_each(|doc| doc.name.clone_from(&to));
         } else if keyword == "namespace" {
             scopes.push(Scope::Names(name));
         } else if keyword == "interface" && line.ends_with('{') {
@@ -278,7 +296,7 @@ pub fn docs() -> Vec<Doc> {
         }
     }
     for held in interfaces {
-        add(&mut docs, held.name.to_string(), held.body.join(" "));
+        add(&mut docs, held.name.to_owned(), held.body.join(" "));
     }
     list_members(&mut docs);
     name_returning_calls(&mut docs, &declared);
@@ -378,8 +396,28 @@ fn add(docs: &mut Vec<Doc>, name: String, about: String) {
     }
 }
 
-pub fn operations(filter: &str) -> Vec<Named> {
-    ranked(filter).into_iter().map(|(_, op)| Named { name: op.name, kind: kind(&op), title: op.title }).collect()
+fn short(text: &str) -> String {
+    match text.char_indices().nth(TITLE_SHOWN) {
+        Some((cut, _)) => format!("{}…", text[..cut].rsplit_once(' ').map_or(&text[..cut], |(head, _)| head)),
+        None => text.to_owned(),
+    }
+}
+
+pub fn operations(filter: &str, api: bool) -> Vec<Named> {
+    static DOCS: LazyLock<Vec<Doc>> = LazyLock::new(|| {
+        let engine = kelvin_engine::ax::engine_docs().into_iter().filter(|doc| policy::operation(&doc.name).is_some_and(|op| op.refusal().is_none()));
+        engine.chain(docs().into_iter().filter(|doc| doc.name.starts_with("kelvin."))).collect()
+    });
+    let (_, found) = kelvin_engine::ax::search(&DOCS, filter, DOCS.len(), 0);
+    let found = found.into_iter().filter_map(|doc| match policy::operation(&doc.name) {
+        Some(op) => Some(Named { name: op.name.to_owned(), kind: kind(&op), title: op.title.to_owned(), usage: None }),
+        None => api.then(|| Named { name: doc.name.clone(), kind: "api", title: short(first_sentence(&doc.about)), usage: None }),
+    });
+    let mut found: Vec<Named> = found.take(COMMANDS_FOUND).collect();
+    for row in found.iter_mut().take(COMMANDS_USAGE) {
+        row.usage = if row.kind == "api" { sdk(&row.name).and_then(|doc| doc.about.split_once("Example: ").map(|(_, example)| example.split(" function ").next().unwrap_or_default().to_owned())) } else { Some(usage_hint(&row.name)) };
+    }
+    found
 }
 
 fn type_name(def: &ArgDef) -> String {
@@ -402,8 +440,7 @@ fn type_name(def: &ArgDef) -> String {
         ArgKind::Anchors => "([x,y]|\"REF:PIN\")[]",
         ArgKind::Angle => "0|90|180|270",
         ArgKind::FieldEdits => "{reference,field,value}[]",
-    }
-    .to_string()
+    }.to_owned()
 }
 
 pub fn signature(name: &str, args: &[ArgDef]) -> String {
@@ -428,11 +465,11 @@ fn api_blocks() -> impl Iterator<Item = (&'static str, &'static str)> {
 pub fn search(query: &str, limit: usize) -> Vec<Hit> {
     let wanted = words(query);
     let mut api: Vec<(u32, Hit)> = api_blocks()
-        .filter_map(|(name, block)| score(&wanted, name, "", block).map(|score| (score, Hit { kind: "api", name: name.to_string(), text: block.to_string() })))
+        .filter_map(|(name, block)| score(&wanted, name, "", block).map(|score| (score, Hit { kind: "api", name: name.to_owned(), text: block.to_owned() })))
         .collect();
     api.sort_by(|a, b| b.0.cmp(&a.0));
     let operations = ranked(query).into_iter().map(|(score, op)| {
-        (score, Hit { kind: kind(&op), name: op.name.to_string(), text: format!("{} — {}", signature(op.name, op.args), first_sentence(op.description)) })
+        (score, Hit { kind: kind(&op), name: op.name.to_owned(), text: format!("{} — {}", signature(op.name, op.args), first_sentence(op.description)) })
     });
     api.truncate(limit.div_ceil(2));
     let mut hits: Vec<Hit> = api.into_iter().map(|(_, hit)| hit).collect();
@@ -467,7 +504,7 @@ mod tests {
                 wanted.push(format!("kelvin.{group}.{name}"));
             } else if indent == 4 {
                 wanted.push(format!("kelvin.{name}"));
-                group = rest.trim_end().ends_with("({").then_some(name);
+                group = ["({", ", {"].iter().any(|open| rest.trim_end().ends_with(open)).then_some(name);
                 if name == "blender" {
                     wanted.push("kelvin.blender.open".to_string());
                 }
@@ -487,7 +524,7 @@ mod tests {
         assert!(docs.iter().filter(|doc| doc.name.starts_with("kelvin.")).all(|doc| !doc.about.starts_with("kelvin.")), "a text that starts with its own name is cut to that name in a list");
         assert!(about("kelvin.panel.write").contains("write(options: KelvinPanelOptions)"));
         assert!(about("kelvin.drc").contains("Runs the whole DRC") && about("kelvin.drc").contains("(options?: { parity?: boolean; all_track_errors?: boolean;"));
-        assert!(about("kelvin.commands").contains("Without words") && about("kelvin.commands").contains("holds all words"));
+        assert!(about("kelvin.commands").contains("Without words") && about("kelvin.commands").contains("best first"));
         assert!(about("Footprint").contains("reference: string;"));
         assert!(about("KelvinPanelOptions").contains("rows?: number"));
         assert!(!docs.iter().any(|doc| doc.name == "KelvinExport" || doc.name == "KelvinParts" || doc.name.contains("._")));

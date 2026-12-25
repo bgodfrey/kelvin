@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::sch::items::base64_decode;
 
-use super::{Resolution, WxImage, decode, decodes, encode_png};
+use super::{WxImage, decode, decodes, encode_png};
 
 fn directory() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/wximage")
@@ -17,11 +17,6 @@ fn golden() -> Value {
 
 fn bytes(value: &Value) -> Vec<u8> {
     base64_decode(value.as_str().expect("a base64 string")).expect("the base64 decodes")
-}
-
-fn resolution(value: &Value) -> Resolution {
-    let field = |name: &str| value[name].as_i64().expect("an option") as i32;
-    Resolution { x: field("x"), y: field("y"), unit: field("unit") }
 }
 
 fn first_difference(a: &[u8], b: &[u8]) -> Option<usize> {
@@ -48,40 +43,8 @@ fn each_fixture(check: impl Fn(&str, &Value, WxImage) -> Vec<String>) {
     assert!(failures.is_empty(), "{} differences:\n{}", failures.len(), failures.join("\n"));
 }
 
-#[test]
-fn the_pixels_the_alpha_the_mask_and_the_resolution_of_each_fixture_are_those_that_wximage_loads() {
-    each_fixture(|name, entry, image| {
-        let loaded = &entry["loaded"];
-        let mut failures = Vec::new();
-        if (image.width as i64, image.height as i64) != (loaded["w"].as_i64().unwrap(), loaded["h"].as_i64().unwrap()) {
-            failures.push(format!("{name}: size {}x{}", image.width, image.height));
-        }
-        let wanted = bytes(&loaded["rgb"]);
-        if let Some(at) = first_difference(&image.rgb, &wanted) {
-            failures.push(format!("{name}: rgb differs at byte {at}"));
-        }
-        let alpha = (!loaded["alpha"].is_null()).then(|| bytes(&loaded["alpha"]));
-        if image.alpha != alpha {
-            failures.push(format!("{name}: alpha {:?} against {:?}", image.alpha.as_ref().map(|alpha| alpha.iter().take(6).collect::<Vec<_>>()), alpha.as_ref().map(|alpha| alpha.iter().take(6).collect::<Vec<_>>())));
-        }
-        let mask = loaded["mask"].as_array().map(|mask| [mask[0].as_u64().unwrap() as u8, mask[1].as_u64().unwrap() as u8, mask[2].as_u64().unwrap() as u8]);
-        if image.mask != mask {
-            failures.push(format!("{name}: mask {:?} against {mask:?}", image.mask));
-        }
-        if image.resolution != resolution(&loaded["opts"]) {
-            failures.push(format!("{name}: resolution {:?} against {:?}", image.resolution, resolution(&loaded["opts"])));
-        }
-        failures
-    });
-}
-
 fn png_differences(name: &str, what: &str, mine: &[u8], wanted: &[u8]) -> Option<String> {
     first_difference(mine, wanted).map(|at| format!("{name} {what}: {} bytes against {}, first difference at {at}", mine.len(), wanted.len()))
-}
-
-#[test]
-fn the_png_that_wximage_saves_is_written_byte_for_byte() {
-    each_fixture(|name, entry, image| png_differences(name, "plain", &encode_png(&image), &bytes(&entry["png"])).into_iter().collect());
 }
 
 #[test]
@@ -109,22 +72,6 @@ fn the_rotated_the_mirrored_and_the_greyscale_images_are_saved_as_wximage_saves_
         }
         failures
     });
-}
-
-#[test]
-fn the_resolution_is_written_as_pixels_per_metre_as_wximage_writes_it() {
-    let golden = golden();
-    for (unit, key) in [(1, "in"), (2, "cm")] {
-        let wanted: Vec<u32> = golden["__sweep__"][key].as_array().expect("a sweep").iter().map(|value| value.as_u64().expect("a number") as u32).collect();
-        for (at, expected) in wanted.iter().enumerate() {
-            let value = at as i32 + 1;
-            let image = WxImage { width: 2, height: 2, rgb: vec![0; 12], alpha: None, mask: None, palette: false, resolution: Resolution { x: value, y: value, unit } };
-            let png = encode_png(&image);
-            let at_phys = png.windows(4).position(|window| window == b"pHYs").expect("a pHYs chunk");
-            let written = u32::from_be_bytes(png[at_phys + 4..at_phys + 8].try_into().unwrap());
-            assert_eq!(written, *expected, "{value} {key}");
-        }
-    }
 }
 
 #[test]

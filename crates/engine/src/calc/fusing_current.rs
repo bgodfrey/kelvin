@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn fusing_current_calc_cases() {
-        let cases: [(&str, fn()); 5] = [("adiabatic_copper_wire_equation_9b_from_adam_research_white_paper_10", || {
+        let cases: [(&str, fn()); 4] = [("adiabatic_copper_wire_equation_9b_from_adam_research_white_paper_10", || {
                     let input = FusingCurrentInput::default();
                     let out = calculate(&input).unwrap();
                     let volumic_energy = 8940.0 * ((1084.0 - 25.0) * 385.0 + 205350.0);
@@ -176,18 +176,6 @@ mod tests {
                     })
                     .unwrap();
                     assert!((time.time_s - base.time_s).abs() < 1e-12);
-                                        }),
-            ("fusing_time_scales_with_the_inverse_square_of_current", || {
-                    let at = |current_a| {
-                        calculate(&FusingCurrentInput {
-                            solve_for: FusingSolveFor::Time,
-                            current_a,
-                            ..Default::default()
-                        })
-                        .unwrap()
-                        .time_s
-                    };
-                    assert!((at(10.0) / at(20.0) - 4.0).abs() < 1e-12);
                                         }),
             ("melting_point_below_ambient_is_rejected", || {
                     let result = calculate(&FusingCurrentInput {

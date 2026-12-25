@@ -47,12 +47,12 @@ fn parse(args: &[String]) -> Result<Args, String> {
         match arg.as_str() {
             "--project" => parsed.project = PathBuf::from(value()?),
             "--spec" => parsed.spec = Some(PathBuf::from(value()?)),
-            "--limit" => parsed.limit = value()?.parse().map_err(|_| "--limit needs a number".to_string())?,
+            "--limit" => parsed.limit = value()?.parse().map_err(|_| "--limit needs a number".to_owned())?,
             "--replace" => parsed.replace = true,
             "--refresh" => parsed.refresh = true,
             "--json" => parsed.json = true,
             flag if flag.starts_with("--") => return Err(format!("unknown flag {flag}")),
-            word => parsed.words.push(word.to_string()),
+            word => parsed.words.push(word.to_owned()),
         }
     }
     Ok(parsed)
@@ -208,7 +208,7 @@ fn run_search(fetcher: &Fetcher, args: &Args) -> Outcome {
         let old = if result.stale { " (from an old cache entry)" } else { "" };
         let _ = writeln!(text, "showing {} of {} parts for {query:?}{old}", result.parts.len(), result.total);
         for part in &result.parts {
-            let price = part.price.map(|price| format!("${price}")).unwrap_or_else(|| "no price".to_string());
+            let price = part.price.map_or_else(|| "no price".to_owned(), |price| format!("${price}"));
             let class = if part.basic { "basic" } else { "extended" };
             let _ = writeln!(text, "{:<10} {:<28} {:<16} {:>9} in stock  {price:<9} {class:<8} {}", part.number, part.mpn, part.package, part.stock, part.manufacturer);
         }

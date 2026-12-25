@@ -34,7 +34,7 @@ fn notice(engine: &Engine) -> Option<String> {
 }
 
 fn run(engine: &Engine, values: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
-    let project = engine.project.as_ref().ok_or("Open a project first.")?.path.clone();
+    let project = &engine.project.as_ref().ok_or("Open a project first.")?.path;
     let source = std::path::absolute(source).map_err(|error| error.to_string())?;
     let mut args = json!({ "project": project, "input": source });
     for key in ["layer_mapping", "keep_kicad_layer_names"] {

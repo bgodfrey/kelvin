@@ -353,7 +353,7 @@ fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
         let mut lengths = std::collections::BTreeMap::<i32, f64>::new();
         let mut strokes = Vec::new();
         let mut delta = 0.0;
-        for item in board.tracks.iter() {
+        for item in &board.tracks {
             let BoardTrack::Track(track) = item else { continue };
             if added.contains(&track.uuid) {
                 strokes.push(stroke(track));
@@ -362,13 +362,13 @@ fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
             }
         }
         let removed = ids(&diff.removed);
-        for item in before.iter() {
+        for item in &before {
             if let BoardTrack::Track(track) = item && removed.contains(&track.uuid) {
                 delta -= track_length(track);
             }
         }
         let skew = if result.tuning_mode == TuningMode::DiffPair && lengths.len() == 2 {
-            for item in board.tracks.iter() {
+            for item in &board.tracks {
                 if let BoardTrack::Track(track) = item && let Some(total) = lengths.get_mut(&track.net) {
                     *total += track_length(track);
                 }

@@ -32,16 +32,25 @@ pub struct BoardProject {
 }
 
 pub fn set_project(board: &mut Board, path: &Path) {
+    set_project_from(board, path, None);
+}
+
+pub fn set_project_from(board: &mut Board, path: &Path, open: Option<&ProjectFile>) {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let project_path = path.with_extension("kicad_pro");
-    let project_file = match fs::read_to_string(&project_path) {
-        Ok(text) => ProjectFile::load(&text).ok(),
-        Err(_) => {
-            let legacy = project_path.with_extension("pro");
-            fs::read_to_string(&legacy).ok().map(|text| ProjectFile::migrate_from_legacy(&text, &legacy))
+    let read = if open.is_some() {
+        None
+    } else {
+        match fs::read_to_string(&project_path) {
+            Ok(text) => ProjectFile::load(&text).ok(),
+            Err(_) => {
+                let legacy = project_path.with_extension("pro");
+                fs::read_to_string(&legacy).ok().map(|text| ProjectFile::migrate_from_legacy(&text, &legacy))
+            }
         }
     };
-    let net_settings = NetSettings::load(project_file.as_ref(), &board.legacy);
+    let project_file = open.or(read.as_ref());
+    let net_settings = NetSettings::load(project_file, &board.legacy);
     let net_classes = board.nets.iter().map(|net| (net.clone(), net_settings.effective_net_class(net).name())).collect();
     let drills_of = |class: &crate::pcb::netclass::NetClass| (class.via_drill.value.or(net_settings.default_net_class.via_drill.value), class.uvia_drill.value.or(net_settings.default_net_class.uvia_drill.value));
     board.legacy.project_via_drills = std::iter::once("").chain(board.nets.iter().map(String::as_str)).filter_map(|net| {
@@ -52,7 +61,7 @@ pub fn set_project(board: &mut Board, path: &Path) {
     let vcs_short_hash = if vcs_hash == "no hash" { vcs_hash.clone() } else { vcs_hash[..8].to_string() };
     let vars = ProjectVars {
         name: project_path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(),
-        text_vars: project_text_vars(&path, project_file.as_ref()).into_iter().collect(),
+        text_vars: project_text_vars(&path, project_file).into_iter().collect(),
         vcs_hash,
         vcs_short_hash,
     };

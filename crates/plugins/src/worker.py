@@ -11,6 +11,7 @@ import importlib.abc
 import importlib.util
 import io
 import json
+import queue
 import shutil
 import struct
 import tempfile
@@ -22,9 +23,11 @@ LIMIT = 64 * 1024 * 1024
 
 to_host = os.fdopen(os.dup(1), "wb")
 sending = threading.Lock()
-from_host = os.fdopen(os.dup(0), "rb")
+from_host = os.dup(0)
+inbox = queue.SimpleQueue()
 os.dup2(2, 1)
 sys.stdin = open(os.devnull)
+os.dup2(sys.stdin.fileno(), 0)
 
 
 def plain(value):
@@ -46,11 +49,23 @@ def send(message):
         to_host.flush()
 
 
+def read(size):
+    data = bytearray()
+    while len(data) < size:
+        part = os.read(from_host, size - len(data))
+        if not part:
+            os._exit(0)
+        data += part
+    return bytes(data)
+
+
+def listen():
+    while True:
+        inbox.put(read(struct.unpack(">I", read(4))[0]))
+
+
 def receive():
-    header = from_host.read(4)
-    if len(header) < 4:
-        os._exit(0)
-    return json.loads(from_host.read(struct.unpack(">I", header)[0]))
+    return json.loads(inbox.get())
 
 
 class Log(io.TextIOBase):
@@ -687,6 +702,7 @@ def main():
     sys.path.insert(0, directory)
     log = Log()
     sys.stdout = sys.stderr = log
+    threading.Thread(target=listen, daemon=True).start()
     run = receive()["run"]
     if "seconds" in run:
         os.environ["KELVIN_RUN_DEADLINE"] = repr(time.time() + run["seconds"])

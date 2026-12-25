@@ -299,7 +299,7 @@ pub fn view(s: &State) -> Option<El> {
             .hover(c.hover).press(c.pressed)
             .motion(motion::FAST)
             .cursor(Cursor::Pointer)
-            .role("menuitemradio").checked(lit).label(name.clone())
+            .role("menuitemradio").checked(lit).label(name)
             .on_press(move |s: &mut State| {
                 if let Some(switcher) = s.appearance.switcher.as_mut() {
                     switcher.selected = index;
@@ -307,7 +307,7 @@ pub fn view(s: &State) -> Option<El> {
                 accept(s);
             })
             .child(el().w(space::DIALOG_PAD).children(lit.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
-            .child(Cut::Middle.text(name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(if lit { c.ink } else { c.ink_muted }))
+            .child(Cut::Middle.text(name).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(if lit { c.ink } else { c.ink_muted }))
             .child(spacer())
     });
     let panel = surface(c)
@@ -331,14 +331,14 @@ pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, valu
     let c = &s.theme.c;
     let empty = value.text.trim().is_empty();
     let label = match (empty, exists) {
-        (true, _) => idle.to_owned(),
-        (false, true) => "Overwrite".to_owned(),
-        (false, false) => "Save".to_owned(),
+        (true, _) => idle,
+        (false, true) => "Overwrite",
+        (false, false) => "Save",
     };
     let field = text_input(value, ty::LABEL)
         .color(c.ink)
         .key(format!("{key}-name"))
-        .label(placeholder.to_owned())
+        .label(placeholder)
         .placeholder(placeholder, c.ink_muted.alpha(0.7))
         .single_line()
         .grow(1.0)
@@ -375,7 +375,7 @@ pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, valu
                 .press(c.pressed)
                 .cursor(Cursor::Pointer)
                 .role("button")
-                .label(label.clone())
+                .label(label)
                 .on_press(move |s: &mut State| save(s))
                 .child(text(label).font(ty::LABEL_STRONG).color(if empty { c.ink_muted } else { c.ink })),
         )

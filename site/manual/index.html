@@ -26,7 +26,7 @@
 <h2 id="using-an-ai-agent-with-kelvin">Using an AI agent with Kelvin</h2>
 <p>AI is optional. You can design, check, and export a board without an agent, an account, or an internet connection. Kelvin has no built-in model and no built-in terminal. If you want an agent to help, pick one of three workflows:</p>
 <ul class="dots">
-<li><strong>Inside Kelvin (the agent bar):</strong> Press <code>Ctrl+J</code> to open the agent bar at the bottom of the canvas. Kelvin runs an agent already installed on your computer (<code>claude</code>, <code>codex</code>, or <code>droid</code>) against the open design and shows each proposed edit on the canvas for you to accept or reject. See <a href="/manual/ai/#the-agent-bar-inside-kelvin">The agent bar inside Kelvin</a>.</li>
+<li><strong>Inside Kelvin (the agent bar):</strong> Press <code>Ctrl+J</code> to open the agent bar at the bottom of the canvas. Kelvin runs an agent already installed on your computer (<code>claude</code>, <code>codex</code>, <code>droid</code>, or <code>opencode</code>) against the open design and shows each proposed edit on the canvas for you to accept or reject. See <a href="/manual/ai/#the-agent-bar-inside-kelvin">The agent bar inside Kelvin</a>.</li>
 <li><strong>From your own terminal or editor (MCP):</strong> Run Claude Code, Codex, Cursor, or another MCP client where you already work. Connect it to project files on disk with <code>kelvin mcp</code>, or connect it to the open window with <code>kelvin mcp --attach</code> so edits appear in Kelvin for review. See <a href="/manual/ai/#an-outside-agent-over-mcp">An outside agent over MCP</a>.</li>
 <li><strong>From a shell or CI (headless command line):</strong> Run scripts, checks, diffs, and exports with <code>kelvin do</code>, <code>kelvin ax</code>, and KiCad-compatible commands without opening the app. See <a href="/manual/ai/#the-headless-command-line">The headless command line</a> and <a href="/manual/command-line/">Command line</a>.</li>
 </ul>
@@ -35,6 +35,7 @@
 <tr><th scope="row"><a href="/manual/window/">The window</a></th><td>Projects and tabs, views, split view, the tool strip, panels, the command palette, menus, and view controls</td></tr>
 <tr><th scope="row"><a href="/manual/schematic/">Schematic editing</a></th><td>Placing symbols, wiring, labels, power, sheets, libraries, annotation, ERC, simulation, and updating the board</td></tr>
 <tr><th scope="row"><a href="/manual/board/">Board layout and routing</a></th><td>Placing footprints, moving and rotating, routing, vias, length tuning, the autorouter, zones, layers, and board setup</td></tr>
+<tr><th scope="row"><a href="/manual/3d/">3D view</a></th><td>Studio, Product and Hero stills, lighting, mask finish and glow</td></tr>
 <tr><th scope="row"><a href="/manual/checks/">Checks</a></th><td>DRC, ERC, and schematic parity in the Checks panel, markers, exclusions, and reports</td></tr>
 <tr><th scope="row"><a href="/manual/fabrication/">Fabrication output</a></th><td>Gerbers, drill files, placement, BOM, the fab bundle for JLCPCB, PCBWay, and OSH Park, 3D exports, and the Gerber viewer</td></tr>
 <tr><th scope="row"><a href="/manual/ai/">Working with AI</a></th><td>The agent bar inside Kelvin, outside agents over MCP, the headless command line, and review, accept, reject, and undo</td></tr>

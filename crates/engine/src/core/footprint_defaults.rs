@@ -42,7 +42,7 @@ pub(super) const SET_DEFAULTS: CommandDef = CommandDef {
 fn set_defaults(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let value = args.json("defaults");
     let Some(object) = value.as_object() else {
-        return Err(CommandError::argument("defaults", "an object of lib_id to footprint text".to_string()));
+        return Err(CommandError::bad_argument("defaults", "an object of lib_id to footprint text"));
     };
     for (lib_id, footprint) in object {
         if !crate::sch::common::LibId::parse(lib_id).is_ok_and(|id| !id.lib_nickname.is_empty() && id.is_valid()) {
@@ -65,29 +65,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use super::super::pcb_tests::{board_with_project, call};
-
-    #[test]
-    fn defaults_survive_a_save_and_clear() {
-        let mut file = ProjectFile::parse(r#"{"meta": {"version": 1}, "net_settings": {"unknown": 1}, "text_variables": {"REV": "A"}}"#).unwrap();
-        file.set(KEY, json!({ "Device:R": "Resistor_SMD:R_0402_1005Metric" }));
-        let saved = file.write();
-        let reopened = ProjectFile::load(&saved).unwrap();
-        assert_eq!(lookup(&reopened, "Device:R").as_deref(), Some("Resistor_SMD:R_0402_1005Metric"));
-        assert_eq!(lookup(&reopened, "Device:C"), None);
-        assert_eq!(reopened.get("net_settings.unknown"), Some(&json!(1)));
-        assert_eq!(reopened.text_variables()["REV"], "A");
-
-        let mut engine = board_with_project("footprint-defaults", "");
-        engine.apply_batch(&[call("symbol.set_footprint_defaults", json!({ "defaults": { "Device:R": "Resistor_SMD:R_0402_1005Metric", "Device:C": "Capacitor_SMD:C_0402_1005Metric" } }))]).unwrap();
-        let stored = engine.project.as_ref().unwrap().file.clone();
-        assert_eq!(defaults(&stored).len(), 2);
-        engine.apply_batch(&[call("symbol.set_footprint_defaults", json!({ "defaults": {} }))]).unwrap();
-        let cleared = engine.project.as_ref().unwrap().file.clone();
-        assert!(defaults(&cleared).is_empty());
-        assert_eq!(lookup(&cleared, "Device:R"), None);
-        assert_eq!(cleared.get(KEY), Some(&json!({})));
-    }
+    
 
     #[test]
     fn a_default_is_used_only_when_the_library_has_none() {

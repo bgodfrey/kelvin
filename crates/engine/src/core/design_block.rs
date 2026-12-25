@@ -12,6 +12,7 @@ mod apply_qa_tests;
 #[cfg(test)]
 mod tests;
 
+use crate::io_error::IoError;
 use crate::core::FileArg;
 use crate::core::{Effect, ReadScope};
 use std::path::PathBuf;
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use crate::design_block::library::{self, Libraries};
-use crate::design_block::{self as io, DesignBlock, DesignBlockError};
+use crate::design_block::{self as io, DesignBlock};
 use crate::kiid::Kiid;
 use crate::project::LibraryScope;
 use crate::sch::common::LibId;
@@ -228,8 +229,8 @@ fn layout_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     pcb::layout(&block)
 }
 
-pub(super) fn refused(error: DesignBlockError) -> CommandError {
-    CommandError::Refused(error.0)
+pub(super) fn refused(error: IoError) -> CommandError {
+    CommandError::Refused(error.into())
 }
 
 pub(super) fn libraries_of(commit: &Commit) -> Libraries {
@@ -268,7 +269,7 @@ pub(super) fn apply_details(block: &mut DesignBlock, args: &Args) -> Result<(), 
 }
 
 fn field_rows(value: &Value) -> Result<Vec<(String, String)>, CommandError> {
-    let bad = || CommandError::argument("fields", "a list of [name, value] pairs of strings".to_string());
+    let bad = || CommandError::bad_argument("fields", "a list of [name, value] pairs of strings");
     let rows = value.as_array().ok_or_else(bad)?;
     rows.iter()
         .map(|row| match row.as_array().map(Vec::as_slice) {
@@ -381,7 +382,7 @@ fn selection_document(commit: &Commit, ids: &[Kiid]) -> Result<DocId, CommandErr
     let doc = commit.find(first)?;
     for &id in ids {
         if commit.find(id)? != doc {
-            return Err(CommandError::argument("ids", "the items must be in one document".to_string()));
+            return Err(CommandError::bad_argument("ids", "the items must be in one document"));
         }
     }
     Ok(doc)
@@ -409,7 +410,7 @@ fn update_from_selection(commit: &mut Commit, args: &Args) -> Result<(), Command
 fn group_link(commit: &Commit, group: Kiid) -> Result<(DocId, LibId), CommandError> {
     let (doc, slot) = commit.design().find_one(group)?;
     let link = match commit.design().get(doc, slot) {
-        super::design::Item::Sch(crate::sch::screen::SchItem::Group(group)) => group.design_block.clone(),
+        super::design::Item::Sch(crate::sch::screen::SchItem::Group(group)) => group.design_block,
         super::design::Item::Board(super::pcb_item::BoardItem::Group(group)) => {
             group.lib_id.as_deref().and_then(|text| LibId::parse(text).ok())
         }
@@ -534,11 +535,11 @@ fn list_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 for name in names {
                     match found.load(&library.nickname, &name) {
                         Ok(block) => blocks.push(block_json(&block)),
-                        Err(error) => errors.push(error.0),
+                        Err(error) => errors.push(error.into()),
                     }
                 }
             }
-            Err(error) => errors.push(error.0),
+            Err(error) => errors.push(error.into()),
         }
     }
     Ok(json!({ "blocks": blocks, "errors": errors }))

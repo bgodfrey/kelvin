@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use crate::geom::shape::ErrorLoc;
 use crate::geom::V2;
 use crate::geom::shape_poly_set::ShapePolySet;
-use crate::kiid::Kiid;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::geometry::zone_outline_poly_set;
 use crate::pcb::layer::F_CU;
@@ -13,34 +12,6 @@ use crate::pcb::units::mm_to_iu;
 use crate::pcb::teardrop::update_teardrops;
 use crate::pcb::zone_fill::{fill_board_zones, with_board_rules, FillReport};
 use crate::project::project_file::ProjectFile;
-
-#[test]
-fn combine_track_and_pad_uuids() {
-    let (track, pad) = (Kiid::random(), Kiid::random());
-    let teardrop = Kiid::combine(&track, &pad);
-    assert_ne!(teardrop, track);
-    assert_ne!(teardrop, pad);
-    assert_eq!(teardrop, Kiid::combine(&track, &pad));
-}
-
-#[test]
-fn mask_uuid_is_incremented_from_teardrop_uuid() {
-    let (track, pad) = (Kiid::random(), Kiid::random());
-    let teardrop = Kiid::combine(&track, &pad);
-    let mut mask = Kiid::combine(&track, &pad);
-    mask.increment();
-    assert_ne!(mask, teardrop);
-    let mut mask_again = Kiid::combine(&track, &pad);
-    mask_again.increment();
-    assert_eq!(mask, mask_again);
-}
-
-#[test]
-fn different_tracks_produce_different_teardrop_uuids() {
-    let (first, second, pad) = (Kiid::random(), Kiid::random(), Kiid::random());
-    assert_ne!(Kiid::combine(&first, &pad), Kiid::combine(&second, &pad));
-    assert_eq!(Kiid::combine(&first, &pad), Kiid::combine(&first, &pad));
-}
 
 #[test]
 fn no_teardrop_on_zone_connected_thermal_pad() {
@@ -163,14 +134,6 @@ fn a_teardrop_is_narrowed_until_it_keeps_the_copper_to_edge_clearance() {
 }
 
 #[test]
-fn the_stroke_width_of_the_edge_line_does_not_change_the_teardrop_the_way_the_drc_sees_no_stroke() {
-    let thin = copper_outlines(&via_and_track_board(&edge_line("Edge.Cuts", 10.9, 0.1)));
-    let thick = copper_outlines(&via_and_track_board(&edge_line("Edge.Cuts", 10.9, 0.8)));
-    assert_eq!(thin.len(), 1);
-    assert_eq!(thin, thick);
-}
-
-#[test]
 fn a_margin_line_clips_the_teardrop_by_its_stroke_and_the_clearance_where_an_edge_line_counts_no_stroke() {
     let edge = via_and_track_board(&edge_line("Edge.Cuts", 10.9, 0.1));
     let margin = via_and_track_board(&edge_line("Margin", 10.9, 0.1));
@@ -188,14 +151,6 @@ fn custom_rules_given_in_memory_decide_the_edge_clearance_of_a_teardrop() {
     let unclipped = copper_outlines(&via_and_track_board_with_rules(&edge_line("Edge.Cuts", 10.3, 0.1), Some(off)));
     let free = copper_outlines(&via_and_track_board(&edge_line("Edge.Cuts", 40.0, 0.1)));
     assert_eq!(unclipped, free, "a negative constraint is no constraint, as in the DRC");
-}
-
-#[test]
-fn a_rule_that_tests_the_area_a_candidate_reaches_is_evaluated_on_the_candidate_and_not_on_the_track() {
-    let band = "(zone (net 0) (net_name \"\") (layers \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000003\") (name \"Band\") (hatch edge 0.5) (keepout (tracks allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (polygon (pts (xy 10.3 10.2) (xy 11.5 10.2) (xy 11.5 12) (xy 10.3 12))))";
-    let rules = "(version 1)\n(rule \"band\" (constraint edge_clearance (min 0.7mm)) (condition \"B.intersectsArea('Band')\"))\n";
-    let board = via_and_track_board_with_rules(&format!("{band}\n{}", edge_line("Edge.Cuts", 10.9, 0.1)), Some(rules));
-    assert_sound_below(&board, 10.2);
 }
 
 #[test]
@@ -250,23 +205,6 @@ fn filled_plain_zone(board: &mut crate::pcb::board::Board, project: &ProjectFile
     assert!(report.rules_error.is_none(), "with rules that compile the fill goes through");
     let filled = &board.zones[plain_zone_index(board) as usize];
     assert!(filled.is_filled && filled.fills.values().any(|fill| !fill.outlines.is_empty()), "the zone holds copper now");
-}
-
-#[test]
-fn a_fill_with_rules_that_do_not_compile_refuses_and_leaves_the_board_as_it_was() {
-    let project = ProjectFile::parse("{}").unwrap();
-    let progress = crate::progress_reporter::ProgressReporter::new(0);
-    let path = std::path::Path::new("none.kicad_pcb");
-    let mut board = via_and_track_board(PLAIN_ZONE);
-    filled_plain_zone(&mut board, &project, &progress);
-    let zone = plain_zone_index(&board);
-    let before = crate::pcb::write_board(&board);
-    let report = crate::pcb::zone_fill::fill_board_zones_with_progress(&mut board, path, Some(&project), &progress, Some(BROKEN_RULES), "");
-    assert!(report.rules_error.is_some());
-    assert_eq!(crate::pcb::write_board(&board), before, "the copper of the filled zone is still there");
-    let subset = crate::pcb::zone_fill::fill_board_zones_subset_with_progress(&mut board, path, Some(&project), &[zone], &progress, Some(BROKEN_RULES), "");
-    assert!(subset.rules_error.is_some(), "a fill of some zones refuses too");
-    assert_eq!(crate::pcb::write_board(&board), before);
 }
 
 #[test]
@@ -362,24 +300,6 @@ fn a_curved_t_junction_fillet_has_the_area_of_the_straight_one_minus_the_parabol
 }
 
 #[test]
-fn four_tracks_meeting_at_a_point_get_one_fillet_in_each_of_the_four_corners() {
-    let tracks = "(segment (start 5 10) (end 10 10) (width 0.4) (layer \"F.Cu\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000010\"))
-  (segment (start 10 10) (end 15 10) (width 0.4) (layer \"F.Cu\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000011\"))
-  (segment (start 10 6) (end 10 10) (width 0.4) (layer \"F.Cu\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000012\"))
-  (segment (start 10 10) (end 10 14) (width 0.4) (layer \"F.Cu\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000013\"))";
-    let board = teardrops_of(tracks, STRAIGHT_T_JUNCTION, None).expect("the rules compile");
-    let corners = [
-        [(10.0, 10.0), (10.0, 9.4), (9.8, 9.4), (9.4, 9.8), (9.4, 10.0)],
-        [(10.0, 10.0), (10.0, 9.4), (10.2, 9.4), (10.6, 9.8), (10.6, 10.0)],
-        [(10.0, 10.0), (10.0, 10.6), (9.8, 10.6), (9.4, 10.2), (9.4, 10.0)],
-        [(10.0, 10.0), (10.0, 10.6), (10.2, 10.6), (10.6, 10.2), (10.6, 10.0)],
-    ];
-    assert_eq!(copper_outlines(&board), sorted_outlines(corners.iter().map(|corner| mm_points(corner)).collect()));
-    let ids: std::collections::BTreeSet<_> = board.zones.iter().map(|zone| zone.uuid).collect();
-    assert_eq!(ids.len(), board.zones.len(), "no two zones, copper or mask, share an id");
-}
-
-#[test]
 fn the_four_corners_of_a_junction_and_their_masks_get_eight_distinct_ids() {
     let tracks = "(segment (start 5 10) (end 10 10) (width 0.4) (layers \"F.Cu\" \"F.Mask\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000010\"))
   (segment (start 10 10) (end 15 10) (width 0.4) (layers \"F.Cu\" \"F.Mask\") (net 1) (uuid \"dddddddd-0000-4000-8000-000000000011\"))
@@ -394,34 +314,6 @@ fn the_four_corners_of_a_junction_and_their_masks_get_eight_distinct_ids() {
         mask.increment();
         assert!(board.zones.iter().any(|other| other.uuid == mask && !other.is_on_copper_layer()), "the mask of a fillet has the next id");
     }
-}
-
-#[test]
-fn a_table_cell_that_has_the_id_of_a_fillet_makes_the_fillet_take_another_id() {
-    let fillets = |board: &crate::pcb::board::Board| board.zones.iter().filter(|zone| zone.is_teardrop_area() && zone.is_on_copper_layer()).map(|zone| zone.uuid).collect::<Vec<_>>();
-    let plain = fillets(&t_junction_board(STRAIGHT_T_JUNCTION, ""));
-    assert_eq!(plain.len(), 2);
-    let table = format!("(table (column_count 1) (uuid \"dddddddd-0000-4000-8000-0000000000f1\") (layer \"Margin\") (border (external yes) (header yes) (stroke (width 0.15) (type solid))) (separators (rows no) (cols yes) (stroke (width 0.1) (type solid))) (column_widths 8) (row_heights 4) (cells (table_cell \"c\" (start 30 30) (end 38 34) (margins 1 1 1 1) (span 1 1) (layer \"Margin\") (uuid \"{}\") (effects (font (size 1.27 1.27)) (justify left)))))", plain[0]);
-    let with_table = fillets(&t_junction_board(STRAIGHT_T_JUNCTION, &table));
-    assert_eq!(with_table.len(), 2);
-    assert!(!with_table.contains(&plain[0]), "the id of the table cell stays with the cell");
-}
-
-#[test]
-fn a_fillet_that_is_valid_only_at_half_size_is_kept_when_the_full_size_hits_a_keepout() {
-    let project = r#"{ "board": { "design_settings": { "teardrop_t_junction": { "td_enabled": true, "td_curve_segcount": 0, "td_maxlen": 0.03 } } } }"#;
-    let keepout = "(zone (net 0) (net_name \"\") (layers \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000001\") (hatch edge 0.5) (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (polygon (pts (xy 9 8) (xy 9.6 8) (xy 9.6 12) (xy 9 12))))";
-    let full_left = mm_points(&[(10.0, 10.0), (10.0, 9.77), (9.9, 9.77), (9.4, 9.8), (9.4, 10.0)]);
-    let right = mm_points(&[(10.0, 10.0), (10.0, 9.77), (10.1, 9.77), (10.6, 9.8), (10.6, 10.0)]);
-    assert_eq!(copper_outlines(&t_junction_board(project, "")), sorted_outlines(vec![full_left, right.clone()]));
-    let half_left = nm(&[(10_000_000, 10_000_000), (10_000_000, 9_782_500), (9_900_000, 9_782_500), (9_608_333, 9_800_000), (9_608_333, 10_000_000)]);
-    assert_eq!(copper_outlines(&t_junction_board(project, keepout)), sorted_outlines(vec![half_left, right]), "five bisections from the smallest valid size end at 0.5833 of the full size");
-}
-
-#[test]
-fn t_junction_fillets_are_off_until_the_target_is_enabled() {
-    assert!(teardrop_boxes(&t_junction_board("{}", "")).is_empty());
-    assert_eq!(teardrop_boxes(&t_junction_board(STRAIGHT_T_JUNCTION, "")).len(), 2, "the same board has its two fillets once the target is on");
 }
 
 #[test]

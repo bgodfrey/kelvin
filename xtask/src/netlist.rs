@@ -4,6 +4,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::fs;
 
+use kelvin_engine::io_error::IoError;
 use kelvin_engine::jobs::SchNetlistFormat;
 use crate::fs_util::{corpus_name, copy_writable, kicad_ref, oracle_dir};
 use crate::oracle_run::{is_known_failure, run_logged};
@@ -23,7 +24,7 @@ const FORMATS: [(&str, Option<SchNetlistFormat>); 9] = [
     (PYTHON_BOM, None),
 ];
 
-fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, String> {
+fn export(root: &Path, format: Option<SchNetlistFormat>) -> Result<String, IoError> {
     match format {
         Some(format) => sch::netlist::export_file(root, format, &[]),
         None => sch::netlist::export_python_bom(root),
@@ -170,7 +171,7 @@ fn work_root() -> PathBuf {
 }
 
 fn root_forms(root: &Path) -> [String; 3] {
-    let root = root.to_string_lossy().to_string();
+    let root = root.to_string_lossy();
     [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")]
 }
 
@@ -211,7 +212,7 @@ fn lexical_normalize(path: &Path) -> PathBuf {
 }
 
 fn oracle(root: &Path, format: &str) -> Result<Option<String>, String> {
-    let relative = root.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file".to_string())?;
+    let relative = root.strip_prefix(kicad_ref()).map_err(|_| "not a corpus file")?;
     let out = oracle_dir("netlist").join(format).join(relative).with_extension(format!("kicad_sch.{format}"));
     let failed = out.with_extension(format!("{format}.failed"));
     if failed.exists() {
@@ -300,7 +301,7 @@ fn mirror_corpus() -> Result<(), String> {
                 continue;
             }
             let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            let size = entry.metadata().map_or(0, |m| m.len());
             if SKIPPED_EXTENSIONS.contains(&extension.as_str()) || size > 8_000_000 {
                 continue;
             }
@@ -313,7 +314,7 @@ fn mirror_corpus() -> Result<(), String> {
 }
 
 pub(crate) fn normalize(text: &str, root: &Path) -> String {
-    let root = root.to_string_lossy().to_string();
+    let root = root.to_string_lossy();
     let forms = [root.replace('/', "\\").replace('\\', "\\\\"), root.replace('/', "\\"), root.replace('\\', "/")];
     let mut out = String::with_capacity(text.len());
     for line in text.lines() {

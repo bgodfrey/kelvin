@@ -92,7 +92,7 @@ fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static st
     let points = |chain: &Option<kelvin_engine::pcb::polyline::LineChain>| chain.as_ref().map(|c| c.points.clone());
     let near = |a: [i64; 3], b: [i64; 3]| a.iter().zip(b).all(|(x, y)| (0..=1).contains(&(y - x)));
     let range = |r: &MinOptMax<i64>| [r.min, r.opt, r.max];
-    let skew = |r: &MinOptMax<i32>| [r.min as i64, r.opt as i64, r.max as i64];
+    let skew = |r: &MinOptMax<i32>| [i64::from(r.min), i64::from(r.opt), i64::from(r.max)];
     let fields: [(&'static str, bool); 16] = [
         ("origin", before.origin == after.origin),
         ("end", before.end == after.end),
@@ -188,7 +188,7 @@ fn file_tunings(path: &Path, board: &Board) -> HashMap<Kiid, i64> {
             TuningMode::DiffPairSkew => {
                 let Some(point) = pattern.base_line_coupled.as_ref().and_then(|chain| chain.points.first()) else { continue };
                 let hits = world.hit_test(World::ROOT, *point);
-                let coupled = hits.items.iter().filter_map(|entry| entry.stored()).find(|id| {
+                let coupled = hits.items.iter().filter_map(kelvin_engine::router::pns_itemset::SetEntry::stored).find(|id| {
                     let item = world.item(*id);
                     (item.kind() == SEGMENT_T || item.kind() == ARC_T) && item.net() == coupled_net
                 });
@@ -483,7 +483,7 @@ fn measure_board(path: &Path, work: &Path, script: &Path, tolerance: i64) -> Res
     engine.save().map_err(|error| format!("Kelvin does not save it: {error}"))?;
     let (before, after) = (pcbnew_lengths(&original, script)?, pcbnew_lengths(&rebuilt, script)?);
     let mut measured = Measured { pattern: (0, 0), other: (0, 0), differing: Vec::new() };
-    for name in before.keys().chain(after.keys()).collect::<std::collections::BTreeSet<_>>() {
+    for name in before.keys().chain(after.keys()) {
         let (a, b) = (before.get(name).copied().unwrap_or(0), after.get(name).copied().unwrap_or(0));
         let same = (a - b).abs() <= tolerance;
         let tally = if tuned.contains(name) { &mut measured.pattern } else { &mut measured.other };

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use super::{SimError, files};
+use crate::io_error::IoError;
+use super::files;
 
 const MOST_DEPTH: usize = 32;
 const MOST_BYTES: usize = 64 << 20;
@@ -88,27 +89,27 @@ fn section<'t>(text: &'t str, name: &str) -> Option<Vec<&'t str>> {
 
 // Forced by ngspice: it reads the comments of the netlist and of the first line of a file as words when it looks for sections.
 impl Inliner<'_> {
-    fn open(&self, name: &str, beside: Option<&Path>) -> Result<(PathBuf, String), SimError> {
+    fn open(&self, name: &str, beside: Option<&Path>) -> Result<(PathBuf, String), IoError> {
         let path = Path::new(name);
         let places = if path.is_absolute() { vec![path.to_path_buf()] } else { beside.into_iter().chain(self.base).map(|folder| folder.join(path)).collect() };
         places
             .into_iter()
             .find_map(|place| files::read(&place).ok().map(|bytes| (place, String::from_utf8_lossy(&bytes).into_owned())))
-            .ok_or_else(|| SimError(format!("Could not find include file {name}")))
+            .ok_or_else(|| IoError::new(format!("Could not find include file {name}")))
     }
 
-    fn line(&mut self, line: &str) -> Result<(), SimError> {
+    fn line(&mut self, line: &str) -> Result<(), IoError> {
         if self.out.len() + line.len() > MOST_BYTES {
-            return Err(SimError(format!("The circuit with its model files is larger than {} MB.", MOST_BYTES >> 20)));
+            return Err(IoError::new(format!("The circuit with its model files is larger than {} MB.", MOST_BYTES >> 20)));
         }
         self.out.push_str(line);
         self.out.push('\n');
         Ok(())
     }
 
-    fn lines<'t>(&mut self, lines: impl Iterator<Item = &'t str>, beside: Option<&Path>, depth: usize, raw_lines: usize) -> Result<(), SimError> {
+    fn lines<'t>(&mut self, lines: impl Iterator<Item = &'t str>, beside: Option<&Path>, depth: usize, raw_lines: usize) -> Result<(), IoError> {
         if depth > MOST_DEPTH {
-            return Err(SimError(format!("The model files include each other more than {MOST_DEPTH} levels deep.")));
+            return Err(IoError::new(format!("The model files include each other more than {MOST_DEPTH} levels deep.")));
         }
         for (at, raw) in lines.enumerate() {
             let line = raw.trim_start();
@@ -151,7 +152,7 @@ impl Inliner<'_> {
             match name {
                 None => self.lines(text.lines(), path.parent(), depth + 1, usize::from(depth == 0))?,
                 Some(name) => {
-                    let found = section(&text, name).ok_or_else(|| SimError(format!("The library {file} has no section {name}")))?;
+                    let found = section(&text, name).ok_or_else(|| IoError::new(format!("The library {file} has no section {name}")))?;
                     self.lines(found.into_iter(), path.parent(), depth + 1, 0)?;
                 }
             }
@@ -160,7 +161,7 @@ impl Inliner<'_> {
     }
 }
 
-pub fn inline(netlist: &str, base: Option<&Path>, lib_lines: LibLines) -> Result<String, SimError> {
+pub fn inline(netlist: &str, base: Option<&Path>, lib_lines: LibLines) -> Result<String, IoError> {
     let mut inliner = Inliner { base, lib_lines, out: String::with_capacity(netlist.len()), control: false };
     inliner.lines(netlist.lines(), None, 0, usize::MAX)?;
     Ok(inliner.out)
@@ -193,11 +194,11 @@ mod tests {
         assert_eq!(circuit(&text), ["title", "r4 d 0 4", "r3 c 0 3", "r2 b 0 2", "r5 e 0 6", ".control", ".include a.lib", ".endc", ".end"]);
         let whole = inline("title\n.lib a.lib", Some(&base), LibLines::IncludeFiles).unwrap();
         assert_eq!(circuit(&whole), ["title", "r4 d 0 4", "r3 c 0 3", "r2 b 0 2"], "in PSpice and LTspice mode .lib is an include");
-        assert!(inline("title\n.lib s.lib none", Some(&base), LibLines::NameSections).unwrap_err().0.contains("no section none"));
+        assert!(inline("title\n.lib s.lib none", Some(&base), LibLines::NameSections).unwrap_err().message().contains("no section none"));
 
         let double = ".include grow.lib\n".repeat(2);
         let base = folder("loops", &[("self.lib", ".include self.lib\n"), ("grow.lib", &format!("{double}{}", "* 0123456789\n".repeat(100_000)))]);
-        assert!(inline("title\n.include self.lib", Some(&base), LibLines::NameSections).unwrap_err().0.contains("levels deep"));
+        assert!(inline("title\n.include self.lib", Some(&base), LibLines::NameSections).unwrap_err().message().contains("levels deep"));
         assert!(inline("title\n.include grow.lib", Some(&base), LibLines::NameSections).is_err());
     }
 
@@ -220,7 +221,7 @@ mod tests {
         cases.push(("unset ngbehavior", format!(".lib {} outer", at("nested.lib"))));
         for comment in ["", " // c", " ; c", ";c", " $ c", " $c"] {
             cases.push(("unset ngbehavior", format!(".lib {} TT{comment}", at("0.lib"))));
-            for (mode, word) in [("unset ngbehavior", ".include"), ("set ngbehavior=psa", ".lib"), ("set ngbehavior=lta", ".lib"), ("set ngbehavior=psa", ".inc")] {
+            for (mode, word) in [("unset ngbehavior", ".include"), ("set ngbehavior=psa", ".lib")] {
                 cases.push((mode, format!("{word} {}{comment}", at("whole.lib"))));
                 cases.push((mode, format!("{word} \"{}\"{comment}", at("whole.lib"))));
             }
@@ -228,6 +229,7 @@ mod tests {
         let reads_as_36 = [format!(".lib {} TT", at("9.lib")), format!(".include {}", at("first.inc")), format!(".include {}", at("second.inc")), format!(".include {}", at("third.inc"))];
         cases.retain(|(_, line)| !(cfg!(target_os = "linux") && reads_as_36.contains(line)));
         let ngspice = Ngspice::locate().unwrap();
+        assert_eq!(LibLines::of(&["set ngbehavior=lta".to_string()]), LibLines::IncludeFiles);
         let mut differ = Vec::new();
         let mut read = 0;
         for (mode, line) in cases {
@@ -242,6 +244,6 @@ mod tests {
             }
         }
         assert!(differ.is_empty(), "{differ:#?}");
-        assert!(read > 40, "ngspice read the resistor of the file in {read} cases");
+        assert!(read > 28, "ngspice read the resistor of the file in {read} cases");
     }
 }

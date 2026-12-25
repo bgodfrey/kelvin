@@ -175,7 +175,6 @@ impl State {
         if copy {
             return self.say(Kind::Info, "Saved a copy", board.display().to_string());
         }
-        let board = board.clone();
         let project: Option<PathBuf> = written.iter().find(|file| file.extension().is_some_and(|extension| extension == "kicad_pro")).cloned();
         self.keep_view = Some(View::Board);
         match project {

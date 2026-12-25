@@ -84,7 +84,7 @@ fn build(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let dir = library_dir(commit.design(), nickname)?;
     let mut params = def.params();
     let Value::Object(values) = args.json("values") else {
-        return Err(CommandError::argument("values", "values is an object of Page/name to text".to_string()));
+        return Err(CommandError::bad_argument("values", "values is an object of Page/name to text"));
     };
     for (key, value) in values {
         let Some(param) = params.list.iter_mut().find(|param| format!("{}/{}", param.page, param.name) == *key) else {

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_track_width.cpp.
 
+use crate::pcb::board::indices;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
@@ -11,7 +12,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::TrackWidth) || !run.engine.has_rules_for_constraint_type(DrcConstraintType::TrackWidth) {
         return true;
     }
-    let tracks: Vec<u32> = (0..run.board.board.tracks.len() as u32).collect();
+    let tracks: Vec<u32> = indices(&run.board.board.tracks).collect();
     run.for_each_unit(&tracks, |run, &index| {
         if !run.report_progress_every(index as usize, run.board.board.tracks.len(), 250) {
             return;

@@ -79,12 +79,12 @@ fn test_zone_layer(run: &mut DrcRun, zone: ItemId, layer: PcbLayerId) {
     let zone_net = zone.net(pcb).unwrap_or(0);
     let zone_bbox = board.bounding_box(zone);
     let layer_name = pcb.layer_name(layer);
-    for (f, footprint) in pcb.footprints.iter().enumerate() {
-        for (p, pad) in footprint.pads.iter().enumerate() {
+    for (f, footprint) in (0..).zip(pcb.footprints.iter()) {
+        for (p, pad) in (0..).zip(footprint.pads.iter()) {
             if run.is_error_limit_exceeded(DrcCode::StarvedThermal) {
                 return;
             }
-            let pad_item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
+            let pad_item = ItemId::Pad { footprint: f, pad: p };
             if pad.net != zone_net || pad.net <= 0 {
                 continue;
             }

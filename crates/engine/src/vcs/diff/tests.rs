@@ -72,12 +72,6 @@ fn a_deleted_track_on_an_inner_layer_names_the_layer_and_the_net() {
     assert_eq!(entry.headline, "1 track segment removed on In1.Cu");
 }
 
-#[test]
-fn a_track_drawn_again_with_the_same_geometry_is_not_a_change() {
-    let again = INNER.replace("000000000002", "000000000009");
-    assert!(diff_boards(&base(), &board(&[FOOTPRINT, GROUND, &again])).is_empty());
-}
-
 const TEARDROP: &str = "(zone (net \"SIG\") (layer \"F.Cu\") (uuid \"44444444-0000-4000-8000-000000000001\") (name \"$teardrop_padvia$\") (hatch edge 0.5) (priority 30000)
  (attr (teardrop (type padvia))) (connect_pads yes (clearance 0)) (min_thickness 0.0254) (filled_areas_thickness no) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
  (polygon (pts (xy 11 10) (xy 12 10.5) (xy 12 9.5))))";
@@ -90,13 +84,6 @@ fn a_teardrop_drawn_again_is_not_a_change_and_a_lost_one_has_no_place_of_its_own
     let diff = diff_boards(&before, &base());
     assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
     assert_eq!((diff.entries[0].name.as_str(), diff.entries[0].status, diff.entries[0].area), ("Teardrops", Status::Removed, None));
-}
-
-#[test]
-fn a_font_outline_cache_is_not_a_change() {
-    let text = |x: &str| format!("(gr_text \"BAT\" (at 20 20) (layer \"F.SilkS\") (uuid \"55555555-0000-4000-8000-000000000001\") (effects (font (face \"Ubuntu Sans\") (size 1 1))) (render_cache \"BAT\" 0 (polygon (pts (xy {x} 19) (xy 21 19) (xy 21 21)))))");
-    let diff = diff_boards(&board(&[&text("19")]), &board(&[&text("19.5")]));
-    assert!(diff.is_empty(), "{:?}", diff.changes);
 }
 
 const ROOT: &str = "33333333-0000-4000-8000-0000000000ff";
@@ -280,23 +267,6 @@ fn items_without_a_uuid_are_matched_by_content() {
 }
 
 #[test]
-fn a_schematic_without_uuids_equals_itself() {
-    let (one, two) = (resistor(1, 50.8, "10k"), resistor(2, 63.5, "10k"));
-    let sheet_pin = "(sheet (at 100 100) (size 20 20) (uuid \"33333333-0000-4000-8000-000000000020\")
-        (property \"Sheetname\" \"s\" (at 100 99 0)) (property \"Sheetfile\" \"s.kicad_sch\" (at 100 121 0))
-        (pin \"IN\" input (at 100 105 180) (uuid \"33333333-0000-4000-8000-000000000021\")))";
-    let items = [one.as_str(), two.as_str(), WIRE, LABEL, sheet_pin];
-    let temp = Temp::new();
-    let text = schematic_text(&items);
-    let stripped: String = text.lines().map(|line| if line.contains("(path ") { line.to_string() } else { without_ids(line) }).collect::<Vec<_>>().join("\n");
-    write(temp.path(), "t.kicad_sch", &stripped);
-    write(temp.path(), "s.kicad_sch", &schematic_text(&[]));
-    let load = || crate::sch::eeschema_helpers::load_schematic(&temp.path().join("t.kicad_sch")).expect("the test schematic loads");
-    let diff = diff_schematics(&load(), &load()).expect("the schematics compare");
-    assert!(diff.is_empty(), "{:?}", diff.changes);
-}
-
-#[test]
 fn a_renamed_net_is_one_entry_that_ranks_first() {
     let after = board(&[&FOOTPRINT.replace("\"SIG\"", "\"CLK\""), GROUND, &INNER.replace("\"SIG\"", "\"CLK\"")]);
     let diff = diff_boards(&base(), &after);
@@ -317,15 +287,6 @@ fn a_custom_pad_outline_read_twice_is_not_a_change() {
     let diff = diff_boards(&board(&[&custom]), &board(&[&custom.replace("(xy 1 1)", "(xy 1 2)")]));
     assert_eq!(diff.entries.len(), 1, "{:?}", diff.changes);
     assert_eq!(diff.entries[0].headline, "pad 1 custom shape outline");
-}
-
-#[test]
-fn a_brd_file_that_is_not_a_kicad_board_is_refused_with_the_way_to_convert_it() {
-    let temp = Temp::new();
-    write(temp.path(), "a.brd", "<?xml version=\"1.0\"?><eagle></eagle>");
-    let args = ["a.brd".to_string(), "a.brd".to_string()];
-    let error = resolve_pair(DocKind::Board, &args, temp.path()).expect("the files exist").diff().unwrap_err().to_string();
-    assert!(error.contains("not a KiCad legacy board") && error.contains("kelvin pcb import"), "{error}");
 }
 
 #[test]

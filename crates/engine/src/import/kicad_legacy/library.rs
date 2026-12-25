@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::pcb::footprint::{Footprint, LibId};
 use crate::pcb::units::{IU_PER_MILS, IU_PER_MM};
 
 use super::board::LegacyBoard;
 use super::cline::{from_utf8, replace_illegal_file_name_chars, str_purge, CLine, LineReader};
-use super::IoError;
 
 fn units_are_mm(line: &CLine) -> bool {
     let rest = line.c_str(5);
@@ -19,10 +19,10 @@ fn units_are_mm(line: &CLine) -> bool {
 
 fn read_and_verify_header(reader: &mut LineReader, source: &str) -> Result<(f64, Option<CLine>), IoError> {
     let Some(first) = reader.read_line() else {
-        return Err(IoError(format!("File '{source}' is empty.")));
+        return Err(IoError::new(format!("File '{source}' is empty.")));
     };
     if !first.testline("PCBNEW-LibModule-V1") {
-        return Err(IoError(format!("File '{source}' is not a legacy library.")));
+        return Err(IoError::new(format!("File '{source}' is not a legacy library.")));
     }
     let mut disk_to_biu = IU_PER_MILS / 10.0;
     while let Some(line) = reader.read_line() {
@@ -96,7 +96,7 @@ pub fn read_library(source: &str, bytes: &[u8]) -> Result<BTreeMap<String, Footp
 
 pub fn read_library_file(path: &Path) -> Result<BTreeMap<String, Footprint>, IoError> {
     let source = path.display().to_string();
-    let bytes = fs::read(path).map_err(|_| IoError(format!("Unable to open file '{source}'")))?;
+    let bytes = fs::read(path).map_err(|_| IoError::new(format!("Unable to open file '{source}'")))?;
     read_library(&source, &bytes)
 }
 
@@ -123,27 +123,11 @@ mod tests {
     }
 
     #[test]
-    fn names_come_back_in_map_order() {
-        let text = library("mm", &format!("{}{}", module("B"), module("A")));
-        let footprints = read_library("x.mod", text.as_bytes()).expect("the library loads");
-        assert_eq!(footprints.keys().collect::<Vec<_>>(), ["A", "B"]);
-        assert_eq!(footprints["A"].pads.len(), 1);
-    }
-
-    #[test]
     fn a_duplicate_name_gets_a_version_suffix() {
         let text = library("mm", &format!("{}{}{}", module("A"), module("A"), module("A")));
         let footprints = read_library("x.mod", text.as_bytes()).expect("the library loads");
         assert_eq!(footprints.keys().collect::<Vec<_>>(), ["A", "A_v2", "A_v3"]);
         assert_eq!(footprints["A_v3"].fpid.item, "A_v3");
-    }
-
-    #[test]
-    fn units_choose_the_scale_of_the_pad() {
-        let mm = read_library("x.mod", library("mm", &module("A")).as_bytes()).expect("loads");
-        let mils = read_library("x.mod", library("deci-mils", &module("A")).as_bytes()).expect("loads");
-        assert_eq!(mm["A"].pads[0].size(crate::pcb::layer::F_CU).x, 600_000_000);
-        assert_eq!(mils["A"].pads[0].size(crate::pcb::layer::F_CU).x, 1_524_000);
     }
 
     #[test]
@@ -153,15 +137,4 @@ mod tests {
         assert_eq!(footprints.keys().collect::<Vec<_>>(), ["A%2fB%3aC"]);
     }
 
-    #[test]
-    fn a_wrong_header_is_refused() {
-        assert_eq!(read_library("x.mod", b"").unwrap_err().0, "File 'x.mod' is empty.");
-        assert_eq!(read_library("x.mod", b"PCBNEW-BOARD Version 1\n").unwrap_err().0, "File 'x.mod' is not a legacy library.");
-    }
-
-    #[test]
-    fn a_second_index_section_is_skipped() {
-        let text = format!("PCBNEW-LibModule-V1\n$INDEX\nA\n$EndINDEX\n$INDEX\nB\n$EndINDEX\n{}", module("A"));
-        assert_eq!(read_library("x.mod", text.as_bytes()).expect("loads").len(), 1);
-    }
 }

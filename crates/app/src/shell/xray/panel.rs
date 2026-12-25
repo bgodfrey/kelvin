@@ -52,7 +52,7 @@ pub(super) fn line(said: String, c: &Colors) -> El {
 }
 
 pub(super) fn plain_button(k: &Kit, key: &str, label: &str, press: impl Fn(&mut State) + 'static) -> El {
-    Button::new(label.to_string()).variant(Weight::Secondary.variant()).control_size(ControlSize::Regular).on_press(press).build(k).key(key.to_string())
+    Button::new(label).variant(Weight::Secondary.variant()).control_size(ControlSize::Regular).on_press(press).build(k).key(key)
 }
 
 fn amounts(key: String) -> impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit {
@@ -78,13 +78,13 @@ pub(super) fn question(s: &State, k: &Kit, c: &Colors, asked: String, key: Strin
     let press = enter.clone();
     col()
         .gap(step::S1)
-        .child(text(asked.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap())
+        .child(text(&asked).font(ty::LABEL_STRONG).color(c.ink).wrap())
         .child(
             row()
                 .gap(step::S1H)
                 .items_center()
                 .child(input(s, key.clone(), asked, now, Some(AMOUNT_W), enter.clone(), c))
-                .child(text(unit.to_string()).font(ty::LABEL).color(c.ink))
+                .child(text(unit).font(ty::LABEL).color(c.ink))
                 .child(el().grow(1.0))
                 .child(plain_button(k, &format!("xray-use-{key}"), "Use", press)),
         )
@@ -92,7 +92,7 @@ pub(super) fn question(s: &State, k: &Kit, c: &Colors, asked: String, key: Strin
 }
 
 pub(super) fn state_line(c: &Colors, mark: El, said: &str) -> El {
-    row().key("xray-state").gap(step::S2).items_center().role("status").label(said.to_string()).child(mark).child(text(said.to_string()).font(ty::LABEL_STRONG).color(c.ink).wrap().shrink())
+    row().key("xray-state").gap(step::S2).items_center().role("status").label(said).child(mark).child(text(said).font(ty::LABEL_STRONG).color(c.ink).wrap().shrink())
 }
 
 pub(super) fn hollow(c: &Colors) -> El {
@@ -127,7 +127,7 @@ pub(super) fn unsure_supplies(s: &State, k: &Kit, c: &Colors) -> Vec<El> {
         let said = format!("X-ray does not know {what} {}, so {missed}.", net_said(s, &unsure.net));
         let answer = if stated { "Give the voltage" } else { "Pick the source" };
         let key = format!("xray-unsure-{}", unsure.net);
-        out.push(col().key(key.clone()).gap(step::S2).child(state_line(c, hollow(c), &said)).child(row().child(plain_button(k, &format!("{key}-answer"), answer, |s| s.ask_supply()))));
+        out.push(col().key(&key).gap(step::S2).child(state_line(c, hollow(c), &said)).child(row().child(plain_button(k, &format!("{key}-answer"), answer, |s| s.ask_supply()))));
     }
     out
 }

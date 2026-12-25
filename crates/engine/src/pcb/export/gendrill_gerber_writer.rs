@@ -236,7 +236,7 @@ impl<'a> GerberWriter<'a> {
             format!("{stem}-drl.gbr")
         });
         if crate::atomic_file::write(full_file_name, text.as_bytes()).is_err() {
-            reporter.report(format!("Error creating drill report file '{}'", native(&full_file_name)), Severity::Error);
+            reporter.report(format!("Error creating drill report file '{}'", native(full_file_name)), Severity::Error);
             return false;
         }
         true

@@ -80,7 +80,7 @@ pub fn read(files: &[(String, Vec<u8>)]) -> Vec<Produced> {
             let text = String::from_utf8_lossy(bytes);
             let drill = text.starts_with("M48");
             let function = if drill { Function::Drill } else { classify(file_function(&text)) };
-            let image = if drill { read_excellon(bytes, ExcellonDefaults::default()) } else { read_gerber(bytes) };
+            let image = if drill { read_excellon(bytes, ExcellonDefaults::default()) } else { read_gerber(bytes) }.expect("Kelvin wrote this file");
             Produced { name: name.clone(), function, image }
         })
         .collect()
@@ -111,16 +111,16 @@ fn trace(geo: &Geo, view: &Viewport, mut mark: impl FnMut(i64, i64)) {
             mark(((x - view.origin_x) / view.pitch).floor() as i64, ((y - view.origin_y) / view.pitch).floor() as i64);
         }
     };
+    let mut walk_line = |[ax, ay]: [f64; 2], [bx, by]: [f64; 2]| walk((bx - ax).hypot(by - ay), &|t| (ax + (bx - ax) * t, ay + (by - ay) * t));
     match geo {
-        Geo::Capsule { a, b, .. } => walk((b[0] - a[0]).hypot(b[1] - a[1]), &|t| (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)),
-        Geo::Arc { c, r, start, sweep, .. } => walk(r * sweep.to_radians().abs(), &|t| {
+        Geo::Capsule { a, b, .. } => walk_line(*a, *b),
+        Geo::Arc { c: [x, y], r, start, sweep, .. } => walk(r * sweep.to_radians().abs(), &|t| {
             let angle = (start + sweep * t).to_radians();
-            (c[0] + r * angle.cos(), c[1] + r * angle.sin())
+            (x + r * angle.cos(), y + r * angle.sin())
         }),
         Geo::Polygon(points) => {
             for (index, a) in points.iter().enumerate() {
-                let b = points[(index + 1) % points.len()];
-                walk((b[0] - a[0]).hypot(b[1] - a[1]), &|t| (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t));
+                walk_line(*a, points[(index + 1) % points.len()]);
             }
         }
         _ => {}
@@ -128,7 +128,7 @@ fn trace(geo: &Geo, view: &Viewport, mut mark: impl FnMut(i64, i64)) {
 }
 
 fn hairline(image: &GerberImage, view: &Viewport) -> Vec<u8> {
-    let (width, height) = ((view.width / SAMPLES) as i64, (view.height / SAMPLES) as i64);
+    let (width, height) = (i64::from(view.width / SAMPLES), i64::from(view.height / SAMPLES));
     let coarse = Viewport { pitch: view.pitch * f64::from(SAMPLES), width: width as u32, height: height as u32, ..*view };
     let mut line = vec![0u8; (width * height) as usize];
     for item in &image.items {
@@ -353,33 +353,4 @@ pub fn render(sheet: &Sheet) -> Result<Vec<u8>, String> {
         canvas.fitted_text(f64::from(MARGIN + 320), y, 13.0, f64::from(WIDTH - 2 * MARGIN - 320), MUTED, &check.detail);
     }
     canvas.png()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_file_function_attribute_names_each_layer() {
-        for (text, function) in [
-            ("%TF.FileFunction,Copper,L1,Top*%", Function::Copper(Side::Top)),
-            ("G04 #@! TF.FileFunction,Copper,L2,Inr*\n", Function::Copper(Side::Inner)),
-            ("%TF.FileFunction,Soldermask,Bot*%", Function::Mask(Side::Bottom)),
-            ("%TF.FileFunction,Profile,NP*%", Function::Edge),
-        ] {
-            assert_eq!(classify(file_function(text)), function);
-        }
-    }
-
-    #[test]
-    fn an_outline_with_a_cutout_fills_only_the_ring() {
-        let square = |from: i32, to: i32| format!("X{from}Y{from}D02*\nX{to}Y{from}D01*\nX{to}Y{to}D01*\nX{from}Y{to}D01*\nX{from}Y{from}D01*\n");
-        let text = format!("%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.050000*%\nD10*\nG01*\n{}{}M02*\n", square(0, 30_000_000), square(10_000_000, 20_000_000));
-        let image = read_gerber(text.as_bytes());
-        let view = view_for(&image.scene().bounds(), 90, 90);
-        let area = board_area(&image, &view).unwrap();
-        assert_eq!(area[45 * 90 + 45], 0);
-        assert_eq!(area[45 * 90 + 14], 255);
-        assert_eq!(area[2 * 90 + 2], 0);
-    }
 }

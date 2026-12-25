@@ -1,5 +1,7 @@
 # Progress
 
+[Studio rendering, model coverage, frame times and three failed blind trials](docs/progress/024-studio.md)
+
 ## 2026-12-20 · Tour and What’s New on main for 0.2.1
 
 What’s New opens with Optimize Tracks. Compare a 15.33 mm detour with the 12.70 mm replacement. Rotation is the second interactive preview. Commands appear only where they can run. The manual and release content match the new controls. Selecting a proposed track now highlights its own segment even when a fresh draft assigns new IDs. The workspace version is unchanged.

@@ -63,12 +63,12 @@ fn tuned_fields(design: &Design, path: &KiidPath, symbol: &Symbol, value: &str) 
     let input = symbol_model_input(&d, screen, loaded_symbol, sheet, current);
     let resolve = |text: &str, depth: i32| d.symbol_text(screen, loaded_symbol, &unescape_string(text), current, depth);
     let not_applied = |reason: String| CommandError::Refused(format!("Could not apply tuned value(s): {reason}"));
-    let mut model = lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut Reporter::default()).map_err(|error| not_applied(error.0))?.model;
+    let mut model = lib_mgr.create_symbol_model(input, Some(&resolve), 0, &mut Reporter::default()).map_err(|error| not_applied(error.into()))?.model;
     let Some(param) = model.get_tuner_param() else {
         return Err(not_applied(format!("{reference} is not tunable")));
     };
     let name = param.info.name.clone();
-    model.set_param_value_by_name(&name, value, Notation::Si).map_err(|error| not_applied(error.0))?;
+    model.set_param_value_by_name(&name, value, Notation::Si).map_err(|error| not_applied(error.into()))?;
     let mut fields: Vec<SimField> = symbol.fields.iter().map(|field| SimField::new(&field.name, &field.text.text)).collect();
     model.write_fields(&mut fields);
     Ok(fields)

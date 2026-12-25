@@ -5,6 +5,12 @@ use rune::{Key, KeyEvent, Mods, Tx};
 
 use super::*;
 
+const TINY_BOARD: &str = r#"(kicad_pcb (version 20241229) (generator "pcbnew") (generator_version "9.0")
+  (general (thickness 1.6)) (paper "A4")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0)) (net 0 ""))
+"#;
+
 fn press(s: &mut State, key: Key) {
     on_key(s, &KeyEvent { key, mods: Mods::default() }, &mut Tx::default());
 }
@@ -40,10 +46,11 @@ fn handle_unsaved_changes_saves_discards_or_stops_and_keeps_the_last_response() 
 fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_changes_first() {
     use crate::shell::View;
     use crate::shell::keymap::Action;
-    use crate::test_ref::pic_project as pic_path;
-    let path = std::path::Path::new(pic_path());
+    let dir = crate::test_ref::scratch("close-asks");
+    std::fs::write(dir.join("b.kicad_pcb"), TINY_BOARD).unwrap();
+    std::fs::write(dir.join("b.kicad_pro"), "{}").unwrap();
     let open = || {
-        let mut s = crate::shell::test_support::opened(path);
+        let mut s = crate::shell::test_support::opened(dir.join("b.kicad_pro"));
         s.set_view(View::Board);
         s.manager.shown = false;
         s
@@ -66,6 +73,7 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     s.set_view(View::Board3d);
     s.run(Action::QuitEditor);
     assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

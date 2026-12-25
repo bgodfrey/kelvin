@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use crate::geom::V2;
 use crate::geom::rtree::RTree;
@@ -143,7 +144,7 @@ impl PlaneMap {
         planes.iter().map(|key| self.copper[key].covers(at)).find(|&net| net > 0).unwrap_or(-1)
     }
 
-    pub(in crate::core) fn penalty(&self, plan: &Plan, net: i32, relaxed: bool, avoid: Option<(PcbLayerId, i32)>) -> Option<Penalty<'_>> {
+    pub(in crate::core) fn penalty<'p>(self: &'p Arc<Self>, plan: &Plan, net: i32, relaxed: bool, avoid: Option<(PcbLayerId, i32)>) -> Option<Penalty<'p>> {
         if !plan.plane_cost || self.adjacent.is_empty() && avoid.is_none() {
             return None;
         }
@@ -161,12 +162,16 @@ impl PlaneMap {
 }
 
 pub(in crate::core) struct Penalty<'a> {
-    map: &'a PlaneMap,
+    map: &'a Arc<PlaneMap>,
     cost: Option<u32>,
     avoid: Option<(PcbLayerId, i32)>,
 }
 
 impl Penalty<'_> {
+    pub(in crate::core) fn identity(&self) -> (Arc<PlaneMap>, Option<u32>, Option<(PcbLayerId, i32)>) {
+        (self.map.clone(), self.cost, self.avoid)
+    }
+
     pub(in crate::core) fn crosses(&self, changes: &[crate::router::pns_kicad_iface::BoardChange], net: i32) -> bool {
         if self.cost.is_some() && self.avoid.is_none() {
             return false;
@@ -229,7 +234,11 @@ pub(in crate::core) fn prepare_plan(board: &Board, inputs: &RouterInputs, job: &
 }
 
 pub(in crate::core) fn refill(board: &mut Board, inputs: &RouterInputs, job: &Job, rebuild: bool) -> Result<usize, String> {
-    if job.cancelled() {
+    refill_until(board, inputs, job, rebuild, || job.cancelled())
+}
+
+pub(in crate::core) fn refill_until(board: &mut Board, inputs: &RouterInputs, job: &Job, rebuild: bool, stopped: impl Fn() -> bool) -> Result<usize, String> {
+    if stopped() {
         return Err("zone preparation stopped".into());
     }
     let indices: Vec<_> = board.zones.iter().enumerate()
@@ -251,7 +260,7 @@ pub(in crate::core) fn refill(board: &mut Board, inputs: &RouterInputs, job: &Jo
     if let Some(message) = report.rules_refusal("zone preparation stopped") {
         return Err(message);
     }
-    if job.cancelled() || progress.is_cancelled() || !report.refill_converged || !report.refused.is_empty()
+    if stopped() || progress.is_cancelled() || !report.refill_converged || !report.refused.is_empty()
         || board.zones.iter().any(|zone| needs_fill(zone, board.enabled_layers))
     {
         return Err("could not complete zone preparation".into());

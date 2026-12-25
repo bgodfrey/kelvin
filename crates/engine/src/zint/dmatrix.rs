@@ -1,198 +1,159 @@
 // Port of zint 2.15.0.9 backend/dmatrix.c (Data Matrix ECC 200 with the default minimal encodation of dm_minimalenc; the FAST_MODE
 // look-ahead encodation dm_isoenc, Structured Append, GS1, and Reader Initialisation are not reached from PCB_BARCODE).
 
-use super::common::{ctoi, Symbol};
+use super::common::Symbol;
 use super::dmatrix_tables::*;
 use super::reedsol::Rs;
 use super::{error, ZintError};
 
-const DM_ASCII: u8 = 1;
-const DM_C40: u8 = 2;
-const DM_TEXT: u8 = 3;
-const DM_X12: u8 = 4;
-const DM_EDIFACT: u8 = 5;
-const DM_BASE256: u8 = 6;
-const DM_NUM_MODES: usize = 6;
 const DMSIZESCOUNT: usize = 48;
 const DMINTSYMBOL144: usize = 47;
+const MAX_CODEWORDS: usize = 1558;
+const UNLATCH: u8 = 254;
+const EDIFACT_UNLATCH: u8 = 31;
 
-fn placement_bit(array: &mut [i32], nr: i32, nc: i32, mut r: i32, mut c: i32, p: i32, b: i32) {
-    if r < 0 {
-        r += nr;
-        c += 4 - ((nr + 4) % 8);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Ascii,
+    C40,
+    Text,
+    X12,
+    Edifact,
+    Base256,
+}
+
+const DM_NUM_MODES: usize = 6;
+
+impl Mode {
+    fn returns_through_ascii(self) -> bool {
+        !matches!(self, Mode::Ascii | Mode::Base256)
     }
-    if c < 0 {
-        c += nc;
-        r += 4 - ((nc + 4) % 8);
+}
+
+struct Placement {
+    array: Vec<usize>,
+    nr: i32,
+    nc: i32,
+    next: usize,
+}
+
+impl Placement {
+    const DARK: usize = 1;
+
+    fn cell(&mut self, r: i32, c: i32) -> &mut usize {
+        &mut self.array[(r * self.nc + c) as usize]
     }
-    if r >= nr {
-        r -= nr;
+
+    fn bit(&mut self, mut r: i32, mut c: i32, b: usize) {
+        if r < 0 {
+            r += self.nr;
+            c += 4 - ((self.nr + 4) % 8);
+        }
+        if c < 0 {
+            c += self.nc;
+            r += 4 - ((self.nc + 4) % 8);
+        }
+        if r >= self.nr {
+            r -= self.nr;
+        }
+        *self.cell(r, c) = (self.next << 3) + b;
     }
-    array[(r * nc + c) as usize] = (p << 3) + b;
-}
 
-fn placement_block(array: &mut [i32], nr: i32, nc: i32, r: i32, c: i32, p: i32) {
-    placement_bit(array, nr, nc, r - 2, c - 2, p, 7);
-    placement_bit(array, nr, nc, r - 2, c - 1, p, 6);
-    placement_bit(array, nr, nc, r - 1, c - 2, p, 5);
-    placement_bit(array, nr, nc, r - 1, c - 1, p, 4);
-    placement_bit(array, nr, nc, r - 1, c, p, 3);
-    placement_bit(array, nr, nc, r, c - 2, p, 2);
-    placement_bit(array, nr, nc, r, c - 1, p, 1);
-    placement_bit(array, nr, nc, r, c, p, 0);
-}
+    fn codeword(&mut self, bits: [(i32, i32); 8]) {
+        for ((r, c), b) in bits.into_iter().zip((0..8).rev()) {
+            self.bit(r, c, b);
+        }
+        self.next += 1;
+    }
 
-fn placement_corner_a(array: &mut [i32], nr: i32, nc: i32, p: i32) {
-    placement_bit(array, nr, nc, nr - 1, 0, p, 7);
-    placement_bit(array, nr, nc, nr - 1, 1, p, 6);
-    placement_bit(array, nr, nc, nr - 1, 2, p, 5);
-    placement_bit(array, nr, nc, 0, nc - 2, p, 4);
-    placement_bit(array, nr, nc, 0, nc - 1, p, 3);
-    placement_bit(array, nr, nc, 1, nc - 1, p, 2);
-    placement_bit(array, nr, nc, 2, nc - 1, p, 1);
-    placement_bit(array, nr, nc, 3, nc - 1, p, 0);
-}
+    fn block(&mut self, r: i32, c: i32) {
+        if (0..self.nr).contains(&r) && (0..self.nc).contains(&c) && *self.cell(r, c) == 0 {
+            self.codeword([(r - 2, c - 2), (r - 2, c - 1), (r - 1, c - 2), (r - 1, c - 1), (r - 1, c), (r, c - 2), (r, c - 1), (r, c)]);
+        }
+    }
 
-fn placement_corner_b(array: &mut [i32], nr: i32, nc: i32, p: i32) {
-    placement_bit(array, nr, nc, nr - 3, 0, p, 7);
-    placement_bit(array, nr, nc, nr - 2, 0, p, 6);
-    placement_bit(array, nr, nc, nr - 1, 0, p, 5);
-    placement_bit(array, nr, nc, 0, nc - 4, p, 4);
-    placement_bit(array, nr, nc, 0, nc - 3, p, 3);
-    placement_bit(array, nr, nc, 0, nc - 2, p, 2);
-    placement_bit(array, nr, nc, 0, nc - 1, p, 1);
-    placement_bit(array, nr, nc, 1, nc - 1, p, 0);
-}
-
-fn placement_corner_c(array: &mut [i32], nr: i32, nc: i32, p: i32) {
-    placement_bit(array, nr, nc, nr - 3, 0, p, 7);
-    placement_bit(array, nr, nc, nr - 2, 0, p, 6);
-    placement_bit(array, nr, nc, nr - 1, 0, p, 5);
-    placement_bit(array, nr, nc, 0, nc - 2, p, 4);
-    placement_bit(array, nr, nc, 0, nc - 1, p, 3);
-    placement_bit(array, nr, nc, 1, nc - 1, p, 2);
-    placement_bit(array, nr, nc, 2, nc - 1, p, 1);
-    placement_bit(array, nr, nc, 3, nc - 1, p, 0);
-}
-
-fn placement_corner_d(array: &mut [i32], nr: i32, nc: i32, p: i32) {
-    placement_bit(array, nr, nc, nr - 1, 0, p, 7);
-    placement_bit(array, nr, nc, nr - 1, nc - 1, p, 6);
-    placement_bit(array, nr, nc, 0, nc - 3, p, 5);
-    placement_bit(array, nr, nc, 0, nc - 2, p, 4);
-    placement_bit(array, nr, nc, 0, nc - 1, p, 3);
-    placement_bit(array, nr, nc, 1, nc - 3, p, 2);
-    placement_bit(array, nr, nc, 1, nc - 2, p, 1);
-    placement_bit(array, nr, nc, 1, nc - 1, p, 0);
-}
-
-fn placement(array: &mut [i32], nr: i32, nc: i32) {
-    let mut p = 1;
-    let mut r = 4;
-    let mut c = 0;
-    loop {
+    fn corners(&mut self, r: i32, c: i32) {
+        let (nr, nc) = (self.nr, self.nc);
         if r == nr && c == 0 {
-            placement_corner_a(array, nr, nc, p);
-            p += 1;
+            self.codeword([(nr - 1, 0), (nr - 1, 1), (nr - 1, 2), (0, nc - 2), (0, nc - 1), (1, nc - 1), (2, nc - 1), (3, nc - 1)]);
         }
         if r == nr - 2 && c == 0 && nc % 4 != 0 {
-            placement_corner_b(array, nr, nc, p);
-            p += 1;
+            self.codeword([(nr - 3, 0), (nr - 2, 0), (nr - 1, 0), (0, nc - 4), (0, nc - 3), (0, nc - 2), (0, nc - 1), (1, nc - 1)]);
         }
         if r == nr - 2 && c == 0 && nc % 8 == 4 {
-            placement_corner_c(array, nr, nc, p);
-            p += 1;
+            self.codeword([(nr - 3, 0), (nr - 2, 0), (nr - 1, 0), (0, nc - 2), (0, nc - 1), (1, nc - 1), (2, nc - 1), (3, nc - 1)]);
         }
         if r == nr + 4 && c == 2 && nc % 8 == 0 {
-            placement_corner_d(array, nr, nc, p);
-            p += 1;
+            self.codeword([(nr - 1, 0), (nr - 1, nc - 1), (0, nc - 3), (0, nc - 2), (0, nc - 1), (1, nc - 3), (1, nc - 2), (1, nc - 1)]);
         }
+    }
+}
+
+fn placement(nr: i32, nc: i32) -> Vec<usize> {
+    let mut places = Placement { array: vec![0; (nr * nc) as usize], nr, nc, next: 1 };
+    let (mut r, mut c) = (4, 0);
+    loop {
+        places.corners(r, c);
         loop {
-            if r < nr && c >= 0 && array[(r * nc + c) as usize] == 0 {
-                placement_block(array, nr, nc, r, c, p);
-                p += 1;
-            }
+            places.block(r, c);
             r -= 2;
             c += 2;
-            if !(r >= 0 && c < nc) {
+            if r < 0 || c >= nc {
                 break;
             }
         }
         r += 1;
         c += 3;
         loop {
-            if r >= 0 && c < nc && array[(r * nc + c) as usize] == 0 {
-                placement_block(array, nr, nc, r, c, p);
-                p += 1;
-            }
+            places.block(r, c);
             r += 2;
             c -= 2;
-            if !(r < nr && c >= 0) {
+            if r >= nr || c < 0 {
                 break;
             }
         }
         r += 3;
         c += 1;
-        if !(r < nr || c < nc) {
+        if r >= nr && c >= nc {
             break;
         }
     }
-    let last = (nr * nc - 1) as usize;
-    if array[last] == 0 {
-        array[last] = 1;
-        array[(nr * nc - nc - 2) as usize] = 1;
+    if *places.cell(nr - 1, nc - 1) == 0 {
+        *places.cell(nr - 1, nc - 1) = Placement::DARK;
+        *places.cell(nr - 2, nc - 2) = Placement::DARK;
     }
+    places.array
 }
 
-fn ecc(binary: &mut [u8], bytes: usize, datablock: usize, rsblock: usize, skew: bool) {
+fn append_ecc(binary: &mut Vec<u8>, datablock: usize, rsblock: usize, skew: bool) {
+    let bytes = binary.len();
     let blocks = (bytes + 2) / datablock;
-    let rsblocks = rsblock * blocks;
     let rs = Rs::new(0x12d, rsblock, 1);
+    binary.resize(bytes + rsblock * blocks, 0);
+    let (data, ecc) = binary.split_at_mut(bytes);
     for b in 0..blocks {
-        let buf: Vec<u8> = (b..bytes).step_by(blocks).map(|n| binary[n]).collect();
-        let ecc = rs.encode(&buf);
-        let mut p = 0;
-        let mut n = b;
-        while n < rsblocks {
-            if skew {
-                if b < 8 {
-                    binary[bytes + n + 2] = ecc[p];
-                } else {
-                    binary[bytes + n - 8] = ecc[p];
-                }
-            } else {
-                binary[bytes + n] = ecc[p];
-            }
-            n += blocks;
-            p += 1;
+        let block: Vec<u8> = data.iter().copied().skip(b).step_by(blocks).collect();
+        let column = if skew { (b + 2) % blocks } else { b };
+        for (target, codeword) in ecc.iter_mut().skip(column).step_by(blocks).zip(rs.encode(&block)) {
+            *target = codeword;
         }
     }
 }
 
 fn is_c40(input: u8) -> bool {
-    if input <= b'9' {
-        return input >= b'0' || input == b' ';
-    }
-    input.is_ascii_uppercase()
+    matches!(input, b'0'..=b'9' | b' ' | b'A'..=b'Z')
 }
 
 fn is_text(input: u8) -> bool {
-    if input <= b'9' {
-        return input >= b'0' || input == b' ';
-    }
-    input.is_ascii_lowercase()
+    matches!(input, b'0'..=b'9' | b' ' | b'a'..=b'z')
 }
 
-fn is_c40text(current_mode: u8, input: u8) -> bool {
-    if current_mode == DM_C40 {
-        is_c40(input)
-    } else {
-        is_text(input)
-    }
+fn is_c40text(current_mode: Mode, input: u8) -> bool {
+    if current_mode == Mode::C40 { is_c40(input) } else { is_text(input) }
 }
 
 fn is_x12(input: u8) -> bool {
-    is_c40(input) || input == 13 || input == b'*' || input == b'>'
+    is_c40(input) || matches!(input, b'\r' | b'*' | b'>')
 }
 
 fn is_edifact(input: u8) -> bool {
@@ -201,592 +162,419 @@ fn is_edifact(input: u8) -> bool {
 
 fn get_symbolsize(minimum: usize) -> usize {
     if minimum > 1304 {
-        return if minimum <= 1558 { DMSIZESCOUNT - 1 } else { 0 };
+        return if minimum <= MAX_CODEWORDS { DMSIZESCOUNT - 1 } else { 0 };
     }
-    let mut i = if minimum >= 62 { 23 } else { 0 };
-    while minimum > DM_MATRIXBYTES[i] as usize {
-        i += 1;
-    }
-    while DM_ISDMRE[i] != 0 {
-        i += 1;
-    }
-    i
+    let first = if minimum >= 62 { 23 } else { 0 };
+    let mut sizes = DM_MATRIXBYTES.into_iter().zip(DM_ISDMRE).enumerate().skip(first).skip_while(|(_, (bytes, _))| minimum > usize::from(*bytes));
+    sizes.find(|(_, (_, is_dmre))| *is_dmre == 0).map_or(0, |(i, _)| i)
 }
 
 fn codewords_remaining(tp: usize, process_p: usize) -> i32 {
-    let symbolsize = get_symbolsize(tp + process_p);
-    DM_MATRIXBYTES[symbolsize] as i32 - tp as i32
+    i32::from(DM_MATRIXBYTES[get_symbolsize(tp + process_p)]) - tp as i32
 }
 
-fn c40text_cnt(current_mode: u8, input: u8) -> i32 {
-    let mut cnt = 1;
-    let mut input = input;
-    if input & 0x80 != 0 {
-        cnt += 2;
-        input -= 128;
-    }
-    if (current_mode == DM_C40 && DM_C40_SHIFT[input as usize] != 0) || (current_mode == DM_TEXT && DM_TEXT_SHIFT[input as usize] != 0) {
-        cnt += 1;
-    }
-    cnt
+fn shift_and_value(current_mode: Mode, input: u8) -> (u16, u16) {
+    let (shift, value) = if current_mode == Mode::C40 { (&DM_C40_SHIFT, &DM_C40_VALUE) } else { (&DM_TEXT_SHIFT, &DM_TEXT_VALUE) };
+    let index = usize::from(input & 0x7F);
+    (u16::from(shift[index].unsigned_abs()), u16::from(value[index].unsigned_abs()))
 }
 
-fn ctx_buffer_xfer(process_buffer: &mut [i32; 8], process_p: usize, target: &mut Vec<u8>) -> usize {
-    let process_e = (process_p / 3) * 3;
-    for i in (0..process_e).step_by(3) {
-        let iv = 1600 * process_buffer[i] + 40 * process_buffer[i + 1] + process_buffer[i + 2] + 1;
-        target.push((iv >> 8) as u8);
-        target.push((iv & 0xFF) as u8);
-    }
-    let left = process_p - process_e;
-    if left != 0 {
-        process_buffer.copy_within(process_e..process_e + left, 0);
-    }
-    left
+fn c40text_cnt(current_mode: Mode, input: u8) -> i32 {
+    let (shift, _) = shift_and_value(current_mode, input);
+    1 + if input.is_ascii() { 0 } else { 2 } + i32::from(shift != 0)
 }
 
-fn edi_buffer_xfer(process_buffer: &mut [i32; 8], process_p: usize, target: &mut Vec<u8>, empty: bool) -> usize {
-    let process_e = (process_p / 4) * 4;
-    let b = process_buffer;
-    for i in (0..process_e).step_by(4) {
-        target.push((b[i] << 2 | (b[i + 1] & 0x30) >> 4) as u8);
-        target.push(((b[i + 1] & 0x0f) << 4 | (b[i + 2] & 0x3c) >> 2) as u8);
-        target.push(((b[i + 2] & 0x03) << 6 | b[i + 3]) as u8);
-    }
-    let mut left = process_p - process_e;
-    if left != 0 {
-        b.copy_within(process_e..process_e + left, 0);
-        if empty {
-            let i = process_e;
-            if left == 3 {
-                target.push((b[i] << 2 | (b[i + 1] & 0x30) >> 4) as u8);
-                target.push(((b[i + 1] & 0x0f) << 4 | (b[i + 2] & 0x3c) >> 2) as u8);
-                target.push(((b[i + 2] & 0x03) << 6) as u8);
-            } else if left == 2 {
-                target.push((b[i] << 2 | (b[i + 1] & 0x30) >> 4) as u8);
-                target.push(((b[i + 1] & 0x0f) << 4) as u8);
-            } else {
-                target.push((b[i] << 2) as u8);
-            }
-            left = 0;
-        }
-    }
-    left
-}
-
-fn update_b256_field_length(target: &mut Vec<u8>, b256_start: usize) {
-    let b256_count = target.len() - (b256_start + 1);
-    if b256_count <= 249 {
-        target[b256_start] = b256_count as u8;
-    } else {
-        target.insert(b256_start + 1, (b256_count % 250) as u8);
-        target[b256_start] = (249 + b256_count / 250) as u8;
-    }
-}
-
-fn switch_mode(next_mode: u8, target: &mut Vec<u8>, b256_start: &mut usize) {
-    match next_mode {
-        DM_C40 => target.push(230),
-        DM_TEXT => target.push(239),
-        DM_X12 => target.push(238),
-        DM_EDIFACT => target.push(240),
-        DM_BASE256 => {
-            target.push(231);
-            *b256_start = target.len();
-            target.push(0);
-        }
-        _ => {}
-    }
-}
-
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Edge {
-    mode: u8,
-    end_mode: u8,
-    len: u16,
-    size: u16,
-    bytes: u16,
-    previous: u16,
+    mode: Mode,
+    end_mode: Mode,
+    len: usize,
+    size: i32,
+    bytes: usize,
+    previous: Option<(usize, usize)>,
 }
 
-fn last_ascii(source: &[u8], from: usize) -> i32 {
-    let length = source.len();
-    if length - from.min(length) > 4 || from >= length {
-        return 0;
-    }
-    match length - from {
-        1 => (source[from] & 0x80 == 0) as i32,
-        2 => {
-            if source[from] & 0x80 != 0 || source[from + 1] & 0x80 != 0 {
-                0
-            } else if source[from].is_ascii_digit() && source[from + 1].is_ascii_digit() {
-                1
-            } else {
-                2
-            }
-        }
-        3 => {
-            if source[from].is_ascii_digit() && source[from + 1].is_ascii_digit() && source[from + 2] & 0x80 == 0 {
-                2
-            } else if source[from + 1].is_ascii_digit() && source[from + 2].is_ascii_digit() && source[from] & 0x80 == 0 {
-                2
-            } else {
-                0
-            }
-        }
-        _ => {
-            if source[from..from + 4].iter().all(u8::is_ascii_digit) {
-                2
-            } else {
-                0
-            }
-        }
+fn last_ascii(rest: &[u8]) -> i32 {
+    match rest {
+        [a] => i32::from(a.is_ascii()),
+        [a, b] if a.is_ascii_digit() && b.is_ascii_digit() => 1,
+        [a, b] if a.is_ascii() && b.is_ascii() => 2,
+        [a, b, c] if a.is_ascii_digit() && b.is_ascii_digit() && c.is_ascii() => 2,
+        [a, b, c] if a.is_ascii() && b.is_ascii_digit() && c.is_ascii_digit() => 2,
+        [_, _, _, _] if rest.iter().all(u8::is_ascii_digit) => 2,
+        _ => 0,
     }
 }
 
-fn get_end_mode(source: &[u8], mode: u8, from: usize, len: usize, size: i32) -> u8 {
-    if mode == DM_EDIFACT {
-        if len < 4 {
-            return DM_ASCII;
-        }
-        let last = last_ascii(source, from + len);
-        if last != 0 {
-            let symbols_left = codewords_remaining((size + last) as usize, 0);
-            if symbols_left <= 2 - last {
-                return DM_ASCII;
-            }
-        }
-    }
-    mode
-}
-
-fn number_of_c40_words(source: &[u8], from: usize, mode: u8) -> (i32, usize) {
-    let length = source.len();
+fn number_of_c40_words(rest: &[u8], mode: Mode) -> Option<(i32, usize)> {
     let mut thirds_count = 0;
-    for i in from..length {
-        let ci = source[i];
-        if is_c40text(mode, ci) {
-            thirds_count += 1;
-        } else if ci & 0x80 == 0 {
-            thirds_count += 2;
-        } else if is_c40text(mode, ci & 0x7F) {
-            thirds_count += 3;
-        } else {
-            thirds_count += 4;
-        }
+    for (i, &ci) in rest.iter().enumerate() {
+        thirds_count += match (is_c40text(mode, ci & 0x7F), ci.is_ascii()) {
+            (true, true) => 1,
+            (false, true) => 2,
+            (true, false) => 3,
+            (false, false) => 4,
+        };
         let remainder = thirds_count % 3;
-        if remainder == 0 || (remainder == 2 && i + 1 == length) {
-            return (((thirds_count + 2) / 3) * 2, i - from + 1);
+        if remainder == 0 || (remainder == 2 && i + 1 == rest.len()) {
+            return Some((((thirds_count + 2) / 3) * 2, i + 1));
         }
     }
-    (0, 0)
+    None
 }
 
-fn new_edge(source: &[u8], edges: &[Edge], mode: u8, from: usize, len: usize, previous: Option<usize>, cwds: i32) -> Edge {
-    let length = source.len();
-    let mut edge = Edge { mode, end_mode: mode, len: len as u16, bytes: 0, ..Edge::default() };
-    let (previous_mode, mut size) = match previous {
-        Some(index) => {
-            edge.previous = index as u16;
-            (edges[index].end_mode, edges[index].size as i32)
-        }
-        None => (DM_ASCII, 0),
-    };
-    match mode {
-        DM_ASCII => {
-            size += 1;
-            if source[from] & 0x80 != 0 {
-                size += 1;
+struct Encodation<'a> {
+    source: &'a [u8],
+    edges: Vec<[Option<Edge>; DM_NUM_MODES]>,
+}
+
+impl Encodation<'_> {
+    fn edge(&self, (vertex, mode): (usize, usize)) -> Option<Edge> {
+        self.edges[vertex][mode]
+    }
+
+    fn new_edge(&self, mode: Mode, from: usize, len: usize, previous: Option<(usize, usize)>, cwds: i32) -> Edge {
+        let source = self.source;
+        let before = previous.and_then(|index| self.edge(index));
+        let (previous_mode, mut size) = before.map_or((Mode::Ascii, 0), |edge| (edge.end_mode, edge.size));
+        let mut bytes = 0;
+        let mut end_mode = mode;
+        let latch = if previous_mode == mode { 0 } else { 1 + i32::from(previous_mode.returns_through_ascii()) };
+        let rest = source.get(from + len..).unwrap_or_default();
+        let near_end = rest.len() <= 2;
+        match mode {
+            Mode::Ascii => {
+                size += 1 + i32::from(!source[from].is_ascii()) + i32::from(previous_mode.returns_through_ascii());
             }
-            if previous_mode != DM_ASCII && previous_mode != DM_BASE256 {
-                size += 1;
-            }
-        }
-        DM_BASE256 => {
-            size += 1;
-            if previous_mode != DM_BASE256 {
-                size += 2;
-                if previous_mode != DM_ASCII {
-                    size += 1;
-                }
-                edge.bytes = 1;
-            } else {
-                edge.bytes = 1 + edges[previous.unwrap()].bytes;
-                if edge.bytes == 250 {
-                    size += 1;
-                }
-            }
-        }
-        DM_C40 | DM_TEXT => {
-            size += cwds;
-            if previous_mode != mode {
-                size += 1;
-                if previous_mode != DM_ASCII && previous_mode != DM_BASE256 {
-                    size += 1;
-                }
-            }
-            if from + len + 2 >= length {
-                let last = last_ascii(source, from + len);
-                let symbols_left = codewords_remaining((size + last) as usize, 0);
-                if symbols_left > 0 {
-                    size += 1;
-                }
-            }
-        }
-        DM_X12 => {
-            size += 2;
-            if previous_mode != DM_X12 {
-                size += 1;
-                if previous_mode != DM_ASCII && previous_mode != DM_BASE256 {
-                    size += 1;
-                }
-            }
-            if from + len + 2 >= length {
-                let last = last_ascii(source, from + len);
-                if last == 2 {
-                    size += 1;
-                } else {
-                    let symbols_left = codewords_remaining((size + last) as usize, 0);
-                    if symbols_left > 0 {
+            Mode::Base256 => {
+                size += 1 + latch;
+                match before.filter(|_| previous_mode == Mode::Base256) {
+                    Some(edge) => {
+                        bytes = 1 + edge.bytes;
+                        size += i32::from(bytes == 250);
+                    }
+                    None => {
+                        bytes = 1;
                         size += 1;
                     }
                 }
             }
-        }
-        DM_EDIFACT => {
-            size += 3;
-            if previous_mode != DM_EDIFACT {
-                size += 1;
-                if previous_mode != DM_ASCII && previous_mode != DM_BASE256 {
+            Mode::C40 | Mode::Text => {
+                size += cwds + latch;
+                if near_end && codewords_remaining((size + last_ascii(rest)) as usize, 0) > 0 {
                     size += 1;
                 }
             }
-            edge.end_mode = get_end_mode(source, mode, from, len, size);
-        }
-        _ => unreachable!(),
-    }
-    edge.size = size as u16;
-    edge
-}
-
-fn add_edge(source: &[u8], edges: &mut [Edge], mode: u8, from: usize, len: usize, previous: Option<usize>, cwds: i32) {
-    let edge = new_edge(source, edges, mode, from, len, previous, cwds);
-    let vertex_index = from + len;
-    let v_ij = vertex_index * DM_NUM_MODES + edge.end_mode as usize - 1;
-    if edges[v_ij].mode == 0 || edges[v_ij].size > edge.size {
-        edges[v_ij] = edge;
-    }
-}
-
-fn add_edges(source: &[u8], edges: &mut [Edge], from: usize, previous: Option<usize>) {
-    let length = source.len();
-    if previous.map_or(true, |p| edges[p].end_mode != DM_EDIFACT) {
-        if source[from].is_ascii_digit() && from + 1 < length && source[from + 1].is_ascii_digit() {
-            add_edge(source, edges, DM_ASCII, from, 2, previous, 0);
-            if previous.map_or(false, |p| edges[p].mode == DM_ASCII) {
-                return;
+            Mode::X12 => {
+                size += 2 + latch;
+                let last = last_ascii(rest);
+                if near_end && (last == 2 || codewords_remaining((size + last) as usize, 0) > 0) {
+                    size += 1;
+                }
             }
-        } else {
-            add_edge(source, edges, DM_ASCII, from, 1, previous, 0);
-        }
-        for mode in [DM_C40, DM_TEXT] {
-            let (cwds, len) = number_of_c40_words(source, from, mode);
-            if cwds != 0 {
-                add_edge(source, edges, mode, from, len, previous, cwds);
+            Mode::Edifact => {
+                size += 3 + latch;
+                let last = last_ascii(rest);
+                if len < 4 || (last != 0 && codewords_remaining((size + last) as usize, 0) <= 2 - last) {
+                    end_mode = Mode::Ascii;
+                }
             }
         }
-        if from + 2 < length && is_x12(source[from]) && is_x12(source[from + 1]) && is_x12(source[from + 2]) {
-            add_edge(source, edges, DM_X12, from, 3, previous, 0);
-        }
-        add_edge(source, edges, DM_BASE256, from, 1, previous, 0);
+        Edge { mode, end_mode, len, size, bytes, previous }
     }
-    if is_edifact(source[from]) {
-        let mut pos = from + 1;
-        let mut i = 1;
-        while i < 4 && pos < length && is_edifact(source[pos]) {
-            add_edge(source, edges, DM_EDIFACT, from, i + 1, previous, 0);
-            i += 1;
-            pos += 1;
+
+    fn add_edge(&mut self, mode: Mode, from: usize, len: usize, previous: Option<(usize, usize)>, cwds: i32) {
+        let edge = self.new_edge(mode, from, len, previous, cwds);
+        let slot = &mut self.edges[from + len][edge.end_mode as usize];
+        if slot.is_none_or(|current| current.size > edge.size) {
+            *slot = Some(edge);
+        }
+    }
+
+    fn add_edges(&mut self, from: usize, previous: Option<(usize, usize)>) {
+        let rest = &self.source[from..];
+        let before = previous.and_then(|index| self.edge(index));
+        if before.is_none_or(|edge| edge.end_mode != Mode::Edifact) {
+            if matches!(rest, [a, b, ..] if a.is_ascii_digit() && b.is_ascii_digit()) {
+                self.add_edge(Mode::Ascii, from, 2, previous, 0);
+                if before.is_some_and(|edge| edge.mode == Mode::Ascii) {
+                    return;
+                }
+            } else {
+                self.add_edge(Mode::Ascii, from, 1, previous, 0);
+            }
+            for mode in [Mode::C40, Mode::Text] {
+                if let Some((cwds, len)) = number_of_c40_words(rest, mode) {
+                    self.add_edge(mode, from, len, previous, cwds);
+                }
+            }
+            if rest.first_chunk::<3>().is_some_and(|three| three.iter().all(|&c| is_x12(c))) {
+                self.add_edge(Mode::X12, from, 3, previous, 0);
+            }
+            self.add_edge(Mode::Base256, from, 1, previous, 0);
+        }
+        let edifact = rest.iter().take(4).take_while(|&&c| is_edifact(c)).count();
+        for len in 2..=edifact {
+            self.add_edge(Mode::Edifact, from, len, previous, 0);
         }
     }
 }
 
-fn define_mode(source: &[u8]) -> Vec<u8> {
+fn define_mode(source: &[u8]) -> Vec<Mode> {
     let length = source.len();
-    let mut edges = vec![Edge::default(); (length + 1) * DM_NUM_MODES];
-    add_edges(source, &mut edges, 0, None);
+    let mut encodation = Encodation { source, edges: vec![[None; DM_NUM_MODES]; length + 1] };
+    encodation.add_edges(0, None);
     for i in 1..length {
-        let v_i = i * DM_NUM_MODES;
         for j in 0..DM_NUM_MODES {
-            if edges[v_i + j].mode != 0 {
-                add_edges(source, &mut edges, i, Some(v_i + j));
+            if encodation.edge((i, j)).is_some() {
+                encodation.add_edges(i, Some((i, j)));
             }
         }
     }
-    let v_i = length * DM_NUM_MODES;
-    let mut minimal_j = None;
-    let mut minimal_size = i32::MAX;
-    for j in 0..DM_NUM_MODES {
-        let edge = edges[v_i + j];
-        if edge.mode != 0 && (edge.size as i32) < minimal_size {
-            minimal_size = edge.size as i32;
-            minimal_j = Some(j);
-        }
-    }
-    let mut modes = vec![0u8; length];
-    let mut edge = Some(v_i + minimal_j.expect("a final edge exists"));
-    let mut mode_len = 0;
-    let mut mode_end = length;
-    while let Some(index) = edge {
-        let current = edges[index];
-        mode_len += current.len as usize;
-        edge = if current.previous != 0 { Some(current.previous as usize) } else { None };
-        if edge.map_or(true, |p| edges[p].mode != current.mode) {
-            for m in &mut modes[mode_end - mode_len..mode_end] {
-                *m = current.mode;
-            }
-            mode_end -= mode_len;
-            mode_len = 0;
-        }
-    }
+    let last = encodation.edges[length].into_iter().flatten().min_by_key(|edge| edge.size);
+    let path = std::iter::successors(last, |edge| edge.previous.and_then(|index| encodation.edge(index)));
+    let mut modes: Vec<Mode> = path.flat_map(|edge| std::iter::repeat_n(edge.mode, edge.len)).collect();
+    modes.reverse();
     modes
 }
 
-struct Encoder {
+#[derive(Default)]
+struct Codewords {
     target: Vec<u8>,
-    process_buffer: [i32; 8],
-    process_p: usize,
+    process: Vec<u16>,
     b256_start: usize,
-    current_mode: u8,
 }
 
-impl Encoder {
-    fn minimalenc(&mut self, source: &[u8]) -> Result<(), ZintError> {
-        let length = source.len();
-        if length == 0 {
-            return Ok(());
+impl Codewords {
+    fn push_c40_triplets(&mut self) {
+        let (triplets, rest) = self.process.as_chunks();
+        self.target.extend(triplets.iter().flat_map(|&[a, b, c]| (1600 * a + 40 * b + c + 1).to_be_bytes()));
+        let used = self.process.len() - rest.len();
+        self.process.drain(..used);
+    }
+
+    fn push_edifact(&mut self, empty: bool) {
+        let complete = self.process.len() / 4 * 4;
+        let end = if empty { self.process.len() } else { complete };
+        for values in self.process[..end].chunks(4) {
+            let word = values.iter().zip([18, 12, 6, 0]).fold(0, |word, (&value, shift)| word | u32::from(value) << shift);
+            let [_, bytes @ ..] = word.to_be_bytes();
+            self.target.extend(bytes.iter().take(values.len()));
         }
-        let modes = define_mode(source);
+        self.process.drain(..end);
+    }
+
+    fn update_b256_field_length(&mut self) {
+        let b256_count = self.target.len() - (self.b256_start + 1);
+        if b256_count <= 249 {
+            self.target[self.b256_start] = b256_count as u8;
+        } else {
+            self.target.insert(self.b256_start + 1, (b256_count % 250) as u8);
+            self.target[self.b256_start] = (249 + b256_count / 250) as u8;
+        }
+    }
+
+    fn randomize_b256(&mut self) {
+        for (i, byte) in self.target.iter_mut().enumerate().skip(self.b256_start) {
+            let prn = (149 * (i + 1)) % 255 + 1;
+            *byte = byte.wrapping_add(prn as u8);
+        }
+    }
+
+    fn latch(&mut self, next_mode: Mode) {
+        match next_mode {
+            Mode::Ascii => {}
+            Mode::C40 => self.target.push(230),
+            Mode::Text => self.target.push(239),
+            Mode::X12 => self.target.push(238),
+            Mode::Edifact => self.target.push(240),
+            Mode::Base256 => {
+                self.target.push(231);
+                self.b256_start = self.target.len();
+                self.target.push(0);
+            }
+        }
+    }
+
+    fn leave(&mut self, mode: Mode, rest: &[u8]) {
+        match mode {
+            Mode::Ascii => {}
+            Mode::C40 | Mode::Text | Mode::X12 => {
+                self.process.clear();
+                self.target.push(UNLATCH);
+            }
+            Mode::Edifact => {
+                let last = last_ascii(rest);
+                if last == 0 || codewords_remaining(self.target.len() + last as usize, self.process.len()) > 2 - last {
+                    self.process.push(u16::from(EDIFACT_UNLATCH));
+                }
+                self.push_edifact(true);
+            }
+            Mode::Base256 => {
+                self.update_b256_field_length();
+                self.randomize_b256();
+            }
+        }
+    }
+
+    fn push_ascii(&mut self, source: &[u8]) -> usize {
+        match *source {
+            [a, b, ..] if a.is_ascii_digit() && b.is_ascii_digit() => {
+                self.target.push(10 * (a - b'0') + (b - b'0') + 130);
+                2
+            }
+            [c, ..] => {
+                if !c.is_ascii() {
+                    self.target.push(235);
+                }
+                self.target.push((c & 0x7F) + 1);
+                1
+            }
+            [] => 0,
+        }
+    }
+
+    fn push_all_ascii(&mut self, mut source: &[u8]) {
+        while !source.is_empty() {
+            let used = self.push_ascii(source);
+            source = &source[used..];
+        }
+    }
+
+    fn push_plain(&mut self, source: &[u8]) {
+        self.target.extend(source.iter().map(|c| c + 1));
+    }
+
+    fn encode_next(&mut self, mode: Mode, rest: &[u8]) -> usize {
+        let c = rest[0];
+        match mode {
+            Mode::Ascii => return self.push_ascii(rest),
+            Mode::C40 | Mode::Text => {
+                if !c.is_ascii() {
+                    self.process.extend([1, 30]);
+                }
+                let (shift_set, value) = shift_and_value(mode, c);
+                self.process.extend(shift_set.checked_sub(1));
+                self.process.push(value);
+                self.push_c40_triplets();
+            }
+            Mode::X12 => {
+                self.process.push(match c {
+                    b'\r' => 0,
+                    b'*' => 1,
+                    b'>' => 2,
+                    b' ' => 3,
+                    b'0'..=b'9' => u16::from(c - b'0') + 4,
+                    _ => u16::from(c - b'A') + 14,
+                });
+                self.push_c40_triplets();
+            }
+            Mode::Edifact => {
+                self.process.push(u16::from(c & 0x3F));
+                self.push_edifact(false);
+            }
+            Mode::Base256 => self.target.push(c),
+        }
+        1
+    }
+
+    fn minimalenc(&mut self, source: &[u8]) -> Result<Mode, ZintError> {
+        let modes = if source.is_empty() { Vec::new() } else { define_mode(source) };
+        let mut current_mode = Mode::Ascii;
         let mut sp = 0;
-        while sp < length {
-            if modes[sp] != self.current_mode {
-                match self.current_mode {
-                    DM_C40 | DM_TEXT | DM_X12 => {
-                        self.process_p = 0;
-                        self.target.push(254);
-                    }
-                    DM_EDIFACT => {
-                        let last = last_ascii(source, sp);
-                        if last == 0 {
-                            self.process_buffer[self.process_p] = 31;
-                            self.process_p += 1;
-                        } else {
-                            let symbols_left = codewords_remaining(self.target.len() + last as usize, self.process_p);
-                            if symbols_left > 2 - last {
-                                self.process_buffer[self.process_p] = 31;
-                                self.process_p += 1;
-                            }
-                        }
-                        self.process_p = edi_buffer_xfer(&mut self.process_buffer, self.process_p, &mut self.target, true);
-                    }
-                    DM_BASE256 => {
-                        update_b256_field_length(&mut self.target, self.b256_start);
-                        for i in self.b256_start..self.target.len() {
-                            let prn = ((149 * (i + 1)) % 255) + 1;
-                            self.target[i] = ((self.target[i] as usize + prn) & 0xFF) as u8;
-                        }
-                    }
-                    _ => {}
-                }
-                switch_mode(modes[sp], &mut self.target, &mut self.b256_start);
+        while let Some(&mode) = modes.get(sp) {
+            let rest = &source[sp..];
+            if mode != current_mode {
+                self.leave(current_mode, rest);
+                self.latch(mode);
             }
-            self.current_mode = modes[sp];
-            match self.current_mode {
-                DM_ASCII => {
-                    if sp + 1 < length && source[sp].is_ascii_digit() && source[sp + 1].is_ascii_digit() {
-                        self.target.push((10 * ctoi(source[sp]) + ctoi(source[sp + 1]) + 130) as u8);
-                        sp += 2;
-                    } else {
-                        if source[sp] & 0x80 != 0 {
-                            self.target.push(235);
-                            self.target.push((source[sp] - 128) + 1);
-                        } else {
-                            self.target.push(source[sp] + 1);
-                        }
-                        sp += 1;
-                    }
-                }
-                DM_C40 | DM_TEXT => {
-                    let (ct_shift, ct_value) = if self.current_mode == DM_C40 {
-                        (&DM_C40_SHIFT, &DM_C40_VALUE)
-                    } else {
-                        (&DM_TEXT_SHIFT, &DM_TEXT_VALUE)
-                    };
-                    let (shift_set, value);
-                    if source[sp] & 0x80 != 0 {
-                        self.process_buffer[self.process_p] = 1;
-                        self.process_buffer[self.process_p + 1] = 30;
-                        self.process_p += 2;
-                        shift_set = ct_shift[(source[sp] - 128) as usize] as i32;
-                        value = ct_value[(source[sp] - 128) as usize] as i32;
-                    } else {
-                        shift_set = ct_shift[source[sp] as usize] as i32;
-                        value = ct_value[source[sp] as usize] as i32;
-                    }
-                    if shift_set != 0 {
-                        self.process_buffer[self.process_p] = shift_set - 1;
-                        self.process_p += 1;
-                    }
-                    self.process_buffer[self.process_p] = value;
-                    self.process_p += 1;
-                    if self.process_p >= 3 {
-                        self.process_p = ctx_buffer_xfer(&mut self.process_buffer, self.process_p, &mut self.target);
-                    }
-                    sp += 1;
-                }
-                DM_X12 => {
-                    let value = if source[sp].is_ascii_digit() {
-                        (source[sp] - b'0') as i32 + 4
-                    } else if source[sp].is_ascii_uppercase() {
-                        (source[sp] - b'A') as i32 + 14
-                    } else {
-                        b"\x0d*> ".iter().position(|&c| c == source[sp]).map_or(-1, |p| p as i32)
-                    };
-                    self.process_buffer[self.process_p] = value;
-                    self.process_p += 1;
-                    if self.process_p >= 3 {
-                        self.process_p = ctx_buffer_xfer(&mut self.process_buffer, self.process_p, &mut self.target);
-                    }
-                    sp += 1;
-                }
-                DM_EDIFACT => {
-                    let mut value = source[sp] as i32;
-                    if value >= 64 {
-                        value -= 64;
-                    }
-                    self.process_buffer[self.process_p] = value;
-                    self.process_p += 1;
-                    sp += 1;
-                    if self.process_p >= 4 {
-                        self.process_p = edi_buffer_xfer(&mut self.process_buffer, self.process_p, &mut self.target, false);
-                    }
-                }
-                DM_BASE256 => {
-                    self.target.push(source[sp]);
-                    sp += 1;
-                }
-                _ => unreachable!(),
-            }
-            if self.target.len() > 1558 {
+            current_mode = mode;
+            sp += self.encode_next(mode, rest);
+            if self.target.len() > MAX_CODEWORDS {
                 return Err(error(729, "Input too long, requires too many codewords (maximum 1558)"));
+            }
+        }
+        Ok(current_mode)
+    }
+
+    fn push_eci(&mut self, eci: i32) {
+        if eci <= 0 {
+            return;
+        }
+        self.target.push(241);
+        if eci <= 126 {
+            self.target.push((eci + 1) as u8);
+        } else if eci <= 16382 {
+            self.target.extend([(eci - 127) / 254 + 128, (eci - 127) % 254 + 1].map(|value| value as u8));
+        } else {
+            let eci = eci - 16383;
+            self.target.extend([eci / 64516 + 192, (eci / 254) % 254 + 1, eci % 254 + 1].map(|value| value as u8));
+        }
+    }
+
+    fn encode(&mut self, source: &[u8], eci: i32) -> Result<(), ZintError> {
+        self.push_eci(eci);
+        let current_mode = self.minimalenc(source)?;
+        let symbols_left = codewords_remaining(self.target.len(), self.process.len());
+        let process_p = self.process.len();
+        let tail = |count: usize| &source[source.len().saturating_sub(count)..];
+        match current_mode {
+            Mode::Ascii => {}
+            Mode::C40 | Mode::Text => match (process_p, tail(1)) {
+                (0, _) => {
+                    if symbols_left > 0 {
+                        self.target.push(UNLATCH);
+                    }
+                }
+                (2, _) if symbols_left == 2 => {
+                    self.process.push(0);
+                    self.push_c40_triplets();
+                }
+                (1, &[last]) if symbols_left <= 2 && is_c40text(current_mode, last) => {
+                    if symbols_left > 1 {
+                        self.target.push(UNLATCH);
+                    }
+                    self.target.push(last + 1);
+                }
+                _ => self.reencode_as_ascii(source, current_mode),
+            },
+            Mode::X12 => {
+                if symbols_left > 0 && (symbols_left, process_p) != (1, 1) {
+                    self.target.push(UNLATCH);
+                }
+                self.push_plain(tail(process_p));
+            }
+            Mode::Edifact => {
+                if symbols_left <= 2 && process_p as i32 <= symbols_left {
+                    self.push_plain(tail(process_p));
+                } else {
+                    self.process.push(u16::from(EDIFACT_UNLATCH));
+                    self.push_edifact(true);
+                }
+            }
+            Mode::Base256 => {
+                if symbols_left > 0 {
+                    self.update_b256_field_length();
+                }
+                self.randomize_b256();
             }
         }
         Ok(())
     }
 
-    fn encode(&mut self, source: &[u8], eci: i32) -> Result<(), ZintError> {
-        let length = source.len();
-        if eci > 0 {
-            self.target.push(241);
-            if eci <= 126 {
-                self.target.push((eci + 1) as u8);
-            } else if eci <= 16382 {
-                self.target.push(((eci - 127) / 254 + 128) as u8);
-                self.target.push(((eci - 127) % 254 + 1) as u8);
-            } else {
-                self.target.push(((eci - 16383) / 64516 + 192) as u8);
-                self.target.push((((eci - 16383) / 254) % 254 + 1) as u8);
-                self.target.push(((eci - 16383) % 254 + 1) as u8);
-            }
+    fn reencode_as_ascii(&mut self, source: &[u8], current_mode: Mode) {
+        let mut process_p = self.process.len() as i32;
+        let mut total_cnt = 0;
+        let mut sp = source.len();
+        while sp > 0 && process_p % 3 != 0 {
+            sp -= 1;
+            let cnt = c40text_cnt(current_mode, source[sp]);
+            total_cnt += cnt;
+            process_p -= cnt;
         }
-        self.minimalenc(source)?;
-        let symbols_left = codewords_remaining(self.target.len(), self.process_p);
-        let process_p = self.process_p;
-        match self.current_mode {
-            DM_C40 | DM_TEXT => {
-                if process_p == 0 {
-                    if symbols_left > 0 {
-                        self.target.push(254);
-                    }
-                } else if process_p == 2 && symbols_left == 2 {
-                    self.process_buffer[process_p] = 0;
-                    ctx_buffer_xfer(&mut self.process_buffer, process_p + 1, &mut self.target);
-                } else if process_p == 1 && symbols_left <= 2 && is_c40text(self.current_mode, source[length - 1]) {
-                    if symbols_left > 1 {
-                        self.target.push(254);
-                    }
-                    self.target.push(source[length - 1] + 1);
-                } else {
-                    let mut sp = length;
-                    let mut process_p = process_p as i32;
-                    let mut total_cnt = 0;
-                    while sp > 0 && process_p % 3 != 0 {
-                        sp -= 1;
-                        let cnt = c40text_cnt(self.current_mode, source[sp]);
-                        total_cnt += cnt;
-                        process_p -= cnt;
-                    }
-                    let keep = self.target.len() - (total_cnt / 3) as usize * 2;
-                    self.target.truncate(keep);
-                    self.target.push(254);
-                    while sp < length {
-                        if sp + 1 < length && source[sp].is_ascii_digit() && source[sp + 1].is_ascii_digit() {
-                            self.target.push((10 * ctoi(source[sp]) + ctoi(source[sp + 1]) + 130) as u8);
-                            sp += 1;
-                        } else if source[sp] & 0x80 != 0 {
-                            self.target.push(235);
-                            self.target.push((source[sp] - 128) + 1);
-                        } else {
-                            self.target.push(source[sp] + 1);
-                        }
-                        sp += 1;
-                    }
-                }
-            }
-            DM_X12 => {
-                if symbols_left == 1 && process_p == 1 {
-                    self.target.push(source[length - 1] + 1);
-                } else {
-                    if symbols_left > 0 {
-                        self.target.push(254);
-                    }
-                    if process_p == 1 {
-                        self.target.push(source[length - 1] + 1);
-                    } else if process_p == 2 {
-                        self.target.push(source[length - 2] + 1);
-                        self.target.push(source[length - 1] + 1);
-                    }
-                }
-            }
-            DM_EDIFACT => {
-                if symbols_left <= 2 && process_p as i32 <= symbols_left {
-                    if process_p == 1 {
-                        self.target.push(source[length - 1] + 1);
-                    } else if process_p == 2 {
-                        self.target.push(source[length - 2] + 1);
-                        self.target.push(source[length - 1] + 1);
-                    }
-                } else {
-                    let mut process_p = process_p;
-                    if process_p <= 3 {
-                        self.process_buffer[process_p] = 31;
-                        process_p += 1;
-                    }
-                    edi_buffer_xfer(&mut self.process_buffer, process_p, &mut self.target, true);
-                }
-            }
-            DM_BASE256 => {
-                if symbols_left > 0 {
-                    update_b256_field_length(&mut self.target, self.b256_start);
-                }
-                for i in self.b256_start..self.target.len() {
-                    let prn = ((149 * (i + 1)) % 255) + 1;
-                    self.target[i] = ((self.target[i] as usize + prn) & 0xFF) as u8;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
+        self.target.truncate(self.target.len() - (total_cnt / 3) as usize * 2);
+        self.target.push(UNLATCH);
+        self.push_all_ascii(&source[sp..]);
     }
 }
 
@@ -794,95 +582,65 @@ fn encode_segs(source: &[u8], eci: i32) -> Result<Vec<u8>, ZintError> {
     if source.len() > 3116 {
         return Err(error(719, format!("Input length {} too long (maximum 3116)", source.len())));
     }
-    let mut encoder = Encoder { target: Vec::new(), process_buffer: [0; 8], process_p: 0, b256_start: 0, current_mode: DM_ASCII };
-    let mut data = source;
-    if source.len() >= 9
-        && source.len() >= 2
-        && source[..4] == [b'[', b')', b'>', 0x1e]
-        && source[4] == b'0'
-        && (source[5] == b'5' || source[5] == b'6')
-        && source[6] == 0x1d
-        && source[source.len() - 1] == 0x04
-        && source[source.len() - 2] == 0x1e
-    {
-        encoder.target.push(if source[5] == b'5' { 236 } else { 237 });
-        data = &source[7..source.len() - 2];
-    }
-    encoder.encode(data, eci)?;
-    Ok(encoder.target)
+    let mut codewords = Codewords::default();
+    let data = match source {
+        [b'[', b')', b'>', 0x1e, b'0', format @ (b'5' | b'6'), 0x1d, data @ .., 0x1e, 0x04] => {
+            codewords.target.push(if *format == b'5' { 236 } else { 237 });
+            data
+        }
+        _ => source,
+    };
+    codewords.encode(data, eci)?;
+    Ok(codewords.target)
 }
 
-fn add_tail(binary: &mut [u8], tp: usize, tail_length: usize) {
-    let mut tp = tp;
-    binary[tp] = 129;
-    tp += 1;
-    for _ in 1..tail_length {
-        let prn = ((149 * (tp + 1)) % 253) + 1;
-        let temp = 129 + prn;
-        binary[tp] = if temp <= 254 { temp as u8 } else { (temp - 254) as u8 };
-        tp += 1;
+fn pad(binary: &mut Vec<u8>, bytes: usize) {
+    if binary.len() < bytes {
+        binary.push(129);
+    }
+    for tp in binary.len()..bytes {
+        let value = 129 + (149 * (tp + 1)) % 253 + 1;
+        binary.push(if value <= 254 { value } else { value - 254 } as u8);
     }
 }
 
 pub fn datamatrix(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
-    let data = encode_segs(source, symbol.eci)?;
-    let binlen = data.len();
+    let mut binary = encode_segs(source, symbol.eci)?;
+    let binlen = binary.len();
     let symbolsize = get_symbolsize(binlen);
-    if binlen > DM_MATRIXBYTES[symbolsize] as usize {
+    let bytes = usize::from(DM_MATRIXBYTES[symbolsize]);
+    if binlen > bytes {
         return Err(error(523, format!("Input too long, requires {binlen} codewords (maximum 1558)")));
     }
-    let h = DM_MATRIXH[symbolsize] as i32;
-    let w = DM_MATRIXW[symbolsize] as i32;
-    let fh = DM_MATRIXFH[symbolsize] as i32;
-    let fw = DM_MATRIXFW[symbolsize] as i32;
-    let bytes = DM_MATRIXBYTES[symbolsize] as usize;
-    let datablock = DM_MATRIXDATABLOCK[symbolsize] as usize;
-    let rsblock = DM_MATRIXRSBLOCK[symbolsize] as usize;
-    let mut binary = vec![0u8; 2200];
-    binary[..binlen].copy_from_slice(&data);
-    let taillength = bytes - binlen;
-    if taillength != 0 {
-        add_tail(&mut binary, binlen, taillength);
-    }
-    ecc(&mut binary, bytes, datablock, rsblock, symbolsize == DMINTSYMBOL144);
+    let [h, w, fh, fw, datablock, rsblock] =
+        [&DM_MATRIXH, &DM_MATRIXW, &DM_MATRIXFH, &DM_MATRIXFW, &DM_MATRIXDATABLOCK, &DM_MATRIXRSBLOCK].map(|table| usize::from(table[symbolsize]));
+    pad(&mut binary, bytes);
+    append_ecc(&mut binary, datablock, rsblock, symbolsize == DMINTSYMBOL144);
 
     let nc = w - 2 * (w / fw);
     let nr = h - 2 * (h / fh);
-    let mut places = vec![0i32; (nc * nr) as usize];
-    placement(&mut places, nr, nc);
-    let mut y = 0;
-    while y < h {
-        for x in 0..w {
-            symbol.set_module(((h - y) - 1) as usize, x as usize);
-        }
-        for x in (0..w).step_by(2) {
-            symbol.set_module(y as usize, x as usize);
-        }
-        y += fh;
+    for y in (0..h).step_by(fh) {
+        (0..w).for_each(|x| symbol.set_module(h - y - 1, x));
+        (0..w).step_by(2).for_each(|x| symbol.set_module(y, x));
     }
-    let mut x = 0;
-    while x < w {
-        for y in 0..h {
-            symbol.set_module(((h - y) - 1) as usize, x as usize);
-        }
-        for y in (0..h).step_by(2) {
-            symbol.set_module(((h - y) - 1) as usize, (x + fw - 1) as usize);
-        }
-        x += fw;
+    for x in (0..w).step_by(fw) {
+        (0..h).for_each(|y| symbol.set_module(y, x));
+        (0..h).step_by(2).for_each(|y| symbol.set_module(h - y - 1, x + fw - 1));
     }
-    for y in 0..nr {
-        for x in 0..nc {
-            let v = places[((nr - y - 1) * nc + x) as usize];
-            if v == 1 || (v > 7 && binary[((v >> 3) - 1) as usize] & (1 << (v & 7)) != 0) {
-                symbol.set_module((h - (1 + y + 2 * (y / (fh - 2))) - 1) as usize, (1 + x + 2 * (x / (fw - 2))) as usize);
+    for (y, row) in placement(nr as i32, nc as i32).chunks_exact(nc).rev().enumerate() {
+        for (x, &place) in row.iter().enumerate() {
+            let is_dark = match place >> 3 {
+                0 => place == Placement::DARK,
+                codeword => binary[codeword - 1] >> (place & 7) & 1 != 0,
+            };
+            if is_dark {
+                symbol.set_module(h - (1 + y + 2 * (y / (fh - 2))) - 1, 1 + x + 2 * (x / (fw - 2)));
             }
         }
     }
-    for y in 0..h as usize {
-        symbol.set_row_height(y, 1.0);
-    }
+    (0..h).for_each(|y| symbol.set_row_height(y, 1.0));
     symbol.height = h as f32;
-    symbol.rows = h as usize;
-    symbol.width = w as usize;
+    symbol.rows = h;
+    symbol.width = w;
     Ok(())
 }

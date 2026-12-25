@@ -18,6 +18,7 @@ on:
       - Cargo.*
       - .cargo/**
       - .github/unchanged_files.py
+      - .github/no-c-compiler
       - .github/workflows/ci.yml
   pull_request:
     paths: *rust
@@ -53,14 +54,11 @@ jobs:
       matrix:
         include:
           - { name: Rust workspace (Linux), os: ubuntu-24.04, kind: check }
-          - { name: Rust workspace (macOS), os: macos-15, kind: check }
-          - { name: Rust workspace (Windows), os: windows-2025, kind: check }
+          # Checked from Linux, because a check never links. native.yml checks on the real systems.
+          - { name: Rust workspace (macOS), os: ubuntu-24.04, kind: cross, target: aarch64-apple-darwin }
+          - { name: Rust workspace (Windows), os: ubuntu-24.04, kind: cross, target: x86_64-pc-windows-msvc }
           - { name: File and engine tests, os: ubuntu-24.04, kind: test }
     steps:
-      - name: Stop the virus scanner reading every build file
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: Set-MpPreference -DisableRealtimeMonitoring $true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -76,19 +74,42 @@ jobs:
             .cargo-home/registry/index
             .cargo-home/registry/cache
             .cargo-home/git/db
-          key: ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-
-            ${{ matrix.kind }}-${{ matrix.os }}-${{ steps.rust.outputs.version }}-
+            ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}-
+            ${{ matrix.kind }}-${{ matrix.target || matrix.os }}-${{ steps.rust.outputs.version }}-
       - run: python3 .github/unchanged_files.py apply target/built-from.json
+      # A new Cargo.lock brings new workspace builds; the old ones would stay in the cache for good.
+      - if: steps.cache.outputs.cache-matched-key != '' && !contains(steps.cache.outputs.cache-matched-key, hashFiles('Cargo.lock'))
+        run: |
+          cargo +stable clean --workspace
+          for built in target/*-*-*/; do
+            [ ! -d "$built" ] || cargo +stable clean --workspace --target "$(basename "$built")"
+          done
       - if: matrix.kind == 'check'
         run: cargo +stable check --locked --workspace --all-targets
+      - name: Lints that stay at zero
+        if: matrix.kind == 'check' && runner.os == 'Linux'
+        run: |
+          rustup component add clippy --toolchain stable
+          cargo +stable clippy --locked --workspace --all-targets
       - name: Test parsing, file integrity, fonts and text evaluation
         if: matrix.kind == 'test'
         run: |
           cargo +stable test --locked -p kelvin-engine \
             --test barcode_load_save --test kill_mid_save --test pcb_text_vars \
             --test 'font_*' --test 'text_eval_*' --test 'weird*'
+      - name: Check the code of the other system
+        if: matrix.kind == 'cross'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup target add --toolchain stable "$TARGET"
+          mkdir "$RUNNER_TEMP/tools"
+          for tool in lib.exe ml64.exe; do ln -s "$PWD/.github/no-c-compiler" "$RUNNER_TEMP/tools/$tool"; done
+          export PATH="$PATH:$RUNNER_TEMP/tools"
+          for tool in CC CXX AR; do export "${tool}_${TARGET//-/_}=$PWD/.github/no-c-compiler"; done
+          cargo +stable check --locked --workspace --all-targets --target "$TARGET"
       - if: github.ref == 'refs/heads/main'
         run: python3 .github/unchanged_files.py record target/built-from.json
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

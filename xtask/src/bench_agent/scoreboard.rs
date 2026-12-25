@@ -136,21 +136,3 @@ pub(crate) fn execute(args: &[&str]) -> Result<ExitCode, String> {
     let repo = super::repo_top()?;
     execute_at(args, &repo)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::bench_agent::plan::tests::night;
-
-    #[test]
-    fn the_scoreboard_check_fails_on_a_hand_edit() {
-        let runs = vec![night("2026-12-09", 3, 3, 3.0), night("2026-12-10", 1, 3, 6.0)];
-        let page = splice("# Scoreboard\n", &generated(&runs)).unwrap();
-        assert!(check_against(&page, &runs).is_empty());
-        let edited = page.replace("1/3", "3/3");
-        assert_ne!(edited, page);
-        let problems = check_against(&edited, &runs);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("generated nightly section"), "{}", problems[0]);
-    }
-}

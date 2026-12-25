@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::font::text::pen_size_for_bold;
-use crate::geom::eda_angle::EdaAngle;
+use crate::geom::eda_angle::{unwound, EdaAngle};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::trigo::rotate_point_around;
@@ -158,7 +158,7 @@ pub(super) fn arc_center(start: V2, end: V2, angle: f64) -> Result<V2> {
 
 pub(super) fn set_arc_angle_and_end(shape: &mut Shape, degrees: f64) {
     let mut end = shape.start;
-    let mut normalized = degrees;
+    let mut normalized = unwound(degrees);
     while normalized < -360.0 {
         normalized += 360.0;
     }
@@ -233,10 +233,10 @@ pub(super) fn load_frame(frame: &Eframe) -> (Vec<Shape>, Vec<Text>) {
     ])];
     let mut texts = Vec::new();
     let rows = |shapes: &mut Vec<Shape>, texts: &mut Vec<Text>, x1: i32, x2: i32, legend_x: i32| {
-        let row_spacing = (y_max - y_min) as f64 / frame.rows as f64;
-        let mut legend_y = y_min as f64 + row_spacing / 2.0;
+        let row_spacing = f64::from(y_max - y_min) / f64::from(frame.rows);
+        let mut legend_y = f64::from(y_min) + row_spacing / 2.0;
         for i in 1..frame.rows {
-            let new_y = crate::sch::format::ki_round(y_min as f64 + row_spacing * i as f64);
+            let new_y = crate::sch::format::ki_round(f64::from(y_min) + row_spacing * f64::from(i));
             shapes.push(poly(&[V2::new(x1, new_y), V2::new(x2, new_y)]));
         }
         let mut legend_char = b'A';
@@ -247,10 +247,10 @@ pub(super) fn load_frame(frame: &Eframe) -> (Vec<Shape>, Vec<Text>) {
         }
     };
     let columns = |shapes: &mut Vec<Shape>, texts: &mut Vec<Text>, y1: i32, y2: i32, legend_y: i32| {
-        let column_spacing = (x_max - x_min) as f64 / frame.columns as f64;
-        let mut legend_x = x_min as f64 + column_spacing / 2.0;
+        let column_spacing = f64::from(x_max - x_min) / f64::from(frame.columns);
+        let mut legend_x = f64::from(x_min) + column_spacing / 2.0;
         for i in 1..frame.columns {
-            let new_x = crate::sch::format::ki_round(x_min as f64 + column_spacing * i as f64);
+            let new_x = crate::sch::format::ki_round(f64::from(x_min) + column_spacing * f64::from(i));
             shapes.push(poly(&[V2::new(new_x, y1), V2::new(new_x, y2)]));
         }
         let mut legend_char = b'1';
@@ -353,7 +353,7 @@ fn load_symbol_wire(wire: &Ewire, gate: i32) -> Result<Option<Shape>> {
     if wire.cap == Some(WIRE_CAP_FLAT) && f64::from(width) >= 2.0 * radius {
         let factor = f64::from(width) / radius;
         let vector = (f64::from(begin.x - center.x) * factor, f64::from(begin.y - center.y) * factor);
-        let to_int = |value: f64| value.clamp(i32::MIN as f64, i32::MAX as f64) as i32;
+        let to_int = |value: f64| value.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
         begin = V2::new(to_int(f64::from(center.x) + vector.0), to_int(f64::from(center.y) + vector.1));
         arc.stroke = filled_stroke(1);
         arc.fill.kind = FillType::Outline;

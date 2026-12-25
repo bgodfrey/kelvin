@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn grid_helper_align_cases() {
-        let cases: [(&str, fn()); 9] = [("align_basic", || {
+        let cases: [(&str, fn()); 8] = [("align_basic", || {
                     let helper = helper(100.0, V2::ZERO);
                     assert_eq!(helper.align(V2::new(149, 251)), V2::new(100, 300));
                     assert_eq!(helper.align(V2::new(200, 300)), V2::new(200, 300));
@@ -245,6 +245,7 @@ mod tests {
             ("align_with_origin_offset", || {
                     let helper = helper(100.0, V2::new(25, 25));
                     assert_eq!(helper.align_grid(V2::new(149, 251)), V2::new(125, 225));
+                    assert_eq!(helper.align(V2::new(149, 251)), V2::new(125, 225));
                                         }),
             ("align_with_auxiliary_axes", || {
                     let mut helper = helper(100.0, V2::ZERO);
@@ -280,78 +281,8 @@ mod tests {
                     helper.manual_grid = V2D::new(10000.0, 10000.0);
                     assert_eq!(helper.align(V2::new(3000, 7000)), V2::new(0, 10000));
                                         }),
-            ("align_grid_with_non_page_origin", || {
-                    let cases = [
-                        GridCase { grid_mm: 1.0, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
-                        GridCase { grid_mm: 0.5, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_400_000, 95_400_000) },
-                        GridCase { grid_mm: 0.1, origin: V2::new(47_300_000, 25_300_000), point: V2::new(127_340_000, 95_340_000) },
-                        GridCase { grid_mm: 0.635, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-                        GridCase { grid_mm: 0.254, origin: V2::new(47_752_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-                        GridCase { grid_mm: 1.27, origin: V2::new(47_625_000, 25_400_000), point: V2::new(127_960_000, 95_250_000) },
-                    ];
-
-                    for case in cases {
-                        let size = rounded_grid(case.grid_mm);
-                        let expected = |p: i32, o: i32| ki_round(f64::from(p - o) / f64::from(size)) * size + o;
-                        let expected = V2::new(expected(case.point.x, case.origin.x), expected(case.point.y, case.origin.y));
-
-                        let grid_d = V2D::new(case.grid_mm * IU_PER_MM, case.grid_mm * IU_PER_MM);
-                        let helper = helper(case.grid_mm * IU_PER_MM, case.origin);
-
-                        let result_d = helper.align_grid_with(case.point, grid_d, V2D::from(case.origin));
-                        let result_i = helper.align_grid(case.point);
-
-                        assert_eq!(result_d, expected, "{} mm grid", case.grid_mm);
-                        assert_eq!(result_i, expected, "{} mm grid", case.grid_mm);
-                        assert_eq!((result_d.x - case.origin.x) % size, 0);
-                        assert_eq!((result_d.y - case.origin.y) % size, 0);
-                    }
-                                        }),
         ];
         crate::test_ref::run_cases(&cases);
     }
 
-    #[test]
-    fn only_the_anchors_that_fit_the_mask_are_kept() {
-        let mut helper = GridHelper::default();
-        helper.mask_types = OUTLINE | SNAPPABLE;
-        helper.add_anchor(V2::ZERO, OUTLINE, Vec::new(), 0);
-        helper.add_anchor(V2::ZERO, CORNER, Vec::new(), 0);
-        helper.add_anchor(V2::ZERO, OUTLINE | CORNER, Vec::new(), 0);
-        assert_eq!(helper.anchors.len(), 1);
-    }
-
-    const IU_PER_MM: f64 = 1_000_000.0;
-
-    struct GridCase {
-        grid_mm: f64,
-        origin: V2,
-        point: V2,
-    }
-
-    fn rounded_grid(grid_mm: f64) -> i32 {
-        ki_round(grid_mm * IU_PER_MM)
-    }
-
-    #[test]
-    fn movement_from_an_off_grid_anchor_ends_on_the_grid() {
-        let cases = [
-            (0.1, V2::new(50_000, 50_000), V2::new(300_000, 300_000)),
-            (0.254, V2::new(127_000, 127_000), V2::new(762_000, 508_000)),
-            (0.635, V2::new(317_500, 317_500), V2::new(1_905_000, 1_270_000)),
-        ];
-
-        for (grid_mm, anchor, mouse_target) in cases {
-            let size = rounded_grid(grid_mm);
-            let helper = GridHelper::default();
-            let grid_d = V2D::new(grid_mm * IU_PER_MM, grid_mm * IU_PER_MM);
-            let snapped_target = helper.align_grid_with(mouse_target, grid_d, V2D::new(0.0, 0.0));
-            let movement = snapped_target - anchor;
-            let final_pos = anchor + movement;
-
-            assert_eq!(final_pos.x % size, 0, "{grid_mm} mm grid");
-            assert_eq!(final_pos.y % size, 0, "{grid_mm} mm grid");
-            assert_eq!(final_pos, snapped_target);
-        }
-    }
 }

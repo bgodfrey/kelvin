@@ -1,20 +1,10 @@
+pub use crate::model3d::glm::{cross, dot, sub};
+
 pub type V2 = [f32; 2];
 pub type V3 = [f32; 3];
 
-pub fn from_z_up(p: V3) -> V3 {
-    [p[0], p[2], -p[1]]
-}
-
-pub fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-pub fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-pub fn dot(a: V3, b: V3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+pub fn from_z_up([x, y, z]: V3) -> V3 {
+    [x, z, -y]
 }
 
 pub fn unit(a: V3) -> Option<V3> {

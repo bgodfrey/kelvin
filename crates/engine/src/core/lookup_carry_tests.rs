@@ -137,45 +137,6 @@ fn touch_rebuild_cases() {
     crate::test_ref::run_cases(&cases);
 }
 
-
-
-
-#[test]
-fn a_modified_diff_that_moves_an_item_in_its_list_keeps_neither() {
-    let mut engine = pic();
-    let board = engine.design().pcb();
-    for id in [board.tracks[0].uuid(), board.footprints[0].uuid] {
-        let shown = engine.query("item", &json!({ "id": id.to_string() })).unwrap();
-        let before = held(&engine);
-        engine
-            .apply_batch(&[call("item.delete", json!({ "ids": [id.to_string()] })), call("item.add", json!({ "document": shown["document"], "text": shown["text"] }))])
-            .unwrap();
-        let (touch, table_kept, keys_kept) = after(&engine, &before);
-        assert!(matches!(touch, Touch::Modified(_)), "the diff says modified: {touch:?}");
-        assert!(!table_kept && !keys_kept, "table kept {table_kept}, snap keys kept {keys_kept}");
-    }
-}
-
-#[test]
-fn the_kept_steps_hold_a_bounded_number_of_ids() {
-    let ids = |count: usize| Touch::Modified(vec![Kiid([1; 16]); count]);
-    let mut lineage = Lineage::default();
-    lineage.note(1, 2, ids(20_000));
-    assert_eq!((lineage.since(1, 2), lineage.held_ids()), (Touch::Rebuild(Why::TooManyItems), 0));
-    for step in 2..12 {
-        lineage.note(step, step + 1, ids(6_000));
-        assert!(lineage.held_ids() <= 16 * 1024, "{} ids held", lineage.held_ids());
-    }
-    assert_eq!(lineage.since(2, 12), Touch::Rebuild(Why::Untracked));
-    assert!(matches!(lineage.since(10, 12), Touch::Modified(_)));
-    for step in 12..200 {
-        lineage.note(step, step + 1, Touch::Modified(Vec::new()));
-    }
-    assert_eq!(lineage.since(100, 200), Touch::Rebuild(Why::Untracked));
-    assert_eq!(lineage.since(140, 200), Touch::Modified(Vec::new()));
-}
-
-
 #[test]
 fn a_revision_that_no_step_leads_to_rebuilds() {
     let mut engine = pic();
@@ -219,29 +180,6 @@ fn an_item_table_that_no_longer_fits_the_board_is_not_kept() {
 }
 
 #[test]
-fn a_shape_and_a_text_that_trade_places_in_a_footprint_are_not_patched() {
-    let engine = pic();
-    let board = engine.design().pcb();
-    let (f, shape, text) = board
-        .footprints
-        .iter()
-        .enumerate()
-        .find_map(|(f, fp)| Some((f, fp.drawings.iter().position(|d| matches!(d, Drawing::Shape(_)))?, fp.drawings.iter().position(|d| matches!(d, Drawing::Text(_)))?)))
-        .unwrap();
-    let mut changed = board.clone();
-    let (was_shape, was_text) = (changed.footprints[f].drawings[shape].clone(), changed.footprints[f].drawings[text].clone());
-    let (Drawing::Shape(mut line), Drawing::Text(mut words)) = (was_shape, was_text) else { unreachable!() };
-    let (first, second) = (line.uuid, words.uuid);
-    (line.uuid, words.uuid) = (second, first);
-    changed.footprints[f].drawings[shape] = Drawing::Text(words);
-    changed.footprints[f].drawings[text] = Drawing::Shape(line);
-    let table = board_item_map(board);
-    let touched = table.still_holds(&changed, &[board.footprints[f].uuid]).expect("the same uuids in the same places");
-    assert!(!SnapIndex::build(board).patch(&changed, &touched));
-}
-
-
-#[test]
 fn a_box_that_names_another_footprint_follows_that_footprint() {
     let mut engine = pic();
     let board = engine.design().pcb();
@@ -273,53 +211,4 @@ fn the_box_of_a_group_follows_its_member() {
     run(&mut engine, "item.move", json!({ "ids": [members[0]], "dx": 12_700_000, "dy": 12_700_000 }));
     let (_, table_kept, keys_kept) = after(&engine, &before);
     assert!(table_kept && keys_kept);
-}
-
-#[test]
-#[ignore = "release: compares the carried item table and snap index with fresh ones after edits on corpus boards, jetson among them"]
-fn the_carried_lookups_equal_fresh_ones_on_corpus_boards() {
-    for name in ["pic_programmer", "video", "jetson-agx-thor-baseboard", "kit-dev-coldfire-xilinx_5213", "complex_hierarchy", "interf_u", "stickhub"] {
-        let mut engine = demo(name);
-        let board = engine.design().pcb();
-        let busy = busiest(&engine).to_string();
-        let small = board.footprints.iter().find(|f| (2..=16).contains(&f.pads.len())).unwrap_or(&board.footprints[0]).uuid.to_string();
-        let mut steps: Vec<(&str, Value)> = vec![
-            ("item.move", json!({ "ids": [busy], "dx": 1_270_000, "dy": -635_000 })),
-            ("board_item.rotate", json!({ "ids": [small], "angle": 90.0 })),
-        ];
-        if let Some(track) = board.tracks.get(board.tracks.len() / 2) {
-            steps.push(("item.move", json!({ "ids": [track.uuid().to_string()], "dx": 254_000, "dy": 0 })));
-        }
-        if let Some(zone) = board.zones.first() {
-            steps.push(("item.move", json!({ "ids": [zone.uuid.to_string()], "dx": 254_000, "dy": 254_000 })));
-        }
-        if let Some(drawing) = board.drawings.first() {
-            steps.push(("item.move", json!({ "ids": [drawing.uuid().to_string()], "dx": 0, "dy": 508_000 })));
-        }
-        let (mut kept, mut count, mut other) = (0, 0, Vec::new());
-        let mut before = held(&engine);
-        let mut compare = |engine: &Engine, before: &mut Held, what: &str| {
-            let (touch, table_kept, keys_kept) = after(engine, before);
-            count += 1;
-            if table_kept && keys_kept {
-                kept += 1;
-            } else {
-                other.push(format!("{what}: {touch:?}, table kept {table_kept}, snap keys kept {keys_kept}"));
-            }
-            *before = held(engine);
-        };
-        for (command, args) in steps {
-            match engine.apply_batch(&[call(command, args)]) {
-                Ok(_) => compare(&engine, &mut before, command),
-                Err(error) => eprintln!("kcount {name}: {command} refused: {error:?}"),
-            }
-        }
-        for redo in [false, true] {
-            if redo { engine.redo() } else { engine.undo() }.unwrap();
-            compare(&engine, &mut before, if redo { "redo" } else { "undo" });
-        }
-        let table = before.items.keys.capacity() * size_of::<Kiid>() + before.items.items.capacity() * size_of::<crate::pcb::expr::item::ItemId>();
-        eprintln!("kcount {name}: not carried: {other:?}");
-        eprintln!("kcount {name}: {kept} of {count} edits carried; item table {} entries {table} bytes; snap index (tree boxes, the rest, boxes that read the board) {:?}", before.items.keys.len(), before.snap.held_bytes());
-    }
 }

@@ -48,7 +48,7 @@ fn unpacked_pad(board: &Board, arguments: &Arguments) -> Result<Pad, ApiResponse
     let message = bt::Pad::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the pad data is not a pad: {error}")))?;
     let position = footprint_of(board, arguments).map_or(V2::default(), |footprint| footprint.pos);
     let mut names = net_names(board);
-    Ok(unpack_pad(&message, Pad::new(position, board.copper_layer_count), &mut Nets(&mut names))?)
+    Ok(unpack_pad(message, Pad::new(position, board.copper_layer_count), &mut Nets(&mut names))?)
 }
 
 fn unpacked_footprint(board: &Board, arguments: &Arguments) -> Result<Footprint, ApiResponseStatus> {
@@ -77,7 +77,7 @@ fn unpacked_footprint_from(board: &Board, text: &str) -> Result<Footprint, ApiRe
     let bytes = hex_bytes(text).ok_or_else(|| bad_request("the footprint data is not hexadecimal"))?;
     let message = bt::FootprintInstance::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the footprint data is not a footprint: {error}")))?;
     let mut names = net_names(board);
-    unpack_footprint(&message, board.copper_layer_count, &mut Nets(&mut names))?.ok_or_else(|| bad_request("the footprint data cannot be read"))
+    unpack_footprint(message, board.copper_layer_count, &mut Nets(&mut names))?.ok_or_else(|| bad_request("the footprint data cannot be read"))
 }
 
 fn pad_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
@@ -114,7 +114,7 @@ fn pad_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<Value,
             let footprint = footprint.ok_or_else(|| bad_request("the pad has no footprint"))?;
             let index = footprint.pads.iter().position(|candidate| candidate.uuid == pad.uuid).ok_or_else(|| bad_request("the pad is not in its footprint"))?;
             let mut local = footprint.clone();
-            local.pads[index] = pad.clone();
+            local.pads[index] = pad;
             let plan = plan_recombine(&local, index, arguments.integer("error") as i32, arguments.flag("dry_run"));
             let uuids = |positions: &[usize]| -> Vec<String> { positions.iter().filter_map(|&position| if let Drawing::Shape(shape) = &local.drawings[position] { Some(shape.uuid.to_string()) } else { None }).collect() };
             json!({ "merged": uuids(&plan.merged), "added": uuids(&plan.added) })

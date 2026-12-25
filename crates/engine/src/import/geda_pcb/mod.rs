@@ -9,6 +9,7 @@ mod tests;
 use std::fs;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::import::common::wx_log::WxLog;
 use crate::import::geda::wx::TextFile;
 use crate::pcb::board::Board;
@@ -31,13 +32,13 @@ pub struct LoadedGedaBoard {
     pub cached_footprints: Vec<Footprint>,
 }
 
-pub fn load_board_with_cache(path: &Path) -> Result<LoadedGedaBoard, String> {
-    let bytes = fs::read(path).map_err(|_| format!("Unable to open filename '{}' for reading", path.display()))?;
+pub fn load_board_with_cache(path: &Path) -> Result<LoadedGedaBoard, IoError> {
+    let bytes = fs::read(path).map_err(|_| IoError::new(format!("Unable to open filename '{}' for reading", path.display())))?;
     let board = board::load_board(&bytes)?;
     let cached_footprints = board.footprints.iter().map(|footprint| Footprint::clone(footprint)).collect();
     Ok(LoadedGedaBoard { board, cached_footprints })
 }
 
-pub fn load_board_file(path: &Path, _log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_file(path: &Path, _log: &mut WxLog) -> Result<Board, IoError> {
     load_board_with_cache(path).map(|loaded| loaded.board)
 }

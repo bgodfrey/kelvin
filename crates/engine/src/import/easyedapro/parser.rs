@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::geom::vector2d::V2D;
-use crate::import::easyeda::IoError;
 
 use super::import_utils::any_map_to_string_map;
 use super::json::{at, boolean, double, int, key, string, string_at};
@@ -143,7 +143,7 @@ impl Poured {
 
 pub fn devices_map(j: &Value) -> Result<BTreeMap<String, PrjDevice>, IoError> {
     let Value::Object(map) = j else {
-        return Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(j))));
+        return Err(IoError::new(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(j))));
     };
     map.iter().map(|(uuid, device)| Ok((uuid.clone(), PrjDevice::from_json(device)?))).collect()
 }

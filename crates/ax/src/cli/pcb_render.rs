@@ -39,8 +39,8 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
-fn color(intensity: [f64; 3]) -> Color4d {
-    Color4d::new(intensity[0], intensity[1], intensity[2], 1.0)
+fn color([intensity_r, intensity_g, intensity_b]: [f64; 3]) -> Color4d {
+    Color4d::new(intensity_r, intensity_g, intensity_b, 1.0)
 }
 
 fn user_settings() -> (Eda3dViewerSettings, ColorSettings) {
@@ -205,7 +205,7 @@ fn prepared_with_models(job: &PcbRender, board: Board, board_file: &BoardFile, r
     let (board, connectivity) = loaded_board_owned(board, project.as_ref().map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
     let adapter = std::thread::scope(|scope| {
-        scope.spawn(|| cache.preload_footprints(&board.footprints));
+        scope.spawn(|| cache.preload_footprints(&board));
         prepare_adapter(job, board.clone(), connectivity, reporter, opengl_copper_thickness)
     })?;
     Some((adapter, cache))
@@ -221,9 +221,9 @@ fn new_camera(job: &PcbRender) -> TrackBall {
 pub(crate) fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall) {
     let cm_to_3d = (adapter.biu_to_3d_units * f64::from(mm_to_iu(10.0))) as f32;
     camera.view_command_t1(view_command(job.side));
-    let look_at = camera.lookat_pos_t1;
-    let pivot = [job.pivot_x as f32 * cm_to_3d, job.pivot_y as f32 * cm_to_3d, job.pivot_z as f32 * cm_to_3d];
-    camera.set_look_at_pos_t1([look_at[0] + pivot[0], look_at[1] + pivot[1], look_at[2] + pivot[2]]);
+    let [look_at_x, look_at_y, look_at_z] = camera.lookat_pos_t1;
+    let [pivot_x, pivot_y, pivot_z] = [job.pivot_x as f32 * cm_to_3d, job.pivot_y as f32 * cm_to_3d, job.pivot_z as f32 * cm_to_3d];
+    camera.set_look_at_pos_t1([look_at_x + pivot_x, look_at_y + pivot_y, look_at_z + pivot_z]);
     camera.pan_t1([job.pan_x as f32, job.pan_y as f32, job.pan_z as f32]);
     camera.zoom_t1(job.zoom as f32);
     camera.rotate_x_t1(deg2rad(job.rotation_x) as f32);
@@ -244,7 +244,7 @@ pub fn trace_picture_owned(job: &PcbRender, board: Board, board_file: &BoardFile
     place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);
     let render_started = Instant::now();
-    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let settings = TraceSettings::from_adapter(&adapter);
     let picture = render_picture(&scene, &camera, &settings, adapter.bg_color_top, adapter.bg_color_bot, [job.width as u32, job.height as u32], threads, &AtomicBool::new(false));
     if settings.post_processing {

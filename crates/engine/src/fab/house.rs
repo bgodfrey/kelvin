@@ -404,18 +404,18 @@ impl House {
         }
         let Some((_, extension)) = renamed.rsplit_once('.') else { return renamed };
         let suffix = match extension {
-            "gtl" => "GTL".to_string(),
-            "gbl" => "GBL".to_string(),
-            "gto" => "GTO".to_string(),
-            "gbo" => "GBO".to_string(),
-            "gts" => "GTS".to_string(),
-            "gbs" => "GBS".to_string(),
-            "gtp" => "GTP".to_string(),
-            "gbp" => "GBP".to_string(),
-            "gm1" => "GKO".to_string(),
-            "drl" => "XLN".to_string(),
+            "gtl" => "GTL",
+            "gbl" => "GBL",
+            "gto" => "GTO",
+            "gbo" => "GBO",
+            "gts" => "GTS",
+            "gbs" => "GBS",
+            "gtp" => "GTP",
+            "gbp" => "GBP",
+            "gm1" => "GKO",
+            "drl" => "XLN",
             other => match other.strip_prefix('g').and_then(|ordinal| ordinal.parse::<u32>().ok()) {
-                Some(ordinal) => format!("G{}L", ordinal + 1),
+                Some(ordinal) => return format!("{safe}.G{}L", ordinal + 1),
                 None => return renamed,
             },
         };

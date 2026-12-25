@@ -129,6 +129,7 @@ pub(super) struct Search {
     replace: String,
     match_case: bool,
     mode: Mode,
+    find_regex: std::cell::OnceCell<Option<regex::Regex>>,
     all_fields: bool,
     all_pins: bool,
     net_names: bool,
@@ -137,13 +138,13 @@ pub(super) struct Search {
 
 impl Search {
     pub(super) fn for_pane(all_fields: bool) -> Search {
-        Search { find: String::new(), replace: String::new(), match_case: false, mode: Mode::Plain, all_fields, all_pins: false, net_names: false, replace_references: false }
+        Search { find: String::new(), replace: String::new(), match_case: false, mode: Mode::Plain, find_regex: Default::default(), all_fields, all_pins: false, net_names: false, replace_references: false }
     }
 
     fn from_args(args: &Args, replacing: bool) -> Result<Search, CommandError> {
         let find = args.text("find").to_string();
         if find.is_empty() {
-            return Err(CommandError::argument("find", "the text to find is empty".to_string()));
+            return Err(CommandError::bad_argument("find", "the text to find is empty"));
         }
         let mode = match args.text("mode") {
             "whole_word" => Mode::WholeWord,
@@ -156,6 +157,7 @@ impl Search {
             replace: if replacing { args.text("replace").to_string() } else { String::new() },
             match_case: args.bool("match_case"),
             mode,
+            find_regex: Default::default(),
             all_fields: args.bool("search_all_fields"),
             all_pins: !replacing && args.bool("search_all_pins"),
             net_names: !replacing && args.opt_bool("search_net_names").unwrap_or(false),
@@ -184,7 +186,10 @@ impl Search {
                 false
             }
             Mode::Wildcard => wildcard_matches(&text, &pattern),
-            Mode::Regex => regex_of(&pattern.iter().collect::<String>(), self.match_case).is_some_and(|regex| regex.is_match(&text.iter().collect::<String>())),
+            Mode::Regex => self.find_regex
+                .get_or_init(|| regex_of(&pattern.iter().collect::<String>(), self.match_case))
+                .as_ref()
+                .is_some_and(|regex| regex.is_match(&text.iter().collect::<String>())),
         }
     }
 
@@ -277,7 +282,7 @@ pub(super) fn text_matches(text: &str, find: &str, match_case: bool, mode: &str)
         "regex" => Mode::Regex,
         _ => Mode::Plain,
     };
-    Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, net_names: false, replace_references: false }.matches(text)
+    Search { find: find.to_string(), replace: String::new(), match_case, mode, find_regex: Default::default(), all_fields: false, all_pins: false, net_names: false, replace_references: false }.matches(text)
 }
 
 pub(crate) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
@@ -484,7 +489,7 @@ fn schematic_find(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let Some(text) = text else { continue };
             let (item, kind, name) = match &candidate {
                 Candidate::Field { owner, index } => (*owner, "field", Some(fields_of(owner_item(items, *owner))[*index].display_name())),
-                Candidate::Pin { symbol, number } => (*symbol, "pin", Some(number.clone())),
+                Candidate::Pin { symbol, number } => (*symbol, "pin", Some(number.as_str().into())),
                 Candidate::SheetPin { sheet, index } => match owner_item(items, *sheet) {
                     SchItem::Sheet(owner) => (owner.pins[*index].uuid, "sheet_pin", None),
                     _ => unreachable!("a sheet pin candidate names a sheet"),
@@ -562,7 +567,7 @@ fn schematic_replace(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         None => paths.next(),
     }
     .cloned()
-    .ok_or_else(|| CommandError::argument("sheet", "no sheet path of the document has that path".to_string()))?;
+    .ok_or_else(|| CommandError::bad_argument("sheet", "no sheet path of the document has that path"))?;
     let items = &design.screen(doc).items;
     let candidate = selected_match(items, args.id("item"), args.opt_text("field"))?;
     let mut replaced = false;

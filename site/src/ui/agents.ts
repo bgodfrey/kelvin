@@ -2,14 +2,13 @@ import copy from '../content/copy.json';
 import { el, link, REPO, svg } from './dom';
 
 const tasks: [string, number, number][] = [
-  ['Create a library part', 36073, 48855],
-  ['Design a board', 131162, 926352],
-  ['Check fabrication files', 23157, 16931],
-  ['Design a second board', 589201, 782289],
-  ['Run a simulation', 27907, 28354],
-  ['Route a board', 45572, 214841],
-  ['Configure a board', 78506, 70070],
-  ['Review a design', 89137, 246954],
+  ['Create a library part', 40695, 48855],
+  ['Design two boards', 220291, 1708641],
+  ['Check fabrication files', 33162, 16931],
+  ['Run a simulation', 31241, 28354],
+  ['Route a board', 32337, 214841],
+  ['Configure a board', 67864, 70070],
+  ['Review a design', 78726, 246954],
 ];
 
 export function buildAgents(): HTMLElement {
@@ -72,7 +71,7 @@ export function buildAgents(): HTMLElement {
     el(
       'p',
       'fine',
-      'One run per tool per task on project files. The two board designs accounted for 75% of the token savings. KiCad used fewer tokens for fabrication checks and board setup.',
+      'One run per tool per task on project files. Kelvin 0.2.5 ran on 25 December 2026, KiCad 10.0.7 on 17 December. The two board designs accounted for 81% of the token savings. KiCad used fewer tokens for the fabrication check and the simulation.',
     ),
     link('under', REPO + '/blob/main/' + c.report, 'Read the benchmark'),
   );
@@ -82,7 +81,7 @@ export function buildAgents(): HTMLElement {
   footer.append(details, link('btn btn--primary', '/mcp/', 'Connect an agent'));
   sec.append(
     heading,
-    el('p', 'lead', 'Claude Sonnet 5.5 completed all eight PCB tasks with both Kelvin and KiCad.'),
+    el('p', 'lead', 'Kelvin is the most agentic PCB design suite. Claude Sonnet 5.5 completed the same eight PCB tasks with Kelvin and KiCad, and Kelvin needed about a fifth of the tokens.'),
     measures,
     footer,
   );

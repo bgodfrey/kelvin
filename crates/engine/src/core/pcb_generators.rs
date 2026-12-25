@@ -162,7 +162,7 @@ fn tuning_entry(uuid: Kiid, pattern: &TuningPattern) -> Json {
         TuningStatus::TooShort => "too_short",
         TuningStatus::Tuned => "tuned",
     };
-    json!({ "id": uuid.to_string(), "status": status, "tuning_length": pattern.tuning_length })
+    json!({ "id": uuid, "status": status, "tuning_length": pattern.tuning_length })
 }
 
 fn regenerate_generators(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -260,7 +260,7 @@ fn place_options(args: &Args) -> Result<PlaceOptions, CommandError> {
         }
     }
     if options.min_amplitude.zip(options.max_amplitude).is_some_and(|(least, greatest)| least > greatest) {
-        return Err(CommandError::argument("min_amplitude", "The least amplitude is more than the greatest.".to_string()));
+        return Err(CommandError::bad_argument("min_amplitude", "The least amplitude is more than the greatest."));
     }
     Ok(options)
 }
@@ -342,7 +342,7 @@ fn generators(engine: &Engine, _: &Args) -> Result<Json, CommandError> {
     let mut tables: BTreeMap<&str, BTreeMap<Kiid, Json>> = BTreeMap::new();
     for generator in &design.pcb().generators {
         let row = json!({
-            "id": generator.uuid.to_string(),
+            "id": generator.uuid,
             "net": generator.pattern.last_net_name,
             "tuning": tuning_info(&generator.pattern),
         });

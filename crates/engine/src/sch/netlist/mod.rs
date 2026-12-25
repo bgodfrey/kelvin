@@ -12,6 +12,7 @@ pub mod spice_run;
 pub mod xml;
 pub mod xnode;
 
+use crate::io_error::IoError;
 use crate::kicad11::{Output, refusal};
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -61,8 +62,8 @@ pub struct Netlist<'a> {
     load_exclusions: Vec<String>,
 }
 
-pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
-    let mut loaded = load_schematic(file).map_err(|error| error.to_string())?;
+pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, IoError> {
+    let mut loaded = load_schematic(file)?;
     if let Some(variant) = variant_names.first().filter(|name| *name != "all") {
         loaded.schematic.variants.set_current_variant(variant);
     }
@@ -70,41 +71,41 @@ pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<Loaded
     Ok(loaded)
 }
 
-pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, String> {
+pub fn export_file(file: &Path, format: SchNetlistFormat, variant_names: &[String]) -> Result<String, IoError> {
     export_loaded(&crate::threads::DropLater::new(load_with_variant(file, variant_names)?), format)
 }
 
 pub fn with_variant_netlist<T>(
     file: &Path,
     variant_names: &[String],
-    use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>,
-) -> Result<T, String> {
+    use_netlist: impl FnOnce(&mut Netlist) -> Result<T, IoError>,
+) -> Result<T, IoError> {
     with_loaded(&load_with_variant(file, variant_names)?, use_netlist)
 }
 
-pub fn export_python_bom(file: &Path) -> Result<String, String> {
+pub fn export_python_bom(file: &Path) -> Result<String, IoError> {
     with_netlist(file, python_bom)
 }
 
-pub fn python_bom(netlist: &mut Netlist) -> Result<String, String> {
+pub fn python_bom(netlist: &mut Netlist) -> Result<String, IoError> {
     Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_BOM, Syntax::Xml).to_xml())
 }
 
-pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, String> {
+pub fn export_loaded(loaded: &LoadedSchematic, format: SchNetlistFormat) -> Result<String, IoError> {
     with_loaded(loaded, |netlist| netlist.write(format))
 }
 
-pub fn refuse_unread_netlist(loaded: &LoadedSchematic) -> Result<(), String> {
-    refusal(&loaded.schematic.kicad11_unseen(), Output::Netlist).map_or(Ok(()), Err)
+pub fn refuse_unread_netlist(loaded: &LoadedSchematic) -> Result<(), IoError> {
+    refusal(&loaded.schematic.kicad11_unseen(), Output::Netlist).map_or(Ok(()), |why| Err(why.into()))
 }
 
-pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
-    let loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
+pub fn with_netlist<T>(file: &Path, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, IoError>) -> Result<T, IoError> {
+    let loaded = crate::threads::DropLater::new(load_schematic(file)?);
     refuse_unread_netlist(&loaded)?;
     with_loaded(&loaded, use_netlist)
 }
 
-pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, String>) -> Result<T, String> {
+pub fn with_loaded<T>(loaded: &LoadedSchematic, use_netlist: impl FnOnce(&mut Netlist) -> Result<T, IoError>) -> Result<T, IoError> {
     let design = new_design(loaded);
     use_netlist(&mut Netlist::new(loaded, &design))
 }
@@ -177,7 +178,7 @@ impl<'a> Netlist<'a> {
         &self.load_exclusions
     }
 
-    pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {
+    pub fn write(&self, format: SchNetlistFormat) -> Result<String, IoError> {
         match format {
             SchNetlistFormat::KicadSexpr => Ok(XmlExporter::new(self).make_root(GNL_ALL | GNL_OPT_KICAD, Syntax::Sexpr).to_sexpr()),
             SchNetlistFormat::KicadXml => Ok(XmlExporter::new(self).make_root(GNL_ALL, Syntax::Xml).to_xml()),
@@ -189,18 +190,18 @@ impl<'a> Netlist<'a> {
                 let mut exporter = spice::SpiceExporter::new(self, format == SchNetlistFormat::SpiceModel);
                 let options = if format == SchNetlistFormat::Spice { spice::OPTION_SIM_COMMAND } else { 0 };
                 let text = exporter.write_netlist(options);
-                if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
+                if exporter.reporter.has_error() { Err(exporter.reporter.text().into()) } else { Ok(text) }
             }
         }
     }
 
-    pub fn write_spice_from_sheet(&self, format: SchNetlistFormat, page: &str) -> Result<String, String> {
-        let sheet = self.hierarchy().find(|&sheet| self.design.sheets[sheet].page_number == page).ok_or_else(|| format!("The schematic has no sheet with the page number {page}."))?;
+    pub fn write_spice_from_sheet(&self, format: SchNetlistFormat, page: &str) -> Result<String, IoError> {
+        let sheet = self.hierarchy().find(|&sheet| self.design.sheets[sheet].page_number == page).ok_or_else(|| IoError::new(format!("The schematic has no sheet with the page number {page}.")))?;
         let model = format == SchNetlistFormat::SpiceModel;
         let mut exporter = spice::SpiceExporter::new(self, model).with_current_sheet(sheet);
         let options = spice::OPTION_CUR_SHEET_AS_ROOT | if model { 0 } else { spice::OPTION_SIM_COMMAND };
         let text = exporter.write_netlist(options);
-        if exporter.reporter.has_error() { Err(exporter.reporter.text()) } else { Ok(text) }
+        if exporter.reporter.has_error() { Err(exporter.reporter.text().into()) } else { Ok(text) }
     }
 
     pub fn hierarchy(&self) -> impl Iterator<Item = usize> + '_ {
@@ -219,7 +220,7 @@ impl<'a> Netlist<'a> {
     pub fn sheet_fields(&self, sheet: usize) -> Vec<(String, String)> {
         let d = self.design;
         match d.last_sheet(sheet) {
-            Some(item) => item.fields.iter().map(|f| (f.canonical_name(FieldParent::Sheet), f.text.text.clone())).collect(),
+            Some(item) => item.fields.iter().map(|f| (f.canonical_name(FieldParent::Sheet).to_owned(), f.text.text.clone())).collect(),
             None => {
                 let info = &d.sheets[sheet];
                 let name = d.top_names.get(info.top).cloned().unwrap_or_default();

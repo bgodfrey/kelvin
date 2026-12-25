@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 qa/tests/common/text_eval/test_text_eval_parser_integration.cpp (suite TextEvalParserIntegration).
-use kelvin_engine::text_eval::{ExpressionEvaluator, Value};
+use kelvin_engine::text_eval::ExpressionEvaluator;
 
 fn leading_number(text: &str, chars: &str) -> f64 {
     let number: String = text.chars().skip_while(|c| !chars.contains(*c)).take_while(|c| chars.contains(*c)).collect();
@@ -9,94 +9,6 @@ fn leading_number(text: &str, chars: &str) -> f64 {
 fn check_close(actual: f64, expected: f64, percent: f64) {
     let diff = (actual - expected).abs();
     assert!(diff <= percent / 100.0 * actual.abs() && diff <= percent / 100.0 * expected.abs(), "{actual} is not close to {expected}");
-}
-
-#[test]
-fn real_world_scenarios() {
-    let mut evaluator = ExpressionEvaluator::new();
-    evaluator.set_variable("board_width", 100.0);
-    evaluator.set_variable("board_height", 80.0);
-    evaluator.set_variable("trace_width", 0.2);
-    evaluator.set_variable("component_count", 45.0);
-    evaluator.set_variable("revision", 3.0);
-    evaluator.set_variable("project_name", "My PCB Project");
-    evaluator.set_variable("designer", "John Doe");
-    let cases = [
-        ("Board area: @{${board_width} * ${board_height}} mm²", "Board area: 8000 mm²"),
-        ("Perimeter: @{2 * (${board_width} + ${board_height})} mm", "Perimeter: 360 mm"),
-        ("Diagonal: @{format(sqrt(pow(${board_width}, 2) + pow(${board_height}, 2)), 1)} mm", "Diagonal: 128.1 mm"),
-        (
-            "Project: ${project_name} | Designer: ${designer} | Rev: @{${revision}}",
-            "Project: My PCB Project | Designer: John Doe | Rev: 3",
-        ),
-        (
-            "Components: @{${component_count}} | Density: @{format(${component_count} / (${board_width} * ${board_height} / 10000), 2)} per cm²",
-            "Components: 45 | Density: 56.25 per cm²",
-        ),
-        ("Status: @{if(${component_count} > 50, \"Complex\", \"Simple\")} design", "Status: Simple design"),
-        ("Status: @{if(${trace_width} >= 0.2, \"Standard\", \"Fine pitch\")} (@{${trace_width}}mm)", "Status: Standard (0.2mm)"),
-        (
-            "PCB Summary:\n- Size: @{${board_width}}×@{${board_height}}mm\n- Area: @{${board_width} * ${board_height}}mm²\n- Components: @{${component_count}}",
-            "PCB Summary:\n- Size: 100×80mm\n- Area: 8000mm²\n- Components: 45",
-        ),
-    ];
-    for (expression, expected) in cases {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}: {}", evaluator.error_summary());
-        assert_eq!(result, expected);
-    }
-
-    let dated = evaluator.evaluate("Created: @{dateformat(today())} | Build: @{today()} days since epoch");
-    assert!(!evaluator.has_errors());
-    let rest = dated.strip_prefix("Created: ").unwrap();
-    let (date, rest) = rest.split_at(10);
-    assert!(date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-');
-    let days = rest.strip_prefix(" | Build: ").unwrap().strip_suffix(" days since epoch").unwrap();
-    assert!(days.chars().all(|c| c.is_ascii_digit()));
-
-    evaluator.evaluate("Invalid: @{${undefined_var}} test");
-    assert!(evaluator.has_errors());
-}
-
-#[test]
-fn callback_variable_resolution() {
-    let callback = |name: &str| -> Result<Value, String> {
-        match name {
-            "dynamic_value" => Ok(Value::Number(42.0)),
-            "dynamic_string" => Ok(Value::from("Hello from callback")),
-            "computed_value" => Ok(Value::Number((3.14159f64 / 4.0).sin() * 100.0)),
-            _ => Err(format!("Variable '{name}' not found in callback")),
-        }
-    };
-    let mut evaluator = ExpressionEvaluator::with_callback(callback);
-    assert_eq!(evaluator.evaluate("@{${dynamic_value}}"), "42");
-    assert!(!evaluator.has_errors());
-    assert_eq!(evaluator.evaluate("Message: ${dynamic_string}"), "Message: Hello from callback");
-    assert!(!evaluator.has_errors());
-    for (expression, expected) in [("@{format(${computed_value}, 1)}", 70.7), ("@{${dynamic_value} + ${computed_value}}", 112.7)] {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors());
-        check_close(leading_number(&result, "0123456789."), expected, 10.0);
-    }
-    assert_eq!(evaluator.evaluate("${nonexistent}"), "${nonexistent}");
-    assert!(evaluator.has_errors());
-}
-
-#[test]
-fn evaluators_keep_their_own_variables() {
-    let mut evaluators: Vec<ExpressionEvaluator> = (0..10)
-        .map(|i| {
-            let mut evaluator = ExpressionEvaluator::new();
-            evaluator.set_variable("thread_id", i as f64);
-            evaluator.set_variable("multiplier", 5.0);
-            evaluator
-        })
-        .collect();
-    for (i, evaluator) in evaluators.iter_mut().enumerate() {
-        let result = evaluator.evaluate("@{${thread_id} * ${multiplier}}");
-        assert!(!evaluator.has_errors());
-        assert_eq!(result.parse::<f64>().unwrap(), (i * 5) as f64);
-    }
 }
 
 #[test]

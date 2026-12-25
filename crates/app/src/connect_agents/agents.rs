@@ -86,7 +86,7 @@ impl Agents {
 }
 
 fn run(machine: &Machine, client: Client, exe: &str, replace: bool) -> Result<(), String> {
-    connect(machine, client, exe, &kelvin_ax::ax::shell::skill(), replace).map(|_| ()).map_err(|error| error.cause.to_string())
+    connect(machine, client, exe, &kelvin_ax::ax::shell::skill(), replace).map(|_| ()).map_err(|error| error.cause)
 }
 
 impl State {

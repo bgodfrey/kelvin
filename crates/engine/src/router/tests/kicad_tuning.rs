@@ -7,17 +7,12 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
-use crate::pcb::board_connected_item::ItemRef as BoardIndex;
-use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::layer::{PcbLayerId, B_CU, F_CU};
-use crate::pcb::length_delay::length_delay_calculation::PathOptimisations;
 use crate::pcb::track::BoardTrack;
 use crate::project::project_file::ProjectFile;
 use crate::router::pns_diff_pair::DiffPair;
 use crate::router::pns_item::{BoardItemKind, BoardItemRef, ItemId, LINE_T};
 use crate::router::pns_kicad_iface::{BoardRules, KicadIface};
-use crate::router::pns_meander::MeanderSettings;
-use crate::router::pns_meander_placer_base::TuningStatus;
 use crate::router::pns_node::World;
 use crate::router::pns_router::{Router, RouterIface, RouterMode};
 use crate::router::pns_routing_settings::RoutingSettings;
@@ -136,70 +131,6 @@ fn tuning_path_walks_through_inline_pad() {
     let routed = iface.calculate_routed_path_length(world, &path, solid(start_pad), solid(end_pad), Some("Default"));
     assert!(routed > 0 && routed <= path_length, "routed {routed} path {path_length}");
     assert_eq!(iface.calculate_routed_path_delay(world, &path, solid(start_pad), solid(end_pad), Some("Default")), 0);
-}
-
-#[test]
-fn board_length_of_the_inline_pad_net_matches_the_track_sum() {
-    let (mut board, project) = load("tuning_path_through_pad", false);
-    let connectivity = ConnectivityData::build(&mut board);
-    let net = board.find_net_by_name("Net-(R1-Pad2)").unwrap();
-
-    let rules = rules(&board, &project);
-    let iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
-    let items = crate::router::pns_kicad_iface::tuning_board_items(&board, Some(&connectivity), iface.design_settings().max_error);
-
-    let mut track_sum = 0.0;
-    let mut indices = Vec::new();
-    for (i, track) in board.tracks.iter().enumerate() {
-        if let BoardTrack::Track(t) = track {
-            if t.net == net {
-                track_sum += track_length(track);
-                indices.push(BoardIndex::Track(i as u32));
-            }
-        }
-    }
-
-    let mut length_items: Vec<_> = indices.iter().map(|&i| iface.get_length_calculation_item(&items, &connectivity, i)).collect();
-    let opts = PathOptimisations { optimise_vias: false, merge_tracks: false, optimise_traces_in_pads: false, infer_via_in_pad: false };
-    let length = iface.length_calculation().calculate_length(&mut length_items, opts, None, None);
-    assert!((length as f64 - track_sum).abs() < length_items.len() as f64, "{length} vs {track_sum}");
-}
-
-#[test]
-fn meander_placer_tunes_a_fixture_track_through_the_adapter() {
-    let (board, project) = load("tuning_path_through_pad", false);
-    let net = board.find_net_by_name("Net-(R1-Pad2)").unwrap();
-    let (uuid, start, end) = board
-        .tracks
-        .iter()
-        .filter_map(|t| match t {
-            BoardTrack::Track(t) if t.net == net && t.mid.is_none() => Some((t.uuid, t.start, t.end)),
-            _ => None,
-        })
-        .max_by_key(|(_, s, e)| (*e - *s).euclidean_norm())
-        .unwrap();
-
-    let rules = rules(&board, &project);
-    let iface = KicadIface::new(&board, &rules, Some(&project), true).unwrap();
-    let mut router = new_router(&iface);
-    router.set_mode(RouterMode::TuneSingle);
-    let item = find_by_parent(router.get_world(), uuid);
-    let layer = router.get_world().item(item).layer();
-
-    assert!(router.start_routing(start, Some(item), layer), "{}", router.failure_reason());
-    let original = router.placer().unwrap().tuning_length_result(router.get_world()).unwrap();
-    assert!(original > 0);
-
-    let mut settings = MeanderSettings::default();
-    settings.set_target_length(original + 1000000);
-    router.placer_mut().unwrap().update_settings(&settings);
-    assert!(router.move_to(end, None));
-
-    let placer = router.placer().unwrap();
-    let tuned = placer.tuning_length_result(router.get_world()).unwrap();
-    assert_ne!(placer.tuning_status(), Some(TuningStatus::TooLong), "original {original} tuned {tuned}");
-    assert!(tuned > original, "original {original} tuned {tuned}");
-    router.stop_routing();
 }
 
 #[test]

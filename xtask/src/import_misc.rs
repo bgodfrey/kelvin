@@ -77,7 +77,7 @@ fn oracle_problem(oracle: &Path, svg: &str, erc: &str) -> Option<String> {
             return Some(format!("the {what} crashed (exit code {code})"));
         }
     }
-    let svgs = fs::read_dir(oracle.join("svg")).map(|entries| entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".svg")).count()).unwrap_or(0);
+    let svgs = fs::read_dir(oracle.join("svg")).map_or(0, |entries| entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".svg")).count());
     if svg == "0" && svgs == 0 {
         return Some("the svg export ended with exit code 0 and wrote no svg file".to_string());
     }
@@ -150,7 +150,7 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
             continue;
         }
         let out = work.join("kelvin-svg");
-        let argv: Vec<String> = ["kelvin", "sch", "export", "svg", "-o"].iter().map(|s| s.to_string()).chain([out.display().to_string(), file.display().to_string()]).collect();
+        let argv: Vec<String> = ["kelvin", "sch", "export", "svg", "-o"].iter().map(std::string::ToString::to_string).chain([out.display().to_string(), file.display().to_string()]).collect();
         let outcome = kelvin_ax::cli::execute(&argv);
         let svgs = |dir: &Path| -> Vec<String> {
             let mut names: Vec<String> = fs::read_dir(dir)

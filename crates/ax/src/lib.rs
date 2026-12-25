@@ -19,6 +19,7 @@ pub mod plot;
 pub mod plugin;
 pub mod preview;
 pub mod models;
+pub mod opencode;
 pub mod optimize;
 pub mod stackup;
 pub mod stitch;

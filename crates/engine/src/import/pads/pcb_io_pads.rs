@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::geom::shape_arc::ShapeArc as GeomArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
@@ -31,6 +32,7 @@ use super::unit_converter::{PadsUnitConverter, PadsUnitType, BASIC_TO_NM, INCHES
 const PADS_PCB_TEXT_HEIGHT_SCALE: f64 = 0.69;
 const PADS_PCB_TEXT_WIDTH_SCALE: f64 = 0.64;
 const PADS_TEXT_ANCHOR_OFFSET_NM: i32 = 350000;
+const MAXIMUM_LAYERS: i32 = 250;
 const PCB_IMPORT_MIN_OBJECT_SIZE_NM: i32 = 1000;
 
 pub(super) struct PadsLayerInfo {
@@ -64,16 +66,18 @@ pub fn can_read_board(path: &Path) -> bool {
     first_line.windows(6).any(|window| window == b"!PADS-")
 }
 
-pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     let mut parser = Parser::new();
-    let result = match fs::read(path) {
-        Ok(bytes) => parser.parse(&bytes),
-        Err(error) => Err(error.to_string()),
-    };
+    let result = fs::read(path).map_err(IoError::from).and_then(|bytes| parser.parse(&bytes));
     for (message, severity) in &parser.log {
         log.report(message, *severity);
     }
-    result.map_err(|error| format!("Error parsing PADS file: {error}"))?;
+    result.map_err(|error| IoError::new(format!("Error parsing PADS file: {error}")))?;
+
+    if parser.parameters.layer_count > MAXIMUM_LAYERS {
+        let layers = &parser.parameters.layer_count_text;
+        return Err(IoError::new(format!("Error parsing PADS file: {}: MAXIMUMLAYER is {layers}, but the format has at most {MAXIMUM_LAYERS} layers", path.display())));
+    }
 
     let mut io = PcbIoPads {
         board: Board::default(),
@@ -136,7 +140,7 @@ pub(super) fn set_zone_layer(zone: &mut Zone, layer: PcbLayerId) {
 
 impl PcbIoPads<'_> {
     pub(super) fn scale_size(&self, val: f64) -> i32 {
-        self.unit_converter.to_nanometers_size(val).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+        self.unit_converter.to_nanometers_size(val).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     }
 
     pub(super) fn decal_unit_scale(&self, units: &str) -> f64 {
@@ -156,7 +160,7 @@ impl PcbIoPads<'_> {
         let origin_nm = (origin * self.scale_factor).round() as i64;
         let val_nm = (val * self.scale_factor).round() as i64;
         let result = if is_x { val_nm - origin_nm } else { origin_nm - val_nm };
-        result.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+        result.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
     }
 
     pub(super) fn get_mapped_layer(&self, pads_layer: i32) -> PcbLayerId {
@@ -197,8 +201,8 @@ impl PcbIoPads<'_> {
             const NUM_SEGS: i32 = 36;
 
             for i in 0..NUM_SEGS {
-                let angle = 2.0 * std::f64::consts::PI * i as f64 / NUM_SEGS as f64;
-                chain.append_xy(center.x + ki_round(radius as f64 * angle.cos()), center.y + ki_round(radius as f64 * angle.sin()));
+                let angle = 2.0 * std::f64::consts::PI * f64::from(i) / f64::from(NUM_SEGS);
+                chain.append_xy(center.x + ki_round(f64::from(radius) * angle.cos()), center.y + ki_round(f64::from(radius) * angle.sin()));
             }
 
             return;
@@ -286,9 +290,8 @@ impl PcbIoPads<'_> {
         };
 
         for pads_info in &pads_layer_infos {
-            let layer_type;
 
-            if pads_info.layer_type != pads::PadsLayerFunction::Unknown && pads_info.layer_type != pads::PadsLayerFunction::Unassigned {
+            let layer_type = if pads_info.layer_type != pads::PadsLayerFunction::Unknown && pads_info.layer_type != pads::PadsLayerFunction::Unassigned {
                 let mut converted = convert_layer_type(pads_info.layer_type);
 
                 let lower_name = pads_info.name.to_ascii_lowercase();
@@ -309,10 +312,10 @@ impl PcbIoPads<'_> {
                         converted = PadsLayerType::CopperBottom;
                     }
                 }
-                layer_type = converted;
+                converted
             } else {
-                layer_type = self.layer_mapper.get_layer_type(pads_info.number);
-            }
+                self.layer_mapper.get_layer_type(pads_info.number)
+            };
 
             self.layer_infos.push(PadsLayerInfo { pads_layer_num: pads_info.number, name: pads_info.name.clone(), layer_type });
         }
@@ -485,8 +488,8 @@ impl PcbIoPads<'_> {
             text.base.text = convert_text(&pads_text.content);
 
             let scaled_size = self.scale_size(pads_text.height);
-            let char_height = (scaled_size as f64 * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
-            let char_width = (scaled_size as f64 * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
+            let char_height = (f64::from(scaled_size) * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
+            let char_width = (f64::from(scaled_size) * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
             text.base.set_text_size(V2 { x: char_width, y: char_height });
 
             if pads_text.width > 0.0 {
@@ -529,8 +532,7 @@ impl PcbIoPads<'_> {
     }
 
     fn add_polyline(&mut self, pts: &[pads::ArcPoint], closed: bool, width: f64, layer: PcbLayerId) {
-        for pair in pts.windows(2) {
-            let (p1, p2) = (&pair[0], &pair[1]);
+        for [p1, p2] in pts.array_windows() {
 
             if (p1.x - p2.x).abs() < 0.001 && (p1.y - p2.y).abs() < 0.001 {
                 continue;
@@ -567,14 +569,12 @@ impl PcbIoPads<'_> {
         let parser = self.parser;
 
         for dim in &parser.dimensions {
-            if dim.points.len() < 2 {
-                continue;
-            }
+            let [from, to, ..] = dim.points.as_slice() else { continue };
 
             let mut dimension = Dimension::new(DimensionKind::Aligned { height: 0, extension_height: 0 });
 
-            let start = V2 { x: self.scale_coord(dim.points[0].x, true), y: self.scale_coord(dim.points[0].y, false) };
-            let mut end = V2 { x: self.scale_coord(dim.points[1].x, true), y: self.scale_coord(dim.points[1].y, false) };
+            let start = V2 { x: self.scale_coord(from.x, true), y: self.scale_coord(from.y, false) };
+            let mut end = V2 { x: self.scale_coord(to.x, true), y: self.scale_coord(to.y, false) };
 
             if dim.is_horizontal {
                 end.y = start.y;
@@ -586,10 +586,10 @@ impl PcbIoPads<'_> {
             dimension.end = end;
 
             let new_height = if dim.is_horizontal {
-                let height_offset = dim.crossbar_pos - dim.points[0].y;
+                let height_offset = dim.crossbar_pos - from.y;
                 -self.scale_size(height_offset)
             } else {
-                let height_offset = dim.crossbar_pos - dim.points[0].x;
+                let height_offset = dim.crossbar_pos - from.x;
                 self.scale_size(height_offset)
             };
 
@@ -607,8 +607,8 @@ impl PcbIoPads<'_> {
 
             if dim.text_height > 0.0 {
                 let scaled_size = self.scale_size(dim.text_height);
-                let char_height = (scaled_size as f64 * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
-                let char_width = (scaled_size as f64 * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
+                let char_height = (f64::from(scaled_size) * PADS_PCB_TEXT_HEIGHT_SCALE) as i32;
+                let char_width = (f64::from(scaled_size) * PADS_PCB_TEXT_WIDTH_SCALE) as i32;
                 dimension.text.base.set_text_size(V2 { x: char_width, y: char_height });
 
                 if dim.text_width > 0.0 {

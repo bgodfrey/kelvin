@@ -60,7 +60,7 @@ fn rotate_call(command: &str, ids: &[String], center: Option<&Value>, angle: f64
 fn label_for(s: &State, ids: &[String]) -> String {
     let reference = match ids {
         [one] if s.ui.view == View::Board => Kiid::parse(one).and_then(|id| {
-            s.engine.as_ref()?.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| footprint.reference().to_owned())
+            s.engine.as_ref()?.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| footprint.reference())
         }),
         _ => None,
     };
@@ -239,15 +239,15 @@ pub fn poll(s: &mut State, tx: &mut Tx) {
 
 fn origin(s: &State, card: &RotateCard) -> [f32; 2] {
     let canvas = super::editor(s).canvas();
-    let viewport = s.canvases[canvas].viewport();
+    let [viewport_w, viewport_h] = s.canvases[canvas].viewport();
     let [left, top] = frame::canvas_origin(s, canvas);
     let [x, y, width, height] = super::screen_bounds(s, card.around.0, card.around.1);
     let height_of_card = space::FIELD_H + 2.0 * CARD_PAD;
-    let floor = viewport[1] as f32 - frame::ABOVE_PALETTE - height_of_card;
+    let floor = viewport_h as f32 - frame::ABOVE_PALETTE - height_of_card;
     let below = y + height + GAP_FROM_SELECTION;
     let above = y - GAP_FROM_SELECTION - height_of_card;
     let at_y = if below <= floor { below } else if above >= space::EDGE { above } else { floor };
-    let at_x = (x + width / 2.0 - CARD_W / 2.0).clamp(space::EDGE, (viewport[0] as f32 - CARD_W - space::EDGE).max(space::EDGE));
+    let at_x = (x + width / 2.0 - CARD_W / 2.0).clamp(space::EDGE, (viewport_w as f32 - CARD_W - space::EDGE).max(space::EDGE));
     [left + at_x, top + at_y.max(space::EDGE)]
 }
 

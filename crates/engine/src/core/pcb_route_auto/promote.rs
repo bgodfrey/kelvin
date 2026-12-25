@@ -15,5 +15,3 @@ pub(super) fn promote(first: &BTreeSet<i32>, spec: &Spec, intent: Option<&Design
     order
 }
 
-#[cfg(test)]
-mod tests;

@@ -75,10 +75,4 @@ impl State {
 
 #[cfg(test)]
 impl State {
-    pub(crate) fn finish_library_load(&mut self) {
-        while self.library_load.is_some() {
-            self.take_libraries();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
 }

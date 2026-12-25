@@ -130,7 +130,7 @@ fn capture(top: HWND, path: &std::path::Path) -> Result<usize, String> {
         px.swap(0, 2);
         px[3] = 255;
     }
-    let colours = pixels.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect::<std::collections::HashSet<_>>().len();
+    let colours = pixels.chunks_exact(4).map(|px| u32::from_le_bytes([px[0], px[1], px[2], 0])).collect::<std::collections::HashSet<_>>().len();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| e.to_string())?), w as u32, h as u32);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);

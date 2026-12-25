@@ -161,13 +161,13 @@ fn contract_the_worker_loads_libraries_only_from_windows_kelvin_and_ngspice() {
 #[test]
 fn contract_an_embedded_archive_unpacks_inside_the_memory_limit_of_the_worker() {
     let (_, folder) = project("archive", "sim-divider");
-    let (packed, hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(&vec![0; 700 << 20]);
+    let (packed, hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(&vec![0; 560 << 20]);
     let sheet = folder.join("sim-divider.kicad_sch");
     let plain = std::fs::read_to_string(&sheet).unwrap();
     let files = format!("(embedded_files (file (name \"zeros.lib\") (type other) (data |{packed}|) (checksum \"{hash}\")))\n(symbol (lib_id");
     std::fs::write(&sheet, plain.replacen("(symbol (lib_id", &files, 1)).unwrap();
     let engine = Engine::open(&sheet).unwrap();
-    assert!(packed.len() < 1 << 20, "{} bytes hold 700 MB", packed.len());
+    assert!(packed.len() < 1 << 20, "{} bytes hold 560 MB", packed.len());
     let said = ask_within(&engine, &folder, "sim.run", json!({ "command": ".op" }), Limits::since(Instant::now(), Duration::from_secs(60), 512 * MB), &|| false);
     assert!(matches!(&said, Err(Stop::Broken(why)) if why.contains("more than 512 MB")), "{said:?}");
 }

@@ -440,7 +440,7 @@ impl Design {
             }
             DocId::Board => Box::new(self.board_items().map(|(slot, item)| (slot, item.uuid()))),
             DocId::DrawingSheet => Box::new(std::iter::empty()),
-            DocId::Footprint(_) => Box::new(std::iter::once((FOOTPRINT_SLOT, self.footprint(doc).uuid))),
+            DocId::Footprint(_) => Box::new(self.library_footprint(doc).footprint.iter().map(|footprint| (FOOTPRINT_SLOT, footprint.uuid))),
             DocId::SymbolLib(_) => Box::new(std::iter::empty()),
         }
     }
@@ -754,9 +754,9 @@ impl Design {
             if value % unit != 0 {
                 return Err(CommandError::argument(name, format!("a schematic offset is a multiple of {unit} nm")));
             }
-            let converted = i32::try_from(value / unit).map_err(|_| CommandError::argument(name, "the offset is too large".to_string()))?;
+            let converted = i32::try_from(value / unit).map_err(|_| CommandError::bad_argument(name, "the offset is too large"))?;
             if i64::from(converted).abs() > 2 * i64::from(crate::geom::COORD_LIMIT) {
-                return Err(CommandError::argument(name, "the offset is too large".to_string()));
+                return Err(CommandError::bad_argument(name, "the offset is too large"));
             }
             Ok(converted)
         };

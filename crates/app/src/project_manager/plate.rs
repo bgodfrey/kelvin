@@ -77,8 +77,8 @@ pub struct Picture {
     pub facts: Facts,
 }
 
-fn color(rgb: [f64; 3], a: f64) -> Color4d {
-    Color4d::new(rgb[0], rgb[1], rgb[2], a)
+fn color([r, g, b]: [f64; 3], a: f64) -> Color4d {
+    Color4d::new(r, g, b, a)
 }
 
 fn theme(base: Color4d, colors: &[(i32, Color4d)]) -> Arc<HashMap<i32, Color4d>> {
@@ -192,8 +192,8 @@ fn without_holes(body: &[f32], size: [usize; 2]) -> Vec<f32> {
     body.iter().zip(&open).map(|(&cover, &open)| if open || cover >= 0.5 { cover } else { 1.0 }).collect()
 }
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+fn mix([ax, ay, az]: Rgb, [bx, by, bz]: Rgb, t: f32) -> Rgb {
+    [ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t]
 }
 
 const SHADOW: Rgb = [0.13, 0.11, 0.09];
@@ -225,18 +225,18 @@ pub fn draw(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
     drawn_afresh(board_file, room, margin)
 }
 
-fn drawn_afresh(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Picture> {
+fn drawn_afresh(board_file: &Path, [room_x, room_y]: [f32; 2], margin: f32) -> Option<Picture> {
     let (board, lo, hi) = load(board_file)?;
     let inputs = Inputs::default();
-    let span = [f64::from(hi.x) - f64::from(lo.x), f64::from(hi.y) - f64::from(lo.y)];
-    if span[0] < 1.0 || span[1] < 1.0 {
+    let [span_x, span_y] = [f64::from(hi.x) - f64::from(lo.x), f64::from(hi.y) - f64::from(lo.y)];
+    if span_x < 1.0 || span_y < 1.0 {
         return None;
     }
     let factor = f64::from(SCALE) * f64::from(SUPER);
-    let pixels_per_nm = (f64::from(room[0]) * factor / span[0]).min(f64::from(room[1]) * factor / span[1]);
+    let pixels_per_nm = (f64::from(room_x) * factor / span_x).min(f64::from(room_y) * factor / span_y);
     let edge = (f64::from(margin) * factor).round() as u32;
     let fine = |length: f64| ((length * pixels_per_nm).round() as u32).div_ceil(SUPER) * SUPER;
-    let size = (fine(span[0]) + 2 * edge, fine(span[1]) + 2 * edge);
+    let size = (fine(span_x) + 2 * edge, fine(span_y) + 2 * edge);
     let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm };
     let paint = render_rgba(&BoardScene::build(&board, &inputs, channels(), pixels_per_nm).scene, &camera, size);
     let shape = render_rgba(&BoardScene::build(&board, &inputs, silhouette(), pixels_per_nm).scene, &camera, size);
@@ -257,8 +257,8 @@ fn drawn_afresh(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Pictur
                     let opening = (g / (under - r).max(1e-3)).min(1.0);
                     let covered = mix(look.mask, look.copper, copper);
                     let open = mix(look.substrate, look.finish, copper);
-                    let tint = mix(mix(covered, open, opening), look.silk, b.min(1.0));
-                    sum = [sum[0] + tint[0], sum[1] + tint[1], sum[2] + tint[2]];
+                    let [tint_r, tint_g, tint_b] = mix(mix(covered, open, opening), look.silk, b.min(1.0));
+                    sum = [sum[0] + tint_r, sum[1] + tint_g, sum[2] + tint_b];
                     inside += (f32::from(shape[at]) / (255.0 - f32::from(shape[at + 1])).max(1.0)).min(1.0);
                 }
             }
@@ -287,6 +287,6 @@ fn drawn_afresh(board_file: &Path, room: [f32; 2], margin: f32) -> Option<Pictur
     Some(Picture {
         size: [w as u32, h as u32],
         rgba,
-        facts: Facts { width_nm: span[0] as i64, height_nm: span[1] as i64, copper_layers: board.copper_layer_count, footprints: board.footprints.len(), nets: board.nets.len().saturating_sub(1) },
+        facts: Facts { width_nm: span_x as i64, height_nm: span_y as i64, copper_layers: board.copper_layer_count, footprints: board.footprints.len(), nets: board.nets.len().saturating_sub(1) },
     })
 }

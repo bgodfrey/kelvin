@@ -99,7 +99,7 @@
     ]
   },
   "agents": {
-    "h2": "Your agent edits the open board.",
+    "h2": "The most agentic PCB design suite.",
     "sub": "Run kelvin mcp --attach to let Claude Code, Codex, Cursor or another MCP client edit your board, run checks and render the result.",
     "scene": {
       "prompt": "Route the DDR bus and match the lengths.",
@@ -111,7 +111,7 @@
     },
     "stats": [
       {
-        "value": "56.3",
+        "value": "78.4",
         "unit": "%",
         "label": "fewer tokens than KiCad"
       },
@@ -138,15 +138,15 @@
     ],
     "cli": "Same subcommands and arguments as kicad-cli, so existing scripts keep working.",
     "comparison": [
-      "4× faster",
-      "⅓ the cost"
+      "6.5× faster",
+      "⅕ the cost"
     ],
     "times": [
-      "3m 19s",
+      "2m 3s",
       "13m 23s"
     ],
     "cost": [
-      "$0.67",
+      "$0.42",
       "$2.12"
     ]
   },
@@ -373,7 +373,7 @@
       },
       {
         "q": "Which AI agents work with Kelvin?",
-        "a": "Claude Code, Codex, Cursor, or any client that speaks MCP. Add kelvin mcp to your client config so the agent works on project files, or kelvin mcp --attach so it works in a running Kelvin window."
+        "a": "Claude Code, Codex, Cursor, OpenCode, or any client that speaks MCP. Add kelvin mcp to your client config so the agent works on project files, or kelvin mcp --attach so it works in a running Kelvin window."
       },
       {
         "q": "What does Kelvin cost, and what is the licence?",
@@ -393,7 +393,7 @@
       },
       {
         "q": "Does Kelvin have a built-in autorouter?",
-        "a": "Yes. Kelvin can route small and medium two-layer boards in the background. You can preview changes, keep or discard each net, and undo the result. Use the interactive push-and-shove router for dense BGA layouts."
+        "a": "Yes. Kelvin routes a whole board in the background, including multilayer boards, BGA chips and differential pairs. It routed 99.9% of a 10-layer board with 2,347 connections, where Freerouting managed 11.7%. You can preview changes, keep or discard each net, and undo the result. Very dense boards can leave some connections for you to finish by hand."
       },
       {
         "q": "How do I connect Claude Code, Codex, or Cursor?",

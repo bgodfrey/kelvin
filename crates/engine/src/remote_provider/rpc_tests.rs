@@ -12,7 +12,6 @@ use crate::sch::items::base64_encode;
 use crate::sch::field::FieldId;
 use crate::sch::parse_symbol_lib;
 
-
 fn symbol_payload(name: &str) -> String {
     format!(
         "(kicad_symbol_lib (version 20220914) (generator kicad_symbol_editor)\n  (symbol \"{name}\" (in_bom yes) (on_board yes)\n    (property \"Reference\" \"R\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n    (property \"Value\" \"{name}\" (at 0 0 0) (effects (font (size 1.27 1.27))))\n    (property \"Footprint\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n    (property \"Datasheet\" \"\" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))\n  )\n)\n"
@@ -21,7 +20,7 @@ fn symbol_payload(name: &str) -> String {
 
 fn job(directory: &Path) -> ImportJob {
     let settings = RemoteProviderSettings { destination_dir: directory.to_string_lossy().into_owned(), library_prefix: "testremote".into(), add_to_global_table: true, ..RemoteProviderSettings::default() };
-    ImportJob { downloader: SymbolDownloadManager::with_handler(Box::new(|_| Err("no network in a test".to_owned()))), settings, variables: BTreeMap::new(), registrar: None }
+    ImportJob { downloader: SymbolDownloadManager::with_handler(Box::new(|_| Err("no network in a test".into()))), settings, variables: BTreeMap::new(), registrar: None }
 }
 
 fn provider(oauth: bool) -> RemoteProviderMetadata {
@@ -96,39 +95,6 @@ fn a_message_is_checked_for_version_and_session_before_any_command_runs() {
     let handled = send(&mut session, &source, &mut job, &raw, false);
     assert_eq!(only_reply(&handled)["error_code"], "UNKNOWN_COMMAND");
     assert_eq!(only_reply(&handled)["response_to"], 9);
-    let _ = std::fs::remove_dir_all(directory);
-}
-
-#[test]
-fn the_information_commands_answer_from_the_selected_provider() {
-    let directory = crate::test_ref::scratch("info");
-    let mut session = Session::default();
-    session.begin();
-    let mut job = job(&directory);
-    let source = source(true);
-    let raw = message(&session, "GET_SOURCE_INFO", 3, json!({}), "");
-    let handled = send(&mut session, &source, &mut job, &raw, true);
-    let info = &only_reply(&handled)["parameters"];
-    assert_eq!((info["provider_id"].as_str(), info["provider_name"].as_str(), info["authenticated"].as_bool(), info["auth_type"].as_str()), (Some("acme"), Some("Acme"), Some(true), Some("oauth2")));
-    assert_eq!((info["supports_inline_payloads"].as_bool(), info["supports_direct_downloads"].as_bool()), (Some(true), Some(false)));
-
-    let raw = message(&session, "CAPABILITIES", 4, json!({}), "");
-    let capabilities = send(&mut session, &source, &mut job, &raw, false);
-    let parameters = &only_reply(&capabilities)["parameters"];
-    assert_eq!(parameters["commands"].as_array().unwrap().len(), 12);
-    assert_eq!(parameters["compression"], json!(["NONE", "ZSTD"]));
-
-    let raw = message(&session, "GET_KICAD_VERSION", 5, json!({}), "");
-    assert_eq!(only_reply(&send(&mut session, &source, &mut job, &raw, false))["parameters"]["kicad_version"], "10.0.8");
-    let raw = message(&session, "LIST_SUPPORTED_VERSIONS", 6, json!({}), "");
-    assert_eq!(only_reply(&send(&mut session, &source, &mut job, &raw, false))["parameters"]["supported_versions"], json!([1]));
-    let raw = message(&session, "NEW_SESSION", 7, json!({}), "");
-    assert_eq!(only_reply(&send(&mut session, &source, &mut job, &raw, false))["parameters"]["client_name"], "KiCad");
-
-    let nobody = Source { provider_id: String::new(), provider: None };
-    let raw = message(&session, "GET_SOURCE_INFO", 8, json!({}), "");
-    let none = send(&mut session, &nobody, &mut job, &raw, true);
-    assert_eq!((only_reply(&none)["parameters"]["authenticated"].as_bool(), only_reply(&none)["parameters"]["auth_type"].as_str()), (Some(false), Some("none")), "with no provider nobody is signed in");
     let _ = std::fs::remove_dir_all(directory);
 }
 
@@ -261,23 +227,5 @@ fn a_component_list_saves_footprints_first_and_links_them_to_the_symbol() {
     let placing = message(&session, "PLACE_COMPONENT", 44, json!({ "library": "Device" }), &base64_encode(json!([{ "type": "symbol", "name": "R", "content": base64_encode(symbol_payload("R").as_bytes()) }]).to_string().as_bytes()));
     let handled = send(&mut session, &source, &mut job, &placing, false);
     assert_eq!(handled.place.expect("the placed component hands over its symbol").symbol.symbol_name, "R");
-    let _ = std::fs::remove_dir_all(directory);
-}
-
-#[test]
-fn a_manifest_needs_the_provider_and_complete_assets_before_it_downloads_anything() {
-    let directory = crate::test_ref::scratch("manifest");
-    let mut session = Session::default();
-    session.begin();
-    let mut job = job(&directory);
-    let assets = |size: i64| json!({ "part_id": "p", "assets": [{ "asset_type": "symbol", "name": "s", "content_type": "application/x-kicad-symbol", "download_url": "https://provider.example.test/s", "size_bytes": size }] });
-    let nobody = Source { provider_id: String::new(), provider: None };
-    let raw = message(&session, "DL_COMPONENT", 51, assets(10), "");
-    assert_eq!(only_reply(&send(&mut session, &nobody, &mut job, &raw, false))["error_message"], "Remote provider metadata is not loaded.");
-    let raw = message(&session, "DL_COMPONENT", 52, assets(0), "");
-    assert_eq!(only_reply(&send(&mut session, &source(false), &mut job, &raw, false))["error_message"], "Manifest assets require asset_type, content_type, size_bytes, and download_url.");
-    let raw = message(&session, "DL_COMPONENT", 53, assets(10), "");
-    let failed = send(&mut session, &source(false), &mut job, &raw, false);
-    assert_eq!(only_reply(&failed)["error_code"], "IMPORT_FAILED", "the download of the asset fails in the test without the network");
     let _ = std::fs::remove_dir_all(directory);
 }

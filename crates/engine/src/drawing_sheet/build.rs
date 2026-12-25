@@ -9,7 +9,7 @@ use crate::font::geometry::{ki_round, rotate_point_d, rotate_point_i};
 use crate::font::strings::{expand_text_vars, ExpandFlags};
 use crate::font::text::pen_size_for_bold;
 use crate::font::{Angle, Metrics};
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::project::drawing_sheet::{CornerAnchor, DrawingSheet, DsBitmap, DsItem, DsItemKind, DsPolygons, DsText, PageOption, PointCoord, Xy};
 
 const MILS_TO_MM: f64 = 25.4 / 1000.0;
@@ -193,7 +193,7 @@ impl Page {
 
 fn polygon_extent(polygons: &DsPolygons) -> (Xy, Xy) {
     let rotated = |corner: &Xy| {
-        let truncated = V2::new(corner.x as i32, corner.y as i32);
+        let truncated = V2D::new(corner.x, corner.y).to_v2();
         rotate_point_i(truncated, Angle::from_degrees(polygons.orient))
     };
     let mut corners = polygons.contours.iter().flatten().map(rotated);
@@ -306,7 +306,7 @@ impl Builder<'_> {
                     for corner in contour {
                         let rotated = rotate_point_d(crate::font::V2D::new(corner.x, corner.y), Angle::from_degrees(polygons.orient));
                         let units = self.environment.units_to_iu;
-                        let point = V2::new(((rotated.x + start.x) * units) as i32, ((rotated.y + start.y) * units) as i32);
+                        let point = V2D::new((rotated.x + start.x) * units, (rotated.y + start.y) * units).to_v2();
                         if outline.last() != Some(&point) {
                             outline.push(point);
                         }

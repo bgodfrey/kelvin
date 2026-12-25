@@ -81,7 +81,7 @@ fn atoi(s: &str) -> i32 {
     };
     let mut v: i64 = 0;
     while i < b.len() && b[i].is_ascii_digit() {
-        v = (v * 10 + (b[i] - b'0') as i64).min(i64::from(u32::MAX) + 1);
+        v = (v * 10 + i64::from(b[i] - b'0')).min(i64::from(u32::MAX) + 1);
         i += 1;
     }
     (if neg { -v } else { v }) as i32
@@ -581,10 +581,10 @@ impl ShapePolySet {
         for path in self.polys.iter_mut().flatten() {
             for i in 0..path.point_count() {
                 let mut pt = path.cpoint(i);
-                let vx = pt.x.wrapping_sub(center.x) as f64 * scale_factor_x;
-                let vy = pt.y.wrapping_sub(center.y) as f64 * scale_factor_y;
-                pt.x = ki_round(center.x as f64 + vx);
-                pt.y = ki_round(center.y as f64 + vy);
+                let vx = f64::from(pt.x.wrapping_sub(center.x)) * scale_factor_x;
+                let vy = f64::from(pt.y.wrapping_sub(center.y)) * scale_factor_y;
+                pt.x = ki_round(f64::from(center.x) + vx);
+                pt.y = ki_round(f64::from(center.y) + vy);
                 path.set_point(i, pt);
             }
         }

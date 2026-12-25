@@ -18,6 +18,7 @@ pub struct Frame {
     pub inspector: f32,
     pub dock: f32,
     pub rail: f32,
+    tabs: f32,
     entry: f32,
 }
 
@@ -25,21 +26,26 @@ impl Frame {
     pub fn of(s: &State, window: [f32; 2]) -> Frame {
         let rail = super::dock::rail_of(s);
         let r = super::dock::resolved(s, window, rail);
-        Frame { window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail, entry: s.tour_entry_row().max(s.whats_new_row()) }
+        Frame { window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail, tabs: super::workspace::tab_strip::height(s), entry: s.tour_entry_row().max(s.whats_new_row()) }
     }
 
     pub fn bar_x(&self) -> f32 {
         self.sidebar
     }
 
+    pub fn below_tabs(&self) -> f32 {
+        BAR_H + self.tabs
+    }
+
     pub fn free(&self) -> [f32; 4] {
         let [width, height] = self.window;
-        [self.sidebar, BAR_H + self.entry, (width - self.sidebar - self.inspector).max(0.0), (height - BAR_H - self.entry - self.dock - self.rail).max(0.0)]
+        let top = self.below_tabs() + self.entry;
+        [self.sidebar, top, (width - self.sidebar - self.inspector).max(0.0), (height - top - self.dock - self.rail).max(0.0)]
     }
 
     pub fn board_slot(&self, s: &State) -> [f32; 4] {
         let r = super::dock::board_resolved(s, self.window, self.rail);
-        Frame { window: self.window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail: self.rail, entry: self.entry }.free()
+        Frame { window: self.window, sidebar: r.sidebar, inspector: r.inspector, dock: r.dock, rail: self.rail, tabs: self.tabs, entry: self.entry }.free()
     }
 
     pub fn focus_rect(&self, s: &State) -> [f32; 4] {
@@ -238,7 +244,7 @@ pub(crate) fn sync_window(s: &mut State, tx: &mut Tx, now: f64) {
     let name = tabs.iter().find(|tab| tab.active).map_or("Kelvin", |tab| tab.title.as_str());
     let next = (window_title(name, cfg!(target_os = "macos")), super::hud::unsaved(s), super::workspace::opened_file(s));
     if s.window_memory.title.as_ref() != Some(&next) {
-        tx.set_title(next.0.clone());
+        tx.set_title(&next.0);
         tx.set_document_edited(next.1);
         tx.set_represented_file(next.2.clone());
         s.window_memory.title = Some(next);

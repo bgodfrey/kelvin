@@ -130,7 +130,7 @@ impl Settings {
         if let Some(nm) = args.opt_int("text_size")
             && !(MIN_TEXT_SIZE..=MAX_TEXT_SIZE).contains(&nm)
         {
-            return Err(CommandError::argument("text_size", "must be from 1 mil to 10 inches".to_string()));
+            return Err(CommandError::bad_argument("text_size", "must be from 1 mil to 10 inches"));
         }
         let text_size = size("text_size")?;
         Ok(Settings {

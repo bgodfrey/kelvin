@@ -94,7 +94,7 @@ impl State {
             }
             self.doc.agent.proposal = None;
         }
-        let Some(project) = self.engine.as_ref().map(|engine| engine.design().dir.clone()).filter(|dir| !dir.as_os_str().is_empty()) else {
+        let Some(project) = self.engine.as_ref().map(|engine| &engine.design().dir).filter(|dir| !dir.as_os_str().is_empty()) else {
             self.native = Native::default();
             return;
         };

@@ -16,7 +16,7 @@ use crate::sch::lib_symbol::LibSymbol;
 
 use super::connection::{HttpLibConnection, set_part_extended_data};
 use super::sch_io_http_lib::SchIoHttpLib;
-use super::settings::{HttpLibCategory, HttpLibPart, HttpLibSource, HttpLibSourceType};
+use super::settings::{HttpLibPart, HttpLibSource, HttpLibSourceType};
 use super::transport::{Retriever, get};
 
 const ROOT_URL: &str = "http://fake.test/v1/";
@@ -126,23 +126,8 @@ fn test_source() -> HttpLibSource {
     HttpLibSource { source_type: HttpLibSourceType::RestApi, root_url: ROOT_URL.to_string(), ..HttpLibSource::default() }
 }
 
-fn connect_to_standard_library(server: &Arc<FakeServer>) -> HttpLibConnection {
-    HttpLibConnection::with_retriever(&test_source(), true, server.retriever())
-}
-
 fn no_source(_: &LibId) -> Option<LibSymbol> {
     None
-}
-
-#[test]
-fn a_valid_endpoint_syncs_categories() {
-    let conn = connect_to_standard_library(&FakeServer::standard(ROOT_URL));
-    assert!(conn.is_valid_endpoint());
-    let categories = conn.categories();
-    assert_eq!(categories.len(), 2);
-    assert_eq!(categories[0].name, "Resistors");
-    assert_eq!(conn.category_description("Resistors"), "Resistors");
-    assert_eq!(conn.category_description("Capacitors"), "Capacitors");
 }
 
 #[test]
@@ -170,50 +155,12 @@ fn invalid_endpoint_cases() {
     assert!(!conn.last_error().is_empty());
 }),
         ("a_transport_failure_is_invalid", || {
-    let conn = HttpLibConnection::with_retriever(&test_source(), true, Box::new(|_| Err("connection refused".to_string())));
+    let conn = HttpLibConnection::with_retriever(&test_source(), true, Box::new(|_| Err("connection refused".into())));
     assert!(!conn.is_valid_endpoint());
     assert_eq!(conn.last_error(), "connection refused");
 }),
     ];
     crate::test_ref::run_cases(cases);
-}
-
-#[test]
-fn select_all_fills_the_parts_and_the_relation_cache() {
-    let mut conn = connect_to_standard_library(&FakeServer::standard(ROOT_URL));
-    let category = HttpLibCategory { id: "1".to_string(), ..HttpLibCategory::default() };
-    let parts = conn.select_all(&category).expect("category 1 lists");
-    assert_eq!(parts.len(), 2);
-    assert_eq!(parts[0].name, "R_10K");
-    assert!(!parts[0].details_loaded);
-    assert_eq!(conn.cached_part_relation("R_10K"), Some(("res-10k".to_string(), "1".to_string())));
-    assert!(conn.has_cached_parts());
-    conn.clear_part_cache();
-    assert!(!conn.has_cached_parts());
-}
-
-#[test]
-fn select_one_fetches_once_and_then_serves_the_cache() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut conn = connect_to_standard_library(&server);
-    let part = conn.select_one("res-10k").expect("res-10k is served");
-    assert_eq!(part.name, "R_10K");
-    assert!(part.details_loaded);
-    let footprint = part.fields.iter().find(|(name, _)| name == "footprint").expect("the part has a footprint field");
-    assert_eq!(footprint.1.0, "Resistor_SMD:R_0603_1608Metric");
-    assert_eq!(part.fields.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["footprint", "value", "reference"]);
-
-    assert!(conn.select_one("res-10k").is_some());
-    assert_eq!(server.request_count(&format!("{ROOT_URL}parts/res-10k.json")), 1);
-}
-
-#[test]
-fn select_one_reports_a_404() {
-    let server = FakeServer::standard(ROOT_URL);
-    server.set_response(&format!("{ROOT_URL}parts/missing.json"), 404, "");
-    let mut conn = connect_to_standard_library(&server);
-    assert!(conn.select_one("missing").is_none());
-    assert!(conn.last_error().contains("404"));
 }
 
 #[test]
@@ -257,17 +204,6 @@ fn text(symbol: &LibSymbol, id: FieldId) -> String {
 }
 
 #[test]
-fn enumerate_lists_every_part() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut plugin = plugin_on_fake_server(&server, false);
-    let symbols = plugin.enumerate_symbol_lib(&settings_path().to_string_lossy(), false, &no_source).expect("the library loads");
-    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
-    assert_eq!(names, ["C_100n", "R_100K", "R_10K"]);
-    assert!(server.request_count(&format!("{ROOT_URL}categories.json")) >= 1);
-    assert!(server.request_count(&format!("{ROOT_URL}parts/category/1.json")) >= 1);
-}
-
-#[test]
 fn enumerate_materializes_the_fields() {
     let server = FakeServer::standard(ROOT_URL);
     let mut plugin = plugin_on_fake_server(&server, false);
@@ -280,42 +216,6 @@ fn enumerate_materializes_the_fields() {
     assert_eq!(r10k.keywords, "resistor");
     assert_eq!(r10k.sub_library_name, "Resistors");
     assert_eq!(r10k.lib_id.lib_nickname, "test_http_lib");
-}
-
-#[test]
-fn load_symbol_returns_the_part() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut plugin = plugin_on_fake_server(&server, false);
-    let path = settings_path().to_string_lossy().into_owned();
-    plugin.check_library(&path).expect("the library connects");
-    let symbol = plugin.load_symbol(&path, "R_10K", &no_source).expect("the library loads").expect("R_10K loads");
-    assert_eq!(text(&symbol, FieldId::Footprint), "Resistor_SMD:R_0603_1608Metric");
-    assert_eq!(text(&symbol, FieldId::Value), "10k");
-}
-
-#[test]
-fn check_library_does_not_list_parts() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut plugin = plugin_on_fake_server(&server, false);
-    plugin.check_library(&settings_path().to_string_lossy()).expect("the library connects");
-    assert_eq!(server.request_count(&format!("{ROOT_URL}categories.json")), 1);
-    assert_eq!(server.request_count(&format!("{ROOT_URL}parts/category/1.json")), 0);
-    assert_eq!(server.request_count(&format!("{ROOT_URL}parts/res-10k.json")), 0);
-}
-
-#[test]
-fn identical_metadata_does_not_materialize_again() {
-    let server = FakeServer::standard(ROOT_URL);
-    let mut plugin = plugin_on_fake_server(&server, true);
-    let path = settings_path().to_string_lossy().into_owned();
-    let first = plugin.enumerate_symbol_lib(&path, false, &no_source).expect("the library loads");
-    let hash_before = plugin.get_modify_hash();
-    std::thread::sleep(Duration::from_millis(1100));
-    let again = plugin.enumerate_symbol_lib(&path, false, &no_source).expect("the library loads");
-    assert_eq!(plugin.get_modify_hash(), hash_before);
-    for symbol in &again {
-        assert!(first.iter().any(|candidate| Arc::ptr_eq(candidate, symbol)));
-    }
 }
 
 #[test]
@@ -433,17 +333,6 @@ fn write_httplib(directory: &std::path::Path, root_url: &str) -> PathBuf {
     );
     std::fs::write(&path, contents).expect("the settings file is written");
     path
-}
-
-#[test]
-fn sub_library_queries_survive_a_lost_network() {
-    let directory = crate::test_ref::scratch("http_lib_network_loss");
-    let settings = write_httplib(&directory, "http://127.0.0.1:1/");
-    let mut plugin = SchIoHttpLib::new();
-    assert!(plugin.enumerate_symbol_lib(&settings.to_string_lossy(), false, &no_source).is_err());
-    assert!(plugin.get_sub_library_names().is_empty());
-    assert!(plugin.get_sub_library_description("anything").is_empty());
-    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]

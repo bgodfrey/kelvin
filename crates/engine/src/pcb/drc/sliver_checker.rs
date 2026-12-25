@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_sliver_checker.cpp.
 
+use std::sync::Arc;
+
 use rayon::prelude::*;
 
 use crate::geom::shape::{ErrorLoc, ARC_LOW_DEF};
@@ -11,6 +13,7 @@ use crate::properties::ItemRef;
 use super::super::expr::ExprBoard;
 use super::super::layer::{Lset, PcbLayerId};
 use super::super::text_polygons::text_to_polygon;
+use super::cache::RunCaches;
 use super::code::DrcCode;
 use super::item_props::zone_of;
 use super::misc::ALL_BASIC_ITEMS;
@@ -21,7 +24,7 @@ const SLIVER_MINIMUM_LENGTH: i32 = 800;
 const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
 const SLIVER_LAYERS_AT_ONCE: usize = 4;
 
-fn layer_poly(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
+fn layer_copper(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
     let pcb = board.board;
     let mut poly = ShapePolySet::new();
     let mut layer_set = Lset::default();
@@ -41,12 +44,11 @@ fn layer_poly(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
         }
         true
     });
-    poly.simplify();
     poly
 }
 
 fn area(p: V2, q: V2, r: V2) -> i64 {
-    (q.y as i64 - p.y as i64) * (r.x as i64 - q.x as i64) - (q.x as i64 - p.x as i64) * (r.y as i64 - q.y as i64)
+    (i64::from(q.y) - i64::from(p.y)) * (i64::from(r.x) - i64::from(q.x)) - (i64::from(q.x) - i64::from(p.x)) * (i64::from(r.y) - i64::from(q.y))
 }
 
 fn slivers(pts: &[V2]) -> Vec<V2> {
@@ -101,30 +103,34 @@ fn slivers(pts: &[V2]) -> Vec<V2> {
         let arm2 = V2L::from(v_after).squared_euclidean_norm() as f64;
         let opp = V2L::from(v_included).squared_euclidean_norm() as f64;
         let cos_ang = ((opp - arm1 - arm2) / (arm1.sqrt() * arm2.sqrt())).abs();
-        if cos_ang > cos_angle_tol && 2.0 - cos_ang > f32::EPSILON as f64 && opp > squared_width as f64 {
+        if cos_ang > cos_angle_tol && 2.0 - cos_ang > f64::from(f32::EPSILON) && opp > squared_width as f64 {
             found.push(pt);
         }
     }
     found
 }
 
-pub fn find_slivers(board: &ExprBoard, examined: Lset) -> Vec<Vec<V2>> {
-    let layers = Lset::all_cu_mask(board.board.copper_layer_count).seq();
-    let wanted: Vec<PcbLayerId> = layers.iter().copied().filter(|&layer| examined.contains(layer)).collect();
+fn layer_slivers(board: &ExprBoard, layer: PcbLayerId, caches: Option<&RunCaches>) -> Arc<Vec<V2>> {
+    let find = |mut poly: ShapePolySet| {
+        poly.simplify();
+        (0..poly.outline_count()).flat_map(|jj| slivers(poly.coutline(jj).cpoints())).collect()
+    };
+    let poly = layer_copper(board, layer);
+    match caches {
+        Some(caches) => caches.slivers(layer, poly, find),
+        None => Arc::new(find(poly)),
+    }
+}
+
+pub fn find_slivers(board: &ExprBoard, examined: Lset, caches: Option<&RunCaches>) -> Vec<Arc<Vec<V2>>> {
+    let layers = Lset::all_cu_mask(board.board.copper_layer_count);
+    let wanted: Vec<PcbLayerId> = layers.and(examined).seq().collect();
     let mut found = wanted
         .chunks(SLIVER_LAYERS_AT_ONCE)
-        .flat_map(|chunk| {
-            chunk
-                .par_iter()
-                .map(|&layer| {
-                    let poly = layer_poly(board, layer);
-                    (0..poly.outline_count()).flat_map(|jj| slivers(poly.coutline(jj).cpoints())).collect::<Vec<V2>>()
-                })
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|chunk| chunk.par_iter().map(|&layer| layer_slivers(board, layer, caches)).collect::<Vec<_>>())
         .collect::<Vec<_>>()
         .into_iter();
-    layers.iter().map(|&layer| if examined.contains(layer) { found.next().expect("each examined layer has its result") } else { Vec::new() }).collect()
+    layers.seq().map(|layer| if examined.contains(layer) { found.next().expect("each examined layer has its result") } else { Arc::default() }).collect()
 }
 
 pub fn run(run: &mut DrcRun) -> bool {
@@ -132,27 +138,27 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     let pcb = run.board.board;
-    let layers = Lset::all_cu_mask(pcb.copper_layer_count).seq();
+    let layers = Lset::all_cu_mask(pcb.copper_layer_count);
     let on_layer = |layer: PcbLayerId| pcb.zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.contains(layer)).count();
-    let zone_layer_count: usize = layers.iter().map(|&layer| on_layer(layer)).sum();
+    let zone_layer_count: usize = layers.seq().map(on_layer).sum();
     if run.cancelled {
         return false;
     }
     let caches = run.caches;
     let found = caches.copper_slivers(run.board);
     let mut done = 1;
-    for &layer in &layers {
+    for layer in layers.seq() {
         done += on_layer(layer);
         run.report_progress(zone_layer_count, done);
     }
     if run.cancelled {
         return false;
     }
-    for (&layer, found) in layers.iter().zip(found) {
+    for (layer, found) in layers.seq().zip(found) {
         if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
             continue;
         }
-        for &pt in found {
+        for &pt in found.iter() {
             let mut violation = run.item(DrcCode::CopperSliver, &[], pt, layer);
             violation.set_error_detail(&format!("({})", pcb.layer_name(layer)));
             run.report_violation(violation);

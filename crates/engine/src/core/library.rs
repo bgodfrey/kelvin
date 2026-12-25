@@ -74,7 +74,7 @@ pub fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let (nickname, name) = split_lib_id(args.text("lib_id")).map_err(refused)?;
     let libraries = engine.libraries();
     let detail = match kind {
-        LibraryKind::Symbol => to_json(&libraries.symbol_library(nickname).map_err(refused)?.detail(name).map_err(refused)?),
+        LibraryKind::Symbol => to_json(&engine.design().listed_or_open_library(nickname).map_err(refused)?.detail(name).map_err(refused)?),
         LibraryKind::Footprint => to_json(&libraries.footprint_library(nickname).map_err(refused)?.detail(name).map_err(refused)?),
     };
     Ok(json!({ "kind": kind.name(), "item": detail }))
@@ -95,7 +95,7 @@ pub fn search(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let libraries = engine.libraries();
     let filter = match args.opt_text("footprint_filter_for") {
         Some(lib_id) if kind == LibraryKind::Footprint => Some(FootprintFilter::for_symbol(libraries, lib_id).map_err(refused)?),
-        Some(_) => return Err(CommandError::argument("footprint_filter_for", "only a footprint search takes it".to_string())),
+        Some(_) => return Err(CommandError::bad_argument("footprint_filter_for", "only a footprint search takes it")),
         None => None,
     };
     let limit = args.int("limit").max(0) as usize;

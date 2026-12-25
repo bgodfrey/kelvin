@@ -55,7 +55,7 @@ fn connection(d: &DatabaseSettingsDialog, c: &Colors) -> El {
     let failed = d.details.is_some();
     let result = row().gap(space::BUTTON_GAP).items_center().pt(step::S1)
         .child(test)
-        .child(text(status.clone()).font(ty::LABEL).color(if failed { c.ink } else { c.ink_muted }).wrap_anywhere().min_w(0.0).grow(1.0).key("database-connection-status"))
+        .child(text(status).font(ty::LABEL).color(if failed { c.ink } else { c.ink_muted }).wrap_anywhere().min_w(0.0).grow(1.0).key("database-connection-status"))
         .children(d.details.as_deref().map(|raw| explain::details(raw, c)));
     let recovery = (failed && d.load_error.is_none() && !d.by_string).then(|| {
         row().child(chrome::button(&d.kit, "database-switch", "Switch to connection string", Weight::Secondary).on_press_tx(|s: &mut State, tx| {
@@ -72,7 +72,7 @@ pub fn view(s: &State, d: &DatabaseSettingsDialog, window: [f32; 2]) -> El {
         row().gap(space::BUTTON_GAP)
             .items_center()
             .child(chrome::button(&d.kit, "database-reload", "Reload configuration", Weight::Secondary).on_press(State::database_settings_reload))
-            .child(text(d.libraries_status.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).wrap().key("database-libraries-status")),
+            .child(text(&d.libraries_status).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0).wrap().key("database-libraries-status")),
     );
     let caching = col()
         .child(parts::section_heading(c, "Caching"))

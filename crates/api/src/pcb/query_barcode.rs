@@ -24,7 +24,7 @@ use crate::server::bad_request;
 fn unpacked_barcode(arguments: &Arguments) -> Result<Barcode, ApiResponseStatus> {
     let bytes = hex_bytes(arguments.text("data")).ok_or_else(|| bad_request("the barcode data is not hexadecimal"))?;
     let message = bt::Barcode::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the barcode data is not a barcode: {error}")))?;
-    Ok(unpack_barcode(&message)?)
+    Ok(unpack_barcode(message)?)
 }
 
 fn footprint_of<'a>(board: &'a Board, arguments: &Arguments) -> Option<&'a Footprint> {

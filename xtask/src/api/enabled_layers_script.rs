@@ -25,7 +25,7 @@ fn sanitized(requested: Lset, copper_layers: i32) -> Lset {
 }
 
 fn proto(set: Lset) -> Vec<i32> {
-    set.seq().into_iter().map(layer_to_proto).collect()
+    set.seq().map(layer_to_proto).collect()
 }
 
 struct Gate<'a> {
@@ -110,7 +110,7 @@ fn removal(gate: &mut Gate, shared: &Arc<Mutex<Option<ApiServer>>>, document: &c
     let target = with_server(shared, |api| {
         let board = &api.engine.design().board.as_ref().expect("a board").1;
         let (front, back) = (board.design.tent_vias_front, board.design.tent_vias_back);
-        non_copper.seq().into_iter().filter(|layer| !MANDATORY.contains(layer)).find(|&layer| {
+        non_copper.seq().filter(|layer| !MANDATORY.contains(layer)).find(|&layer| {
             board.drawings.iter().any(|drawing| drawing.layer_set() == Lset::of(&[layer]))
                 && !board.zones.iter().any(|zone| zone.layers.contains(layer))
                 && !board.tracks.iter().any(|track| track.layer_set(board.copper_layer_count, front, back).contains(layer))
@@ -145,6 +145,6 @@ fn removal(gate: &mut Gate, shared: &Arc<Mutex<Option<ApiServer>>>, document: &c
     gate.send("SetBoardEnabledLayers (a layer with items removed)", removing, ok(token, &expected));
     gate.send("GetSelection (cleared by the removal)", get_selection, ok(token, &cmd::SelectionResponse { items: Vec::new() }));
 
-    let left: BTreeSet<Kiid> = with_server(shared, |api| api.engine.design().board.as_ref().expect("a board").1.drawings.iter().map(|drawing| drawing.uuid()).collect());
+    let left: BTreeSet<Kiid> = with_server(shared, |api| api.engine.design().board.as_ref().expect("a board").1.drawings.iter().map(kelvin_engine::pcb::item::Drawing::uuid).collect());
     gate.tally.check(gate.name, "the drawings after removing a layer", left == kept, || format!("{} drawings left, expected {}", left.len(), kept.len()));
 }

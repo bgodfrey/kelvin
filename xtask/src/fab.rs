@@ -50,7 +50,8 @@ fn parse(dirs: &[PathBuf]) -> ExitCode {
         });
         parse_time += parse_started.elapsed();
         match outcome {
-            Ok(image) => {
+            Ok(Err(error)) => println!("REFUSED {}: {error}", path.display()),
+            Ok(Ok(image)) => {
                 parsed += 1;
                 items += image.items.len();
                 if !image.messages.is_empty() {

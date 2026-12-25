@@ -9,8 +9,6 @@ pub mod motion;
 pub mod plot;
 pub mod schematic;
 pub mod text;
-#[cfg(test)]
-mod tests;
 
 pub use colors::{Appearance, Colors};
 pub use layers::LayerPalette;

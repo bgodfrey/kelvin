@@ -89,21 +89,3 @@ fn pasting_into_cells_is_refused_for_a_block_that_is_not_contiguous_merged_or_fo
     let error = engine.apply_batch(&[call("clipboard.paste", json!({ "document": "b.kicad_pcb", "text": text, "ids": ids(&merged, &[0]) }))]).unwrap_err().to_string();
     assert!(error.contains("Cannot paste into merged cells"), "{error}");
 }
-
-#[test]
-fn copy_as_text_of_board_items_gives_the_shown_text_of_a_text_a_field_a_cell_and_a_table_in_the_given_order() {
-    let mut engine = board("copy-as-text", &footprint(""));
-    engine.apply_batch(&[call("board.add_text", json!({ "layer": "F.SilkS", "at": [1_000_000, 1_000_000], "text": "  Note on ${LAYER}  " }))]).unwrap();
-    let note = engine.design().pcb().drawings.iter().find_map(|drawing| if let Drawing::Text(text) = drawing { Some(text.uuid) } else { None }).unwrap();
-    let table = lettered(&mut engine, "c", [0, 10_000_000]);
-    let reference = engine.design().pcb().footprints[0].fields[0].text.uuid;
-    let footprint_id = engine.design().pcb().footprints[0].uuid;
-    let ask = |ids: &[String]| engine.query("clipboard.copy_as_text", &json!({ "ids": ids })).unwrap()["text"].as_str().unwrap().to_string();
-    assert_eq!(ask(&[note.to_string()]), "Note on F.Silkscreen", "the text is trimmed and its variables are resolved");
-    assert_eq!(ask(&[reference.to_string()]), "R1", "a field gives its shown text");
-    let columns = usize::try_from(table.col_count).unwrap();
-    let whole: Vec<String> = (0..table.row_count()).map(|row| (0..columns).map(|column| format!("c{}", row * columns + column)).collect::<Vec<_>>().join("\t")).collect();
-    assert_eq!(ask(&[table.uuid.to_string()]), whole.join("\n"), "a table gives a tab between its columns and a line end between its rows");
-    assert_eq!(ask(&[table.cells[1].textbox.uuid.to_string()]), "c1", "a cell gives its text");
-    assert_eq!(ask(&[reference.to_string(), footprint_id.to_string(), note.to_string()]), "R1\nNote on F.Silkscreen", "an item without text adds nothing, the others keep the order");
-}

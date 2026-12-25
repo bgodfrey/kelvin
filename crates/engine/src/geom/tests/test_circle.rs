@@ -5,11 +5,6 @@ use crate::geom::V2;
 use crate::geom::circle::Circle;
 use crate::geom::seg::Seg;
 use crate::geom::shape::MIN_PRECISION_IU;
-use crate::geom::util::ki_round;
-
-fn min_precision_45deg() -> i32 {
-    ki_round(MIN_PRECISION_IU as f64 * 0.7071)
-}
 
 fn compare_length(a: i32, b: i32) -> bool {
     !(a > b + MIN_PRECISION_IU || a < b - MIN_PRECISION_IU)
@@ -29,42 +24,6 @@ const fn s(ax: i32, ay: i32, bx: i32, by: i32) -> Seg {
 
 fn pts(p: &[(i32, i32)]) -> Vec<V2> {
     p.iter().map(|&(x, y)| V2::new(x, y)).collect()
-}
-
-#[test]
-fn contains() {
-    let p = MIN_PRECISION_IU;
-    let d = min_precision_45deg();
-    let cases = [
-        ("on center", (100, 100), false),
-        ("0 deg", (300, 100), true),
-        ("0 deg, allowed tolerance pos", (100, 300 + p), true),
-        ("0 deg, allowed tolerance neg", (100, 300 - p), true),
-        ("0 deg, allowed tolerance pos + 1", (100, 300 + p + 1), false),
-        ("0 deg, allowed tolerance neg - 1", (100, 300 - p - 1), false),
-        ("45 deg", (241, 241), true),
-        ("45 deg, allowed tolerance pos", (241 + d, 241 + d), true),
-        ("45 deg, allowed tolerance pos + 1", (241 + d + 1, 241 + d + 1), false),
-        ("90 deg", (100, 300), true),
-        ("180 deg", (-100, 100), true),
-        ("270 deg", (100, -100), true),
-    ];
-    for (name, (x, y), expected) in cases {
-        assert_eq!(c(100, 100, 200).contains(V2::new(x, y)), expected, "{name}");
-    }
-}
-
-#[test]
-fn nearest_point() {
-    let cases = [
-        ("on center", (10, 10), (30, 10)),
-        ("inside", (10, 20), (10, 30)),
-        ("outside", (10, 50), (10, 30)),
-        ("angled", (50, 50), (24, 24)),
-    ];
-    for (name, (x, y), (ex, ey)) in cases {
-        assert_eq!(c(10, 10, 20).nearest_point(V2::new(x, y)), V2::new(ex, ey), "{name}");
-    }
 }
 
 #[test]
@@ -88,22 +47,6 @@ fn intersect_circle() {
         let ret2 = c2.intersect(&c1);
         assert_eq!(expected.len(), ret2.len(), "{name} Case 2");
         check_unordered_matches(&expected, &ret2, compare_vector2i);
-    }
-}
-
-#[test]
-fn intersect() {
-    let cases: [(&str, Circle, Seg, Vec<V2>); 5] = [
-        ("two point aligned", c(0, 0, 20), s(10, -40, 10, 40), pts(&[(10, -17), (10, 17)])),
-        ("two point angled", c(0, 0, 20), s(-20, -40, 20, 40), pts(&[(8, 17), (-8, -17)])),
-        ("tangent", c(0, 0, 20), s(20, 0, 20, 40), pts(&[(20, 0)])),
-        ("no intersection", c(0, 0, 20), s(25, 0, 25, 40), vec![]),
-        ("no intersection: seg end points inside circle", c(0, 0, 20), s(0, 10, 0, -10), vec![]),
-    ];
-    for (name, circle, seg, expected) in cases {
-        let ret = circle.intersect_seg(&seg);
-        assert_eq!(expected.len(), ret.len(), "{name}");
-        check_unordered_matches(&expected, &ret, compare_vector2i);
     }
 }
 

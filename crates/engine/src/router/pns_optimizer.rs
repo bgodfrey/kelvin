@@ -18,6 +18,7 @@ use super::pns_line::Line;
 use super::pns_link_holder::LinkHolder;
 use super::pns_node::{NodeId, World};
 use super::pns_pad_entry;
+use super::pns_segment::Segment;
 use super::pns_utils::approximate_segment_as_rect;
 
 pub const MERGE_SEGMENTS: i32 = 0x01;
@@ -242,6 +243,20 @@ fn keep_topology_check(
     true
 }
 
+#[derive(Default)]
+struct TestedSegments {
+    collides: rustc_hash::FxHashMap<(V2, V2), bool>,
+}
+
+impl TestedSegments {
+    fn collides(&mut self, world: &World<'_>, node: NodeId, line: &Line, path: &ShapeLineChain) -> bool {
+        (0..path.segment_count()).any(|index| {
+            let seg = path.csegment(index);
+            *self.collides.entry((seg.a, seg.b)).or_insert_with(|| world.check_colliding(node, ItemRef::from(&Segment::from_line(world, line, seg)), ANY_T).is_some())
+        })
+    }
+}
+
 type BreakoutList = Vec<ShapeLineChain>;
 
 #[derive(Clone, Debug)]
@@ -368,11 +383,6 @@ impl Optimizer {
         world.check_colliding(self.world, item, ANY_T).is_some()
     }
 
-    fn check_colliding(&self, world: &World<'_>, line: &Line, opt_path: &ShapeLineChain) -> bool {
-        let tmp = Line::from_base(line, opt_path.clone());
-        self.check_colliding_item(world, ItemRef::from(&tmp))
-    }
-
     fn check_constraints(
         &self,
         world: &World<'_>,
@@ -388,6 +398,7 @@ impl Optimizer {
     }
 
     fn merge_obtuse(&self, world: &World<'_>, line: &mut Line) -> bool {
+        let mut tested = TestedSegments::default();
         let mut step = line.point_count() - 3;
         let segs_pre = line.segment_count();
 
@@ -430,9 +441,7 @@ impl Optimizer {
                     opt_path.append(s1opt.b, false);
                     opt_path.append(s2opt.b, false);
 
-                    let opt_track = Line::from_base(line, opt_path);
-
-                    if !self.check_colliding_item(world, ItemRef::from(&opt_track)) {
+                    if !tested.collides(world, self.world, line, &opt_path) {
                         current_path.replace_with_point(s1.index + 1, s2.index, ip);
                         found_anything = true;
                         break;
@@ -453,6 +462,7 @@ impl Optimizer {
     fn merge_full(&self, world: &World<'_>, line: &mut Line) -> bool {
         let mut step = line.segment_count() - 1;
         let segs_pre = line.segment_count();
+        let mut tested = TestedSegments::default();
 
         line.line.simplify2(true);
 
@@ -474,7 +484,7 @@ impl Optimizer {
                 break;
             }
 
-            let found_anything = self.merge_step(world, line, &mut current_path, step);
+            let found_anything = self.merge_step(world, line, &mut current_path, step, &mut tested);
 
             if !found_anything {
                 step -= 1;
@@ -512,7 +522,7 @@ impl Optimizer {
         chain.segment_count() < n_segs
     }
 
-    fn merge_step(&self, world: &World<'_>, line: &Line, current_path: &mut ShapeLineChain, step: i32) -> bool {
+    fn merge_step(&self, world: &World<'_>, line: &Line, current_path: &mut ShapeLineChain, step: i32, tested: &mut TestedSegments) -> bool {
         let n_segs = current_path.segment_count();
         let cost_orig = CostEstimator::corner_cost_chain(current_path);
 
@@ -536,14 +546,18 @@ impl Optimizer {
             for i in 0..2 {
                 let bypass = Direction45::default().build_initial_trace(s1.a, s2.b, i != 0, corner_mode);
 
-                let ok = !self.check_colliding(world, line, &bypass)
-                    && self.check_constraints(world, n, n + step + 1, line, current_path, &bypass);
+                let mut shorter = current_path.clone();
+                shorter.replace(s1.index, s2.index, &bypass);
+                shorter.simplify2(true);
+                let cost_new = CostEstimator::corner_cost_chain(&shorter);
+
+                let ok = cost_new < cost_orig
+                    && self.check_constraints(world, n, n + step + 1, line, current_path, &bypass)
+                    && !tested.collides(world, self.world, line, &bypass);
 
                 if ok {
-                    path[i] = current_path.clone();
-                    path[i].replace(s1.index, s2.index, &bypass);
-                    path[i].simplify2(true);
-                    cost[i] = CostEstimator::corner_cost_chain(&path[i]);
+                    path[i] = shorter;
+                    cost[i] = cost_new;
                 }
             }
 

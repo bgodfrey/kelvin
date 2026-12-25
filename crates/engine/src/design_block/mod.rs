@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
+use crate::io_error::IoError;
 use crate::project::json::dump_string;
 use crate::sch::common::LibId;
 
@@ -43,19 +44,8 @@ impl DesignBlock {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesignBlockError(pub String);
-
-impl fmt::Display for DesignBlockError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for DesignBlockError {}
-
-fn error(message: String) -> DesignBlockError {
-    DesignBlockError(message)
+fn error(message: String) -> IoError {
+    IoError::new(message)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +67,7 @@ fn block_file(library: &Path, name: &str, extension: &str) -> PathBuf {
     block_dir(library, name).join(format!("{name}.{extension}"))
 }
 
-pub fn enumerate(library: &Path) -> Result<Vec<String>, DesignBlockError> {
+pub fn enumerate(library: &Path) -> Result<Vec<String>, IoError> {
     let entries = std::fs::read_dir(library).map_err(|_| error(format!("Design block '{}' does not exist.", library.display())))?;
     let suffix = format!(".{BLOCK_EXTENSION}");
     let mut names: Vec<String> = entries
@@ -95,7 +85,7 @@ pub fn exists(library: &Path, name: &str) -> bool {
     block_dir(library, name).is_dir()
 }
 
-pub fn load(library: &Path, name: &str) -> Result<DesignBlock, DesignBlockError> {
+pub fn load(library: &Path, name: &str) -> Result<DesignBlock, IoError> {
     let dir = block_dir(library, name);
     if !dir.is_dir() {
         return Err(error(format!("Design block '{}' does not exist.", with_separator(&dir))));
@@ -125,7 +115,7 @@ fn with_separator(dir: &Path) -> String {
     format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)
 }
 
-pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, board: Option<String>) -> Result<Vec<FileOp>, DesignBlockError> {
+pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, board: Option<String>) -> Result<Vec<FileOp>, IoError> {
     if !block.lib_id.is_valid() {
         return Err(error("Design block does not have a valid library ID.".to_string()));
     }
@@ -157,7 +147,7 @@ pub fn save(library: &Path, block: &DesignBlock, schematic: Option<String>, boar
     Ok(ops)
 }
 
-pub fn delete(library: &Path, name: &str) -> Result<FileOp, DesignBlockError> {
+pub fn delete(library: &Path, name: &str) -> Result<FileOp, IoError> {
     let dir = block_dir(library, name);
     if !dir.is_dir() {
         return Err(error(format!("Design block '{name}.{BLOCK_EXTENSION}' does not exist.")));
@@ -191,7 +181,17 @@ pub fn metadata_json(block: &DesignBlock) -> String {
     out
 }
 
-pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
+impl FileOp {
+    pub fn targets(&self) -> Vec<&PathBuf> {
+        match self {
+            FileOp::CreateLibrary(path) | FileOp::CreateDir(path) | FileOp::RemoveDir(path) | FileOp::Write { path, .. } | FileOp::WriteText { path, .. } => vec![path],
+            FileOp::Rename { from, to } => vec![from, to],
+            FileOp::Parts(writes) => writes.iter().map(|write| &write.path).collect(),
+        }
+    }
+}
+
+pub fn apply(ops: &[FileOp]) -> Result<(), IoError> {
     for op in ops {
         match op {
             FileOp::CreateLibrary(dir) => {
@@ -232,7 +232,7 @@ pub fn apply(ops: &[FileOp]) -> Result<(), DesignBlockError> {
     Ok(())
 }
 
-pub fn check_name(name: &str) -> Result<(), DesignBlockError> {
+pub fn check_name(name: &str) -> Result<(), IoError> {
     let illegal = name.chars().find(|&c| c < ' ' || c == '\\' || c == ':').or_else(|| name.contains('/').then_some('/'));
     match illegal {
         Some(c) => Err(error(format!("Illegal character '{c}' in name '{name}'."))),
@@ -240,7 +240,7 @@ pub fn check_name(name: &str) -> Result<(), DesignBlockError> {
     }
 }
 
-pub fn fields_from_grid(rows: &[(String, String)]) -> Result<Vec<(String, String)>, DesignBlockError> {
+pub fn fields_from_grid(rows: &[(String, String)]) -> Result<Vec<(String, String)>, IoError> {
     let mut fields: Vec<(String, String)> = Vec::new();
     for (name, value) in rows {
         let name = name.trim_end_matches([' ', '\t', '\n', '\r']).replace('\n', "").replace("  ", " ");

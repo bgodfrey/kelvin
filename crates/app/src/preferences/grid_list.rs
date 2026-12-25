@@ -207,7 +207,7 @@ impl State {
         let display = |size: &str| field_length(crate::shell::grid_nm(size), units);
         preferences.grid_form = Some(GridForm {
             editing: Some(preferences.current_grid()),
-            name: TextEdit::new(grid.name.clone()),
+            name: TextEdit::new(&grid.name),
             x: TextEdit::new(display(&grid.x)),
             y: TextEdit::new(if linked { String::new() } else { display(&grid.y) }),
             linked,
@@ -219,7 +219,7 @@ impl State {
         let form = form(self);
         form.linked = !form.linked;
         if !form.linked && form.y.text.is_empty() {
-            form.y = TextEdit::new(form.x.text.clone());
+            form.y = TextEdit::new(&form.x.text);
         }
     }
 

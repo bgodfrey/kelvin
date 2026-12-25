@@ -33,7 +33,14 @@ pub(crate) struct Remote {
     hello: Value,
     pub(crate) keys: kelvin_ax::do_keys::Keys,
     observed: Observations,
+    news: Vec<String>,
     pub(crate) source: String,
+}
+
+fn latest(news: &[String]) -> String {
+    let lines: Vec<&str> = news.iter().flat_map(|note| note.lines()).collect();
+    let here = lines.iter().rposition(|line| line.starts_with("here:"));
+    lines.iter().enumerate().filter(|(at, line)| !line.starts_with("here:") || Some(*at) == here).map(|(_, line)| *line).collect::<Vec<_>>().join("\n")
 }
 
 const OBSERVE: &str = "observe";
@@ -60,7 +67,9 @@ impl Observations {
         if let Some(map) = live.as_object_mut() {
             map.remove("saved");
         }
-        let mut asked = vec![first.clone(), live];
+        let mut saved = live.clone();
+        saved["saved"] = json!(true);
+        let mut asked = vec![saved, live];
         if first["erc"] != true && self.erc_follows() {
             for mut args in asked.clone() {
                 args["erc"] = json!(true);
@@ -79,8 +88,9 @@ impl Remote {
     pub(crate) fn join(stream: TcpStream, port: u16, hello: Value) -> std::io::Result<Remote> {
         let mut writer = stream.try_clone()?;
         let line = Arc::new(Mutex::new(Line { socket: stream.try_clone()?, cancelled: false, client_gone: false }));
-        writeln!(writer, "{hello}")?;
-        Ok(Remote { reader: BufReader::new(stream), writer, line, port, hello, keys: Default::default(), observed: Default::default(), source: String::new() })
+        stream.set_nodelay(true)?;
+        writer.write_all(format!("{hello}\n").as_bytes())?;
+        Ok(Remote { reader: BufReader::new(stream), writer, line, port, hello, keys: Default::default(), observed: Default::default(), news: Vec::new(), source: String::new() })
     }
 
     pub(crate) fn begin_observing(&mut self, args: &Value) {
@@ -107,7 +117,8 @@ impl Remote {
         let writer = stream.try_clone().map_err(|_| lost())?;
         let cancel = stream.try_clone().map_err(|_| lost())?;
         let mut socket = &writer;
-        writeln!(socket, "{hello}").map_err(|_| lost())?;
+        stream.set_nodelay(true).map_err(|_| lost())?;
+        socket.write_all(format!("{hello}\n").as_bytes()).map_err(|_| lost())?;
         self.reader = BufReader::new(stream);
         self.writer = writer;
         let mut line = locked(&self.line);
@@ -119,6 +130,14 @@ impl Remote {
         drop(line);
         self.hello = hello;
         Ok(())
+    }
+}
+
+impl Remote {
+    fn heard(&mut self, line: String) -> Result<ToolOutput, String> {
+        let reply: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        self.news.extend(reply["note"].as_str().map(str::to_owned));
+        reply_of(&reply)
     }
 }
 
@@ -138,7 +157,7 @@ impl mcp::Recover for Remote {
         Some(Arc::new(move || {
             let mut line = locked(&line);
             line.cancelled = true;
-            let _ = writeln!(line.socket, "{}", json!({ "cancel": true }));
+            let _ = line.socket.write_all(format!("{}\n", json!({ "cancel": true })).as_bytes());
         }))
     }
 
@@ -149,6 +168,10 @@ impl mcp::Recover for Remote {
             line.client_gone = true;
             let _ = line.socket.shutdown(Shutdown::Both);
         }))
+    }
+
+    fn take_late_note(&mut self) -> Option<String> {
+        (!self.news.is_empty()).then(|| latest(&std::mem::take(&mut self.news)))
     }
 
     fn stops_jobs(&self) -> bool {
@@ -172,7 +195,10 @@ pub(crate) fn forward(remote: &mut Remote, tool: &str, mut args: Value) -> Resul
         return Err(format!("the call is {} bytes and the app takes at most {MAX_LINE_BYTES}; split it into smaller calls", request.len()));
     }
     match attempt(remote, &request) {
-        Attempt::Replied(line) => reply_of(line),
+        Attempt::Replied(line) => match remote.heard(line) {
+            Err(error) if matches!(tool, "execute" | "edit") && args["if_revision"].is_null() && error.contains(kelvin_ax::attach::UNTOUCHED) => resend(remote, &request),
+            reply => reply,
+        },
         Attempt::Cancelled => Err(withheld()),
         Attempt::WriteFailed => {
             remote.reconnect()?;
@@ -189,12 +215,15 @@ pub(crate) fn forward(remote: &mut Remote, tool: &str, mut args: Value) -> Resul
 }
 
 pub(crate) fn observed(remote: &mut Remote, tool: &str, args: Value) -> Result<ToolOutput, String> {
+    if tool == "check" && args["ahead"].is_array() {
+        return Ok(ToolOutput { text: String::new(), png_base64: Vec::new() });
+    }
     let wanted = call(tool, &args);
     if let Some(reply) = take(remote, &wanted)? {
         return reply;
     }
     remote.observed.held.clear();
-    if tool == "check" && args["saved"] == true {
+    if tool == "check" && (args["saved"] == true || args["identities"] == true) {
         let calls = remote.observed.checks(&args);
         observe(remote, calls)?;
         if let Some(reply) = take(remote, &wanted)? {
@@ -231,7 +260,7 @@ fn observe(remote: &mut Remote, calls: Vec<Value>) -> Result<(), String> {
 
 fn resend(remote: &mut Remote, request: &str) -> Result<ToolOutput, String> {
     match attempt(remote, request) {
-        Attempt::Replied(line) => reply_of(line),
+        Attempt::Replied(line) => remote.heard(line),
         Attempt::Cancelled => Err(withheld()),
         Attempt::WriteFailed => Err(format!("Kelvin is not running on port {}; start it and call again", remote.port)),
         Attempt::ReadFailed => Err(lost_reply()),
@@ -239,11 +268,11 @@ fn resend(remote: &mut Remote, request: &str) -> Result<ToolOutput, String> {
 }
 
 fn withheld() -> String {
-    "the client cancelled this call, so no further request was sent to the app; a request sent before the cancel may have been applied".to_string()
+    "the client cancelled this call, so no further request was sent to the app; a request sent before the cancel may have been applied".to_owned()
 }
 
 fn lost_reply() -> String {
-    "the app closed the connection while the call ran; the change may or may not have been proposed: call `open` or ask for the state before retrying".to_string()
+    "the app closed the connection while the call ran; the change may or may not have been proposed: call `open` or ask for the state before retrying".to_owned()
 }
 
 fn read_only(tool: &str) -> bool {
@@ -262,7 +291,7 @@ fn attempt(remote: &mut Remote, request: &str) -> Attempt {
     if whole_line.withheld() {
         return Attempt::Cancelled;
     }
-    if writeln!(remote.writer, "{request}").is_err() {
+    if remote.writer.write_all(format!("{request}\n").as_bytes()).is_err() {
         return Attempt::WriteFailed;
     }
     drop(whole_line);
@@ -273,14 +302,13 @@ fn attempt(remote: &mut Remote, request: &str) -> Attempt {
     }
 }
 
-fn reply_of(line: String) -> Result<ToolOutput, String> {
-    let reply: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+fn reply_of(reply: &Value) -> Result<ToolOutput, String> {
     output_of(reply.get("error"), &reply["ok"])
 }
 
 fn output_of(error: Option<&Value>, ok: &Value) -> Result<ToolOutput, String> {
     if let Some(message) = error {
-        return Err(message.as_str().unwrap_or("the app refused the call").to_string());
+        return Err(message.as_str().unwrap_or("the app refused the call").to_owned());
     }
     match (ok["text"].as_str(), ok["png_base64"].as_array()) {
         (Some(text), pngs) => Ok(ToolOutput {
@@ -306,7 +334,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{Remote, forward, observed, prefetch};
+    use super::{Remote, forward};
     use crate::mcp::{Recover, ToolOutput};
 
     #[derive(Clone, Copy, PartialEq)]
@@ -374,17 +402,6 @@ mod tests {
             assert!(reply.contains("persisted: false") && reply.contains("opened another project"), "{reply}");
         });
         assert_eq!(tools(&sent), ["execute", "summary", "observe", "observe"]);
-    }
-
-    #[test]
-    fn contract_after_a_cancel_no_answer_read_earlier_is_handed_out() {
-        let sent = against(App::Observes, |remote| {
-            prefetch(remote, vec![("summary", json!({})), ("check", json!({}))]).unwrap();
-            remote.canceller().unwrap()();
-            let refused = observed(remote, "summary", json!({})).map(|out| out.text).unwrap_err();
-            assert!(refused.contains("no further request was sent"), "{refused}");
-        });
-        assert_eq!(tools(&sent), ["observe"]);
     }
 
     #[test]

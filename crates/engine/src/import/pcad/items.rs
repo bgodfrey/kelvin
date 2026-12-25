@@ -3,7 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::geom::V2;
+use crate::io_error::IoError;
+use crate::geom::{V2, V2D};
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::flip_layer;
@@ -23,9 +24,8 @@ use super::nets::PcadNet;
 use super::pad::PcadPad;
 use super::footprint::PcadFootprint;
 use super::xnode::XDoc;
-use super::PcadError;
 
-pub type R<T> = Result<T, PcadError>;
+pub type R<T> = Result<T, IoError>;
 
 const ZONE_BORDER_HATCH_DIST_MM: f64 = 0.5;
 const ZONE_BORDER_HATCH_MINDIST_MM: f64 = 0.1;
@@ -53,7 +53,7 @@ pub struct Callbacks<'a> {
 
 impl Callbacks<'_> {
     fn layer(&self, pcad_layer: i32) -> R<&Layer> {
-        self.layers.get(&(pcad_layer as i64)).ok_or_else(|| PcadError(format!("Unknown PCad layer {}", pcad_layer as u32)))
+        self.layers.get(&i64::from(pcad_layer)).ok_or_else(|| IoError::new(format!("Unknown PCad layer {}", pcad_layer as u32)))
     }
 
     pub fn kicad_layer(&self, pcad_layer: i32) -> R<PcbLayerId> {
@@ -249,8 +249,8 @@ impl PcadArc {
             if start == end {
                 arc.angle = ANGLE_360;
             } else {
-                let alpha1 = EdaAngle::from_vector((start - position).x as f64, (start - position).y as f64);
-                let alpha2 = EdaAngle::from_vector((end - position).x as f64, (end - position).y as f64);
+                let alpha1 = EdaAngle::from_vector(f64::from((start - position).x), f64::from((start - position).y));
+                let alpha2 = EdaAngle::from_vector(f64::from((end - position).x), f64::from((end - position).y));
                 arc.angle = alpha1 - alpha2;
                 arc.angle.normalize();
             }
@@ -266,8 +266,8 @@ impl PcadArc {
             if let Some(sweep) = doc.find(node, "sweepAngle") {
                 arc.angle = tenths_angle(&doc.content(sweep));
             }
-            arc.start_x = arc.base.position_x + ki_round(r as f64 * a.cos());
-            arc.start_y = arc.base.position_y - ki_round(r as f64 * a.sin());
+            arc.start_x = arc.base.position_x + ki_round(f64::from(r) * a.cos());
+            arc.start_y = arc.base.position_y - ki_round(f64::from(r) * a.sin());
         }
         Ok(arc)
     }
@@ -449,8 +449,8 @@ impl PcadPolygon {
     fn set_pos_offset(&mut self, x: i32, y: i32) {
         self.base.set_pos_offset(x, y);
         for point in &mut self.outline {
-            point.0 += x as f64;
-            point.1 += y as f64;
+            point.0 += f64::from(x);
+            point.1 += f64::from(y);
         }
     }
 
@@ -468,7 +468,7 @@ impl PcadPolygon {
                 let mut dwg = Shape::new(ShapeType::Poly);
                 dwg.base.stroke = Stroke::new(0, LineStyle::Default);
                 dwg.set_layer(self.base.kicad_layer);
-                let points: Vec<V2> = self.outline.iter().map(|&(x, y)| V2::new(x as i32, y as i32)).collect();
+                let points: Vec<V2> = self.outline.iter().map(|&(x, y)| V2D::new(x, y).to_v2()).collect();
                 let mut chain = LineChain { closed: true, ..LineChain::default() };
                 for point in &points {
                     chain.append(*point);

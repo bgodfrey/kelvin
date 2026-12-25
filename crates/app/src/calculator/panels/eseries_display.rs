@@ -42,7 +42,7 @@ fn save(_: &Form, _: &mut PcbCalculatorSettings) {}
 fn column(s: &State, header: &str, cells: Vec<(String, usize)>) -> El {
     let c = &s.theme.c;
     let mut body = col().w(CELL_W).gap(1.0);
-    body = body.child(row().h(CELL_H).center().child(text(header.to_owned()).font(ty::MICRO).color(c.ink_muted)));
+    body = body.child(row().h(CELL_H).center().child(text(header).font(ty::MICRO).color(c.ink_muted)));
     for (index, (value, span)) in cells.into_iter().enumerate() {
         let height = CELL_H * span as f32 + (span as f32 - 1.0);
         body = body.child(row().h(height).center().radius(radius::ROW).fill(if index % 2 == 0 { c.hover } else { c.well }).child(text(value).font(ty::FIGURE).color(c.ink)));

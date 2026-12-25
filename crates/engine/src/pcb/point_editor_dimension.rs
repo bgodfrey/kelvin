@@ -119,8 +119,8 @@ impl TextUpdater {
 
     fn new_text_position(&self, dimension: &Dimension, new_crossbar: &Seg) -> V2 {
         let old = &self.old_crossbar;
-        let old_angle = EdaAngle::from_vector((old.b - old.a).x as f64, (old.b - old.a).y as f64);
-        let new_angle = EdaAngle::from_vector((new_crossbar.b - new_crossbar.a).x as f64, (new_crossbar.b - new_crossbar.a).y as f64);
+        let old_angle = EdaAngle::from_vector(f64::from((old.b - old.a).x), f64::from((old.b - old.a).y));
+        let new_angle = EdaAngle::from_vector(f64::from((new_crossbar.b - new_crossbar.a).x), f64::from((new_crossbar.b - new_crossbar.a).y));
         let rotation = old_angle - new_angle;
         let (crossbar_start, crossbar_end) = dimension.crossbar().expect("an aligned dimension has a crossbar");
         if !point_projects_onto_segment(self.original_text_pos, old) {
@@ -147,8 +147,8 @@ fn update_aligned(dimension: &mut Dimension, edited: usize, to: V2) {
     match edited {
         DIM_CROSSBARSTART | DIM_CROSSBAREND => {
             let anchor = if edited == DIM_CROSSBARSTART { dimension.start } else { dimension.end };
-            let feature = ((to.x - anchor.x) as f64, (to.y - anchor.y) as f64);
-            let cross_bar = ((dimension.end.x - dimension.start.x) as f64, (dimension.end.y - dimension.start.y) as f64);
+            let feature = (f64::from(to.x - anchor.x), f64::from(to.y - anchor.y));
+            let cross_bar = (f64::from(dimension.end.x - dimension.start.x), f64::from(dimension.end.y - dimension.start.y));
             let norm = euclidean_norm(feature.0, feature.1);
             dimension.set_height(if feature.0 * cross_bar.1 - feature.1 * cross_bar.0 > 0.0 { -norm } else { norm } as i32);
             dimension.update();
@@ -184,7 +184,7 @@ fn update_orthogonal(dimension: &mut Dimension, edited: usize, to: V2) {
             let direction_a = to - dimension.start;
             let direction_b = to - dimension.end;
             let direction = if squared_norm(direction_a) < squared_norm(direction_b) { direction_a } else { direction_b };
-            let feature = ((to.x - dimension.start.x) as f64, (to.y - dimension.start.y) as f64);
+            let feature = (f64::from(to.x - dimension.start.x), f64::from(to.y - dimension.start.y));
             let vertical = if !bounds.contains(to) {
                 let vertical = if bounds.width() == 0 {
                     true

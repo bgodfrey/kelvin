@@ -201,7 +201,7 @@ impl PartLibrary {
     pub fn model_file(&self, title: &str, bytes: &[u8]) -> Result<(String, Option<FileWrite>), PartError> {
         let digest = sha256_hex(bytes);
         let short: String = digest.chars().take(8).collect();
-        let tails = [short.clone(), digest.clone()].into_iter().chain((2..100).map(|index| format!("{short}-{index}")));
+        let tails = [short.clone(), digest].into_iter().chain((2..100).map(|index| format!("{short}-{index}")));
         for tail in tails {
             let file = format!("{}.step", suffixed_name(title, &tail));
             let path = self.model_dir().join(&file);

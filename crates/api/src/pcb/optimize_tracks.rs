@@ -12,7 +12,7 @@ use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 
 fn ids(value: &Value) -> Vec<ct::Kiid> {
-    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| ct::Kiid { value: id.to_string() }).collect()
+    value.as_array().into_iter().flatten().filter_map(Value::as_str).map(|id| ct::Kiid { value: id.to_owned() }).collect()
 }
 
 fn count(value: &Value) -> i32 {
@@ -24,7 +24,7 @@ impl PcbHandler {
         Self::validate_item_header_document(engine, request.header.as_ref()).map_err(|_| unhandled())?;
         let mut args = json!({ "remove_loops": request.remove_loops });
         if !request.items.is_empty() {
-            args["items"] = json!(request.items.iter().map(|id| id.value.clone()).collect::<Vec<_>>());
+            args["items"] = json!(request.items.iter().map(|id| &id.value).collect::<Vec<_>>());
         }
         if !request.nets.is_empty() {
             args["nets"] = json!(request.nets);
@@ -32,7 +32,7 @@ impl PcbHandler {
         if !request.effort.is_empty() {
             args["effort"] = json!(request.effort);
         }
-        let applied = apply_as(engine, client, &[Call { command: "board.optimize_tracks".to_string(), args }]).map_err(|error| bad_request(error.to_string()))?;
+        let applied = apply_as(engine, client, &[Call { command: "board.optimize_tracks".to_owned(), args }]).map_err(|error| bad_request(error.to_string()))?;
         let report = applied.output.first().cloned().unwrap_or_default();
         Ok(bc::KelvinOptimizeTracksResponse {
             considered: count(&report["considered"]),

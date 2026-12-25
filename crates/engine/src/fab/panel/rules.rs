@@ -63,7 +63,7 @@ impl Names {
         let nets: BTreeSet<String> = board.nets.iter().cloned().collect();
         let classes = nets.iter().map(|net| (net.clone(), Arc::new(settings.effective_net_class(net)))).collect();
         let footprints = board.footprints.iter().map(|fp| (fp.reference().to_string(), fp.fpid.format())).collect();
-        let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| (fp.reference().to_string(), pad.number.to_string()))).collect();
+        let pads = board.footprints.iter().flat_map(|fp| fp.pads.iter().map(|pad| (fp.reference().to_string(), pad.number.clone()))).collect();
         Names { nets, classes, footprints, pads, parts: Vec::new() }
     }
 
@@ -240,7 +240,7 @@ fn lex(condition: &str) -> Vec<Lexed> {
             if number { Token::Other(text) } else { Token::Name(text) }
         } else {
             if let Some(&(at, next)) = chars.peek()
-                && matches!((first, next), ('=', '=') | ('!', '=') | ('<', '=') | ('>', '=') | ('&', '&') | ('|', '|'))
+                && matches!((first, next), ('=' | '!' | '<' | '>', '=') | ('&', '&') | ('|', '|'))
             {
                 end = at + next.len_utf8();
                 chars.next();
@@ -252,7 +252,7 @@ fn lex(condition: &str) -> Vec<Lexed> {
     tokens
 }
 
-fn other<'a>(tokens: &'a [Lexed], index: usize) -> &'a str {
+fn other(tokens: &[Lexed], index: usize) -> &str {
     match tokens.get(index).map(|lexed| &lexed.token) {
         Some(Token::Other(text)) => text,
         _ => "",

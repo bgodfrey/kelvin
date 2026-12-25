@@ -209,7 +209,7 @@ fn plot_command(name: &'static str, description: &str, format: SchPlotFormat) ->
 
 fn build_plot(args: &mut Args, format: SchPlotFormat) -> Result<Job, Failure> {
     require_schematic_file(args)?;
-    let pages: Vec<String> = tokenize_strtok(&args.string("--pages")).iter().map(|page| page.trim().to_string()).collect();
+    let pages: Vec<String> = tokenize_strtok(&args.string("--pages")).iter().map(|page| page.trim().to_owned()).collect();
     let mut job = ExportSchPlot::new(format);
     let plot = &mut job.plot;
     plot.filename = args.input.clone();

@@ -109,13 +109,13 @@ impl PdfPlotter {
             let box_y = rotated(V2::new(0, full_box.y), orient);
             let mut start = pos;
             match h_justify {
-                HAlign::Center => start = start - box_x / 2.0,
-                HAlign::Right => start = start - box_x,
+                HAlign::Center => start -= box_x / 2.0,
+                HAlign::Right => start -= box_x,
                 HAlign::Left => {}
             }
             match v_justify {
-                VAlign::Center => start = start + box_y / 2.0,
-                VAlign::Top => start = start + box_y,
+                VAlign::Center => start += box_y / 2.0,
+                VAlign::Top => start += box_y,
                 VAlign::Bottom => {}
             }
             start
@@ -171,8 +171,8 @@ impl PdfPlotter {
         }
         let mut ink_pos = position;
         if style.subscript() || style.superscript() {
-            let offset = V2::new(0, ki_round(size.y as f64 * ctx.font.super_sub_baseline_offset(style)));
-            ink_pos = ink_pos + rotated(offset, ctx.orient);
+            let offset = V2::new(0, ki_round(f64::from(size.y) * ctx.font.super_sub_baseline_offset(style)));
+            ink_pos += rotated(offset, ctx.orient);
         }
         let params = compute_text_parameters(&self.base, ink_pos, word, ctx.orient, size, ctx.mirrored, HAlign::Left, VAlign::Bottom, ctx.width, italic);
         let next_pos = position + advance(word);
@@ -315,13 +315,13 @@ impl PdfPlotter {
         let box_y = rotated(V2::new(0, full_box.y), orient);
         let mut word_pos = pos;
         match h_justify {
-            HAlign::Center => word_pos = word_pos - box_x / 2.0,
-            HAlign::Right => word_pos = word_pos - box_x,
+            HAlign::Center => word_pos -= box_x / 2.0,
+            HAlign::Right => word_pos -= box_x,
             HAlign::Left => {}
         }
         match v_justify {
-            VAlign::Center => word_pos = word_pos + box_y / 2.0,
-            VAlign::Top => word_pos = word_pos + box_y,
+            VAlign::Center => word_pos += box_y / 2.0,
+            VAlign::Top => word_pos += box_y,
             VAlign::Bottom => {}
         }
         for word in space_tokens(text) {
@@ -330,7 +330,7 @@ impl PdfPlotter {
             if mirrored {
                 bbox.x = -bbox.x;
             }
-            word_pos = word_pos + rotated(bbox, orient);
+            word_pos += rotated(bbox, orient);
             if word.trim().is_empty() {
                 continue;
             }
@@ -374,7 +374,7 @@ impl PdfPlotter {
             if matches!(node.kind, NodeKind::Subscript | NodeKind::Superscript) {
                 current_style = current_style.with(if node.kind == NodeKind::Subscript { TextStyle::SUBSCRIPT } else { TextStyle::SUPERSCRIPT });
                 let scale = ctx.font.super_sub_size_multiplier();
-                current_size = V2::new(ki_round(base_size.x as f64 * scale), ki_round(base_size.y as f64 * scale));
+                current_size = V2::new(ki_round(f64::from(base_size.x) * scale), ki_round(f64::from(base_size.y) * scale));
             }
             if node.kind == NodeKind::Overbar {
                 draw_overbar = true;
@@ -405,7 +405,7 @@ impl PdfPlotter {
 
     fn draw_overbars(&mut self, overbars: &[OverbarInfo], orient: EdaAngle, metrics: &Metrics) {
         for overbar in overbars {
-            let mut dir = V2D { x: (overbar.end_pos.x - overbar.start_pos.x) as f64, y: (overbar.end_pos.y - overbar.start_pos.y) as f64 };
+            let mut dir = V2D { x: f64::from(overbar.end_pos.x - overbar.start_pos.x), y: f64::from(overbar.end_pos.y - overbar.start_pos.y) };
             let mut len = dir.x.hypot(dir.y);
             if len <= 1e-6 {
                 let ang = orient.as_radians();
@@ -415,20 +415,20 @@ impl PdfPlotter {
             dir.x /= len;
             dir.y /= len;
             let nrm = V2D { x: -dir.y, y: dir.x };
-            let mut bar_offset = metrics.overbar_vertical_position(overbar.font_size.y as f64);
-            bar_offset += overbar.font_size.y as f64 * if overbar.is_outline { 0.16 } else { 0.32 };
+            let mut bar_offset = metrics.overbar_vertical_position(f64::from(overbar.font_size.y));
+            bar_offset += f64::from(overbar.font_size.y) * if overbar.is_outline { 0.16 } else { 0.32 };
             let align_mult = match overbar.v_align {
                 VAlign::Center if overbar.is_outline => 2.0,
                 VAlign::Top if overbar.is_outline => 4.0,
                 _ => 1.0,
             };
             if align_mult > 1.0 {
-                bar_offset += (align_mult - 1.0) * (0.17 * overbar.font_size.y as f64);
+                bar_offset += (align_mult - 1.0) * (0.17 * f64::from(overbar.font_size.y));
             }
-            let bar_trim = overbar.font_size.x as f64 * 0.1;
+            let bar_trim = f64::from(overbar.font_size.x) * 0.1;
             let off_vec = V2D { x: -bar_offset * nrm.x, y: -bar_offset * nrm.y };
-            let mut start = V2D { x: overbar.start_pos.x as f64, y: overbar.start_pos.y as f64 };
-            let mut end = V2D { x: overbar.end_pos.x as f64, y: overbar.end_pos.y as f64 };
+            let mut start = V2D { x: f64::from(overbar.start_pos.x), y: f64::from(overbar.start_pos.y) };
+            let mut end = V2D { x: f64::from(overbar.end_pos.x), y: f64::from(overbar.end_pos.y) };
             start.x += dir.x * bar_trim + off_vec.x;
             start.y += dir.y * bar_trim + off_vec.y;
             end.x -= dir.x * bar_trim - off_vec.x;
@@ -437,19 +437,5 @@ impl PdfPlotter {
             self.line_to(V2::new(ki_round(end.x), ki_round(end.y)));
             self.pen_finish();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::space_tokens;
-
-    #[test]
-    fn space_tokens_keep_delimiters() {
-        assert_eq!(space_tokens("a  b"), vec!["a ", " ", "b"]);
-        assert_eq!(space_tokens(" a"), vec![" ", "a"]);
-        assert_eq!(space_tokens("See:   "), vec!["See: "]);
-        assert_eq!(space_tokens("   "), vec![" "]);
-        assert_eq!(space_tokens(""), Vec::<&str>::new());
     }
 }

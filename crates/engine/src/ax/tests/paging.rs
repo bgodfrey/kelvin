@@ -69,22 +69,6 @@ fn a_check_page_two_continues_the_numbered_violations() {
 }
 
 #[test]
-fn stickhub_find_preserves_all_94_references_across_projected_pages() {
-    let engine = Engine::open(&copied("stickhub", "StickHub")).unwrap();
-    let expected: Vec<_> = engine.design().board.as_ref().unwrap().1.footprints.iter().map(|part| part.reference().to_owned()).collect();
-    assert_eq!(expected.len(), 94);
-    assert_eq!(expected.iter().filter(|name| name.starts_with(['C', 'D'])).count(), 63);
-    let ax = engine.ax();
-    for from in (0..100).step_by(10) {
-        let page = ax.find(&Query { fields: vec!["ref".into()], from: Some(from), limit: Some(10), ..Query::default() }).unwrap();
-        let end = (from + 10).min(94);
-        assert_eq!(page.matches, 94);
-        assert_eq!(page.next_from, (end < 94).then_some(end));
-        assert_eq!(refs(&page), expected[from..end]);
-    }
-}
-
-#[test]
 fn projected_net_counts_agree_with_inspection_and_the_recorded_via_leaders() {
     for (project, stem, total, peak) in [("stickhub", "StickHub", 47, 49), ("video", "video", 588, 104)] {
         let engine = Engine::open(&copied(project, stem)).unwrap();

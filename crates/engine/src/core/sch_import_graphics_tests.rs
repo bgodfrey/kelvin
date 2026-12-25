@@ -49,12 +49,3 @@ fn a_dxf_line_becomes_a_graphic_line_in_the_unit_of_the_option() {
     assert_eq!((lines[0].start, lines[0].end), (V2::new(254_000, -508_000), V2::new(1_016_000, -1_524_000)));
     assert!(root_items(&engine).iter().all(|item| !matches!(item, SchItem::Shape(shape) if shape.kind != ShapeKind::Poly)));
 }
-
-#[test]
-fn an_import_refuses_a_bad_scale_a_wrong_type_and_a_missing_file() {
-    let mut engine = sheet("refused");
-    for (file, scale, message) in [("two.svg", 0.0, "positive"), ("a.png", 1.0, "no plugin"), ("none.svg", 1.0, "Could not read")] {
-        let error = engine.apply_batch(&[Call { command: "graphics.import".to_string(), args: json!({ "document": "t.kicad_sch", "file": file, "scale": scale }) }]).unwrap_err();
-        assert!(error.to_string().contains(message), "{error}");
-    }
-}

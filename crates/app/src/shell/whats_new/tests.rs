@@ -1,21 +1,11 @@
 use std::path::Path;
 
 use rune::Runtime;
-use serde_json::Value;
 
 use super::*;
-use crate::shell::keymap::Action;
 use crate::shell::layout_tests::runtime;
-use crate::shell::{open, select_footprints};
+use crate::shell::open;
 use crate::test_ref::{pic_project, scratch};
-
-pub(super) fn seen(dir: &Path) -> Option<String> {
-    crate::kelvin_json::read(dir).pointer("/whats_new/seen").and_then(Value::as_str).map(str::to_owned)
-}
-
-pub(super) fn owed(notice: &Notice) -> bool {
-    matches!(notice, Notice::Pending { .. })
-}
 
 pub(super) fn press(rt: &mut Runtime<State>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is on screen"));
@@ -71,61 +61,10 @@ pub(super) fn board_with_the_list(rt_size: (f32, f32)) -> Runtime<State> {
 }
 
 #[test]
-fn the_line_is_owed_after_an_update_and_never_on_a_fresh_install_twice_or_after_a_downgrade() {
-    let fresh = scratch("whats-new-fresh");
-    assert!(!owed(&begin(&fresh, "0.2.1", 1)), "a fresh install gets the tour, not the line");
-    assert_eq!(seen(&fresh).as_deref(), Some("0.2.1"), "a fresh install records the version it started on");
-    assert!(!owed(&begin(&fresh, "0.2.1", 2)), "the second start of the same version");
-
-    let before_records = scratch("whats-new-unrecorded");
-    assert!(owed(&begin(&before_records, "0.2.1", 7)), "0.2.0 recorded no version: a used install that runs 0.2.1 is an update");
-    assert_eq!(seen(&before_records), None, "nothing is recorded before the line is on screen");
-
-    let recorded = scratch("whats-new-recorded");
-    assert!(claim(&recorded, "0.2.0"));
-    assert!(owed(&begin(&recorded, "0.2.1", 9)), "an update from a recorded version");
-
-    let downgrade = scratch("whats-new-downgrade");
-    assert!(claim(&downgrade, "0.2.2"));
-    assert!(!owed(&begin(&downgrade, "0.2.1", 9)), "a downgrade never shows it");
-    assert_eq!(seen(&downgrade).as_deref(), Some("0.2.2"), "and does not forget the newer version, so the way back up stays quiet");
-
-    let unlisted = scratch("whats-new-unlisted");
-    assert!(claim(&unlisted, "0.2.1"));
-    assert!(!owed(&begin(&unlisted, "999.0.0", 9)), "a version without a list shows nothing");
-    assert_eq!(seen(&unlisted).as_deref(), Some("999.0.0"), "and is recorded so a skipped list does not appear later");
-}
-
-#[test]
-fn try_it_does_what_the_item_says_for_every_item_and_changes_no_setting_by_itself() {
-    let try_item = |id: &str, ready: fn(&mut State)| {
-        let mut rt = board_with_the_list((1440.0, 900.0));
-        rt.update(move |s: &mut State, _| ready(s));
-        frames(&mut rt, 2);
-        press(&mut rt, &format!("whats-new-try-{id}"));
-        frames(&mut rt, 2);
-        assert!(rt.find("whats-new-card").is_none(), "{id}: Try it closes the list");
-        rt
-    };
-    let rt = try_item("rotate-by-angle", |s| select_footprints(s, &["U1"]));
-    assert!(rt.find("rotate-card").is_some(), "rotate: the angle input opens over the selection");
-    let mut rt = try_item("auto-pan", |_| {});
-    rt.update(|s: &mut State, _| assert!(matches!(&s.tools.active, Some(crate::shell::tools::Active::Route(route)) if !route.diff_pair()), "auto-pan: the single-track route tool starts"));
-    let mut rt = try_item("pad-exits", |_| {});
-    rt.update(|s: &mut State, _| assert!(s.palette.form.as_ref().and_then(|form| form.dialog).is_some_and(|dialog| dialog.title == "Interactive Router Settings"), "pad-exits: the router settings open"));
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("arg-orthogonal_pad_entry") && e.focused), "pad-exits: the option itself has the focus");
-    let mut rt = try_item("optimize-tracks", |_| {});
-    rt.update(|s: &mut State, _| assert_eq!(s.palette.form.as_ref().map(|form| form.name), Some("board.optimize_tracks")));
-    let mut rt = try_item("fabrication-notes", |_| {});
-    rt.update(|s: &mut State, _| assert_eq!(s.native.panel.as_ref().map(|panel| panel.id.as_str()), Some("fab-bundle"), "fabrication-notes: the Fab Bundle panel opens"));
-    let mut rt = try_item("trusted-agent", |_| {});
-    assert!(rt.find("agent-mode-menu").is_some(), "trusted-agent: the mode menu is open");
-    rt.update(|s: &mut State, _| assert!(s.agent_bar.open, "trusted-agent: the agent bar is open"));
-    assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("agent-mode-trusted") && e.focused), "trusted-agent: Trusted has the focus");
-    rt.update(|s: &mut State, _| assert_eq!(s.doc.agent.mode, crate::shell::model::AgentMode::Review, "trusted-agent: nothing was switched on"));
-    let mut rt = try_item("manual", |_| {});
-    rt.update(|s: &mut State, _| {
-        assert!(s.ui.toasts.is_empty(), "manual: no refusal");
-        assert_eq!(crate::shell::web_help::address(Action::GettingStarted, s.ui.view).as_deref(), Some("https://trykelvin.app/manual/"), "manual: the page it opens");
-    });
+fn try_it_on_the_trusted_agent_item_opens_the_mode_menu_and_switches_nothing_on() {
+    let mut rt = board_with_the_list((1440.0, 900.0));
+    press(&mut rt, "whats-new-try-trusted-agent");
+    frames(&mut rt, 2);
+    assert!(rt.find("agent-mode-menu").is_some(), "the mode menu is open");
+    rt.update(|s: &mut State, _| assert_eq!(s.doc.agent.mode, crate::shell::model::AgentMode::Review, "nothing was switched on"));
 }

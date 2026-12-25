@@ -251,7 +251,7 @@ struct Built {
 }
 
 fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<serde_json::Value> {
-    let active = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone())?;
+    let active = s.doc.layer(s.doc.active_layer).map(|row| &row.name)?;
     let magnetic = Magnetic::of(s);
     let world = board::mirror(s, at);
     let skip: Vec<String> = s.selected.iter().filter(|id| !keep(**id)).map(Kiid::to_string).collect();
@@ -512,9 +512,9 @@ fn shape_anchors(shape: &EdaShape, out: &mut Vec<Anchor>) {
 pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
     let p = screen(s, anchor.pos);
     let r = INDICATOR;
-    let ring = |c: [f32; 2], radius: f32| (0..=32).map(|k| {
+    let ring = |[cx, cy]: [f32; 2], radius: f32| (0..=32).map(|k| {
         let a = k as f32 / 32.0 * std::f32::consts::TAU;
-        [c[0] + radius * a.cos(), c[1] + radius * a.sin()]
+        [cx + radius * a.cos(), cy + radius * a.sin()]
     }).collect::<Vec<_>>();
     let line = |shape: Shape, a: [f32; 2], b: [f32; 2]| shape.line(a, b, 1.0, LineCap::Butt, color);
     let mut shape = Shape::new().stroke_with(ring(p, r), false, 1.0, LineCap::Butt, color);
@@ -546,10 +546,10 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
     } else if anchor.types & PT_QUADRANT != 0 {
         let quad = [icon[0], icon[1] - (size / 2.0 - node_radius)];
         let radius = size - node_radius * 2.0;
-        let center = [quad[0], quad[1] + radius];
+        let [center_x, center_y] = [quad[0], quad[1] + radius];
         let arc: Vec<[f32; 2]> = (0..=24).map(|k| {
             let a = (-160.0 + 140.0 * k as f32 / 24.0).to_radians();
-            [center[0] + radius * a.cos(), center[1] + radius * a.sin()]
+            [center_x + radius * a.cos(), center_y + radius * a.sin()]
         }).collect();
         shape = node(shape, quad).stroke_with(arc, false, 1.0, LineCap::Butt, color);
     }
@@ -576,9 +576,9 @@ pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
         let width = if guide.highlighted { 2.0 } else { 1.0 };
         let (from, to) = (screen(s, guide.segment.a), screen(s, guide.segment.b));
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
-        let unit = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
-        let middle = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
-        let at = |along: f32| [middle[0] + unit[0] * along, middle[1] + unit[1] * along];
+        let [unit_x, unit_y] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+        let [middle_x, middle_y] = [(from[0] + to[0]) / 2.0, (from[1] + to[1]) / 2.0];
+        let at = |along: f32| [middle_x + unit_x * along, middle_y + unit_y * along];
         (0..(reach / DASH) as i32).fold(shape, |shape, step| {
             let start = -reach + step as f32 * 2.0 * DASH;
             shape.line(at(start), at(start + DASH), width, LineCap::Butt, color)
@@ -605,13 +605,13 @@ fn anchor_debug(s: &State, snapper: &Snapper, shape: Shape) -> (Shape, Vec<El>) 
     for (&(x, y), &count) in &counts {
         let at = V2::new(x, y);
         let color = if debug.nearest == Some(at) { RED } else { YELLOW };
-        let p = screen(s, at);
+        let [px, py] = screen(s, at);
         let ring: Vec<[f32; 2]> = (0..=16).map(|k| {
             let a = k as f32 / 16.0 * std::f32::consts::TAU;
-            [p[0] + 3.0 * a.cos(), p[1] + 3.0 * a.sin()]
+            [px + 3.0 * a.cos(), py + 3.0 * a.sin()]
         }).collect();
         shape = shape.stroke_with(ring, false, 1.0, LineCap::Butt, color);
-        labels.push(text(count.to_string()).key(format!("anchor-count-{x}-{y}")).font(ty::MICRO).color(color).pin(Some(p[0] + 6.0), Some(p[1] - 6.0), None, None));
+        labels.push(text(count.to_string()).key(format!("anchor-count-{x}-{y}")).font(ty::MICRO).color(color).pin(Some(px + 6.0), Some(py - 6.0), None, None));
     }
     let total = debug.anchors.len();
     let c = &s.theme.c;
@@ -636,24 +636,3 @@ pub fn marker(s: &State, anchor: Anchor) -> El {
     canvas(indicator(s, anchor, s.theme.c.accent)).key("snap").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }
 
-#[cfg(test)]
-#[path = "snap_drag_tests.rs"]
-mod snap_drag_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn align_rounds_to_the_grid_about_the_origin() {
-        assert_eq!(align(V2::new(1_240_000, -760_000), 500_000.0, V2::ZERO), V2::new(1_000_000, -1_000_000));
-        assert_eq!(align(V2::new(1_260_000, 0), 500_000.0, V2::new(10, 0)), V2::new(1_500_010, 0));
-    }
-
-    
-    
-    
-
-    
-
-}

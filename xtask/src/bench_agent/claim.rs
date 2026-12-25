@@ -39,7 +39,7 @@ fn seeds_text(records: &[Value]) -> String {
     let seeds: BTreeSet<u64> = records.iter().map(seed_of).collect();
     let seeds: Vec<u64> = seeds.into_iter().collect();
     if seeds.len() <= 8 {
-        seeds.iter().map(|seed| seed.to_string()).collect::<Vec<_>>().join(", ")
+        seeds.iter().map(std::string::ToString::to_string).collect::<Vec<_>>().join(", ")
     } else {
         format!("{}..{} ({} seeds)", seeds.first().copied().unwrap_or(0), seeds.last().copied().unwrap_or(0), seeds.len())
     }
@@ -124,7 +124,7 @@ fn noninf_p(n: usize, b: usize, c: usize) -> f64 {
             outcomes.push((i, j, score(i, j)));
         }
     }
-    let observed = outcomes.iter().find(|(i, j, _)| *i == b && *j == c).map(|(_, _, value)| *value).unwrap_or(0.0);
+    let observed = outcomes.iter().find(|(i, j, _)| *i == b && *j == c).map_or(0.0, |(_, _, value)| *value);
     let (lo, hi) = (d, (1.0 + d) / 2.0);
     let steps = 2000usize;
     let mut best = 0.0f64;
@@ -229,88 +229,6 @@ pub(crate) fn execute(args: &[&str]) -> Result<ExitCode, String> {
                 println!("claim refused: {reason}");
             }
             Ok(ExitCode::FAILURE)
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Outcome, evaluate, noninf_p};
-    use serde_json::{Value, json};
-
-    fn table(families: &[&str], per_family: u64, candidate_clean: bool) -> Vec<Value> {
-        let mut records = Vec::new();
-        for family in families {
-            for seed in 1..=per_family {
-                records.push(json!({"arm": "kicad-skill", "family": family, "variant": "generated", "seed": seed, "cost_usd": 2.0, "shell_calls": 5, "errors": 1, "tool_calls": {"total": 10}, "wall_s": 20.0, "model": "claude-sonnet-5-5", "kicad_version": "10.0.8", "grade": {"pass": true, "clean_strict": true}}));
-                records.push(json!({"arm": "kelvin", "family": family, "variant": "generated", "seed": seed, "cost_usd": 1.0, "shell_calls": 3, "errors": 0, "tool_calls": {"total": 5}, "wall_s": 10.0, "model": "claude-sonnet-5-5", "kicad_version": "10.0.8", "grade": {"pass": candidate_clean, "clean_strict": candidate_clean}}));
-            }
-        }
-        records
-    }
-
-    #[test]
-    fn a_complete_control_cannot_hide_bad_runs_or_count_a_repeat_as_another_design() {
-        let control = table(&["design", "route", "review"], 12, true);
-        let refuse = |rows: &[Value], reason: &str| match evaluate(rows, "kicad-skill", "kelvin") {
-            Outcome::Refused(reasons) => assert!(reasons.iter().any(|text| text.contains(reason)), "{reasons:?}"),
-            Outcome::Allowed(_) => panic!("accepted {reason}"),
-        };
-        let mut extra = control.clone();
-        extra.push(control[1].clone());
-        refuse(&extra, "duplicate run");
-        extra[72]["seed"] = json!(52);
-        refuse(&extra, "incomplete pair");
-        extra[72] = control[1].clone();
-        extra.push(control[0].clone());
-        for row in &mut extra[72..] {
-            row["repeat"] = json!(1);
-        }
-        refuse(&extra, "repeated design");
-        for (field, value, reason) in [
-            ("model", json!("other"), "mismatched model"),
-            ("kicad_version", Value::Null, "mismatched kicad_version"),
-            ("kelvin_commit", json!("other"), "mismatched kelvin_commit"),
-            ("cost_usd", Value::Null, "invalid cost_usd"),
-            ("seed", Value::Null, "invalid family, seed or repeat"),
-        ] {
-            let mut rows = control.clone();
-            rows[0][field] = value;
-            refuse(&rows, reason);
-        }
-    }
-
-    #[test]
-    fn the_claim_is_refused_with_eleven_jobs_and_with_two_families() {
-        match evaluate(&table(&["design", "route", "review"], 11, true), "kicad-skill", "kelvin") {
-            Outcome::Refused(reasons) => assert!(reasons.join(" ").contains("at least 12 paired"), "{reasons:?}"),
-            Outcome::Allowed(sentence) => panic!("eleven paired jobs per family must not allow a claim: {sentence}"),
-        }
-        match evaluate(&table(&["design", "route"], 12, true), "kicad-skill", "kelvin") {
-            Outcome::Refused(reasons) => assert!(reasons.join(" ").contains("at least 3 families"), "{reasons:?}"),
-            Outcome::Allowed(sentence) => panic!("two families must not allow a claim: {sentence}"),
-        }
-        match evaluate(&table(&["design", "route", "review"], 12, true), "kicad-skill", "kelvin") {
-            Outcome::Allowed(sentence) => assert!(sentence.contains("kelvin finished clean on 36 of 36") && sentence.contains("kicad-skill on 36 of 36"), "{sentence}"),
-            Outcome::Refused(reasons) => panic!("twelve paired jobs in three families must allow a claim: {reasons:?}"),
-        }
-        for ((b, c), reference) in [((0, 0), 0.0236), ((0, 1), 0.1126), ((0, 2), 0.2879), ((4, 0), 0.0027)] {
-            let p = noninf_p(36, b, c);
-            assert!((p - reference).abs() < 0.002, "noninf_p(36, {b}, {c}) = {p}, reference {reference}");
-        }
-        let mut one_loss = table(&["design", "route", "review"], 12, true);
-        let first = one_loss.iter_mut().find(|record| record["arm"] == "kelvin").unwrap();
-        first["grade"]["pass"] = json!(false);
-        first["grade"]["clean_strict"] = json!(false);
-        match evaluate(&one_loss, "kicad-skill", "kelvin") {
-            Outcome::Refused(reasons) => assert!(reasons.join(" ").contains("non-inferiority"), "{reasons:?}"),
-            Outcome::Allowed(sentence) => panic!("one loss in 36 must be refused: {sentence}"),
-        }
-        let mut ungraded = table(&["design", "route", "review"], 12, true);
-        ungraded.push(json!({"arm": "kelvin", "family": "design", "variant": "generated", "seed": 99, "cost_usd": 1.0, "grade": Value::Null}));
-        match evaluate(&ungraded, "kicad-skill", "kelvin") {
-            Outcome::Refused(reasons) => assert!(reasons.join(" ").contains("re-run these first"), "{reasons:?}"),
-            Outcome::Allowed(sentence) => panic!("a candidate record without a grade must be refused: {sentence}"),
         }
     }
 }

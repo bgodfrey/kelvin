@@ -12,7 +12,10 @@ const MARGIN: u32 = 30;
 const GAP: u32 = 12;
 const PANE_WIDTH: u32 = (WIDTH - 2 * MARGIN - 2 * GAP) / 3;
 const PANE_HEIGHT: u32 = 430;
-const LINE: f32 = 34.0;
+const INNER_WIDTH: u32 = WIDTH - 2 * MARGIN;
+const LEFT: f32 = MARGIN as f32;
+const ROOM: f32 = INNER_WIDTH as f32;
+const LINE: u32 = 34;
 const CARD_LINES: usize = 8;
 const HEADER_LINES: usize = 6;
 const FRAME_PAD: f64 = 9.0;
@@ -239,7 +242,7 @@ impl Sheet<'_> {
     }
 
     fn legend(&mut self, baseline: f32) {
-        let mut x = MARGIN as f32;
+        let mut x = LEFT;
         for status in Status::ALL {
             let count = self.diff.count(status);
             let color = self.status(status);
@@ -256,7 +259,7 @@ impl Sheet<'_> {
 
 fn overview_height(extent: (V2, V2)) -> u32 {
     let (w, h) = (f64::from(extent.1.x - extent.0.x).max(1.0), f64::from(extent.1.y - extent.0.y).max(1.0));
-    ((f64::from(WIDTH - 2 * MARGIN) * h / w) as u32).clamp(480, 1300)
+    ((f64::from(INNER_WIDTH) * h / w) as u32).clamp(480, 1300)
 }
 
 pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, options: &StripOptions) -> Result<Vec<u8>, String> {
@@ -268,12 +271,12 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
         overviews.push(0);
     }
     let listed = board_wide.len().min(HEADER_LINES);
-    let header = 138 + listed as u32 * LINE as u32 + if board_wide.len() > listed { LINE as u32 } else { 0 };
+    let header = 138 + listed as u32 * LINE + if board_wide.len() > listed { LINE } else { 0 };
     let overview_sizes: Vec<u32> = overviews.iter().map(|&view| overview_height(document.extent(view))).collect();
     let titled = u32::from(document.views() > 1) * 44;
     let card_height = |cluster: &Cluster| {
         let lines = cluster.entries.len().min(CARD_LINES) + usize::from(cluster.entries.len() > CARD_LINES);
-        24 + lines as u32 * LINE as u32 + 44 + PANE_HEIGHT + 18
+        24 + lines as u32 * LINE + 44 + PANE_HEIGHT + 18
     };
     let height = header
         + overview_sizes.iter().map(|size| size + titled + GAP).sum::<u32>()
@@ -283,31 +286,32 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
     let look = Look::new(options.dark);
     let mut sheet = Sheet { page: Page::new(WIDTH, height, look.ground), look, colors: options.colors(), diff };
 
-    let heading = fitted(title, 34.0, Face::SemiBold, (WIDTH - 2 * MARGIN) as f32);
-    sheet.page.text(MARGIN as f32, 62.0, 34.0, Face::SemiBold, sheet.look.ink, &heading);
+    let heading = fitted(title, 34.0, Face::SemiBold, ROOM);
+    sheet.page.text(LEFT, 62.0, 34.0, Face::SemiBold, sheet.look.ink, &heading);
     if diff.is_empty() {
-        sheet.page.text(MARGIN as f32, 110.0, 24.0, Face::Medium, sheet.look.muted, &diff.headline());
+        sheet.page.text(LEFT, 110.0, 24.0, Face::Medium, sheet.look.muted, &diff.headline());
     } else {
         sheet.legend(110.0);
     }
     let mut y = 138u32;
     for &at in &board_wide[..listed] {
-        sheet.entry_line(MARGIN as f32, y as f32 + 22.0, (WIDTH - 2 * MARGIN) as f32, at);
-        y += LINE as u32;
+        sheet.entry_line(LEFT, y as f32 + 22.0, ROOM, at);
+        y += LINE;
     }
     if board_wide.len() > listed {
         let more = format!("and {} more board-wide changes", board_wide.len() - listed);
-        sheet.page.text(MARGIN as f32 + 40.0, y as f32 + 22.0, 22.0, Face::Regular, sheet.look.muted, &more);
-        y += LINE as u32;
+        sheet.page.text(LEFT + 40.0, y as f32 + 22.0, 22.0, Face::Regular, sheet.look.muted, &more);
+        y += LINE;
     }
 
     for (&view, &tall) in overviews.iter().zip(&overview_sizes) {
         if titled > 0 {
             let name = document.title(view);
-            sheet.page.text(MARGIN as f32, y as f32 + 30.0, 24.0, Face::SemiBold, sheet.look.ink, &name);
+            sheet.page.text(LEFT, y as f32 + 30.0, 24.0, Face::SemiBold, sheet.look.ink, &name);
             y += titled;
         }
-        let size = (WIDTH - 2 * MARGIN, tall);
+        let size = (INNER_WIDTH, tall);
+        let above = y as f32;
         let (lo, hi) = document.extent(view);
         let frame = Camera::fit(lo, hi, size, 36.0);
         if let Some(rgba) = document.render(&mut gpu, view, Which::Changes, &frame, size) {
@@ -326,32 +330,32 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
             let edge = |v: f64, most: u32| (v as f32).clamp(2.0, most as f32 - 2.0);
             let (x0, x1) = (edge(left - 14.0, size.0), edge(right + 14.0, size.0));
             let (y0, y1) = (edge(top - 14.0, tall), edge(bottom + 14.0, tall));
-            sheet.outline(MARGIN as f32 + x0, y as f32 + y0, x1 - x0, y1 - y0);
-            let mut bx = x1.clamp(24.0, size.0 as f32 - 24.0);
+            sheet.outline(LEFT + x0, above + y0, x1 - x0, y1 - y0);
+            let mut bx = x1.clamp(24.0, ROOM - 24.0);
             let by = y0.clamp(24.0, size.1 as f32 - 24.0);
             while placed.iter().any(|&(px, py)| (px - bx).abs() < 38.0 && (py - by).abs() < 38.0) && bx > 24.0 {
                 bx -= 40.0;
             }
             placed.push((bx, by));
-            sheet.badge(MARGIN as f32 + bx, y as f32 + by, number + 1, shared_status(cluster, diff));
+            sheet.badge(LEFT + bx, above + by, number + 1, shared_status(cluster, diff));
         }
         y += tall + GAP;
     }
 
     for (number, cluster) in clusters.iter().enumerate().take(shown) {
         let tall = card_height(cluster);
-        sheet.page.rounded(MARGIN as f32 - 12.0, y as f32, (WIDTH - 2 * MARGIN + 24) as f32, tall as f32, 16.0, sheet.look.card);
+        sheet.page.rounded(LEFT - 12.0, y as f32, ROOM + 24.0, tall as f32, 16.0, sheet.look.card);
         let mut line = y + 24;
-        sheet.badge(MARGIN as f32 + 20.0, line as f32 + 12.0, number + 1, shared_status(cluster, diff));
-        let room = (WIDTH - 2 * MARGIN - 70) as f32;
+        sheet.badge(LEFT + 20.0, line as f32 + 12.0, number + 1, shared_status(cluster, diff));
+        let room = ROOM - 70.0;
         for &at in cluster.entries.iter().take(CARD_LINES) {
-            sheet.entry_line(MARGIN as f32 + 56.0, line as f32 + 21.0, room, at);
-            line += LINE as u32;
+            sheet.entry_line(LEFT + 56.0, line as f32 + 21.0, room, at);
+            line += LINE;
         }
         if cluster.entries.len() > CARD_LINES {
             let more = format!("and {} more here", cluster.entries.len() - CARD_LINES);
-            sheet.page.text(MARGIN as f32 + 96.0, line as f32 + 21.0, 22.0, Face::Regular, sheet.look.muted, &more);
-            line += LINE as u32;
+            sheet.page.text(LEFT + 96.0, line as f32 + 21.0, 22.0, Face::Regular, sheet.look.muted, &more);
+            line += LINE;
         }
         let [before, after] = document.focus_layer(&cluster.entries, diff);
         let size = (PANE_WIDTH, PANE_HEIGHT);
@@ -386,7 +390,7 @@ pub(super) fn compose(document: &mut dyn Document, diff: &Diff, title: &str, opt
     }
     if clusters.len() > shown {
         let more = format!("{} more changed areas are not pictured; --crops {} pictures all of them", clusters.len() - shown, clusters.len());
-        sheet.page.text(MARGIN as f32, y as f32 + 32.0, 23.0, Face::Medium, sheet.look.muted, &more);
+        sheet.page.text(LEFT, y as f32 + 32.0, 23.0, Face::Medium, sheet.look.muted, &more);
     }
     Ok(options.longest.map_or_else(|| sheet.page.png(), |longest| sheet.page.within(longest).png()))
 }

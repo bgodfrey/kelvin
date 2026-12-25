@@ -12,8 +12,8 @@ use super::params::Param;
 settings_struct! {
     pub struct Bitmap2cmpSettings {
         group base: AppSettingsBase = AppSettingsBase::new("bitmap2component"),
-        param bitmap_file_name: String = Param::new("bitmap_file_name", "".to_string()),
-        param converted_file_name: String = Param::new("converted_file_name", "".to_string()),
+        param bitmap_file_name: String = Param::text("bitmap_file_name", ""),
+        param converted_file_name: String = Param::text("converted_file_name", ""),
         param units: i32 = Param::new("units", 0),
         param threshold: i32 = Param::new("threshold", 50),
         param negative: bool = Param::new("negative", false),

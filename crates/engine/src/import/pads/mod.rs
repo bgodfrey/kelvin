@@ -22,3 +22,4 @@ mod sch_attribute_mapper;
 mod sch_schematic_builder;
 pub mod sch_load;
 mod sch_load_items;
+pub mod via_pads;

@@ -111,7 +111,7 @@ impl RunCircuit {
                 continue;
             };
             if let Err(error) = model.set_param_value_by_name(&param, value, Notation::Si) {
-                reporter.report(&format!("Override: {reference} {field}: {}", error.0), Severity::Error);
+                reporter.report(&format!("Override: {reference} {field}: {error}"), Severity::Error);
             }
         }
     }

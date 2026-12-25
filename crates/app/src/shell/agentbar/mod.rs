@@ -84,6 +84,7 @@ pub struct Running {
     pub sessions: Vec<u64>,
     reader_done: bool,
     key: String,
+    failed: Option<String>,
 }
 
 pub struct Warm {
@@ -104,6 +105,8 @@ pub struct Bar {
     sent: bool,
     menu: Option<Menu>,
     catalog: models::Catalog,
+    listed: HashMap<String, Result<models::Catalog, String>>,
+    listing: Option<(String, std::sync::mpsc::Receiver<Result<models::Catalog, String>>)>,
     pub preview_off: Option<u64>,
     pub edit_at: usize,
     drafts: HashMap<PathBuf, String>,
@@ -148,6 +151,17 @@ impl Bar {
         self.agents.get(self.chosen)
     }
 
+    fn catalog(&self) -> &models::Catalog {
+        match self.agent() {
+            Some(agent) if agent.like == agents::Like::OpenCode => self.listed.get(&agent.key()).and_then(|listed| listed.as_ref().ok()).unwrap_or(&self.catalog),
+            _ => &self.catalog,
+        }
+    }
+
+    fn model_list_problem(&self) -> Option<&str> {
+        self.listed.get(&self.agent()?.key())?.as_ref().err().map(String::as_str)
+    }
+
     pub fn turn(&mut self) -> Option<&mut Turn> {
         self.conversation.turns.last_mut().filter(|turn| turn.outcome == Outcome::Running)
     }
@@ -155,6 +169,8 @@ impl Bar {
     pub(in crate::shell) fn scan(&mut self) {
         let home = self.home.get_or_insert_with(Home::of_this_computer);
         let found = agents::detect(&home.dirs);
+        self.listed.clear();
+        self.listing = None;
         self.problem = None;
         let own = match agents::configured(&home.config, &home.dirs, |name| std::env::var(name).ok()) {
             Ok(own) => own,
@@ -357,6 +373,45 @@ fn toggle_menu(s: &mut State, menu: Menu) {
     }
     bar.menu = if bar.menu == Some(menu) { None } else { Some(menu) };
     bar.edit_at = 0;
+    if matches!(menu, Menu::Provider | Menu::Model | Menu::Effort) {
+        list_models(s);
+    }
+}
+
+fn list_models(s: &mut State) {
+    let bar = &mut s.agent_bar;
+    let Some(agent) = bar.agent().filter(|agent| agent.like == agents::Like::OpenCode) else { return };
+    let key = agent.key();
+    if bar.listed.contains_key(&key) || bar.listing.as_ref().is_some_and(|(listing, _)| *listing == key) {
+        return;
+    }
+    let Some(home) = &bar.home else { return };
+    let Some(kelvin) = home.kelvin.clone() else { return };
+    let launch = agent.models_launch(&kelvin, std::env::vars().collect());
+    let work = home.work.join("models");
+    let (send, receive) = std::sync::mpsc::channel();
+    let wake = s.waker.clone();
+    kelvin_engine::threads::run_on_thread_or_here("kelvin-agent-models", move || {
+        let listed = run::output(&launch, &work).map(|text| models::Catalog::listed(&text));
+        let _ = send.send(listed);
+        if let Some(wake) = wake {
+            wake();
+        }
+    });
+    bar.listing = Some((key, receive));
+}
+
+fn hear_models(s: &mut State) -> bool {
+    let bar = &mut s.agent_bar;
+    let Some((key, receive)) = &bar.listing else { return false };
+    let listed = match receive.try_recv() {
+        Err(TryRecvError::Empty) => return false,
+        Err(TryRecvError::Disconnected) => Err("The model list was not read.".to_owned()),
+        Ok(listed) => listed,
+    };
+    bar.listed.insert(key.clone(), listed);
+    bar.listing = None;
+    true
 }
 
 fn select_option(s: &mut State, field: Menu, value: &str) {
@@ -364,14 +419,14 @@ fn select_option(s: &mut State, field: Menu, value: &str) {
     if bar.running.is_some() || bar.menu != Some(field) {
         return;
     }
-    let Some(agent) = bar.agent() else { return };
+    let Some(agent) = bar.agent().cloned() else { return };
     let mut choice = bar.choice();
     let name = agent.name.clone();
     let warm = bar.warm.as_ref().is_some_and(|warm| warm.key == agent.key());
     match field {
         Menu::Model => {
             choice.model = value.to_owned();
-            if !bar.catalog.efforts(agent.like, value).iter().any(|(id, _)| *id == choice.effort) {
+            if !bar.catalog().efforts(agent.like, value).iter().any(|(id, _)| *id == choice.effort) {
                 choice.effort.clear();
             }
         }
@@ -405,6 +460,7 @@ pub(super) fn choose(s: &mut State, index: usize) {
     bar.chosen = index;
     bar.conversation.agent = bar.agent().map(|agent| agent.name.clone());
     bar.save();
+    list_models(s);
 }
 
 pub(super) fn retry(s: &mut State) {
@@ -518,7 +574,7 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
         Some(running) => Ok(running),
         None => {
             let launch = agent.launch(&Ask { choice: &s.agent_bar.choice(), prompt, session: session.as_deref(), kelvin: &kelvin, port, token: token.text(), run: &run, work: &work, search }, vars);
-            Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, key })
+            Process::start(&launch, &work, s.waker.clone()).map(|process| Running { process, run, started: now, sessions: Vec::new(), reader_done: false, key, failed: None })
         }
     };
     let bar = &mut s.agent_bar;
@@ -530,7 +586,7 @@ pub(super) fn send(s: &mut State, prompt: &str, shown: &str, sending: Sending) -
                 crate::ledger::record(crate::ledger::Event::Agent { stage: "first_message".into() });
             }
             bar.expanded_steps.clear();
-            bar.conversation.turns.push(Turn { agent: agent.name.clone(), prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
+            bar.conversation.turns.push(Turn { agent: agent.name, prompt: shown.to_owned(), steps: Vec::new(), reply: String::new(), outcome: Outcome::Running, scripts: Vec::new() });
             bar.save.clear();
             bar.running = Some(running);
             bar.problem = None;
@@ -546,7 +602,7 @@ fn warmed(s: &mut State, key: &str, prompt: &str, now: f64) -> Option<Running> {
     let joined = warm.sessions.is_empty() || warm.sessions.iter().any(|id| s.agents.sessions.iter().any(|known| known.0 == *id));
     let mut process = warm.process;
     let same = warm.key == key && s.agent_bar.project.as_ref() == Some(&warm.project) && joined && matches!(process.ended(), Ended::Running);
-    (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, key: warm.key })
+    (same && process.send(agents::user_line(prompt)).is_ok()).then_some(Running { process, run: warm.run, started: now, sessions: warm.sessions, reader_done: false, key: warm.key, failed: None })
 }
 
 fn dismiss(s: &mut State, run: &str, sessions: &[u64]) {
@@ -592,8 +648,9 @@ pub fn poll(s: &mut State) -> bool {
     if s.agent_bar.open && s.agent_bar.project.is_none() && s.agent_bar.home.is_some() && s.agent_bar.conversation.turns.is_empty() && s.engine.is_some() {
         follow_project(s);
     }
+    let listed = hear_models(s);
     let bar = &mut s.agent_bar;
-    let Some(running) = bar.running.as_mut() else { return false };
+    let Some(running) = bar.running.as_mut() else { return listed };
     let mut heard = Vec::new();
     loop {
         match running.process.said.try_recv() {
@@ -622,14 +679,21 @@ pub fn poll(s: &mut State) -> bool {
                     turn.reply = text.trim().to_owned();
                 }
             }
+            Said::Failed(cause) => {
+                if let Some(running) = bar.running.as_mut() {
+                    running.failed = Some(cause);
+                }
+            }
             Said::Done => {}
         }
     }
     if ended.is_some() || answered {
         let running = bar.running.take().expect("a run is running");
         let like = bar.agent().map(|agent| agent.like);
+        let failed = running.failed.clone().map(|said| run::logged_cause(said, ended.as_ref().and_then(|(_, last_error)| last_error.as_deref())));
         if let Some(turn) = bar.turn() {
             turn.outcome = match (&ended, turn.reply.is_empty()) {
+                _ if failed.is_some() => Outcome::Failed(failed.unwrap_or_default()),
                 (None, _) | (Some((true, _)), _) | (Some((false, _)), false) => Outcome::Answered,
                 (Some((false, last_error)), true) => {
                     let cause = last_error.clone().unwrap_or_else(|| format!("{agent} stopped without an answer"));
@@ -656,7 +720,7 @@ pub fn poll(s: &mut State) -> bool {
             s.agent_status("Attached".to_owned());
         }
     }
-    changed || answered
+    changed || answered || listed
 }
 
 pub(super) fn tick(s: &State, before: f64, tx: &mut rune::Tx) -> bool {

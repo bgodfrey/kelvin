@@ -48,7 +48,7 @@ pub(super) fn net_class_json(nc: &NetClass) -> Value {
         .iter()
         .map(|name| {
             let param = param_of(&mut scratch, name);
-            ((*name).to_string(), json!({ "value": param.value, "parent": param.parent }))
+            ((*name).to_owned(), json!({ "value": param.value, "parent": param.parent }))
         })
         .collect();
     json!({
@@ -69,19 +69,19 @@ fn net_class_from(value: &Value) -> NetClass {
     nc.priority = value.get("priority").and_then(Value::as_i64).unwrap_or(-1) as i32;
     nc.pcb_color = color_from(value.get("pcb_color"));
     nc.schematic_color = color_from(value.get("schematic_color"));
-    nc.tuning_profile = value.get("tuning_profile").and_then(Value::as_str).unwrap_or_default().to_string();
+    nc.tuning_profile = value.get("tuning_profile").and_then(Value::as_str).unwrap_or_default().to_owned();
     if let Some(parent) = value.get("tuning_profile_parent").and_then(Value::as_str) {
-        nc.tuning_profile_parent = parent.to_string();
+        nc.tuning_profile_parent = parent.to_owned();
     }
     for name in PARAMS {
         if let Some(entry) = value.get("params").and_then(|params| params.get(name)) {
             let param = param_of(&mut nc, name);
             param.value = entry.get("value").and_then(Value::as_i64).map(|v| v as i32);
-            param.parent = entry.get("parent").and_then(Value::as_str).unwrap_or_default().to_string();
+            param.parent = entry.get("parent").and_then(Value::as_str).unwrap_or_default().to_owned();
         }
     }
     if let Some(names) = value.get("constituents").and_then(Value::as_array) {
-        nc.set_constituents(names.iter().filter_map(Value::as_str).map(str::to_string).collect());
+        nc.set_constituents(names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
     }
     nc
 }
@@ -111,7 +111,7 @@ fn from_state(state: &Value) -> NetSettings {
         }
     }
     for (net, names) in state.get("labels").and_then(Value::as_object).into_iter().flatten() {
-        settings.label_assignments.insert(net.clone(), names.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect());
+        settings.label_assignments.insert(net.clone(), names.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect());
     }
     settings
 }
@@ -126,7 +126,7 @@ pub(super) fn answer(engine: &Engine, _board: &Board, name: &str, arguments: &Ar
         }
         "net_settings.bus_members" => {
             let mut members = Vec::new();
-            for_each_bus_member(arguments.text("pattern"), &mut |member| members.push(member.to_string()));
+            for_each_bus_member(arguments.text("pattern"), &mut |member| members.push(member.to_owned()));
             json!({ "members": members })
         }
         "net_settings.effective" => net_class_json(&from_state(arguments.json("state")).effective_net_class(arguments.text("net"))),

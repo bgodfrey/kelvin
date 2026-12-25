@@ -101,5 +101,5 @@ fn cancelling_assignment_save_from_board_keeps_the_file_and_dirty_sheet_until_re
     assert!(!s.engine.as_ref().unwrap().modified().contains(&sheet));
     assert_eq!(read_components(&Engine::open(&path).unwrap()).unwrap().components[0].fpid.format(), footprint);
     s.finish_autosave_for_test();
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }

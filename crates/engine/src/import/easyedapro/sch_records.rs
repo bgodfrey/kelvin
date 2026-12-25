@@ -2,8 +2,8 @@
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::geom::vector2d::V2D;
-use crate::import::easyeda::IoError;
 
 use super::json::{at, double, int, key, string, string_at, type_must_be};
 
@@ -160,7 +160,7 @@ pub struct PrjSheet {
 fn object_value<'a>(j: &'a Value, name: &str) -> Result<Option<&'a Value>, IoError> {
     match j {
         Value::Object(map) => Ok(map.get(name)),
-        other => Err(IoError(format!("[json.exception.type_error.306] cannot use value() with {}", super::json::type_name(other)))),
+        other => Err(IoError::new(format!("[json.exception.type_error.306] cannot use value() with {}", super::json::type_name(other)))),
     }
 }
 

@@ -62,7 +62,7 @@ impl FieldDraft {
         let draft = FieldDraft {
             mandatory: field.id.is_mandatory(),
             position,
-            name: TextEdit::new(&field.display_name()),
+            name: TextEdit::new(field.display_name()),
             text: TextEdit::new(&text.text),
             visible: text.visible,
             show_name: field.show_name,
@@ -70,7 +70,7 @@ impl FieldDraft {
             v,
             italic: text.italic,
             bold: text.bold,
-            size: TextEdit::new(&field_length(i64::from(text.size.x) * 100, display)),
+            size: TextEdit::new(field_length(i64::from(text.size.x) * 100, display)),
             vertical: text.angle.rem_euclid(180.0) != 0.0,
             original: None,
         };
@@ -90,7 +90,7 @@ impl FieldDraft {
             v: 1,
             italic: false,
             bold: false,
-            size: TextEdit::new(&field_length(NEW_SIZE_NM, display)),
+            size: TextEdit::new(field_length(NEW_SIZE_NM, display)),
             vertical: false,
             original: None,
         }

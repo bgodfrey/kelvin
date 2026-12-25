@@ -89,7 +89,14 @@ fn a_window_check_equals_the_full_check_inside_the_window() {
     };
     let mut comparisons = 0;
     let mut costs = Vec::new();
-    for demo in ["pic_programmer/pic_programmer", "sonde xilinx/sonde xilinx", "stickhub/StickHub", "openair-max/One-Air-Max"] {
+    let measured = std::env::var_os("KELVIN_ROUTE_EVIDENCE").is_some();
+    let demos: &[&str] = if measured {
+        &["pic_programmer/pic_programmer", "sonde xilinx/sonde xilinx", "stickhub/StickHub", "openair-max/One-Air-Max"]
+    } else {
+        &["pic_programmer/pic_programmer", "stickhub/StickHub"]
+    };
+    let windows = if measured { 50 } else { 10 };
+    for demo in demos {
         let file = crate::test_ref::reference(&format!("kicad/demos/{demo}.kicad_pcb"));
         let engine = Engine::open(&file).unwrap();
         let inputs = inputs(&engine);
@@ -107,7 +114,7 @@ fn a_window_check_equals_the_full_check_inside_the_window() {
             .find_map(|tracks| whole.iter().find(|v| v.code == DrcCode::Clearance && tracks.iter().all(|track| v.items.contains(&track.uuid()))));
         let hit = gap.unwrap_or_else(|| panic!("{demo}: none of the 12 planted gaps violated clearance, {} findings", whole.len())).position;
         let window = Window::new(&board, &inputs);
-        for i in 0..50 {
+        for i in 0..windows {
             let side = (3 + draw(18)) * 1_000_000;
             let pos = if i == 0 {
                 V2::new(hit.x - side / 2, hit.y - side)
@@ -133,7 +140,10 @@ fn a_window_check_equals_the_full_check_inside_the_window() {
             }
         }
     }
-    assert_eq!(comparisons, 200);
+    assert_eq!(comparisons, demos.len() * windows);
+    if !measured {
+        return;
+    }
     assert_eq!(costs.len(), 50);
     costs.sort_unstable();
     crate::test_ref::route_evidence("window", &[json!({

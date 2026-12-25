@@ -1,4 +1,5 @@
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::vector2d::V2D;
 
 const LINES: usize = 4;
 const GROWTH: f64 = 1.25;
@@ -21,9 +22,12 @@ pub fn graded_edges(from: f64, to: f64, fine: f64, coarse: f64, hot: &[(f64, f64
         at += step.min(size_at(at + step));
         edges.push(at.min(to));
     }
-    let count = edges.len();
-    if count > 2 && edges[count - 1] - edges[count - 2] < fine / 2.0 {
-        edges.remove(count - 2);
+    if let [_, .., before, last] = edges[..]
+        && last - before < fine / 2.0
+    {
+        edges.pop();
+        edges.pop();
+        edges.push(last);
     }
     edges
 }
@@ -45,55 +49,58 @@ impl Grid {
         self.columns() * self.rows()
     }
 
-    pub fn cell_at(&self, x: f64, y: f64) -> usize {
-        find(&self.ys, y) * self.columns() + find(&self.xs, x)
+    pub fn cell_at(&self, at: V2D) -> usize {
+        find(&self.ys, at.y) * self.columns() + find(&self.xs, at.x)
     }
 
-    pub fn size(&self, index: usize) -> (f64, f64) {
-        let (column, row) = (index % self.columns(), index / self.columns());
-        (self.xs[column + 1] - self.xs[column], self.ys[row + 1] - self.ys[row])
+    fn corners(&self, cell: usize) -> (V2D, V2D) {
+        let (column, row) = (cell % self.columns(), cell / self.columns());
+        (V2D::new(self.xs[column], self.ys[row]), V2D::new(self.xs[column + 1], self.ys[row + 1]))
     }
 
-    pub fn centre(&self, index: usize) -> (f64, f64) {
-        let (column, row) = (index % self.columns(), index / self.columns());
-        ((self.xs[column] + self.xs[column + 1]) / 2.0, (self.ys[row] + self.ys[row + 1]) / 2.0)
+    pub fn size(&self, cell: usize) -> V2D {
+        let (low, high) = self.corners(cell);
+        high - low
+    }
+
+    pub fn centre(&self, cell: usize) -> V2D {
+        let (low, high) = self.corners(cell);
+        (low + high) / 2.0
     }
 
     pub fn coverage(&self, polygons: &ShapePolySet) -> Vec<f64> {
-        let columns = self.columns();
-        let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); self.rows() * LINES];
-        let heights: Vec<f64> = (0..self.rows())
-            .flat_map(|row| {
-                let (top, height) = (self.ys[row], self.ys[row + 1] - self.ys[row]);
-                (0..LINES).map(move |line| top + (line as f64 + 0.5) * height / LINES as f64)
-            })
+        let heights: Vec<f64> = self
+            .ys
+            .array_windows()
+            .flat_map(|&[top, bottom]| (0..LINES).map(move |line| top + (line as f64 + 0.5) * (bottom - top) / LINES as f64))
             .collect();
+        let mut crossings: Vec<Vec<f64>> = vec![Vec::new(); heights.len()];
         for outline in 0..polygons.outline_count() {
             let holes = (0..polygons.hole_count(outline)).map(|hole| polygons.chole(outline, hole));
             for chain in std::iter::once(polygons.coutline(outline)).chain(holes) {
                 let points = chain.cpoints();
-                for (index, &from) in points.iter().enumerate() {
-                    let to = points[(index + 1) % points.len()];
-                    let (x0, y0, x1, y1) = (f64::from(from.x), f64::from(from.y), f64::from(to.x), f64::from(to.y));
-                    if y0 == y1 {
+                for (from, to) in points.iter().zip(points.iter().cycle().skip(1)) {
+                    let (from, to) = (from.to_v2d(), to.to_v2d());
+                    if from.y == to.y {
                         continue;
                     }
-                    let first = heights.partition_point(|&y| y < y0.min(y1));
-                    for (at, &y) in heights.iter().enumerate().skip(first).take_while(|(_, y)| **y < y0.max(y1)) {
-                        crossings[at].push(x0 + (x1 - x0) * (y - y0) / (y1 - y0));
+                    let first = heights.partition_point(|&y| y < from.y.min(to.y));
+                    for (&y, found) in heights[first..].iter().zip(&mut crossings[first..]).take_while(|(y, _)| **y < from.y.max(to.y)) {
+                        found.push(from.x + (to.x - from.x) * (y - from.y) / (to.y - from.y));
                     }
                 }
             }
         }
         let mut covered = vec![0.0; self.cells()];
-        for (line, found) in crossings.iter_mut().enumerate() {
-            found.sort_by(f64::total_cmp);
-            let row = (line / LINES) * columns;
-            for span in found.chunks_exact(2) {
-                for column in find(&self.xs, span[0])..=find(&self.xs, span[1]) {
-                    let (left, right) = (self.xs[column], self.xs[column + 1]);
-                    let inside = (span[1].min(right) - span[0].max(left)).max(0.0);
-                    covered[row + column] += inside / (right - left) / LINES as f64;
+        for (lines, covered) in crossings.chunks_exact_mut(LINES).zip(covered.chunks_exact_mut(self.columns())) {
+            for found in lines {
+                found.sort_by(f64::total_cmp);
+                for &[from, to] in found.as_chunks().0 {
+                    let columns = find(&self.xs, from)..=find(&self.xs, to);
+                    for (&[left, right], covered) in self.xs[*columns.start()..].array_windows().zip(&mut covered[columns]) {
+                        let inside = (to.min(right) - from.max(left)).max(0.0);
+                        *covered += inside / (right - left) / LINES as f64;
+                    }
                 }
             }
         }

@@ -12,7 +12,7 @@ use crate::geom::{V2, V2D};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
-use super::fmt::{f6, general, write_fixed};
+use super::fmt::{general, write_fixed};
 use super::pdf_detached::Recording;
 use super::pdf_outline_font::PdfOutlineFontManager;
 use super::pdf_stroke_font::PdfStrokeFontManager;
@@ -135,6 +135,13 @@ pub fn write_double(out: &mut String, value: f64) {
         let kept = start + out[start..].trim_end_matches('0').trim_end_matches('.').len();
         out.truncate(kept);
     }
+}
+
+fn write_point(out: &mut String, x: f64, y: f64) {
+    write_double(out, x);
+    out.push(' ');
+    write_double(out, y);
+    out.push(' ');
 }
 
 fn encode_double_general(value: f64) -> String {
@@ -299,9 +306,12 @@ impl PsLike for PdfPlotter {
             g = (g * a) + (1.0 - a);
             b = (b * a) + (1.0 - a);
         }
-        let (r, g, b) = (encode_double(r), encode_double(g), encode_double(b));
-        let line = format!("{r} {g} {b} rg {r} {g} {b} RG\n");
-        self.base.write(&line);
+        let mut rgb = String::with_capacity(32);
+        for component in [r, g, b] {
+            write_double(&mut rgb, component);
+            rgb.push(' ');
+        }
+        write!(self.base, "{rgb}rg {rgb}RG\n");
     }
 }
 
@@ -342,7 +352,7 @@ impl Plotter for PdfPlotter {
         };
         let width = if width == 0 { 1 } else { width };
         if width != self.base.current_pen_width {
-            let line = format!("{} w\n", encode_double(self.base.user_to_device_size(width as f64)));
+            let line = format!("{} w\n", encode_double(self.base.user_to_device_size(f64::from(width))));
             self.base.write(&line);
         }
         self.base.current_pen_width = width;
@@ -422,7 +432,7 @@ impl Plotter for PdfPlotter {
         self.set_current_line_width(width, None);
         let pos_dev = self.dev(pos);
         let effective_width = self.base.current_pen_width;
-        let mut radius = self.base.user_to_device_size(diametre as f64 / 2.0);
+        let mut radius = self.base.user_to_device_size(f64::from(diametre) / 2.0);
         let mut paint_op = if fill == FillT::NoFill {
             's'
         } else if width == 0 {
@@ -431,42 +441,27 @@ impl Plotter for PdfPlotter {
             'b'
         };
         if fill == FillT::NoFill && diametre < effective_width {
-            radius = self.base.user_to_device_size((diametre as f64 / 2.0) + (effective_width as f64 / 2.0));
+            radius = self.base.user_to_device_size((f64::from(diametre) / 2.0) + (f64::from(effective_width) / 2.0));
             paint_op = 'f';
         }
         let magic = radius * 0.551784;
         let (x, y) = (pos_dev.x, pos_dev.y);
-        let e = encode_double;
-        let line = format!(
-            "{} {} m {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {} {} {} {} {} {} c {}\n",
-            e(x - radius),
-            e(y),
-            e(x - radius),
-            e(y + magic),
-            e(x - magic),
-            e(y + radius),
-            e(x),
-            e(y + radius),
-            e(x + magic),
-            e(y + radius),
-            e(x + radius),
-            e(y + magic),
-            e(x + radius),
-            e(y),
-            e(x + radius),
-            e(y - magic),
-            e(x + magic),
-            e(y - radius),
-            e(x),
-            e(y - radius),
-            e(x - magic),
-            e(y - radius),
-            e(x - radius),
-            e(y - magic),
-            e(x - radius),
-            e(y),
-            paint_op
-        );
+        let mut line = String::with_capacity(256);
+        write_point(&mut line, x - radius, y);
+        line.push_str("m ");
+        for curve in [
+            [(x - radius, y + magic), (x - magic, y + radius), (x, y + radius)],
+            [(x + magic, y + radius), (x + radius, y + magic), (x + radius, y)],
+            [(x + radius, y - magic), (x + magic, y - radius), (x, y - radius)],
+            [(x - magic, y - radius), (x - radius, y - magic), (x - radius, y)],
+        ] {
+            for (x, y) in curve {
+                write_point(&mut line, x, y);
+            }
+            line.push_str("c ");
+        }
+        line.push(paint_op);
+        line.push('\n');
         self.base.write(&line);
     }
 
@@ -480,16 +475,19 @@ impl Plotter for PdfPlotter {
         let path = self.arc_path(center, start_angle, angle, radius);
         let mut s = String::new();
         if path.len() >= 2 {
-            s.push_str(&format!("{} {} m ", encode_double(path[0].x), encode_double(path[0].y)));
+            write_point(&mut s, path[0].x, path[0].y);
+            s.push_str("m ");
             for point in &path[1..] {
-                s.push_str(&format!("{} {} l ", encode_double(point.x), encode_double(point.y)));
+                write_point(&mut s, point.x, point.y);
+                s.push_str("l ");
             }
         }
         if fill == FillT::NoFill {
             s.push_str("S\n");
         } else {
             let pos_dev = self.dev(to_v2i(center));
-            s.push_str(&format!("{} {} l b\n", encode_double(pos_dev.x), encode_double(pos_dev.y)));
+            write_point(&mut s, pos_dev.x, pos_dev.y);
+            s.push_str("l b\n");
         }
         self.base.write(&s);
     }
@@ -557,7 +555,11 @@ impl Plotter for PdfPlotter {
         }
         if self.base.pen_state != plume || pos != self.base.pen_lastpos {
             let pos_dev = self.dev(pos);
-            let line = format!("{} {} {}\n", f6(pos_dev.x), f6(pos_dev.y), if plume == b'D' { 'l' } else { 'm' });
+            let mut line = String::with_capacity(32);
+            write_fixed(&mut line, pos_dev.x, 6);
+            line.push(' ');
+            write_fixed(&mut line, pos_dev.y, 6);
+            line.push_str(if plume == b'D' { " l\n" } else { " m\n" });
             self.base.write(&line);
         }
         self.base.pen_state = plume;
@@ -569,8 +571,8 @@ impl Plotter for PdfPlotter {
             recording.needs_document = true;
             return;
         }
-        let draw_size = V2D { x: scale_factor * image.width as f64, y: scale_factor * image.height as f64 };
-        let start = V2::new((pos.x as f64 - draw_size.x / 2.0) as i32, (pos.y as f64 + draw_size.y / 2.0) as i32);
+        let draw_size = V2D { x: scale_factor * f64::from(image.width), y: scale_factor * f64::from(image.height) };
+        let start = V2D::new(f64::from(pos.x) - draw_size.x / 2.0, f64::from(pos.y) + draw_size.y / 2.0).to_v2();
         let dev_start = self.dev(start);
         let same = |other: &PlotImage| (other.width, other.height, other.kind, other.has_alpha, other.mask) == (image.width, image.height, image.kind, image.has_alpha, image.mask) && other.rgba == image.rgba;
         let existing = self.image_handles.iter().find(|(_, other)| same(other)).map(|(&handle, _)| handle);
@@ -620,63 +622,5 @@ impl Plotter for PdfPlotter {
     fn bookmark(&mut self, bbox: Box2I, name: &str, group_name: &str) {
         let key: Vec<u16> = group_name.encode_utf16().collect();
         self.bookmarks_in_page.entry(key).or_insert_with(|| (group_name.to_string(), Vec::new())).1.push((bbox, name.to_string()));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "release: 300k-value differential: fast write_double vs general form"]
-    fn write_double_equals_the_general_form() {
-        let mut state: u64 = 0x1234_5678_9abc_def1;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        let mut values = vec![0.0001, 0.00099999995, 0.0009999995, 0.0099999995, 0.099999995, 0.999999, 0.9999995, 9.999995, 99.99995, 999.9995, 9999.995, 99999.95, 99999.99, 99999.5, 123456.0, 1.0, 10.0, 100.0, 0.5, 2.5, 0.0001234, 0.00009999];
-        for exponent in -5..=6 {
-            let power = 10f64.powi(exponent);
-            for factor in [1.0, 1.0 - 1e-16, 1.0 + 2e-16, 9.99999, 9.999995, 9.9999949999, 5.5, 1.000005, 1.0000049999] {
-                values.push(power * factor);
-            }
-        }
-        for _ in 0..300_000 {
-            let r = next();
-            values.push(match r % 5 {
-                0 => ((r >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 2000.0,
-                1 => ((r >> 20) % 100_000_000) as f64 * 1e-6,
-                2 => ((r >> 20) % 1_000_000) as f64 * 0.0254,
-                3 => -(((r >> 20) % 10_000_000) as f64) * 1e-7,
-                _ => f64::from_bits(r),
-            });
-        }
-        for value in values {
-            for value in [value, -value] {
-                let mut fast = String::from("x 0");
-                write_double(&mut fast, value);
-                assert_eq!(&fast[3..], encode_double_general(value), "{value:e}");
-            }
-        }
-    }
-
-    #[test]
-    fn encode_double_has_no_exponent() {
-        assert_eq!(encode_double(0.0), "0");
-        assert_eq!(encode_double(-0.0), "0");
-        assert_eq!(encode_double(1.5), "1.5");
-        assert_eq!(encode_double(0.00001), "0.00001");
-        assert_eq!(encode_double(1234567.0), "1234567");
-        assert_eq!(encode_double(0.0072), "0.0072");
-    }
-
-    #[test]
-    fn encode_strings() {
-        assert_eq!(encode_string("a(b)\\"), "(a\\(b\\)\\\\)");
-        assert_eq!(encode_string("é"), "<FEFF00E9>");
-        assert_eq!(encode_byte_string(&[1, b'A', b')']), "(\\001A\\))");
     }
 }

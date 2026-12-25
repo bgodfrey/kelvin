@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::ops::Range;
+use std::ops::{Index, Range};
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -19,6 +19,31 @@ pub(crate) struct Pool<T> {
 impl<T> Default for Pool<T> {
     fn default() -> Pool<T> {
         Pool { items: Arc::default(), dirty: Vec::new(), live: 0, free: BTreeMap::new(), base: None }
+    }
+}
+
+impl<T> Index<u32> for Pool<T> {
+    type Output = T;
+    fn index(&self, id: u32) -> &T {
+        &self.items[id as usize]
+    }
+}
+
+fn wide(range: &Range<u32>) -> Range<usize> {
+    range.start as usize..range.end as usize
+}
+
+impl<T: Clone> Pool<T> {
+    pub(crate) fn slice(&self, range: &Range<u32>) -> &[T] {
+        &self.items[wide(range)]
+    }
+
+    pub(crate) fn slice_mut(&mut self, range: &Range<u32>) -> &mut [T] {
+        &mut Arc::make_mut(&mut self.items)[wide(range)]
+    }
+
+    pub(crate) fn whole(&self) -> Range<u32> {
+        0..self.items.len() as u32
     }
 }
 
@@ -49,7 +74,7 @@ impl<T: Pod + Zeroable> Pool<T> {
             }
         };
         let range = start..start + n;
-        Arc::make_mut(&mut self.items)[range.start as usize..range.end as usize].copy_from_slice(items);
+        self.slice_mut(&range).copy_from_slice(items);
         self.mark(range.clone());
         self.live += items.len();
         range
@@ -59,18 +84,18 @@ impl<T: Pod + Zeroable> Pool<T> {
         if range.is_empty() {
             return;
         }
-        self.live -= (range.end - range.start) as usize;
-        Arc::make_mut(&mut self.items)[range.start as usize..range.end as usize].fill(T::zeroed());
+        self.live -= range.len();
+        self.slice_mut(&range).fill(T::zeroed());
         self.mark(range.clone());
         self.free.entry(range.end - range.start).or_default().push(range.start);
     }
 
     pub(super) fn rewrite(&mut self, range: Range<u32>, items: &[T]) -> Range<u32> {
-        if (range.end - range.start) as usize == items.len() {
-            if bytemuck::cast_slice::<T, u8>(&self.items[range.start as usize..range.end as usize]) == bytemuck::cast_slice::<T, u8>(items) {
+        if range.len() == items.len() {
+            if bytemuck::cast_slice::<T, u8>(self.slice(&range)) == bytemuck::cast_slice::<T, u8>(items) {
                 return range;
             }
-            Arc::make_mut(&mut self.items)[range.start as usize..range.end as usize].copy_from_slice(items);
+            self.slice_mut(&range).copy_from_slice(items);
             self.mark(range.clone());
             return range;
         }
@@ -117,9 +142,8 @@ impl<T: Pod + Zeroable> Pool<T> {
     }
 
     pub(super) fn inherit(&mut self, uploaded: &mut Pool<T>) -> bool {
-        let whole = 0..self.items.len() as u32;
         let Some((_, ranges)) = self.base.take().filter(|(base, _)| Arc::ptr_eq(base, &uploaded.items)) else {
-            self.dirty = vec![whole];
+            self.dirty = vec![self.whole()];
             return false;
         };
         self.dirty = ranges;

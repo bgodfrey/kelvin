@@ -48,25 +48,3 @@ pub(super) fn encode(reply: &Value) -> String {
     forget_session_ids(&mut reply);
     reply.to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_one_shot_reply_names_no_id_that_dies_with_the_process_and_keeps_every_other_hint() {
-        let mut reply = json!({
-            "result": "cut", "result_bytes": 9000, "result_id": "r1", "retry_build": {"snapshot": "r2"}, "hint": "do {job: \"r1\", from: 0} reads it",
-            "rule_id": "x", "verify": {"drc": {"unchanged": [{"continue_id": "c_1", "note": "kept"}]}},
-            "next": [{"call": "do {job: \"r1\"}", "why": "page"}, {"call": "render {violation: 3}", "why": "look"}],
-            "saved": {"no": "new_error", "hint": "fix what verify names"},
-        });
-        forget_session_ids(&mut reply);
-        assert_eq!(reply, json!({
-            "result": "cut", "result_bytes": 9000, "result_cut": "The full value is not kept after this command. Return less from the script.",
-            "verify": {"drc": {"unchanged": [{"note": "kept"}]}},
-            "next": [{"call": "render {violation: 3}", "why": "look"}],
-            "saved": {"no": "new_error", "hint": "fix what verify names"},
-        }));
-    }
-}

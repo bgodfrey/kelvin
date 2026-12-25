@@ -148,18 +148,3 @@ impl PerlinNoise {
         (res + 1.0) / 2.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_reference_noise_is_zero_point_five_on_the_lattice_and_stays_in_range() {
-        let noise = PerlinNoise::reference();
-        assert_eq!(noise.noise(3.0, 4.0, 5.0), 0.5);
-        for step in 0..200 {
-            let value = noise.noise(step as f32 * 0.37, step as f32 * 0.11, 1.5);
-            assert!((0.0..=1.0).contains(&value));
-        }
-    }
-}

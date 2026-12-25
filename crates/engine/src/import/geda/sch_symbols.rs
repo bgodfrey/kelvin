@@ -11,7 +11,7 @@ use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin, PinOrientation, PinType};
 use crate::sch::shape::{Shape, ShapeKind};
 
 use super::sch::{
-    find_attr, maybe_parse_attributes, read_longs, to_fill, to_kicad_dist, to_line_style, Attr, SchIoGeda, SymEntry,
+    find_attr, maybe_parse_attributes, on_circle, read_ints, read_longs, to_fill, to_kicad_dist, to_line_style, Attr, SchIoGeda, SymEntry,
     DEFAULT_SYMBOL_SIZE_MILS,
 };
 use super::sch_builtin_a::SYMBOLS as BUILTIN_A;
@@ -26,16 +26,16 @@ pub fn find_builtin(basename: &str) -> Option<&'static str> {
     builtin_symbols().find(|(name, _)| *name == basename).map(|(_, text)| text)
 }
 
-fn sym_point(x: i64, y: i64) -> V2 {
-    V2::new(to_kicad_dist(x as i32), -to_kicad_dist(y as i32))
+pub(super) fn sym_point(x: i64, y: i64) -> V2 {
+    V2::new(to_kicad_dist(x), -to_kicad_dist(y))
 }
 
 pub fn parse_symbol_pin(symbol: &mut LibSymbol, line: &str, file: &TextFile, line_idx: &mut usize) {
     let mut tok = Tokenizer::new(line);
     tok.skip();
-    let [x1, y1, x2, y2, _color, _pin_type, which_end] = read_longs::<7>(&mut tok);
+    let [x1, y1, x2, y2, _color, _pin_type, which_end] = read_ints(&mut tok);
     let attrs = maybe_parse_attributes(file, line_idx);
-    add_symbol_pin(symbol, x1 as i32, y1 as i32, x2 as i32, y2 as i32, which_end as i32, &attrs);
+    add_symbol_pin(symbol, x1, y1, x2, y2, which_end, &attrs);
 }
 
 pub fn add_symbol_pin(symbol: &mut LibSymbol, x1: i32, y1: i32, x2: i32, y2: i32, which_end: i32, attrs: &[Attr]) {
@@ -121,7 +121,7 @@ pub fn add_symbol_graphic(symbol: &mut LibSymbol, line: &str, file: &TextFile, l
             let mut shape = Shape::new(ShapeKind::Poly, Kiid::NIL);
             shape.points.push(sym_point(x1, y1));
             shape.points.push(sym_point(x2, y2));
-            shape.stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash));
+            shape.stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash));
             push_shape(symbol, shape);
         }
         'B' => {
@@ -129,7 +129,7 @@ pub fn add_symbol_graphic(symbol: &mut LibSymbol, line: &str, file: &TextFile, l
             let mut rect = Shape::new(ShapeKind::Rectangle, Kiid::NIL);
             rect.start = sym_point(x, y + h);
             rect.end = sym_point(x + w, y);
-            rect.stroke = Stroke::new(to_kicad_dist(line_width as i32), to_line_style(dash));
+            rect.stroke = Stroke::new(to_kicad_dist(line_width), to_line_style(dash));
             set_fill(&mut rect, fill_type);
             push_shape(symbol, rect);
         }
@@ -138,30 +138,22 @@ pub fn add_symbol_graphic(symbol: &mut LibSymbol, line: &str, file: &TextFile, l
             let center = sym_point(cx, cy);
             let mut circle = Shape::new(ShapeKind::Circle, Kiid::NIL);
             circle.start = center;
-            circle.end = V2::new(center.x + to_kicad_dist(r as i32), center.y);
-            circle.stroke = Stroke::new(to_kicad_dist(line_width as i32), to_line_style(dash));
+            circle.end = V2::new(center.x + to_kicad_dist(r), center.y);
+            circle.stroke = Stroke::new(to_kicad_dist(line_width), to_line_style(dash));
             set_fill(&mut circle, fill_type);
             push_shape(symbol, circle);
         }
         'A' => {
             let [cx, cy, r, sa, da, _color, line_width] = read_longs::<7>(&mut tok);
             let center = sym_point(cx, cy);
-            let radius = to_kicad_dist(r as i32);
-            let start_rad = (sa as f64).to_radians();
-            let end_rad = ((sa + da) as f64).to_radians();
-            let arc_start = V2::new(
-                center.x + ki_round(f64::from(radius) * start_rad.cos()),
-                center.y - ki_round(f64::from(radius) * start_rad.sin()),
-            );
-            let arc_end = V2::new(
-                center.x + ki_round(f64::from(radius) * end_rad.cos()),
-                center.y - ki_round(f64::from(radius) * end_rad.sin()),
-            );
+            let radius = to_kicad_dist(r);
+            let arc_start = on_circle(center, radius, sa);
+            let arc_end = on_circle(center, radius, sa + da);
             let mut arc = Shape::new(ShapeKind::Arc, Kiid::NIL);
             arc.arc_center = center;
             arc.start = arc_end;
             arc.end = arc_start;
-            arc.stroke = Stroke::new(to_kicad_dist(line_width as i32), crate::sch::common::LineStyle::Default);
+            arc.stroke = Stroke::new(to_kicad_dist(line_width), crate::sch::common::LineStyle::Default);
             push_shape(symbol, arc);
         }
         'H' => add_symbol_path(symbol, &mut tok, file, line_idx),
@@ -177,7 +169,7 @@ fn add_symbol_path(symbol: &mut LibSymbol, tok: &mut Tokenizer, file: &TextFile,
     let mut poly_pts: Vec<V2> = Vec::new();
     let mut start_pt = V2::ZERO;
     let mut current_pt = V2::ZERO;
-    let stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash));
+    let stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash));
     let fill = to_fill(fill_type);
     let filled = fill.kind != crate::sch::common::FillType::None;
 
@@ -316,19 +308,20 @@ pub fn load_symbol_text(file: &TextFile, sym_name: &str) -> Option<LoadedSymbolF
 }
 
 fn edit_distance(a: &str, b: &str) -> i32 {
-    let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<i32> = (0..=b.len() as i32).collect();
-    let mut curr = vec![0i32; b.len() + 1];
-    for i in 1..=a.len() {
-        curr[0] = i as i32;
-        for j in 1..=b.len() {
-            let cost = i32::from(a[i - 1] != b[j - 1]);
-            curr[j] = (prev[j] + 1).min(curr[j - 1] + 1).min(prev[j - 1] + cost);
+    let mut row: Vec<i32> = (0..).take(b.len() + 1).collect();
+    for (removed, a) in (1..).zip(a.chars()) {
+        let (mut left, mut corner) = (removed, removed - 1);
+        for (above, &b) in row.iter_mut().skip(1).zip(&b) {
+            let cost = (*above + 1).min(left + 1).min(corner + i32::from(a != b));
+            corner = std::mem::replace(above, cost);
+            left = cost;
         }
-        std::mem::swap(&mut prev, &mut curr);
+        if let Some(first) = row.first_mut() {
+            *first = removed;
+        }
     }
-    prev[b.len()]
+    row.last().copied().unwrap_or(0)
 }
 
 fn env_var(name: &str) -> Option<String> {
@@ -415,7 +408,7 @@ impl SchIoGeda {
             if sym_dir.is_dir() {
                 self.scan_symbol_dir(&sym_dir, 0);
             }
-            let parent_dir = sch_dir.parent().map(Path::to_path_buf).unwrap_or_else(|| sch_dir.clone());
+            let parent_dir = sch_dir.parent().map_or_else(|| sch_dir.clone(), Path::to_path_buf);
             let parent_sym_dir = parent_dir.join("sym");
             if parent_sym_dir.is_dir() {
                 self.scan_symbol_dir(&parent_sym_dir, 0);

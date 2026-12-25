@@ -67,9 +67,9 @@ impl Seg {
             return self.a;
         }
         let t = d.dot(p - self.a);
-        let xp = rescale_l(t, d.x as i64, l_squared);
-        let yp = rescale_l(t, d.y as i64, l_squared);
-        V2L::new(self.a.x as i64 + xp, self.a.y as i64 + yp).to_v2()
+        let xp = rescale_l(t, i64::from(d.x), l_squared);
+        let yp = rescale_l(t, i64::from(d.y), l_squared);
+        V2L::new(i64::from(self.a.x) + xp, i64::from(self.a.y) + yp).to_v2()
     }
 
     pub fn side(&self, p: V2) -> i32 {
@@ -84,17 +84,17 @@ impl Seg {
     }
 
     pub fn line_distance(&self, p: V2, determine_side: bool) -> i32 {
-        let pp = self.a.y as i64 - self.b.y as i64;
-        let q = self.b.x as i64 - self.a.x as i64;
-        let r = -pp * self.a.x as i64 - q * self.a.y as i64;
+        let pp = i64::from(self.a.y) - i64::from(self.b.y);
+        let q = i64::from(self.b.x) - i64::from(self.a.x);
+        let r = -pp * i64::from(self.a.x) - q * i64::from(self.a.y);
         let l = pp * pp + q * q;
-        let det = pp * p.x as i64 + q * p.y as i64 + r;
+        let det = pp * i64::from(p.x) + q * i64::from(p.y) + r;
         let mut dist_sq = 0;
         if l > 0 {
             dist_sq = rescale_l(det, det, l);
         }
         let dist = isqrt(dist_sq);
-        (if determine_side { sign(det) as i64 * dist } else { dist.abs() }) as i32
+        (if determine_side { i64::from(sign(det)) * dist } else { dist.abs() }) as i32
     }
 
     pub fn angle(&self, other: &Seg) -> EdaAngle {
@@ -104,12 +104,12 @@ impl Seg {
     }
 
     pub fn nearest_point(&self, p: V2) -> V2 {
-        let d = V2L::new(self.b.x as i64 - self.a.x as i64, self.b.y as i64 - self.a.y as i64);
+        let d = V2L::new(i64::from(self.b.x) - i64::from(self.a.x), i64::from(self.b.y) - i64::from(self.a.y));
         let l_squared = d.squared_euclidean_norm();
         if l_squared == 0 {
             return self.a;
         }
-        let pa = V2L::new(p.x as i64 - self.a.x as i64, p.y as i64 - self.a.y as i64);
+        let pa = V2L::new(i64::from(p.x) - i64::from(self.a.x), i64::from(p.y) - i64::from(self.a.y));
         let t = d.dot(pa);
         if t < 0 {
             return self.a;
@@ -118,7 +118,7 @@ impl Seg {
         }
         let xp = rescale_l(t, d.x, l_squared);
         let yp = rescale_l(t, d.y, l_squared);
-        V2L::new(self.a.x as i64 + xp, self.a.y as i64 + yp).to_v2()
+        V2L::new(i64::from(self.a.x) + xp, i64::from(self.a.y) + yp).to_v2()
     }
 
     pub fn nearest_point_seg(&self, seg: &Seg) -> V2 {
@@ -160,11 +160,11 @@ impl Seg {
             p.to_v2l()
         } else {
             V2L::new(
-                self.a.x as i64 + rescale_l(t, d.x as i64, l_squared),
-                self.a.y as i64 + rescale_l(t, d.y as i64, l_squared),
+                i64::from(self.a.x) + rescale_l(t, i64::from(d.x), l_squared),
+                i64::from(self.a.y) + rescale_l(t, i64::from(d.y), l_squared),
             )
         };
-        V2L::new(2 * c.x - p.x as i64, 2 * c.y - p.y as i64).to_v2()
+        V2L::new(2 * c.x - i64::from(p.x), 2 * c.y - i64::from(p.y)).to_v2()
     }
 
     pub fn intersect(&self, seg: &Seg, ignore_endpoints: bool, lines: bool) -> Option<V2> {
@@ -189,10 +189,10 @@ impl Seg {
         let seg_b = self.b.to_v2l();
         let seg_dir = seg_b - seg_a;
         if seg_dir.x == 0 {
-            let intersect_y = slope * self.a.x as f64 + offset;
+            let intersect_y = slope * f64::from(self.a.x) + offset;
             let seg_min_y = self.a.y.min(self.b.y);
             let seg_max_y = self.a.y.max(self.b.y);
-            if intersect_y >= seg_min_y as f64 && intersect_y <= seg_max_y as f64 {
+            if intersect_y >= f64::from(seg_min_y) && intersect_y <= f64::from(seg_max_y) {
                 return Some(V2::new(self.a.x, ki_round(intersect_y)));
             }
             return None;
@@ -200,8 +200,8 @@ impl Seg {
         let line_dir = V2L::new(1000, (slope * 1000.0) as i64);
         let cross_product = seg_dir.cross(line_dir);
         if cross_product == 0 {
-            let expected_y = slope * self.a.x as f64 + offset;
-            let diff = (self.a.y as f64 - expected_y).abs();
+            let expected_y = slope * f64::from(self.a.x) + offset;
+            let diff = (f64::from(self.a.y) - expected_y).abs();
             if diff < 0.5 {
                 return Some((self.a + self.b) / 2.0);
             }
@@ -252,7 +252,7 @@ impl Seg {
         if self.intersects_impl(seg, false, false, None) {
             return (true, 0);
         }
-        let clearance_sq = clearance as i64 * clearance as i64;
+        let clearance_sq = i64::from(clearance) * i64::from(clearance);
         let mut min_dist_sq = ECOORD_MAX;
         for dist in [
             self.squared_distance(seg.a),
@@ -296,15 +296,15 @@ impl Seg {
     }
 
     pub fn squared_distance(&self, p: V2) -> Ecoord {
-        let ab = V2L::new(self.b.x as i64 - self.a.x as i64, self.b.y as i64 - self.a.y as i64);
-        let ap = V2L::new(p.x as i64 - self.a.x as i64, p.y as i64 - self.a.y as i64);
+        let ab = V2L::new(i64::from(self.b.x) - i64::from(self.a.x), i64::from(self.b.y) - i64::from(self.a.y));
+        let ap = V2L::new(i64::from(p.x) - i64::from(self.a.x), i64::from(p.y) - i64::from(self.a.y));
         let e = ap.dot(ab);
         if e <= 0 {
             return ap.squared_euclidean_norm();
         }
         let f = ab.squared_euclidean_norm();
         if e >= f {
-            let bp = V2L::new(p.x as i64 - self.b.x as i64, p.y as i64 - self.b.y as i64);
+            let bp = V2L::new(i64::from(p.x) - i64::from(self.b.x), i64::from(p.y) - i64::from(self.b.y));
             return bp.dot(bp);
         }
         let g = ap.squared_euclidean_norm() as f64 - (e as f64 * e as f64) / f as f64;
@@ -319,16 +319,16 @@ impl Seg {
     }
 
     pub fn canonical_coefs(&self) -> (Ecoord, Ecoord, Ecoord) {
-        let qa = self.a.y as i64 - self.b.y as i64;
-        let qb = self.b.x as i64 - self.a.x as i64;
-        let qc = -qa * self.a.x as i64 - qb * self.a.y as i64;
+        let qa = i64::from(self.a.y) - i64::from(self.b.y);
+        let qb = i64::from(self.b.x) - i64::from(self.a.x);
+        let qc = -qa * i64::from(self.a.x) - qb * i64::from(self.a.y);
         (qa, qb, qc)
     }
 
     pub fn collinear(&self, seg: &Seg) -> bool {
         let (qa, qb, qc) = self.canonical_coefs();
-        let d1 = (seg.a.x as i64 * qa + seg.a.y as i64 * qb + qc).abs();
-        let d2 = (seg.b.x as i64 * qa + seg.b.y as i64 * qb + qc).abs();
+        let d1 = (i64::from(seg.a.x) * qa + i64::from(seg.a.y) * qb + qc).abs();
+        let d2 = (i64::from(seg.b.x) * qa + i64::from(seg.b.y) * qb + qc).abs();
         d1 <= 1 && d2 <= 1
     }
 
@@ -543,8 +543,8 @@ impl Seg {
                 rescale_l(param1_num, dir2.y, determinant),
             );
             let result = seg.a.to_v2l() + scaled_dir2;
-            let max_coord = i32::MAX as i64;
-            let min_coord = i32::MIN as i64;
+            let max_coord = i64::from(i32::MAX);
+            let min_coord = i64::from(i32::MIN);
             if result.x > max_coord
                 || result.x < min_coord
                 || result.y > max_coord
@@ -563,18 +563,18 @@ impl Seg {
         if a.squared_length() < b.squared_length() {
             std::mem::swap(&mut a, &mut b);
         }
-        let p = a.a.y as i64 - a.b.y as i64;
-        let q = a.b.x as i64 - a.a.x as i64;
-        let r = p.wrapping_neg().wrapping_mul(a.a.x as i64).wrapping_sub(q.wrapping_mul(a.a.y as i64));
+        let p = i64::from(a.a.y) - i64::from(a.b.y);
+        let q = i64::from(a.b.x) - i64::from(a.a.x);
+        let r = p.wrapping_neg().wrapping_mul(i64::from(a.a.x)).wrapping_sub(q.wrapping_mul(i64::from(a.a.y)));
         let l = p.wrapping_mul(p).wrapping_add(q.wrapping_mul(q));
         if l == 0 {
             return None;
         }
-        let det = |at: V2| p.wrapping_mul(at.x as i64).wrapping_add(q.wrapping_mul(at.y as i64)).wrapping_add(r);
+        let det = |at: V2| p.wrapping_mul(i64::from(at.x)).wrapping_add(q.wrapping_mul(i64::from(at.y))).wrapping_add(r);
         let det1 = det(b.a);
         let det2 = det(b.b);
         let dsq1 = rescale_l(det1, det1, l);
         let dsq2 = rescale_l(det2, det2, l);
-        Some(((sign(det1) as i64).wrapping_mul(dsq1), (sign(det2) as i64).wrapping_mul(dsq2)))
+        Some((i64::from(sign(det1)).wrapping_mul(dsq1), i64::from(sign(det2)).wrapping_mul(dsq2)))
     }
 }

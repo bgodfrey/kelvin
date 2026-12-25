@@ -68,15 +68,18 @@ fn export_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         saved.fpid = LibId { library: nickname.to_string(), item: name.clone() };
         exports.push((footprint.uuid, name, saved));
     }
-    let mut names = Vec::new();
-    let mut relinked = Vec::new();
-    for (id, name, saved) in exports {
+    let relinked: Vec<Kiid> = exports.iter().map(|(id, ..)| *id).collect();
+    let mut last: Vec<(String, Footprint)> = Vec::new();
+    for (_, name, saved) in exports {
+        match last.iter_mut().find(|(held, _)| *held == name) {
+            Some((_, held)) => *held = saved,
+            None => last.push((name, saved)),
+        }
+    }
+    let names: Vec<String> = last.iter().map(|(name, _)| name.clone()).collect();
+    for (name, saved) in last {
         make_room(commit, nickname, &dir, &name, true, None)?;
         open_new(commit, nickname, &dir, &name, saved)?;
-        if !names.contains(&name) {
-            names.push(name);
-        }
-        relinked.push(id);
     }
     if args.bool("relink") {
         for id in relinked {

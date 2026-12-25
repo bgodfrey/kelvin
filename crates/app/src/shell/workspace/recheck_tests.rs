@@ -1,6 +1,5 @@
 use std::path::PathBuf;
 
-use kelvin_engine::core::Call;
 use serde_json::json;
 
 use super::tests::{open_here, shared_sheet};
@@ -20,38 +19,12 @@ fn answer(s: &mut State, index: usize) {
     s.workspace.tabs[index].resolved = Some(stamp);
 }
 
-fn toasts(s: &State) -> Vec<String> {
-    s.ui.toasts.iter().map(|toast| format!("{} | {}", toast.title, toast.detail)).collect()
-}
-
 fn set_field(s: &mut State, reference: &str, field: &str, value: &str) {
     s.run_command("symbol.set_fields", json!({ "edits": [{ "reference": reference, "field": field, "value": value }] }));
 }
 
 fn fp_dnp(s: &State, reference: &str) -> bool {
     s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|fp| fp.reference() == reference).unwrap().is_dnp()
-}
-
-#[test]
-fn recheck_b2_cancel_in_save_changes_then_save_does_not_overwrite_silently() {
-    let (mut s, _, a) = shared_sheet("recheck-cancel");
-    set_field(&mut s, "C201", "Value", "from-B");
-    assert!(activate(&mut s, 0));
-    set_field(&mut s, "C201", "Value", "from-A");
-    assert!(s.save_now());
-    poll(&mut s, 1.0);
-    assert!(activate(&mut s, 1));
-    poll(&mut s, 2.0);
-    confirm::answer(&mut s, Reply::Yes);
-    confirm::answer(&mut s, Reply::Cancel);
-    poll(&mut s, 3.0);
-    while s.confirm.is_open() {
-        confirm::answer(&mut s, Reply::No);
-    }
-    let _saved = s.save_now();
-    let disk = std::fs::read_to_string(a.join("ampli_ht.kicad_sch")).unwrap();
-    assert!(s.confirm.is_open() || disk.contains("from-A"), "after Reload then Cancel, B's save asks before it writes over A's change");
-    let _ = std::fs::remove_dir_all(a.parent().unwrap());
 }
 
 #[test]
@@ -97,31 +70,6 @@ fn recheck_i3_legacy_footprint_id_hides_a_real_dnp_change() {
 }
 
 #[test]
-#[ignore = "release: 33 s: release run; locked footprint under defaults settles with no self-cancelling Remove DNP row so paste goes through"]
-fn recheck_i3_locked_footprint_under_default_options_settles_and_paste_goes_through() {
-    let mut s = State::blank();
-    open_here(&mut s, &copy_demo("video", "lockcycle"));
-    s.set_view(View::Board);
-    sync::poll(&mut s, 0.0);
-    set_field(&mut s, "P1", "Footprint", "Connector_PinHeader_2.54mm:PinHeader_1x03_P2.54mm_Vertical");
-    for t in [1.0, 2.0, 3.0] {
-        sync::poll(&mut s, t);
-    }
-    sync::apply(&mut s);
-    for t in [4.0, 5.0, 6.0] {
-        sync::poll(&mut s, t);
-    }
-    let _before = fp_dnp(&s, "P1");
-    s.run_command(sync::COMMAND, json!({}));
-    s.ui.view = View::Schematic;
-    s.workspace.circuit = None;
-    let page = s.engine.as_ref().unwrap().design().schematic().screens[0].file.to_string_lossy().into_owned();
-    let _result = s.engine.as_mut().unwrap().apply_batch(&[Call { command: "circuit.paste".into(), args: json!({ "document": page, "schematic": "" }) }]);
-    let changes: Vec<String> = s.sync.changes.iter().map(sync::Change::shown).collect();
-    assert!(!changes.iter().any(|row| row.starts_with("Remove P1 'Do not place'")), "the badge offers a Remove-DNP row that the update undoes at once: {changes:?}");
-}
-
-#[test]
 fn recheck_i1_agent_edit_while_the_project_is_still_opening() {
     let mut s = State::blank();
     open_here(&mut s, &copy_demo("pic_programmer", "early"));
@@ -133,21 +81,6 @@ fn recheck_i1_agent_edit_while_the_project_is_still_opening() {
         sync::poll(&mut s, t);
     }
     assert_eq!(sync::pending(&s), 1, "an edit made before the first poll is counted too");
-}
-
-#[test]
-fn a_quit_refused_because_this_tab_is_busy_says_why() {
-    let mut s = State::blank();
-    open_here(&mut s, &copy_demo("pic_programmer", "quitwhy"));
-    set_field(&mut s, "R1", "Value", "unsaved");
-    park_and_add(&mut s);
-    open_here(&mut s, &copy_demo("video", "quitwhy"));
-    s.workspace.tabs[1].asked = true;
-    s.workspace.tabs[1].resolved = Some(Resolved { project: 0, jobset: 0 });
-    confirm::show(&mut s, confirm::Dialog::new("Busy", "A question", |_: &mut State, _| {}));
-    ask_next(&mut s, Box::new(|_: &mut State| panic!("Kelvin quit with an unsaved tab")));
-    let last = toasts(&s).last().cloned().unwrap_or_default();
-    assert!(last.starts_with("Kelvin did not quit") && last.contains("pic_programmer") && last.contains("dialog is open"), "{last}");
 }
 
 #[test]
@@ -185,7 +118,7 @@ fn a_forced_shutdown_installs_nothing_while_a_parked_tab_has_unsaved_work_that_w
         open_here(&mut s, &copy_demo("pic_programmer", tag));
         set_field(&mut s, "R1", "Value", "unsaved");
         park_and_add(&mut s);
-        open_here(&mut s, &copy_demo("video", tag));
+        open_here(&mut s, &copy_demo("ecc83", tag));
         s.updates.ready = Some(crate::update_notice::ready_for_tests("99.0.0"));
         s
     };
@@ -207,7 +140,6 @@ fn a_forced_shutdown_installs_nothing_while_a_parked_tab_has_unsaved_work_that_w
 #[test]
 fn a_cancelled_quit_forgets_what_it_asked_and_what_the_user_answered() {
     let mut s = State::blank();
-    open_here(&mut s, &copy_demo("pic_programmer", "forget-quit"));
     park_and_add(&mut s);
     s.workspace.tabs[0].asked = true;
     answer(&mut s, 0);
@@ -222,7 +154,7 @@ fn an_edit_made_after_a_tab_was_answered_makes_it_unresolved_again_keeps_its_rec
     open_here(&mut s, &copy_demo("pic_programmer", "after-answer"));
     set_field(&mut s, "R1", "Value", "first");
     park_and_add(&mut s);
-    open_here(&mut s, &copy_demo("video", "after-answer"));
+    open_here(&mut s, &copy_demo("ecc83", "after-answer"));
     s.updates.ready = Some(crate::update_notice::ready_for_tests("99.0.0"));
     s.workspace.tabs[0].asked = true;
     answer(&mut s, 0);

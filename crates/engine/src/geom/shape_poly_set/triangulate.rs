@@ -15,18 +15,18 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
         return poly.clone();
     }
     let (n_cells_x, n_cells_y) = if w > h {
-        let n_cells_x = (w / size as f64) as i32;
-        (n_cells_x, ((h / w * n_cells_x as f64).floor() + 1.0) as i32)
+        let n_cells_x = (w / f64::from(size)) as i32;
+        (n_cells_x, ((h / w * f64::from(n_cells_x)).floor() + 1.0) as i32)
     } else {
-        let n_cells_y = (h / size as f64) as i32;
-        (((w / h * n_cells_y as f64).floor() + 1.0) as i32, n_cells_y)
+        let n_cells_y = (h / f64::from(size)) as i32;
+        (((w / h * f64::from(n_cells_y)).floor() + 1.0) as i32, n_cells_y)
     };
     let mut ps1 = poly.clone();
     let mut ps2 = poly.clone();
     let mut mask_set_odd = ShapePolySet::new();
     let mut mask_set_even = ShapePolySet::new();
-    let cell_x = |xx: i32| (bb.x() as f64 + w * xx as f64 / n_cells_x as f64) as i32;
-    let cell_y = |yy: i32| (bb.y() as f64 + h * yy as f64 / n_cells_y as f64) as i32;
+    let cell_x = |xx: i32| (f64::from(bb.x()) + w * f64::from(xx) / f64::from(n_cells_x)) as i32;
+    let cell_y = |yy: i32| (f64::from(bb.y()) + h * f64::from(yy) / f64::from(n_cells_y)) as i32;
     for yy in 0..n_cells_y {
         for xx in 0..n_cells_x {
             let p = V2::new(cell_x(xx), cell_y(yy));
@@ -161,7 +161,7 @@ impl ShapePolySet {
         if self.failed_hash_valid && self.failed_hash == self.checksum() {
             return;
         }
-        let key = memo.and_then(|memo| memo.poly_key(7, &[self], &[partition as i64, simplify as i64]));
+        let key = memo.and_then(|memo| memo.poly_key(7, &[self], &[i64::from(partition), i64::from(simplify)]));
         if let Some(done) = key.and_then(|key| memo?.get::<Vec<TriangulatedPolygon>>(key)) {
             self.triangulated_polys = (*done).clone();
             self.triangulation_valid = true;

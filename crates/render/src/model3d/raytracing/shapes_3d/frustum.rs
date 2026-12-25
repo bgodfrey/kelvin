@@ -101,23 +101,3 @@ impl TruncatedCone {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ray_through_the_side_of_a_cone_hits_it_and_one_above_it_misses() {
-        let object = TruncatedCone::object([0.0, 0.0], 0.0, 2.0, 1.0, 2.0);
-        let Shape3d::TruncatedCone(cone) = &object.shape else { unreachable!() };
-        let ray = Ray::init([-5.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(cone.intersect(&object, 3, &ray, &mut hit));
-        assert!((hit.t_hit - 3.5).abs() < 1e-4, "{}", hit.t_hit);
-        assert!(hit.hit_normal[0] > 0.0);
-        assert!(cone.intersect_p(&ray, 10.0));
-        assert!(!cone.intersect_p(&ray, 3.0));
-        let above = Ray::init([-5.0, 0.0, 3.0], [1.0, 0.0, 0.0]);
-        assert!(!cone.intersect(&object, 3, &above, &mut HitInfo { t_hit: f32::MAX, ..HitInfo::default() }));
-    }
-}

@@ -109,7 +109,7 @@ pub(super) fn has_items_on_layer(board: &Board, layer: PcbLayerId) -> bool {
 
 fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Array(given) = args.json("layers") else {
-        return Err(CommandError::argument("layers", "the value is a list".to_string()));
+        return Err(CommandError::bad_argument("layers", "the value is a list"));
     };
     let board = commit.design().pcb();
     if args.json("layers") == &read_layers(Some(board))["layers"] {
@@ -121,21 +121,21 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for (index, entry) in given.iter().enumerate() {
         let arg = format!("layers[{index}]");
         super::refuse_unknown(entry, &["id", "enabled", "name", "type", "mandatory"], &arg)?;
-        let id = entry["id"].as_str().ok_or_else(|| CommandError::argument(&format!("{arg}.id"), "give the standard layer name, such as F.Cu".to_owned()))?;
+        let id = entry["id"].as_str().ok_or_else(|| CommandError::bad_argument(&format!("{arg}.id"), "give the standard layer name, such as F.Cu"))?;
         let layer = PcbLayerId::name_to_layer(id).ok_or_else(|| CommandError::argument(&arg, format!("no layer is named {id:?}")))?;
         if entry.get("mandatory").is_some_and(|value| *value != (layer.is_copper() || MANDATORY.contains(&layer))) {
-            return Err(CommandError::argument(&format!("{arg}.mandatory"), "this field is read-only".to_owned()));
+            return Err(CommandError::bad_argument(&format!("{arg}.mandatory"), "this field is read-only"));
         }
         if entry.get("name").is_some_and(|value| !value.is_string()) {
-            return Err(CommandError::argument(&format!("{arg}.name"), "give a layer name as text".to_owned()));
+            return Err(CommandError::bad_argument(&format!("{arg}.name"), "give a layer name as text"));
         }
         if entry.get("type").is_some_and(|value| !value.is_string() && !(value.is_null() && type_names(layer).is_empty())) {
-            return Err(CommandError::argument(&format!("{arg}.type"), "give the layer type as text".to_owned()));
+            return Err(CommandError::bad_argument(&format!("{arg}.type"), "give the layer type as text"));
         }
         if let Some(value) = entry.get("enabled") {
-            let on = value.as_bool().ok_or_else(|| CommandError::argument(&format!("{arg}.enabled"), "use true or false".to_owned()))?;
+            let on = value.as_bool().ok_or_else(|| CommandError::bad_argument(&format!("{arg}.enabled"), "use true or false"))?;
             if on != enabled.contains(layer) && (layer.is_copper() || MANDATORY.contains(&layer)) {
-                return Err(CommandError::argument(&arg, "Use the Physical Stackup page to change the number of copper layers.".to_string()));
+                return Err(CommandError::bad_argument(&arg, "Use the Physical Stackup page to change the number of copper layers."));
             }
             if on {
                 enabled.set(layer);
@@ -157,13 +157,13 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let name = name_of(layer);
         let field = format!("layers.{}.name", layer.name());
         if name.is_empty() {
-            return Err(CommandError::argument(&field, "Layer must have a name.".to_string()));
+            return Err(CommandError::bad_argument(&field, "Layer must have a name."));
         }
         if name.contains(|c| BAD_CHARS.contains(c)) {
             return Err(CommandError::argument(&field, format!("{BAD_CHARS} are forbidden in layer names.")));
         }
         if name == "signal" {
-            return Err(CommandError::argument(&field, "Layer name \"signal\" is reserved.".to_string()));
+            return Err(CommandError::bad_argument(&field, "Layer name \"signal\" is reserved."));
         }
         if seen.contains(&name) {
             return Err(CommandError::argument(&field, format!("Layer name '{name}' already in use.")));
@@ -173,11 +173,11 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let removed = removed_layers_with_items(board, enabled);
     let mut deleted: Vec<PcbLayerId> = Vec::new();
     if !removed.is_empty() && args.bool("delete_items") {
-        deleted = board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).collect();
+        deleted = board.enabled_layers.without(enabled).seq().filter(|&layer| has_items_on_layer(board, layer)).collect();
     } else if !removed.is_empty() {
         return Err(items_on_removed(&removed));
     }
-    let resolved: Vec<(PcbLayerId, String)> = enabled.seq().into_iter().map(|layer| (layer, name_of(layer))).collect();
+    let resolved: Vec<(PcbLayerId, String)> = enabled.seq().map(|layer| (layer, name_of(layer))).collect();
     let layers_changed = enabled != board.enabled_layers;
     for layer in deleted {
         remove_all_items_on_layer(commit, layer)?;
@@ -250,7 +250,7 @@ pub(super) fn items_on_removed(layers: &[String]) -> CommandError {
 }
 
 pub(super) fn removed_layers_with_items(board: &Board, enabled: Lset) -> Vec<String> {
-    board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).map(|layer| board.layer_name(layer)).collect()
+    board.enabled_layers.without(enabled).seq().filter(|&layer| has_items_on_layer(board, layer)).map(|layer| board.layer_name(layer)).collect()
 }
 
 pub(super) fn through_hole_pads_on_inner_layers(commit: &mut Commit) -> Result<(), CommandError> {

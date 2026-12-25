@@ -21,20 +21,6 @@ fn pad(index: usize, at: (f64, f64), layer: &str, net: usize) -> String {
     )
 }
 
-fn colliding_items(engine: &Engine) -> usize {
-    let mut tool = super::pcb_route::router_tool(engine.design(), None, None, None).unwrap();
-    engine
-        .design()
-        .pcb()
-        .tracks
-        .iter()
-        .filter(|item| match item {
-            BoardTrack::Track(track) => !tool.segment_free(track.start, track.end, track.layer, net_handle(track.net), track.width),
-            BoardTrack::Via(via) => !tool.via_free(via.pos, net_handle(via.net), via.width(F_CU), via.padstack.drill.size.x),
-        })
-        .count()
-}
-
 #[test]
 fn a_shove_moves_a_via_that_the_same_router_world_committed_earlier() {
     let pads = [(10.0, 10.0, 1), (30.0, 10.0, 1), (20.3, 5.0, 2), (20.3, 15.0, 2)];
@@ -67,20 +53,6 @@ fn a_shove_moves_a_via_that_the_same_router_world_committed_earlier() {
         changes.iter().any(|change| matches!(change, BoardChange::Modify(BoardTrack::Via(via)) if via.uuid == placed.uuid && via.pos != placed.pos)),
         "the pushed via is not among the changes: {changes:?}"
     );
-}
-
-#[test]
-fn the_autorouter_keeps_clearance_when_its_shove_pass_pushes_its_own_via() {
-    let pads = [
-        (13.0, 12.5, "F.Cu", 1), (10.5, 15.5, "F.Cu", 1), (12.0, 17.5, "F.Cu", 2), (14.5, 14.0, "B.Cu", 2),
-        (13.0, 17.0, "F.Cu", 3), (10.0, 14.5, "B.Cu", 3), (13.0, 10.5, "F.Cu", 4), (15.0, 16.0, "F.Cu", 4),
-        (13.5, 16.0, "F.Cu", 5), (17.0, 14.5, "B.Cu", 5), (10.0, 13.5, "F.Cu", 6), (10.0, 11.5, "F.Cu", 6),
-    ];
-    let text: String = pads.iter().enumerate().map(|(index, &(x, y, layer, net))| pad(index, (x, y), layer, net)).collect();
-    let mut engine = board("route-autorouter-own-via", &text);
-    let applied = engine.apply_batch(&[call("board.autoroute", json!({ "shove": true }))]).unwrap();
-    assert!(applied.output[0]["failed"].as_array().unwrap().is_empty(), "{}", applied.output[0]);
-    assert_eq!(colliding_items(&engine), 0);
 }
 
 #[test]

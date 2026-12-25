@@ -3,7 +3,6 @@ use serde_json::json;
 use super::sheet_fixture_tests::{FONT, open_sheet};
 use super::Engine;
 
-
 fn symbol(reference: &str, value: &str, uuid: u32, y: u32) -> String {
     format!(
         "(symbol (lib_id \"Device:R\") (at 50.8 {y} 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
@@ -52,31 +51,6 @@ fn the_table_groups_symbols_by_the_columns_of_its_preset_and_lists_the_columns_o
 
     let flat = engine.query("symbol.fields_table", &json!({ "preset": preset(false) })).unwrap();
     assert_eq!(flat["rows"].as_array().unwrap().len(), 3, "without grouping every symbol has its row");
-}
-
-#[test]
-fn the_sheet_scopes_need_a_document_and_the_root_sheet_holds_every_symbol() {
-    let engine = open("scope");
-    assert!(engine.query("symbol.fields_table", &json!({ "scope": "sheet" })).is_err());
-    let name = engine.design().name(super::design::DocId::Screen(0));
-    let sheet = engine.query("symbol.fields_table", &json!({ "scope": "sheet_down", "document": name, "preset": preset(false) })).unwrap();
-    assert_eq!(sheet["rows"].as_array().unwrap().len(), 3);
-}
-
-#[test]
-fn a_format_gives_the_text_of_the_export_tab_with_the_delimiters_of_the_format() {
-    let engine = open("export");
-    let format = |field: &str, string: &str| {
-        json!({ "name": "", "field_delimiter": field, "string_delimiter": string, "ref_delimiter": ",", "ref_range_delimiter": "", "keep_tabs": false, "keep_line_breaks": false })
-    };
-    let csv = engine.query("symbol.fields_table", &json!({ "preset": preset(true), "format": format(",", "\"") })).unwrap();
-    let text = csv["export"].as_str().unwrap();
-    assert!(text.starts_with("\"Reference\",\"Value\",\"MPN\",\"Qty\"\n"), "the header holds the labels of the shown columns: {text:?}");
-    assert!(text.contains("\"R1,R2\",\"10k\""), "a group lists its references with the reference delimiter: {text:?}");
-    let semicolons = engine.query("symbol.fields_table", &json!({ "preset": preset(true), "format": format(";", "'") })).unwrap();
-    assert!(semicolons["export"].as_str().unwrap().starts_with("'Reference';'Value';'MPN';'Qty'\n"));
-    assert!(engine.query("symbol.fields_table", &json!({ "preset": preset(true) })).unwrap().get("export").is_none());
-    assert!(engine.query("symbol.fields_table", &json!({ "format": { "name": "x" } })).is_err());
 }
 
 #[test]

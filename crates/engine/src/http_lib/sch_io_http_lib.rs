@@ -6,12 +6,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::io_error::IoError;
 use crate::database::sch_io_database::{SymbolLoader, enter_load, leave_load};
 use crate::sch::common::LibId;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind};
 
-use super::IoError;
 use super::connection::HttpLibConnection;
 use super::settings::{HttpLibCategory, HttpLibPart, HttpLibSettings, HttpLibSource, HttpLibSourceType};
 
@@ -92,7 +92,7 @@ impl SchIoHttpLib {
         self.ensure_settings(library_path)?;
         self.ensure_connection()?;
         if self.conn.is_none() {
-            return Err(IoError(self.last_error.clone()));
+            return Err(IoError::new(self.last_error.clone()));
         }
         self.cache_lib(library_path, loader)?;
         Ok(self.symbol_cache.values().filter(|symbol| !power_symbols_only || symbol.power != PowerKind::Normal).cloned().collect())
@@ -107,7 +107,7 @@ impl SchIoHttpLib {
         self.ensure_settings(library_path)?;
         self.ensure_connection()?;
         if self.conn.is_none() {
-            return Err(IoError(self.last_error.clone()));
+            return Err(IoError::new(self.last_error.clone()));
         }
         self.cache_lib(library_path, loader)?;
 
@@ -118,7 +118,7 @@ impl SchIoHttpLib {
         let Some(conn) = self.conn.as_mut() else { return Ok(None) };
         let Some(category) = conn.categories().into_iter().find(|category| category.id == category_id) else { return Ok(None) };
         let Some(result) = conn.select_one(&part_id) else {
-            return Err(IoError(format!("Error retrieving part {part_id} from HTTP library: {}", conn.last_error())));
+            return Err(IoError::new(format!("Error retrieving part {part_id} from HTTP library: {}", conn.last_error())));
         };
         let mut transient_fields = BTreeSet::new();
         Ok(Some(load_symbol_from_part(library_path, alias_name, &category, &result, &mut transient_fields, loader)))
@@ -194,7 +194,7 @@ impl SchIoHttpLib {
                 None if !throw_on_failure => return Ok(None),
                 None => {
                     if !conn.last_error().is_empty() {
-                        return Err(IoError(format!("Error retrieving data from HTTP library {}: {}", category.name, conn.last_error())));
+                        return Err(IoError::new(format!("Error retrieving data from HTTP library {}: {}", category.name, conn.last_error())));
                     }
                 }
             }
@@ -246,23 +246,23 @@ impl SchIoHttpLib {
     fn ensure_settings(&mut self, settings_path: &str) -> Result<(), IoError> {
         let source_patcher = self.source_patcher.as_ref();
         let try_load = |settings: &mut HttpLibSettings| -> Result<(), IoError> {
-            settings.load_from_file().map_err(|_| IoError(format!("HTTP library settings file {settings_path} missing or invalid.")))?;
+            settings.load_from_file().map_err(|_| IoError::new(format!("HTTP library settings file {settings_path} missing or invalid.")))?;
             if settings.source.api_version.is_empty() {
-                return Err(IoError(format!("HTTP library settings file {settings_path} is missing the API version number.")));
+                return Err(IoError::new(format!("HTTP library settings file {settings_path} is missing the API version number.")));
             }
             if settings.supported_api_version() != settings.source.api_version {
-                return Err(IoError(format!(
+                return Err(IoError::new(format!(
                     "HTTP library settings file {settings_path} uses API version {}, but KiCad requires version {}.",
                     settings.source.api_version,
                     settings.supported_api_version()
                 )));
             }
             if settings.source.root_url.is_empty() {
-                return Err(IoError(format!("HTTP library settings file {settings_path} is missing the root URL.")));
+                return Err(IoError::new(format!("HTTP library settings file {settings_path} is missing the root URL.")));
             }
             settings.source.source_type = settings.source_type_of();
             if settings.source.source_type == HttpLibSourceType::Invalid {
-                return Err(IoError(format!("HTTP library settings file {settings_path} has invalid library type.")));
+                return Err(IoError::new(format!("HTTP library settings file {settings_path} has invalid library type.")));
             }
             if !settings.source.root_url.ends_with('/') {
                 settings.source.root_url.push('/');
@@ -293,7 +293,7 @@ impl SchIoHttpLib {
         self.connect();
         if !self.conn.as_ref().is_some_and(HttpLibConnection::is_valid_endpoint) {
             let root_url = self.settings.as_ref().map(|settings| settings.source.root_url.clone()).unwrap_or_default();
-            return Err(IoError(format!("Could not connect to {root_url}. Errors: {}", self.last_error)));
+            return Err(IoError::new(format!("Could not connect to {root_url}. Errors: {}", self.last_error)));
         }
         Ok(())
     }
@@ -339,7 +339,7 @@ pub fn load_symbol_from_part(
             }
         }
         if let Some(mut source) = original {
-            source.source_lib_id = symbol_id.clone().unwrap_or_default();
+            source.source_lib_id = symbol_id.unwrap_or_default();
             source.name = symbol_name.to_string();
             source.lib_id.item_name = symbol_name.to_string();
             source.lib_id.lib_nickname = nickname.clone();

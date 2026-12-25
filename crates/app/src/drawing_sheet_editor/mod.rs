@@ -505,10 +505,10 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let canvas = &s.canvases[SHEET];
     let cursor = match s.ui.pointer {
         Some(p) => {
-            let w = canvas.world_at([f64::from(p[0]), f64::from(p[1])]);
+            let [wx, wy] = canvas.world_at(p.map(f64::from));
             let units = s.doc.cursor.units;
             let coordinate = |v: f64| crate::shell::model::length((v * 100.0).round() as i64, units).0;
-            format!("X {}  Y {}  {}", coordinate(w[0]), coordinate(w[1]), units.short_name())
+            format!("X {}  Y {}  {}", coordinate(wx), coordinate(wy), units.short_name())
         }
         None => String::new(),
     };
@@ -519,9 +519,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     blurred || tracked || toasts_expired
 }
 
-fn world(s: &State, point: [f32; 2]) -> V2 {
-    let w = s.canvases[SHEET].world_at([f64::from(point[0]), f64::from(point[1])]);
-    V2::new(w[0].round() as i32, w[1].round() as i32)
+fn world(s: &State, [point_x, point_y]: [f32; 2]) -> V2 {
+    let [wx, wy] = s.canvases[SHEET].world_at([f64::from(point_x), f64::from(point_y)]);
+    V2::new(wx.round() as i32, wy.round() as i32)
 }
 
 fn item_at(s: &State, point: [f32; 2]) -> Option<usize> {

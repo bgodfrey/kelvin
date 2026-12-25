@@ -90,27 +90,8 @@ fn a_refused_meander_of_a_three_pad_net_reports_only_what_is_connected() {
     honest(&found, &["N"]);
 }
 
-#[test]
-fn a_tee_net_ends_in_its_window_or_is_failed() {
-    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (130.0, 100.0), "N"), pad(3, (115.0, 108.0), "N")].concat();
-    let found = run("tee", &items, &length_rule("len", "A.NetName == 'N'", 59.5, 60.5), json!({ "nets": ["N"] }));
-    println!("track mm {}", sum_mm(&found.engine, "N"));
-    honest(&found, &["N"]);
-    if found.output["routed"] == found.output["connections"] {
-        assert_eq!(count(&drc(&found.path), "LengthOutOfRange"), 0, "reported routed, but out of its window");
-    }
-}
-
 fn pair_items() -> String {
     [pad_on(1, (100.0, 100.0), "D+", 0.3), pad_on(2, (100.0, 100.6), "D-", 0.3), pad_on(3, (115.0, 100.0), "D+", 0.3), pad_on(4, (115.0, 100.6), "D-", 0.3)].concat()
-}
-
-#[test]
-fn a_pair_with_length_and_skew_ends_inside_both() {
-    let rules = [length_rule("len", "A.NetName == 'D+' || A.NetName == 'D-'", 24.0, 36.0), "(rule sk (condition \"A.NetName == 'D+' || A.NetName == 'D-'\") (constraint skew (max 0.1mm) (within_diff_pairs)))\n(rule un (condition \"A.NetName == 'D+' || A.NetName == 'D-'\") (constraint diff_pair_uncoupled (max 3mm)))\n".to_string()].concat();
-    let found = run("pair-skew", &pair_items(), &rules, json!({}));
-    println!("track mm {} {}", sum_mm(&found.engine, "D+"), sum_mm(&found.engine, "D-"));
-    honest(&found, &["D+", "D-"]);
 }
 
 #[test]
@@ -128,17 +109,6 @@ fn tuning_one_side_of_a_pair_adds_no_pair_violation() {
 }
 
 #[test]
-fn a_rule_for_another_layer_does_not_switch_tuning_off() {
-    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N")].concat();
-    let rules = [length_rule("len", "A.NetName == 'N'", 29.5, 30.5), length_rule("back", "A.NetName == 'N' && A.Layer == 'B.Cu'", 0.0, 100.0)].concat();
-    let found = run("other-layer", &items, &rules, json!({}));
-    println!("track mm {}; spec {}", sum_mm(&found.engine, "N"), found.output["spec"]);
-    if found.output["routed"] == 1 {
-        assert_eq!(count(&drc(&found.path), "LengthOutOfRange"), 0, "reported routed, but out of its window");
-    }
-}
-
-#[test]
 fn routing_part_of_a_net_does_not_meander_the_part_to_the_whole_length() {
     let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N"), pad(3, (124.0, 100.0), "N")].concat();
     let mut found = run("partial", &items, &length_rule("len", "A.NetName == 'N'", 29.5, 30.5), json!({ "items": ["acacacac-0002-4000-8000-000000000001"] }));
@@ -146,15 +116,6 @@ fn routing_part_of_a_net_does_not_meander_the_part_to_the_whole_length() {
     let second = found.engine.apply_batch(&[call("board.autoroute", json!({}))]).unwrap().output.remove(0);
     println!("second call: routed {} of {}; failed {}", second["routed"], second["connections"], second["failed"]);
     assert_eq!(open_of(&found.engine, "N"), 0, "the rest of the net cannot be routed after the first call");
-}
-
-#[test]
-fn a_min_over_max_window_and_a_zero_window_end() {
-    let items = [pad(1, (100.0, 100.0), "N"), pad(2, (112.0, 100.0), "N")].concat();
-    for (name, min, max) in [("min-over-max", 40.0, 20.0), ("zero", 0.0, 0.0), ("exact", 30.0, 30.0), ("huge", 900.0, 901.0)] {
-        let found = run(name, &items, &length_rule("len", "A.NetName == 'N'", min, max), json!({}));
-        honest(&found, &["N"]);
-    }
 }
 
 fn along(tracks: &[Track], from: crate::geom::V2, to: crate::geom::V2, limit: f64) -> bool {

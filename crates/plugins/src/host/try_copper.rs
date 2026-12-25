@@ -267,7 +267,7 @@ impl Host<'_> {
             return Err(shape(format!("there are {} candidates", candidates.len())));
         }
         if self.engine.design().board.is_none() {
-            return Err(shape("the open design has no board".to_string()));
+            return Err(shape("the open design has no board".to_owned()));
         }
         for (index, calls) in candidates.iter().enumerate() {
             if calls.is_empty() || calls.len() > MAX_CALLS {
@@ -306,7 +306,7 @@ impl Host<'_> {
         if self.engine.design().pcb().zones.is_empty() {
             return Ok(());
         }
-        let fill = [Call { command: "zone.fill".to_string(), args: json!({}) }];
+        let fill = [Call { command: "zone.fill".to_owned(), args: json!({}) }];
         let applied = self.extend(&fill, &fill, preview).map_err(|failure| Failure::new("cannot verify copper", Trial::Copper.target(), format!("the zones could not be refilled: {}", failure.cause), failure.hint))?;
         let report = applied.output.first().unwrap_or(&Value::Null);
         if report["refill_converged"] != true || !report["refused"].as_array().is_some_and(Vec::is_empty) {

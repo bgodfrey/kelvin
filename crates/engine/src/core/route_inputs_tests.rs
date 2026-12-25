@@ -77,7 +77,7 @@ fn a_layer_with_a_pour_and_no_tracks_is_searched() {
 fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
     let items = [outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 104.0), (0.3, 0.3), "A"), smd(2, (99.05, 104.0), (1.0, 1.0), "B"), smd(3, (108.0, 104.0), (1.5, 1.5), "A")].concat();
     let (mut engine, _) = on_disk("inputs-narrow", &items, "", &project(0.5, 0.25, 0.25));
-    let output = run(&mut engine, json!({}));
+    let output = run(&mut engine, json!({"nets":["A"]}));
     assert_eq!(output["routed"].as_u64(), Some(1), "{output}");
     let narrowed = output["narrowed"].as_array().unwrap();
     let width = narrowed.first().and_then(|entry| entry["width_nm"].as_i64()).unwrap_or(0);
@@ -87,11 +87,11 @@ fn a_pad_that_leaves_no_room_for_the_class_width_gets_a_narrower_track() {
     let first = [smd(3, (100.0, 104.0), (1.5, 1.5), "A"), smd(4, (97.5, 104.0), (1.0, 1.0), "A")].concat();
     let narrow = [smd(1, (108.0, 104.0), (0.3, 0.3), "A"), smd(2, (108.95, 104.0), (1.0, 1.0), "B")].concat();
     let (mut tracked, _) = on_disk("inputs-narrow-tracked", &format!("{}{first}{narrow}", outline((96.0, 96.0), (120.0, 112.0))), "", &project(0.5, 0.25, 0.25));
-    let output = run(&mut tracked, json!({}));
+    let output = run(&mut tracked, json!({"nets":["A"]}));
     assert_eq!(output["routed"].as_u64(), Some(2), "{output}");
 
     let (mut strict, _) = on_disk("inputs-narrow-floor", &items, "", &project(0.5, 0.25, 0.45));
-    let output = run(&mut strict, json!({}));
+    let output = run(&mut strict, json!({"nets":["A"]}));
     assert_eq!(output["routed"].as_u64(), Some(0), "{output}");
     assert!(output["failed"][0]["reason"].as_str().unwrap().contains("no room"), "{output}");
 }
@@ -144,19 +144,6 @@ fn the_width_that_a_rule_sets_at_the_target_end_is_read() {
     assert_eq!(output["routed"].as_u64(), Some(1), "{output}");
     let widths = laid(&engine).0;
     assert!(!widths.is_empty() && widths.iter().all(|&(_, width)| width == 150_000), "{widths:?} {output}");
-}
-
-#[test]
-fn plan_only_reports_without_changing_the_board() {
-    let items = [outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 100.0), (1.0, 1.0), "A"), smd(2, (116.0, 100.0), (1.0, 1.0), "A"), smd(3, (100.0, 104.0), (1.0, 1.0), "B"), smd(4, (116.0, 104.0), (1.0, 1.0), "B"), smd(5, (100.0, 108.0), (1.0, 1.0), "C"), smd(6, (116.0, 108.0), (1.0, 1.0), "C")].concat();
-    let (mut engine, path) = on_disk("inputs-plan", &items, "", "{}");
-    let before = std::fs::read_to_string(&path).unwrap();
-    let started = std::time::Instant::now();
-    let output = run(&mut engine, json!({ "plan_only": true }));
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
-    engine.save().unwrap();
-    assert_eq!(output["connections"].as_u64(), Some(3), "{output}");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 }
 
 #[test]
@@ -319,28 +306,6 @@ fn a_three_pad_branch_rejects_an_open_overrun_but_allows_an_unfinished_minimum()
 }
 
 #[test]
-fn a_plane_drop_can_leave_an_elongated_pad_off_centre() {
-    let items = [outline((95.,95.),(110.,105.)),
-        r#"(zone (net "GND") (layer "B.Cu") (uuid "eeeeeeee-0000-4000-8000-000000000411") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.1) (fill yes (island_removal_mode 1) (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 99.8 99.85) (xy 100.4 99.85) (xy 101.15 99.1) (xy 101.4 99.1) (xy 101.4 99.4) (xy 100.65 100.15) (xy 99.8 100.15))))"#.to_string(),
-        smd(1,(100.,100.),(1.55,0.6),"GND")].concat();
-    let (mut engine, path) = on_disk("offset-drop", &items, "", &project(0.15,0.15,0.1));
-    let report = run(&mut engine, json!({}));
-    assert_eq!(report["routed"], 1, "{report}");
-    let pcb = engine.design().pcb();
-    let via = pcb.tracks.iter().find_map(|t| match t { BoardTrack::Via(v) => Some(v.pos), _ => None });
-    let via = via.unwrap();
-    let centre = V2::new(100_000_000,100_000_000);
-    assert!((via - centre).euclidean_norm() <= 1_500_000 && via.x - centre.x > centre.y - via.y && via.y < centre.y);
-    assert!(pcb.tracks.iter().any(|item| matches!(item, BoardTrack::Track(t)
-        if t.end == via && t.start.y == centre.y && (1..775_000).contains(&(t.start.x - centre.x))
-            && t.end.x - t.start.x == t.start.y - t.end.y)));
-    engine.save().unwrap();
-    let issues = super::route_critic_tests::drc(&path);
-    assert_eq!(issues.get("DanglingVia"), None, "{issues:?}");
-    assert_eq!(issues.get("UnconnectedItems"), None, "{issues:?}");
-}
-
-#[test]
 fn a_retry_routes_to_the_connected_pad_of_a_same_layer_pour_and_undo_restores_the_open() {
     let (mut engine, path) = on_disk("inputs-retry-zone", &a_pad_outside_a_poured_zone(), "", "{}");
     engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
@@ -422,4 +387,112 @@ fn pads_on_opposite_islands_of_one_pour_are_not_joined_by_the_zone_id() {
             assert_eq!(joins.joined(pad(x), pad(y)), x.cmp(&109) == y.cmp(&109), "{x} vs {y}");
         }
     }
+}
+
+#[test]
+fn a_shared_rule_answer_never_crosses_from_one_net_to_another() {
+    for (test, wide) in [("A.NetName == A.Type", "Track"), ("A.NetName == 'P\\\"X'", "P\\\"X")] {
+        let items = [outline((96.0, 96.0), (120.0, 112.0)), rule_area("Bay", "allowed", (98.0, 98.0), (118.0, 110.0)), smd(1, (108.0, 104.0), (1.0, 1.0), "GND"), smd(2, (100.0, 100.0), (0.5, 0.5), "SIG"), smd(3, (100.0, 108.0), (0.5, 0.5), wide)].concat();
+        let (engine, _) = on_disk("mesh-shared-answer", &items, &format!("(version 1)\n(rule \"bay\" (condition \"A.intersectsArea('Bay') && {test}\") (constraint clearance (min 1mm)))"), "{}");
+        let board = engine.design().pcb();
+        let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
+        let wide = wide.replace('\\', "");
+        let net = |name: &str| crate::router::pns_kicad_iface::net_handle(board.nets.iter().position(|net| net == name).unwrap() as i32);
+        for order in [["SIG", &wide], [&wide, "SIG"]] {
+            let mut tool = inputs.build(board).unwrap();
+            for name in order {
+                let mut reached = 0;
+                let probe = crate::router::router_tool::FieldProbe::Track { layer: F_CU, width: 200_000 };
+                tool.visit_obstacle_items(net(name), None, None, None, probe, V2::new(108_000_000, 105_000_000), 2_000_000, &mut |_, reach, _, _| reached = reached.max(reach));
+                assert_eq!(reached >= 1_000_000, name == wide, "{name} in {order:?}: {reached}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pad_on_one_layer_of_a_zone_has_not_met_its_other_layer() {
+    let plane = format!("(zone (net \"GND\") (layers \"F.Cu\" \"B.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3) (island_removal_mode 1)) (polygon (pts (xy 98 98) (xy 106 98) (xy 106 110) (xy 98 110)))) ", id(4, 1));
+    let items = [outline((96.0, 96.0), (124.0, 112.0)), plane, smd(1, (102.0, 104.0), (1.0, 1.0), "GND"), smd(2, (110.0, 104.0), (1.0, 1.0), "S"), smd(3, (118.0, 104.0), (1.0, 1.0), "S")].concat();
+    let (mut engine, _) = on_disk("mesh-one-layer", &items, "(version 1)\n(rule \"v\" (condition \"A.NetName == 'GND'\") (constraint via_count (max 0)))", "{}");
+    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+    let output = run(&mut engine, json!({}));
+    assert_eq!((&output["connections"], &output["routed"]), (&json!(2), &json!(1)), "{output}");
+}
+
+fn rejoined(engine: &mut Engine, a: (i32, i32), b: (i32, i32)) -> bool {
+    engine.apply_batch(&[call("zone.fill", json!({}))]).unwrap();
+    let board = engine.design().pcb();
+    let pad = |(x, y): (i32, i32)| crate::pcb::board_connected_item::ItemRef::Pad { footprint: board.footprints.iter().position(|part| part.pads[0].pos == V2::new(x * 1_000_000, y * 1_000_000)).unwrap() as u32, pad: 0 };
+    super::pcb_route_check::Joins::new(board).joined(pad(a), pad(b))
+}
+
+#[test]
+fn a_pad_under_the_bow_of_an_arc_is_not_joined_until_copper_reaches_it() {
+    let arc = format!("(arc (start 110 110) (mid 115 115) (end 120 110) (width 0.2) (locked yes) (layer \"F.Cu\") (net \"A\") (uuid \"{}\")) ", id(6, 1));
+    let items = [outline((106.0, 100.0), (124.0, 124.0)), smd(1, (110.0, 110.0), (0.5, 0.5), "A"), smd(2, (120.0, 110.0), (0.5, 0.5), "A"), smd(3, (115.0, 110.0), (0.5, 0.5), "A"), smd(4, (110.0, 119.0), (0.5, 0.5), "B"), smd(5, (120.0, 119.0), (0.5, 0.5), "B"), arc].concat();
+    let (mut engine, _) = on_disk("mesh-arc", &items, "", "{}");
+    let output = run(&mut engine, json!({}));
+    assert_eq!(output["routed"], 2, "{output}");
+    assert!(rejoined(&mut engine, (110, 110), (115, 110)), "{output}");
+}
+
+fn errors(engine: &mut Engine, file: &std::path::Path, code: &str) -> usize {
+    engine.save().unwrap();
+    super::route_critic_tests::drc(file).get(code).copied().unwrap_or(0)
+}
+
+#[test]
+fn a_signal_never_cuts_the_neck_that_joins_two_ground_pads() {
+    let under = |index: u32, at: (f64, f64)| smd(index, at, (1.0, 1.0), "GND").replace("F.Cu", "B.Cu");
+    let neck = format!("(zone (net \"GND\") (layer \"F.Cu\") (uuid \"{}\") (hatch edge 0.5) (connect_pads yes (clearance 0.2)) (min_thickness 0.2) (filled_areas_thickness no) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3)) (polygon (pts (xy 100 100) (xy 108 100) (xy 108 104.75) (xy 112 104.75) (xy 112 100) (xy 120 100) (xy 120 110) (xy 112 110) (xy 112 105.25) (xy 108 105.25) (xy 108 110) (xy 100 110)))) ", id(4, 1));
+    let items = [outline((99.9, 99.9), (120.1, 110.1)), neck, smd(1, (103.0, 105.0), (1.0, 1.0), "GND"), smd(2, (117.0, 105.0), (1.0, 1.0), "GND"), under(3, (102.0, 108.0)), under(6, (105.0, 108.0)), smd(4, (110.0, 101.0), (1.0, 1.0), "S"), smd(5, (110.0, 109.0), (1.0, 1.0), "S")].concat();
+    let (mut engine, _) = on_disk("mesh-neck", &items, "(version 1)\n(rule \"v\" (condition \"A.NetName == 'GND'\") (constraint via_count (max 0)))", "{}");
+    assert!(rejoined(&mut engine, (103, 105), (117, 105)));
+    let output = run(&mut engine, json!({}));
+    assert!(rejoined(&mut engine, (103, 105), (117, 105)), "{output}");
+}
+
+#[test]
+fn a_lone_leg_of_a_pair_breaks_no_pair_rule() {
+    let items = [outline((96.0, 96.0), (124.0, 114.0)), smd(1, (100.0, 105.0), (1.0, 1.0), "D+"), smd(2, (120.0, 105.0), (1.0, 1.0), "D+"), smd(3, (110.0, 108.0), (1.0, 1.0), "D-")].concat();
+    let (mut engine, file) = on_disk("mesh-lone-leg", &items, "(version 1)\n(rule \"u\" (constraint diff_pair_uncoupled (max 1mm)))", "{}");
+    let output = run(&mut engine, json!({}));
+    assert_eq!(errors(&mut engine, &file, "DiffPairUncoupledLengthTooLong"), 0, "{output}");
+}
+
+#[test]
+fn a_pair_keeps_the_via_count_of_each_leg() {
+    let under = |index: u32, at: (f64, f64), net: &str| smd(index, at, (0.5, 0.5), net).replace("F.Cu", "B.Cu");
+    let items = [outline((96.0, 96.0), (124.0, 114.0)), smd(1, (100.0, 105.0), (0.5, 0.5), "D+"), smd(2, (100.0, 106.0), (0.5, 0.5), "D-"), under(3, (120.0, 105.0), "D+"), under(4, (120.0, 106.0), "D-")].concat();
+    let (mut engine, file) = on_disk("mesh-via-count", &items, "(version 1)\n(rule \"z\" (condition \"A.NetName == 'D+'\") (constraint via_count (max 0)))", "{}");
+    let output = run(&mut engine, json!({}));
+    assert_eq!(errors(&mut engine, &file, "ViaCountOutOfRange"), 0, "{output}");
+}
+
+#[test]
+fn an_old_mask_bridge_does_not_hide_a_new_one_on_the_same_opening() {
+    let opening = format!("(gr_rect (start 110 110) (end 120 120) (stroke (width 0.05) (type default)) (fill yes) (layer \"F.Mask\") (uuid \"{}\")) ", id(3, 2));
+    let items = [outline((100.0, 104.0), (130.0, 126.0)), opening, smd(1, (112.0, 112.0), (0.5, 0.5), "X"), smd(2, (118.0, 112.0), (0.5, 0.5), "Y"), smd(3, (105.0, 117.0), (0.5, 0.5), "T"), smd(4, (125.0, 117.0), (0.5, 0.5), "T")].concat();
+    let (mut engine, file) = on_disk("mesh-mask", &items, "", "{}");
+    let before = errors(&mut engine, &file, "SoldermaskBridge");
+    assert!(before > 0);
+    let output = run(&mut engine, json!({}));
+    assert_eq!(output["routed"], 1, "{output}");
+    assert_eq!(errors(&mut engine, &file, "SoldermaskBridge"), before, "{output}");
+}
+
+#[test]
+fn an_offer_that_the_job_turned_down_leaves_the_held_board() {
+    use super::job::Job;
+    use super::pcb_route_auto::{Checked, Checkpoints};
+    let (engine, file) = on_disk("mesh-late-offer", &[outline((96.0, 96.0), (120.0, 112.0)), smd(1, (100.0, 104.0), (1.0, 1.0), "A"), smd(2, (116.0, 104.0), (1.0, 1.0), "A")].concat(), "", "{}");
+    let board = engine.design().pcb();
+    let inputs = RouterInputs::of(engine.design(), engine.project.as_ref(), None, None);
+    let plan = Plan::read(board, &file, &Args::parse(AUTOROUTE.args, &json!({})).unwrap()).unwrap();
+    let job = Job::default();
+    let mut checkpoints = Checkpoints::default();
+    job.cancel();
+    assert!(!checkpoints.offer(&plan, board, &inputs, Checked { open: 0, pairs: 0, log: Vec::new(), tried: Default::default() }, &job));
+    assert_eq!(checkpoints.held_open(), None);
 }

@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/spice_model_parser.cpp.
 
-use super::SimError;
+use crate::io_error::IoError;
 use super::library::SimLibrary;
 use super::model::SimModel;
 use super::spice_grammar::{Rule, parse_unit};
@@ -14,13 +14,13 @@ fn spice_unit_selector(rule: Rule) -> bool {
     )
 }
 
-fn ako_parent<'l>(library: &'l SimLibrary, model_name: &str, ako_name: &str) -> Result<&'l SimModel, SimError> {
+fn ako_parent<'l>(library: &'l SimLibrary, model_name: &str, ako_name: &str) -> Result<&'l SimModel, IoError> {
     library
         .find_model(ako_name)
-        .ok_or_else(|| SimError(format!("Could not find parent model '{ako_name}' for \"A Kind Of\" model '{model_name}'")))
+        .ok_or_else(|| IoError::new(format!("Could not find parent model '{ako_name}' for \"A Kind Of\" model '{model_name}'")))
 }
 
-pub fn read_type(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Result<Option<Type>, SimError> {
+pub fn read_type(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Result<Option<Type>, IoError> {
     let Ok(root) = parse_unit(spice_code, "Spice_Code", spice_unit_selector) else { return Ok(Some(Type::None)) };
     let Some(node) = root.first() else { return Ok(Some(Type::None)) };
     match node.kind {
@@ -57,8 +57,8 @@ pub fn read_type(library: &SimLibrary, spice_code: &str, first_pass: bool) -> Re
     }
 }
 
-pub fn read_model(model: &mut SimModel, library: &SimLibrary, spice_code: &str) -> Result<(), SimError> {
-    let root = parse_unit(spice_code, "Spice_Code", spice_unit_selector).map_err(|e| SimError(e.what()))?;
+pub fn read_model(model: &mut SimModel, library: &SimLibrary, spice_code: &str) -> Result<(), IoError> {
+    let root = parse_unit(spice_code, "Spice_Code", spice_unit_selector).map_err(|e| IoError::new(e.what()))?;
     for node in &root {
         match node.kind {
             Rule::DotModelAko => {
@@ -78,7 +78,7 @@ pub fn read_model(model: &mut SimModel, library: &SimLibrary, spice_code: &str) 
     Ok(())
 }
 
-fn set_params(model: &mut SimModel, spice_code: &str, children: &[super::peg::Node<Rule>]) -> Result<(), SimError> {
+fn set_params(model: &mut SimModel, spice_code: &str, children: &[super::peg::Node<Rule>]) -> Result<(), IoError> {
     let mut param_name = "";
     for subnode in children {
         match subnode.kind {

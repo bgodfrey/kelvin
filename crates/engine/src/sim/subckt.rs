@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_model_subckt.cpp.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
-use super::SimError;
+use crate::io_error::IoError;
 use super::model::{ParamInfo, SimModel, SimModelPin};
 use super::spice_grammar::{Rule, parse_unit};
 
@@ -10,8 +11,8 @@ fn spice_unit_selector(rule: Rule) -> bool {
     matches!(rule, Rule::DotSubckt | Rule::ModelName | Rule::DotSubcktPinName | Rule::DotSubcktParams | Rule::Param | Rule::ParamValue)
 }
 
-pub fn read_model(model: &mut SimModel, spice_code: &str) -> Result<(), SimError> {
-    let root = parse_unit(spice_code, "from_content", spice_unit_selector).map_err(|e| SimError(e.what()))?;
+pub fn read_model(model: &mut SimModel, spice_code: &str) -> Result<(), IoError> {
+    let root = parse_unit(spice_code, "from_content", spice_unit_selector).map_err(|e| IoError::new(e.what()))?;
     for node in root.iter().filter(|node| node.is(Rule::DotSubckt)) {
         for subnode in &node.children {
             match subnode.kind {
@@ -24,14 +25,14 @@ pub fn read_model(model: &mut SimModel, spice_code: &str) -> Result<(), SimError
                     for subsubnode in &subnode.children {
                         match subsubnode.kind {
                             Rule::Param => infos.push(ParamInfo {
-                                name: subsubnode.text(spice_code).to_string(),
+                                name: Cow::Owned(subsubnode.text(spice_code).to_owned()),
                                 is_instance_param: true,
                                 is_spice_instance_param: true,
                                 ..ParamInfo::default()
                             }),
                             Rule::ParamValue => {
                                 if let Some(info) = infos.last_mut() {
-                                    info.default_value = subsubnode.text(spice_code).to_string();
+                                    info.default_value = Cow::Owned(subsubnode.text(spice_code).to_owned());
                                 }
                             }
                             _ => {}

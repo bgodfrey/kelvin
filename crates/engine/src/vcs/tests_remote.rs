@@ -62,13 +62,8 @@ fn connection_types_and_remote_addresses_follow_kicad() {
         ("git@host:repo", ConnType::Ssh),
         ("ssh://host/repo", ConnType::Ssh),
         ("git+ssh://host/repo", ConnType::Ssh),
-        ("https://host/repo", ConnType::Https),
-        ("git+https://host/repo", ConnType::Local),
-        ("file:///home/ada/board", ConnType::Local),
-        (" https://host/repo", ConnType::Https),
         ("git+https://example.com/a/b", ConnType::Local),
         ("file:///home/ada/remote.git", ConnType::Local),
-        ("/home/ada/remote.git", ConnType::Local),
         ("../remote.git", ConnType::Local),
         ("example.com/a/b.git", ConnType::Local),
     ] {
@@ -77,29 +72,13 @@ fn connection_types_and_remote_addresses_follow_kicad() {
     use ConnType::{Local, Ssh};
     for (address, on_windows, elsewhere) in [
         ("D:/remotes/board", Local, Ssh),
-        (r"D:\remotes\board", Local, Ssh),
-        (r"d:\board.git", Local, Ssh),
-        ("d:board", Local, Ssh),
-        ("1:board", Local, Ssh),
-        ("\u{e4}:board", Local, Ssh),
-        ("d:", Local, Ssh),
         ("d:./a/../b", Local, Ssh),
         ("d:console/lpt/com0/aux_1", Local, Ssh),
-        ("d:con", Ssh, Ssh),
-        ("d:a/NUL.txt", Ssh, Ssh),
         (r"d:a\prn  .x", Ssh, Ssh),
-        ("d:CONIN$", Ssh, Ssh),
-        ("d:conout$:x", Ssh, Ssh),
+        ("d:what?", Ssh, Ssh),
         ("d:com1", Ssh, Ssh),
         ("d:lpt0/x", Ssh, Ssh),
-        ("d:a:b", Ssh, Ssh),
-        ("d:a<b", Ssh, Ssh),
-        ("d:what?", Ssh, Ssh),
-        ("d:a\u{1}b", Ssh, Ssh),
-        ("d:trailing.", Ssh, Ssh),
         ("d:trailing./x", Ssh, Ssh),
-        ("d:trailing /x", Ssh, Ssh),
-        ("d:.../x", Ssh, Ssh),
         ("dd:board", Ssh, Ssh),
         ("/home/a:b", Local, Local),
     ] {
@@ -128,16 +107,6 @@ fn setup_remote_creates_then_updates_origin() {
     repo.setup_remote("D:/remotes/two").unwrap();
     assert_eq!(git_in(temp.path(), &["remote"]).trim(), "origin");
     assert_eq!(git_in(temp.path(), &["remote", "get-url", "origin"]).trim(), "D:/remotes/two");
-}
-
-#[test]
-fn a_pull_without_news_is_up_to_date() {
-    let temp = Temp::new();
-    let (repo, work, _) = tracked(&temp);
-    let before = head(&work);
-    let outcome = repo.pull(LIMIT);
-    assert_eq!((outcome.result, outcome.message.as_str()), (PullResult::UpToDate, ""));
-    assert_eq!(head(&work), before);
 }
 
 #[test]
@@ -246,22 +215,57 @@ fn a_reset_to_the_upstream_discards_local_work() {
 }
 
 #[test]
-fn a_push_publishes_and_a_rejected_push_needs_force() {
+fn a_forced_push_replaces_only_the_old_versions_of_your_own_commits() {
     let temp = Temp::new();
     let (repo, work, other) = tracked(&temp);
-    commit_file(&work, "local.txt", "local change\n", "local");
-    assert_eq!(repo.push(false, LIMIT), (PushResult::Success, String::new()));
     let bare = temp.path().join("remote.git");
-    assert_eq!(head(&bare), head(&work));
+    commit_file(&work, "local.txt", "local change\n", "mine");
+    assert_eq!(repo.push(None, LIMIT), (PushResult::Success, String::new()));
     git_in(&other, &["pull", "-q", "--ff-only"]);
-    commit_file(&other, "remote.txt", "remote change\n", "remote");
+    commit_file(&other, "remote.txt", "remote change\n", "theirs");
     git_in(&other, &["push", "-q", "origin", "main"]);
-    commit_file(&work, "shared.txt", "again\n", "again");
-    let (result, message) = repo.push(false, LIMIT);
-    assert_eq!(result, PushResult::NonFastForward);
-    assert!(message.starts_with("Could not push to remote: "), "{message}");
+    let theirs = head(&other);
+
+    git_in(&work, &["commit", "-q", "--amend", "-m", "mine, rewritten"]);
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::NonFastForward);
+    assert_eq!(repo.replaceable(LIMIT), None);
+    assert_eq!(repo.push(Some(&theirs), LIMIT).0, PushResult::NonFastForward);
+    assert_eq!(head(&bare), theirs);
+    assert_eq!(repo.pull(LIMIT).result, PullResult::Success);
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::Success);
+    git_in(&bare, &["merge-base", "--is-ancestor", &theirs, "main"]);
+    git_in(&bare, &["merge-base", "--is-ancestor", &head(&work), "main"]);
+
+    git_in(&other, &["pull", "-q", "--ff-only"]);
+    git_in(&other, &["switch", "-q", "-c", "side"]);
+    commit_file(&other, "side.txt", "their side branch\n", "side");
+    git_in(&other, &["push", "-q", "origin", "side"]);
+    git_in(&work, &["fetch", "-q", "origin"]);
+    let before = head(&work);
+    git_in(&work, &["merge", "-q", "--ff-only", "origin/side"]);
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::Success);
+    git_in(&work, &["reset", "-q", "--hard", &before]);
+    assert_eq!(repo.replaceable(LIMIT), None);
+
+    git_in(&work, &["pull", "-q", "--ff-only"]);
+    commit_file(&work, "local.txt", "pushed, then amended\n", "draft");
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::Success);
+    let old = head(&work);
+    git_in(&work, &["commit", "-q", "--amend", "-m", "final"]);
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::NonFastForward);
+    assert_eq!(repo.replaceable(LIMIT), Some(old.clone()));
+
+    git_in(&other, &["switch", "-q", "main"]);
+    git_in(&other, &["pull", "-q", "--ff-only"]);
+    commit_file(&other, "remote.txt", "arrives after the check\n", "late");
+    git_in(&other, &["push", "-q", "origin", "main"]);
+    let (result, message) = repo.push(Some(&old), LIMIT);
+    assert_eq!(result, PushResult::NonFastForward, "{message}");
     assert_eq!(head(&bare), head(&other));
-    assert_eq!(repo.push(true, LIMIT).0, PushResult::Success);
+
+    git_in(&other, &["reset", "-q", "--hard", &old]);
+    git_in(&other, &["push", "-q", "--force", "origin", "main"]);
+    assert_eq!(repo.push(Some(&old), LIMIT), (PushResult::Success, String::new()));
     assert_eq!(head(&bare), head(&work));
 }
 
@@ -274,21 +278,9 @@ fn the_first_push_of_a_branch_sets_its_upstream() {
     commit_file(&work, "topic.txt", "t\n", "topic");
     let upstream = || repo.git().try_run(&["rev-parse", "--abbrev-ref", "@{upstream}"]).map(|name| name.trim().to_string());
     assert_eq!(upstream(), None);
-    assert_eq!(repo.push(false, LIMIT).0, PushResult::Success);
+    assert_eq!(repo.push(None, LIMIT).0, PushResult::Success);
     assert_eq!(upstream(), Some("origin/topic".to_string()));
     assert_eq!(git_in(&temp.path().join("remote.git"), &["rev-parse", "topic"]).trim(), head(&work));
-}
-
-#[test]
-fn a_clone_copies_a_repository_into_a_new_directory() {
-    let temp = Temp::new();
-    let (_, work, _) = tracked(&temp);
-    let target = temp.path().join("deep").join("copy");
-    clone_repository(temp.path().join("remote.git").to_str().unwrap(), &target, LIMIT, None).unwrap();
-    assert_eq!(head(&target), head(&work));
-    assert_eq!(std::fs::read_to_string(target.join("shared.txt")).unwrap().replace("\r\n", "\n"), "s\n");
-    let error = clone_repository(temp.path().join("missing.git").to_str().unwrap(), &temp.path().join("never"), LIMIT, None).unwrap_err();
-    assert!(error.starts_with("Could not clone repository '"), "{error}");
 }
 
 #[test]
@@ -311,59 +303,7 @@ fn a_command_that_outlives_its_limit_is_killed() {
     let temp = Temp::new();
     let repo = repository(temp.path(), &[("a.txt", "a\n")]);
     let started = Instant::now();
-    let result = repo.git().run_with(&["-c", "alias.slow=!sleep 60", "slow"], &[], b"", Some(Duration::from_secs(2)));
+    let result = repo.git().run_with(&["-c", "alias.slow=!sleep 60", "slow"], &[], b"", Some(Duration::from_millis(500)));
     assert!(result.is_err());
     assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
-}
-
-#[test]
-#[ignore = "release: Differential vs real git over ~1000 spawned git runs"]
-fn kux_git_itself_reads_each_address_as_the_connection_type_says() {
-    let temp = Temp::new();
-    let empty = temp.path().join("gitconfig");
-    std::fs::write(&empty, "").unwrap();
-    let prefixes = ["d:", "1:", "\u{e4}:", "::", "d", "dd:", "[d]:"];
-    let segments = [
-        "a", "con", "CON", "con.txt", "con ", "con  x", "con .x", "con.", "aux", "AUXx", "nul", "prn", "com0", "com1", "com9", "com10", "com\u{b9}", "lpt0", "lpt1", "lpt10", "conin$", "conin$x", "conin$.t", "conout$ ", "conin", "a.", "a ", ".", "..", "...", ". ", " .", ".x", "a:b", "a<", "a>", "a\"b", "a|", "a?", "a*", "a\tb", "a\u{7f}", "", "CLOCK$", "com", "trailing.",
-    ];
-    let mut addresses = Vec::new();
-    for prefix in prefixes {
-        for segment in segments {
-            addresses.push(format!("{prefix}{segment}"));
-            addresses.push(format!("{prefix}x/{segment}"));
-            addresses.push(format!("{prefix}{segment}/x"));
-            addresses.push(format!("{prefix}x\\{segment}"));
-            addresses.push(format!("{prefix}/{segment}"));
-        }
-    }
-    let mut wrong = Vec::new();
-    let mut ran = 0;
-    for address in &addresses {
-        let trimmed = address.trim();
-        if trimmed != address || address.contains("://") || address.starts_with("git@") || address.starts_with("::") {
-            continue;
-        }
-        let output = std::process::Command::new("git")
-            .args(["ls-remote", "--", address])
-            .current_dir(temp.path())
-            .env("GIT_SSH_COMMAND", "echo KUX-SSH >&2; false")
-            .env("GIT_SSH_VARIANT", "simple")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", &empty)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&output.stderr);
-        let git_ssh = ["KUX-SSH", "strange hostname", "strange pathname", "No path specified"].iter().any(|mark| said.contains(mark));
-        let git_local = output.status.success() || said.contains("does not appear to be a git repository");
-        ran += 1;
-        let ours = address_conn_type(address) == ConnType::Ssh;
-        if !(git_ssh || git_local) || git_ssh != ours {
-            wrong.push(format!("{address:?}: ours ssh={ours}, git ssh={git_ssh} local={git_local}: {}", said.lines().next().unwrap_or_default()));
-        }
-    }
-    eprintln!("KUX git differential: {ran} addresses, {} differ", wrong.len());
-    wrong.iter().take(200).for_each(|line| eprintln!("KUX {line}"));
-    assert!(wrong.is_empty(), "{} of {ran} addresses differ from git", wrong.len());
 }

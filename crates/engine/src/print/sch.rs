@@ -54,7 +54,7 @@ pub struct SchPage {
 pub fn sch_print_plan(schematic: &Schematic, settings: &SchPrintSettings, paper: PaperSize) -> Vec<SchPage> {
     let mut sheets = schematic.hierarchy.clone();
     sort_by_page_numbers(&mut sheets);
-    let paper_iu = (mils_to_iu((paper.width_inches * 1000.0) as i32 as f64), mils_to_iu((paper.height_inches * 1000.0) as i32 as f64));
+    let paper_iu = (mils_to_iu(f64::from((paper.width_inches * 1000.0) as i32)), mils_to_iu(f64::from((paper.height_inches * 1000.0) as i32)));
     sheets
         .iter()
         .enumerate()

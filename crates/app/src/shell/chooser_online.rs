@@ -316,7 +316,7 @@ fn offer(c: &Colors, base: El, label: String, hint: &str) -> El {
     base.label(label.clone())
         .child(icon(&icons::PACKAGE, 14.0).color(c.ink_muted))
         .child(el().grow(1.0).min_w(0.0).child(Cut::Middle.text(label).font(ty::LABEL_STRONG).color(c.ink)))
-        .child(text(hint.to_owned()).font(ty::LABEL).color(c.ink_muted))
+        .child(text(hint).font(ty::LABEL).color(c.ink_muted))
 }
 
 fn result_line(c: &Colors, base: El, part: &PartData) -> El {
@@ -343,7 +343,7 @@ pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
                 .py(6.0)
                 .items_start()
                 .child(icon(&glyphs::CIRCLE_X, 14.0).color(c.error))
-                .child(col().grow(1.0).min_w(0.0).child(text(message.clone()).font(ty::LABEL).color(c.ink).wrap())),
+                .child(col().grow(1.0).min_w(0.0).child(text(message).font(ty::LABEL).color(c.ink).wrap())),
         ],
         Stage::Imported(summary) => vec![
             row()
@@ -354,9 +354,9 @@ pub fn section(s: &State, chooser: &Chooser) -> Option<El> {
                 .gap(8.0)
                 .items_start()
                 .role("status")
-                .label(summary.clone())
+                .label(summary)
                 .child(icon(&icons::CHECKS, 14.0).color(c.accent))
-                .child(col().grow(1.0).min_w(0.0).child(text(summary.clone()).font(ty::LABEL).color(c.ink_muted).wrap())),
+                .child(col().grow(1.0).min_w(0.0).child(text(summary).font(ty::LABEL).color(c.ink_muted).wrap())),
         ],
     };
     let heading = match stage {

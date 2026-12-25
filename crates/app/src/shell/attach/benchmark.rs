@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use super::{AgentMode, Asked, Event, State, about_to_write, listen};
 use crate::shell::open;
 
-fn fixture() -> Result<(State, bool), String> {
+mod person;
+
+fn fixture() -> Result<(State, bool, person::Person), String> {
     let run = std::env::current_dir().map_err(|e| e.to_string())?;
     let root = run.canonicalize().map_err(|e| e.to_string())?;
     if !rune::is_headless() || std::env::var_os(kelvin_ax::attach::TOKEN_VAR).is_some() || !std::env::temp_dir().canonicalize().is_ok_and(|temp| temp == root.join("client")) {
@@ -29,7 +31,7 @@ fn fixture() -> Result<(State, bool), String> {
         return Err(format!("expected an isolated project copy at {}", project.display()));
     }
     let mut state = State::blank();
-    state.doc.agent.mode = match job["mode"].as_str() {
+    let mode = match job["mode"].as_str() {
         None | Some("review") => AgentMode::Review,
         Some("auto") => AgentMode::ApplyThenReview,
         Some("trusted") => AgentMode::TrustedLive,
@@ -40,7 +42,11 @@ fn fixture() -> Result<(State, bool), String> {
         return Err("benchmark design is outside work".into());
     }
     state.install(opened);
-    Ok((state, accept))
+    crate::shell::agentbar::follow_project(&mut state);
+    crate::shell::agentbar::set_mode(&mut state, mode);
+    let mut person = person::Person::new(&job)?;
+    person.act(&mut state, 0)?;
+    Ok((state, accept, person))
 }
 
 fn allowed(state: &State, tool: &str) -> Result<(), String> {
@@ -68,9 +74,9 @@ pub(crate) fn serve() -> Result<(), String> {
         let _ = io::stdin().read_line(&mut String::new());
         let _ = stop.send(());
     });
-    let (mut state, accept) = fixture()?;
+    let (mut state, accept, mut person) = fixture()?;
     let listener = listen(0, None, Arc::new(|| {})).map_err(|e| format!("start private listener: {e}"))?;
-    state.agents.owners = listener.owners.clone();
+    state.agents.owners = listener.owners;
     println!("{}", json!({"port": listener.port, "token": listener.token.text()}));
     io::stdout().flush().map_err(|e| e.to_string())?;
     let mut proposals = 0;
@@ -84,16 +90,23 @@ pub(crate) fn serve() -> Result<(), String> {
                 }
                 calls += 1;
             }
+            let called = matches!(event, Event::Call(_));
             state.agent_event(event);
+            if called {
+                state.agent_events();
+                person.act(&mut state, calls)?;
+            }
         }
         state.agent_events();
         state.plugins_poll();
         state.take_plugin_run();
+        person.act(&mut state, calls)?;
         if state.doc.agent.proposal.is_some() {
             proposals += 1;
-            state.settle_proposal(accept);
+            state.settle_proposal(person.accepts(accept));
         }
     }
+    person.finish(&mut state)?;
     drop(state);
     println!("{}", json!({"calls": calls, "proposals": proposals, "decision": if accept { "accept" } else { "reject" }}));
     Ok(())

@@ -26,7 +26,7 @@ pub(super) fn mark_of(like: Option<Like>) -> &'static Icon {
 pub(super) fn mark_icon(c: &Colors, like: Option<Like>, size: f32) -> El {
     let color = match like {
         Some(Like::Claude) => crate::theme::marks::claude_mark(),
-        Some(Like::Codex | Like::Droid) => c.ink,
+        Some(Like::Codex | Like::Droid | Like::OpenCode) => c.ink,
         None => c.ink_muted,
     };
     icon(mark_of(like), size).color(color)
@@ -252,7 +252,7 @@ fn working_row(s: &State, compact: bool) -> El {
         .child(mark_button(s))
         .child(divider(c))
         .child(el().w(14.0).h(SEG_H).items_center().justify_center().child(presence_dot(c, true)))
-        .child(Cut::Tail.text(words.clone()).key("agent-step").font(ty::BODY).color(c.ink).max_lines(1).grow(1.0).min_w(0.0).help(words).role("status"))
+        .child(Cut::Tail.text(&words).key("agent-step").font(ty::BODY).color(c.ink).max_lines(1).grow(1.0).min_w(0.0).help(words).role("status"))
         .children((!compact).then(|| text(elapsed((s.ui.now - started).max(0.0) as u32)).font(ty::FIGURE).color(c.ink_muted).pr(4.0)))
         .child(history_button(s))
         .child(action_button(s, "agent-stop", "Stop", Action::StopAgent, false, compact))
@@ -283,7 +283,7 @@ fn notice_row(s: &State, line: super::Line) -> El {
         .h(SEG_H)
         .child(mark_button(s))
         .child(divider(c))
-        .child(Cut::Tail.text(words.clone()).key("agent-notice").font(ty::BODY).color(c.ink).max_lines(1).grow(1.0).min_w(0.0).help(words).role("status"))
+        .child(Cut::Tail.text(&words).key("agent-notice").font(ty::BODY).color(c.ink).max_lines(1).grow(1.0).min_w(0.0).help(words).role("status"))
         .children(action)
         .children(connect)
         .child(close_button(s))

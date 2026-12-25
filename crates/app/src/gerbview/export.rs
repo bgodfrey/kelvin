@@ -175,7 +175,7 @@ fn layer_row(s: &State, index: usize, layer: i32) -> El {
                 export.picking = Some(index);
             }
         })
-        .child(Cut::Middle.text(name.clone()).font(ty::LABEL).color(c.ink_muted).min_w(0.0).shrink())
+        .child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink_muted).min_w(0.0).shrink())
         .child(spacer())
         .child(text(label(layer)).font(ty::LABEL_STRONG).color(if exported { c.accent } else { c.ink_muted }))
 }

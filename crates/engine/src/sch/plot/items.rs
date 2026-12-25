@@ -67,13 +67,13 @@ pub fn line_bbox(line: &Line, ctx: &PlotContext) -> Box2I {
     let width = line_pen_width(line, ctx) / 2;
     let min = V2::new(line.start.x.min(line.end.x) - width, line.start.y.min(line.end.y) - width);
     let max = V2::new(line.start.x.max(line.end.x) + width + 1, line.start.y.max(line.end.y) + width + 1);
-    Box2I::new(min, V2L::new((max.x - min.x) as i64, (max.y - min.y) as i64))
+    Box2I::new(min, V2L::new(i64::from(max.x - min.x), i64::from(max.y - min.y)))
 }
 
 pub fn plot_line_with_hops<'a>(plotter: &mut dyn Plotter, line: &Line, overlapping: impl IntoIterator<Item = &'a Line>, ctx: &PlotContext) {
     let line_width = effective_pen_width(line_pen_width(line, ctx), ctx.render);
     plotter.set_current_line_width(line_width, None);
-    let arc_radius = ctx.settings.default_line_width as f64 * ctx.settings.hop_over_scale();
+    let arc_radius = f64::from(ctx.settings.default_line_width) * ctx.settings.hop_over_scale();
     let resolved = line_color(line, ctx);
     let color = Color { r: resolved.r, g: resolved.g, b: resolved.b, a: resolved.a };
     let style = line_style(line, ctx);
@@ -131,7 +131,7 @@ fn junction_diameter(junction: &Junction, ctx: &PlotContext) -> i32 {
     let mut diameter =
         if junction.diameter != 0 { junction.diameter } else { ctx.settings.junction_size(&ctx.connectivity.default_net_class) };
     if diameter != 1 {
-        diameter = diameter.max((net_class.wire_width as f64 * 1.7) as i32);
+        diameter = diameter.max((f64::from(net_class.wire_width) * 1.7) as i32);
     }
     (diameter / 2).max(1) * 2
 }
@@ -195,6 +195,6 @@ pub fn plot_bitmap(plotter: &mut dyn Plotter, bitmap: &Bitmap, background: bool,
     let Some(image) = crate::sch::wx_image::load_for_plot(&bitmap.data) else { return };
     plotter.set_color(&ctx.render.layer_color(LAYER_NOTES));
     plotter.set_current_line_width(ctx.render.default_pen_width(), None);
-    let pixel_size_iu = (1000 * super::MILS) as f64 / bitmap.ppi as f64;
+    let pixel_size_iu = f64::from(1000 * super::MILS) / f64::from(bitmap.ppi);
     plotter.plot_image(&image, bitmap.position, pixel_size_iu * bitmap.scale);
 }

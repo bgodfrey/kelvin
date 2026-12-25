@@ -1,0 +1,38 @@
+name: Native check
+
+# Daily, on the real systems: ci.yml checks macOS and Windows from Linux.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  KELVIN_COMMIT_HASH: ci
+  KELVIN_OFFLINE: "1"
+
+jobs:
+  rust:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Native workspace (macOS), os: macos-15 }
+          - { name: Native workspace (Windows), os: windows-2025 }
+    steps:
+      - name: Stop the virus scanner reading every build file
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-MpPreference -DisableRealtimeMonitoring $true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable check --locked --workspace --all-targets

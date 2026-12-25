@@ -6,6 +6,7 @@
 // KiCad runs libgit2 with its own credential callbacks. Here the `git` program runs, and the credential helper of
 // the system answers: an SSH agent, the SSH configuration, or `credential.helper`. A command never prompts.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
@@ -322,7 +323,7 @@ impl Repo {
     fn fetch_head_merge(&self) -> Option<String> {
         let path = self.git().try_run(&["rev-parse", "--git-path", "FETCH_HEAD"])?;
         let text = std::fs::read_to_string(self.workdir().join(path.trim())).ok()?;
-        text.lines().filter(|line| !line.contains("\tnot-for-merge\t")).filter_map(|line| line.split('\t').next()).last().map(str::to_string)
+        text.lines().filter(|line| !line.contains("\tnot-for-merge\t")).filter_map(|line| line.split('\t').next()).next_back().map(str::to_string)
     }
 
     pub fn pull(&self, limit: Duration) -> PullOutcome {
@@ -449,7 +450,46 @@ impl Repo {
         }
     }
 
-    pub fn push(&self, force: bool, limit: Duration) -> (PushResult, String) {
+    fn tracking_of_head(&self) -> Option<String> {
+        let branch = self.git().try_run(&["symbolic-ref", "-q", "--short", "HEAD"])?;
+        Some(format!("refs/remotes/{}/{}", self.remote_name_or_default(), branch.trim()))
+    }
+
+    pub fn replaceable(&self, limit: Duration) -> Option<String> {
+        self.fetch(limit).ok()?;
+        let tip = self.git().try_run(&["rev-parse", "--verify", "-q", &self.tracking_of_head()?])?.trim().to_string();
+        self.holds_only_rewritten(&tip).then_some(tip)
+    }
+
+    fn holds_only_rewritten(&self, tip: &str) -> bool {
+        let lines = |args: &[&str]| self.git().try_run(args).map(|text| text.lines().map(str::to_string).collect::<Vec<_>>());
+        let reflog = |name: &str| lines(&["log", "-g", "--no-show-signature", "--format=%H %gs", name, "--"]);
+        let Some(mut dropped) = lines(&["rev-list", tip, "^HEAD", "--"]).map(HashSet::<String>::from_iter) else { return false };
+        let (Some(local), Some(remote)) = (reflog("HEAD"), self.tracking_of_head().and_then(|name| reflog(&name))) else { return false };
+        let made: HashSet<&str> = local.iter().filter_map(|line| line.split_once(' ')).filter(|(_, action)| makes_a_commit(action)).map(|(commit, _)| commit).collect();
+        if dropped.is_empty() || !dropped.iter().all(|commit| made.contains(commit.as_str())) {
+            return false;
+        }
+        let seen: Vec<(&str, &str)> = remote.iter().filter_map(|line| line.split_once(' ')).collect();
+        for (at, (new, action)) in seen.iter().enumerate() {
+            if *action != "update by push" {
+                continue;
+            }
+            let before = seen.get(at + 1).map(|(old, _)| format!("^{old}"));
+            let mut args = vec!["rev-list", new];
+            args.extend(before.as_deref());
+            args.push("--");
+            for commit in lines(&args).unwrap_or_default() {
+                dropped.remove(&commit);
+            }
+            if dropped.is_empty() {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn push(&self, replace: Option<&str>, limit: Duration) -> (PushResult, String) {
         let remote = self.remote_name_or_default();
         if !self.remote_exists(&remote) {
             return (PushResult::Error, format!("Could not lookup remote '{remote}'"));
@@ -458,15 +498,19 @@ impl Repo {
             return (PushResult::Error, "Could not get repository head".to_string());
         }
         let head = self.git().try_run(&["symbolic-ref", "-q", "HEAD"]).map_or_else(|| "HEAD".to_string(), |name| name.trim().to_string());
-        let refspec = format!("{}{head}", if force { "+" } else { "" });
-        if let Err(error) = network(self.git(), &["push", &remote, &refspec], limit) {
+        let lease = match replace {
+            Some(tip) if tip.bytes().all(|byte| byte.is_ascii_hexdigit()) && self.holds_only_rewritten(tip) => Some(format!("--force-with-lease={head}:{tip}")),
+            Some(_) => return (PushResult::NonFastForward, "Could not push to remote: a forced push would remove commits that are not old versions of yours. Pull first.".to_string()),
+            None => None,
+        };
+        let mut args = vec!["push"];
+        args.extend(lease.as_deref());
+        args.extend([remote.as_str(), head.as_str()]);
+        if let Err(error) = network(self.git(), &args, limit) {
             let message = text_of(&error);
             let lower = message.to_lowercase();
-            let result = if lower.contains("non-fast-forward") || lower.contains("fetch first") || lower.contains("non-fastforwardable") || lower.contains("would not be") {
-                PushResult::NonFastForward
-            } else {
-                PushResult::Error
-            };
+            let refused = ["non-fast-forward", "fetch first", "non-fastforwardable", "would not be", "stale info"];
+            let result = if refused.iter().any(|sign| lower.contains(sign)) { PushResult::NonFastForward } else { PushResult::Error };
             return (result, format!("Could not push to remote: {message}"));
         }
         if let Some(branch) = head.strip_prefix("refs/heads/")
@@ -476,4 +520,9 @@ impl Repo {
         }
         (PushResult::Success, String::new())
     }
+}
+
+fn makes_a_commit(action: &str) -> bool {
+    let made = ["commit", "cherry-pick:", "revert:", "rebase (pick)", "rebase (reword)", "rebase (edit)", "rebase (squash)", "rebase (fixup)", "rebase (continue)"];
+    !action.to_lowercase().contains("fast-forward") && (made.iter().any(|start| action.starts_with(start)) || (action.starts_with("merge ") && action.contains("Merge made by")))
 }

@@ -289,23 +289,23 @@ impl TuningPattern {
             ),
             ("is_time_domain", Property::Bool(self.is_time_domain)),
             ("end", Property::Point(self.end)),
-            ("corner_radius_percent", Property::Number(self.corner_radius_percent as f64)),
+            ("corner_radius_percent", Property::Number(f64::from(self.corner_radius_percent))),
             ("single_sided", Property::Bool(self.single_sided)),
             ("rounded", Property::Bool(self.rounded)),
-            ("max_amplitude", mm(self.max_amplitude as f64)),
-            ("min_amplitude", mm(self.min_amplitude as f64)),
-            ("min_spacing", mm(self.spacing as f64)),
+            ("max_amplitude", mm(f64::from(self.max_amplitude))),
+            ("min_amplitude", mm(f64::from(self.min_amplitude))),
+            ("min_spacing", mm(f64::from(self.spacing))),
             ("target_length_min", mm(self.target_length.min as f64)),
             ("target_length", mm(self.target_length.opt as f64)),
             ("target_length_max", mm(self.target_length.max as f64)),
             ("target_delay_min", mm(self.target_delay.min as f64)),
             ("target_delay", mm(self.target_delay.opt as f64)),
             ("target_delay_max", mm(self.target_delay.max as f64)),
-            ("target_skew_min", mm(self.target_skew.min as f64)),
-            ("target_skew", mm(self.target_skew.opt as f64)),
-            ("target_skew_max", mm(self.target_skew.max as f64)),
-            ("last_track_width", mm(self.track_width as f64)),
-            ("last_diff_pair_gap", mm(self.diff_pair_gap as f64)),
+            ("target_skew_min", mm(f64::from(self.target_skew.min))),
+            ("target_skew", mm(f64::from(self.target_skew.opt))),
+            ("target_skew_max", mm(f64::from(self.target_skew.max))),
+            ("last_track_width", mm(f64::from(self.track_width))),
+            ("last_diff_pair_gap", mm(f64::from(self.diff_pair_gap))),
             ("last_tuning_length", mm(self.tuning_length as f64)),
             ("last_netname", text(&self.last_net_name)),
             ("override_custom_rules", Property::Bool(self.override_custom_rules)),
@@ -414,7 +414,7 @@ impl Parser<'_> {
 
 fn ptr_cmp_generators(a: &(&Generator, Lset), b: &(&Generator, Lset)) -> bool {
     if a.1 != b.1 {
-        return a.1.seq() < b.1.seq();
+        return a.1.seq().lt(b.1.seq());
     }
     a.0.uuid < b.0.uuid
 }

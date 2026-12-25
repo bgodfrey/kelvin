@@ -42,7 +42,7 @@ pub fn buttons(s: &State, key: &'static str, editor: ToolbarEditor, room: f32, g
             Slot::Spacer(width) => items.push(el().key(format!("{key}-space-{i}")).w(width.max(0) as f32).h(1.0)),
             Slot::Action(action) => {
                 let binding = s.keymap.binding(action);
-                let name = binding.name.clone();
+                let name = &binding.name;
                 let off = reason_for_action(s, action);
                 let mut button = underlined(action_button(c, format!("{key}-{}", binding.id), glyph(action), &name, size, running(action)), mark(action).unwrap_or(Color::TRANSPARENT), running(action) && mark(action).is_some()).label(name.clone());
                 button = match off {
@@ -199,7 +199,7 @@ fn tool_group(s: &State, spec: &Palette, tool: Tool, size: f32) -> El {
         None => tool_button(c, tool.key.to_owned(), tool.glyph, size, on && !open),
     };
     let underline = on && running.is_some_and(spec.creating);
-    let main = underlined(main, spec.underline, underline).label(name.clone()).help(name.clone());
+    let main = underlined(main, spec.underline, underline).label(&name).help(&name);
     let main = match tool.main {
         Some(action) => main.help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action)),
         None => main.on_press(move |s: &mut State| menu::toggle_tools(s, tool.anchor, tool.menu, running)),
@@ -218,11 +218,11 @@ fn tool_group(s: &State, spec: &Palette, tool: Tool, size: f32) -> El {
 
 fn action_tool(s: &State, spec: &Palette, action: Action, size: f32) -> El {
     let c = &s.theme.c;
-    let name = s.keymap.binding(action).name.clone();
+    let name = &s.keymap.binding(action).name;
     let shown = s.action_name(action);
     let on = spec.running == Some(action);
     underlined(action_button(c, format!("{}-{name}", spec.prefix), (spec.glyph)(action), &shown, size, on), spec.underline, on && (spec.creating)(action))
-        .label(shown.clone())
+        .label(&shown)
         .help(shown)
         .help_keys(s.keymap.caps(action))
         .on_press(move |s: &mut State| s.run(action))

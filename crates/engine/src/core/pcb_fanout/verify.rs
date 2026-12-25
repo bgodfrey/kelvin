@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::fab::stitch::{self, Setting};
@@ -26,7 +27,7 @@ pub(super) struct Counted {
 pub(super) struct Verdict {
     pub units: Vec<Addition>,
     pub board: Board,
-    pub rejected: Vec<(ItemRef, String)>,
+    pub rejected: Vec<(ItemRef, Cow<'static, str>)>,
     pub counted: Option<Counted>,
 }
 
@@ -90,10 +91,10 @@ fn a_new_clearance_issue_cannot_replace_a_resolved_one_at_the_same_count() {
     assert_eq!(new_findings(&[issue(1), issue(3), issue(4)], &after), [&after[1], &after[2]]);
 }
 
-fn blamed(units: &[Addition], caused: &[&Violation]) -> BTreeMap<usize, String> {
+fn blamed(units: &[Addition], caused: &[&Violation]) -> BTreeMap<usize, Cow<'static, str>> {
     let mut blamed = BTreeMap::new();
     for violation in caused {
-        let why = || format!("DRC refuses the addition: {}", violation.code.title());
+        let why = || Cow::Owned(format!("DRC refuses the addition: {}", violation.code.title()));
         let named: Vec<usize> = units.iter().enumerate().filter(|(_, unit)| unit.items().any(|item| violation.items.contains(&item.uuid()))).map(|(at, _)| at).collect();
         if !named.is_empty() {
             for at in named {
@@ -121,12 +122,12 @@ pub(super) fn settle(context: &Context, base: Board, refused_before: &[Kiid], co
     let open_before = connections(&base);
     let unchanged = Counted { violations: (before.len(), before.len()), unconnected: (total(&open_before.open), total(&open_before.open)) };
     let mut rounds = 0;
-    let gave_up = loop {
+    let gave_up: Cow<'static, str> = loop {
         if units.is_empty() {
             return Ok(Verdict { units, board: base, rejected, counted: Some(unchanged) });
         }
         if rounds == ROUNDS {
-            break "each check found a new problem".to_string();
+            break "each check found a new problem".into();
         }
         rounds += 1;
         context.running()?;
@@ -134,29 +135,29 @@ pub(super) fn settle(context: &Context, base: Board, refused_before: &[Kiid], co
         candidate.tracks.extend(units.iter().flat_map(Addition::items));
         let filled = context.refill(&mut candidate)?;
         if !filled.refill_converged || filled.refused.iter().any(|zone| !refused_before.contains(zone)) {
-            break "a zone could not be refilled around the additions".to_string();
+            break "a zone could not be refilled around the additions".into();
         }
         let after = broken(&candidate, &setting);
         let caused = new_findings(&before, &after);
         let mut refused = blamed(&units, &caused);
         if refused.is_empty() {
             if let Some(violation) = caused.first() {
-                break format!("a new violation away from the additions: {}", violation.code.title());
+                break format!("a new violation away from the additions: {}", violation.code.title()).into();
             }
             let reach = Reach::new(&candidate, context.reach);
             if covered.iter().any(|&pad| !reach.covered(pad)) {
-                break "a pad that reaches its plane now would lose it".to_string();
+                break "a pad that reaches its plane now would lose it".into();
             }
             let missed: BTreeSet<usize> = (0..units.len()).filter(|&at| !reach.covered(units[at].pad)).collect();
-            refused = missed.into_iter().map(|at| (at, "the addition does not reach the filled plane".to_string())).collect();
+            refused = missed.into_iter().map(|at| (at, "the addition does not reach the filled plane".into())).collect();
         }
         if refused.is_empty() {
             let open_after = connections(&candidate);
             if split(&open_before, &open_after) {
-                break "the refill would separate previously connected pads".to_string();
+                break "the refill would separate previously connected pads".into();
             }
             if open_after.open.iter().any(|(net, &open)| open > open_before.open.get(net).copied().unwrap_or(0)) {
-                break "the refill would leave more connections open".to_string();
+                break "the refill would leave more connections open".into();
             }
             let counted = Counted { violations: (before.len(), after.len()), unconnected: (total(&open_before.open), total(&open_after.open)) };
             return Ok(Verdict { units, board: candidate, rejected, counted: Some(counted) });
@@ -165,6 +166,6 @@ pub(super) fn settle(context: &Context, base: Board, refused_before: &[Kiid], co
             rejected.push((units.remove(at).pad, why));
         }
     };
-    rejected.extend(units.drain(..).map(|unit| (unit.pad, format!("nothing was added: {gave_up}"))));
+    rejected.extend(units.drain(..).map(|unit| (unit.pad, format!("nothing was added: {gave_up}").into())));
     Ok(Verdict { units, board: base, rejected, counted: Some(unchanged) })
 }

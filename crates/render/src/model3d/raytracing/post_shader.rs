@@ -79,7 +79,7 @@ impl PostShaderSsao {
         self.shadow_att_factor[self.index(x, y)]
     }
 
-    fn ao_ff(&self, shader_pos: [i32; 2], ddiff: Vec3, cnorm: Vec3, shadow_at_sample_pos: f32, shadow_at_center_pos: f32, c1: i32, c2: i32) -> f32 {
+    fn ao_ff(&self, [shader_pos_x, shader_pos_y]: [i32; 2], ddiff: Vec3, cnorm: Vec3, shadow_at_sample_pos: f32, shadow_at_center_pos: f32, c1: i32, c2: i32) -> f32 {
         let shadow_gain = 0.60;
         let ao_gain = 1.0;
         let shadow_factor_at_sample = (1.0 - shadow_at_sample_pos) * shadow_gain;
@@ -89,8 +89,8 @@ impl PostShaderSsao {
         if rd < 2.0 && rd > f32::EPSILON {
             let vv = normalize(ddiff);
             let att_dist_factor = 1.0 / (rd * rd * 8.0 + 1.0);
-            let vr = [shader_pos[0] + c1, shader_pos[1] + c2];
-            let mut sampled_normal_factor = dot(self.normal_at(vr[0], vr[1]), cnorm).max(0.0);
+            let [vr_x, vr_y] = [shader_pos_x + c1, shader_pos_y + c2];
+            let mut sampled_normal_factor = dot(self.normal_at(vr_x, vr_y), cnorm).max(0.0);
             sampled_normal_factor = (1.0 - sampled_normal_factor * sampled_normal_factor).max(0.0);
             let shadow_att_dist_factor = (rd * 5.0 - 0.25).min(1.0).max(0.0);
             let shadow_att_factor = (sampled_normal_factor + shadow_att_dist_factor).min(1.0);
@@ -104,13 +104,13 @@ impl PostShaderSsao {
         return_value
     }
 
-    fn gi_ff(&self, shader_pos: [i32; 2], ddiff: Vec3, cnorm: Vec3, shadow: f32, c1: i32, c2: i32) -> f32 {
+    fn gi_ff(&self, [shader_pos_x, shader_pos_y]: [i32; 2], ddiff: Vec3, cnorm: Vec3, shadow: f32, c1: i32, c2: i32) -> f32 {
         if ddiff[0] > f32::EPSILON || ddiff[1] > f32::EPSILON || ddiff[2] > f32::EPSILON {
             let vv = normalize(ddiff);
             let rd = length(ddiff);
-            let vr = [shader_pos[0] + c1, shader_pos[1] + c2];
+            let [vr_x, vr_y] = [shader_pos_x + c1, shader_pos_y + c2];
             let att_dist_factor = 1.0 / (rd * rd + 1.0);
-            return (dot(self.normal_at(vr[0], vr[1]), scale(vv, -1.0)).clamp(0.0, 1.0) * dot(cnorm, vv).clamp(0.0, 1.0) * att_dist_factor) * (0.03 + shadow) * 3.0;
+            return (dot(self.normal_at(vr_x, vr_y), scale(vv, -1.0)).clamp(0.0, 1.0) * dot(cnorm, vv).clamp(0.0, 1.0) * att_dist_factor) * (0.03 + shadow) * 3.0;
         }
         0.0
     }
@@ -131,18 +131,18 @@ impl PostShaderSsao {
         let mut ao = 0.0;
         let mut gi = [0.0f32; 3];
         const LIMIT: [i32; ROUNDS] = [0x01, 0x03, 0x03];
-        for i in 0..ROUNDS {
-            let pw = rng.rand() & LIMIT[i];
-            let ph = rng.rand() & LIMIT[i];
-            let npw = ((pw + i as i32) as f32 * cdepth) as i32 + (i as i32 + 1);
-            let nph = ((ph + i as i32) as f32 * cdepth) as i32 + (i as i32 + 1);
+        for (i, limit) in (0..).zip(LIMIT) {
+            let pw = rng.rand() & limit;
+            let ph = rng.rand() & limit;
+            let npw = ((pw + i) as f32 * cdepth) as i32 + (i + 1);
+            let nph = ((ph + i) as f32 * cdepth) as i32 + (i + 1);
             let offsets = [(npw, nph), (npw, -nph), (-npw, nph), (-npw, -nph), (pw, nph), (pw, -nph), (npw, ph), (-npw, ph)];
             for (dx, dy) in offsets {
-                let at = [shader_pos[0] + dx, shader_pos[1] + dy];
-                let ddiff = sub(self.position_at(at[0], at[1]), p);
-                let shadow_at = self.shadow_factor_at(at[0], at[1]);
+                let [at_x, at_y] = [shader_pos[0] + dx, shader_pos[1] + dy];
+                let ddiff = sub(self.position_at(at_x, at_y), p);
+                let shadow_at = self.shadow_factor_at(at_x, at_y);
                 ao += self.ao_ff(shader_pos, ddiff, n, shadow_at, shadow_at0, dx, dy);
-                let curve = PostShaderSsao::gi_color_curve_shade(self.color_at(at[0], at[1]));
+                let curve = PostShaderSsao::gi_color_curve_shade(self.color_at(at_x, at_y));
                 gi = add(gi, scale(curve, self.gi_ff(shader_pos, ddiff, n, shadow_at, dx, dy)));
             }
         }
@@ -165,16 +165,16 @@ impl PostShaderSsao {
         [pick(0), pick(1), pick(2), input_color[3].max((shade_color[0] + shade_color[1] + shade_color[2]) / 3.0)]
     }
 
-    pub fn blur(&self, shader_pos: [i32; 2]) -> Vec3 {
-        let d_center = self.depth_at(shader_pos[0], shader_pos[1]);
+    pub fn blur(&self, [shader_pos_x, shader_pos_y]: [i32; 2]) -> Vec3 {
+        let d_center = self.depth_at(shader_pos_x, shader_pos_y);
         let mut shaded_out = [0.0f32; 3];
         let mut total_weight = 1.0;
         for y in -3..3 {
             for x in -3..3 {
-                let idx = self.index(shader_pos[0] + x, shader_pos[1] + y);
+                let idx = self.index(shader_pos_x + x, shader_pos_y + y);
                 let s = self.shaded_buffer[idx];
                 if !(x == 0 && y == 0) {
-                    let d = self.depth_at(shader_pos[0] + x, shader_pos[1] + y);
+                    let d = self.depth_at(shader_pos_x + x, shader_pos_y + y);
                     let depth_att = (d_center - d) * d_center * 25.0;
                     let depth_att_sqr = depth_att * depth_att;
                     let weight = ((1.0 / (depth_att_sqr + 1.0)) - 0.02 * depth_att_sqr).max(0.0);

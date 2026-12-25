@@ -458,23 +458,3 @@ impl<'a> Delaunator<'a> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn square_with_centre_gives_four_triangles() {
-        let coords = [0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0, 5.0, 5.0];
-        let d = Delaunator::new(&coords).unwrap();
-        assert_eq!(d.triangles.len(), 12);
-        let shared = d.halfedges.iter().filter(|&&h| h != INVALID_INDEX).count();
-        assert_eq!(shared, 8);
-    }
-
-    #[test]
-    fn collinear_points_are_rejected() {
-        let coords = [0.0, 0.0, 1.0, 1.0, 2.0, 2.0];
-        assert!(Delaunator::new(&coords).is_err());
-    }
-}

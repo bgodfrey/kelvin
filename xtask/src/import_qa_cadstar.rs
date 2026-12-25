@@ -112,7 +112,7 @@ fn qa_checks(ref_root: &Path) -> Vec<String> {
     let dir = ref_root.join("qa/data/pcbnew/plugins/cadstar");
     let library = dir.join("lib/footprint-with-thermal-pad.cpa");
     match pcb_io::load_library(&library, &mut WxLog::default()) {
-        Err(e) => failures.push(format!("library load: {}", e.0)),
+        Err(e) => failures.push(format!("library load: {e}")),
         Ok(footprints) => {
             let pretty = dir.join("lib/footprint-with-thermal-pad.pretty");
             for footprint in &footprints {

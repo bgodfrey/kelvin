@@ -226,7 +226,7 @@ pub fn plot(
         reporter.report("No layers selected for plotting.", Severity::Error);
         return false;
     }
-    let existing_page_info = loaded.board.page.clone();
+    let existing_page_info = loaded.board.page;
     let existing_aux_origin = loaded.board.design.aux_origin;
     let fit_page_to_board = plot_opts.plot_format() == PlotFormat::Svg && plot_opts.svg_fit_page_to_board;
     if fit_page_to_board {

@@ -25,7 +25,7 @@ pub(super) struct Sheets<'a> {
 }
 
 impl<'a> Sheets<'a> {
-    fn new(loaded: &'a LoadedSchematic) -> Sheets<'a> {
+    pub(super) fn new(loaded: &'a LoadedSchematic) -> Sheets<'a> {
         let settings = loaded.project.as_ref().map_or_else(DrawingSettings::default, |project| DrawingSettings::from_project(|key| project.get(key).and_then(|value| value.as_f64())));
         Sheets { loaded, settings }
     }
@@ -43,7 +43,7 @@ impl<'a> Sheets<'a> {
         self.loaded.schematic.hierarchy.iter().filter(move |sheet| sheet.screen == screen).map(|sheet| &sheet.path)
     }
 
-    fn reference(&self, screen: usize, symbol: &Symbol) -> String {
+    pub(super) fn reference(&self, screen: usize, symbol: &Symbol) -> String {
         self.paths(screen)
             .find_map(|path| symbol.instance(path))
             .map(|instance| instance.reference.clone())
@@ -116,7 +116,7 @@ fn pair_sheets(before: &Sheets, after: &Sheets) -> Vec<SheetPair> {
     pairs
 }
 
-fn field_text(symbol: &Symbol, id: FieldId) -> &str {
+pub(super) fn field_text(symbol: &Symbol, id: FieldId) -> &str {
     symbol.fields.iter().find(|field| field.id == id).map_or("", |field| field.text.text.as_str())
 }
 
@@ -317,8 +317,7 @@ impl Pairing<'_, '_> {
         if a.text.angle != b.text.angle || a.text.h_align != b.text.h_align {
             props.push(Property::new("orientation", "", ""));
         }
-        let values = |label: &Label| label.fields.iter().map(|field| (field.display_name(), field.text.text.clone())).collect::<Vec<_>>();
-        if values(a) != values(b) {
+        if !a.fields.iter().map(|field| (field.display_name(), &field.text.text)).eq(b.fields.iter().map(|field| (field.display_name(), &field.text.text))) {
             props.push(Property::new("fields", "", ""));
         }
         let motion = (a.text.pos != b.text.pos).then_some(Motion { from: a.text.pos, to: b.text.pos, turn: 0.0, flipped: false });
@@ -389,7 +388,7 @@ impl Pairing<'_, '_> {
         if let (Some(from), Some(to)) = (position(was), position(is))
             && from != to
         {
-            let mut moved = old.clone();
+            let mut moved = old;
             move_item(&mut moved, to - from);
             if moved == new {
                 change.status = Status::Moved;

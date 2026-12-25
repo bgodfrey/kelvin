@@ -68,6 +68,10 @@ To check an existing fabrication folder (including one exported from another too
 
 Switch to the **Gerber** viewer before ordering to check the generated files. Use **File > Open Autodetected File(s)...**, **Open Gerber Job File...**, or **Open Zip Archive File...** to load them, and **Export to PCB Editor...** to send loaded layers to a board. The Gerber viewer's shortcuts are listed in [Keyboard shortcuts](keyboard-shortcuts.md).
 
+A file in a zip that has the wrong checksum is reported as a warning, because the layer may be damaged. EasyEDA zips are checked in the same way.
+
+An agent or script can also read a folder or zip of Gerber and drill files as a circuit, with its pads, holes and nets, and import it as a new board (`kelvin.fab.read` and `kelvin.import`). Zones come back as filled copper shapes. Without the X2 names in the files, parts and nets have no names. Check the imported board's rules, because it starts with default rules.
+
 ## Assembly files
 
 - **Interactive HTML BOM:** Open the command palette (`Ctrl+K`) and run **Interactive Assembly BOM**, or run `kelvin pcb ibom board.kicad_pcb`. It writes one offline HTML file (`board-bom.html` beside the board by default) with the BOM beside front and back board views, search, pin 1 marks, and check boxes. Pass `--tracks` to draw outer tracks and vias, and `-o FILE.html` to name the output file.
@@ -91,6 +95,6 @@ Run `kelvin pcb stackup --list` to list the available board-house stack-ups. Run
 | Turntable | | `kelvin pcb render --studio --turntable 120 BOARD` (writes an MP4 when `ffmpeg` is on your `PATH`) |
 | Blender | **Open in Blender** plugin from the command palette | |
 
-The **3D** viewer and 3D exports use the 3D models present on your machine. Run `kelvin pcb models BOARD` to list models referenced by the board that are missing, and add `--fetch` to download missing ones from KiCad's model library. Kelvin verifies downloaded files against the library's SHA-256 and size and stores them in Kelvin's own cache, not inside your project.
+The **3D** viewer and 3D exports use the 3D models present on your machine, and the STEP models that a board or footprint embeds. Run `kelvin pcb models BOARD` to list models referenced by the board that are missing, and add `--fetch` to download missing ones from KiCad's model library. Kelvin verifies downloaded files against the library's SHA-256 and size and stores them in Kelvin's own cache, not inside your project.
 
 Additional KiCad exports live under **File > Export**: Specctra DSN, GenCAD, VRML, IDFv3, Footprint Association (.cmp) File, Hyperlynx, and Footprints. **File > Import** supports Netlist, Specctra Session, and Graphics.

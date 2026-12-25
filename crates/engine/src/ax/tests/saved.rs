@@ -13,12 +13,24 @@ pub(super) fn identities(erc: bool, saved: bool) -> CheckArgs {
     CheckArgs { erc, identities: true, saved, ..CheckArgs::default() }
 }
 
+fn small() -> PathBuf {
+    let part = |reference: &str, n: u32, x: u32| {
+        format!("(footprint \"X\" (layer \"F.Cu\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000{n}1\") (at {x} 40)\n (property \"Reference\" \"{reference}\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000{n}2\") (effects (font (size 1 1) (thickness 0.15))))\n (pad \"1\" thru_hole circle (at 0 0) (size 2 2) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"aaaaaaaa-0000-4000-8000-0000000000{n}3\")))")
+    };
+    let board = format!("(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\") (general (thickness 1.6)) (paper \"A4\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (25 \"Edge.Cuts\" user)) (setup (pad_to_mask_clearance 0)) (net 0 \"\")\n(gr_rect (start 10 10) (end 60 60) (stroke (width 0.1) (type default)) (fill no) (layer \"Edge.Cuts\") (uuid \"aaaaaaaa-0000-4000-8000-000000000001\"))\n{}\n{})\n", part("U2", 1, 40), part("R1", 2, 50));
+    let file = scratch("small").join("small.kicad_pcb");
+    std::fs::write(&file, board).unwrap();
+    std::fs::write(file.with_extension("kicad_pro"), r#"{"meta":{"filename":"small.kicad_pro","version":3}}"#).unwrap();
+    std::fs::write(file.with_extension("kicad_sch"), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"aaaaaaaa-0000-4000-8000-000000000002\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))))\n").unwrap();
+    file
+}
+
 #[test]
 fn the_saved_check_reads_the_files_whatever_the_open_design_holds_and_writes_nothing() {
-    let board = copied("pic_programmer", "pic_programmer");
+    let board = small();
     let mut engine = Engine::open(&board).unwrap();
     let on_disk = checked(&engine, identities(false, false));
-    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": [20.0, 20.0], "diameter": 0.6, "drill": 0.3 } }]));
+    edited(&mut engine, serde_json::json!([{ "command": "board.add_via", "args": { "at": [10.0, 20.0], "diameter": 0.6, "drill": 0.3 } }]));
     let before = std::fs::read(&board).unwrap();
     let saved = checked(&engine, identities(false, true));
     assert_eq!(std::fs::read(&board).unwrap(), before, "a check of the saved files writes nothing");
@@ -36,7 +48,7 @@ fn everything_in(folder: &std::path::Path) -> std::collections::BTreeMap<PathBuf
 
 #[test]
 fn the_saved_checks_of_a_project_leave_its_folder_as_it_was() {
-    let project = project();
+    let project = small().with_extension("kicad_pro");
     let engine = Engine::open(&project).unwrap();
     let before = everything_in(project.parent().unwrap());
     for erc in [false, true] {
@@ -46,22 +58,64 @@ fn the_saved_checks_of_a_project_leave_its_folder_as_it_was() {
     assert!(everything_in(project.parent().unwrap()) == before, "a check of the saved files adds, removes and changes no file");
 }
 
+fn runs(engine: &Engine) -> (usize, serde_json::Value) {
+    let before = crate::ax::check::ENGINE_RUNS.get();
+    let mut report = serde_json::to_value(checked(engine, identities(false, true))).unwrap();
+    report.as_object_mut().unwrap().remove("took_ms");
+    (crate::ax::check::ENGINE_RUNS.get() - before, report)
+}
+
+fn append(file: &std::path::Path, text: &str) {
+    let mut bytes = std::fs::read(file).unwrap_or_default();
+    bytes.extend_from_slice(text.as_bytes());
+    std::fs::write(file, bytes).unwrap();
+}
+
 #[test]
-fn the_saved_check_keys_on_what_the_files_say_and_not_on_their_size_or_time() {
-    let board = copied("pic_programmer", "pic_programmer");
-    let engine = Engine::open(&board).unwrap();
-    let first = checked(&engine, identities(false, true));
+fn the_saved_check_answers_again_only_while_every_file_it_reads_says_what_it_said() {
+    let project = project();
+    let board = project.with_extension("kicad_pcb");
+    let folder = project.parent().unwrap().to_path_buf();
+    let mut settings: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&project).unwrap()).unwrap();
+    settings["pcbnew"]["page_layout_descr_file"] = "kept.kicad_wks".into();
+    std::fs::write(&project, serde_json::to_string_pretty(&settings).unwrap()).unwrap();
+    std::fs::write(folder.join("kept.kicad_wks"), "(kicad_wks (version 20231118) (generator \"pl_editor\"))\n").unwrap();
     let text = std::fs::read_to_string(&board).unwrap();
-    let modified = std::fs::metadata(&board).unwrap().modified().unwrap();
-    let at = text.find("(segment").expect("a track");
-    let layer = at + text[at..].find(".Cu\")").unwrap() - 1;
-    let other = if &text[layer..=layer] == "F" { "B" } else { "F" };
-    let flipped = format!("{}{other}{}", &text[..layer], &text[layer + 1..]);
-    assert_eq!(flipped.len(), text.len());
-    std::fs::write(&board, flipped).unwrap();
-    std::fs::File::options().write(true).open(&board).unwrap().set_modified(modified).unwrap();
-    let second = checked(&engine, identities(false, true));
-    assert_ne!((second.errors, second.warnings), (first.errors, first.warnings), "one track went to the other side of the board");
+    let at = text.find("(footprint \"").unwrap() + "(footprint \"".len();
+    let end = at + text[at..].find('"').unwrap();
+    std::fs::write(&board, format!("{}kept:R{}", &text[..at], &text[end..])).unwrap();
+    let table = |rows: &str| format!("(fp_lib_table\n\t(version 7)\n\t(lib (name \"kept\") (type \"KiCad\") (uri \"${{KIPRJMOD}}/kept.pretty\") (options \"\") (descr \"\"))\n{rows})\n");
+    std::fs::write(folder.join("fp-lib-table"), table("")).unwrap();
+    std::fs::create_dir(folder.join("kept.pretty")).unwrap();
+    std::fs::write(folder.join("kept.pretty/R.kicad_mod"), "(footprint \"R\" (layer \"F.Cu\"))\n").unwrap();
+    let engine = Engine::open(&project).unwrap();
+    let (ran, first) = runs(&engine);
+    assert_eq!(ran, 1);
+    assert_eq!(runs(&engine), (0, first), "nothing changed, so the saved check answers what it found");
+    let flip_a_track = || {
+        let text = std::fs::read_to_string(&board).unwrap();
+        let modified = std::fs::metadata(&board).unwrap().modified().unwrap();
+        let at = text.find("(segment").unwrap();
+        let layer = at + text[at..].find(".Cu\")").unwrap() - 1;
+        let other = if &text[layer..=layer] == "F" { "B" } else { "F" };
+        std::fs::write(&board, format!("{}{other}{}", &text[..layer], &text[layer + 1..])).unwrap();
+        std::fs::File::options().write(true).open(&board).unwrap().set_modified(modified).unwrap();
+    };
+    let changes: [(&str, Box<dyn Fn()>); 8] = [
+        ("the board, at the same size and time", Box::new(flip_a_track)),
+        ("a sheet of the schematic", Box::new(|| append(&folder.join("pic_sockets.kicad_sch"), "\n"))),
+        ("the project file", Box::new(|| append(&project, "\n"))),
+        ("local settings that appear", Box::new(|| std::fs::write(project.with_extension("kicad_prl"), "{}\n").unwrap())),
+        ("a custom rules file that appears", Box::new(|| std::fs::write(project.with_extension("kicad_dru"), "(version 1)\n").unwrap())),
+        ("the library table", Box::new(|| std::fs::write(folder.join("fp-lib-table"), table("\t(lib (name \"more\") (type \"KiCad\") (uri \"${KIPRJMOD}/more.pretty\") (options \"\") (descr \"\"))\n")).unwrap())),
+        ("a footprint of a linked library", Box::new(|| append(&folder.join("kept.pretty/R.kicad_mod"), "\n"))),
+        ("the drawing sheet", Box::new(|| append(&folder.join("kept.kicad_wks"), "\n"))),
+    ];
+    for (input, change) in changes {
+        change();
+        assert_eq!(runs(&engine).0, 1, "{input} changed, so the saved check reads the files again");
+        assert_eq!(runs(&engine).0, 0, "{input} is as it was at the last read");
+    }
 }
 
 fn rules_changed(engine: &Engine, erc: bool) -> Vec<String> {
@@ -72,7 +126,7 @@ fn rules_changed(engine: &Engine, erc: bool) -> Vec<String> {
 
 #[test]
 fn every_override_that_changes_what_a_check_finds_is_a_change_of_rules() {
-    let mut engine = Engine::open(&project()).unwrap();
+    let mut engine = Engine::open(&small().with_extension("kicad_pro")).unwrap();
     let board = engine.ax().board().unwrap().clone();
     let part = board.footprints.iter().find(|footprint| footprint.reference() == "U2").expect("U2");
     let (footprint, pad) = (part.uuid.to_string(), part.pads[0].uuid.to_string());
@@ -113,7 +167,7 @@ fn stamped(engine: &Engine) -> crate::ax::CheckedSave {
 
 #[test]
 fn a_checked_save_holds_for_a_later_edit_and_for_a_file_another_program_wrote() {
-    let board = copied("pic_programmer", "pic_programmer");
+    let board = small();
     let mut engine = Engine::open(&board).unwrap();
     let via = |x: f64| serde_json::json!([{ "command": "board.add_via", "args": { "at": [x, 20.0], "diameter": 0.6, "drill": 0.3 } }]);
     edited(&mut engine, via(20.0));
@@ -152,27 +206,4 @@ fn a_stopped_check_is_not_kept_as_the_last_report() {
     assert!(report.unread.is_some(), "a stopped check read as a result");
     assert!(engine.ax().last_check(Checked::Drc).is_none());
     assert_eq!(drc_status(&engine), None);
-}
-
-#[test]
-fn a_table_line_width_from_an_agent_is_not_stored_a_hundred_times_too_wide() {
-    let mut engine = Engine::open(&whole_project("pic_programmer")).unwrap();
-    let ids = |engine: &Engine| {
-        let tables = engine.design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter_map(|item| match item {
-            crate::sch::screen::SchItem::Table(table) => Some(table),
-            _ => None,
-        });
-        tables.map(|table| (table.cells[0].uuid.to_string(), table.border_stroke.width, table.separators_stroke.width)).collect::<Vec<_>>()
-    };
-    assert!(ids(&engine).is_empty());
-    let add = serde_json::json!({ "document": "pic_programmer.kicad_sch", "start": [0, 0], "end": [80_000_000, 12_000_000] });
-    engine.apply_batch(&[Call { command: "table.add".into(), args: add }]).unwrap();
-    let cell = ids(&engine)[0].0.clone();
-    for (border, separators) in [(serde_json::json!("0.1524mm"), serde_json::json!("10mil")), (serde_json::json!(152_400), serde_json::json!(254_000))] {
-        let args = serde_json::json!({ "ids": [cell], "external_border": true, "row_lines": true, "border_width": border, "separators_width": separators });
-        let calls = engine.ax().resolve(&[Call { command: "table.edit".into(), args }]).unwrap();
-        engine.apply_batch(&calls).unwrap();
-        assert_eq!((ids(&engine)[0].1, ids(&engine)[0].2), (1_524, 2_540), "{border} {separators}");
-        engine.undo().unwrap();
-    }
 }

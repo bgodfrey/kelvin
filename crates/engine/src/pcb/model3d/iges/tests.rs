@@ -58,7 +58,7 @@ fn a_plate_with_a_round_hole_has_the_hole_and_the_wall_of_a_rational_cylinder() 
         let radius = (position[0] - 1.0).hypot(position[1] - 0.5);
         assert!((radius - 2.0).abs() < 0.01, "{radius}");
     }
-    let top_area: f32 = model.meshes.iter().filter(|mesh| model.materials[mesh.material_idx as usize].diffuse == [0.6; 3]).map(|mesh| mesh_area_facing_up(mesh)).sum();
+    let top_area: f32 = model.meshes.iter().filter(|mesh| model.materials[mesh.material_idx as usize].diffuse == [0.6; 3]).map(mesh_area_facing_up).sum();
     let expected = 10.0 * 8.0 - std::f32::consts::PI * 4.0;
     assert!((top_area - 4.0 * expected).abs() < 0.05 * expected, "{top_area}");
 }

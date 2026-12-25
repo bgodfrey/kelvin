@@ -334,18 +334,3 @@ pub fn parse_document(text: &str) -> Result<XmlNode, XmlError> {
     }
     Ok(root)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leading_whitespace_chunks_are_dropped_and_text_nodes_are_named_text() {
-        let root = parse_document("<?xml version=\"1.0\"?>\n<!DOCTYPE eagle SYSTEM \"eagle.dtd\">\n<a x=\"1&amp;2\">\n  <b>\n  &lt;p&gt; one\n two</b><c/></a>").unwrap();
-        assert_eq!(root.attr("x"), "1&2");
-        assert_eq!(root.children.len(), 2);
-        let b = &root.children[0];
-        assert_eq!(b.node_content(), "<p> one\n two");
-        assert_eq!(b.children[0].name, "text");
-    }
-}

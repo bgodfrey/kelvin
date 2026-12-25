@@ -33,7 +33,7 @@ fn merge_field(given: &bt::Field, id: FieldId, field: &mut Field) -> Result<(), 
         return Ok(());
     }
     let angle = field.text.base.angle;
-    unpack_field(&bt::Field { id: Some(bt::FieldId { id: id as i32 }), ..given.clone() }, field)?;
+    unpack_field(bt::Field { id: Some(bt::FieldId { id: id as i32 }), ..given.clone() }, field)?;
     field.text.base.angle = angle;
     Ok(())
 }
@@ -86,7 +86,7 @@ pub fn update_footprint(stored: &Footprint, msg: &bt::FootprintInstance, board: 
         description_field: None,
         ..msg.clone()
     };
-    let Some(given) = unpack_footprint(&whole, board.copper_layer_count, nets)? else { return Ok(None) };
+    let Some(given) = unpack_footprint(whole, board.copper_layer_count, nets)? else { return Ok(None) };
     for (proto, id) in [
         (&msg.reference_field, FieldId::Reference),
         (&msg.value_field, FieldId::Value),

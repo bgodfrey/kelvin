@@ -122,12 +122,12 @@ fn row(carrier: &Carrier) -> Value {
         "sheet": carrier.sheet,
         "kind": carrier.kind,
         "at": in_mm(carrier.at),
-        "id": carrier.id.to_string(),
+        "id": carrier.id,
     })
 }
 
 fn other_name(sheet: &str, kind: &str, at: [f64; 2], id: Kiid, text: &str, reason: &str) -> Value {
-    json!({ "sheet": sheet, "kind": kind, "at": at, "id": id.to_string(), "text": text, "reason": reason })
+    json!({ "sheet": sheet, "kind": kind, "at": at, "id": id, "text": text, "reason": reason })
 }
 
 fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -135,10 +135,10 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let to = args.text("to").to_string();
     let merge = args.bool("merge");
     if from.is_empty() {
-        return Err(CommandError::argument("from", "the name is empty".to_string()));
+        return Err(CommandError::bad_argument("from", "the name is empty"));
     }
     if to.is_empty() {
-        return Err(CommandError::argument("to", "the name is empty".to_string()));
+        return Err(CommandError::bad_argument("to", "the name is empty"));
     }
     if from == to {
         return Err(CommandError::argument("to", format!("the net is already named {from:?}")));
@@ -195,7 +195,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
 
-    let mut carriers: BTreeMap<String, Carrier> = BTreeMap::new();
+    let mut carriers: BTreeMap<Kiid, Carrier> = BTreeMap::new();
     let mut warnings: Vec<Value> = Vec::new();
     let mut left: Vec<Value> = Vec::new();
     let mut seen_power: BTreeSet<Kiid> = BTreeSet::new();
@@ -235,7 +235,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         let local = if kind == LabelKind::Global { global_part(&to) } else { local_part(&to, &prefix) };
                         let stored = escape_string(&local, EscapeContext::NetName);
                         carriers.insert(
-                            label.uuid.to_string(),
+                            label.uuid,
                             Carrier {
                                 doc,
                                 edit: Edit::Label { holder: label.uuid, stored },
@@ -264,7 +264,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         let local = local_part(&to, &child_prefix);
                         let stored = escape_string(&local, EscapeContext::NetName);
                         carriers.insert(
-                            pin.uuid.to_string(),
+                            pin.uuid,
                             Carrier {
                                 doc,
                                 edit: Edit::SheetPin { holder: sheet_item.uuid, pin: pin.uuid, stored },
@@ -301,7 +301,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                                 "sheet": sheet_name,
                                 "kind": "pin",
                                 "at": at,
-                                "id": pin_uuid.to_string(),
+                                "id": pin_uuid,
                                 "what": format!("hidden power pin {reference}:{}", pin_data.number),
                                 "why": "its name is the library pin's",
                                 "fix": "rename the pin in the library symbol",
@@ -322,7 +322,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                             "sheet": sheet_name,
                             "kind": "power_symbol",
                             "at": at,
-                            "id": symbol.uuid.to_string(),
+                            "id": symbol.uuid,
                             "what": format!("power flag {value}"),
                             "why": "its name is the library's",
                             "fix": "rename the flag in its library symbol",
@@ -332,7 +332,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     if value == match_name {
                         let local = if lib.power == PowerKind::Global { global_part(&to) } else { local_part(&to, &prefix) };
                         carriers.insert(
-                            symbol.uuid.to_string(),
+                            symbol.uuid,
                             Carrier {
                                 doc,
                                 edit: Edit::PowerSymbol { holder: symbol.uuid, stored: local.clone() },
@@ -421,7 +421,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         let known = carriers.len();
         for carrier in found {
-            carriers.entry(carrier.id.to_string()).or_insert(carrier);
+            carriers.entry(carrier.id).or_insert(carrier);
         }
         if carriers.len() == known {
             break;
@@ -438,7 +438,7 @@ fn net_rename(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 "sheet": carrier.sheet,
                 "kind": "hierarchical_label",
                 "at": in_mm(carrier.at),
-                "id": carrier.id.to_string(),
+                "id": carrier.id,
                 "text": carrier.old,
                 "reason": format!("the sheet is used by {instances} sheet instances; the pair was renamed on every instance"),
             }));

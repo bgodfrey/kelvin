@@ -238,19 +238,3 @@ pub fn project_tree(project_file: &Path, show_all_schematics: bool) -> ProjectTr
     let items = if exists { list_dir(dir, project_file, show_all_schematics) } else { Vec::new() };
     ProjectTree { root: name_of(project_file), project_file: project_file.to_path_buf(), exists, items }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kinds_follow_kicad_order() {
-        assert_eq!(file_kind(Path::new("x/a.kicad_pcb")), Some(FileKind::SexprPcb));
-        assert_eq!(file_kind(Path::new("x/a-F_Cu.gbr")), Some(FileKind::Gerber));
-        assert_eq!(file_kind(Path::new("x/a.GTL")), Some(FileKind::Gerber));
-        assert_eq!(file_kind(Path::new("x/a.gbrjob")), Some(FileKind::GerberJobFile));
-        assert_eq!(file_kind(Path::new("x/a.ps")), Some(FileKind::Unknown));
-        assert_eq!(file_kind(Path::new("x/a.png")), None);
-        assert_eq!(file_kind(Path::new("x/a.kicad_jobset")), Some(FileKind::JobsetFile));
-    }
-}

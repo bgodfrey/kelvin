@@ -179,39 +179,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_configuration_round_trips_through_the_json_of_kicad() {
-        let mut config = ToolbarConfiguration::default();
-        config.append_action("pcbnew.InteractiveRouter.SingleTrack").append_separator().append_spacer(12).append_control("control.layer");
-        config.append_group("Draw", vec![ToolbarItem::Tool("pcbnew.InteractiveDrawing.line".to_owned()), ToolbarItem::Tool("pcbnew.InteractiveDrawing.circle".to_owned())]);
-        let json = config.to_json();
-        assert_eq!(json[0], json!({ "type": "TOOL", "name": "pcbnew.InteractiveRouter.SingleTrack" }));
-        assert_eq!(json[1], json!({ "type": "SEPARATOR" }));
-        assert_eq!(json[2], json!({ "type": "SPACER", "size": 12 }));
-        assert_eq!(json[3], json!({ "type": "CONTROL", "name": "control.layer" }));
-        assert_eq!(json[4]["group_name"], "Draw");
-        assert_eq!(ToolbarConfiguration::from_json(&json), config);
-        assert_eq!(ToolbarItem::from_json(&json!({ "type": "separator" })), ToolbarItem::Separator, "the type is read without regard to case");
-        assert_eq!(ToolbarItem::from_json(&json!({ "name": "common.Control.save" })), ToolbarItem::Tool("common.Control.save".to_owned()), "an item without a type is a tool");
-    }
-
-    #[test]
-    fn the_stored_toolbar_wins_only_when_custom_toolbars_are_allowed() {
-        let mut settings = ToolbarSettings::new("test-toolbars");
-        let mut default = ToolbarConfiguration::default();
-        default.append_action("a");
-        let mut custom = ToolbarConfiguration::default();
-        custom.append_action("b").append_separator();
-        settings.set_stored_config(ToolbarLoc::Right, &custom);
-        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Right), true, default.clone()), custom);
-        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Right), false, default.clone()), default);
-        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Left), true, default.clone()), default, "a location without a stored toolbar keeps the default");
-        settings.set_stored_config(ToolbarLoc::Right, &ToolbarConfiguration::default());
-        assert_eq!(settings.stored_config(ToolbarLoc::Right), Some(ToolbarConfiguration::default()), "a second store replaces the first");
-        settings.remove_stored_config(ToolbarLoc::Right);
-        assert_eq!(settings.stored_config(ToolbarLoc::Right), None);
-    }
-
-    #[test]
     fn the_settings_file_holds_the_toolbars_array_and_reads_it_back() {
         let directory = crate::test_ref::scratch("toolbars");
         let mut settings = ToolbarSettings::new("pcbnew-toolbars");

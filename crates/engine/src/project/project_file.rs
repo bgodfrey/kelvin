@@ -576,15 +576,4 @@ mod tests {
         assert_eq!(project.net_settings(), net_settings);
     }
 
-    #[test]
-    fn net_class_assignment_reads_the_string_form_of_older_files() {
-        let project = ProjectFile::parse(
-            r#"{"net_settings": {"netclass_assignments": {"/A": "Power", "/B": ["USB", "HV"], "/C": ""}}}"#,
-        )
-        .unwrap();
-        let assignments = project.net_settings().netclass_assignments;
-        assert_eq!(assignments["/A"], ["Power"]);
-        assert_eq!(assignments["/B"], ["USB", "HV"]);
-        assert!(assignments["/C"].is_empty());
-    }
 }

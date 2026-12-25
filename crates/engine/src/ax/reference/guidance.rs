@@ -35,6 +35,7 @@ const TERMS: &[(&str, &str)] = &[
     ("board.autoroute_failed", "why autoroute|why autorouter|failed route|autoroute failure|why connect net"),
     ("board.autoroute", "route all track|route all net|route missing track|route missing net|automatic connect|connect ratsnest|autoroute|route board|finish board|finish route|automatic wire|automatic route|connect board|wire board|resume route|continue route|retry unrouted|retry route|continue id"),
     ("board.route_diff_pair", "route differential pair|route pair|route differential"),
+    ("board.route_ribbon", "route ribbon|route bus|route net together|route net side by side|route bundle"),
     ("board.fanout", "fanout|fan out pad|power pad|connect pad plane|pad via plane|stitch via ground pad|drop via pad|pad ground plane"),
     ("kelvin.tryCopper", "try copper|try track|try via|copper alternative|route alternative|test copper edit|track alternative"),
     ("board.stitch_vias", "stitch via|stitch ground|add stitch via"),
@@ -81,6 +82,8 @@ const TERMS: &[(&str, &str)] = &[
     ("net.rename", "rename net|change net name|change net called"),
     ("board.tidy_silkscreen", "tidy silkscreen|fix silkscreen|fix label|tidy label|fix reference"),
     ("schematic.annotate", "annotate"),
+    ("reference.rename", "rename part|rename @ref|change designator|change reference designator|rename reference|renumber part"),
+    ("board.rename_nets", "rename net on the board|rename net of a board without schematic"),
     ("board.ratsnest", "show unrouted|show unconnected|count unrouted|count unconnected"),
     ("library.search", "search library|search symbol library"),
     ("library.list", "show library|show footprint library|show symbol library"),
@@ -90,6 +93,7 @@ const TERMS: &[(&str, &str)] = &[
     ("kelvin.footprint", "show @ref"),
     ("board.statistics", "count via|count pad|count footprint|board statistics"),
     ("kelvin.layers", "show layer"),
+    ("kelvin.spacing", "write custom rule|add design rule|disallow via|disallow layer|write kicad_dru|set edge clearance|custom design rule|custom rule"),
     ("kelvin.fab.check", "check fab"),
     ("kelvin.rules", "show rule|show minimum|show minimum track|show minimum via|show minimum drill|show constraint|show clearance rule|show net class|show class"),
     ("board_item.align", "align part|align footprint|align component|line up part|line up footprint"),
@@ -105,8 +109,8 @@ pub(super) type Choices = &'static [(&'static str, &'static str)];
 pub(super) const INTENT_SCORE: usize = 5000;
 
 const INTENTS: [(&str, &[&str]); 5] = [
-    ("place|placement|autoplace|auto place|autoplacement|auto placement|place parts|place components|place footprints|arrange parts|arrange footprints|floorplan", &["board.autoplace_offboard", "board.autoplace_selected", "kelvin.build", "board.place_footprints"]),
-    ("layout|lay out|board layout|layout board|layout the board|lay out the board", &["kelvin.build", "board.autoplace_offboard", "board.autoroute"]),
+    ("place|placement|autoplace|auto place|autoplacement|auto placement|place parts|place components|place footprints|arrange parts|arrange footprints|floorplan", &["kelvin.layout.arrange", "board.arrange", "kelvin.build", "board.place_footprints"]),
+    ("layout|lay out|board layout|layout board|layout the board|lay out the board", &["kelvin.build", "kelvin.layout.arrange", "board.autoroute"]),
     ("route|routing|autoroute|auto route|autorouter|route board|route all|route nets|route traces|finish routing|finish route|complete routing", &["board.autoroute", "board.stitch_vias", "kelvin.board.pour", "board.route_diff_pair", "board.unroute_selected"]),
     ("pour|pours|ground pour|ground plane|copper pour|power plane|plane", &["kelvin.board.pour", "zone.fill", "board.stitch_vias", "board.add_zone"]),
     ("stitch|stitching|via stitching|stitch vias|stitching vias", &["board.stitch_vias", "kelvin.board.pour", "board.add_via"]),

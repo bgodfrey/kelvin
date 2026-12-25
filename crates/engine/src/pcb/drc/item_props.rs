@@ -22,7 +22,7 @@ pub type NetTieCache = HashMap<ItemId, BTreeSet<i32>>;
 pub fn pad_of(board: &Board, item: ItemId) -> Option<(&Footprint, &Pad)> {
     match item {
         ItemId::Pad { footprint, pad } => {
-            let fp = &board.footprints[footprint as usize];
+            let fp = board.footprint(footprint);
             Some((fp, &fp.pads[pad as usize]))
         }
         _ => None,
@@ -146,13 +146,30 @@ pub fn local_solder_mask_margin(board: &Board, item: ItemId) -> Option<i32> {
 
 pub fn map_pad_numbers_to_net_tie_groups(fp: &Footprint) -> BTreeMap<String, i32> {
     let mut map: BTreeMap<String, i32> = fp.pads.iter().map(|pad| (pad.number.clone(), -1)).collect();
+    for_each_net_tie_pad(fp, |pad, group| {
+        map.insert(pad.to_string(), group);
+    });
+    map
+}
+
+pub fn net_tie_group(fp: &Footprint, pad: &Pad) -> i32 {
+    let mut found = -1;
+    for_each_net_tie_pad(fp, |number, group| {
+        if number == pad.number {
+            found = group;
+        }
+    });
+    found
+}
+
+fn for_each_net_tie_pad(fp: &Footprint, mut visit: impl FnMut(&str, i32)) {
     let mut process = |pad: &str, group: i32| {
         let pad = pad.trim_matches(|c: char| c == ' ' || ('\t'..='\r').contains(&c));
         if !pad.is_empty() {
-            map.insert(pad.to_string(), group);
+            visit(pad, group);
         }
     };
-    for (index, group) in fp.net_tie_pad_groups.iter().enumerate() {
+    for (index, group) in (0..).zip(fp.net_tie_pad_groups.iter()) {
         let mut escaped = false;
         let mut pad = String::new();
         for ch in group.chars() {
@@ -164,27 +181,26 @@ pub fn map_pad_numbers_to_net_tie_groups(fp: &Footprint) -> BTreeMap<String, i32
             match ch as u32 & 0xFF {
                 0x5C => escaped = true,
                 0x2C => {
-                    process(&pad, index as i32);
+                    process(&pad, index);
                     pad.clear();
                 }
                 _ => pad.push(ch),
             }
         }
-        process(&pad, index as i32);
+        process(&pad, index);
     }
-    map
 }
 
 pub fn build_net_tie_cache(board: &ExprBoard, index: u32) -> NetTieCache {
-    let fp = &board.board.footprints[index as usize];
+    let fp = board.board.footprint(index);
     let mut cache = NetTieCache::new();
     let map = map_pad_numbers_to_net_tie_groups(fp);
     let mut layer_shapes: BTreeMap<PcbLayerId, Vec<ItemId>> = BTreeMap::new();
-    for (drawing, item) in fp.drawings.iter().enumerate() {
+    for (drawing, item) in (0..).zip(fp.drawings.iter()) {
         if !matches!(item, Drawing::Shape(_)) {
             continue;
         }
-        let shape = ItemId::FpDrawing { footprint: index, drawing: drawing as u32 };
+        let shape = ItemId::FpDrawing { footprint: index, drawing };
         for layer in shape.layer_set(board.board).seq() {
             if layer.is_copper() && board.board.enabled_layers.contains(layer) {
                 layer_shapes.entry(layer).or_default().push(shape);

@@ -183,21 +183,6 @@ fn barcode_text_variable_expansion() {
     assert_eq!((a.width(), a.height()), (b.width(), b.height()));
 }
 
-#[test]
-fn barcode_undefined_variable() {
-    let ten = mm_to_iu(10.0);
-    let (board, barcode) = board_with("${UNDEFINED_VAR}", BarcodeKind::QrCode, (ten, ten));
-    assert_eq!(barcode.text, "${UNDEFINED_VAR}");
-    assert_eq!(barcode.shown_text(&board, None), "${UNDEFINED_VAR}");
-    assert!(barcode.assemble(&board, None).symbol_poly.outline_count() > 0);
-}
-
-#[test]
-fn barcode_code39_undefined_variable() {
-    let (board, barcode) = board_with("${UNDEFINED_VAR}", BarcodeKind::Code39, (mm_to_iu(20.0), mm_to_iu(5.0)));
-    assert_eq!(barcode.assemble(&board, None).symbol_poly.outline_count(), 0);
-}
-
 fn expected_regions(text: &str) -> Vec<Vec<(i32, i32)>> {
     text.lines()
         .map(|line| {

@@ -17,7 +17,7 @@ use crate::pcb::footprint::{Footprint, Model3d, FP_SMD, FP_THROUGH_HOLE};
 use crate::pcb::layer::*;
 use crate::pcb::model3d::PluginManager;
 use crate::pcb::model3d::placement::{model_offset, model_rotation};
-use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::pcb::model3d::resolver::{FilenameResolver, ModelOrigin};
 use crate::pcb::model3d::sg::{calc_tri_norm, sg_vector, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use crate::pcb::model3d::vrml::gunzip;
 use crate::pcb::pad::{Pad, PadAttrib};
@@ -89,7 +89,6 @@ pub struct VrmlOptions {
 
 pub struct ModelOptions {
     pub resolver: FilenameResolver,
-    pub embedded: HashMap<String, PathBuf>,
     pub footprint_libraries: Vec<(String, PathBuf)>,
     pub include_unspecified: bool,
     pub include_dnp: bool,
@@ -519,30 +518,26 @@ impl<'a> ExporterPcbVrml<'a> {
         if !models.include_dnp && footprint.dnp_for_variant(&models.variant) {
             return;
         }
-        let base_path = models
-            .footprint_libraries
-            .iter()
-            .find(|(nickname, _)| *nickname == footprint.fpid.library)
-            .map(|(_, path)| path.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let origin = ModelOrigin::of(self.board, footprint, &models.footprint_libraries);
         for model in footprint.models.iter().filter(|m| m.show) {
-            let mod3d = self.load_model(models, &model.filename, &base_path);
+            let mod3d = self.load_model(models, &model.filename, &origin);
             let rot = model_rotation(footprint, model);
-            let offset = model_offset(footprint, model);
+            let [x, y, z] = model_offset(footprint, model);
             let trans = [
-                offset[0] * self.board_to_vrml_scale + self.tx,
-                -offset[1] * self.board_to_vrml_scale - self.ty,
-                offset[2] * self.board_to_vrml_scale + self.layer_z(footprint.layer),
+                x * self.board_to_vrml_scale + self.tx,
+                -y * self.board_to_vrml_scale - self.ty,
+                z * self.board_to_vrml_scale + self.layer_z(footprint.layer),
             ];
             if self.inline.is_some() {
-                self.write_linked_model(models, model, &base_path, rot, trans);
+                self.write_linked_model(models, model, &origin, rot, trans);
                 continue;
             }
             let Some(top) = mod3d else { continue };
             let mut transform = Transform { translation: trans, scale: model.scale, ..Transform::default() };
-            if rot[3].abs() > 0.0001745 {
-                transform.rotation_axis = sg_vector(rot[0], rot[1], rot[2]);
-                transform.rotation_angle = rot[3];
+            let [axis_x, axis_y, axis_z, angle] = rot;
+            if angle.abs() > 0.0001745 {
+                transform.rotation_axis = sg_vector(axis_x, axis_y, axis_z);
+                transform.rotation_angle = angle;
             }
             let scene = &mut self.output.scene;
             scene.transforms.push(transform);
@@ -553,8 +548,8 @@ impl<'a> ExporterPcbVrml<'a> {
         }
     }
 
-    fn load_model(&mut self, models: &ModelOptions, file_name: &str, base_path: &str) -> Option<usize> {
-        let full = models.embedded.get(file_name).cloned().or_else(|| models.resolver.resolve_for_load(file_name, base_path))?;
+    fn load_model(&mut self, models: &ModelOptions, file_name: &str, origin: &ModelOrigin) -> Option<usize> {
+        let full = models.resolver.resolve_for_load(file_name, origin)?;
         if let Some(&cached) = self.model_cache.get(&full) {
             return cached;
         }
@@ -566,8 +561,8 @@ impl<'a> ExporterPcbVrml<'a> {
         top
     }
 
-    fn write_linked_model(&mut self, models: &ModelOptions, model: &Model3d, base_path: &str, rot: [f64; 4], trans: [f64; 3]) {
-        let Some(src) = models.embedded.get(&model.filename).cloned().or_else(|| models.resolver.resolve_path(&model.filename, base_path)) else { return };
+    fn write_linked_model(&mut self, models: &ModelOptions, model: &Model3d, origin: &ModelOrigin, rot: [f64; 4], trans: [f64; 3]) {
+        let Some(src) = models.resolver.resolve_path(&model.filename, origin) else { return };
         let name = src.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let dst = models.subdir.join(format!("{name}.wrl"));
         if modified(&src) != modified(&dst) {
@@ -590,11 +585,14 @@ impl<'a> ExporterPcbVrml<'a> {
         };
         let out = self.inline.as_mut().expect("the linked-file output");
         out.push_str("Transform {\n");
-        if rot[3].abs() > 0.0001745 {
-            let _ = writeln!(out, "  rotation {} {} {} {}", g(rot[0]), g(rot[1]), g(rot[2]), g(rot[3]));
+        let [axis_x, axis_y, axis_z, angle] = rot;
+        if angle.abs() > 0.0001745 {
+            let _ = writeln!(out, "  rotation {} {} {} {}", g(axis_x), g(axis_y), g(axis_z), g(angle));
         }
-        let _ = writeln!(out, "  translation {} {} {}", g(trans[0]), g(trans[1]), g(trans[2]));
-        let _ = writeln!(out, "  scale {} {} {}", g(model.scale[0]), g(model.scale[1]), g(model.scale[2]));
+        let [x, y, z] = trans.map(g);
+        let _ = writeln!(out, "  translation {x} {y} {z}");
+        let [x, y, z] = model.scale.map(g);
+        let _ = writeln!(out, "  scale {x} {y} {z}");
         let _ = write!(out, "  children [\n    Inline {{\n      url \"{}\"\n    }} ]\n", url.to_string_lossy().replace('\\', "/"));
         out.push_str("  }\n");
     }
@@ -650,7 +648,7 @@ impl<'a> ExporterPcbVrml<'a> {
         self.holes = holes;
         let Some((vertices, idx_plane)) = triangles else { return };
         assert!(idx_plane.len() % 3 == 0, "index lists are a multiple of 3");
-        let vlist: Vec<[f64; 3]> = vertices.chunks_exact(3).map(|v| [v[0], v[1], v[2]]).collect();
+        let vlist: Vec<[f64; 3]> = vertices.as_chunks().0.to_vec();
         let tx0 = self.new_transform(layer);
         let normal = sg_vector(0.0, 0.0, if top_plane { 1.0 } else { -1.0 });
         let normals = vec![normal; vlist.len()];
@@ -676,7 +674,7 @@ impl<'a> ExporterPcbVrml<'a> {
             return;
         }
         assert!(triangles.plane.len() % 3 == 0 && triangles.side.len() % 3 == 0, "index lists are a multiple of 3");
-        let vlist: Vec<[f64; 3]> = triangles.vertices.chunks_exact(3).map(|v| [v[0], v[1], v[2]]).collect();
+        let vlist: Vec<[f64; 3]> = triangles.vertices.as_chunks().0.to_vec();
         let tx0 = self.new_transform(layer);
         let j = vlist.len() / 2;
         let mut normals = vec![sg_vector(0.0, 0.0, 1.0); j];
@@ -685,8 +683,8 @@ impl<'a> ExporterPcbVrml<'a> {
         let model_color = Link::Ref(appearance.index());
         let mut side_coords = Vec::with_capacity(triangles.side.len());
         let mut side_normals = Vec::with_capacity(triangles.side.len());
-        for tri in triangles.side.chunks_exact(3) {
-            let (p1, p2, p3) = (vlist[tri[0] as usize], vlist[tri[1] as usize], vlist[tri[2] as usize]);
+        for tri in triangles.side.as_chunks().0 {
+            let [p1, p2, p3] = tri.map(|corner| vlist[corner as usize]);
             side_coords.extend([p1, p2, p3]);
             let vnorm = calc_tri_norm(p1, p2, p3);
             side_normals.extend([vnorm; 3]);
@@ -712,9 +710,10 @@ impl<'a> ExporterPcbVrml<'a> {
         let c = self.colors[color as usize];
         let f = |value: f32| general(f64::from(value), 3);
         out.push_str("Transform {\n  children [\n    Group {\n      children [\n        Shape {\n          appearance Appearance {\n            material Material {\n");
-        let _ = writeln!(out, "              diffuseColor {} {} {}", f(c.diffuse[0]), f(c.diffuse[1]), f(c.diffuse[2]));
-        let _ = writeln!(out, "              specularColor {} {} {}", f(c.spec[0]), f(c.spec[1]), f(c.spec[2]));
-        let _ = writeln!(out, "              emissiveColor {} {} {}", f(c.emit[0]), f(c.emit[1]), f(c.emit[2]));
+        for (name, colour) in [("diffuseColor", c.diffuse), ("specularColor", c.spec), ("emissiveColor", c.emit)] {
+            let [red, green, blue] = colour.map(f);
+            let _ = writeln!(out, "              {name} {red} {green} {blue}");
+        }
         let _ = writeln!(out, "              ambientIntensity {}", f(c.ambient));
         let _ = writeln!(out, "              transparency {}", f(c.transp));
         let _ = writeln!(out, "              shininess {}", f(c.shiny));

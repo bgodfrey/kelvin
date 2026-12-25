@@ -83,7 +83,7 @@ fn set_origin(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let [x, y] = args.point("point");
     let origin = match (i32::try_from(x), i32::try_from(y)) {
         (Ok(x), Ok(y)) => V2::new(x, y),
-        _ => return Err(CommandError::argument("point", "a coordinate is out of range".to_string())),
+        _ => return Err(CommandError::bad_argument("point", "a coordinate is out of range")),
     };
     let grid = args.text("type") == "grid";
     commit.edit_board_settings(|settings| {

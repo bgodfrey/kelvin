@@ -20,7 +20,7 @@ impl PcbHandler {
         let id = request.item.as_ref().and_then(|item| Kiid::parse(&item.value)).ok_or_else(|| bad_request("the item has no valid id"))?;
         let settings = self.item_settings.entry(id).or_default();
         if request.text_box.is_some() {
-            settings.text_box = request.text_box.clone();
+            settings.text_box = request.text_box;
         }
         settings.dimension_units = match request.dimension_units() {
             bt::DimensionUnit::DuInches => Some(DimUnits::Inch),

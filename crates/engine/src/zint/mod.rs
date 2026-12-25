@@ -36,12 +36,11 @@ mod qr;
 mod qr_tables;
 mod reedsol;
 mod sjis_tables;
-mod utf8_table;
 mod vector;
 
 pub use vector::Rect;
 
-use common::{is_valid_utf8, Symbol};
+use common::Symbol;
 
 const ZINT_MAX_DATA_LEN: usize = 17400;
 
@@ -84,11 +83,10 @@ pub fn encode_vector(symbology: Symbology, option_1: Option<i32>, text: &[u8], e
 }
 
 fn encode(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
-    let mut length = source.len();
-    if length == 0 {
+    if source.is_empty() {
         return Err(error(778, "No input data"));
     }
-    if length > ZINT_MAX_DATA_LEN {
+    if source.len() > ZINT_MAX_DATA_LEN {
         return Err(error(777, "Input too long"));
     }
     let eci = symbol.eci;
@@ -100,19 +98,14 @@ fn encode(symbol: &mut Symbol, source: &[u8]) -> Result<(), ZintError> {
             return Err(error(218, format!("ECI code '{eci}' out of range (0 to 999999, excluding 1, 2, 14 and 19)")));
         }
     }
-    let mut local = source.to_vec();
-    if !is_valid_utf8(&local) {
+    if std::str::from_utf8(source).is_err() {
         return Err(error(245, "Invalid UTF-8 in input"));
     }
-    if length > 3 && local[..3] == [0xef, 0xbb, 0xbf] {
-        local.drain(..3);
-        length -= 3;
-    }
-    debug_assert_eq!(local.len(), length);
+    let local = source.strip_prefix(b"\xef\xbb\xbf").filter(|rest| !rest.is_empty()).unwrap_or(source);
     match symbol.symbology {
-        Symbology::QrCode => qr::qrcode(symbol, &local)?,
-        Symbology::MicroQrCode => qr::microqr(symbol, &local)?,
-        Symbology::Code39 | Symbology::Code128 | Symbology::DataMatrix => reduced_charset(symbol, &local)?,
+        Symbology::QrCode => qr::qrcode(symbol, local)?,
+        Symbology::MicroQrCode => qr::microqr(symbol, local)?,
+        Symbology::Code39 | Symbology::Code128 | Symbology::DataMatrix => reduced_charset(symbol, local)?,
     }
     if symbol.height < 0.5 {
         symbol.set_height(0.0, 50.0);

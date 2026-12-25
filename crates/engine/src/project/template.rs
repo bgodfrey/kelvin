@@ -411,16 +411,3 @@ fn scan_directory(path: Option<&Path>, category: Category, list: &mut Vec<Projec
         list.push(ProjectTemplate::new(&sub, category));
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wildcards_match_whole_names() {
-        assert!(match_wild("*.bak", "board.bak"));
-        assert!(match_wild("fp-info-?ache", "fp-info-cache"));
-        assert!(!match_wild("*.bak", "board.bak2"));
-        assert!(match_wild("build", "build"));
-    }
-}

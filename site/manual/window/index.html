@@ -19,6 +19,9 @@
 <h2 id="projects-and-tabs">Projects and tabs</h2>
 <p>When you start Kelvin, the start screen lists <strong>Recent projects</strong>, or <strong>Demo projects</strong> if you have none. Choose <strong>New project</strong> or <strong>Open Project</strong> to create or open a <code>.kicad_pro</code> file.</p>
 <p>Each project opens in its own tab. Click the project name in the title bar to open the project menu, where you can switch between open projects or use <strong>Open Recent</strong>, <strong>Open Project...</strong>, <strong>New Project...</strong>, <strong>Editors</strong>, <strong>Show in Finder</strong> (<strong>Show in File Manager</strong> on Windows and Linux), and <strong>Close Project</strong>. If the project is under version control, the menu also shows <strong>Edit history</strong> and the current git <strong>Branch</strong>.</p>
+<p><strong>Close Project</strong> (<code>Cmd+W</code> on macOS) asks to save and then shows the next tab or the start screen. With a dialog or palette open, <code>Cmd+W</code> closes only that layer. With no project open it closes the window.</p>
+<h3 id="when-a-push-is-refused">When a push is refused</h3>
+<p>If the remote has commits that you do not have, Kelvin offers <strong>Pull first</strong>. It brings them in and keeps yours, and you push again. If the remote only has the old version of commits you rewrote, Kelvin offers <strong>Force push</strong>. It replaces only those old versions, so it cannot delete someone else&#39;s commits.</p>
 <ul class="dots">
 <li>To open another project in a new tab, run <strong>Open Another Project</strong> (<code>Ctrl+Alt+T</code>).</li>
 <li>To switch to the next or previous project tab, press <code>Ctrl+Shift+]</code> or <code>Ctrl+Shift+[</code>.</li>
@@ -100,10 +103,11 @@
 <tr><th scope="row">Kelvin cannot update this copy, for example because its folder is not writable</th><td><strong>Open release page</strong>, <strong>Remind me later</strong></td></tr>
 </tbody></table></div>
 <p>Kelvin installs a release only when its checksums carry a valid signature that the app can verify, and it checks the download against them before it unpacks anything. On Windows and Linux it unpacks the new version into its own folder next to the old one, so the old version stays until the new one has opened. If the new version does not open, the next start uses the previous one. On macOS it keeps the previous app in <code>~/Library/Application Support/Kelvin/previous</code> until the next update. Open that app yourself if the new version does not start. Updating a copy of 0.2.0 is not supported, because 0.2.0 has no launcher: the first automatic update starts from 0.2.1.</p>
+<p>An AppImage on Linux is a single file that Kelvin does not replace. The update card says that a new version exists and links to the release page. Download the new AppImage and use it in place of the old one.</p>
 <p>From a terminal, <code>kelvin update --check</code> only looks for a newer release. See <a href="/manual/command-line/#update-kelvin">Command line</a>.</p>
 <h3 id="whats-new">What&#39;s new</h3>
 <p>After an update, choose <strong>See what&#39;s new</strong> above the canvas. The notice appears once and goes away when you start working. You can reopen it from <strong>Help &gt; What&#39;s new</strong> or <a href="#search-and-the-command-palette">Search</a>.</p>
-<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.3, for example, <strong>X-ray</strong> needs an open board. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
+<p>The buttons take you to each new feature. Which ones are available depends on your editor and selection: in 0.2.5, for example, <strong>Crosstalk</strong> needs an open board. Press <code>Esc</code> or click the close button to dismiss the panel.</p>
 <h2 id="view-controls">View controls</h2>
 <div class="table-wrap"><table class="dt dt--wide"><thead><tr><th scope="col">Action</th><th scope="col">Input</th></tr></thead><tbody>
 <tr><th scope="row">Zoom to fit the board or sheet</th><td><code>Ctrl+0</code> or <code>Shift+1</code></td></tr>

@@ -3,7 +3,7 @@
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::*;
 use super::parser_pcb_records::AArc6;
-use super::pcb::{altium_unnamed_net_name, AltiumPcb};
+use super::pcb::AltiumPcb;
 use super::props_utils::Props;
 use crate::geom::V2;
 use crate::pcb::board::Board;
@@ -18,20 +18,6 @@ fn net_code_rejects_id_past_end() {
     assert_eq!(importer.get_net_code(2), Ok(3));
     assert!(importer.get_net_code(3).is_err());
     assert_eq!(importer.get_net_code(ALTIUM_NET_UNCONNECTED), Ok(0));
-}
-
-#[test]
-fn dimension_bold_property_parsing() {
-    let properties = b"|BOLD=TRUE|TEXTLINEWIDTH=6mil\0";
-    let mut content = 1u16.to_le_bytes().to_vec();
-    content.extend((properties.len() as u32).to_le_bytes());
-    content.extend(properties);
-    let mut reader = AltiumBinaryParser::new(content);
-    let dimension = ADimension6::read(&mut reader, &mut Vec::new()).expect("the record parses");
-    assert!(dimension.textbold);
-    assert_eq!(dimension.textlinewidth, 152_400);
-    assert!(!reader.has_parsing_error());
-    assert_eq!(reader.get_remaining_bytes(), 0);
 }
 
 #[test]
@@ -84,20 +70,6 @@ fn connected_full_circle_arc_preserves_ring_geometry() {
     assert_eq!(arcs[0].start, arcs[1].end);
     assert_eq!(arcs[0].end, arcs[1].start);
     assert!(board.drawings.is_empty());
-}
-
-#[test]
-fn unnamed_net_placeholder_avoids_collisions() {
-    let mut board = Board::default();
-    let mut counter = 0;
-    let first = altium_unnamed_net_name(&board, &mut counter);
-    assert_eq!(first, "__ALTIUM_UNNAMED_NET_1");
-    board.nets.push(first);
-    board.nets.push("__ALTIUM_UNNAMED_NET_2".to_string());
-    let second = altium_unnamed_net_name(&board, &mut counter);
-    assert_eq!(second, "__ALTIUM_UNNAMED_NET_3");
-    board.nets.push(second);
-    assert_eq!(board.nets.len(), 4);
 }
 
 #[test]

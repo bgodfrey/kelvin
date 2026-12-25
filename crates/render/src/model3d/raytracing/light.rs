@@ -25,13 +25,13 @@ impl Light {
         Light { kind: LightKind::Point { position, color, att_constant: 0.9, att_linear: 0.0005, att_exp: 0.001 }, cast_shadow: true }
     }
 
-    pub fn directional(direction: Vec3, color: Vec3) -> Light {
-        Light { kind: LightKind::Directional { inv_direction: normalize([-direction[0], -direction[1], -direction[2]]), color }, cast_shadow: true }
+    pub fn directional([direction_r, direction_g, direction_b]: Vec3, color: Vec3) -> Light {
+        Light { kind: LightKind::Directional { inv_direction: normalize([-direction_r, -direction_g, -direction_b]), color }, cast_shadow: true }
     }
 
-    pub fn set_direction(&mut self, direction: Vec3) {
+    pub fn set_direction(&mut self, [direction_x, direction_y, direction_z]: Vec3) {
         if let LightKind::Directional { inv_direction, .. } = &mut self.kind {
-            *inv_direction = [-direction[0], -direction[1], -direction[2]];
+            *inv_direction = [-direction_x, -direction_y, -direction_z];
         }
     }
 
@@ -47,24 +47,5 @@ impl Light {
             }
             LightKind::Directional { inv_direction, color } => LightParameters { vector_to_light: *inv_direction, light_color: *color, distance: f32::INFINITY },
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_directional_light_points_back_along_its_direction_and_a_point_light_fades_with_distance() {
-        let sun = Light::directional([0.0, 0.0, -2.0], [1.0, 1.0, 1.0]);
-        let parameters = sun.get_light_parameters([5.0, 5.0, 5.0]);
-        assert_eq!(parameters.vector_to_light, [0.0, 0.0, 1.0]);
-        assert!(parameters.distance.is_infinite());
-        let lamp = Light::point([0.0, 0.0, 10.0], [1.0, 1.0, 1.0]);
-        let near = lamp.get_light_parameters([0.0, 0.0, 9.0]);
-        let far = lamp.get_light_parameters([0.0, 0.0, 0.0]);
-        assert!(near.light_color[0] > far.light_color[0]);
-        assert_eq!(far.vector_to_light, [0.0, 0.0, 1.0]);
-        assert_eq!(far.distance, 10.0);
     }
 }

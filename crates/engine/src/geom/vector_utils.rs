@@ -17,8 +17,8 @@ pub fn point_projects_onto_segment(point: V2, seg: &Seg) -> bool {
 }
 
 pub fn get_length_ratio_from_start(point: V2, seg: &Seg) -> f64 {
-    let length = seg.length() as f64;
-    let projected_length = (point - seg.a).euclidean_norm() as f64;
+    let length = f64::from(seg.length());
+    let projected_length = f64::from((point - seg.a).euclidean_norm());
     projected_length / length
 }
 

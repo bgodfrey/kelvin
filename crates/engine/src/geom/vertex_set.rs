@@ -46,7 +46,7 @@ impl VertexSet {
         VertexSet {
             bbox: Box2I::default(),
             vertices: Vec::new(),
-            simplification_level: simplification_level as i64 * simplification_level as i64,
+            simplification_level: i64::from(simplification_level) * i64::from(simplification_level),
         }
     }
 
@@ -280,8 +280,8 @@ impl VertexSet {
     }
 
     pub fn z_order(&self, x: f64, y: f64) -> u32 {
-        let limit_x = ((x - self.bbox.x() as f64) / self.bbox.width() as f64).clamp(0.0, 1.0);
-        let limit_y = ((y - self.bbox.y() as f64) / self.bbox.height() as f64).clamp(0.0, 1.0);
+        let limit_x = ((x - f64::from(self.bbox.x())) / self.bbox.width() as f64).clamp(0.0, 1.0);
+        let limit_y = ((y - f64::from(self.bbox.y())) / self.bbox.height() as f64).clamp(0.0, 1.0);
         let mut x = (limit_x * 32767.0) as u32;
         let mut y = (limit_y * 32767.0) as u32;
         x = (x | (x << 8)) & 0x00FF00FF;
@@ -372,7 +372,7 @@ impl VertexSet {
     }
 
     pub fn insert_vertex(&mut self, index: i32, pt: V2, last: Option<usize>) -> usize {
-        self.vertices.push(Vertex::new(index, pt.x as f64, pt.y as f64));
+        self.vertices.push(Vertex::new(index, f64::from(pt.x), f64::from(pt.y)));
         let p = self.vertices.len() - 1;
         match last {
             None => {

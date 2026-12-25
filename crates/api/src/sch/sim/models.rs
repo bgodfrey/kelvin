@@ -151,11 +151,11 @@ fn pack_params(model: &SimModel) -> Vec<sim::Param> {
         let param = model.get_param(index);
         let info = &param.info;
         sim::Param {
-            name: info.name.clone(),
+            name: info.name.to_string(),
             value: param.value.clone(),
-            unit: info.unit.clone(),
-            default_value: info.default_value.clone(),
-            description: info.description.clone(),
+            unit: info.unit.to_string(),
+            default_value: info.default_value.to_string(),
+            description: info.description.to_string(),
             is_instance: info.is_instance_param || info.is_spice_instance_param,
             is_principal: tuner.as_ref().map_or(index == 0 && info.category == Category::Principal, |tuner| *tuner == info.name),
         }
@@ -201,7 +201,7 @@ pub(super) fn describe(netlist: &Netlist, part: &Part, manager: &mut SimLibMgr, 
         id: Some(ct::Kiid { value: symbol.uuid.to_string() }),
         exclude_from_sim: part.excluded(netlist),
         dnp: part.units.iter().any(|&(unit, sheet)| netlist.resolve_dnp(unit, sheet)),
-        fields: stored.map(|field| sim::Field { name: field.display_name(), value: field.text.text.clone() }).collect(),
+        fields: stored.map(|field| sim::Field { name: field.display_name().into_owned(), value: field.text.text.clone() }).collect(),
         library: part.stored(LIBRARY).to_owned(),
         library_path: part.library_file(netlist, manager).unwrap_or_default(),
         ..Default::default()
@@ -211,7 +211,7 @@ pub(super) fn describe(netlist: &Netlist, part: &Part, manager: &mut SimLibMgr, 
     let mut failure = String::new();
     let built = if item.is_none() {
         let resolve = |text: &str, depth: i32| design.symbol_text(screen, symbol, &unescape_string(text), ROOT, depth);
-        manager.create_symbol_model(symbol_model_input(design, screen, symbol, part.sheet, ROOT), Some(&resolve), 0, &mut reporter).map_err(|error| failure = error.0).ok()
+        manager.create_symbol_model(symbol_model_input(design, screen, symbol, part.sheet, ROOT), Some(&resolve), 0, &mut reporter).map_err(|error| failure = error.into()).ok()
     } else {
         None
     };

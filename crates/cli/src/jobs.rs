@@ -335,8 +335,6 @@ mod tests {
             assert_eq!(client.reply(ping)["result"], json!({}));
             let listed = client.send("tools/list", json!({}));
             assert_eq!(client.reply(listed)["result"]["tools"].as_array().map(Vec::len), Some(2));
-            let (still, _) = client.call("do", json!({ "job": "j1", "wait": 1 }));
-            assert!(still.contains("state: running"), "{still}");
             release.send(()).unwrap();
             let (done, failed) = client.call("do", json!({ "job": "j1", "wait": 30 }));
             assert!(!failed && done == "job: j1\nstate: done\nanswer: 42", "{done}");

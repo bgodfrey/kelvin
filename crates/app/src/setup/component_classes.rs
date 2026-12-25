@@ -100,12 +100,11 @@ impl Draft {
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
         let menu = s.setup.as_ref().and_then(|d| d.menu.clone());
-        let cards: Vec<El> = self
+        let cards = self
             .assignments
             .iter()
             .enumerate()
-            .map(|(i, assignment)| card(c, k, assignment, i, fault.is_some_and(|f| f.field == format!("assignments[{i}]")), menu.as_deref(), layer))
-            .collect();
+            .map(|(i, assignment)| card(c, k, assignment, i, fault.is_some_and(|f| f.field == format!("assignments[{i}]")), menu.as_deref(), layer));
         col()
             .gap(16.0)
             .child(
@@ -144,10 +143,10 @@ fn card(c: &Colors, k: &Kit, assignment: &Assignment, i: usize, invalid: bool, m
             draft(s).assignments.remove(i);
         })
         .build(k);
-    let conditions: Vec<El> = assignment.conditions.iter().enumerate().map(|(j, condition)| condition_row(c, k, condition, i, j)).collect();
+    let conditions = assignment.conditions.iter().enumerate().map(|(j, condition)| condition_row(c, k, condition, i, j));
     let key = format!("component-class-add-{i}");
     let labels: Vec<&str> = TYPES.iter().map(|(_, label, ..)| *label).collect();
-    let add = Select::new(key.clone(), &labels)
+    let add = Select::new(&key, &labels)
         .width(260.0)
         .current(None)
         .placeholder("Add Condition")

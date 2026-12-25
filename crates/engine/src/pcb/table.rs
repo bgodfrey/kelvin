@@ -341,16 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn normalize_keeps_a_rotated_normalized_table() {
-        for angle in [90.0, 180.0, 270.0] {
-            let table = rotated(angle);
-            let mut again = table.clone();
-            again.normalize();
-            assert_eq!(again, table, "angle {angle}");
-        }
-    }
-
-    #[test]
     fn column_width_change_keeps_the_centre_of_the_first_cell() {
         for angle in [0.0, 90.0, 180.0] {
             let mut table = rotated(angle);

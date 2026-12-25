@@ -124,9 +124,9 @@ impl Painter<'_> {
             return LOD_HIDE;
         }
         if let Some(fp) = fp {
-            let ls = zone.layers.seq();
-            let mut on_front = ls.iter().any(|l| *l == F_CU || is_front_layer(l.0));
-            let mut on_back = ls.iter().any(|l| *l == B_CU || is_back_layer(l.0));
+            let ls = zone.layers;
+            let mut on_front = ls.seq().any(|l| l == F_CU || is_front_layer(l.0));
+            let mut on_back = ls.seq().any(|l| l == B_CU || is_back_layer(l.0));
             if !on_front && !on_back {
                 on_front = fp.layer == F_CU;
                 on_back = fp.layer == B_CU;

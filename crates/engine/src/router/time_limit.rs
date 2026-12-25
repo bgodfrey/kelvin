@@ -1,14 +1,27 @@
 // Port of KiCad 10.0.8 pcbnew/router/time_limit.h and time_limit.cpp.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
+use super::maze::Patience;
 use super::pns_counters::{self, Counter};
 
 pub const PAIRS_PER_MS: u64 = 500;
 
 thread_local! {
     static DETERMINISTIC: Cell<bool> = const { Cell::new(false) };
+    static PATIENCE: RefCell<Option<Patience>> = const { RefCell::new(None) };
+}
+
+pub(in crate::router) fn while_patient<T>(patience: &Patience, work: impl FnOnce() -> T) -> T {
+    let before = PATIENCE.replace(Some(patience.clone()));
+    let done = work();
+    PATIENCE.set(before);
+    done
+}
+
+fn is_impatient() -> bool {
+    PATIENCE.with_borrow(|patience| patience.as_ref().is_some_and(Patience::is_out))
 }
 
 pub struct Deterministic(bool);
@@ -65,7 +78,7 @@ impl TimeLimit {
         if over && timed {
             pns_counters::bump(Counter::Timeouts);
         }
-        over
+        over || is_impatient()
     }
 
     pub fn restart(&mut self) {

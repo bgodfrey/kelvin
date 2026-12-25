@@ -164,10 +164,10 @@ pub fn view(s: &State, menu: &Menu) -> El {
     let rows = (count as f32).min(VISIBLE_ROWS) + 1.0 + f32::from(!menu.picked.more.is_empty());
     let height = rows * space::ROW_H + 9.0 + 8.0;
     let canvas = super::editor(s).canvas();
-    let viewport = s.canvases[canvas].viewport();
+    let [viewport_w, viewport_h] = s.canvases[canvas].viewport();
     let [left, top] = crate::shell::frame::canvas_origin(s, canvas);
-    let x = left + menu.at[0].min(viewport[0] as f32 - MENU_W - space::EDGE).max(space::EDGE);
-    let y = top + menu.at[1].min(viewport[1] as f32 - height - space::EDGE).max(space::EDGE);
+    let x = left + menu.at[0].min(viewport_w as f32 - MENU_W - space::EDGE).max(space::EDGE);
+    let y = top + menu.at[1].min(viewport_h as f32 - height - space::EDGE).max(space::EDGE);
     surface(c)
         .key("clarify")
         .pin(Some(x), Some(y), None, None)
@@ -186,7 +186,7 @@ pub fn highlight_scene(s: &mut State) {
     use kelvin_render::pcb::ItemId as Painted;
 
     s.ui.view = super::super::View::Board;
-    let Some(board) = s.engine.as_ref().map(|engine| std::sync::Arc::new(engine.design().pcb().clone())) else { return };
+    let Some(board) = s.engine.as_ref().map(|engine| std::sync::Arc::new(engine.design().pcb())) else { return };
     for (f, footprint) in board.footprints.iter().enumerate() {
         let Some((k, field)) = footprint.fields.iter().enumerate().find(|(_, field)| field.id == FieldId::Reference && field.text.base.visible) else { continue };
         let centre = field.text.base.pos;

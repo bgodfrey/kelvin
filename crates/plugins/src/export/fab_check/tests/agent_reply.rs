@@ -17,8 +17,16 @@ fn packages_without_a_receipt_say_why_their_preflight_is_unverified_and_never_pa
     assert!(rows[0]["fix"].as_str().unwrap().contains("deliver"), "{loose:#}");
 
     let mut house = seeded("fab-agent-report-only");
-    value(go(&mut house, "return kelvin.fab({folder: 'fab', house: 'jlcpcb', drc: false, refill: false})", Mode::Apply));
+    value(go(&mut house, "return kelvin.fab({folder: 'fab', house: 'jlcpcb', drc: false, refill: false, view3d: false})", Mode::Apply));
     let reported = ask(&mut house, "");
     assert_eq!((&reported["problems"], &reported["board_preflight"]), (&json!([]), &json!("unchecked")), "{reported:#}");
     assert!(reported["unverified"][0]["why"].as_str().unwrap().contains("export report"), "{reported:#}");
+
+    let report = house.design().dir.join("fab/t-jlcpcb-report.json");
+    let mut claimed: Value = serde_json::from_slice(&std::fs::read(&report).unwrap()).unwrap();
+    claimed["board_preflight"] = json!("passed");
+    claimed["counts"] = json!({ "fail": 0 });
+    claimed["checks"] = json!([]);
+    std::fs::write(&report, claimed.to_string()).unwrap();
+    assert_eq!(ask(&mut house, "")["board_preflight"], "unchecked");
 }

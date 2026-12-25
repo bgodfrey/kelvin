@@ -11,7 +11,7 @@ fn compare_point(reference: &V2, p: &V2) -> bool {
 }
 
 fn cross_product(o: V2, a: V2, b: V2) -> i64 {
-    a.x.wrapping_sub(o.x) as i64 * b.y.wrapping_sub(o.y) as i64 - a.y.wrapping_sub(o.y) as i64 * b.x.wrapping_sub(o.x) as i64
+    i64::from(a.x.wrapping_sub(o.x)) * i64::from(b.y.wrapping_sub(o.y)) - i64::from(a.y.wrapping_sub(o.y)) * i64::from(b.x.wrapping_sub(o.x))
 }
 
 pub fn build_convex_hull(result: &mut Vec<V2>, poly: &[V2]) {

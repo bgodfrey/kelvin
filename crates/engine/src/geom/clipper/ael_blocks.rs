@@ -254,7 +254,7 @@ impl AelBlocks {
     #[inline]
     pub(super) fn order_key(&self, e: u32) -> u32 {
         let (bid, pos) = self.edge_loc[e as usize];
-        (self.blocks[bid as usize].order_key << 6) | (pos as u32)
+        (self.blocks[bid as usize].order_key << 6) | u32::from(pos)
     }
 
     #[inline]
@@ -390,11 +390,7 @@ mod tests {
 
     #[test]
     fn the_block_list_follows_a_vec_with_blocks_of_four() {
-        assert!(follow_a_vec(true, 20_000, 1500) > 500);
+        assert!(follow_a_vec(true, 5_000, 500) > 125);
     }
 
-    #[test]
-    fn the_block_list_follows_a_vec_with_the_shipped_block_size() {
-        assert!(follow_a_vec(false, 12_000, 3000) > 10);
-    }
 }

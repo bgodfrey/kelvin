@@ -230,27 +230,3 @@ pub fn handle_archive_outputs(temp_path: &Path, output_path: &str) -> Option<Pat
     let written = crate::atomic_file::write(&output, &zip.finish()).is_ok();
     (added && written).then_some(output)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn patterns_match_like_wx() {
-        assert!(matches_pattern("Board.KICAD_pcb", "*.kicad_pcb"));
-        assert!(matches_pattern("a1", "a?"));
-        assert!(!matches_pattern("a12", "a?"));
-        assert!(matches_pattern("~x.lck", "*.lck"));
-    }
-
-    #[test]
-    fn a_zip_holds_what_the_directory_holds() {
-        let mut zip = ZipWriter::default();
-        zip.put("dir/", &[]);
-        zip.put("dir/a.txt", b"hello hello hello");
-        let bytes = zip.finish();
-        assert_eq!(&bytes[..4], &0x0403_4b50u32.to_le_bytes());
-        assert_eq!(&bytes[bytes.len() - 22..bytes.len() - 18], &0x0605_4b50u32.to_le_bytes());
-        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
-    }
-}

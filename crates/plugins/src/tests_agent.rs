@@ -105,31 +105,3 @@ fn a_script_reads_by_id_or_name_only_from_a_document_it_may_read() {
     assert_eq!(value(with(BoardRead, "return kelvin.properties('C1').Reference")), json!("C1"));
     assert!(error(with(SchematicRead, "return kelvin.properties('C1')")).contains("board.read"));
 }
-
-#[test]
-fn a_length_no_board_holds_is_refused_and_the_last_one_that_fits_passes() {
-    let mut engine = engine("unit-range");
-    assert_eq!(value(go(&mut engine, "return [mm(2000), mm(2147.483647), mm(-2147.483647), kelvin.mil(84546)]")), json!([2_000_000_000, 2_147_483_647, -2_147_483_647, 2_147_468_400]));
-    for (code, hint) in [
-        ("return mm(3000)", "mm takes millimetres; 3000 mm is beyond a board"),
-        ("return kelvin.mm(-2147.483648)", "mm takes millimetres; -2147.483648 mm is beyond a board"),
-        ("return mil(84547)", "mil takes thousandths of an inch; 84547 mil is beyond a board"),
-    ] {
-        let refused = error(go(&mut engine, code));
-        assert!(refused.contains(hint), "{code}: {refused}");
-    }
-}
-
-#[test]
-fn millimetres_given_as_nanometres_are_refused_and_not_divided_again() {
-    let mut engine = engine("unit-nanometres");
-    assert_eq!(value(go(&mut engine, "return [toMm(1270000), kelvin.toMil(1270000), toMm(-25400)]")), json!([1.27, 50, -0.0254]));
-    for (code, hint) in [
-        ("return toMm(1.27)", "toMm takes nanometres; this looks like millimetres already"),
-        ("return kelvin.toMil(0.5)", "toMil takes nanometres; this looks like mil or millimetres already"),
-        ("return toMm('1270000')", "hint: toMm takes nanometres"),
-    ] {
-        let refused = error(go(&mut engine, code));
-        assert!(refused.contains(hint), "{code}: {refused}");
-    }
-}

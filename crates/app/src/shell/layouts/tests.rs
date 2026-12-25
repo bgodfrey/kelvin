@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use super::changes::run;
 use super::*;
 use crate::shell::confirm::{self, Reply};
-use crate::shell::palette::menu::Pick;
 use crate::shell::{open, plot_board_tests::board_copy};
 use kelvin_engine::core::{Call, DocId, Engine};
 
@@ -17,6 +16,15 @@ fn layout_of(dir: &Path) -> PathBuf {
     dir.join("pic_programmer.kicad_pro")
 }
 
+fn small_copy(tag: &str) -> (PathBuf, State, PathBuf) {
+    let dir = crate::test_ref::scratch(tag);
+    crate::shell::scene_dir::copy_files(crate::test_ref::reference("kicad/demos/ecc83"), &dir).unwrap();
+    let project = dir.join("ecc83-pp.kicad_pro");
+    let mut s = crate::shell::test_support::opened(&project);
+    s.set_view(View::Board);
+    (dir, s, project)
+}
+
 fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     fs::read_dir(dir).unwrap().flatten()
         .filter(|entry| entry.path().is_file() && !entry.file_name().to_string_lossy().starts_with('~'))
@@ -26,8 +34,7 @@ fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 #[test]
 fn layouts_share_sheets_and_keep_boards_and_rules_separate() {
-    let (dir, mut state) = board_copy("shared-layouts");
-    let project = layout_of(&dir);
+    let (dir, mut state, project) = small_copy("shared-layouts");
     let sheet = project.with_extension("kicad_sch");
     let before = fs::read(project.with_extension("kicad_pcb")).unwrap();
     let schematic = fs::read(&sheet).unwrap();
@@ -41,9 +48,6 @@ fn layouts_share_sheets_and_keep_boards_and_rules_separate() {
     assert!(kelvin_engine::project::lockfile::project_lock_files(&debug).contains(&sheet));
     assert!(!debug.with_extension("kicad_sch").exists());
     assert_eq!(fs::read(debug.with_extension("kicad_dru")).unwrap(), fs::read(&rules).unwrap());
-    let picks = crate::shell::palette::menubar::bar_picks(&state);
-    assert!(picks.contains(&Pick::Layout(Choose::Open(project.clone()))));
-    assert!(picks.contains(&Pick::Layout(Choose::Rename)));
     assert_eq!(source(&state), Some((debug.as_path(), sheet.as_path())));
     state.engine.as_mut().unwrap().mark_unsaved(DocId::Board);
     assert!(state.save_now());
@@ -60,7 +64,7 @@ fn layouts_share_sheets_and_keep_boards_and_rules_separate() {
     assert_eq!(source(&state).unwrap().0, dir.join("production.kicad_pro"));
     state.wait_for_the_history();
     drop(state);
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -97,13 +101,12 @@ fn a_rename_or_delete_keeps_the_schematic_and_a_recoverable_board() {
     assert_eq!(siblings(&s), vec![next]);
     s.wait_for_the_history();
     drop(s);
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_rename_of_a_board_with_unsaved_edits_saves_them_into_the_renamed_board() {
-    let (dir, mut s) = board_copy("layout-rename-unsaved");
-    let project = layout_of(&dir);
+    let (dir, mut s, project) = small_copy("layout-rename-unsaved");
     run(&mut s, Action::Duplicate, &project, "Debug").unwrap();
     load(&mut s);
     let engine = s.engine.as_mut().unwrap();
@@ -116,7 +119,7 @@ fn a_rename_of_a_board_with_unsaved_edits_saves_them_into_the_renamed_board() {
     assert_eq!(s.engine.as_ref().unwrap().design().pcb().footprints[0].pos, moved);
     s.wait_for_the_history();
     drop(s);
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -130,7 +133,7 @@ fn a_copy_that_fails_half_way_leaves_no_file_behind() {
     assert_eq!(files_of(&dir), before);
     s.wait_for_the_history();
     drop(s);
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -147,7 +150,7 @@ fn a_delete_that_fails_half_way_puts_every_file_back() {
     assert_eq!(files_of(&dir), before);
     s.wait_for_the_history();
     drop(s);
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -161,13 +164,12 @@ fn layout_names_that_windows_or_another_file_would_refuse_are_refused() {
     for name in ["Console", "Rev.2", "Платa", "debug 2"] {
         assert_eq!(changes::target(&project, name).unwrap(), dir.join(format!("{name}.kicad_pcb")));
     }
-    fs::remove_dir_all(dir).unwrap();
+    kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
 fn a_second_tab_on_the_folder_neither_offers_nor_drops_the_draft_of_the_first() {
-    let (dir, mut s) = board_copy("layout-two-tabs");
-    let project = layout_of(&dir);
+    let (dir, mut s, project) = small_copy("layout-two-tabs");
     run(&mut s, Action::Duplicate, &project, "Debug").unwrap();
     load(&mut s);
     s.engine.as_mut().unwrap().mark_unsaved(DocId::Board);

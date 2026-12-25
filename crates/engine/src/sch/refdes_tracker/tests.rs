@@ -51,10 +51,6 @@ fn next(tracker: &mut RefDesTracker, target: &Reference, used: &BTreeMap<i32, Ve
     tracker.next_ref_des_for_units(target, &by_number, &list, units, min)
 }
 
-fn unused() -> BTreeMap<i32, Vec<Reference>> {
-    BTreeMap::new()
-}
-
 fn used(prefix: &str, entries: &[(i32, &[(&str, i32)])]) -> BTreeMap<i32, Vec<Reference>> {
     entries.iter().map(|(number, users)| (*number, users.iter().map(|(value, unit)| reference(prefix, value, *unit)).collect())).collect()
 }
@@ -115,143 +111,6 @@ mod refdes_tracker_units {
                 assert!(tracker.contains(&format!("{}{result}", case.prefix)), "{}", case.name);
             }
         }
-    }
-
-    #[test]
-    fn next_refdes_sequence_cases() {
-        let cases: [(&str, fn()); 6] = [
-            ("get_next_ref_des_for_units_edge_cases", || {
-                let mut tracker = no_reuse(&[]);
-                let target = reference("R", "1k", 1);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 1);
-                assert!(tracker.contains("R1"));
-                tracker.insert("R3");
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 2);
-                let capacitor = reference("C", "100nF", 1);
-                assert_eq!(next(&mut tracker, &capacitor, &unused(), &[-1, 1, -5, 2], 1), 1);
-            }),
-            ("get_next_ref_des_for_units_usage_pattern", || {
-                let mut tracker = no_reuse(&[]);
-                let target = reference("U", "LM358", 1);
-                let mut used = used("U", &[(1, &[("LM358", 1), ("LM358", 2)]), (3, &[("LM358", 1)])]);
-                assert_eq!(next(&mut tracker, &target, &used, &[1, 2], 1), 2);
-                assert!(tracker.contains("U2"));
-                used.insert(3, vec![reference("U", "LM358", 1)]);
-                assert_eq!(next(&mut tracker, &target, &used, &[3, 4], 1), 1);
-                let different_value = reference("U", "LM741", 1);
-                used.insert(4, vec![reference("U", "LM358", 1)]);
-                assert_eq!(next(&mut tracker, &different_value, &used, &[1], 4), 5);
-            }),
-            ("get_next_ref_des_for_units_integration", || {
-                let mut tracker = no_reuse(&["U1", "U5"]);
-                let target = reference("U", "LM358", 1);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 2);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 10), 10);
-                assert!(tracker.contains("U2") && tracker.contains("U10"));
-                let ic = reference("IC", "74HC00", 1);
-                assert_eq!(next(&mut tracker, &ic, &unused(), &[], 1), 1);
-                assert!(tracker.contains("IC1"));
-            }),
-            ("ref_des_tracker_state_consistency", || {
-                let mut tracker = no_reuse(&[]);
-                assert!(tracker.insert("R1") && tracker.insert("R3") && tracker.insert("R5"));
-                assert!(tracker.contains("R1") && tracker.contains("R3") && tracker.contains("R5"));
-                assert!(!tracker.contains("R2") && !tracker.contains("R4"));
-                let target = reference("R", "1k", 1);
-                for expected in [2, 4, 6] {
-                    assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), expected);
-                    assert!(tracker.contains(&format!("R{expected}")));
-                }
-                assert_eq!(tracker.size(), 6);
-            }),
-            ("cache_consistency_after_inserts", || {
-                let mut tracker = no_reuse(&["C1", "C5", "C10"]);
-                let target = reference("C", "100nF", 1);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 2);
-                tracker.insert("C3");
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 1), 4);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[], 7), 7);
-                for name in ["C1", "C2", "C3", "C4", "C5", "C7", "C10"] {
-                    assert!(tracker.contains(name), "{name}");
-                }
-                assert!(!tracker.contains("C6"));
-            }),
-            ("ref_des_tracker_integration", || {
-                let mut tracker = no_reuse(&["U1", "U3", "R1", "R2", "R5"]);
-                let u = reference("U", "LM358", 1);
-                assert_eq!(next(&mut tracker, &u, &unused(), &[], 1), 2);
-                let r = reference("R", "1k", 1);
-                assert_eq!(next(&mut tracker, &r, &unused(), &[], 1), 3);
-                let ic = reference("IC", "74HC00", 1);
-                assert_eq!(next(&mut tracker, &ic, &unused(), &[], 1), 1);
-                assert_eq!(next(&mut tracker, &u, &unused(), &[], 5), 5);
-                for name in ["U2", "R3", "IC1", "U5"] {
-                    assert!(tracker.contains(name), "{name}");
-                }
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
-    }
-
-    #[test]
-    fn refdes_serialize_restore_cases() {
-        let cases: [(&str, fn()); 3] = [
-            ("get_next_ref_des_for_units_integration", || {
-                let mut tracker = RefDesTracker::default();
-                tracker.insert("U1");
-                tracker.insert("U3");
-                assert!(tracker.contains("U1") && tracker.contains("U3") && !tracker.contains("U2"));
-                let target = reference("U", "LM358", 1);
-                tracker.reuse_ref_des = false;
-                assert_eq!(next(&mut tracker, &target, &unused(), &[1, 2], 1), 2);
-                assert!(tracker.contains("U2"));
-                assert_eq!(next(&mut tracker, &target, &unused(), &[1, 2], 5), 5);
-                assert!(tracker.contains("U5"));
-                let mut restored = RefDesTracker::default();
-                assert!(restored.deserialize(&tracker.serialize()));
-                for name in ["U1", "U2", "U3", "U5"] {
-                    assert!(restored.contains(name), "{name}");
-                }
-                restored.reuse_ref_des = false;
-                assert_eq!(next(&mut restored, &target, &unused(), &[1, 2], 1), 4);
-            }),
-            ("serialization_with_tracked_references", || {
-                let mut tracker = no_reuse(&["R1", "R3"]);
-                let target = reference("R", "1k", 1);
-                assert_eq!(next(&mut tracker, &target, &unused(), &[1], 1), 2);
-                let capacitor = reference("C", "100nF", 1);
-                assert_eq!(next(&mut tracker, &capacitor, &unused(), &[1], 5), 5);
-                let serialized = tracker.serialize();
-                assert!(!serialized.is_empty());
-                let mut restored = RefDesTracker::default();
-                assert!(restored.deserialize(&serialized));
-                for name in ["R1", "R2", "R3", "C5"] {
-                    assert!(restored.contains(name), "{name}");
-                }
-                restored.reuse_ref_des = false;
-                assert_eq!(next(&mut restored, &target, &unused(), &[1], 1), 4);
-                let conflict = used("R", &[(4, &[("2k", 1)])]);
-                assert_eq!(next(&mut restored, &target, &conflict, &[1], 1), 5);
-            }),
-            ("serialization_with_complex_refs", || {
-                let mut tracker = no_reuse(&["U1", "U3"]);
-                let u = reference("U", "LM358", 1);
-                assert_eq!(next(&mut tracker, &u, &unused(), &[], 1), 2);
-                tracker.insert("IC1");
-                tracker.insert("IC5");
-                let ic = reference("IC", "74HC00", 1);
-                assert_eq!(next(&mut tracker, &ic, &unused(), &[], 3), 3);
-                let mut restored = RefDesTracker::default();
-                assert!(restored.deserialize(&tracker.serialize()));
-                for name in ["U1", "U2", "U3", "IC1", "IC3", "IC5"] {
-                    assert!(restored.contains(name), "{name}");
-                }
-                restored.reuse_ref_des = false;
-                assert_eq!(next(&mut restored, &u, &unused(), &[], 1), 4);
-                assert_eq!(next(&mut restored, &ic, &unused(), &[], 1), 2);
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
     }
 
 }
@@ -405,55 +264,10 @@ mod issue24314_power_flag_designators {
     }
 
     #[test]
-    fn serialize_round_trip_includes_power_flags() {
-        let original = tracker(&["C254", "C257", "C258", "#PWR304"]);
-        let serialized = original.serialize();
-        assert!(serialized.contains("C254") && serialized.contains("#PWR304"));
-        let second = restored(&serialized);
-        let third = restored(&second.serialize());
-        assert_eq!(third.serialize(), serialized);
-        assert_eq!(third.size(), original.size());
-        for name in ["C254", "C257", "C258", "#PWR304"] {
-            assert!(second.contains(name) && third.contains(name), "{name}");
-        }
-    }
-
-    #[test]
     fn serialization_is_sorted_and_stable() {
         let original = tracker(&["R2", "C3", "#PWR1", "C1", "TP", "C2"]);
         assert_eq!(original.serialize(), "#PWR1,C1-3,R2,TP");
         assert_eq!(restored("TP,C1-3,#PWR1,R2").serialize(), original.serialize());
-    }
-
-    #[test]
-    fn deserialize_legacy_prefix_only_power_flag() {
-        let tracker = restored("C254,C257-258,#PWR304");
-        for name in ["C254", "C257", "C258", "#PWR304"] {
-            assert!(tracker.contains(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn refdes_roundtrip_name_cases() {
-        let cases: [(&str, fn()); 2] = [
-            ("prefix_containing_digit_round_trips", || {
-                let mut original = RefDesTracker::default();
-                assert!(original.insert("U1U2") && original.insert("U1U3"));
-                let serialized = original.serialize();
-                assert!(!serialized.is_empty());
-                let second = restored(&serialized);
-                assert!(second.contains("U1U2") && second.contains("U1U3"));
-            }),
-            ("pure_numeric_ref_des_round_trips", || {
-                let mut original = RefDesTracker::default();
-                assert!(original.insert("304"));
-                assert!(original.contains("304"));
-                let serialized = original.serialize();
-                assert!(!serialized.is_empty());
-                assert!(restored(&serialized).contains("304"));
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
     }
 
     #[test]

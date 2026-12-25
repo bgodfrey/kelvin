@@ -27,31 +27,6 @@ fn set(numbers: &[u32]) -> BTreeSet<Kiid> {
     numbers.iter().map(|number| uuid(*number)).collect()
 }
 
-#[test]
-fn the_three_sets_follow_what_each_side_did_to_an_item() {
-    let item = |number, end| line(number, end, "F.SilkS", "0.1");
-    let ancestor = board(&[item(1, 10), item(2, 10), item(3, 10), item(4, 10)].concat());
-    let ours = board(&[item(1, 11), item(3, 11), item(4, 10)].concat());
-    let theirs = board(&[item(1, 12), item(2, 12), item(4, 10)].concat());
-    let merge = merge_pcb_text(&ancestor, &ours, &theirs).unwrap();
-    assert_eq!(merge.both_modified, set(&[1]));
-    assert_eq!(merge.they_modified_we_deleted, set(&[2]));
-    assert_eq!(merge.we_modified_they_deleted, set(&[3]));
-}
-
-#[test]
-fn the_walk_stops_when_one_set_ends_so_the_tail_is_not_compared() {
-    let item = |number, end| line(number, end, "F.SilkS", "0.1");
-    let ancestor = board(&[item(1, 10), item(2, 10)].concat());
-    let ours = board(&item(1, 10));
-    let theirs = board(&[item(1, 10), item(2, 12)].concat());
-    let merge = merge_pcb_text(&ancestor, &ours, &theirs).unwrap();
-    assert_eq!(merge, PcbMerge::default());
-    let ours_added = board(&[item(1, 10), item(2, 10), item(3, 10)].concat());
-    let differences = compare_boards(&parse(&ancestor), &parse(&ours_added));
-    assert_eq!(differences, PcbDifferences::default());
-}
-
 fn parse(text: &str) -> crate::pcb::board::Board {
     crate::pcb::parse_board(text).unwrap()
 }

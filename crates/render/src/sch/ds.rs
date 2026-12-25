@@ -18,7 +18,7 @@ impl Painter<'_> {
         let sheet = self.sheet;
         let mut context = DsContext::schematic();
         context.default_pen_width = DRAWING_SHEET_LINE_WIDTH;
-        context.page_number = sheet.page_number().to_string();
+        context.page_number = sheet.page_number().to_owned();
         context.sheet_count = sheet.sheet_count() as i32;
         context.file_name = sheet.schematic.screens[sheet.path.screen].file.to_string_lossy().into_owned();
         context.sheet_name = sheet.sheet_names.last().cloned().unwrap_or_default();
@@ -26,7 +26,7 @@ impl Painter<'_> {
         context.is_first_page = sheet.path.virtual_page_number == 1;
         context.project = sheet.project.clone();
         context.clock = sheet.clock.clone();
-        context.kicad_version = Some("10.0.8".to_string());
+        context.kicad_version = Some("10.0.8".to_owned());
         context
     }
 
@@ -69,7 +69,7 @@ impl Painter<'_> {
                     gal.stroke_color = color.clone();
                     gal.fill_color = color;
                     let mut text_item = text.text_item();
-                    let font_name = if text.font_face.is_empty() { self.settings.default_font.clone() } else { text.font_face.clone() };
+                    let font_name = if text.font_face.is_empty() { &self.settings.default_font } else { &text.font_face };
                     text_item.attributes.stroke_width = text_item.effective_pen_width(0).max(default_pen);
                     let face = font::get_font(&font_name, text.bold, text.italic, &[]);
                     let glyphs = face.draw(&text_item.shown_text, text_item.draw_pos, kelvin_engine::geom::V2::ZERO, &text_item.attributes, &Metrics::DEFAULT);

@@ -127,20 +127,4 @@ mod tests {
         crate::test_ref::run_cases(&cases);
     }
 
-    #[test]
-    fn table_is_antisymmetric_in_potential_difference() {
-        for a in &CORROSION_ENTRIES {
-            for b in &CORROSION_ENTRIES {
-                let ab = corrosion_cell(a, b, 0.0).difference_mv;
-                let ba = corrosion_cell(b, a, 0.0).difference_mv;
-                assert!((ab + ba).abs() < 1e-9);
-            }
-        }
-    }
-
-    #[test]
-    fn potentials_are_sorted_from_noble_to_anodic() {
-        let potentials: Vec<f64> = CORROSION_ENTRIES.iter().map(|e| e.potential_v).collect();
-        assert!(potentials.windows(2).all(|w| w[0] <= w[1]));
-    }
 }

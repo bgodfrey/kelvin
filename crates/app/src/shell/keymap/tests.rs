@@ -1,5 +1,6 @@
 #[path = "manual.rs"]
 mod manual;
+
 #[path = "layout_tests.rs"]
 mod layouts;
 use super::import::kicad_hotkeys_of;
@@ -96,13 +97,14 @@ fn no_two_rows_of_one_view_share_a_key() {
     ];
     for preset in [Preset::Kelvin, Preset::KiCad] {
         let keymap = Keymap::new(preset);
+        let tools: Vec<_> = keymap.binds.iter().map(|x| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()))).collect();
         for platform in [KeyPlatform::Windows, KeyPlatform::Mac] {
+            let chords: Vec<Vec<String>> = keymap.binds.iter().map(|b| b.keys.chords_on(platform).iter().map(|chord| chord.to_string()).collect()).collect();
             for area in [Area::Board, Area::Schematic, Area::Symbol, Area::Manager, Area::Gerber, Area::DrawingSheet, Area::Viewer3d] {
-                let shown: Vec<&Binding> = keymap.binds.iter().filter(|b| b.scope.applies(area)).collect();
-                for (i, a) in shown.iter().enumerate() {
-                    for b in &shown[i + 1..] {
-                        let tool = |x: &Binding| ROWS.iter().find(|r| r.0 == x.action).and_then(|r| find_action(r.1)).map(|k| (k.scope, k.get_tool_name()));
-                        if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (tool(a), tool(b))
+                let shown: Vec<(usize, &Binding)> = keymap.binds.iter().enumerate().filter(|(_, b)| b.scope.applies(area)).collect();
+                for (i, &(at_a, a)) in shown.iter().enumerate() {
+                    for &(at_b, b) in &shown[i + 1..] {
+                        if let (Some((ActionScope::Context, ta)), Some((ActionScope::Context, tb))) = (&tools[at_a], &tools[at_b])
                             && ta != tb
                         {
                             continue;
@@ -113,8 +115,8 @@ fn no_two_rows_of_one_view_share_a_key() {
                         if (a.scope == Scope::Everywhere) != (b.scope == Scope::Everywhere) {
                             continue;
                         }
-                        for chord in a.keys.chords_on(platform) {
-                            let clash = b.keys.chords_on(platform).iter().any(|other| other.to_string() == chord.to_string());
+                        for chord in &chords[at_a] {
+                            let clash = chords[at_b].contains(chord);
                             assert!(!clash, "{} and {} share {chord} ({preset:?}, {platform:?}, {area:?})", a.name, b.name);
                         }
                     }

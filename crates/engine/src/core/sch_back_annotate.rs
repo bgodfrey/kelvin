@@ -381,7 +381,7 @@ fn plan_changes(
                 }
             }
             for field in symbol.fields.iter().filter(|field| !field.id.is_mandatory()) {
-                if !data.fields.contains_key(&field.display_name()) {
+                if !data.fields.contains_key(field.display_name().as_ref()) {
                     count += 1;
                     reporter.head.push((Severity::Action, format!("Delete {described} field '{}.'", escape_html(&field.name))));
                     plan.deleted_fields.push(field.name.clone());

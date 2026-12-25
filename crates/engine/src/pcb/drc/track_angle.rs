@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_track_angle.cpp, with BOARD::GetPad( aPosition, aLayerSet ).
 // KiCad runs the tracks on a thread pool; the port runs them in board order.
 
+use crate::pcb::board::indices;
 use crate::geom::eda_angle::{EdaAngle, ANGLE_0, ANGLE_90};
 use crate::geom::seg::Seg;
 use crate::geom::vector2d::{V2, V2D};
@@ -22,7 +23,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     let board = run.board.board;
-    for index in 0..board.tracks.len() as u32 {
+    for index in indices(&board.tracks) {
         if run.is_error_limit_exceeded(DrcCode::TrackAngle) {
             break;
         }

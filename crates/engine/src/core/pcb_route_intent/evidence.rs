@@ -430,12 +430,8 @@ pub(super) fn infer(design: &Design, inputs: &RouterInputs, board: &Board, rails
         let class = effective.name();
         let class_name = class.to_ascii_lowercase();
         let default = &classes.default_net_class;
-        let pair_class = !effective.is_default()
-            && (class_name.contains("diff")
-                || class_name.contains("100ohm")
-                || class_name.contains("90ohm")
-                || effective.diff_pair_gap.value != default.diff_pair_gap.value
-                || effective.diff_pair_width.value != default.diff_pair_width.value);
+        let pair_class = effective.sets_pair_sizes(default) || !effective.is_default() && ["diff", "100ohm", "90ohm"].iter().any(|word| class_name.contains(word));
+        let single_width = effective.sets_track_width_only(default) && limit_of(interface_of(name)).is_none();
         let cue = cues.get(&net);
         let pair_rule = cue.and_then(|cue| cue.pair.as_ref());
         let symbol = rails.symbols.contains_key(&unescape_string(name)) || rails.symbols.contains_key(name);
@@ -448,7 +444,7 @@ pub(super) fn infer(design: &Design, inputs: &RouterInputs, board: &Board, rails
             polarity != 0
                 && (pair_class
                     || pair_rule.is_some() && cues.get(&(id as i32)).and_then(|cue| cue.pair.as_ref()).is_some()
-                    || marked && (common(id) || pinned(id)))
+                    || marked && !single_width && (common(id) || pinned(id)))
         });
         let mut row = NetIntent {
             net,

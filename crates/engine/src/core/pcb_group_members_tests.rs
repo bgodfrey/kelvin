@@ -1,7 +1,5 @@
 use serde_json::json;
 
-use crate::kiid::Kiid;
-
 use super::pcb_tests::{board, call};
 
 const SEGMENTS: [&str; 4] = [
@@ -44,19 +42,4 @@ fn add_to_group_puts_the_items_into_the_one_selected_group_and_takes_them_out_of
     assert!(both.contains("only one group"), "{both}");
     let none = engine.apply_batch(&[call("board_item.add_to_group", json!({ "ids": [SEGMENTS[0], SEGMENTS[1]] }))]).unwrap_err().to_string();
     assert!(none.contains("one group"), "{none}");
-}
-
-#[test]
-fn remove_from_group_takes_items_out_and_removes_a_group_left_with_fewer_than_two_members() {
-    let mut engine = segments();
-    group_of(&mut engine, &[SEGMENTS[0], SEGMENTS[1], SEGMENTS[2]]);
-    engine.apply_batch(&[call("board_item.remove_from_group", json!({ "ids": [SEGMENTS[0], SEGMENTS[3]] }))]).unwrap();
-    assert_eq!(members(&engine), [[SEGMENTS[1], SEGMENTS[2]]], "the member leaves and an item of no group is left alone");
-    engine.apply_batch(&[call("board_item.remove_from_group", json!({ "ids": [SEGMENTS[1]] }))]).unwrap();
-    assert!(members(&engine).is_empty(), "a group of one member is removed");
-    assert_eq!(engine.design().pcb().tracks.len(), 4, "the members stay on the board");
-    engine.undo().unwrap();
-    assert_eq!(members(&engine), [[SEGMENTS[1], SEGMENTS[2]]]);
-    let unknown = Kiid::random().to_string();
-    assert!(engine.apply_batch(&[call("board_item.remove_from_group", json!({ "ids": [unknown] }))]).is_err());
 }

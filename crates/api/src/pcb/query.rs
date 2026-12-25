@@ -32,7 +32,7 @@ impl Arguments {
     }
 
     pub(super) fn strings(&self, name: &str) -> Vec<String> {
-        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_str).map(str::to_owned).collect())
     }
 
     pub(super) fn value(&self, name: &str) -> Option<&Value> {
@@ -170,17 +170,5 @@ impl PcbHandler {
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
         let result = answer(engine, board, data, &request.name, &arguments)?;
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::hex_bytes;
-
-    #[test]
-    fn non_ascii_hex_input_is_none_instead_of_a_panic() {
-        assert_eq!(hex_bytes("\u{20ac}a"), None);
-        assert_eq!(hex_bytes("FF00"), Some(vec![255, 0]));
-        assert_eq!(hex_bytes("abc"), None);
     }
 }

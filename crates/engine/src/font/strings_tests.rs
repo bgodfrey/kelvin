@@ -1,13 +1,10 @@
 use std::cmp::Ordering;
 
-use super::strings::escape_html;
-use crate::import::common::string_utils::unescape_html;
 use crate::jobs::bom_strings::value_string_compare;
 use crate::pcb::footprint_editor::trailing_int;
 use crate::pcb::sort::str_num_cmp as str_num_cmp_board;
 use crate::pcb::units::format_double2str;
 use crate::sch::lib_symbol::{str_num_cmp, str_num_cmp_ignore_case};
-use crate::sch::variants::{DEFAULT_VARIANT_NAME, sort_variant_names};
 
 fn sign(ordering: Ordering) -> i32 {
     ordering as i32
@@ -89,19 +86,4 @@ fn doubles_print_without_trailing_zeros_and_without_an_exponent() {
     for (value, text) in [(0.0, "0"), (1.0, "1"), (1.05, "1.05"), (0.00001523, "0.00001523"), (0.00000000000000001523, "0"), (623523.0, "623523")] {
         assert_eq!(format_double2str(value), text);
     }
-}
-
-#[test]
-fn html_text_escapes_and_unescapes_back() {
-    for (original, entities) in [("I will display \u{20ac} \u{20ac}", "I will display &#8364; &#x20AC;"), ("&lt;", "&amp;lt;"), ("Don't \u{3a9}", "Don&apos;t \u{3a9}")] {
-        assert_eq!(unescape_html(&escape_html(original)), original);
-        assert_eq!(unescape_html(entities), original);
-    }
-}
-
-#[test]
-fn the_default_variant_sorts_first() {
-    let mut names = ["Variant1", DEFAULT_VARIANT_NAME];
-    names.sort_by(|a, b| sort_variant_names(a, b));
-    assert_eq!(names, [DEFAULT_VARIANT_NAME, "Variant1"]);
 }

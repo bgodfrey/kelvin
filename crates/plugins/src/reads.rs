@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kelvin_engine::ax::{CheckCoverage, Parity, library_line};
-use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::core::{DocId, Engine, Positions};
 use kelvin_engine::core::queries::items_reads;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::V2;
@@ -39,18 +39,18 @@ pub struct ItemFilter {
     r#box: Option<[i64; 4]>,
 }
 
-pub(crate) const SCHEMATIC_ONLY: &[&str] = &["symbol", "power", "pin", "sheet", "junction", "no_connect", "bus_entry", "wire", "bus", "label", "global_label", "hierarchical_label", "netclass_flag"];
+pub(crate) const SCHEMATIC_ONLY: &[&str] = &["symbol", "power", "pin", "sheet", "sheet_pin", "junction", "no_connect", "bus_entry", "wire", "bus", "label", "global_label", "hierarchical_label", "netclass_flag"];
 
 pub fn item_documents(engine: &Engine, filter: &ItemFilter) -> Result<Vec<(String, String)>, Failure> {
     let all: Vec<(String, String)> = documents(engine)?
         .iter()
-        .filter_map(|doc| Some((doc["document"].as_str()?.to_string(), doc["kind"].as_str()?.to_string())))
+        .filter_map(|doc| Some((doc["document"].as_str()?.to_owned(), doc["kind"].as_str()?.to_owned())))
         .collect();
     let of_kind = |kind: &str| -> Vec<(String, String)> { all.iter().filter(|(_, own)| own == kind).cloned().collect() };
     let schematic_kind = filter.kind.as_deref().is_some_and(|kind| SCHEMATIC_ONLY.contains(&kind));
     Ok(match filter.document.as_deref() {
         Some(kind @ ("board" | "schematic")) => of_kind(kind),
-        Some(name) => vec![all.iter().find(|(own, _)| own == name).cloned().unwrap_or_else(|| (name.to_string(), String::new()))],
+        Some(name) => vec![all.iter().find(|(own, _)| own == name).cloned().unwrap_or_else(|| (name.to_owned(), String::new()))],
         None if schematic_kind => of_kind("schematic"),
         None => Some(of_kind("board")).filter(|boards| !boards.is_empty()).unwrap_or_else(|| of_kind("schematic")),
     })
@@ -142,12 +142,12 @@ impl PartKind {
 }
 
 pub fn wanted(refs: &Value) -> Result<Vec<String>, Failure> {
-    let split = |text: &str| text.split([',', ' ']).filter(|part| !part.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let split = |text: &str| text.split([',', ' ']).filter(|part| !part.is_empty()).map(str::to_owned).collect::<Vec<_>>();
     match refs {
         Value::String(text) => Ok(split(text)),
         Value::Array(list) => list
             .iter()
-            .map(|value| value.as_str().map(str::to_string).ok_or_else(|| Failure::example("bad arguments", "references", format!("expected a reference, found {value}"), "every item of the list is a reference", "kelvin.footprints([\"R1\", \"C3\"])")))
+            .map(|value| value.as_str().map(str::to_owned).ok_or_else(|| Failure::example("bad arguments", "references", format!("expected a reference, found {value}"), "every item of the list is a reference", "kelvin.footprints([\"R1\", \"C3\"])")))
             .collect(),
         other => Err(Failure::example("bad arguments", "references", format!("expected \"R1\", \"R*,C3\" or a list, found {other}"), "pass one reference, a comma list, or a glob", "kelvin.footprints(\"R*\")")),
     }
@@ -181,7 +181,7 @@ pub fn parts(engine: &Engine, kind: PartKind, refs: Option<&[String]>) -> Result
     let mut list = take_list(&mut listed, if kind == PartKind::Footprint { "footprints" } else { "symbols" });
     mark_shared(engine, kind, &mut list);
     let Some(refs) = refs else { return Ok(list) };
-    let reference = |part: &Value| part["reference"].as_str().unwrap_or_default().to_string();
+    let reference = |part: &Value| part["reference"].as_str().unwrap_or_default().to_owned();
     let mut chosen = vec![false; list.len()];
     for given in refs {
         let pattern = unscoped(kind, given)?;
@@ -264,7 +264,7 @@ pub fn properties(engine: &Engine, id: &str) -> Result<Value, Failure> {
     let mut listed = query(engine, "item.properties", json!({ "id": id }))?;
     let mut out = Map::new();
     for mut property in take_list(&mut listed, "properties") {
-        let Some(name) = property["name"].as_str().map(str::to_string) else { continue };
+        let Some(name) = property["name"].as_str().map(str::to_owned) else { continue };
         let mut value = property["value"].take();
         if let Some(choice) = value.as_object_mut().and_then(|object| object.remove("name")) {
             value = choice;
@@ -279,14 +279,14 @@ pub fn zones_at(engine: &Engine, points: &[[i64; 2]]) -> Result<Value, Failure> 
         return Err(Failure::example("no board", "kelvin.board.zonesAt", "the open design has no board", "open a design with a board first; kelvin.summary() shows what is open", "kelvin.summary()"));
     };
     let coordinate = |value: i64| i32::try_from(value).map_err(|_| Failure::new("bad arguments", "kelvin.board.zonesAt", format!("{value} is out of range"), "lengths are in nanometres"));
-    let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone.layers.copper_only().seq())).collect();
+    let zones: Vec<_> = board.zones.iter().filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone.layers.copper_only())).collect();
     points
         .iter()
         .map(|&[x, y]| {
             let at = V2::new(coordinate(x)?, coordinate(y)?);
             let mut covering = Vec::new();
             for (zone, layers) in &zones {
-                for &layer in layers {
+                for layer in layers.seq() {
                     if zone.hit_test_filled_area(layer, at, 0) {
                         covering.push(json!({ "net": board.net_name(zone.net.max(0)), "layer": layer.standard_name() }));
                     }
@@ -395,7 +395,7 @@ pub fn pads(engine: &Engine, refs: Option<&[String]>) -> Result<Vec<Value>, Fail
                     }
                 }
             }
-            let layers: Vec<String> = pad.padstack.layer_set.copper_only().seq().into_iter().map(|layer| layer.standard_name()).collect();
+            let layers: Vec<String> = pad.padstack.layer_set.copper_only().seq().map(|layer| layer.standard_name()).collect();
             out.push(json!({
                 "id": pad.uuid.to_string(),
                 "reference": footprint.reference(),
@@ -439,17 +439,18 @@ pub fn report(engine: &Engine, check: Check, options: Value) -> Result<Value, Fa
         Check::Drc => 1e6,
         Check::Erc => 1e4,
     };
+    let mut positions = Positions::new(engine.design());
     let mut pages = take_list(&mut report, "pages").into_iter().map(|mut page| {
         take_list(&mut page, "markers")
             .into_iter()
             .map(|mut marker| {
                 let mut key = marker["key"].as_str().unwrap_or_default().split('|');
-                let rule = key.next().unwrap_or_default().to_string();
+                let rule = key.next().unwrap_or_default().to_owned();
                 let mut coordinate = || key.next()?.parse::<i64>().ok().map(|iu| iu as f64 / units_per_mm);
                 let at = coordinate().zip(coordinate());
                 let mut items = marker["items"].take();
                 if let (Check::Drc, Some(items)) = (check, items.as_array_mut()) {
-                    items.iter_mut().for_each(|item| place(engine, item));
+                    items.iter_mut().for_each(|item| place(engine, &mut positions, item));
                 }
                 let mut violation = json!({ "rule": rule, "severity": marker["severity"].take(), "text": marker["text"].take(), "items": items });
                 if let Some(n) = marker.get("n") {
@@ -502,7 +503,7 @@ fn asked_coverage(engine: &Engine, check: Check, options: &Value) -> CheckCovera
     CheckCoverage::drc(parity, options["all_track_errors"] == true)
 }
 
-fn place(engine: &Engine, item: &mut Value) {
+fn place(engine: &Engine, positions: &mut Positions, item: &mut Value) {
     let Some(uuid) = item["id"].as_str().and_then(Kiid::parse) else { return };
     let mm = |nm: i32| (f64::from(nm) / 1e3).round() / 1e3;
     let Some((_, board)) = engine.design().board.as_ref() else { return };
@@ -535,10 +536,8 @@ fn place(engine: &Engine, item: &mut Value) {
             return;
         }
     }
-    if let Ok(listed) = properties(engine, &uuid.to_string()) {
-        if let (Some(x), Some(y)) = (listed["Position X"].as_i64(), listed["Position Y"].as_i64()) {
-            item["at"] = json!([mm(x as i32), mm(y as i32)]);
-        }
+    if let Some((x, y)) = positions.of(uuid) {
+        item["at"] = json!([mm(x as i32), mm(y as i32)]);
     }
     if let Some(bbox) = found.and_then(|found| engine.ax().item_box(found)) {
         item["box"] = json!([mm(bbox.left()), mm(bbox.top()), mm(bbox.right()), mm(bbox.bottom())]);
@@ -557,12 +556,16 @@ pub fn rules(engine: &Engine) -> Result<Value, Failure> {
     let project = engine.project.as_ref().map(|project| &project.file);
     let settings = BoardDesignSettings::load(project, board);
     let defaults = BoardDesignSettings::load(None, board);
-    let net_settings = project.map_or_default(|file| file.net_settings());
+    let net_settings = project.map_or_default(kelvin_engine::project::project_file::ProjectFile::net_settings);
     let classes = NetClasses::new(&net_settings, std::collections::BTreeMap::new());
     let mut net_counts: HashMap<String, usize> = HashMap::new();
     for name in &board.nets {
         if !name.is_empty() {
-            *net_counts.entry(classes.effective_name(name).to_owned()).or_default() += 1;
+            let named = classes.effective_constituents(name);
+            let own = named.iter().filter(|class| class.as_str() != kelvin_engine::pcb::netclass::DEFAULT).count();
+            for class in named.into_iter().filter(|class| own == 0 || class != kelvin_engine::pcb::netclass::DEFAULT) {
+                *net_counts.entry(class).or_default() += 1;
+            }
         }
     }
     let mut class_rows: Vec<Value> = net_settings
@@ -638,14 +641,14 @@ pub fn rules(engine: &Engine) -> Result<Value, Failure> {
         "custom_rules": custom,
         "severities_changed": changed,
     });
-    let totals = [("patterns_more", patterns.len()), ("classes_more", class_rows.len())];
+    let (pattern_total, class_total) = (patterns.len(), class_rows.len());
     while card.to_string().len() > 1500 {
         if patterns.pop().is_some() {
             card["patterns"] = json!(patterns);
-            card[totals[0].0] = json!(totals[0].1 - patterns.len());
+            card["patterns_more"] = json!(pattern_total - patterns.len());
         } else if class_rows.pop().is_some() {
             card["classes"] = json!(class_rows);
-            card[totals[1].0] = json!(totals[1].1 - class_rows.len());
+            card["classes_more"] = json!(class_total - class_rows.len());
         } else {
             break;
         }

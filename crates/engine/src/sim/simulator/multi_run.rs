@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
+use crate::io_error::IoError;
 use crate::sch::netlist::Netlist;
 use crate::sch::netlist::spice::SpiceExporter;
-use crate::sim::SimError;
 use crate::sim::spice_value::{PFX_NONE, SpiceValue};
 use crate::sim::types::Type;
 use crate::sim::value;
@@ -26,16 +26,16 @@ pub struct MultiRunTuner {
     pub step_count: i32,
 }
 
-pub fn new_multi_run_tuner(netlist: &Netlist, reference: &str) -> Result<MultiRunTuner, SimError> {
+pub fn new_multi_run_tuner(netlist: &Netlist, reference: &str) -> Result<MultiRunTuner, IoError> {
     let mut exporter = SpiceExporter::new(netlist, false);
     exporter.read_schematic_and_libraries();
     let (_, model) = exporter
         .items()
         .iter()
         .find(|(item, _)| item.ref_name == reference)
-        .ok_or_else(|| SimError(format!("{reference} not found")))?;
+        .ok_or_else(|| IoError::new(format!("{reference} not found")))?;
     let tuner_param = model.get_tuner_param().ok_or_else(|| {
-        SimError(format!(
+        IoError::new(format!(
             "{reference} has simulation model of type '{} {}'.\n\nOnly passive R, L, C models and voltage and current sources may be tuned.",
             model.get_device_info().field_value,
             model.get_type_info().field_value
@@ -96,7 +96,7 @@ pub fn simulate_multi_run(
     extras: &RunExtras,
     tuners: &[MultiRunTuner],
     timeout: Option<Duration>,
-) -> Result<MultiRun, SimError> {
+) -> Result<MultiRun, IoError> {
     let steps = if tuners.is_empty() { Vec::new() } else { calculate_multi_run_steps(tuners) };
     let mut runs = Vec::new();
     for step in &steps {
@@ -115,12 +115,12 @@ impl MultiRun {
         self.runs.last().expect("a multi-run holds a run")
     }
 
-    pub fn trace(&self, vector: &str, trace_type: u32) -> Result<PlotTrace, SimError> {
+    pub fn trace(&self, vector: &str, trace_type: u32) -> Result<PlotTrace, IoError> {
         let (data, multi_run_labels) = self.combined(vector, trace_type)?;
         Ok(PlotTrace { multi_run_labels, ..set_trace_data(self.last().sim_type, data) })
     }
 
-    pub fn combined(&self, vector: &str, trace_type: u32) -> Result<(Trace, Vec<String>), SimError> {
+    pub fn combined(&self, vector: &str, trace_type: u32) -> Result<(Trace, Vec<String>), IoError> {
         let last = self.last();
         if self.steps.is_empty() {
             return Ok((trace_data(last, vector, trace_type)?, Vec::new()));
@@ -143,7 +143,7 @@ impl MultiRun {
         let sweep_size = data.x.len();
         let runs: Vec<Vec<f64>> = y_values.into_iter().filter(|run_y| run_y.len() == sweep_size).collect();
         if runs.is_empty() {
-            return Err(SimError(format!("The steps of the multi-run give '{vector}' no data.")));
+            return Err(IoError::new(format!("The steps of the multi-run give '{vector}' no data.")));
         }
         data.x = runs.iter().flat_map(|_| data.x.iter().copied()).collect();
         data.y = runs.concat();

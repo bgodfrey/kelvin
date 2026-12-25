@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_track_segment_length.cpp. KiCad runs the tracks on a thread
 // pool; the port runs them in board order.
 
+use crate::pcb::board::indices;
 use crate::libeval::drc_rule::DrcConstraintType;
 use crate::properties::ItemRef;
 
@@ -15,7 +16,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     {
         return true;
     }
-    for index in 0..run.board.board.tracks.len() as u32 {
+    for index in indices(&run.board.board.tracks) {
         if run.is_error_limit_exceeded(DrcCode::TrackSegmentLength) {
             break;
         }

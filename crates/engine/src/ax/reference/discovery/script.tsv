@@ -6,6 +6,16 @@ kelvin.find	locate power symbols and supply flags on a schematic|filter parts pa
 kelvin.near	everything within a radius around a part pad or point|neighbours surrounding a component
 kelvin.documents	project documents and open files including local libraries|open design files with item counts per kind
 kelvin.items	raw ids of every object in a board or sheet inside a box with nanometre positions
+kelvin.parts	every component as a row with value package fields and position that can be assigned|change the value or part number of many components at once
+kelvin.bom	bill of materials as rows or a CSV file grouped by value and package|parts list for purchasing with quantities
+kelvin.diff	compare two revisions of a board or schematic and say what changed|difference between a commit and the saved files|check a schematic against a board file
+kelvin.xray	voltage drop and current density of a power net from the copper|resistance of a supply path under load
+kelvin.files	names of the files in the project folder
+kelvin.read	text of a file in the project folder such as a CSV or a mail
+kelvin.csv	rows of a CSV or TSV file as objects by column name|stock list or pin table from a file
+kelvin.value	the number a component value means such as 4k7 or 6,8uF|compare resistor or capacitor values
+kelvin.write	save a JSON CSV or text report into the project folder
+kelvin.board.text	print a revision mark or note on the silkscreen where it is clear of pads|label a connector on the board
 kelvin.footprints	all PCB component placement coordinates and angles|positions side and value of many footprints for a script loop
 kelvin.footprint	position side and value of the single footprint with this reference
 kelvin.symbols	list all schematic components by sheet|schematic symbol instances with references values and positions on every sheet
@@ -16,14 +26,15 @@ kelvin.layers	enabled board layers and the active one|layer names and visibility
 kelvin.properties	all property panel values of one object by name such as position orientation or diameter
 kelvin.drc	run the whole design rule check of the board and return violations to a script|verify the layout for parity and unconnected items
 kelvin.drc.local	fast design rule check of one area or a few parts after a change|violations near a component only
-kelvin.measure	edge to edge distance and clearance margin between two parts pads nets or the outline|how much gap separates two things
+kelvin.measure	edge to edge distance and clearance margin between two parts pads nets or the outline|how much gap separates two things|routed path length of a signal between two pads, with its vias
 kelvin.measure.neck	narrowest track width along a net|bottleneck of a power path
 kelvin.measure.coverage	fraction of an area covered by filled copper|how much ground pour lies under a region
 kelvin.erc	run the electrical rules check of the schematic and return violations to a script
 kelvin.rules	design rule minimums net classes stackup and custom rules in millimetres|current clearance track and via limits
+kelvin.spacing	keep a mains or high-voltage distance between two groups of nets|set creepage or clearance between nets|isolation barrier spacing|design rule for every net whose name starts with a text|minimum track width rule for some nets|custom design rule condition|forbid vias or inner layers for a net|keep a net away from the board edge|write a kicad_dru custom rules file|disallow via or layer for nets
 kelvin.setup	change the title block stackup net classes and text variables together|patch project settings in one atomic call|solve class track width for an impedance target|apply a board house stackup preset
 kelvin.review	design review findings with evidence and fixes for power decoupling and signals
-kelvin.lib.create	generate a matching land pattern from the component pinout|make a library symbol and linked footprint together from pins and pads|custom connector QFN SOIC BGA package part from dimensions
+kelvin.lib.create	generate a matching land pattern from the component pinout|make a library symbol and linked footprint together from pins and pads|custom connector QFN SOIC BGA package part from dimensions|antenna keep-out area inside a footprint
 kelvin.lib.find	search library symbols or footprints by text|which stock library entry matches this name
 kelvin.lib.resolve	match several parts to library symbols and compare pin numbers with footprint pads|resolve pin names and extra pads for a parts list
 kelvin.lib.symbol	pin names types and coordinates of one library symbol
@@ -31,7 +42,8 @@ kelvin.lib.footprint	library package pad dimensions and spacing|pad sizes courty
 kelvin.lib.pick	choose a stock symbol and footprint for a need like a ceramic capacitor or led
 kelvin.lib.libraries	available symbol and footprint libraries with entry counts
 kelvin.apply	run several engine commands together as one script step|preview the diff of a command before keeping it|batch edits that succeed or fail together
-kelvin.patch	change the value of many resistors or capacitors in one step|set width net lock position or angle on a list of tracks vias zones pads or parts as one undo|bulk edit several named items atomically with every problem reported before anything changes
+kelvin.patch	change the value of many resistors or capacitors in one step|set width net lock position or angle on a list of tracks vias zones pads or parts as one undo|bulk edit several named items atomically with every problem reported before anything changes|swap the values of two resistors|rotate or flip a footprint|hide or move a reference label|remove a part from schematic and board|delete a component with its tracks|replace a dual op amp by a single one keeping the nets|change the layer size or wording of silkscreen texts|move a label wire or junction on the schematic|resize a pad or pin in a library part|delete a zone text shape or label
+kelvin.add	add a text label shape zone keepout via hole sheet wire or junction|put a new note on the silkscreen or schematic at given coordinates|add a pad or pin to a library part|put a part with nets on a board without a schematic: jig, test fixture, adapter
 kelvin.tryLabels	avoid overlapping silkscreen captions with pads|compare silkscreen label placements avoiding new violations|choose clean board lettering positions
 kelvin.tryCopper	try alternative track and via routes and keep the first that passes DRC
 kelvin.attempt	run edits and roll them back if they fail or return false|try a change and keep it only when valid
@@ -41,17 +53,23 @@ kelvin.changes	what differs from the saved files or a checkpoint|unsaved items a
 kelvin.query	run one engine query by its name with arguments
 kelvin.commands	which engine commands and queries exist matching a word|discover available operations
 kelvin.help	argument schema signature and reply type of a command or script function
+kelvin.import	bring in convert migrate another tool's design Eagle Altium CADSTAR PADS EasyEDA gEDA LTspice files to KiCad
 kelvin.selection	references of the parts the user has selected in the app
 kelvin.plugins	installed plugins available to scripts and their parameters
 kelvin.plugin	run a JavaScript plugin inside this script and use its result
 kelvin.board.opens	ratsnest gaps between unconnected pads with distances|remaining unconnected pad to pad gaps and open counts per net|what still needs routing with pad coordinates
 kelvin.board.pour	flood copper across a whole board on multiple layers|add and refill a ground plane or power pour along the board outline
 kelvin.board.outline	board edge polygons and cutouts and whether the outline is closed
-kelvin.board.setOutline	replace the board outline with a rectangle or polygon|change the size or shape of the board edge
+kelvin.board.holes	put mounting holes at given positions|move the mounting holes|screw holes|cut a round hole or slot of an exact size|non-plated hole for a shaft or button
+kelvin.board.cutout	cut a milled slot or opening inside the board edge|make a wide Edge.Cuts line a real slot|isolation slot under a part
+kelvin.board.keepout	keep parts tracks vias and copper out of a circle box or polygon|round keepout for a post or screw head|antenna keepout area
+kelvin.board.setOutline	replace the board outline with a rectangle or polygon|import the board outline from a DXF file|board shape from the enclosure drawing|change the size or shape of the board edge
 kelvin.board.zonesAt	which copper zones cover a point|net of the pour under given coordinates
 kelvin.board.pours	copper zones belonging to one net
+kelvin.board.autoroute	route the open connections from a script and get the routed count and failures|autoroute nets named like high voltage without a confirmation
 kelvin.board.reroute	rip up and route again chosen nets or a class or a region|widen power traces and redo their copper keeping the pours
 kelvin.layout.place_group	put several parts in a row along a board edge or beside another part|arrange a group of parts by reference with spacing
+kelvin.layout.arrange	place parts automatically with short wires and connectors at the edge|improve the placement|rearrange the board|auto place all components
 kelvin.layout.decouple	bring bypass capacitors next to the power pins of a chip
 kelvin.layout.read	list the board as compact text with part positions classes and zones
 kelvin.converge	repair the board until nothing is open and no check fails|fix open connections and rule errors in one call with one undo step
@@ -69,14 +87,24 @@ kelvin.check.findings	list the datasheet check findings and the dismissed ones
 kelvin.check.datasheets	download the datasheets of the chips on the board|check my board before ordering
 kelvin.check.unchecked	say which parts the datasheet check could not look at|list the chips left out of the check with a reason
 kelvin.datasheet	search the text pages and headings of a datasheet PDF|find thermal resistance or pin configuration in the document
+kelvin.sim.schematic	draw a schematic from a SPICE netlist deck cir file|turn a .cir file into a KiCad schematic with models and analysis commands
 kelvin.sim.run	spice simulate the circuit transient AC or DC|measure voltage waveforms while tuning component values
 kelvin.panel.plan	preview panel geometry rails tabs and problems without writing|try an array of boards before saving
 kelvin.panel.write	save a panel of multiple boards with tabs or v-score rails and fiducials
 kelvin.fab kelvin.export.fab	write gerber drill BOM and placement files for a board house|manufacturing package with preflight for JLCPCB PCBWay or OSH Park
+kelvin.fab.read	read a folder or zip of Gerbers and drills as a circuit: nets, pads, holes, board size|trace connectivity from manufacturing files|which pads are connected in these gerber files
 kelvin.fab.check	check exported gerber and drill files against the open board|find stale or wrong layers in the manufacturing output
 kelvin.export.ibom	interactive HTML assembly view with its bill of materials
 kelvin.export.model	mechanical CAD export GLB mesh and PCB3D model|write a 3d glb or pcb3d model file of the board
-kelvin.export.layers	render copper silkscreen or mask layers to a PNG picture from above
+kelvin.export.layers	render copper silkscreen or mask layers to a PNG picture from above|write one layer as a Gerber SVG PDF or DXF file with a given name|top paste Gerber only
 kelvin.export.render3d	studio 3d picture of the board seen from the top or bottom
-kelvin.build	make a connected schematic and first board from parts and nets in one call|generate a circuit with labels power symbols and placement
+kelvin.build	make a connected schematic and first board from parts and nets in one call|generate a circuit with labels power symbols and placement|draw the schematic from the board|reverse engineer a board into a schematic|lost schematic|recreate the circuit diagram of a PCB
+kelvin.tidy_schematic	arrange and wire a sheet so people can read it|replace rows of labels with wires
 kelvin.log	print a debug line in the script run log
+kelvin.variants	build variants with different values or parts not fitted for each customer|assembly variants from one schematic
+kelvin.repeat	repeat a circuit or sheet as more channels, numbered wired placed and routed|make four copies of this stage|hierarchical sheet used several times|multichannel copy layout and routing
+kelvin.wiring	compare the board against a wanted netlist or pin list|check every pin is on the right net|move a pad to another net and reroute it
+kelvin.conflicts	resolve Git merge conflicts in a schematic or board file|file with conflict markers does not open|take ours or theirs
+kelvin.rename	rename nets and parts everywhere at once|change reference designators|renumber parts and keep tracks|swap the names of two parts
+kelvin.board.paste	solder paste coverage of pads|stencil openings and area ratio|split the paste of a thermal pad into windows|no paste on test points and fiducials|paste aperture smaller or larger
+kelvin.board.tune	match track lengths of a bus|length matching|add serpentine meanders to a track|measure the routed length between two pads|tune skew of a differential pair

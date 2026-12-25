@@ -42,7 +42,7 @@ const DEFAULT_NOCONNECT_SIZE: i32 = 48 * MILS;
 const TARGET_PIN_RADIUS: i32 = 15 * MILS;
 
 pub fn kicad_type(item: &SchItem) -> i32 {
-    SCH_SHAPE_T + item.type_rank() as i32
+    SCH_SHAPE_T + i32::from(item.type_rank())
 }
 
 fn by_corners(a: V2, b: V2) -> Box2I {
@@ -84,7 +84,7 @@ fn pin_text_extents(text: &str, size: i32, font: &Font) -> V2 {
     if text.starts_with('[') && text.ends_with(']') && text.contains('\n') {
         let lines = wx_string_split(&text[1..text.len() - 1], '\n');
         if lines.len() > 1 {
-            let line_spacing = ki_round(size as f64 * 1.3);
+            let line_spacing = ki_round(f64::from(size) * 1.3);
             let max_width = lines.iter().map(|line| measure(line.trim_matches([' ', '\t', '\r', '\n'])).x).fold(0, i32::max);
             let total_height = size + (lines.len() as i32 - 1) * line_spacing;
             let brace_width = size / 3;
@@ -128,7 +128,7 @@ fn pin_text_boxes(pin: &Pin, lib: &LibSymbol, font: &Font) -> Vec<Box2I> {
 pub(crate) fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     let deco_size = pin.number_text_size / 2;
     let int_deco_size = if pin.name_text_size != 0 { pin.name_text_size / 2 } else { pin.number_text_size / 2 };
-    let invert = || Box2I::by_center(V2::new(-deco_size, 0), V2L::new(2 * deco_size as i64, 2 * deco_size as i64));
+    let invert = || Box2I::by_center(V2::new(-deco_size, 0), V2L::new(2 * i64::from(deco_size), 2 * i64::from(deco_size)));
     let low = || by_corners(V2::new(-deco_size * 2, -deco_size * 2), V2::ZERO);
     let clock = || by_corners(V2::new(0, -int_deco_size), V2::new(int_deco_size, int_deco_size));
     let deco = match pin.shape {
@@ -145,7 +145,7 @@ pub(crate) fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
             b.merge(&clock());
             Some(b)
         }
-        PinShape::NonLogic => Some(Box2I::by_center(V2::ZERO, V2L::new(2 * deco_size as i64, 2 * deco_size as i64))),
+        PinShape::NonLogic => Some(Box2I::by_center(V2::ZERO, V2L::new(2 * i64::from(deco_size), 2 * i64::from(deco_size)))),
         PinShape::Line | PinShape::OutputLow => None,
     };
     let mut bbox = by_corners(V2::ZERO, V2::new(pin.length, 0));
@@ -179,7 +179,7 @@ pub(crate) fn pin_bbox(pin: &Pin, texts: Option<(&LibSymbol, &Font)>) -> Box2I {
     }
     bbox.move_by(pin.position);
     if !matches!(pin.kind, PinType::Nc | PinType::Nic) {
-        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * TARGET_PIN_RADIUS as i64, 2 * TARGET_PIN_RADIUS as i64)));
+        bbox.merge(&Box2I::by_center(pin.position, V2L::new(2 * i64::from(TARGET_PIN_RADIUS), 2 * i64::from(TARGET_PIN_RADIUS))));
     }
     bbox.normalize();
     bbox.inflate(1, 1);
@@ -280,7 +280,7 @@ pub fn symbol_bbox(symbol: &Symbol, lib: Option<&LibSymbol>, unit: i32, ctx: &Pl
 }
 
 pub(super) fn hier_body_bbox(text: &EdaText, text_box: Box2I, ctx: &PlotContext) -> Box2I {
-    bounding_box::hier_body_bbox_around(text, text_box, ki_round(ctx.settings.text_offset_ratio * text.size.y as f64))
+    bounding_box::hier_body_bbox_around(text, text_box, ki_round(ctx.settings.text_offset_ratio * f64::from(text.size.y)))
 }
 
 fn label_bbox(label: &Label, ctx: &PlotContext) -> Box2I {
@@ -313,7 +313,7 @@ pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotConte
     match label.kind {
         LabelKind::Local => {
             let mut rect = text_box;
-            rect.offset(V2::new(0, -ki_round(ctx.settings.text_offset_ratio * text.size.y as f64)));
+            rect.offset(V2::new(0, -ki_round(ctx.settings.text_offset_ratio * f64::from(text.size.y))));
             let pen = effective_text_pen_width(text, 0);
             rect.inflate(pen, pen);
             if text.angle != 0.0 {
@@ -341,7 +341,7 @@ pub(super) fn label_body_bbox_of(label: &Label, text_box: Box2I, ctx: &PlotConte
 }
 
 pub(super) fn sheet_body_bbox(sheet: &Sheet, ctx: &PlotContext) -> Box2I {
-    let mut bbox = Box2I::new(sheet.position, V2L::new(sheet.size.x as i64, sheet.size.y as i64));
+    let mut bbox = Box2I::new(sheet.position, V2L::new(i64::from(sheet.size.x), i64::from(sheet.size.y)));
     bbox.set_end(sheet.position + V2::new(sheet.size.x.max(0), sheet.size.y));
     let half = crate::sch::plot::sheet::sheet_pen_width(sheet, ctx) / 2;
     bbox.inflate(half, half);
@@ -406,8 +406,8 @@ pub fn item_bbox(item: &SchItem, linked: bool, ctx: &PlotContext) -> Box2I {
         }
         SchItem::Bitmap(bitmap) => {
             let size = crate::drawing_sheet::PngHeader::read(&bitmap.data).map_or(V2L::new(0, 0), |header| {
-                let factor = (1000 * MILS) as f64 / bitmap.ppi as f64 * bitmap.scale;
-                V2L::new(ki_round(header.width as f64 * factor) as i64, ki_round(header.height as f64 * factor) as i64)
+                let factor = f64::from(1000 * MILS) / f64::from(bitmap.ppi) * bitmap.scale;
+                V2L::new(ki_round(f64::from(header.width) * factor) as i64, ki_round(f64::from(header.height) * factor) as i64)
             });
             Box2I::by_center(bitmap.position, size)
         }

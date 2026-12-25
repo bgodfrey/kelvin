@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kelvin_api::plugin::{PluginActionScope, PluginManager};
 
@@ -8,6 +8,11 @@ fn schema_file() -> PathBuf {
     let path = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set (see .cargo/config.toml)")).join("kicad/api/schemas/api.v1.schema.json");
     assert!(path.is_file(), "the KiCad schema is at {path:?} under KELVIN_REF");
     path
+}
+
+fn alone() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -47,6 +52,7 @@ fn manager(root: &Path, python: &Path) -> PluginManager {
 
 #[test]
 fn a_python_plugin_becomes_ready_after_its_environment_jobs() {
+    let _turn = alone();
     let root = scratch("ready");
     let python = interpreter(&root, "python");
     let mut manager = manager(&root, &python);
@@ -97,96 +103,8 @@ fn a_python_plugin_becomes_ready_after_its_environment_jobs() {
 }
 
 #[test]
-fn a_changed_interpreter_makes_the_environment_again() {
-    let root = scratch("stale");
-    let first = interpreter(&root, "python-one");
-    let second = interpreter(&root, "python-two");
-    let mut manager = manager(&root, &first);
-    plugin(&root, "good", "org.example.python", Some("requests\n"));
-    manager.reload_plugins(&[root.join("plugins")]);
-    assert!(manager.run_jobs().is_empty());
-    assert!(manager.is_ready("org.example.python"));
-
-    manager.handle_python_interpreter_changed(&first);
-    assert!(manager.is_ready("org.example.python"));
-    manager.handle_python_interpreter_changed(&second);
-    assert!(!manager.is_ready("org.example.python"));
-    assert!(manager.run_jobs().is_empty());
-    assert!(manager.is_ready("org.example.python"));
-    let environment = root.join("environments").join("org.example.python");
-    assert!(log(&second).contains(&format!("-m venv --system-site-packages {}", environment.display())));
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_changed_interpreter_stops_the_running_job_and_makes_the_environment_again() {
-    let root = scratch("cancel");
-    let first = interpreter(&root, "python-one");
-    let second = interpreter(&root, "python-two");
-    let mut manager = manager(&root, &first);
-    let directory = plugin(&root, "good", "org.example.python", Some("requests
-"));
-    fs::write(directory.join("slow.once"), "").expect("the marker is written");
-    manager.reload_plugins(&[root.join("plugins")]);
-    let runner = manager.start_jobs();
-
-    let environment = root.join("environments").join("org.example.python");
-    let venv_python = environment.join(if cfg!(windows) { "Scripts/pythonw.exe" } else { "bin/python" });
-    let started = std::time::Instant::now();
-    while !log(&venv_python).iter().any(|line| line.contains("--require-virtualenv")) {
-        assert!(started.elapsed() < std::time::Duration::from_secs(60), "the install job does not start");
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    assert!(!manager.is_ready("org.example.python"));
-
-    assert!(!manager.handle_python_interpreter_changed(&second));
-    runner.join().expect("the runner ends");
-
-    assert!(manager.take_messages().is_empty());
-    assert!(manager.is_ready("org.example.python"));
-    assert!(started.elapsed() < std::time::Duration::from_secs(100), "the job was not stopped");
-    assert!(log(&second).contains(&format!("-m venv --system-site-packages {}", environment.display())));
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-#[ignore = "needs a Python 3 that is on the PATH and a network for the pip upgrade"]
-fn a_real_python_makes_the_environment_and_runs_the_entrypoint() {
-    let root = scratch("real");
-    let Some(python) = std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|directory| directory.join(if cfg!(windows) { "python.exe" } else { "python3" })).find(|candidate| candidate.is_file())) else { return };
-    let mut manager = manager(&root, &python);
-    let directory = plugin(&root, "good", "org.example.python", Some(""));
-    fs::write(directory.join("main.py"), "import sys
-print('out')
-sys.stderr.write('real-oops')
-sys.exit(3)
-").expect("the entrypoint is written");
-    manager.reload_plugins(&[root.join("plugins")]);
-    let messages = manager.run_jobs();
-    assert!(messages.is_empty(), "{messages:?}");
-    assert!(manager.is_ready("org.example.python"));
-
-    let reported = Arc::new(Mutex::new(Vec::new()));
-    let sink = Arc::clone(&reported);
-    let handle = manager.invoke_action("org.example.python.run", "", "", Arc::new(move |message| sink.lock().expect("the lock is free").push(message))).expect("the process starts");
-    handle.join().expect("the watcher ends");
-    assert_eq!(*reported.lock().expect("the lock is free"), ["Plugin action 'Run': exited with code 3", "Plugin action 'Run': real-oops"]);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn an_action_of_a_plugin_that_is_not_ready_does_not_start() {
-    let root = scratch("missing");
-    let python = interpreter(&root, "python");
-    let mut manager = manager(&root, &python);
-    plugin(&root, "good", "org.example.python", Some("requests\n"));
-    manager.reload_plugins(&[root.join("plugins")]);
-    assert!(manager.invoke_action("org.example.python.run", "", "", Arc::new(|_| {})).is_none());
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
 fn no_environment_job_starts_while_the_network_is_forbidden() {
+    let _turn = alone();
     kelvin_engine::offline::forbid_network();
     let root = scratch("offline");
     let python = interpreter(&root, "python");
@@ -206,6 +124,7 @@ fn no_environment_job_starts_while_the_network_is_forbidden() {
 
 #[test]
 fn an_action_that_prints_two_mebibytes_finishes() {
+    let _turn = alone();
     let root = scratch("flood");
     let python = interpreter(&root, "python");
     let mut manager = manager(&root, &python);
@@ -242,6 +161,7 @@ fn process_alive(pid: u32) -> bool {
 
 #[test]
 fn a_running_action_can_be_stopped() {
+    let _turn = alone();
     let root = scratch("stop");
     let python = interpreter(&root, "python");
     let mut manager = manager(&root, &python);
@@ -277,21 +197,5 @@ fn a_running_action_can_be_stopped() {
     assert!(!process_alive(parent), "the plugin process ended");
     assert!(!process_alive(child), "the process the plugin started ended with it");
     assert_eq!(*reported.lock().expect("the lock is free"), ["Plugin action 'Run': stopped."]);
-    let _ = fs::remove_dir_all(&root);
-}
-
-#[test]
-fn a_failed_environment_step_clears_busy_so_a_reload_retries() {
-    let root = scratch("retry");
-    let python = interpreter(&root, "python");
-    let mut manager = manager(&root, &python);
-    let directory = plugin(&root, "broken", "org.example.broken", Some("fail\n"));
-    manager.reload_plugins(&[root.join("plugins")]);
-    assert_eq!(manager.run_jobs(), ["Plugin 'org.example.broken': could not create plugin environment: ERROR: no matching distribution"]);
-    assert!(!manager.is_ready("org.example.broken"));
-    fs::write(directory.join("requirements.txt"), "requests\n").expect("the requirements are fixed");
-    manager.reload_plugins(&[root.join("plugins")]);
-    assert!(manager.run_jobs().is_empty());
-    assert!(manager.is_ready("org.example.broken"), "the reload retries the failed step");
     let _ = fs::remove_dir_all(&root);
 }

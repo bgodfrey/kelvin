@@ -90,7 +90,7 @@ impl RectWaveguide {
     }
 
     fn kc_square(&self, m: i32, n: i32) -> f64 {
-        (m as f64 * PI / self.a).powf(2.0) + (n as f64 * PI / self.i.height_b_m).powf(2.0)
+        (f64::from(m) * PI / self.a).powf(2.0) + (f64::from(n) * PI / self.i.height_b_m).powf(2.0)
     }
 
     fn fc(&self, m: i32, n: i32) -> f64 {
@@ -112,8 +112,8 @@ impl RectWaveguide {
                 let f_c = self.fc(m, n);
 
                 if f > f_c {
-                    let mf = m as f64;
-                    let nf = n as f64;
+                    let mf = f64::from(m);
+                    let nf = f64::from(n);
                     match n {
                         0 => {
                             ac += (rs / (b * ZF0 * (1.0 - (f_c / f).powf(2.0)).sqrt()))
@@ -136,8 +136,8 @@ impl RectWaveguide {
                 let f_c = self.fc(m, n);
 
                 if f > f_c {
-                    let mf = m as f64;
-                    let nf = n as f64;
+                    let mf = f64::from(m);
+                    let nf = f64::from(n);
                     ac += ((2.0 * rs) / (b * ZF0 * (1.0 - (f_c / f).powf(2.0)).sqrt()))
                         * (((mf.powf(2.0) * (b / a).powf(3.0)) + nf.powf(2.0))
                             / ((mf * b / a).powf(2.0) + nf.powf(2.0)));

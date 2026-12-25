@@ -124,17 +124,32 @@ fn warned(preflight: &[Value]) -> Vec<Value> {
     preflight.iter().filter(|row| row["status"].as_str().is_some_and(|status| status.eq_ignore_ascii_case("warn"))).cloned().collect()
 }
 
-fn flat_layout(engine: &Engine, args: &mut Map<String, Value>) -> Result<bool, Failure> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    Stamped,
+    Flat,
+    Renewed,
+}
+
+fn as_delivered(folder: &Path) -> bool {
+    let record = std::fs::read(folder.join(MANIFEST)).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    !folder.is_symlink() && record.is_some_and(|manifest| package(folder).is_ok_and(|files| !files.is_empty() && files.iter().all(|(name, (_, hash))| manifest["files"][name] == *hash)))
+}
+
+fn layout(engine: &Engine, args: &mut Map<String, Value>) -> Result<Layout, Failure> {
     match args.remove("layout") {
-        None | Some(Value::Null) => Ok(false),
-        Some(layout) if layout == "flat" => Ok(true),
-        Some(layout) if layout == "stamped" => Ok(false),
+        None | Some(Value::Null) => Ok(Layout::Stamped),
+        Some(layout) if layout == "flat" => Ok(Layout::Flat),
+        Some(layout) if layout == "stamped" => Ok(Layout::Stamped),
         Some(layout) if layout == "auto" => {
             let asked = args.get("folder").and_then(Value::as_str).unwrap_or_default().trim_end_matches('/');
             let folder = outputs::inside(engine, OP, if asked.is_empty() { "fab" } else { asked })?;
             Ok(match folder.symlink_metadata() {
-                Err(_) => true,
-                Ok(_) => empty_folder(&folder) || folder.join(MANIFEST).is_file(),
+                Err(_) => Layout::Flat,
+                Ok(_) if empty_folder(&folder) => Layout::Flat,
+                Ok(_) if as_delivered(&folder) => Layout::Renewed,
+                Ok(_) if folder.join(MANIFEST).is_file() => Layout::Flat,
+                Ok(_) => Layout::Stamped,
             })
         }
         Some(layout) => Err(failed(format!("unknown layout {layout}; layout is \"flat\", \"stamped\", \"auto\" or left out"))),
@@ -173,7 +188,7 @@ fn sibling_names(engine: &Engine, folder: &str, staging: &str) -> Result<(String
 
 pub(super) fn resolve_package(engine: &Engine, op: &str, name: String) -> Result<(String, PathBuf), Failure> {
     let folder = outputs::inside(engine, op, &name)?;
-    let read_error = |error: std::io::Error| Failure::new("cannot list package", op, error.to_string(), "pass a readable folder in the project");
+    let read_error = |error: std::io::Error| Failure::new("cannot list package", op, format!("{name}: {error}"), "name the folder that holds the gerbers; kelvin.files() lists the project, and kelvin.export.fab({folder:\"fab\"}) writes a new package");
     let mut choices = Vec::new();
     for entry in std::fs::read_dir(&folder).map_err(read_error)? {
         let entry = entry.map_err(read_error)?;
@@ -259,7 +274,8 @@ pub fn publish_package(engine: &Engine, level: Level, args: &Map<String, Value>,
     if args.get("drc") == Some(&Value::Bool(false)) {
         return Err(failed("drc: false makes a draft, which is never delivered; use kelvin.export.fab for one"));
     }
-    let flat = flat_layout(engine, &mut args)?;
+    let layout = layout(engine, &mut args)?;
+    let flat = layout != Layout::Stamped;
     let chosen = chosen_columns(engine, &mut args, &house)?;
     let flag = |name: &str, unset: bool| args.get(name).and_then(Value::as_bool).unwrap_or(unset);
     let smd_only = flag("smd_only", false);
@@ -283,10 +299,18 @@ pub fn publish_package(engine: &Engine, level: Level, args: &Map<String, Value>,
         if flat && final_path.is_symlink() {
             return Err(failed(format!("{final_name} is a link; name a real folder")));
         }
-        let (files, mut manifest) = verified(&final_path, &final_name, source, &options)?;
-        proven(engine, &final_path, &final_name, &mut manifest)?;
-        unchanged().map_err(failed)?;
-        return Ok(published("reused", &final_name, &files, &manifest));
+        let current = verified(&final_path, &final_name, source, &options).and_then(|(files, mut manifest)| {
+            proven(engine, &final_path, &final_name, &mut manifest)?;
+            Ok((files, manifest))
+        });
+        match current {
+            Ok((files, manifest)) => {
+                unchanged().map_err(failed)?;
+                return Ok(published("reused", &final_name, &files, &manifest));
+            }
+            Err(_) if layout == Layout::Renewed => {}
+            Err(error) => return Err(error),
+        }
     }
 
     let staged = outputs::inside(engine, OP, &staged_name)?;
@@ -343,7 +367,19 @@ pub fn publish_package(engine: &Engine, level: Level, args: &Map<String, Value>,
     if flat && empty_folder(&final_path) {
         std::fs::remove_dir(&final_path).map_err(|error| io_failed(&final_path, error))?;
     }
-    std::fs::rename(&staging.0, &final_path).map_err(|error| io_failed(&final_path, error))?;
+    if layout == Layout::Renewed {
+        if !as_delivered(&final_path) {
+            return Err(failed(format!("{final_name} changed during the delivery; look at it, then retry")));
+        }
+        let old = Staging(staging.0.with_extension("old"));
+        std::fs::rename(&final_path, &old.0).map_err(|error| io_failed(&final_path, error))?;
+        if let Err(error) = std::fs::rename(&staging.0, &final_path) {
+            std::fs::rename(&old.0, &final_path).map_err(|error| io_failed(&final_path, error))?;
+            return Err(io_failed(&final_path, error));
+        }
+    } else {
+        std::fs::rename(&staging.0, &final_path).map_err(|error| io_failed(&final_path, error))?;
+    }
     let (files, manifest) = verified(&final_path, &final_name, source, &options)?;
     Ok(published("published", &final_name, &files, &manifest))
 }

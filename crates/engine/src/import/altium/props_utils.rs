@@ -7,10 +7,10 @@ use crate::geom::util::ki_round;
 pub type Props = BTreeMap<String, String>;
 
 pub fn convert_to_kicad_unit_checked(value: f64) -> (i32, bool) {
-    let int_limit = (i32::MAX - 10) as f64 / 2.54;
+    let int_limit = f64::from(i32::MAX - 10) / 2.54;
     let out_of_range = !(value >= -int_limit && value <= int_limit);
     let iu = ki_round(value.clamp(-int_limit, int_limit) * 2.54);
-    (ki_round(iu as f64 / 10.0) * 10, out_of_range)
+    (ki_round(f64::from(iu) / 10.0) * 10, out_of_range)
 }
 
 pub fn convert_to_kicad_unit(value: f64) -> i32 {
@@ -74,7 +74,7 @@ pub fn stream_double(text: &str) -> f64 {
     let bytes = text.as_bytes();
     let start = bytes.iter().position(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)).unwrap_or(bytes.len());
     match float_prefix_end(bytes, start) {
-        Some(end) => text[start..end].parse::<f64>().map(|v| if v.is_infinite() { f64::MAX.copysign(v) } else { v }).unwrap_or(0.0),
+        Some(end) => text[start..end].parse::<f64>().map_or(0.0, |v| if v.is_infinite() { f64::MAX.copysign(v) } else { v }),
         None => 0.0,
     }
 }

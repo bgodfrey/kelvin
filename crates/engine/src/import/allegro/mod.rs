@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
@@ -44,11 +45,11 @@ pub fn can_read_board(path: &Path) -> bool {
     [0x13, 0x14, 0x15, 0x16].iter().any(|major| has_binary_header(&data, &[*major, 0x00], 2))
 }
 
-pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<NetSettings, String> {
+pub fn load_board_with_net_settings(data: &[u8], board: &mut Board, log: &mut WxLog) -> Result<NetSettings, IoError> {
     load_board_with_layer_mapping(data, board, log, &mut LayerMapping::default())
 }
 
-pub fn load_board_with_layer_mapping(data: &[u8], board: &mut Board, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<NetSettings, String> {
+pub fn load_board_with_layer_mapping(data: &[u8], board: &mut Board, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<NetSettings, IoError> {
     let raw = db::parse(data)?;
     let mut net_settings = NetSettings::default();
     let mut builder = Builder::new(&raw, board, log)?;
@@ -74,14 +75,14 @@ pub fn load_board_with_layer_mapping(data: &[u8], board: &mut Board, log: &mut W
     Ok(net_settings)
 }
 
-pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, String> {
+pub fn load_board_file(path: &Path, log: &mut WxLog) -> Result<Board, IoError> {
     load_board_file_mapped(path, log, &mut LayerMapping::default())
 }
 
-pub fn load_board_file_mapped(path: &Path, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, String> {
-    let data = fs::read(path).map_err(|error| error.to_string())?;
+pub fn load_board_file_mapped(path: &Path, log: &mut WxLog, layer_mapping: &mut LayerMapping) -> Result<Board, IoError> {
+    let data = fs::read(path)?;
     if data.is_empty() {
-        return Err(format!("File is empty: {}", path.to_string_lossy()));
+        return Err(IoError::new(format!("File is empty: {}", path.to_string_lossy())));
     }
     let mut board = Board::default();
     board.file_name = path.to_string_lossy().into_owned();

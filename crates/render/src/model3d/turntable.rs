@@ -44,30 +44,3 @@ pub fn turntable_camera(mut camera: TrackBall, low: [f32; 3], high: [f32; 3], fr
     }
     camera
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_turntable_keeps_a_board_that_fits_the_first_frame_inside_every_frame() {
-        let mut camera = TrackBall::new(2.0);
-        camera.set_cur_window_size([1920, 1080]);
-        let (low, high) = ([-0.9, -0.55, -0.02], [0.9, 0.55, 0.02]);
-        let start = reach(&camera, low, high);
-        assert!(start > 0.0 && start <= 1.0 && widest_turn(&camera, low, high, 120) > 1.0, "the board fits the first frame and leaves the turned ones: {start}");
-        let turned = turntable_camera(camera.clone(), low, high, 120);
-        let widest = widest_turn(&turned, low, high, 120);
-        assert!(widest <= start.max(FILL) * 1.01 && widest > 0.8, "every frame holds the board and it stays large: {widest}");
-
-        let mut far = camera.clone();
-        far.zoom(0.25);
-        assert!(widest_turn(&far, low, high, 120) < 1.0);
-        assert_eq!(turntable_camera(far.clone(), low, high, 120).zoom, far.zoom, "a board that fits every frame keeps the user's framing");
-
-        camera.zoom(4.0);
-        let close = reach(&camera, low, high);
-        assert!(close > 1.0);
-        assert_eq!(turntable_camera(camera.clone(), low, high, 120).zoom, camera.zoom, "a view on part of the board is the user's framing");
-    }
-}

@@ -1,6 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
-use kelvin_engine::core::{ArgDef, COMMANDS, Diff, Effect, Engine, FileArg, PROJECT_OPS, QUERIES, ReadScope, VCS_COMMANDS, VCS_QUERIES};
+use kelvin_engine::core::{ArgDef, COMMANDS, Diff, Effect, Engine, FileArg, PROJECT_OPS, QUERIES, ReadScope, VCS_COMMANDS, VCS_QUERIES, import_stays_inside};
+use kelvin_engine::project::create::new_project_file;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -168,6 +169,10 @@ impl Permissions {
         self.level
     }
 
+    pub(crate) fn simulates_strictly(&self) -> bool {
+        self.level == Some(Level::Project) && !self.has(Permission::ProgramsOpen)
+    }
+
     pub fn within(&self, outer: &Permissions) -> Permissions {
         Permissions { list: self.list.iter().copied().filter(|permission| outer.has(*permission)).collect(), level: outer.level.or(self.level) }
     }
@@ -275,7 +280,7 @@ pub fn file_arguments<'a>(command: &str, args: &'a Value) -> Vec<(&'static str, 
     op.args.iter().filter(|def| def.file.is_some()).filter_map(|def| given(args, def).map(|value| (def.name, value))).collect()
 }
 
-pub use kelvin_engine::ax::script_refusal as refusal;
+pub use kelvin_engine::ax::{runs_outside, script_refusal as refusal};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
@@ -336,7 +341,7 @@ pub fn inside_project(project: &Path, path: &Path) -> bool {
 
 fn project_level(name: &str) -> Level {
     match name {
-        "pcm.install" | "pcm.install_file" | "pcm.uninstall" | "pcm.pin" | "project.remember" | "project.forget" | "project.new" | "project.from_template" | "project.import" | "project.unarchive" => Level::All,
+        "pcm.install" | "pcm.install_file" | "pcm.uninstall" | "pcm.pin" | "project.remember" | "project.forget" | "project.new" | "project.from_template" | "project.unarchive" => Level::All,
         _ => Level::Project,
     }
 }
@@ -354,7 +359,25 @@ fn project_file_args(name: &str) -> &'static [&'static str] {
     }
 }
 
+pub(crate) fn boundary(project: &Path) -> Option<PathBuf> {
+    if !project.as_os_str().is_empty() {
+        return Some(project.to_path_buf());
+    }
+    let here = std::env::current_dir().ok()?;
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    (here.parent().is_some() && home.as_deref() != Some(here.as_path())).then_some(here)
+}
+
+fn import_needs(args: &Value, project: &Path) -> Level {
+    let (Some(input), Some(path), Some(limit)) = (args["input"].as_str(), args["path"].as_str(), boundary(project)) else { return Level::All };
+    let target = new_project_file(Path::new(path), args["create_folder"] == Value::Bool(true));
+    if import_stays_inside(Path::new(input), &target, &limit).is_ok() { Level::Project } else { Level::All }
+}
+
 pub fn project_needs(name: &str, args: &Value, project: &Path) -> Level {
+    if name == "project.import" {
+        return import_needs(args, project);
+    }
     let level = project_level(name);
     if level == Level::All {
         return level;
@@ -384,7 +407,7 @@ pub struct Operation {
 
 impl Operation {
     pub fn refusal(&self) -> Option<&'static str> {
-        refusal(self.effects, self.args)
+        if self.command { runs_outside(self.effects) } else { refusal(self.effects, self.args) }
     }
 
     pub fn also_reads(&self) -> Option<Permission> {
@@ -415,17 +438,38 @@ pub fn operation(name: &str) -> Option<Operation> {
 }
 
 pub fn similar(name: &str, limit: usize, command: Option<bool>) -> Vec<&'static str> {
-    let words: Vec<String> = name.split(['.', '_', ' ']).filter(|word| word.len() > 1).map(str::to_lowercase).collect();
+    let name = name.to_lowercase();
+    let (scope, asked) = name.split_once('.').unwrap_or(("", &name));
+    let words: Vec<&str> = asked.split(['.', '_', ' ']).filter(|word| word.len() > 2).collect();
     let mut scored: Vec<(usize, &'static str)> = operations()
         .filter(|op| command.is_none_or(|write| op.command == write) && op.refusal().is_none())
         .filter_map(|op| {
-            let own = op.name.to_lowercase();
-            let score = words.iter().filter(|word| own.contains(word.as_str())).map(|word| word.len()).sum::<usize>();
-            (score > 2).then_some((score, op.name))
+            let own: Vec<&str> = op.name.split(['.', '_']).filter(|word| word.len() > 2).collect();
+            let shared = |word: &&str| own.iter().filter(|one| one.starts_with(*word) || word.starts_with(*one) || word.ends_with(*one)).map(|one| one.len().min(word.len())).max();
+            let score = words.iter().filter_map(shared).sum::<usize>();
+            (score > 0).then_some((2 * score + usize::from(op.name.starts_with(scope)), op.name))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.len().cmp(&b.1.len())).then(a.1.cmp(b.1)));
     scored.into_iter().take(limit).map(|(_, name)| name).collect()
+}
+
+pub(crate) fn plan_hint(name: &str) -> String {
+    let args = operation(name)
+        .and_then(|op| op.args.iter().find(|def| def.required).map(|def| def.name))
+        .map_or_else(|| "{...}".to_owned(), |arg| format!("{{{arg}: ...}}"));
+    format!("run it as a plan step: do {{plan: [{{command: {name:?}, args: {args}}}]}}")
+}
+
+pub(crate) fn no_file_read(op: &Operation, args: &Value, target: &str) -> Result<(), Failure> {
+    match read_argument(op, args) {
+        Some(arg) => {
+            let required = op.args.iter().any(|def| def.name == arg && def.required);
+            let hint = if required { plan_hint(op.name) } else { format!("leave `{arg}` out") };
+            Err(Failure::new("not allowed in a script", target, format!("`{arg}` names a file, and scripts have no file system"), hint))
+        }
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -441,7 +485,7 @@ mod tests {
         for doc in kelvin_engine::ax::engine_docs() {
             match (route_of(&doc.name), doc.via) {
                 (Route::Step { .. } | Route::Project, "plan") => {}
-                (Route::Interactive, "full") | (Route::Script, "query" | "edit") => {}
+                (Route::Interactive, "full") | (Route::Script, "query" | "edit") | (Route::Step { .. }, "edit") => {}
                 (route, via) => panic!("{}: route {route:?} but the docs say via {via}", doc.name),
             }
         }
@@ -475,6 +519,12 @@ mod tests {
         assert_eq!(project_needs("project.tree", &json!({ "project": inner.join("p.kicad_pro"), "dir": "sub" }), &inner), Level::Project);
         assert_eq!(project_needs("project.templates", &json!({ "browsed": outer.display().to_string() }), &inner), Level::All);
         assert_eq!(project_needs("pcm.install", &json!({}), &inner), Level::All);
+        let import = |input: &Path, path: &Path| project_needs("project.import", &json!({ "format": "eagle", "input": input, "path": path }), &inner);
+        assert_eq!(import(&inner.join("a.brd"), &inner.join("a.kicad_pro")), Level::Project);
+        assert_eq!(import(&outer.join("a.brd"), &inner.join("a.kicad_pro")), Level::All);
+        assert_eq!(import(&inner.join("a.brd"), &inner.join("../outer.kicad_pro")), Level::All);
+        #[cfg(unix)]
+        assert_eq!(import(&inner.join("a.brd"), &inner.join("link/a.kicad_pro")), Level::All);
         assert!(inside_project(&inner, Path::new("${KIPRJMOD}/a.net")));
         std::fs::remove_dir_all(&dir).unwrap();
     }

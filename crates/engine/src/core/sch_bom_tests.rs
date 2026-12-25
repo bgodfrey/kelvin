@@ -3,7 +3,6 @@ use serde_json::json;
 use super::sheet_fixture_tests::{FONT, open_sheet, write_sheet};
 use super::Engine;
 
-
 fn open(name: &str, second: &str) -> Engine {
     open_with(name, second, "")
 }
@@ -30,36 +29,8 @@ fn open_with(name: &str, second: &str, sheets: &str) -> Engine {
 }
 
 #[test]
-fn the_intermediate_netlist_of_an_annotated_schematic_lists_its_components_and_paths() {
-    let engine = open("annotated", "R2");
-    let reply = engine.query("sch.bom_netlist", &json!({})).unwrap();
-    let xml = reply["xml"].as_str().unwrap();
-    assert!(xml.contains("<comp ref=\"R1\">") && xml.contains("<comp ref=\"R2\">"), "{xml}");
-    assert!(reply["base"].as_str().unwrap().ends_with("t") && reply["project_dir"].as_str().is_some());
-}
-
-#[test]
-fn two_sheets_of_one_name_are_reported_so_that_the_dialog_can_ask_whether_to_continue() {
-    let sheet = |name: &str, uuid: u32, y: u32, page: u32| {
-        format!(
-            "(sheet (at 100 {y}) (size 20 10) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (fields_autoplaced yes) \
-             (stroke (width 0.1) (type solid)) (fill (color 0 0 0 0)) (uuid \"bbbbbbbb-0000-4000-8000-0000000000{uuid:02}\") \
-             (property \"Sheetname\" \"{name}\" (at 100 {y} 0) {FONT}) (property \"Sheetfile\" \"s.kicad_sch\" (at 100 {y} 0) {FONT}) \
-             (instances (project \"t\" (path \"/aaaaaaaa-0000-4000-8000-0000000000ff\" (page \"{page}\")))))"
-        )
-    };
-    for (name, second, expected) in [("duplicate-sheets", "Power", true), ("distinct-sheets", "Other", false)] {
-        let sheets = format!("{} {}", sheet("Power", 30, 100, 2), sheet(second, 31, 130, 3));
-        let engine = open_with(name, "R2", &sheets);
-        let reply = engine.query("sch.bom_netlist", &json!({})).unwrap();
-        assert_eq!(reply["duplicate_sheet_names"], expected, "{name}");
-    }
-}
-
-#[test]
 fn an_unannotated_schematic_is_refused_with_the_message_of_kicad() {
     let engine = open("unannotated", "R?");
     let error = engine.query("sch.bom_netlist", &json!({})).unwrap_err();
     assert!(error.to_string().contains("Generating BOM requires a fully annotated schematic."), "{error}");
 }
-

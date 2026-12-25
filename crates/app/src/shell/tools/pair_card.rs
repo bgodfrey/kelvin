@@ -164,7 +164,7 @@ fn layer_picker(s: &State, side: Side, name: String) -> El {
         .fill(if open { c.active } else { c.hover }).press(c.pressed)
         .role("button").label(format!("{label}: {name}")).cursor(Cursor::Pointer).focusable(true)
         .on_press(move |s: &mut State| s.tools.pair_picker = (!open).then_some(side))
-        .child(text(name.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate().help_when_truncated(name))
+        .child(text(&name).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).truncate().help_when_truncated(name))
         .child(icon(&rune_kit::glyphs::CHEVRON_DOWN, 12.0).color(c.ink_muted))
 }
 
@@ -311,7 +311,7 @@ pub fn scene(s: &mut State, kind: &str) {
     if kind == "inner" {
         let layers = names(s);
         if let (Some((_, top)), Some((_, bottom))) = (layers.get(1), layers.last()) {
-            let (top, bottom) = (top.clone(), bottom.clone());
+            let (top, bottom) = (top, bottom);
             pick(s, &top, &bottom, false);
             s.tools.pair_picker = Some(Side::Top);
         }

@@ -199,7 +199,7 @@ impl<'g, 'a> Describer<'g, 'a> {
             (SchItem::Label(label), Part::Field(field)) => {
                 let field = &label.fields[field];
                 let content = self.labels.shown_text(item.screen, item.index, &field.text.text, sheet, 0);
-                described_field(&content, &label_field_name(field))
+                described_field(&content, label_field_name(field))
             }
             (SchItem::Label(label), _) => {
                 let text = self.labels.shown_text(item.screen, item.index, &label.text.text, sheet, 0);
@@ -212,9 +212,9 @@ impl<'g, 'a> Describer<'g, 'a> {
                         Some(field) => {
                             let content = self.labels.shown_text(item.screen, item.index, &field.text.text, sheet, 0);
                             if content.is_empty() {
-                                format!("Directive Label [{} (empty)]", unescape_string(&label_field_name(field)))
+                                format!("Directive Label [{} (empty)]", unescape_string(label_field_name(field)))
                             } else {
-                                format!("Directive Label [{} {content}]", unescape_string(&label_field_name(field)))
+                                format!("Directive Label [{} {content}]", unescape_string(label_field_name(field)))
                             }
                         }
                     },
@@ -283,11 +283,11 @@ fn described_field(content: &str, name: &str) -> String {
     }
 }
 
-pub(super) fn label_field_name(field: &Field) -> String {
+pub(super) fn label_field_name(field: &Field) -> &str {
     match field.name.as_str() {
-        "Intersheetrefs" => "Sheet References".to_string(),
-        "Netclass" => "Net Class".to_string(),
-        "" => "Field".to_string(),
-        name => name.to_string(),
+        "Intersheetrefs" => "Sheet References",
+        "Netclass" => "Net Class",
+        "" => "Field",
+        name => name,
     }
 }

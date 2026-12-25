@@ -83,21 +83,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn percent_g_matches_c() {
-        assert_eq!(g6(173355.0), "173355");
-        assert_eq!(g6(1234567.0), "1.23457e+06");
-        assert_eq!(g6(0.0001), "0.0001");
-        assert_eq!(g6(0.00001234), "1.234e-05");
-        assert_eq!(g6(-0.5), "-0.5");
-        assert_eq!(g6(-0.0), "-0");
-        assert_eq!(g6(100000.0), "100000");
-        assert_eq!(g6(999999.5), "1e+06");
-        assert_eq!(g6(2.5400000000000001), "2.54");
-        assert_eq!(format_double_2_str(0.00001), "0.00001");
-        assert_eq!(format_double_2_str(12.5), "12.5");
-    }
-
-    #[test]
     fn quoting_follows_kicad() {
         let out = Out::new('"');
         assert_eq!(out.quote("abc"), "abc");

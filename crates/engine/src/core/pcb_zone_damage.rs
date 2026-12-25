@@ -15,16 +15,16 @@ use crate::libeval::drc_rule::DrcConstraintType;
 use crate::pcb::board::Board;
 use crate::pcb::board_bbox::zone_bbox;
 use crate::pcb::connectivity::ConnectivityData;
-use crate::pcb::connectivity::algo::ReadOnly;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::cache::max_clearance_value;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::expr::ExprBoard;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox_with_pads, track_bbox};
-use crate::pcb::layer::{B_SILKS, EDGE_CUTS, F_CU, F_SILKS, Lset, MARGIN, PcbLayerId};
+use crate::pcb::layer::{B_FAB, B_MASK, B_PASTE, B_SILKS, EDGE_CUTS, F_CU, F_FAB, F_MASK, F_PASTE, F_SILKS, Lset, MARGIN, PcbLayerId};
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::Param;
+use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::mm_to_iu;
 use crate::pcb::zone::{CornerSmoothing, Zone};
@@ -116,19 +116,30 @@ fn zone_boxes(board: &Board, reach: impl Fn(&Zone) -> i32) -> Vec<(&Zone, Box2I)
     board.zones.iter().map(|zone| &**zone).filter(|zone| !zone.is_rule_area).map(|zone| (zone, zone_bbox(zone).inflated_by(reach(zone)))).collect()
 }
 
-fn silk(layer: PcbLayerId) -> bool {
-    layer == F_SILKS || layer == B_SILKS
+const OFF_COPPER: [PcbLayerId; 8] = [F_SILKS, B_SILKS, F_FAB, B_FAB, F_MASK, B_MASK, F_PASTE, B_PASTE];
+
+fn off_copper(layer: PcbLayerId) -> bool {
+    OFF_COPPER.contains(&layer)
 }
 
-fn only_silk_differs(before: &Footprint, now: &Footprint) -> bool {
+fn only_off_copper_differs(before: &Footprint, now: &Footprint) -> bool {
     let words = |footprint: &Footprint| footprint.fields.iter().map(|field| (field.name.clone(), field.text.base.text.clone())).collect::<Vec<_>>();
-    let without_silk = |footprint: &Footprint| {
+    let on_copper = |footprint: &Footprint| {
         let mut rest = footprint.clone();
-        rest.fields.retain(|field| !silk(field.text.layer));
-        rest.drawings.retain(|drawing| !silk(drawing.layer()));
+        rest.fields.retain(|field| !off_copper(field.text.layer));
+        rest.drawings.retain(|drawing| !off_copper(drawing.layer()));
+        rest.pads.retain(|pad| !matches!(pad.attribute, PadAttrib::Smd | PadAttrib::Conn) || copper_reach(pad.padstack.layer_set).any());
+        for pad in &mut rest.pads {
+            let stack = &mut pad.padstack;
+            stack.layer_set = stack.layer_set.without(Lset::of(&OFF_COPPER));
+            (stack.solder_mask_margin, stack.back_solder_mask_margin) = (None, None);
+            (stack.solder_paste_margin, stack.back_solder_paste_margin) = (None, None);
+            (stack.solder_paste_margin_ratio, stack.back_solder_paste_margin_ratio) = (None, None);
+        }
+        (rest.solder_mask_margin, rest.solder_paste_margin, rest.solder_paste_margin_ratio) = (None, None, None);
         rest
     };
-    words(before) == words(now) && without_silk(before) == without_silk(now)
+    words(before) == words(now) && on_copper(before) == on_copper(now)
 }
 
 fn same_copper(was: BoardRef, now: BoardRef) -> bool {
@@ -141,7 +152,7 @@ fn same_copper(was: BoardRef, now: BoardRef) -> bool {
     }
 }
 
-fn mark<'a>(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], pickers: impl Iterator<Item = &'a Picker>, skip_silk: bool, dirty: &mut BTreeSet<Kiid>) {
+fn mark<'a>(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], pickers: impl Iterator<Item = &'a Picker>, skip_off_copper: bool, dirty: &mut BTreeSet<Kiid>) {
     let after = |id: Kiid, at: Slot| design.locate_near(DocId::Board, id, at).map(|slot| design.board_ref(slot));
     for picker in pickers {
         if let Picker::Deleted { doc: DocId::Board, item: Held::Footprint(footprint), .. } | Picker::Changed { doc: DocId::Board, item: Held::Footprint(footprint), .. } = picker {
@@ -160,7 +171,7 @@ fn mark<'a>(design: &Design, board: &Board, zones: &[(&Zone, Box2I)], pickers: i
                 if now.is_some_and(|now| same_copper(was, now)) {
                     continue;
                 }
-                if skip_silk && let (BoardRef::Footprint(was), Some(BoardRef::Footprint(now))) = (was, now) && only_silk_differs(was, now) {
+                if skip_off_copper && let (BoardRef::Footprint(was), Some(BoardRef::Footprint(now))) = (was, now) && only_off_copper_differs(was, now) {
                     continue;
                 }
                 stale_zones(design, board, zones, was, dirty);
@@ -201,7 +212,7 @@ fn own_reach(item: BoardRef) -> i32 {
 fn clearance_reach<'a>(design: &Design, board: &Board, project: Option<&ProjectFile>, pickers: impl Iterator<Item = &'a Picker>) -> i32 {
     let settings = BoardDesignSettings::load(project, board);
     let nets = NetSettings::load(project, &board.legacy);
-    let connectivity = ConnectivityData::build(&mut ReadOnly { board, wrote: false });
+    let connectivity = ConnectivityData::default();
     let expr = ExprBoard::new(board, &settings, &nets, &connectivity);
     let rules = design.rules_source();
     let engine = DrcEngine::with_rules_text(&expr, rules.text, &rules.name).0;

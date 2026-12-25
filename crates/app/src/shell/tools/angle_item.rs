@@ -14,8 +14,8 @@ const BORDER: f32 = 2.0;
 const GLYPH_HEIGHT: f32 = 14.0;
 const GLYPH_WIDTH: f32 = 7.5;
 
-fn degrees(v: [f32; 2]) -> f32 {
-    v[1].atan2(v[0]).to_degrees()
+fn degrees([vx, vy]: [f32; 2]) -> f32 {
+    vy.atan2(vx).to_degrees()
 }
 
 fn normalize180(angle: f32) -> f32 {
@@ -88,12 +88,12 @@ pub fn overlay(s: &State, points: &[V2], links: &[(usize, usize)], marked: &[usi
             }
         }
         let middle = (corner.start + corner.sweep / 2.0).to_radians();
-        let direction = [middle.cos(), middle.sin()];
+        let [direction_x, direction_y] = [middle.cos(), middle.sin()];
         let label = crate::shell::model::angle_text(f64::from(corner.angle));
         let (width, height) = (GLYPH_WIDTH * label.chars().count() as f32, GLYPH_HEIGHT);
-        let clearance = (direction[0].abs() * width + direction[1].abs() * height) / 2.0;
+        let clearance = (direction_x.abs() * width + direction_y.abs() * height) / 2.0;
         let offset = RADIUS + BORDER + clearance;
-        let place = [corner.center[0] + direction[0] * offset, corner.center[1] + direction[1] * offset];
+        let place = [corner.center[0] + direction_x * offset, corner.center[1] + direction_y * offset];
         labels.push((label, place, width, height));
     }
     let mut out = vec![canvas(shape).key("angle-item").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];

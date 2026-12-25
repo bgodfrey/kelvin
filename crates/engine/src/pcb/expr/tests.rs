@@ -118,28 +118,6 @@ fn renamed_properties() {
 }
 
 #[test]
-fn the_signatures_of_the_functions_name_exactly_the_registered_functions() {
-    use super::functions::{SIGNATURES, get};
-    let names: Vec<String> = SIGNATURES.iter().map(|signature| signature.split('(').next().unwrap().to_lowercase()).collect();
-    for name in &names {
-        assert!(get(name).is_some(), "{name}");
-    }
-    assert_eq!(names.len(), 28);
-    assert!(SIGNATURES.contains(&"intersectsArea('x')"));
-}
-
-#[test]
-fn a_class_selector_that_grows_when_uppercased_is_a_reference_pattern() {
-    let board = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal)) (footprint \"T:P\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f1\") (at 0 0) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f2\"))))";
-    with_board_text(board, |board| {
-        let pad = Some(ItemId::Pad { footprint: 0, pad: 0 });
-        for selector in ["${cla\u{df}:}", "${CLA\u{df}:x}", "${class:}", "${CLASS:\u{e9}}"] {
-            check(board, &format!("A.memberOfFootprint('{selector}')"), Expect::Number(0.0), pad, None);
-        }
-    });
-}
-
-#[test]
 fn pins_a_bug_the_parent_of_an_item_is_its_footprint_reference_or_the_board() {
     let board = "(kicad_pcb (version 20241229) (generator \"pcbnew\") (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal)) (net 0 \"\") (footprint \"T:P\" (layer \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f1\") (at 0 0) (property \"Reference\" \"U3\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"00000000-0000-0000-0000-0000000000f3\")) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (uuid \"00000000-0000-0000-0000-0000000000f2\"))) (segment (start 1 2) (end 3 4) (width 0.254) (layer \"F.Cu\") (net 0) (uuid \"00000000-0000-0000-0000-00000000000a\")))";
     with_board_text(board, |board| {

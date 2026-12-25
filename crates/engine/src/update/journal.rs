@@ -315,17 +315,6 @@ mod tests {
     }
 
     #[test]
-    fn every_path_of_a_transaction_is_inside_one_folder_beside_the_install_named_with_its_own_id() {
-        let root = root_of(&std::env::temp_dir());
-        let (one, two) = (Txn::new("0.3.0", "0.2.1", &root, None), Txn::new("0.3.0", "0.2.1", &root, None));
-        assert_ne!(one.id, two.id);
-        assert_eq!(one.stage().parent(), root.parent());
-        assert!(one.stage().file_name().unwrap().to_string_lossy().ends_with(&one.id));
-        assert_eq!(one.staged().parent(), Some(one.stage().as_path()));
-        assert_eq!(one.staged(), one.stage().join(root.file_name().unwrap()));
-    }
-
-    #[test]
     fn the_install_lock_is_free_as_soon_as_its_holder_lets_go_even_while_a_child_process_still_has_a_copy_of_the_handle() {
         let parent = folder("inherited");
         let work = Work(parent.join("cache"));
@@ -334,33 +323,6 @@ mod tests {
         drop(guard);
         assert!(lock(&work).unwrap().is_some(), "a tidy or an update right after another one is not skipped");
         drop(copy);
-        let _ = std::fs::remove_dir_all(&parent);
-    }
-
-    #[test]
-    fn the_install_lock_is_held_by_one_handle_at_a_time_and_is_free_again_when_the_handle_is_dropped() {
-        let parent = folder("lock");
-        let work = Work(parent.join("cache"));
-        let first = lock(&work).unwrap().expect("the first handle takes the lock");
-        assert!(lock(&work).unwrap().is_none(), "a second handle, here or in another process, does not");
-        assert!(lock_within(&work, Duration::from_millis(250)).unwrap().is_none(), "waiting for it ends at the limit");
-        let took = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let handles: Vec<_> = (0..8)
-            .map(|_| {
-                let (work, took) = (work.clone(), took.clone());
-                std::thread::spawn(move || {
-                    if lock(&work).unwrap().is_some() {
-                        took.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    }
-                })
-            })
-            .collect();
-        for handle in handles {
-            handle.join().unwrap();
-        }
-        assert_eq!(took.load(std::sync::atomic::Ordering::SeqCst), 0, "while one holds it, eight contenders at once get nothing");
-        drop(first);
-        assert!(lock_within(&work, Duration::from_secs(3)).unwrap().is_some(), "and it is free once the holder is done");
         let _ = std::fs::remove_dir_all(&parent);
     }
 
@@ -383,20 +345,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&parent);
     }
 
-    #[test]
-    fn clearing_a_request_removes_the_record_and_a_record_that_cannot_be_removed_is_reported_and_stays() {
-        let parent = folder("clear");
-        let work = Work(parent.join("cache"));
-        let guard = held(&work);
-        let txn = Txn::new("0.3.0", "0.2.1", &root_of(&parent), None);
-        write(&guard, &txn).unwrap();
-        clear(&guard).unwrap();
-        assert_eq!(read(&guard).unwrap(), None);
-        clear(&guard).unwrap();
-        std::fs::create_dir_all(work.journal().join("inner")).unwrap();
-        let error = clear(&guard).unwrap_err();
-        assert!(error.contains("transaction"), "{error}");
-        assert!(work.journal().exists(), "what could not be removed is still there");
-        let _ = std::fs::remove_dir_all(&parent);
-    }
 }

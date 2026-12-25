@@ -103,7 +103,7 @@ fn stock_sentence(stock: &str) -> String {
 }
 
 fn kelvin_stock() -> String {
-    kelvin_engine::project::env_vars::stock_data_dir().map(|path| path.display().to_string()).unwrap_or_else(|| "not installed".into())
+    kelvin_engine::project::env_vars::stock_data_dir().map_or_else(|| "not installed".into(), |path| path.display().to_string())
 }
 
 fn kicad_stock() -> String {
@@ -139,14 +139,14 @@ fn skill_dir(name: &str) -> PathBuf {
 }
 
 fn flags(words: &[&str]) -> Vec<String> {
-    words.iter().map(|word| word.to_string()).collect()
+    words.iter().map(std::string::ToString::to_string).collect()
 }
 
 fn kicad_mcp_exe() -> PathBuf {
-    let root = std::env::var_os("KELVIN_KICAD_MCP_HOME").map(PathBuf::from).unwrap_or_else(|| {
+    let root = std::env::var_os("KELVIN_KICAD_MCP_HOME").map_or_else(|| {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
         home.join("kelvin-build/tmp-seat-mac/kicad-mcp").join(KICAD_MCP_SHA)
-    });
+    }, PathBuf::from);
     if cfg!(windows) {
         root.join("Scripts").join("kicad-mcp-pro.exe")
     } else {

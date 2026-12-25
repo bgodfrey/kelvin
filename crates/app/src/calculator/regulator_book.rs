@@ -32,7 +32,7 @@ impl RegulatorForm {
     }
 
     pub fn from_data(item: &RegulatorData) -> RegulatorForm {
-        let shown = |value: f64| TextEdit::new(&format_g(value, 3));
+        let shown = |value: f64| TextEdit::new(format_g(value, 3));
         RegulatorForm {
             editing: true,
             name: TextEdit::new(&item.name),
@@ -251,6 +251,6 @@ mod tests {
         assert_eq!(rewritten.as_bytes(), first.as_slice());
         book.add(form("lm317", ["1.2", "1.25", "1.3"], ["50", "100"], 1).build());
         assert_eq!(book.message, ALREADY_LISTED);
-        fs::remove_dir_all(&dir).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
     }
 }

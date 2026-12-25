@@ -50,7 +50,7 @@ pub fn components(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         .flat_map(|(_, board)| &board.footprints)
         .map(|footprint| {
             json!({
-                "id": footprint.uuid.to_string(),
+                "id": footprint.uuid,
                 "reference": footprint.reference(),
                 "value": footprint.value(),
                 "footprint": footprint.fpid.format(),
@@ -69,7 +69,7 @@ pub fn components(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
             let field = |id| symbol.fields.iter().find(|field| field.id == id).map_or("", |field| field.text.text.as_str());
             let reference = symbol.instance(&sheet.path).map_or(field(FieldId::Reference), |instance| instance.reference.as_str());
             symbols.push(json!({
-                "id": symbol.uuid.to_string(),
+                "id": symbol.uuid,
                 "document": document,
                 "sheet": sheet.path.as_string(),
                 "page": sheet.page_number,
@@ -99,7 +99,6 @@ pub fn board_layers(board: &Board, project: Option<&Project>) -> Value {
     let layers: Vec<Value> = board
         .enabled_layers
         .seq()
-        .into_iter()
         .map(|layer| {
             let descr = usize::try_from(layer.0).ok().and_then(|index| board.layers.get(index));
             json!({

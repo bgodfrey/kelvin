@@ -191,10 +191,10 @@ fn open_on(path: &Path, look: Look, waker: Option<Waker>, gpu: Option<Receiver<G
     let rules = Rules { global: ratsnest_global, mode: Appearance::from_engine(&engine).ratsnest_mode, curved: ratsnest_curved };
     let parse_ms = started.elapsed().as_secs_f64() * 1000.0;
     let board = engine.design().board.as_ref().map(|(_, board)| match early_scene {
-        Some((seen, scene)) if Arc::ptr_eq(&seen, board) => (board.clone(), BoardScene::Started(scene)),
+        Some((seen, scene)) if Arc::ptr_eq(&seen, board) => (board, BoardScene::Started(scene)),
         _ => {
             let (drawing_sheet, file_name) = board_page_source(&engine);
-            (board.clone(), BoardScene::Later(board_view(layer_rows(&engine), drawing_sheet, file_name)))
+            (board, BoardScene::Later(board_view(layer_rows(&engine), drawing_sheet, file_name)))
         }
     });
     let (board_side, (sheets, doc, net_classes, sheet_scene, sheet_ready, scene_ms)) = std::thread::scope(|s| {

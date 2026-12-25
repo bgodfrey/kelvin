@@ -48,10 +48,10 @@ impl PcbHandler {
         let (_, board) = board(engine)?;
         let ids: Vec<Kiid> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).filter(|&id| resolve_item(board, self.board_uuid, id).is_some()).collect();
         if ids.is_empty() {
-            return Err(bad_request("None of the given items exist on the board".to_string()));
+            return Err(bad_request("None of the given items exist on the board"));
         }
         self.commits.current(connection, client);
-        engine.post_app_request(AppRequest::MoveItems { ids, client: client.to_string(), connection });
+        engine.post_app_request(AppRequest::MoveItems { ids, client: client.to_owned(), connection });
         Ok(())
     }
 }

@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp: loadZONE_CONTAINER, loadDIMENSION and loadPCB_TARGET.
 
+use crate::io_error::IoError;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
@@ -12,7 +13,6 @@ use crate::pcb::shape::ARC_HIGH_DEF;
 use crate::pcb::target::Target;
 use crate::pcb::zone::{CornerSmoothing, HatchStyle, Zone, ZoneConnection, ZoneFill, ZoneFillMode};
 use super::cline::from_utf8;
-use super::IoError;
 use super::board::*;
 
 impl LegacyBoard {
@@ -42,7 +42,7 @@ impl LegacyBoard {
                 let (net_code, end) = line.int_parse(save);
                 let (_, consumed) = line.read_delimited_text_limited(end, 1024);
                 if consumed > 1024 {
-                    return Err(IoError("ZInfo netname too long".into()));
+                    return Err(IoError::new("ZInfo netname too long"));
                 }
                 zone.uuid = uuid;
                 zone.net = self.connected_net(self.get_net_code(net_code), zone.is_on_copper_layer());
@@ -52,7 +52,7 @@ impl LegacyBoard {
             } else if line.testline("ZAux") {
                 let (_, end) = line.int_parse(4);
                 let mut save = end;
-                let bad = || IoError("Bad ZAux for CZONE_CONTAINER ''".into());
+                let bad = || IoError::new("Bad ZAux for CZONE_CONTAINER ''");
                 let hopt = line.strtok(Some(end), &mut save).ok_or_else(bad)?;
                 outline_hatch = match line.at(hopt) {
                     b'N' => HatchStyle::NoHatch,
@@ -67,7 +67,7 @@ impl LegacyBoard {
                     0 => CornerSmoothing::None,
                     1 => CornerSmoothing::Chamfer,
                     2 => CornerSmoothing::Fillet,
-                    _ => return Err(IoError("Bad ZSmoothing for CZONE_CONTAINER ''".into())),
+                    _ => return Err(IoError::new("Bad ZSmoothing for CZONE_CONTAINER ''")),
                 };
                 zone.corner_radius = radius;
             } else if line.testline("ZKeepout") {
@@ -114,7 +114,7 @@ impl LegacyBoard {
                     b'T' => ZoneConnection::Thermal,
                     b'H' => ZoneConnection::ThtThermal,
                     b'X' => ZoneConnection::None,
-                    _ => return Err(IoError("Bad ZClearance padoption for CZONE_CONTAINER ''".into())),
+                    _ => return Err(IoError::new("Bad ZClearance padoption for CZONE_CONTAINER ''")),
                 };
                 zone.clearance = clearance;
             } else if line.testline("ZMinThickness") {
@@ -180,7 +180,7 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$endCZONE_OUTLINE'".into()))
+        Err(IoError::new("Missing '$endCZONE_OUTLINE'"))
     }
 
     pub(super) fn load_dimension(&mut self) -> Result<(), IoError> {
@@ -190,9 +190,9 @@ impl LegacyBoard {
         while let Some(mut line) = self.read_line() {
             if line.testline("$endCOTATION") {
                 let (crossbar_start, crossbar_end) = (cross_bar_f, cross_bar_o);
-                let height = (crossbar_start.x as f64 - dim.start.x as f64, crossbar_start.y as f64 - dim.start.y as f64);
+                let height = (f64::from(crossbar_start.x) - f64::from(dim.start.x), f64::from(crossbar_start.y) - f64::from(dim.start.y));
                 let cross_bar =
-                    (crossbar_end.x as f64 - crossbar_start.x as f64, crossbar_end.y as f64 - crossbar_start.y as f64);
+                    (f64::from(crossbar_end.x) - f64::from(crossbar_start.x), f64::from(crossbar_end.y) - f64::from(crossbar_start.y));
                 let norm = height.0.hypot(height.1);
                 let value = if height.0 * cross_bar.1 - height.1 * cross_bar.0 > 0.0 { -norm } else { norm };
                 if let DimensionKind::Aligned { extension_height, .. } = dim.kind {
@@ -258,7 +258,7 @@ impl LegacyBoard {
                 self.biu_parse(&line, end)?;
             }
         }
-        Err(IoError("Missing '$endCOTATION'".into()))
+        Err(IoError::new("Missing '$endCOTATION'"))
     }
 
     pub(super) fn load_pcb_target(&mut self) -> Result<(), IoError> {
@@ -286,6 +286,6 @@ impl LegacyBoard {
                 }));
             }
         }
-        Err(IoError("Missing '$EndDIMENSION'".into()))
+        Err(IoError::new("Missing '$EndDIMENSION'"))
     }
 }

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use super::utils::{default_schema_path, json_string, validate_against_schema, validate_remote_url_security};
 
 const MANIFEST_SCHEMA_FILE: &str = "kicad-remote-symbol-manifest-v1.schema.json";
@@ -47,7 +48,7 @@ pub struct OauthServerMetadata {
 }
 
 impl OauthServerMetadata {
-    pub fn from_json(json: &Value, allow_insecure_localhost: bool) -> Result<OauthServerMetadata, String> {
+    pub fn from_json(json: &Value, allow_insecure_localhost: bool) -> Result<OauthServerMetadata, IoError> {
         let metadata = OauthServerMetadata {
             issuer: json_string(json, "issuer"),
             authorization_endpoint: json_string(json, "authorization_endpoint"),
@@ -55,7 +56,7 @@ impl OauthServerMetadata {
             revocation_endpoint: json_string(json, "revocation_endpoint"),
         };
         if metadata.authorization_endpoint.is_empty() || metadata.token_endpoint.is_empty() {
-            return Err("OAuth metadata must include authorization_endpoint and token_endpoint.".to_owned());
+            return Err(IoError::new("OAuth metadata must include authorization_endpoint and token_endpoint."));
         }
         validate_remote_url_security(&metadata.authorization_endpoint, allow_insecure_localhost, "authorization_endpoint")?;
         validate_remote_url_security(&metadata.token_endpoint, allow_insecure_localhost, "token_endpoint")?;
@@ -91,14 +92,14 @@ impl PartManifest {
         default_schema_path(MANIFEST_SCHEMA_FILE)
     }
 
-    pub fn from_json_default(json: &Value, allow_insecure_localhost: bool) -> Result<PartManifest, String> {
+    pub fn from_json_default(json: &Value, allow_insecure_localhost: bool) -> Result<PartManifest, IoError> {
         match PartManifest::default_schema_path() {
             Some(schema) => PartManifest::from_json(json, &schema, allow_insecure_localhost),
-            None => Err(format!("Remote provider manifest schema '{MANIFEST_SCHEMA_FILE}' is not readable.")),
+            None => Err(IoError::new(format!("Remote provider manifest schema '{MANIFEST_SCHEMA_FILE}' is not readable."))),
         }
     }
 
-    pub fn from_json(json: &Value, schema_file: &Path, allow_insecure_localhost: bool) -> Result<PartManifest, String> {
+    pub fn from_json(json: &Value, schema_file: &Path, allow_insecure_localhost: bool) -> Result<PartManifest, IoError> {
         validate_against_schema(json, schema_file, "manifest")?;
         let mut manifest = PartManifest {
             part_id: json_string(json, "part_id"),

@@ -26,8 +26,8 @@ pub struct Plane {
 }
 
 fn viewport_world(canvas: &Canvas) -> [f64; 2] {
-    let viewport = canvas.viewport();
-    [viewport[0] / canvas.points_per_nm, viewport[1] / canvas.points_per_nm]
+    let [width, height] = canvas.viewport();
+    [width / canvas.points_per_nm, height / canvas.points_per_nm]
 }
 
 fn same(a: f64, b: f64) -> bool {
@@ -48,7 +48,7 @@ impl Plane {
     }
 
     pub fn pointer_position(&self, canvas: &Canvas, pointer: Option<[f32; 2]>) -> Point {
-        let at = pointer.map_or(canvas.center, |point| canvas.world_at([f64::from(point[0]), f64::from(point[1])]));
+        let at = pointer.map_or(canvas.center, |[point_x, point_y]| canvas.world_at([f64::from(point_x), f64::from(point_y)]));
         [at[0], at[1], 0.0]
     }
 

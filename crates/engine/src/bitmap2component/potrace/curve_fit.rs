@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 thirdparty/potrace/src/trace.cpp (stages 4 and 5: smoothing, corner analysis and curve optimization).
 
-use super::trace::{ddenom, dpara, interval, mod_n, sign_f};
-use super::{DPoint, PrivCurve, PrivPath, Tag};
+use super::trace::{ddenom, dpara, interval, sign_f};
+use super::{DPoint, Segment};
 
 const COS179: f64 = -0.999847695156;
 
@@ -55,251 +55,200 @@ fn tangent(p0: DPoint, p1: DPoint, p2: DPoint, p3: DPoint, q0: DPoint, q1: DPoin
     }
 }
 
-pub(super) fn reverse(curve: &mut PrivCurve) {
-    curve.vertex.reverse();
+#[derive(Clone, Copy)]
+pub(super) struct Node {
+    vertex: DPoint,
+    alpha: f64,
+    pub(super) segment: Segment,
 }
 
-pub(super) fn smooth(curve: &mut PrivCurve, alphamax: f64) {
-    let m = curve.n() as i32;
-    for i in 0..m {
-        let j = mod_n(i + 1, m) as usize;
-        let k = mod_n(i + 2, m) as usize;
-        let iu = i as usize;
-        let p4 = interval(0.5, curve.vertex[k], curve.vertex[j]);
-        let denom = ddenom(curve.vertex[iu], curve.vertex[k]);
-        let mut alpha;
-        if denom != 0.0 {
-            let mut dd = dpara(curve.vertex[iu], curve.vertex[j], curve.vertex[k]) / denom;
-            dd = dd.abs();
-            alpha = if dd > 1.0 { 1.0 - 1.0 / dd } else { 0.0 };
-            alpha /= 0.75;
-        } else {
-            alpha = 4.0 / 3.0;
-        }
-        curve.alpha0[j] = alpha;
-        if alpha >= alphamax {
-            curve.tag[j] = Some(Tag::Corner);
-            curve.c[j][1] = curve.vertex[j];
-            curve.c[j][2] = p4;
-        } else {
-            if alpha < 0.55 {
-                alpha = 0.55;
-            } else if alpha > 1.0 {
-                alpha = 1.0;
+pub(super) fn smooth(vertex: &[DPoint], alphamax: f64) -> Vec<Node> {
+    let around = vertex.iter().skip(vertex.len() - 1).chain(vertex);
+    let after = vertex.iter().cycle().skip(1);
+    around
+        .zip(vertex)
+        .zip(after)
+        .map(|((&before, &vertex), &next)| {
+            let end = interval(0.5, next, vertex);
+            let denom = ddenom(before, next);
+            let alpha = if denom != 0.0 {
+                let dd = (dpara(before, vertex, next) / denom).abs();
+                (if dd > 1.0 { 1.0 - 1.0 / dd } else { 0.0 }) / 0.75
+            } else {
+                4.0 / 3.0
+            };
+            if alpha >= alphamax {
+                return Node { vertex, alpha, segment: Segment::Corner { vertex, end } };
             }
-            let p2 = interval(0.5 + 0.5 * alpha, curve.vertex[iu], curve.vertex[j]);
-            let p3 = interval(0.5 + 0.5 * alpha, curve.vertex[k], curve.vertex[j]);
-            curve.tag[j] = Some(Tag::Curveto);
-            curve.c[j][0] = p2;
-            curve.c[j][1] = p3;
-            curve.c[j][2] = p4;
-        }
-        curve.alpha[j] = alpha;
-        curve.beta[j] = 0.5;
-    }
+            let alpha = alpha.clamp(0.55, 1.0);
+            let control1 = interval(0.5 + 0.5 * alpha, before, vertex);
+            let control2 = interval(0.5 + 0.5 * alpha, next, vertex);
+            Node { vertex, alpha, segment: Segment::Curveto { control1, control2, end } }
+        })
+        .collect()
 }
 
-#[derive(Clone, Copy, Default)]
 struct Opti {
     pen: f64,
-    c: [DPoint; 2],
-    t: f64,
-    s: f64,
-    alpha: f64,
+    c: (DPoint, DPoint),
 }
 
-fn opti_penalty(curve: &PrivCurve, i: i32, j: i32, opttolerance: f64, convc: &[i32], areac: &[f64]) -> Option<Opti> {
-    let m = curve.n() as i32;
-    if i == j {
-        return None;
-    }
-    let mut k = i;
-    let i1 = mod_n(i + 1, m);
-    let mut k1 = mod_n(k + 1, m);
-    let conv = convc[k1 as usize];
-    if conv == 0 {
-        return None;
-    }
-    let vertex = &curve.vertex;
-    let d = ddist(vertex[i as usize], vertex[i1 as usize]);
-    k = k1;
-    while k != j {
-        k1 = mod_n(k + 1, m);
-        let k2 = mod_n(k + 2, m);
-        if convc[k1 as usize] != conv {
-            return None;
-        }
-        if sign_f(cprod(vertex[i as usize], vertex[i1 as usize], vertex[k1 as usize], vertex[k2 as usize])) != conv {
-            return None;
-        }
-        if iprod1(vertex[i as usize], vertex[i1 as usize], vertex[k1 as usize], vertex[k2 as usize]) < d * ddist(vertex[k1 as usize], vertex[k2 as usize]) * COS179 {
-            return None;
-        }
-        k = k1;
-    }
-    let p0 = curve.c[mod_n(i, m) as usize][2];
-    let mut p1 = vertex[mod_n(i + 1, m) as usize];
-    let mut p2 = vertex[mod_n(j, m) as usize];
-    let p3 = curve.c[mod_n(j, m) as usize][2];
-    let mut area = areac[j as usize] - areac[i as usize];
-    area -= dpara(vertex[0], curve.c[i as usize][2], curve.c[j as usize][2]) / 2.0;
-    if i >= j {
-        area += areac[m as usize];
-    }
-    let a1 = dpara(p0, p1, p2);
-    let a2 = dpara(p0, p1, p3);
-    let a3 = dpara(p0, p2, p3);
-    let a4 = a1 + a3 - a2;
-    if a2 == a1 {
-        return None;
-    }
-    let t = a3 / (a3 - a4);
-    let s = a2 / (a2 - a1);
-    let a = a2 * t / 2.0;
-    if a == 0.0 {
-        return None;
-    }
-    let r = area / a;
-    let alpha = 2.0 - (4.0 - r / 0.3).sqrt();
-    let mut res = Opti { c: [interval(t * alpha, p0, p1), interval(s * alpha, p3, p2)], alpha, t, s, pen: 0.0 };
-    p1 = res.c[0];
-    p2 = res.c[1];
-    res.pen = 0.0;
-    k = mod_n(i + 1, m);
-    while k != j {
-        k1 = mod_n(k + 1, m);
-        let t = tangent(p0, p1, p2, p3, vertex[k as usize], vertex[k1 as usize]);
-        if t < -0.5 {
-            return None;
-        }
-        let pt = bezier(t, p0, p1, p2, p3);
-        let d = ddist(vertex[k as usize], vertex[k1 as usize]);
-        if d == 0.0 {
-            return None;
-        }
-        let d1 = dpara(vertex[k as usize], vertex[k1 as usize], pt) / d;
-        if d1.abs() > opttolerance {
-            return None;
-        }
-        if iprod(vertex[k as usize], vertex[k1 as usize], pt) < 0.0 || iprod(vertex[k1 as usize], vertex[k as usize], pt) < 0.0 {
-            return None;
-        }
-        res.pen += d1 * d1;
-        k = k1;
-    }
-    k = i;
-    while k != j {
-        k1 = mod_n(k + 1, m);
-        let t = tangent(p0, p1, p2, p3, curve.c[k as usize][2], curve.c[k1 as usize][2]);
-        if t < -0.5 {
-            return None;
-        }
-        let pt = bezier(t, p0, p1, p2, p3);
-        let d = ddist(curve.c[k as usize][2], curve.c[k1 as usize][2]);
-        if d == 0.0 {
-            return None;
-        }
-        let mut d1 = dpara(curve.c[k as usize][2], curve.c[k1 as usize][2], pt) / d;
-        let mut d2 = dpara(curve.c[k as usize][2], curve.c[k1 as usize][2], vertex[k1 as usize]) / d;
-        d2 *= 0.75 * curve.alpha[k1 as usize];
-        if d2 < 0.0 {
-            d1 = -d1;
-            d2 = -d2;
-        }
-        if d1 < d2 - opttolerance {
-            return None;
-        }
-        if d1 < d2 {
-            res.pen += (d1 - d2) * (d1 - d2);
-        }
-        k = k1;
-    }
-    Some(res)
+struct Fit<'a> {
+    curve: &'a [Node],
+    convc: Vec<i32>,
+    areac: Vec<f64>,
+    opttolerance: f64,
 }
 
-pub(super) fn opticurve(pp: &mut PrivPath, opttolerance: f64) {
-    let m = pp.curve.n() as i32;
-    let mu = m as usize;
-    let mut pt = vec![0i32; mu + 1];
-    let mut pen = vec![0.0f64; mu + 1];
-    let mut len = vec![0i32; mu + 1];
-    let mut opt = vec![Opti::default(); mu + 1];
-    let mut convc = vec![0i32; mu];
-    let mut areac = vec![0.0f64; mu + 1];
-    let curve = &pp.curve;
-    for i in 0..m {
-        convc[i as usize] = if curve.tag[i as usize] == Some(Tag::Curveto) {
-            sign_f(dpara(curve.vertex[mod_n(i - 1, m) as usize], curve.vertex[i as usize], curve.vertex[mod_n(i + 1, m) as usize]))
-        } else {
-            0
-        };
-    }
-    let mut area = 0.0;
-    areac[0] = 0.0;
-    let p0 = curve.vertex[0];
-    for i in 0..m {
-        let i1 = mod_n(i + 1, m) as usize;
-        if curve.tag[i1] == Some(Tag::Curveto) {
-            let alpha = curve.alpha[i1];
-            area += 0.3 * alpha * (4.0 - alpha) * dpara(curve.c[i as usize][2], curve.vertex[i1], curve.c[i1][2]) / 2.0;
-            area += dpara(p0, curve.c[i as usize][2], curve.c[i1][2]) / 2.0;
-        }
-        areac[(i + 1) as usize] = area;
-    }
-    pt[0] = -1;
-    pen[0] = 0.0;
-    len[0] = 0;
-    for j in 1..=m {
-        let ju = j as usize;
-        pt[ju] = j - 1;
-        pen[ju] = pen[ju - 1];
-        len[ju] = len[ju - 1] + 1;
-        let mut i = j - 2;
-        while i >= 0 {
-            let Some(o) = opti_penalty(curve, i, mod_n(j, m), opttolerance, &convc, &areac) else { break };
-            let iu = i as usize;
-            if len[ju] > len[iu] + 1 || (len[ju] == len[iu] + 1 && pen[ju] > pen[iu] + o.pen) {
-                pt[ju] = i;
-                pen[ju] = pen[iu] + o.pen;
-                len[ju] = len[iu] + 1;
-                opt[ju] = o;
+impl Fit<'_> {
+    fn new(curve: &[Node], opttolerance: f64) -> Fit<'_> {
+        let before = curve.iter().skip(curve.len() - 1).chain(curve);
+        let after = curve.iter().cycle().skip(1);
+        let convc = before
+            .zip(curve)
+            .zip(after)
+            .map(|((before, node), after)| if matches!(node.segment, Segment::Curveto { .. }) { sign_f(dpara(before.vertex, node.vertex, after.vertex)) } else { 0 })
+            .collect();
+        let p0 = curve[0].vertex;
+        let mut area = 0.0;
+        let mut areac = vec![area];
+        areac.extend(curve.iter().zip(curve.iter().cycle().skip(1)).map(|(node, next)| {
+            if let Segment::Curveto { end, .. } = next.segment {
+                let start = node.segment.end();
+                area += 0.3 * next.alpha * (4.0 - next.alpha) * dpara(start, next.vertex, end) / 2.0;
+                area += dpara(p0, start, end) / 2.0;
             }
-            i -= 1;
-        }
+            area
+        }));
+        Fit { curve, convc, areac, opttolerance }
     }
-    let om = len[mu] as usize;
-    let mut ocurve = PrivCurve::new(om);
-    let mut s = vec![0.0f64; om];
-    let mut t = vec![0.0f64; om];
+
+    fn next(&self, k: usize) -> usize {
+        (k + 1) % self.curve.len()
+    }
+
+    fn opti_penalty(&self, i: usize, j: usize) -> Option<Opti> {
+        if i == j {
+            return None;
+        }
+        let i1 = self.next(i);
+        let conv = self.convc[i1];
+        if conv == 0 {
+            return None;
+        }
+        let vertex = |k: usize| self.curve[k].vertex;
+        let end = |k: usize| self.curve[k].segment.end();
+        let (from, from1) = (vertex(i), vertex(i1));
+        let d = ddist(from, from1);
+        let mut k = i1;
+        while k != j {
+            let k1 = self.next(k);
+            let (v1, v2) = (vertex(k1), vertex(self.next(k1)));
+            if self.convc[k1] != conv || sign_f(cprod(from, from1, v1, v2)) != conv || iprod1(from, from1, v1, v2) < d * ddist(v1, v2) * COS179 {
+                return None;
+            }
+            k = k1;
+        }
+        let (p0, p1, p2, p3) = (end(i), from1, vertex(j), end(j));
+        let mut area = self.areac[j] - self.areac[i];
+        area -= dpara(vertex(0), p0, p3) / 2.0;
+        if i >= j {
+            area += self.areac[self.curve.len()];
+        }
+        let a1 = dpara(p0, p1, p2);
+        let a2 = dpara(p0, p1, p3);
+        let a3 = dpara(p0, p2, p3);
+        let a4 = a1 + a3 - a2;
+        if a2 == a1 {
+            return None;
+        }
+        let t = a3 / (a3 - a4);
+        let s = a2 / (a2 - a1);
+        let a = a2 * t / 2.0;
+        if a == 0.0 {
+            return None;
+        }
+        let r = area / a;
+        let alpha = 2.0 - (4.0 - r / 0.3).sqrt();
+        let (p1, p2) = (interval(t * alpha, p0, p1), interval(s * alpha, p3, p2));
+        let nearest = |q0: DPoint, q1: DPoint| {
+            let t = tangent(p0, p1, p2, p3, q0, q1);
+            if t < -0.5 {
+                return None;
+            }
+            let d = ddist(q0, q1);
+            (d != 0.0).then(|| (bezier(t, p0, p1, p2, p3), d))
+        };
+        let mut pen = 0.0;
+        let mut k = i1;
+        while k != j {
+            let k1 = self.next(k);
+            let (v, v1) = (vertex(k), vertex(k1));
+            let (pt, d) = nearest(v, v1)?;
+            let d1 = dpara(v, v1, pt) / d;
+            if d1.abs() > self.opttolerance || iprod(v, v1, pt) < 0.0 || iprod(v1, v, pt) < 0.0 {
+                return None;
+            }
+            pen += d1 * d1;
+            k = k1;
+        }
+        let mut k = i;
+        while k != j {
+            let k1 = self.next(k);
+            let (e, e1) = (end(k), end(k1));
+            let (pt, d) = nearest(e, e1)?;
+            let mut d1 = dpara(e, e1, pt) / d;
+            let mut d2 = dpara(e, e1, vertex(k1)) / d;
+            d2 *= 0.75 * self.curve[k1].alpha;
+            if d2 < 0.0 {
+                d1 = -d1;
+                d2 = -d2;
+            }
+            if d1 < d2 - self.opttolerance {
+                return None;
+            }
+            if d1 < d2 {
+                pen += (d1 - d2) * (d1 - d2);
+            }
+            k = k1;
+        }
+        Some(Opti { pen, c: (p1, p2) })
+    }
+}
+
+struct Best {
+    prev: usize,
+    pen: f64,
+    len: usize,
+    opt: Option<Opti>,
+}
+
+pub(super) fn opticurve(curve: &[Node], opttolerance: f64) -> Vec<Segment> {
+    let m = curve.len();
+    let fit = Fit::new(curve, opttolerance);
+    let mut best = vec![Best { prev: 0, pen: 0.0, len: 0, opt: None }];
+    for j in 1..=m {
+        let last = &best[j - 1];
+        let mut here = Best { prev: j - 1, pen: last.pen, len: last.len + 1, opt: None };
+        for (i, from) in best.iter().enumerate().rev().skip(1) {
+            let Some(o) = fit.opti_penalty(i, j % m) else { break };
+            if here.len > from.len + 1 || (here.len == from.len + 1 && here.pen > from.pen + o.pen) {
+                here = Best { prev: i, pen: from.pen + o.pen, len: from.len + 1, opt: Some(o) };
+            }
+        }
+        best.push(here);
+    }
+    let mut ocurve = Vec::with_capacity(best[m].len);
     let mut j = m;
-    for i in (0..om).rev() {
-        let jm = mod_n(j, m) as usize;
-        if pt[j as usize] == j - 1 {
-            ocurve.tag[i] = curve.tag[jm];
-            ocurve.c[i] = curve.c[jm];
-            ocurve.vertex[i] = curve.vertex[jm];
-            ocurve.alpha[i] = curve.alpha[jm];
-            ocurve.alpha0[i] = curve.alpha0[jm];
-            ocurve.beta[i] = curve.beta[jm];
-            s[i] = 1.0;
-            t[i] = 1.0;
-        } else {
-            let o = opt[j as usize];
-            ocurve.tag[i] = Some(Tag::Curveto);
-            ocurve.c[i][0] = o.c[0];
-            ocurve.c[i][1] = o.c[1];
-            ocurve.c[i][2] = curve.c[jm][2];
-            ocurve.vertex[i] = interval(o.s, curve.c[jm][2], curve.vertex[jm]);
-            ocurve.alpha[i] = o.alpha;
-            ocurve.alpha0[i] = o.alpha;
-            s[i] = o.s;
-            t[i] = o.t;
-        }
-        j = pt[j as usize];
+    while j > 0 {
+        let segment = curve[j % m].segment;
+        let node = &best[j];
+        ocurve.push(match node.opt {
+            Some(Opti { c: (control1, control2), .. }) => Segment::Curveto { control1, control2, end: segment.end() },
+            None => segment,
+        });
+        j = node.prev;
     }
-    for i in 0..om {
-        let i1 = mod_n(i as i32 + 1, om as i32) as usize;
-        ocurve.beta[i] = s[i] / (s[i] + t[i1]);
-    }
-    pp.ocurve = ocurve;
+    ocurve.reverse();
+    ocurve
 }

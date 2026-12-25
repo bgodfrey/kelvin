@@ -1,14 +1,15 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use crate::kicad11::{incomplete_check, rules_note};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::core::{BoardItems, Engine};
+use crate::core::{BoardItems, CommandError, Engine};
 use super::sought::Sought;
-use crate::core::checks::{DrcInput, drc_lists_json, erc_input, erc_lists_json, run_erc};
+use crate::core::checks::{DrcInput, DrcRefused, drc_lists_json, erc_input, erc_lists_json, run_erc};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
@@ -19,11 +20,12 @@ use crate::pcb::board::Board;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::code::DrcCode;
 use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::incremental::{Checked as LiveChecked, Refused, Wanted};
 use crate::pcb::drc::marker_list::{DrcMarkers, DrcPage};
-use crate::pcb::drc::provider::RunOptions;
 use crate::pcb::drc::registry::PROVIDERS;
 use crate::pcb::drc::report::{ReportContext, Violation as Marked};
 use crate::pcb::expr::item::ItemId;
+use crate::pcb::netlist_reader::Netlist;
 use crate::progress_reporter::ProgressReporter;
 use crate::sch::eeschema_helpers::LoadedSchematic;
 use crate::sch::erc::describe::Units;
@@ -38,6 +40,26 @@ use super::scene::{self, Input};
 use super::{Ax, Hint, Slots, mm, nm, sch_mm};
 
 pub const DEFAULT_PER_RULE: usize = 3;
+const NETLIST_FAILED: &str = "schematic parity: the netlist of the schematic could not be made";
+
+#[derive(Default)]
+pub(super) struct LiveBase(std::sync::Mutex<Option<LiveChecked>>);
+
+impl std::fmt::Debug for LiveBase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LiveBase")
+    }
+}
+
+impl LiveBase {
+    fn take(&self) -> Option<LiveChecked> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take()
+    }
+
+    fn keep(&self, checked: Option<LiveChecked>) {
+        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = checked;
+    }
+}
 const CAPPED_SPAN_MM: f64 = 10.0;
 const FRAME_REACH_NM: i32 = 10_000_000;
 
@@ -62,6 +84,8 @@ pub struct CheckArgs {
     pub identities: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub saved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub every: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,6 +221,8 @@ pub struct Spot {
     pub ids: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uuids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_net: Option<String>,
     pub detail: String,
 }
 
@@ -230,6 +256,7 @@ pub(super) struct Found {
     pub(super) named: Vec<String>,
     pub(super) frame: Box2I,
     pub(super) detail: String,
+    pub(super) open_net: Option<String>,
     pub(super) provider: u8,
 }
 
@@ -307,12 +334,59 @@ pub struct CheckJob {
 }
 
 enum Run {
-    Board { input: DrcInput, board: Arc<Board>, items: Arc<BoardItems> },
+    Board { input: DrcInput, board: Arc<Board>, items: Arc<BoardItems>, netlist: Option<std::thread::JoinHandle<Result<Netlist, CommandError>>>, every: bool },
     Region { input: Input, region: Region },
     Erc(Box<LoadedSchematic>),
 }
 
+#[derive(Debug)]
+pub(super) struct Ahead {
+    args: CheckArgs,
+    revision: u64,
+    drafted: bool,
+    report: Receiver<Report>,
+}
+
+pub struct Started(Receiver<Report>);
+
+impl Started {
+    pub fn wait(self) -> Report {
+        self.0.recv().expect("a check that ran beside the others did not finish")
+    }
+}
+
 impl Ax<'_> {
+    pub fn check_ahead(&self, wanted: &[CheckArgs]) {
+        let mut saved = Vec::new();
+        let mut started = Vec::new();
+        for live in wanted {
+            let Ok(job) = self.check(live) else { continue };
+            let aside = CheckArgs { saved: true, ..live.clone() };
+            let (to_live, from_live) = mpsc::sync_channel(1);
+            let (to_saved, from_saved) = mpsc::sync_channel(1);
+            saved.push((SavedCheck::of(self.engine, &aside), to_saved));
+            started.extend([(live.clone(), from_live), (aside, from_saved)]);
+            std::thread::spawn(move || to_live.send(job.run()).is_ok());
+        }
+        std::thread::spawn(move || {
+            let (checks, senders): (Vec<_>, Vec<_>) = saved.into_iter().unzip();
+            senders.into_iter().zip(super::saved::reports(checks)).all(|(sender, report)| sender.send(report).is_ok())
+        });
+        let (revision, drafted) = (self.engine.revision(), self.engine.drafting());
+        let started = started.into_iter().map(|(args, report)| Ahead { args, revision, drafted, report });
+        let mut ahead = self.engine.ax_cache.0.ahead.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if wanted.is_empty() {
+            ahead.clear();
+        }
+        ahead.extend(started);
+    }
+
+    pub fn started(&self, args: &CheckArgs) -> Option<Started> {
+        let mut ahead = self.engine.ax_cache.0.ahead.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let found = ahead.iter().position(|ahead| ahead.args == *args && ahead.revision == self.engine.revision() && ahead.drafted == self.engine.drafting())?;
+        Some(Started(ahead.swap_remove(found).report))
+    }
+
     pub fn scope(&self, args: &CheckArgs) -> Result<Scope, AxError> {
         if args.radius.is_some() && args.near.is_none() {
             return Err(AxError::argument("radius", "radius needs near", "pass near: \"U1\" or near: [x, y] with it"));
@@ -379,16 +453,18 @@ impl Ax<'_> {
             };
             match region {
                 None => {
-                    let mut input = DrcInput::new(self.engine).map_err(refused)?;
-                    if args.identities && schematic {
-                        if input.use_open_schematic(self.engine).is_ok() {
+                    let input = DrcInput::new(self.engine).map_err(refused)?;
+                    let mut netlist = None;
+                    if args.identities && schematic && !args.saved {
+                        if let Ok(loaded) = crate::core::sync::schematic_for_netlist(self.engine) {
                             parity = Parity::Compared;
+                            netlist = Some(std::thread::spawn(move || crate::core::sync::netlist_of_loaded(&loaded)));
                         } else {
                             parity = Parity::NetlistFailed;
-                            unmatched_parity = Some("schematic parity: the netlist of the schematic could not be made");
+                            unmatched_parity = Some(NETLIST_FAILED);
                         }
                     }
-                    Run::Board { input, board, items: self.engine.board_items() }
+                    Run::Board { input, board, items: self.engine.board_items(), netlist, every: args.every }
                 }
                 Some(region) => {
                     self.prepare_check();
@@ -452,7 +528,7 @@ impl Ax<'_> {
     }
 
     pub fn listed_check(&self, erc: bool) -> Result<Value, AxError> {
-        let (report, lists) = self.check(&CheckArgs { erc, per_rule: Some(usize::MAX), ..CheckArgs::default() })?.run_held(true);
+        let (report, lists) = self.check(&CheckArgs { erc, per_rule: Some(usize::MAX), identities: true, ..CheckArgs::default() })?.run_held(true);
         if let Some(unread) = &report.unread {
             return Err(did_not_run(None, unread));
         }
@@ -516,7 +592,7 @@ impl CheckJob {
 
     fn evaluate(self, listing: bool) -> (Report, Option<Value>) {
         let started = Instant::now();
-        let CheckJob { run, incomplete, note, per_rule, from, scope, scope_args, revision, names, slots, drafted, identity, handles, unmatched_parity, coverage, saved, library_checks, progress } = self;
+        let CheckJob { run, incomplete, note, per_rule, from, scope, scope_args, revision, names, slots, drafted, identity, handles, mut unmatched_parity, mut coverage, saved, library_checks, progress } = self;
         if let Some(saved) = saved {
             return (saved.report(), None);
         }
@@ -524,18 +600,36 @@ impl CheckJob {
         ENGINE_RUNS.set(ENGINE_RUNS.get() + 1);
         let did_not_finish = |check, why| Report { scope: scope.clone(), revision, unread: Some(why), took_ms: Some(started.elapsed().as_millis() as u64), ..Report::of_nothing(check) };
         let (check, found, capped, lists) = match run {
-            Run::Board { input, board, items } => {
+            Run::Board { input, board, items, netlist, every } => {
                 let items = Sought::with_map(board.clone(), items);
-                let options = RunOptions { report_all_track_errors: identity.is_some(), ..drc_options() };
-                let (found, capped, lists) = match input.run(options, progress.as_deref(), |context, checker, violations, parity| {
+                let wanted = Wanted { units: EdaUnits::Mm, report_all_track_errors: identity.is_some(), refill: false, parity: netlist.is_some(), every };
+                let base = slots.live.take();
+                let (pending, made) = (std::sync::Mutex::new(netlist), std::sync::OnceLock::new());
+                let netlist = || {
+                    made.get_or_init(|| {
+                        let job = pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+                        job.and_then(|job| job.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)).ok()).map(Arc::new)
+                    })
+                    .clone()
+                };
+                let checked = input.check_after_edit_waiting(base.as_ref(), wanted, progress.as_deref(), &netlist, |context, checker, violations| {
+                    let parity = made.get().is_some_and(Option::is_some);
                     let markers = DrcMarkers::new(context, checker, violations, parity);
                     let lists = listing.then(|| drc_lists_json(&markers.lists(RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING)));
                     (found(&markers, context.board_uuid, parity, &board, &names, &items), capped_codes(checker, context.board.design, &markers), lists)
-                }) {
-                    Ok(found) => found,
-                    Err(refused) => {
-                        return (did_not_finish(Checked::Drc, refused.to_string()), None);
+                });
+                drop(base);
+                if made.get().is_some_and(Option::is_none) {
+                    coverage.parity = Some(Parity::NetlistFailed);
+                    unmatched_parity = Some(NETLIST_FAILED);
+                }
+                let (found, capped, lists) = match checked {
+                    Ok(outcome) => {
+                        slots.live.keep(outcome.checked);
+                        outcome.result
                     }
+                    Err(Refused::Rules(text)) => return (did_not_finish(Checked::Drc, DrcRefused::CustomRules(text).to_string()), None),
+                    Err(Refused::Cancelled) => return (did_not_finish(Checked::Drc, "the check was stopped before it finished".to_owned()), None),
                 };
                 (Checked::Drc, found, capped, lists)
             }
@@ -554,6 +648,10 @@ impl CheckJob {
         };
         if progress.is_some_and(|progress| progress.is_cancelled()) {
             return (did_not_finish(check, "the check was stopped before it finished".to_owned()), None);
+        }
+        let mut found = found;
+        if library_checks.as_deref() == Some(NO_TABLE) {
+            found.retain(|f| f.severity & RPT_SEVERITY_ERROR != 0 || !matches!(f.code, "lib_footprint_issues" | "lib_symbol_issues" | "footprint_link_issues"));
         }
         let mut report = report(check, scope, revision, found, &capped, per_rule, from.map(|from| (from, per_rule)), &names, &handles, identity.is_some(), started);
         report.library_checks = library_checks;
@@ -607,7 +705,9 @@ fn number(lists: &mut Value, report: &Report) {
     }
 }
 
-pub(super) fn library_line_at(settings_dir: Option<&std::path::Path>, project_dir: Option<&std::path::Path>, has_project: bool) -> String {
+const NO_TABLE: &str = "skipped (no library table)";
+
+pub(super) fn library_line_at(settings_dir: Option<&std::path::Path>, project_dir: Option<&std::path::Path>) -> String {
     let mut environment = crate::project::env_vars::Environment::from_process();
     crate::library::tables::add_common_settings(&mut environment, settings_dir);
     if let Some(dir) = project_dir {
@@ -615,14 +715,14 @@ pub(super) fn library_line_at(settings_dir: Option<&std::path::Path>, project_di
         environment.set("KIPRJMOD", &if cfg!(windows) { display.replace('/', "\\") } else { display.into_owned() });
     }
     let count = |kind| {
-        crate::library::tables::configured_rows(kind, settings_dir, has_project.then_some(project_dir).flatten(), &environment)
+        crate::library::tables::configured_rows(kind, settings_dir, project_dir, &environment)
             .iter()
             .filter(|row| !row.disabled)
             .count()
     };
     let (symbols, footprints) = (count(crate::library::LibraryKind::Symbol), count(crate::library::LibraryKind::Footprint));
     if symbols == 0 && footprints == 0 {
-        "skipped (no library table)".to_owned()
+        NO_TABLE.to_owned()
     } else {
         format!("ran against {symbols} symbol and {footprints} footprint libraries")
     }
@@ -630,19 +730,15 @@ pub(super) fn library_line_at(settings_dir: Option<&std::path::Path>, project_di
 
 pub fn library_line(engine: &Engine) -> String {
     let design = engine.design();
-    library_line_at(crate::project::user_settings_dir().as_deref(), Some(&design.dir), engine.project.is_some())
+    library_line_at(crate::project::user_settings_dir().as_deref(), Some(&design.dir))
 }
 
-fn refused(error: crate::core::CommandError) -> AxError {
+fn refused(error: CommandError) -> AxError {
     AxError::new(Fault::Refused, None, error.to_string(), "fix what the check named, then run the check again")
 }
 
 fn did_not_run(argument: Option<&'static str>, why: &str) -> AxError {
     AxError::new(Fault::Refused, argument, why.to_owned(), "fix what it names, then run the check again")
-}
-
-fn drc_options() -> RunOptions {
-    RunOptions { units: EdaUnits::Mm, report_all_track_errors: false, test_footprints: false }
 }
 
 pub(super) fn collect(context: &ReportContext, checker: &DrcEngine, violations: &[Marked], board: &Board, names: &Names, items: &Sought) -> Vec<Found> {
@@ -670,6 +766,7 @@ fn found(markers: &DrcMarkers, board_uuid: Kiid, parity: bool, board: &Board, na
                 detail: marker.node.text.clone(),
                 loose: uuids.iter().zip(&resolved).filter(|(_, item)| !matches!(item, Some(ItemId::Footprint(_) | ItemId::Pad { .. }))).map(|(uuid, _)| *uuid).collect(),
                 provider: marker.provider(),
+                open_net: (marker.code.settings_key() == "unconnected_items").then(|| located.iter().find_map(|item| item.net(board))).flatten().map(|net| board.net_name(net).to_owned()),
                 uuids,
             }
         })
@@ -685,7 +782,7 @@ fn item_at(items: &Sought, uuid: &Kiid, at: V2, board: &Board, names: &Names) ->
 
 fn squared_gap(bbox: Box2I, at: V2) -> i64 {
     let gap = |low: i64, high: i64, at: i64| (low - at).max(at - high).max(0);
-    let (dx, dy) = (gap(bbox.left() as i64, bbox.right() as i64, at.x as i64), gap(bbox.top() as i64, bbox.bottom() as i64, at.y as i64));
+    let (dx, dy) = (gap(i64::from(bbox.left()), i64::from(bbox.right()), i64::from(at.x)), gap(i64::from(bbox.top()), i64::from(bbox.bottom()), i64::from(at.y)));
     dx * dx + dy * dy
 }
 
@@ -734,6 +831,7 @@ fn erc_run(loaded: &LoadedSchematic, listing: bool, progress: Option<&ProgressRe
                     named: items.iter().map(|&uuid| sch_name(schematic, uuid)).collect(),
                     frame: Box2I::by_corners(marker.position, marker.position),
                     detail: marker.node.text.clone(),
+                    open_net: None,
                     provider: crate::pcb::drc::report::NO_PROVIDER,
                 }
             })
@@ -794,7 +892,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
         };
         let sheet = f.sheet.map(|k| names.sheet(k).to_owned());
         let detail = f.detail.strip_prefix("Warning: ").or_else(|| f.detail.strip_prefix("Error: ")).unwrap_or(&f.detail).to_owned();
-        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), ids: f.loose.iter().map(|uuid| super::handles::handle_in(handles, *uuid)).collect::<Vec<_>>().join(" "), uuids: if identities { f.uuids.iter().map(ToString::to_string).collect() } else { Vec::new() }, detail });
+        group.violations.push(Spot { n: spots.len(), x, y, sheet, items: f.named.join(", "), ids: f.loose.iter().map(|uuid| super::handles::handle_in(handles, *uuid)).collect::<Vec<_>>().join(" "), uuids: if identities { f.uuids.iter().map(ToString::to_string).collect() } else { Vec::new() }, open_net: f.open_net.filter(|_| identities), detail });
     }
     let mut next_from = None;
     if let Some((from, size)) = page {
@@ -840,7 +938,7 @@ fn report(check: Checked, scope: String, revision: u64, mut found: Vec<Found>, c
     Report { check, scope, coverage: None, revision, errors, warnings, rules_changed: Vec::new(), rule_diff: None, project: None, not_checked: None, library_checks: None, unread: None, incomplete: None, note: None, took_ms: Some(started.elapsed().as_millis() as u64), next_from, rules, spots, next }
 }
 
-fn about_libraries(code: &str) -> bool {
+pub fn about_libraries(code: &str) -> bool {
     matches!(code, "lib_footprint_issues" | "lib_footprint_mismatch" | "lib_symbol_issues" | "lib_symbol_mismatch" | "footprint_link_issues")
 }
 

@@ -63,12 +63,12 @@ fn drc_rule_matches(engine: &Engine, args: &Args) -> Result<Value, CommandError>
         "in" => EdaUnits::Inch,
         _ => EdaUnits::Mm,
     };
-    let index = usize::try_from(args.int("index")).map_err(|_| CommandError::argument("index", "a rule's place is not negative".to_string()))?;
+    let index = usize::try_from(args.int("index")).map_err(|_| CommandError::bad_argument("index", "a rule's place is not negative"))?;
     let (name, items) = DrcInput::new(engine)?.matching_items(args.opt_text("text"), index, units)?;
     Ok(json!({
         "rule": name,
         "count": items.len(),
-        "items": items.into_iter().map(|(id, description)| json!({ "id": id.to_string(), "description": description })).collect::<Vec<_>>(),
+        "items": items.into_iter().map(|(id, description)| json!({ "id": id, "description": description })).collect::<Vec<_>>(),
     }))
 }
 

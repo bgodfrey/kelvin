@@ -147,6 +147,6 @@ mod tests {
         let top = s.gerbview.file_at(1).unwrap();
         assert!(!top.visible);
         assert!(matches!(top.image.items[0].shape, kelvin_engine::gerber::Shape::Flash { position } if position.x == 200_000));
-        std::fs::remove_dir_all(dir).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(&dir).unwrap();
     }
 }

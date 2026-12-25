@@ -146,7 +146,7 @@ fn load(s: &State, form: &mut Form) {
     }
     form.subject.clone_from(&block);
     let Ok(info) = engine.query("design_block.info", &json!({ "block": block })) else { return };
-    let text = |name: &str| info[name].as_str().unwrap_or_default().to_owned();
+    let text = |name: &str| info[name].as_str().unwrap_or_default();
     form.fill("name", block.split_once(':').map_or(block.as_str(), |(_, name)| name));
     form.fill("keywords", &text("keywords"));
     form.fill("description", &text("description"));
@@ -213,7 +213,7 @@ fn check(values: &Values) -> Option<(&'static str, String)> {
 }
 
 fn args(values: &Values, _: &Form) -> Values {
-    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default();
     let fields: Vec<Value> = (0..count(values)).map(|at| json!([text(NAMES[at]), text(VALUES[at])])).collect();
     let mut args = Values::new();
     args.insert("block".to_owned(), json!(text("block")));

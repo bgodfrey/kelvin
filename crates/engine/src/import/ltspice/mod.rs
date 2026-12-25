@@ -113,7 +113,7 @@ pub fn load_with_data_dir(path: &Path, project_dir: &Path, project_name: &str, d
     let (mut screens, sheet_screens) = match lt.load(root.clone(), path, project_dir, project_name) {
         Ok(loaded) => (loaded.screens, loaded.sheet_screens),
         Err(error) => {
-            reports.push(error.0);
+            reports.push(error.into());
             (vec![crate::sch::hierarchy::LoadedScreen { file: root_file.clone(), screen: root.into() }], vec![Vec::new()])
         }
     };

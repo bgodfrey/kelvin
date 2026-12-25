@@ -29,8 +29,8 @@ pub(super) fn bbox_arc_points(xloc: f64, yloc: f64, start_angle_tenths: i32, del
     let cx = (bbox_min_x + bbox_max_x) / 2.0;
     let cy = (bbox_min_y + bbox_max_y) / 2.0;
     let radius = (bbox_max_x - bbox_min_x) / 2.0;
-    let start_angle = start_angle_tenths as f64 / 10.0;
-    let delta_angle = delta_angle_tenths as f64 / 10.0;
+    let start_angle = f64::from(start_angle_tenths) / 10.0;
+    let delta_angle = f64::from(delta_angle_tenths) / 10.0;
     let start_angle_rad = start_angle * M_PI / 180.0;
     let start_x = cx + radius * start_angle_rad.cos();
     let start_y = cy + radius * start_angle_rad.sin();

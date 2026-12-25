@@ -249,8 +249,8 @@ fn track_net(track: &BoardTrack) -> i32 {
 }
 
 fn bbox_gap(a: &Box2I, b: &Box2I) -> i64 {
-    let dx = (b.left() as i64 - a.right() as i64).max(a.left() as i64 - b.right() as i64).max(0);
-    let dy = (b.top() as i64 - a.bottom() as i64).max(a.top() as i64 - b.bottom() as i64).max(0);
+    let dx = (i64::from(b.left()) - i64::from(a.right())).max(i64::from(a.left()) - i64::from(b.right())).max(0);
+    let dy = (i64::from(b.top()) - i64::from(a.bottom())).max(i64::from(a.top()) - i64::from(b.bottom())).max(0);
     dx.max(dy)
 }
 
@@ -271,10 +271,10 @@ fn min_track_clearance(board: &Board) -> i32 {
         let (layer, net, shape, bbox) = &items[i];
         for &j in &order[position + 1..] {
             let (other_layer, other_net, other_shape, other_bbox) = &items[j];
-            if other_layer != layer || other_bbox.left() as i64 - bbox.right() as i64 >= minimum as i64 {
+            if other_layer != layer || i64::from(other_bbox.left()) - i64::from(bbox.right()) >= i64::from(minimum) {
                 break;
             }
-            if other_net == net || bbox_gap(bbox, other_bbox) >= minimum as i64 {
+            if other_net == net || bbox_gap(bbox, other_bbox) >= i64::from(minimum) {
                 continue;
             }
             let mut actual = 0;
@@ -347,14 +347,14 @@ pub(crate) fn compute_board_statistics(board: &Board, options: &BoardStatisticsO
                 for footprint in &board.footprints {
                     for pad in footprint.pads.iter().filter(|pad| has_hole(pad)) {
                         let hole = pad.effective_hole_shape();
-                        let width = hole.width() as f64;
-                        let length = hole.get_seg().length() as f64;
+                        let width = f64::from(hole.width());
+                        let length = f64::from(hole.get_seg().length());
                         data.board_area -= length * width + std::f64::consts::PI * 0.25 * width * width;
                     }
                 }
                 for track in &board.tracks {
                     if let BoardTrack::Via(via) = track {
-                        let drill = via.drill_value(&board.legacy, board.net_name(via.net)) as f64;
+                        let drill = f64::from(via.drill_value(&board.legacy, board.net_name(via.net)));
                         data.board_area -= std::f64::consts::PI * 0.25 * drill * drill;
                     }
                 }
@@ -554,7 +554,7 @@ fn layer_or_na(board: &Board, layer: PcbLayerId) -> String {
 }
 
 fn format_report(data: &BoardStatisticsData, board: &Board, units: Units, project_name: &str, board_name: &str) -> String {
-    let distance = |v: i32| message_text_from_value(units, v as f64, DataType::Distance);
+    let distance = |v: i32| message_text_from_value(units, f64::from(v), DataType::Distance);
     let area = |v: f64| message_text_from_value(units, v, DataType::Area);
     let mut report = String::new();
     report.push_str("PCB statistics report\n=====================\n");
@@ -710,7 +710,7 @@ fn jsonize(title: &str, remove_suffix: bool) -> String {
 
 fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_name: &str, board_name: &str) -> String {
     let s = |text: String| Json::Str(text);
-    let distance = |v: i32| s(message_text_from_value(units, v as f64, DataType::Distance));
+    let distance = |v: i32| s(message_text_from_value(units, f64::from(v), DataType::Distance));
     let area = |v: f64| s(message_text_from_value(units, v, DataType::Area));
     let outline_only = |value: Json| if data.has_outline { value } else { Json::Null };
     let metadata = Json::Object(vec![
@@ -738,18 +738,18 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
         ("back_footprint_density".into(), outline_only(s(msvc_fixed2(data.back_footprint_density)))),
     ]);
     let mut pads: Vec<(String, Json)> =
-        data.pad_entries.iter().map(|e| (jsonize(e.title, false), Json::Int(e.quantity as i64))).collect();
-    pads.extend(data.pad_property_entries.iter().map(|e| (jsonize(e.title, false), Json::Int(e.quantity as i64))));
-    let vias = data.via_entries.iter().map(|e| (jsonize(e.title, true), Json::Int(e.quantity as i64))).collect();
+        data.pad_entries.iter().map(|e| (jsonize(e.title, false), Json::Int(i64::from(e.quantity)))).collect();
+    pads.extend(data.pad_property_entries.iter().map(|e| (jsonize(e.title, false), Json::Int(i64::from(e.quantity)))));
+    let vias = data.via_entries.iter().map(|e| (jsonize(e.title, true), Json::Int(i64::from(e.quantity)))).collect();
     let (mut front_total, mut back_total) = (0, 0);
     let mut components = Vec::new();
     for entry in &data.footprint_entries {
         components.push((
             jsonize(entry.title, false),
             Json::Object(vec![
-                ("front".into(), Json::Int(entry.front_count as i64)),
-                ("back".into(), Json::Int(entry.back_count as i64)),
-                ("total".into(), Json::Int((entry.front_count + entry.back_count) as i64)),
+                ("front".into(), Json::Int(i64::from(entry.front_count))),
+                ("back".into(), Json::Int(i64::from(entry.back_count))),
+                ("total".into(), Json::Int(i64::from(entry.front_count + entry.back_count))),
             ]),
         ));
         front_total += entry.front_count;
@@ -758,9 +758,9 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
     components.push((
         "total".into(),
         Json::Object(vec![
-            ("front".into(), Json::Int(front_total as i64)),
-            ("back".into(), Json::Int(back_total as i64)),
-            ("total".into(), Json::Int((front_total + back_total) as i64)),
+            ("front".into(), Json::Int(i64::from(front_total))),
+            ("back".into(), Json::Int(i64::from(back_total))),
+            ("total".into(), Json::Int(i64::from(front_total + back_total))),
         ]),
     ));
     let drills = data
@@ -768,7 +768,7 @@ fn format_json(data: &BoardStatisticsData, board: &Board, units: Units, project_
         .iter()
         .map(|drill| {
             Json::Object(vec![
-                ("count".into(), Json::Int(drill.qty as i64)),
+                ("count".into(), Json::Int(i64::from(drill.qty))),
                 ("shape".into(), s(drill_shape_name(drill.shape).to_string())),
                 ("x_size".into(), distance(drill.x_size)),
                 ("y_size".into(), distance(drill.y_size)),

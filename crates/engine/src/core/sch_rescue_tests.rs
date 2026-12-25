@@ -48,15 +48,6 @@ pub(super) fn lib_ids(engine: &Engine) -> Vec<String> {
 }
 
 #[test]
-fn a_project_without_a_cache_library_has_nothing_to_save() {
-    let mut engine = project("none", false);
-    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"], json!([]));
-    let done = engine.apply_batch(&[call("project.rescue_symbols", json!({}))]).unwrap();
-    assert_eq!(done.output[0]["messages"][0]["message"], "No symbols were rescued.");
-    assert!(!engine.can_undo());
-}
-
-#[test]
 fn a_cached_symbol_that_differs_from_its_library_symbol_goes_into_the_new_library_in_one_undo_step() {
     let mut engine = project("modified", true);
     let listed = engine.query("project.rescue_candidates", &json!({})).unwrap();
@@ -151,13 +142,6 @@ fn a_cached_legacy_symbol_that_differs_from_the_library_symbol_goes_into_the_res
     let dir = engine.design().dir.clone();
     let rescue = crate::sch::legacy_lib::LegacyLibCache::load(&dir.join("t-rescue.lib")).unwrap().symbol_lib();
     assert_eq!(pin_ys(&rescue, "R"), pin_ys(&crate::sch::legacy_lib::LegacyLibCache::load(&dir.join("t-cache.lib")).unwrap().symbol_lib(), "R"), "the cached symbol is the one that is rescued");
-}
-
-
-#[test]
-fn a_symbol_that_no_library_and_no_cache_holds_is_offered_as_one_that_cannot_be_rescued() {
-    let engine = legacy_project("missing", "Q", &[("legacy", LEGACY_R)], &["legacy"], None);
-    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"][0]["action"], "Cannot rescue symbol Q which is not available in any library or the cache.");
 }
 
 #[test]

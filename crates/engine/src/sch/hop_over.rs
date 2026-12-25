@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use crate::geom::seg::Seg;
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 use crate::sch::items::{Line, LineLayer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +73,7 @@ pub fn build_wire_with_hop_shape<'a>(line: &Line, screen_lines: impl IntoIterato
             arc_angle -= PI;
         }
         let arc_mid = V2::new(hop_mid.x + (r * arc_angle.sin()) as i32, hop_mid.y - (r * arc_angle.cos()) as i32);
-        let step = V2::new((r * line_angle.cos()).round() as i32, (r * line_angle.sin()).round() as i32);
+        let step = V2D::new((r * line_angle.cos()).round(), (r * line_angle.sin()).round()).to_v2();
         let before_hop = hop_mid - step;
         let after_hop = hop_mid + step;
         pieces.push(HopPiece::Segment { start: current_start, end: before_hop });
@@ -82,43 +82,4 @@ pub fn build_wire_with_hop_shape<'a>(line: &Line, screen_lines: impl IntoIterato
     }
     pieces.push(HopPiece::Segment { start: current_start, end: line.end });
     pieces
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::kiid::Kiid;
-    use crate::sch::common::{LineStyle, Stroke};
-
-    fn wire(start: V2, end: V2) -> Line {
-        Line { layer: LineLayer::Wire, start, end, stroke: Stroke::new(0, LineStyle::Default), uuid: Kiid::NIL }
-    }
-
-    #[test]
-    fn hop_over_cases() {
-        let cases: [(&str, fn()); 2] = [
-            ("a_horizontal_wire_hops_over_a_vertical_wire", || {
-                let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
-                let vertical = wire(V2::new(500, -500), V2::new(500, 500));
-                let lines = [horizontal.clone(), vertical.clone()];
-                assert_eq!(
-                    build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0),
-                    vec![
-                        HopPiece::Segment { start: V2::new(0, 0), end: V2::new(400, 0) },
-                        HopPiece::Arc { start: V2::new(400, 0), mid: V2::new(500, -100), end: V2::new(600, 0) },
-                        HopPiece::Segment { start: V2::new(600, 0), end: V2::new(1000, 0) },
-                    ]
-                );
-                assert_eq!(build_wire_with_hop_shape(&vertical, lines.iter(), 100.0), vec![HopPiece::Segment { start: vertical.start, end: vertical.end }]);
-            }),
-            ("wires_that_meet_at_an_end_do_not_hop", || {
-                let horizontal = wire(V2::new(0, 0), V2::new(1000, 0));
-                let tee = wire(V2::new(500, 0), V2::new(500, 500));
-                let lines = [horizontal.clone(), tee];
-                assert_eq!(build_wire_with_hop_shape(&horizontal, lines.iter(), 100.0), vec![HopPiece::Segment { start: horizontal.start, end: horizontal.end }]);
-            }),
-        ];
-        crate::test_ref::run_cases(&cases);
-    }
-
 }

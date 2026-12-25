@@ -39,8 +39,8 @@ fn arguments(argv: &[String]) -> Result<Option<Request>, String> {
         }
     }
     match words.as_slice() {
-        [project, folder] if !folder.is_empty() => Ok(Some(Request { project: PathBuf::from(project), folder: (*folder).to_string(), json, bare_board })),
-        _ => Err("kelvin fab check takes a PROJECT and a FOLDER".to_string()),
+        [project, folder] if !folder.is_empty() => Ok(Some(Request { project: PathBuf::from(project), folder: (*folder).to_owned(), json, bare_board })),
+        _ => Err("kelvin fab check takes a PROJECT and a FOLDER".to_owned()),
     }
 }
 
@@ -68,7 +68,7 @@ fn project_relative(root: &Path, folder: &str) -> String {
     {
         return relative.to_string_lossy().into_owned();
     }
-    folder.to_string()
+    folder.to_owned()
 }
 
 fn outside_project(request: &Request) -> String {

@@ -206,9 +206,9 @@ fn legacy_names(board: &pcb::board::Board) -> Option<(BTreeSet<String>, usize)> 
 }
 
 fn legacy_kept(project: &Path, names: &BTreeSet<String>, track_widths: usize) -> Result<(), String> {
-    let text = fs::read_to_string(project).map_err(|_| "legacy settings and no project file to keep them in".to_string())?;
+    let text = fs::read_to_string(project).map_err(|_| "legacy settings and no project file to keep them in")?;
     let saved: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
-    let classes: BTreeSet<String> = saved["net_settings"]["classes"].as_array().into_iter().flatten().filter_map(|class| class["name"].as_str().map(str::to_string)).collect();
+    let classes: BTreeSet<String> = saved["net_settings"]["classes"].as_array().into_iter().flatten().filter_map(|class| class["name"].as_str().map(str::to_owned)).collect();
     let missing: Vec<&String> = names.difference(&classes).collect();
     if !missing.is_empty() {
         return Err(format!("the project file lost the net classes {missing:?}"));

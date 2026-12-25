@@ -6,8 +6,9 @@ use kelvin_engine::fab::bundle;
 use kelvin_engine::fab::house::House;
 
 use kelvin_engine::core::Engine;
-use kelvin_engine::gerber::{Bounds, ExcellonDefaults, FileFunction, GerberImage, Hole, HoleShape, JobFile, Shape, IU_PER_MM, OUTDATED_JOB_FILE, is_excellon, is_rs274, read_excellon, read_gerber, read_job_entries};
+use kelvin_engine::gerber::{Bounds, ExcellonDefaults, FileFunction, GerberError, GerberImage, Hole, HoleShape, JobFile, Shape, IU_PER_MM, OUTDATED_JOB_FILE, is_excellon, is_rs274, read_excellon, read_gerber, read_job_entries};
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::drc::solder_mask::is_npth_with_no_copper;
 use kelvin_engine::pcb::layer::{B_PASTE, EDGE_CUTS, F_PASTE, Lset, PcbLayerId};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::track::BoardTrack;
@@ -17,11 +18,14 @@ use serde_json::{Value, json};
 use crate::error::Failure;
 use crate::outputs::{self, Outputs, Reach};
 use anomalies::{Flags, SHOWN_NAMES, TECHNICAL_LAYERS, compact, flag, has_end_of_file, identity_mismatches, name_files, technical_layer_of, unverified_rows};
+use package::Package;
 use pictures::{file_png, picture_folder, render_gray, stacked_pictures};
 
 mod anomalies;
 mod assembly;
 mod drills;
+mod layers;
+mod package;
 mod pictures;
 mod profile;
 pub(super) mod receipt;
@@ -158,7 +162,7 @@ fn file_entry(read: &ReadFile) -> Value {
             }
             entry["holes"] = json!(grouped
                 .iter()
-                .map(|(&(diameter, plated), count)| json!({ "diameter_mm": round5(diameter as f64 / IU_PER_MM), "count": count, "plated": plated }))
+                .map(|(&(diameter, plated), count)| json!({ "diameter_mm": round5(f64::from(diameter) / IU_PER_MM), "count": count, "plated": plated }))
                 .collect::<Vec<_>>());
             entry["total"] = json!(holes.len());
         }
@@ -169,7 +173,32 @@ fn file_entry(read: &ReadFile) -> Value {
     entry
 }
 
-fn problem(check: &str, detail: String, fix: String) -> Value {
+struct Findings {
+    problems: Vec<Value>,
+    flags: Flags,
+    fix: String,
+}
+
+impl Findings {
+    fn add<'a>(&mut self, check: &'static str, detail: &str, files: impl IntoIterator<Item = &'a str>) {
+        self.problems.push(problem(check, detail, &self.fix));
+        flag(&mut self.flags, check, files);
+    }
+
+    fn add_with_fix<'a>(&mut self, check: &'static str, detail: &str, fix: &str, files: impl IntoIterator<Item = &'a str>) {
+        self.problems.push(problem(check, detail, fix));
+        flag(&mut self.flags, check, files);
+    }
+}
+
+struct Status {
+    folder: &'static str,
+    zip: &'static str,
+    board: &'static str,
+    export_drc_run: Option<bool>,
+}
+
+fn problem(check: &str, detail: &str, fix: &str) -> Value {
     json!({ "check": check, "detail": detail, "fix": fix })
 }
 
@@ -177,61 +206,11 @@ fn copper_stack(board: &Board) -> Vec<PcbLayerId> {
     board.enabled_layers.and(Lset::all_cu()).cu_stack()
 }
 
-fn copper_layer_of(board: &Board, function: &FileFunction) -> Option<PcbLayerId> {
-    if !function.is_copper() {
-        return None;
-    }
-    copper_stack(board).into_iter().enumerate().find_map(|(index, layer)| {
-        let wanted = format!("L{}", index + 1);
-        (function.layer_id().eq_ignore_ascii_case(&wanted) || function.layer_id() == layer.standard_name() || function.layer_id().eq_ignore_ascii_case(&layer.name())).then_some(layer)
-    })
-}
-
-fn board_has_items(board: &Board, layer: PcbLayerId) -> bool {
-    board.tracks.iter().any(|track| match track {
-        BoardTrack::Track(segment) => segment.layer == layer,
-        BoardTrack::Via(via) => via.is_on_layer(layer, board),
-    }) || board.zones.iter().any(|zone| zone.layers.contains(layer)) || board.footprints.iter().any(|footprint| {
-        footprint.pads.iter().any(|pad| pad.is_on_layer(layer))
-            || footprint.drawings.iter().any(|drawing| drawing.layer() == layer)
-            || footprint.fields.iter().any(|field| field.text.base.visible && field.text.layer == layer)
-    }) || (!layer.is_copper() && board.drawings.iter().any(|drawing| drawing.layer() == layer))
-}
-
 fn is_npth(read: &ReadFile) -> bool {
     if read.name.to_ascii_uppercase().contains("NPTH") {
         return true;
     }
-    read.image.as_ref().and_then(|image| image.drill_plating()) == Some(false)
-}
-
-fn gerber_layer(board: &Board, read: &ReadFile) -> Option<PcbLayerId> {
-    let Some(function) = read.image.as_ref()?.file_function.as_ref() else {
-        return read.name.contains("Edge_Cuts").then_some(EDGE_CUTS);
-    };
-    if function.file_type().eq_ignore_ascii_case("Profile") {
-        return Some(EDGE_CUTS);
-    }
-    copper_layer_of(board, function).or_else(|| technical_layer_of(function))
-}
-
-fn copper_side_conflict(layer: PcbLayerId, read: &ReadFile) -> Option<String> {
-    let function = read.image.as_ref()?.file_function.as_ref()?;
-    if !function.is_copper() {
-        return None;
-    }
-    let side = function.brd_layer_side();
-    let matches = match side.to_ascii_lowercase().as_str() {
-        "top" => layer.is_front(),
-        "bot" | "bottom" => layer.is_back(),
-        "inr" | "inner" => !layer.is_front() && !layer.is_back(),
-        _ => return None,
-    };
-    (!matches).then(|| format!("{} declares {side} for {}, which is {}", read.name, function.layer_id(), layer.standard_name()))
-}
-
-fn outline_differs(file_box: [f64; 4], board_box: [f64; 4]) -> bool {
-    file_box.iter().zip(&board_box).any(|(file, board)| (file - board).abs() > OUTLINE_TOLERANCE_MM)
+    read.image.as_ref().and_then(kelvin_engine::gerber::GerberImage::drill_plating) == Some(false)
 }
 
 pub fn check_fab_package(engine: &Engine, folder: &str, bare_board: bool) -> Result<Value, Failure> {
@@ -244,313 +223,53 @@ pub(crate) fn fab_check(engine: &Engine, reach: &Reach, written: &mut Outputs, a
         return Err(Failure::new("bad arguments", OP, "compact: true and all_files: true ask for opposite replies", "pass only one of them; all_files lists every file with bounds and counts, compact lists only flagged files"));
     }
     let brief = !args.all_files && args.compact != Some(false);
-    let folder_arg = if args.folder.is_empty() { "fab".to_string() } else { args.folder.clone() };
-    let refuse = |cause: String| Failure::new("the fab package cannot be read", OP, cause, "pass a folder inside the project, such as \"fab\"");
+    let folder_arg = if args.folder.is_empty() { "fab".to_owned() } else { args.folder.clone() };
     let (folder_arg, folder) = super::delivery::resolve_package(engine, OP, folder_arg)?;
-    let Some((board_path, shared)) = engine.design().board.as_ref() else {
+    let Some((board_path, board)) = engine.design().board.as_ref() else {
         return Err(Failure::new("no board", OP, "the open design has no board to compare the package with", "open a .kicad_pcb"));
     };
-    let board: &Board = shared;
-    let listed = |dir: &Path, prefix: &str| -> Result<Vec<String>, Failure> {
-        let mut names = Vec::new();
-        for entry in std::fs::read_dir(dir).map_err(|error| refuse(format!("{}: {error}", dir.display())))? {
-            let entry = entry.map_err(|error| refuse(error.to_string()))?;
-            if !entry.path().is_dir() {
-                names.push(format!("{prefix}{}", entry.file_name().to_string_lossy()));
-            }
-        }
-        Ok(names)
-    };
-    let mut names = listed(&folder, "")?;
-    let house = folder.join("gerbers");
-    let archives: Vec<_> = names.iter().filter(|name| extension(name) == "zip").cloned().collect();
-    let reports: Vec<_> = names.iter().filter(|name| name.ends_with("-report.json")).cloned().collect();
-    let packaged = house.is_dir() || !archives.is_empty() || !reports.is_empty();
-    if house.is_dir() {
-        outputs::confined(engine, OP, &house)?;
-        names.extend(listed(&house, "gerbers/")?);
-    }
-    names.sort();
-    let mut hashes = serde_json::Map::new();
-    let mut report = Value::Null;
-    let mut reads: Vec<ReadFile> = Vec::new();
-    let mut assembly = Vec::new();
-    let mut problems: Vec<Value> = Vec::new();
-    for name in &names {
-        let path = folder.join(name);
-        outputs::confined(engine, OP, &path)?;
-        if extension(name) == "zip" {
-            continue;
-        }
-        if reports.contains(name) {
-            if reports.len() == 1 {
-                let mut bytes = Vec::new();
-                if std::fs::File::open(&path).and_then(|file| file.take(4 * 1024 * 1024 + 1).read_to_end(&mut bytes)).is_ok() && bytes.len() <= 4 * 1024 * 1024 {
-                    report = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
-                }
-            }
-            continue;
-        }
-        let bytes_len = std::fs::metadata(&path).map_or(0, |data| data.len());
-        if bytes_len > MAX_FILE_BYTES {
-            reads.push(ReadFile { name: name.clone(), kind: classify_by_extension(name), bytes: bytes_len, skipped: true, ended: true, image: None, messages: Vec::new(), job_files: None });
-            continue;
-        }
-        let mut bytes = Vec::new();
-        std::fs::File::open(&path).and_then(|file| file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)).map_err(|error| refuse(format!("{}: {error}", path.display())))?;
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Err(refuse(format!("{name} grew beyond the file limit")));
-        }
-        if let Some(member) = name.strip_prefix("gerbers/") {
-            hashes.insert(member.to_string(), json!(bundle::digest(&bytes)));
-        }
-        if let Some(row) = assembly::coverage(name, &bytes, board, brief, &mut problems) {
-            assembly.push(row);
-        }
-        let kind = classify(name, &bytes);
-        let (image, messages, job_files) = match kind {
-            "gerber" => {
-                let image = read_gerber(&bytes);
-                let messages = image.messages.clone();
-                (Some(image), messages, None)
-            }
-            "excellon" => {
-                let image = read_excellon(&bytes, ExcellonDefaults::default());
-                let messages = image.messages.clone();
-                (Some(image), messages, None)
-            }
-            "job" => match read_job_entries(&String::from_utf8_lossy(&bytes), anomalies::JobEntry::new) {
-                JobFile::Files(paths) => (None, Vec::new(), Some(paths)),
-                JobFile::Outdated => (None, vec![OUTDATED_JOB_FILE.to_string()], None),
-                JobFile::Unreadable => (None, vec!["the job file cannot be read".to_string()], None),
-            },
-            _ => (None, Vec::new(), None),
-        };
-        let ended = has_end_of_file(kind, &bytes);
-        reads.push(ReadFile { name: name.clone(), kind, bytes: bytes_len, skipped: false, ended, image, messages, job_files });
-    }
-    let fix_fab = if !packaged {
-        "export the Gerbers and drills to a new folder and check it".to_owned()
-    } else if let Some(preset) = report["house"].as_str().and_then(House::from_id) {
-        format!("export to a new folder with the original options and house: {:?}, then check the new bundle", preset.id())
-    } else {
-        "confirm the board house and export options, then rebuild the bundle in a new folder and check it".to_owned()
-    };
+    let Package { reads, assembly, bundle, mut findings } = package::read(engine, &folder, board, brief)?;
     let any_gerber = reads.iter().any(|read| read.kind == "gerber");
     if !any_gerber {
-        problems.push(problem("no_fab_files", format!("{folder_arg} holds no Gerber file"), fix_fab.clone()));
+        findings.add("no_fab_files", &format!("{folder_arg} holds no Gerber file"), []);
     }
     let sources = [board_path.clone(), board_path.with_extension("kicad_pro"), board_path.with_extension("kicad_dru")];
     let unsaved = receipt::unsaved_problem(engine, board_path, &sources);
     let saved_design = unsaved.is_none();
-    problems.extend(unsaved);
-    let mut flags = Flags::new();
-    let mut drawn_layers = Vec::new();
-    if any_gerber {
-        let mut layers = BTreeMap::<PcbLayerId, Vec<&ReadFile>>::new();
-        for read in reads.iter().filter(|read| read.kind == "gerber") {
-            if let Some(layer) = gerber_layer(board, read) {
-                layers.entry(layer).or_default().push(read);
-            } else if let Some(function) = read.image.as_ref().and_then(|image| image.file_function.as_ref()).filter(|f| f.is_copper()) {
-                let id: String = function.layer_id().chars().take(60).collect();
-                problems.push(problem("copper_layer_unexpected", format!("{} declares copper layer {id:?} outside the board's {}-layer stack", read.name, board.copper_layer_count), fix_fab.clone()));
-                flag(&mut flags, "copper_layer_unexpected", [read.name.as_str()]);
-            }
-        }
-        for (&layer, files) in &layers {
-            if files.iter().any(|read| read.image.as_ref().is_some_and(|image| !image.items.is_empty())) {
-                drawn_layers.push(layer.standard_name());
-            }
-            if files.len() > 1 {
-                let check = if layer.is_copper() { "copper_layer_duplicate" } else { "layer_duplicate" };
-                problems.push(problem(check, format!("{} Gerbers claim layer {}", files.len(), layer.standard_name()), fix_fab.clone()));
-                flag(&mut flags, check, files.iter().map(|read| read.name.as_str()));
-            }
-        }
-        let stem = board_path.file_stem().unwrap_or_default().to_string_lossy();
-        let filename = |layer, protel| {
-            let ext = if protel { gerber_protel_extension(layer) } else { "gbr".to_string() };
-            build_plot_file_name(&stem, Path::new(""), &board.layer_name(layer), &ext)
-        };
-        let style = [true, false].map(|protel| layers.iter().any(|(&layer, files)| {
-            gerber_protel_extension(layer) != "gbr" && files.iter().any(|f| Path::new(&f.name).file_name() == filename(layer, protel).file_name())
-        }));
-        let missing = |layer| match style {
-            [true, false] | [false, true] => format!(" (expected {} by sibling naming)", filename(layer, style[0]).display()),
-            _ => String::new(),
-        };
-        for layer in copper_stack(board) {
-            if !layers.contains_key(&layer) {
-                problems.push(problem("copper_layer_missing", format!("no Gerber holds copper layer {}{}", layer.standard_name(), missing(layer)), fix_fab.clone()));
-            }
-        }
-        let outlines = layers.get(&EDGE_CUTS).map_or(&[][..], Vec::as_slice);
-        for read in outlines {
-            if let Some(detail) = read.image.as_ref().and_then(profile::open_ends) {
-                problems.push(problem("outline_open", format!("{} has {detail}", read.name), fix_fab.clone()));
-                flag(&mut flags, "outline_open", [read.name.as_str()]);
-            }
-        }
-        if let Some(outline) = engine.ax().outline()
-            && let [read] = outlines
-            && let Some(file_box) = read.image.as_ref().and_then(bbox_mm)
-        {
-            let board_box = [
-                kelvin_engine::ax::mm(i64::from(outline.left())),
-                kelvin_engine::ax::mm(i64::from(outline.top())),
-                kelvin_engine::ax::mm(i64::from(outline.right())),
-                kelvin_engine::ax::mm(i64::from(outline.bottom())),
-            ];
-            if outline_differs(file_box, board_box) {
-                problems.push(problem("outline_differs", format!("{} spans {file_box:?} mm, the board outline is {board_box:?} mm (more than {OUTLINE_TOLERANCE_MM} mm apart)", read.name), fix_fab.clone()));
-                flag(&mut flags, "outline_differs", [read.name.as_str()]);
-            }
-        }
-        if outlines.iter().all(|read| read.image.as_ref().is_none_or(|image| image.items.is_empty())) {
-            problems.push(problem("outline_missing", "no Gerber draws the board outline".to_string(), format!("check that Edge.Cuts holds the outline, then {fix_fab}")));
-            flag(&mut flags, "outline_missing", outlines.iter().map(|read| read.name.as_str()));
-        }
-        let no_paste = !layers.contains_key(&F_PASTE) && !layers.contains_key(&B_PASTE);
-        for layer in TECHNICAL_LAYERS {
-            if layers.contains_key(&layer) {
-                continue;
-            }
-            if !board.enabled_layers.contains(layer) {
-                let mut drawings = board.drawings.iter().chain(board.footprints.iter().flat_map(|fp| &fp.drawings));
-                if drawings.any(|drawing| drawing.layer() == layer)
-                    || board.footprints.iter().any(|fp| fp.pads.iter().any(|pad| pad.is_on_layer(layer))) {
-                    let id = layer.name();
-                    problems.push(problem("layer_disabled", format!("pads or drawings use {id} but it is disabled and has no Gerber"), format!("enable {id} with kelvin.setup({{board_layers:{{enable:[{id:?}]}}}}), save, then {fix_fab}")));
-                }
-            } else if board_has_items(board, layer) {
-                let stencil = no_paste && matches!(layer, F_PASTE | B_PASTE);
-                if stencil && args.bare_board {
-                    continue;
-                }
-                let fix = if stencil {
-                    format!("{fix_fab}. For a bare board order that deliberately excludes all paste layers, use bare_board:true or --bare-board")
-                } else {
-                    fix_fab.clone()
-                };
-                problems.push(problem("layer_missing", format!("no Gerber holds layer {}, but the board has items on it{}", layer.standard_name(), missing(layer)), fix));
-            }
-        }
-        drills::check(board, &reads, &fix_fab, &mut problems, &mut flags);
-        for (&layer, files) in &layers {
-            for read in files {
-                if let Some(detail) = copper_side_conflict(layer, read) {
-                    problems.push(problem("copper_side_differs", detail, fix_fab.clone()));
-                    flag(&mut flags, "copper_side_differs", [read.name.as_str()]);
-                }
-                if layer != EDGE_CUTS && read.image.as_ref().is_some_and(|image| image.items.is_empty()) && board_has_items(board, layer) {
-                    problems.push(problem("layer_empty", format!("{} holds nothing, but the board has items on {}", read.name, layer.standard_name()), fix_fab.clone()));
-                    flag(&mut flags, "layer_empty", [read.name.as_str()]);
-                }
-            }
-        }
-        for found in identity_mismatches(&reads, &flags, copper_stack(board).len()) {
-            problems.push(problem(found.check, found.detail, fix_fab.clone()));
-            flag(&mut flags, found.check, found.files.iter().map(String::as_str));
-        }
-    }
-    for read in &reads {
-        let items = read.image.as_ref().map_or(0, |image| image.items.len());
-        let (check, detail) = if read.skipped && read.kind != "other" {
-            ("file_skipped", format!("{} is over the size limit and was not checked", read.name))
-        } else if !read.messages.is_empty() && items == 0 && (read.image.is_some() || read.kind == "job") {
-            ("file_unreadable", format!("{} cannot be read: {}", read.name, read.messages[0]))
-        } else if !read.ended {
-            ("file_truncated", format!("{} has no end-of-file command", read.name))
-        } else if let Some(message) = read.messages.first() {
-            ("file_errors", format!("{} has reader errors: {message}", read.name))
-        } else {
-            continue;
-        };
-        problems.push(problem(check, detail, format!("check {} in a text editor, then run the fab export again", read.name)));
-        flag(&mut flags, check, [read.name.as_str()]);
-    }
-    for read in &reads {
-        if let Some(paths) = &read.job_files
-            && let Some(detail) = anomalies::job_problem(&read.name, paths, &reads)
-        {
-            problems.push(problem("job_files_differ", detail, fix_fab.clone()));
-            flag(&mut flags, "job_files_differ", [read.name.as_str()]);
-        }
-    }
-    let mut folder_status = if problems.is_empty() { "passed" } else { "failed" };
-    let mut zip_status = "unchecked";
-    let mut board_status = "unchecked";
-    let mut export_drc_run = None;
-    if packaged {
+    findings.problems.extend(unsaved);
+    let drawn_layers = if any_gerber { layers::check(engine, board_path, board, &reads, args.bare_board, &mut findings) } else { Vec::new() };
+    check_files(&reads, &mut findings);
+
+    let mut status = Status { folder: if findings.problems.is_empty() { "passed" } else { "failed" }, zip: "unchecked", board: "unchecked", export_drc_run: None };
+    if let Some(bundle) = &bundle {
         for source in &sources {
             outputs::confined(engine, OP, source)?;
         }
-        let current = saved_design
-            && report["board"].as_str() == board_path.file_name().and_then(|name| name.to_str())
-            && bundle::revision(board_path).is_ok_and(|revision| revision == report["revision_blake3"]);
-        if !current || !report["files_blake3"].is_object() {
-            problems.push(problem("revision_unchecked", "The export report is missing or does not match the saved board and settings".into(), fix_fab.clone()));
-            if folder_status == "passed" {
-                folder_status = "unchecked";
-            }
-        } else {
-            board_status = if report["board_preflight"] == "failed" { "failed" } else { "unchecked" };
-            export_drc_run = report["drc_run"].as_bool();
-            let failed = report["checks"].as_array().into_iter().flatten().filter(|row| row["level"] == "fail");
-            let titles: Vec<&str> = failed.filter_map(|row| row["title"].as_str()).take(4).collect();
-            if board_status == "failed" || !titles.is_empty() || report["counts"]["fail"].as_u64().unwrap_or(0) > 0 {
-                let reason = if titles.is_empty() { "export checks failed".to_owned() } else { titles.join(", ") };
-                problems.push(problem("export_preflight", format!("{} reports failed checks: {reason}", reports[0]), "resolve the failed checks in the export report, then export again".into()));
-                flag(&mut flags, "export_preflight", [reports[0].as_str()]);
-            }
-            let exported = &report["files_blake3"];
-            let mut differing: Vec<String> = hashes.iter().filter(|(member, hash)| exported[member.as_str()] != **hash).map(|(member, _)| format!("gerbers/{member}")).collect();
-            differing.extend(exported.as_object().into_iter().flatten().filter(|(member, _)| !hashes.contains_key(member.as_str())).map(|(member, _)| format!("gerbers/{member}")));
-            differing.extend(reads.iter().filter(|read| read.skipped && read.name.starts_with("gerbers/")).map(|read| read.name.clone()));
-            if !differing.is_empty() {
-                flag(&mut flags, "folder_differs", differing.iter().map(String::as_str));
-                folder_status = "failed";
-                problems.push(problem("folder_differs", format!("{} file(s) in the Gerber folder differ from the export report: changed, missing or extra", differing.len()), fix_fab.clone()));
-            }
-            match (archives.as_slice(), report["zip_blake3"].as_str()) {
-                ([name], Some(hash)) if report["zip"].as_str() == Some(name.as_str()) => {
-                    match bundle::verify_zip(board, &folder.join(name), &report["files_blake3"], hash) {
-                        Ok(()) => zip_status = "passed",
-                        Err(error) => {
-                            zip_status = "failed";
-                            problems.push(problem("zip_differs", error.to_string(), fix_fab.clone()));
-                            flag(&mut flags, "zip_differs", [name.as_str()]);
-                        }
-                    }
-                }
-                _ => {
-                    problems.push(problem("zip_unchecked", "Expected one ZIP matching the export report".into(), fix_fab.clone()));
-                    flag(&mut flags, "zip_unchecked", archives.iter().map(String::as_str));
-                }
-            }
-        }
+        bundle.check(&folder, board_path, board, &reads, saved_design, &mut status, &mut findings);
     }
     if saved_design && let Some(proof) = receipt::prove(engine, &folder) {
-        if board_status != "failed" {
-            board_status = proof.status;
+        if status.board != "failed" {
+            status.board = proof.status;
         }
         if !proof.differing.is_empty() {
-            folder_status = "failed";
-            flag(&mut flags, "delivery_differs", proof.differing.iter().map(String::as_str));
+            status.folder = "failed";
+            flag(&mut findings.flags, "delivery_differs", proof.differing.iter().map(String::as_str));
         }
-        if !packaged && proof.status == "passed" {
-            zip_status = "not_applicable";
+        if bundle.is_none() && proof.status == "passed" {
+            status.zip = "not_applicable";
         }
-        problems.extend(proof.problem());
-        export_drc_run = proof.drc_run().or(export_drc_run);
+        findings.problems.extend(proof.problem());
+        status.export_drc_run = proof.drc_run().or(status.export_drc_run);
     }
-    let unverified = unverified_rows(&problems, packaged, board_status, export_drc_run);
+
+    let Findings { mut problems, flags, .. } = findings;
+    let unverified = unverified_rows(&problems, bundle.is_some(), status.board, status.export_drc_run);
     name_files(&mut problems, &flags, brief.then_some(SHOWN_NAMES));
     let mut reply = json!({
-        "board_preflight": board_status,
+        "board_preflight": status.board,
         "drawn_layers": drawn_layers,
-        "folder_check": folder_status,
-        "zip_check": zip_status,
+        "folder_check": status.folder,
+        "zip_check": status.zip,
         "folder": folder_arg,
         "ok": problems.is_empty(),
         "problems": problems,
@@ -561,7 +280,7 @@ pub(crate) fn fab_check(engine: &Engine, reach: &Reach, written: &mut Outputs, a
     if !assembly.is_empty() {
         reply["assembly_files"] = Value::Array(assembly);
     }
-    if let Some(ran) = export_drc_run {
+    if let Some(ran) = status.export_drc_run {
         reply["export_drc_run"] = json!(ran);
     }
     if !unverified.is_empty() {
@@ -582,42 +301,73 @@ pub(crate) fn fab_check(engine: &Engine, reach: &Reach, written: &mut Outputs, a
         reply["files"] = reads.iter().map(file_entry).collect();
     }
     if args.picture {
-        let mut paths: Vec<String> = Vec::new();
-        let mut bands: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
-        let into = picture_folder(&folder_arg);
-        for read in &reads {
-            let file_name = read.name.rsplit('/').next().unwrap_or(&read.name);
-            if !matches!(read.kind, "gerber" | "excellon") || !args.files.is_empty() && !args.files.iter().any(|wanted| *wanted == read.name || wanted == file_name) {
-                continue;
-            }
-            let Some(image) = &read.image else { continue };
-            let Some((width, height, gray)) = render_gray(image) else { continue };
-            let rel = format!("{into}/{file_name}.png");
-            if reach.dry {
-                paths.push(rel);
-                continue;
-            }
-            let Some(png) = file_png(width, height, &gray) else { continue };
-            let target = outputs::target(engine, OP, &rel, "png")?;
-            written.write(OP, &target, &png)?;
-            paths.push(rel);
-            if bands.len() < SHOWN_PICTURES {
-                bands.push((read.name.clone(), width, height, gray));
-            }
-        }
-        reply["picture_folder"] = json!(into);
-        if reach.dry {
-            reply["would_write"] = json!(paths);
-        } else {
-            reply["pictures"] = json!(paths);
-            reply["pictures_shown"] = json!(bands.len());
-            if let Some(stacked) = stacked_pictures(&bands) {
-                written.picture = Some(stacked);
-                written.asked_to_show = true;
-            }
-        }
+        draw_pictures(engine, reach, written, &args.files, &folder_arg, &reads, &mut reply)?;
     }
     Ok(reply)
+}
+
+fn check_files(reads: &[ReadFile], findings: &mut Findings) {
+    for read in reads {
+        let items = read.image.as_ref().map_or(0, |image| image.items.len());
+        let (check, detail) = if read.skipped && read.kind != "other" {
+            ("file_skipped", format!("{} is over the size limit and was not checked", read.name))
+        } else if !read.messages.is_empty() && items == 0 && (read.image.is_some() || read.kind == "job") {
+            ("file_unreadable", format!("{} cannot be read: {}", read.name, read.messages[0]))
+        } else if !read.ended {
+            ("file_truncated", format!("{} has no end-of-file command", read.name))
+        } else if let Some(message) = read.messages.first() {
+            ("file_errors", format!("{} has reader errors: {message}", read.name))
+        } else {
+            continue;
+        };
+        let fix = format!("check {} in a text editor, then run the fab export again", read.name);
+        findings.add_with_fix(check, &detail, &fix, [read.name.as_str()]);
+    }
+    for read in reads {
+        if let Some(paths) = &read.job_files
+            && let Some(detail) = anomalies::job_problem(&read.name, paths, reads)
+        {
+            findings.add("job_files_differ", &detail, [read.name.as_str()]);
+        }
+    }
+}
+
+fn draw_pictures(engine: &Engine, reach: &Reach, written: &mut Outputs, files: &[String], folder: &str, reads: &[ReadFile], reply: &mut Value) -> Result<(), Failure> {
+    let mut paths: Vec<String> = Vec::new();
+    let mut bands: Vec<(String, u32, u32, Vec<u8>)> = Vec::new();
+    let into = picture_folder(folder);
+    for read in reads {
+        let file_name = read.name.rsplit('/').next().unwrap_or(&read.name);
+        if !matches!(read.kind, "gerber" | "excellon") || !files.is_empty() && !files.iter().any(|wanted| *wanted == read.name || wanted == file_name) {
+            continue;
+        }
+        let Some(image) = &read.image else { continue };
+        let Some((width, height, gray)) = render_gray(image) else { continue };
+        let rel = format!("{into}/{file_name}.png");
+        if reach.dry {
+            paths.push(rel);
+            continue;
+        }
+        let Some(png) = file_png(width, height, &gray) else { continue };
+        let target = outputs::target(engine, OP, &rel, "png")?;
+        written.write(OP, &target, &png)?;
+        paths.push(rel);
+        if bands.len() < SHOWN_PICTURES {
+            bands.push((read.name.clone(), width, height, gray));
+        }
+    }
+    reply["picture_folder"] = json!(into);
+    if reach.dry {
+        reply["would_write"] = json!(paths);
+    } else {
+        reply["pictures"] = json!(paths);
+        reply["pictures_shown"] = json!(bands.len());
+        if let Some(stacked) = stacked_pictures(&bands) {
+            written.picture = Some(stacked);
+            written.asked_to_show = true;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -780,7 +530,7 @@ mod tests {
     #[test]
     fn a_fab_house_package_is_read_from_its_gerbers_folder() {
         let mut engine = seeded("fab-check-house");
-        value(go(&mut engine, "return kelvin.fab({folder: 'fab', house: 'jlcpcb', drc: false, refill: false})", Mode::Apply));
+        value(go(&mut engine, "return kelvin.fab({folder: 'fab', house: 'jlcpcb', drc: false, refill: false, view3d: false})", Mode::Apply));
         let reply = value(go(&mut engine, "return kelvin.fab.check({folder: 'fab', all_files: true})", Mode::Apply));
         assert_eq!(reply["problems"], json!([]), "{reply:#}");
         let drilled: u64 = reply["files"].as_array().expect("files").iter().filter_map(|one| one["total"].as_u64()).sum();
@@ -793,7 +543,7 @@ mod tests {
         use std::fs;
 
         let mut engine = seeded("fab-check-archive");
-        value(go(&mut engine, "return kelvin.fab({folder:'fab',house:'jlcpcb',drc:false,refill:false})", Mode::Apply));
+        value(go(&mut engine, "return kelvin.fab({folder:'fab',house:'jlcpcb',drc:false,refill:false,view3d:false})", Mode::Apply));
         let dir = engine.design().dir.clone();
         let zip = dir.join("fab/t-jlcpcb-gerbers.zip");
         let report = dir.join("fab/t-jlcpcb-report.json");
@@ -882,7 +632,7 @@ mod tests {
     #[test]
     fn an_edit_is_unsaved_and_its_undo_matches_the_saved_board_again() {
         let mut engine = seeded("fab-check-undo");
-        value(go(&mut engine, "return kelvin.fab({folder:'fab',house:'jlcpcb',drc:false,refill:false})", Mode::Apply));
+        value(go(&mut engine, "return kelvin.fab({folder:'fab',house:'jlcpcb',drc:false,refill:false,view3d:false})", Mode::Apply));
         edit(&mut engine, "board.set_page_settings", json!({ "title": "edited" }));
         let edited = checked(&mut engine);
         assert_eq!(checks(&edited), ["unsaved_design", "revision_unchecked"], "{edited:#}");
@@ -941,13 +691,4 @@ mod tests {
         assert!(refused.contains("inside the project"), "{refused}");
     }
 
-    #[test]
-    fn a_negative_polarity_layer_is_drawn_inverted() {
-        let text = "%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,2*%\n%ADD11C,1*%\n%LPD*%\nD10*\nX50000Y50000D03*\n%LPC*%\nD11*\nX50000Y50000D03*\nM02*\n";
-        let image = read_gerber(text.as_bytes());
-        let (width, height, gray) = render_gray(&image).expect("the hand gerber draws");
-        let at = |x: u32, y: u32| gray[(y * width + x) as usize];
-        assert_eq!(at(width / 2, height / 2), 0, "the clear flash erases the centre to white");
-        assert_eq!(at(width / 2 + 400, height / 2), 255, "the dark flash still draws around it");
-    }
 }

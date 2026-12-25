@@ -13,7 +13,7 @@ const ROW_H: f32 = 28.0;
 const LABEL_W: f32 = 110.0;
 
 fn line(c: &Colors, label: &str, control: El) -> El {
-    row().min_h(ROW_H + 8.0).px(20.0).gap(8.0).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control.grow(1.0).min_w(0.0))
+    row().min_h(ROW_H + 8.0).px(20.0).gap(8.0).items_center().child(text(label).font(ty::LABEL).color(c.ink).w(LABEL_W)).child(control.grow(1.0).min_w(0.0))
 }
 
 fn check(p: &JobSettings, label: &'static str, key: &'static str, on: bool, toggle: fn(&mut JobSettings)) -> El {
@@ -55,8 +55,8 @@ fn variables(p: &JobSettings, c: &Colors) -> El {
                 .cursor(Cursor::Pointer)
                 .focusable(true).role("button").label(format!("Insert {name}"))
                 .on_press(move |s: &mut State| s.job_settings_use_variable(at))
-                .child(Cut::Middle.text(name.clone()).font(ty::LABEL).color(c.ink).w(240.0))
-                .child(Cut::Tail.text(value.clone()).font(if runtime { ty::MICRO } else { ty::LABEL }).color(c.ink_muted).grow(1.0).min_w(0.0)),
+                .child(Cut::Middle.text(name).font(ty::LABEL).color(c.ink).w(240.0))
+                .child(Cut::Tail.text(value).font(if runtime { ty::MICRO } else { ty::LABEL }).color(c.ink_muted).grow(1.0).min_w(0.0)),
         );
     }
     let target = match p.kind {

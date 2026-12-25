@@ -72,8 +72,8 @@ impl State {
                     panel.started = true;
                 }
                 session.started_by_user();
-                let name = plugin.manifest.name.clone();
-                self.run_session(session, Origin::User { id: plugin.manifest.id.clone() }, name.clone(), name);
+                let name = plugin.manifest.name;
+                self.run_session(session, Origin::User { id: plugin.manifest.id }, name.clone(), name);
             }
             Err(failure) => {
                 let consent = (failure.error == "plugin not trusted").then(|| Consent::of(&plugin)).flatten();
@@ -218,7 +218,7 @@ impl State {
         let parked = ran.parked.take();
         let author = match run.origin {
             Origin::User { .. } => Author::Human,
-            Origin::Agent { .. } => Author::Agent { name: run.author.clone() },
+            Origin::Agent { .. } => Author::Agent { name: run.author },
         };
         match run.origin {
             Origin::User { id } => {

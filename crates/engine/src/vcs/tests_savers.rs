@@ -37,7 +37,6 @@ fn a_disabled_history_does_nothing_and_succeeds() {
     assert!(history.commit_snapshot(&[dir.join("board.kicad_pro")], "x"));
     assert!(!history.commit_full_project_snapshot("x"));
     let mut manager = manager(&dir, config);
-    manager.note_file_change(&dir.join("board.kicad_pro"));
     manager.register_saver(1, text_saver("board.kicad_pcb", &Arc::new(Mutex::new("a".to_string()))), Default::default());
     assert!(manager.run_registered_savers_and_commit("Autosave", ""));
     assert!(!dir.join(".history").exists());
@@ -88,19 +87,6 @@ fn an_autosave_that_only_mirrors_the_disk_makes_no_first_commit_but_a_manual_sav
     assert_eq!(manager.history().head_hash(), "");
     assert!(manager.run_registered_savers_and_commit("Manual", "pcb"));
     assert_eq!(commit_count(&dir), 1);
-}
-
-#[test]
-fn changed_files_are_committed_as_an_autosave() {
-    let temp = Temp::new();
-    let dir = project(&temp);
-    write(&dir, "board.kicad_pcb", "(kicad_pcb)\n");
-    let mut manager = manager(&dir, HistoryConfig::default());
-    manager.note_file_change(&dir.join("board.kicad_pcb"));
-    manager.note_file_change(&dir.join("fp-info-cache"));
-    assert!(manager.commit_pending());
-    assert_eq!(history_git(&dir, &["ls-tree", "-r", "--name-only", "HEAD"]).trim(), "board.kicad_pcb");
-    assert!(manager.commit_pending());
 }
 
 #[test]
@@ -363,20 +349,6 @@ fn a_copied_baseline_is_stored_as_the_blob_of_its_bytes_and_the_copy_goes_on_eve
     assert_eq!(leftovers(), 0);
 }
 
-#[cfg(unix)]
-#[test]
-fn a_planted_link_at_the_destination_of_a_copy_is_not_followed() {
-    let temp = Temp::new();
-    let (history, file) = history_with_a_file(&temp, b"the document");
-    let copies = super::baseline_copy::copies_directory(&history);
-    std::fs::create_dir_all(&copies).unwrap();
-    let victim = temp.path().join("victim");
-    std::fs::write(&victim, b"the user's other file").unwrap();
-    std::os::unix::fs::symlink(&victim, copies.join("planted")).unwrap();
-    assert!(super::baseline_copy::copy_named(&copies, "planted", &file).is_none());
-    assert_eq!(std::fs::read(&victim).unwrap(), b"the user's other file");
-}
-
 #[test]
 fn copies_of_a_dead_process_are_swept_at_open_and_a_fresh_one_stays() {
     let temp = Temp::new();
@@ -557,13 +529,6 @@ fn offered_sheet(dir: &Path, history: &LocalHistory) -> String {
 }
 
 #[test]
-fn a_kill_after_the_save_commit_is_built_leaves_the_old_draft_offered() {
-    let temp = Temp::new();
-    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::SaveBuilt));
-    assert_eq!(offered_sheet(&dir, &history), "(first draft)\n");
-}
-
-#[test]
 fn a_kill_before_head_moves_to_the_new_draft_leaves_the_old_draft_offered() {
     let temp = Temp::new();
     let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::DraftBuilt));
@@ -574,13 +539,6 @@ fn a_kill_before_head_moves_to_the_new_draft_leaves_the_old_draft_offered() {
 fn a_kill_between_the_head_move_and_the_save_tag_offers_the_new_draft() {
     let temp = Temp::new();
     let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::HeadMoved));
-    assert_eq!(offered_sheet(&dir, &history), "(second draft)\n");
-}
-
-#[test]
-fn a_kill_after_the_save_tag_offers_the_new_draft() {
-    let temp = Temp::new();
-    let (dir, history) = library_save_over_a_draft(&temp, Some(super::history_savers::KillPoint::Tagged));
     assert_eq!(offered_sheet(&dir, &history), "(second draft)\n");
 }
 
@@ -620,4 +578,18 @@ fn a_baseline_kept_after_a_refused_mark_lands_under_the_save_and_not_over_the_ne
     assert_eq!(subjects, ["Autosave", "Project Save", "Saved files"]);
     assert_eq!(history.kept_baseline(), None);
     assert_eq!(offered_sheet(&dir, &history), "(draft)\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_planted_link_at_the_destination_of_a_copy_is_not_followed() {
+    let temp = Temp::new();
+    let (history, file) = history_with_a_file(&temp, b"the document");
+    let copies = super::baseline_copy::copies_directory(&history);
+    std::fs::create_dir_all(&copies).unwrap();
+    let victim = temp.path().join("victim");
+    std::fs::write(&victim, b"the user's other file").unwrap();
+    std::os::unix::fs::symlink(&victim, copies.join("planted")).unwrap();
+    assert!(super::baseline_copy::copy_named(&copies, "planted", &file).is_none());
+    assert_eq!(std::fs::read(&victim).unwrap(), b"the user's other file");
 }

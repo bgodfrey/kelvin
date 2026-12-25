@@ -148,7 +148,7 @@ impl Parser {
                         iss3.i32(&mut angle1);
                         iss3.i32(&mut angle2);
                         if !iss3.fail() {
-                            pending_arc = Arc { cx: x + px, cy: y + py, start_angle: angle1 as f64 / 10.0, delta_angle: angle2 as f64 / 10.0, radius: 0.0 };
+                            pending_arc = Arc { cx: x + px, cy: y + py, start_angle: f64::from(angle1) / 10.0, delta_angle: f64::from(angle2) / 10.0, radius: 0.0 };
                             if let Some(last) = pour.points.last() {
                                 let dx = last.x - pending_arc.cx;
                                 let dy = last.y - pending_arc.cy;
@@ -225,7 +225,7 @@ impl Parser {
 
                 if item_type.starts_with("COP") {
                     let remaining = iss2.rest();
-                    let mut rem_ss = Iss::new(&remaining);
+                    let mut rem_ss = Iss::new(remaining);
                     let mut pinnum_val = -1;
                     rem_ss.i32(&mut pinnum_val);
                     if !rem_ss.fail() {
@@ -262,8 +262,8 @@ impl Parser {
                         let cx = (bbox_min_x + bbox_max_x) / 2.0;
                         let cy = (bbox_min_y + bbox_max_y) / 2.0;
                         let radius = (bbox_max_x - bbox_min_x) / 2.0;
-                        let start_angle = start_angle_tenths as f64 / 10.0;
-                        let delta_angle = delta_angle_tenths as f64 / 10.0;
+                        let start_angle = f64::from(start_angle_tenths) / 10.0;
+                        let delta_angle = f64::from(delta_angle_tenths) / 10.0;
                         let start_angle_rad = start_angle * std::f64::consts::PI / 180.0;
                         let start_x = cx + radius * start_angle_rad.cos();
                         let start_y = cy + radius * start_angle_rad.sin();

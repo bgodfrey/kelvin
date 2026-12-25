@@ -215,7 +215,7 @@ impl Zone {
 
 pub fn ptr_cmp_zones(a: &&Zone, b: &&Zone) -> bool {
     if a.layers != b.layers {
-        return a.layers.seq() < b.layers.seq();
+        return a.layers.seq().lt(b.layers.seq());
     }
     a.uuid < b.uuid
 }
@@ -225,7 +225,7 @@ pub fn cmp_footprint_zones(a: &&Zone, b: &&Zone) -> bool {
         return a.priority < b.priority;
     }
     if a.layers != b.layers {
-        return a.layers.seq() < b.layers.seq();
+        return a.layers.seq().lt(b.layers.seq());
     }
     if a.total_vertices() != b.total_vertices() {
         return a.total_vertices() < b.total_vertices();
@@ -588,7 +588,7 @@ impl Parser<'_> {
                 }
                 "island_area_min" => {
                     let area = self.parse_board_units("island_area_min")?;
-                    zone.min_island_area = (area as f64 * 1_000_000.0) as i64;
+                    zone.min_island_area = (f64::from(area) * 1_000_000.0) as i64;
                     self.need_right()?;
                 }
                 _ => {

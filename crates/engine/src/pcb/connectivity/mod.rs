@@ -413,8 +413,20 @@ impl ConnectivityData {
         self.clean_edges(nets).into_iter().filter(|e| set.contains(&e.source) && set.contains(&e.target)).collect()
     }
 
-    pub fn ratsnest_for_pad(&self, board: &Board, pad: ItemRef) -> Vec<UnconnectedEdge> {
-        self.clean_edges([board.item_net(pad)]).into_iter().filter(|e| e.source == pad || e.target == pad).collect()
+    pub fn ratsnest_for_pads(&self, board: &Board, pads: &[ItemRef]) -> Vec<Vec<UnconnectedEdge>> {
+        let mut nets: BTreeMap<i32, Vec<UnconnectedEdge>> = BTreeMap::new();
+        for &pad in pads {
+            let code = board.item_net(pad);
+            if !nets.contains_key(&code) {
+                nets.insert(code, self.clean_edges([code]));
+            }
+        }
+        pads.iter()
+            .map(|&pad| {
+                let edges = &nets[&board.item_net(pad)];
+                edges.iter().filter(|e| e.source == pad || e.target == pad).copied().collect()
+            })
+            .collect()
     }
 
     pub fn ratsnest_for_component(&self, board: &Board, footprint: usize) -> Vec<UnconnectedEdge> {
@@ -613,7 +625,7 @@ impl ConnectivityData {
             }
             if let Some(zone_layer) = &connected.zone {
                 let ItemRef::Zone(zi) = connected_item else { unreachable!() };
-                let zone = &board.zones[zi as usize];
+                let zone = board.zone(zi);
                 let island = zone_layer.subpoly_index;
                 match board.item(item) {
                     Item::Pad(pad) => {
@@ -689,7 +701,7 @@ impl ConnectivityData {
         match board.item(track) {
             Item::Track(t) => {
                 let layer = t.layer;
-                let accuracy = ki_round(t.width as f64 / 2.0);
+                let accuracy = ki_round(f64::from(t.width) / 2.0);
                 let (mut start_count, mut end_count) = (0, 0);
                 for &c in items[citem].connected_items() {
                     let connected = &items[c];
@@ -698,7 +710,7 @@ impl ConnectivityData {
                         continue;
                     }
                     let (hit_start, hit_end) = if let ItemRef::Zone(zi) = parent {
-                        let fill = board.zones[zi as usize].fill_poly_set(layer);
+                        let fill = board.zone(zi).fill_poly_set(layer);
                         let shape = ShapeRef::PolySet(&fill);
                         (shape.collide_point(t.start, accuracy, None, None), shape.collide_point(t.end, accuracy, None, None))
                     } else {

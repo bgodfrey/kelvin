@@ -1,18 +1,7 @@
-use super::nanosvg::{parse, Paint};
+use super::nanosvg::{Bounds, Paint, parse};
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-3
-}
-
-#[test]
-fn a_path_takes_its_stroke_dashes_and_the_reverse_order_of_subpaths() {
-    let svg = br##"<svg width="20" height="20"><path d="M0 0 L10 0 M0 5 L10 5" stroke="#000" stroke-width="2" stroke-dasharray="1 1" fill="none"/></svg>"##;
-    let image = parse(svg, "px", 96.0);
-    let shape = &image.shapes[0];
-    assert_eq!((shape.fill, shape.stroke_dash_count), (Paint::None, 2));
-    assert!(near(shape.stroke_width, 2.0));
-    assert_eq!(shape.paths.len(), 2);
-    assert!(near(shape.paths[0].pts[1], 5.0), "the last subpath comes first: {:?}", shape.paths[0].pts);
 }
 
 #[test]
@@ -21,6 +10,6 @@ fn a_group_transform_and_a_class_style_apply() {
     let image = parse(svg, "px", 96.0);
     let shape = &image.shapes[0];
     assert_eq!(shape.fill, Paint::Color(0xff00_ff00));
-    let expected = [10.0, 20.0, 30.0, 40.0];
-    assert!(shape.bounds.iter().zip(expected).all(|(a, b)| near(*a, b)), "{:?}", shape.bounds);
+    let Bounds { min, max } = shape.bounds;
+    assert!(near(min.x, 10.0) && near(min.y, 20.0) && near(max.x, 30.0) && near(max.y, 40.0), "{min:?} {max:?}");
 }

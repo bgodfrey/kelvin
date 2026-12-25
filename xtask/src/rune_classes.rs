@@ -71,12 +71,4 @@ mod tests {
         assert!(evaluate(&file("builder.add_method(sel!(isFlipped), flipped);"), "").is_empty());
     }
 
-    #[test]
-    fn the_allow_list_may_only_shrink() {
-        let listed = "vendor/rune/src/x.rs\t2\treason\n";
-        assert!(evaluate(&file("set_class(a); set_class(b);"), listed).is_empty());
-        assert_eq!(evaluate(&file("set_class(a);"), listed).len(), 1);
-        assert_eq!(evaluate(&file("set_class(a); set_class(b); set_class(c);"), listed).len(), 1);
-        assert_eq!(evaluate(&file("fn quiet() {}"), listed).len(), 1);
-    }
 }

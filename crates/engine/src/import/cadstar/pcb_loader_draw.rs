@@ -3,7 +3,7 @@
 use crate::font::fontconfig::{find_font, FindResult};
 use crate::font::{get_font, Metrics};
 use crate::geom::corner_strategy::CornerStrategy;
-use crate::geom::eda_angle::EdaAngle as GeomAngle;
+use crate::geom::eda_angle::{unwound, EdaAngle as GeomAngle};
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -45,7 +45,7 @@ pub(super) struct VertexShape {
 }
 
 pub(super) fn normalize_negative(angle: EdaAngle) -> EdaAngle {
-    let mut value = angle.0;
+    let mut value = unwound(angle.0);
     while value <= -360.0 {
         value += 360.0;
     }
@@ -88,7 +88,7 @@ pub(super) fn flip_eda_shape_left_right(shape: &mut EdaShape, centre: V2) {
 }
 
 fn scale_eda_shape(shape: &mut EdaShape, scale: f64) {
-    let scale_pt = |pt: &mut V2| *pt = V2::new(ki_round(pt.x as f64 * scale), ki_round(pt.y as f64 * scale));
+    let scale_pt = |pt: &mut V2| *pt = V2::new(ki_round(f64::from(pt.x) * scale), ki_round(f64::from(pt.y) * scale));
     if shape.shape == ShapeType::Arc {
         scale_pt(&mut shape.arc_center);
     }
@@ -99,7 +99,7 @@ fn scale_eda_shape(shape: &mut EdaShape, scale: f64) {
 pub(super) fn model_chain(chain: &ShapeLineChain) -> LineChain {
     let mut out = LineChain::default();
     for i in 0..chain.point_count() {
-        out.append(chain.cpoint(i as i32));
+        out.append(chain.cpoint(i));
     }
     out.set_closed(chain.is_closed());
     out
@@ -126,7 +126,7 @@ pub(super) fn offset_text(text: &mut EdaText, offset: V2) {
     if offset == V2::new(0, 0) {
         return;
     }
-    text.pos = text.pos + offset;
+    text.pos += offset;
     text.render_cache = None;
 }
 
@@ -135,7 +135,7 @@ pub(super) fn fix_text_position_no_alignment(text: &mut EdaText) {
         return;
     }
     let font = get_font(&text.font_name, text.bold, text.italic, &[]);
-    let interline = ki_round(font.interline(text.size.y as f64, &Metrics::DEFAULT));
+    let interline = ki_round(font.interline(f64::from(text.size.y), &Metrics::DEFAULT));
     let mut position_offset = rotate_point(V2::new(0, interline), text.angle);
     let mut num_extra_lines = text.text.matches('\n').count() as i32;
     if text.text.ends_with('\n') {
@@ -162,7 +162,7 @@ pub(super) fn apply_alignment(text: &mut EdaText, alignment: Alignment) {
     text.h_align = h;
 }
 
-impl CadstarPcbArchiveLoader {
+impl CadstarPcbArchiveLoader<'_> {
     fn request_font(&mut self, name: &str, bold: bool, italic: bool) {
         if name.is_empty() || name.starts_with(crate::font::KICAD_FONT_NAME) {
             return;
@@ -184,7 +184,7 @@ impl CadstarPcbArchiveLoader {
                     self.request_font(&text.font_name.clone(), true, text.italic);
                 } else {
                     let size = text.size.x.min(text.size.y);
-                    text.stroke_width = ki_round(size as f64 / 5.0);
+                    text.stroke_width = ki_round(f64::from(size) / 5.0);
                 }
             }
             text.bold = true;
@@ -199,7 +199,7 @@ impl CadstarPcbArchiveLoader {
         if text_size.x == 0 {
             text_size.x = self.get_kicad_length(tc.height);
         }
-        text_size.y = ki_round(TXT_HEIGHT_RATIO * self.get_kicad_length(tc.height) as f64);
+        text_size.y = ki_round(TXT_HEIGHT_RATIO * f64::from(self.get_kicad_length(tc.height)));
         if text_size.x == 0 || text_size.y == 0 {
             let size = mils_to_iu(50.0);
             text.set_text_size(V2::new(size, size));
@@ -232,7 +232,7 @@ impl CadstarPcbArchiveLoader {
                 let mut shape = Shape::new(ShapeType::Arc);
                 shape.base.arc_center = center_point;
                 shape.base.start = start_point;
-                let d = |p: V2| EdaAngle::from_vector((p.x - center_point.x) as f64, (p.y - center_point.y) as f64);
+                let d = |p: V2| EdaAngle::from_vector(f64::from(p.x - center_point.x), f64::from(p.y - center_point.y));
                 let mut arc_angle = (d(end_point) - d(start_point)).normalized();
                 if !cw {
                     arc_angle = normalize_negative(arc_angle);
@@ -366,9 +366,9 @@ impl CadstarPcbArchiveLoader {
         txt.base.text = cadstar_text.text.clone();
         let rotation_angle = EdaAngle(t.rotation_angle / 10.0);
         let mut rotated_text_pos = rotate_point_about(self.get_kicad_point(cadstar_text.position.v2()), t.centre, rotation_angle);
-        rotated_text_pos.x = ki_round((rotated_text_pos.x - t.centre.x) as f64 * t.scaling_factor);
-        rotated_text_pos.y = ki_round((rotated_text_pos.y - t.centre.y) as f64 * t.scaling_factor);
-        rotated_text_pos = rotated_text_pos + t.centre;
+        rotated_text_pos.x = ki_round(f64::from(rotated_text_pos.x - t.centre.x) * t.scaling_factor);
+        rotated_text_pos.y = ki_round(f64::from(rotated_text_pos.y - t.centre.y) * t.scaling_factor);
+        rotated_text_pos += t.centre;
         txt.base.pos = rotated_text_pos;
         txt.base.set_text_angle(self.get_angle(cadstar_text.orient_angle) + rotation_angle);
         txt.base.mirrored = cadstar_text.mirror;
@@ -381,10 +381,10 @@ impl CadstarPcbArchiveLoader {
             let unscaled_size = txt.base.size;
             let unscaled_thickness = txt.base.stroke_width;
             txt.base.set_text_size(V2::new(
-                ki_round(unscaled_size.x as f64 * t.scaling_factor),
-                ki_round(unscaled_size.y as f64 * t.scaling_factor),
+                ki_round(f64::from(unscaled_size.x) * t.scaling_factor),
+                ki_round(f64::from(unscaled_size.y) * t.scaling_factor),
             ));
-            txt.base.stroke_width = ki_round(unscaled_thickness as f64 * t.scaling_factor);
+            txt.base.stroke_width = ki_round(f64::from(unscaled_thickness) * t.scaling_factor);
         }
         offset_text(&mut txt.base, t.move_vector);
         if cadstar_text.alignment == Alignment::NoAlignment {
@@ -430,7 +430,7 @@ pub(super) fn get_line_chain_from_shapes(shapes: &[VertexShape]) -> ShapeLineCha
             _ => {}
         }
     }
-    if line_chain.point_count() > 0 && line_chain.cpoint(0) != line_chain.cpoint(line_chain.point_count() as i32 - 1) {
+    if line_chain.point_count() > 0 && line_chain.cpoint(0) != line_chain.cpoint(line_chain.point_count() - 1) {
         let first = line_chain.cpoint(0);
         line_chain.append(first, false);
     }

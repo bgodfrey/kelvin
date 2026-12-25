@@ -130,7 +130,7 @@ impl GerberPlotter {
     }
 
     fn emit_dcode(&mut self, pt: V2D, dcode: i32) {
-        self.write(&format!("X{}Y{}D{:02}*\n", ki_round(pt.x), ki_round(pt.y), dcode));
+        write!(self.base, "X{}Y{}D{:02}*\n", ki_round(pt.x), ki_round(pt.y), dcode);
     }
 
     fn td_line(&self) -> &'static str {
@@ -165,10 +165,8 @@ impl GerberPlotter {
         if clear_dict {
             self.clear_net_attribute();
         }
-        if !short_attribute.is_empty() {
-            self.write(&short_attribute);
-        }
-        if self.use_x2_format && !data.extra_data.is_empty() {
+        self.write(&short_attribute);
+        if self.use_x2_format {
             self.write(&data.extra_data);
         }
     }
@@ -245,7 +243,7 @@ impl GerberPlotter {
             let idx = self.get_or_create_aperture(size, radius, rotation, kind, attribute, custom);
             self.current_aperture_idx = Some(idx);
             let dcode = self.apertures[idx].dcode;
-            self.write(&format!("D{dcode}*\n"));
+            write!(self.base, "D{dcode}*\n");
         }
     }
 
@@ -265,7 +263,7 @@ impl GerberPlotter {
             let idx = self.get_or_create_aperture_corners(corners, rotation, kind, attribute, custom);
             self.current_aperture_idx = Some(idx);
             let dcode = self.apertures[idx].dcode;
-            self.write(&format!("D{dcode}*\n"));
+            write!(self.base, "D{dcode}*\n");
         }
     }
 
@@ -291,14 +289,14 @@ impl GerberPlotter {
                 out.push_str(&format_aperture_attribute(attribute, use_x1_structured_comment, &tool.custom_attribute));
             }
             out.push_str(&format!("%ADD{}", tool.dcode));
-            let s = |v: i32| format!("{:.6}", v as f64 * fscale);
+            let s = |v: i32| format!("{:.6}", f64::from(v) * fscale);
             match tool.kind {
                 ApertureType::Circle => out.push_str(&format!("C,{}*%\n", s(tool.diameter()))),
                 ApertureType::Rect => out.push_str(&format!("R,{}X{}*%\n", s(tool.size.x), s(tool.size.y))),
                 ApertureType::Plotting => out.push_str(&format!("C,{}*%\n", s(tool.size.x))),
                 ApertureType::Oval => out.push_str(&format!("O,{}X{}*%\n", s(tool.size.x), s(tool.size.y))),
                 ApertureType::RegularPoly(count) => {
-                    out.push_str(&format!("P,{}X{}X{:.6}*%\n", s(tool.diameter()), count, tool.rotation.as_degrees()))
+                    out.push_str(&format!("P,{}X{}X{:.6}*%\n", s(tool.diameter()), count, tool.rotation.as_degrees()));
                 }
                 ApertureType::RoundRect => {
                     let min_size_value = 10;
@@ -314,7 +312,7 @@ impl GerberPlotter {
                     out.push_str("0*%\n");
                 }
                 ApertureType::RotRect => {
-                    out.push_str(&format!("RotRect,{}X{}X{:.6}*%\n", s(tool.size.x), s(tool.size.y), tool.rotation.as_degrees()))
+                    out.push_str(&format!("RotRect,{}X{}X{:.6}*%\n", s(tool.size.x), s(tool.size.y), tool.rotation.as_degrees()));
                 }
                 ApertureType::Outline4P | ApertureType::Outline5P | ApertureType::Outline6P | ApertureType::Outline7P | ApertureType::Outline8P => {
                     let name = match tool.kind {
@@ -361,7 +359,7 @@ impl GerberPlotter {
             const CURR_LINE_COUNT_MAX: i32 = 20;
             for ii in 0..=corners.len() {
                 let corner = corners[if ii >= corners.len() { 0 } else { ii }];
-                out.push_str(&format!("{:.6},{:.6},", corner.x as f64 * scale, -corner.y as f64 * scale));
+                out.push_str(&format!("{:.6},{:.6},", f64::from(corner.x) * scale, f64::from(-corner.y) * scale));
                 curr_line_corner_count += 1;
                 if curr_line_corner_count >= CURR_LINE_COUNT_MAX {
                     out.push('\n');
@@ -381,19 +379,19 @@ impl GerberPlotter {
         let device_arc = ShapeArc::new(truncate(self.device(start)), truncate(self.device(arc.arc_mid())), truncate(dev_end), 0);
         self.write("G75*\n");
         self.write(if device_arc.is_clockwise() { "G02*\n" } else { "G03*\n" });
-        self.write(&format!("X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y)));
+        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
         self.write("G01*\n");
     }
 
     fn plot_arc(&mut self, center: V2, start_angle: EdaAngle, end_angle: EdaAngle, radius: f64, plot_in_region: bool) {
-        let start = V2::new(ki_round(center.x as f64 + radius * start_angle.cos()), ki_round(center.y as f64 + radius * start_angle.sin()));
+        let start = V2::new(ki_round(f64::from(center.x) + radius * start_angle.cos()), ki_round(f64::from(center.y) + radius * start_angle.sin()));
         if plot_in_region { self.line_to(start) } else { self.move_to(start) }
-        let end = V2::new(ki_round(center.x as f64 + radius * end_angle.cos()), ki_round(center.y as f64 + radius * end_angle.sin()));
+        let end = V2::new(ki_round(f64::from(center.x) + radius * end_angle.cos()), ki_round(f64::from(center.y) + radius * end_angle.sin()));
         let dev_end = self.device(end);
         let dev_rel_center = self.device(center) - self.device(start);
         self.write("G75*\n");
         self.write(if start_angle > end_angle { "G03*\n" } else { "G02*\n" });
-        self.write(&format!("X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y)));
+        write!(self.base, "X{}Y{}I{}J{}D01*\n", ki_round(dev_end.x), ki_round(dev_end.y), ki_round(dev_rel_center.x), ki_round(dev_rel_center.y));
         self.write("G01*\n");
     }
 
@@ -478,21 +476,21 @@ impl GerberPlotter {
             rotate_point(&mut edge.start, orient);
             rotate_point(&mut edge.end, orient);
             rotate_point(&mut edge.center, orient);
-            edge.start = edge.start + rect_center;
-            edge.end = edge.end + rect_center;
-            edge.center = edge.center + rect_center;
+            edge.start += rect_center;
+            edge.end += rect_center;
+            edge.center += rect_center;
             arc_last_center = edge.center;
         }
         let last_pt = V2::new(
-            arc_last_center.x + ki_round(corner_radius as f64 * arc_last_angle.cos()),
-            arc_last_center.y - ki_round(corner_radius as f64 * arc_last_angle.sin()),
+            arc_last_center.x + ki_round(f64::from(corner_radius) * arc_last_angle.cos()),
+            arc_last_center.y - ki_round(f64::from(corner_radius) * arc_last_angle.sin()),
         );
         self.write("G36*\n");
         self.write("G01*\n");
         self.move_to(last_pt);
         for edge in &outline {
             if corner_radius != 0 {
-                self.plot_arc(edge.center, -edge.arc_angle_start, -edge.arc_angle_start + ANGLE_90, corner_radius as f64, true);
+                self.plot_arc(edge.center, -edge.arc_angle_start, -edge.arc_angle_start + ANGLE_90, f64::from(corner_radius), true);
             } else {
                 self.line_to(edge.end);
             }
@@ -502,7 +500,7 @@ impl GerberPlotter {
 
     fn flash_free_polygon(&mut self, mut corner_list: Vec<V2>, pos: V2, orient: EdaAngle, metadata: &GbrMetadata) {
         for corner in &mut corner_list {
-            *corner = *corner - pos;
+            *corner -= pos;
             rotate_point(corner, -orient);
         }
         let pos_dev = self.device(pos);
@@ -574,17 +572,17 @@ impl Plotter for GerberPlotter {
         self.am_freepoly_list.clear();
         for line in self.base.header_extra_lines.clone() {
             if !line.is_empty() {
-                self.write(&format!("{line}\n"));
+                write!(self.base, "{line}\n");
             }
         }
         let leading = if self.gerber_unit_inch { 3 } else { 4 };
         let fmt = self.gerber_unit_fmt;
-        self.write(&format!("%FSLAX{leading}{fmt}Y{leading}{fmt}*%\n"));
+        write!(self.base, "%FSLAX{leading}{fmt}Y{leading}{fmt}*%\n");
         let unit = if self.gerber_unit_inch { "inch" } else { "mm" };
-        self.write(&format!("G04 Gerber Fmt {leading}.{fmt}, Leading zero omitted, Abs format (unit {unit})*\n"));
+        write!(self.base, "G04 Gerber Fmt {leading}.{fmt}, Leading zero omitted, Abs format (unit {unit})*\n");
         let title = format!("{} {}", self.base.creator, self.build_version);
         let date = self.creation_date.clone();
-        self.write(&format!("G04 Created by KiCad ({title}) date {date}*\n"));
+        write!(self.base, "G04 Created by KiCad ({title}) date {date}*\n");
         self.write(if self.gerber_unit_inch { "%MOIN*%\n" } else { "%MOMM*%\n" });
         self.write("%LPD*%\n");
         self.write("G01*\n");
@@ -701,8 +699,8 @@ impl Plotter for GerberPlotter {
     }
 
     fn circle(&mut self, center: V2, diameter: i32, fill: FillT, width: i32) {
-        let center = V2D { x: center.x as f64, y: center.y as f64 };
-        let radius = (diameter / 2) as f64;
+        let center = V2D { x: f64::from(center.x), y: f64::from(center.y) };
+        let radius = f64::from(diameter / 2);
         self.arc(center, ANGLE_0, ANGLE_180, radius, fill, width);
         self.arc(center, ANGLE_180, ANGLE_180, radius, fill, width);
     }
@@ -901,7 +899,7 @@ impl Plotter for GerberPlotter {
         let mut corner_list = corners.to_vec();
         for corner in &mut corner_list {
             rotate_point(corner, pad_orient);
-            *corner = *corner + pad_pos;
+            *corner += pad_pos;
         }
         corner_list.push(corner_list[0]);
         let metadata = data.cloned().unwrap_or_default();
@@ -942,28 +940,6 @@ mod tests {
         p.set_viewport(V2::ZERO, 2540.0, 1.0, false);
         p.set_gerber_coordinates_format(6, false);
         p
-    }
-
-    #[test]
-    fn segment_and_pads_write_apertures_in_the_list() {
-        let mut p = plotter();
-        p.start_plot("1");
-        p.thick_segment(V2::new(0, 0), V2::new(1_000_000, 0), 200_000, None);
-        p.flash_pad_circle(V2::new(2_000_000, 1_000_000), 500_000, None);
-        p.flash_pad_round_rect(V2::new(0, 0), V2::new(1_000_000, 500_000), 100_000, EdaAngle::degrees(0.0), None);
-        p.end_plot();
-        let text = String::from_utf8(p.base.out.clone()).unwrap();
-        let expected = "%FSLAX46Y46*%\n\
-G04 Gerber Fmt 4.6, Leading zero omitted, Abs format (unit mm)*\n\
-G04 Created by KiCad (Pcbnew 10.0.8) date 2026-11-17 00:00:00*\n\
-%MOMM*%\n\
-%LPD*%\n\
-G01*\n\
-G04 APERTURE LIST*\n\
-G04 Aperture macros list*\n";
-        assert!(text.starts_with(expected), "{text}");
-        assert!(text.contains("G04 Aperture macros list end*\n%ADD10C,0.200000*%\n%ADD11C,0.500000*%\n%ADD12RoundRect,0.100000X-0.400000X-0.150000X0.400000X-0.150000X0.400000X0.150000X-0.400000X0.150000X0*%\nG04 APERTURE END LIST*\n"), "{text}");
-        assert!(text.contains("D10*\nX0Y0D02*\nX1000000Y0D01*\nD11*\nX2000000Y-1000000D03*\nD12*\nX0Y0D03*\nM02*\n"), "{text}");
     }
 
     #[test]

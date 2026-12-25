@@ -81,8 +81,8 @@ pub fn overlay(s: &State, found: &NetCollision) -> Vec<El> {
     }
     let mut out = vec![canvas(shape).key("drag-net-collision").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     if let Some(&(at, _)) = found.collisions.first() {
-        let at = screen(s, at);
-        out.push(super::draw_marks::value_pill(s, "Would join another net".to_owned(), [at[0] + 12.0, at[1] + 12.0]));
+        let [at_x, at_y] = screen(s, at);
+        out.push(super::draw_marks::value_pill(s, "Would join another net".to_owned(), [at_x + 12.0, at_y + 12.0]));
     } else if let Some(&(a, b, _)) = found.disconnections.first() {
         let (a, b) = (screen(s, a), screen(s, b));
         out.push(super::draw_marks::value_pill(s, "Wire end would detach".to_owned(), [(a[0] + b[0]) / 2.0 + 8.0, (a[1] + b[1]) / 2.0 + 8.0]));

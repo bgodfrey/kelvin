@@ -38,6 +38,47 @@ fn flag(given: &Map<String, Value>, name: &str) -> Result<bool, String> {
     }
 }
 
+pub fn settle(args: &mut Value) -> Result<(), String> {
+    let Some(given) = args.as_object_mut() else { return Ok(()) };
+    for name in ["plan", "setup", "deliver", "plugin", "accept"] {
+        let parsed = given.get(name).and_then(Value::as_str).map(str::trim).filter(|text| text.starts_with(['{', '['])).and_then(|text| serde_json::from_str(text).ok());
+        if let Some(value) = parsed {
+            given.insert(name.to_owned(), value);
+        }
+    }
+    given.retain(|name, value| !(matches!(name.as_str(), "setup" | "plan" | "plugin") && (value.as_object().is_some_and(Map::is_empty) || value.as_array().is_some_and(Vec::is_empty))) && !(matches!(name.as_str(), "code" | "dsl" | "undo" | "checkpoint") && value.as_str().is_some_and(|text| text.trim().is_empty())));
+    if given.get("undo") == Some(&Value::Bool(true)) {
+        given.insert("undo".to_owned(), "undo".into());
+    }
+    for name in ["save", "preview", "wait", "stop", "discard", "look", "create", "replace_missing", "drop_copper"] {
+        if let Some(value) = given.get_mut(name) && let Some(flag) = value.as_str().and_then(|text| text.trim().parse::<bool>().ok()) {
+            *value = Value::Bool(flag);
+        }
+    }
+    let folder = match given.get("deliver") {
+        Some(Value::Bool(true)) => Some("fab".to_owned()),
+        Some(Value::String(folder)) if !folder.trim().is_empty() => Some(folder.trim().to_owned()),
+        _ => None,
+    };
+    if let Some(folder) = folder {
+        given.insert("deliver".to_owned(), serde_json::json!({ "folder": folder }));
+    }
+    if given.get("deliver") == Some(&Value::Bool(false)) {
+        given.remove("deliver");
+    }
+    let publishes = given.get("deliver").is_some_and(|deliver| deliver.is_object() && deliver["expected_digest"].is_null());
+    let approves = given.get("expected_rules").is_some_and(|rules| !rules.is_null());
+    if (publishes || approves) && given.get("save").is_none_or(Value::is_null) && given.get("preview") != Some(&Value::Bool(true)) {
+        given.insert("save".to_owned(), Value::Bool(true));
+    }
+    if let (Some(code), Some(lines)) = (given.get("code").and_then(Value::as_str), given.get("dsl").and_then(Value::as_str)) {
+        let both = format!("const script = (() => {{{code}\n}})(); const layout = (() => {{{}\n}})(); return {{ script, layout }};", super::dsl::compile(lines)?);
+        given.insert("code".to_owned(), both.into());
+        given.remove("dsl");
+    }
+    Ok(())
+}
+
 pub fn renamed_flag(args: &Value, name: &str, old: &str) -> Result<(bool, Option<String>), String> {
     let Some(given) = args.as_object() else { return Ok((false, None)) };
     let present = |key: &str| given.get(key).is_some_and(|value| !value.is_null());

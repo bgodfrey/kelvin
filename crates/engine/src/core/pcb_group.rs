@@ -88,7 +88,7 @@ fn group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
     }
     if members.len() < 2 {
-        return Err(CommandError::argument("ids", "a group needs two items that can be grouped".to_string()));
+        return Err(CommandError::bad_argument("ids", "a group needs two items that can be grouped"));
     }
     let mut locked = false;
     for &id in &members {
@@ -140,16 +140,16 @@ fn add_to_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     for &id in args.ids("ids") {
         if matches!(top_level(commit, id)?, Some(BoardItem::Group(_))) {
             if group.is_some() {
-                return Err(CommandError::argument("ids", "Select only one group to add the items to.".to_string()));
+                return Err(CommandError::bad_argument("ids", "Select only one group to add the items to."));
             }
             group = Some(id);
         } else if groupable(commit, id)? && !to_add.contains(&id) {
             to_add.push(id);
         }
     }
-    let Some(group) = group else { return Err(CommandError::argument("ids", "Select one group and the items to add to it.".to_string())) };
+    let Some(group) = group else { return Err(CommandError::bad_argument("ids", "Select one group and the items to add to it.")) };
     if to_add.is_empty() {
-        return Err(CommandError::argument("ids", "No selected item can be added to a group.".to_string()));
+        return Err(CommandError::bad_argument("ids", "No selected item can be added to a group."));
     }
     for id in to_add {
         if commit.design().parent_group(DocId::Board, id) != Some(group) {
@@ -234,10 +234,10 @@ fn group_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut members = Vec::new();
     for &member in args.opt_ids("members").unwrap_or(&current.members) {
         if member == id {
-            return Err(CommandError::argument("members", "A group cannot contain itself.".to_string()));
+            return Err(CommandError::bad_argument("members", "A group cannot contain itself."));
         }
         if holds(commit.design(), member, id) {
-            return Err(CommandError::argument("members", "Cannot add this group because it already contains the current group.".to_string()));
+            return Err(CommandError::bad_argument("members", "Cannot add this group because it already contains the current group."));
         }
         if !current.members.contains(&member) && top_level(commit, member)?.is_none() {
             return Err(CommandError::argument("members", format!("{member} is inside another item and cannot be a member")));

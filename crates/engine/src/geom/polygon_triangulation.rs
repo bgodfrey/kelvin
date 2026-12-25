@@ -17,7 +17,7 @@ pub struct PolygonTriangulation<'a> {
 }
 
 fn sign(val: f64) -> i32 {
-    (val > 0.0) as i32 - (val < 0.0) as i32
+    i32::from(val > 0.0) - i32::from(val < 0.0)
 }
 
 fn overlapping(p: &Vertex, q: &Vertex, r: &Vertex) -> bool {
@@ -104,7 +104,7 @@ impl<'a> PolygonTriangulation<'a> {
         let mut next = self.next(p);
         let mut retval = start;
         let mut count = 0;
-        let sq_dist = TRIANGULATESIMPLIFICATIONLEVEL as f64 * TRIANGULATESIMPLIFICATIONLEVEL as f64;
+        let sq_dist = f64::from(TRIANGULATESIMPLIFICATIONLEVEL) * f64::from(TRIANGULATESIMPLIFICATIONLEVEL);
         loop {
             let dx = self.v(next).x - self.v(p).x;
             let dy = self.v(next).y - self.v(p).y;
@@ -228,13 +228,13 @@ impl<'a> PolygonTriangulation<'a> {
             return true;
         }
         if self.v(point).prev != self.v(point).next {
-            return self.set.vertex_area(point, None).abs() > TRIANGULATEMINIMUMAREA as f64;
+            return self.set.vertex_area(point, None).abs() > f64::from(TRIANGULATEMINIMUMAREA);
         }
         true
     }
 
     fn is_too_small(&self, point: usize) -> bool {
-        let min_area = TRIANGULATEMINIMUMAREA as f64;
+        let min_area = f64::from(TRIANGULATEMINIMUMAREA);
         let (p, pp, pn) = (self.v(point), self.v(self.prev(point)), self.v(self.next(point)));
         let prev_sq_len = (pp.x - p.x) * (pp.x - p.x) + (pp.y - p.y) * (pp.y - p.y);
         let next_sq_len = (pn.x - p.x) * (pn.x - p.x) + (pn.y - p.y) * (pn.y - p.y);
@@ -264,11 +264,11 @@ impl<'a> PolygonTriangulation<'a> {
             }
             let b = self.next(a);
             let (ax, ay, bx, by) = (self.v(a).x, self.v(a).y, self.v(b).x, self.v(b).y);
-            let divisions = (avg / len + 2.0 + pass as f64) as i32;
-            let step = 1.0 / divisions as f64;
+            let divisions = (avg / len + 2.0 + f64::from(pass)) as i32;
+            let step = 1.0 / f64::from(divisions);
             for i in 1..divisions {
-                let x = ax * (1.0 - step * i as f64) + bx * (step * i as f64);
-                let y = ay * (1.0 - step * i as f64) + by * (step * i as f64);
+                let x = ax * (1.0 - step * f64::from(i)) + bx * (step * f64::from(i));
+                let y = ay * (1.0 - step * f64::from(i)) + by * (step * f64::from(i));
                 self.insert_tri_vertex(V2::new(x as i32, y as i32));
             }
         }

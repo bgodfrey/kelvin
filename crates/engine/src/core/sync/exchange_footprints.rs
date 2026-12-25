@@ -56,7 +56,7 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
         false => {
             let id = LibId::parse(args.opt_text("footprint").unwrap_or_default());
             if id.library.is_empty() || id.item.is_empty() {
-                return Err(CommandError::argument("footprint", "Give the new footprint as library:name.".to_string()));
+                return Err(CommandError::bad_argument("footprint", "Give the new footprint as library:name."));
             }
             Some(id)
         }
@@ -91,7 +91,7 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     match args.text("match") {
         "selected" => {
             for id in selection.iter().filter(|id| !board.footprints.iter().any(|footprint| footprint.uuid == **id)).take(5) {
-                left.push(json!({ "what": id.to_string(), "why": "no footprint has this id", "fix": "pass ids from find {kind: \"part\"}, or match: \"reference\" with a pattern" }));
+                left.push(json!({ "what": id, "why": "no footprint has this id", "fix": "pass ids from find {kind: \"part\"}, or match: \"reference\" with a pattern" }));
             }
         }
         "all" => {

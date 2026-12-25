@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_kicad_iface.cpp (PNS_PCBNEW_RULE_RESOLVER).
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use rustc_hash::FxHashMap as HashMap;
 
 use crate::backplane::compatible;
@@ -15,7 +17,7 @@ use crate::pcb::drc::engine::Constraint as DrcConstraint;
 use crate::pcb::drc::eval::is_net_tie_exclusion;
 use crate::pcb::drc::item_props::{has_drilled_hole, has_hole, is_keepout_zone, is_on_copper_layer, pad_of, zone_of};
 use crate::pcb::expr::item::{all_items, ItemId as BoardId};
-use crate::pcb::item::{PCB_BARCODE_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
+use crate::pcb::item::{PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TEXTBOX_T, PCB_ZONE_T};
 use crate::pcb::layer::{PcbLayerId, B_CU, EDGE_CUTS, F_CU, MARGIN};
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::track::ViaType as PcbViaType;
@@ -27,8 +29,8 @@ use crate::router::pns_via::{Via, ViaType};
 use crate::settings::layer_ids::PCB_LAYER_ID_COUNT;
 
 use super::commit::board_via_type;
+use super::places::NetMarks;
 use super::rules::{BoardRules, DummyKind, DummyUpdate, PlacedVia, RuleItem};
-use super::track_clearances::{head_and_obstacle, Probe, TrackClearances, TrackQuestion};
 use super::{board_layer_from_pns, net_code};
 
 const PCBNEW_LAYER_ID_START: i32 = 0;
@@ -42,6 +44,32 @@ struct TempSide {
     kind: i32,
     free_pad: bool,
     micro: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct NetKind {
+    kind: u32,
+    partner: NetHandle,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+struct PlacedSide {
+    board_item: Option<Kiid>,
+    net: u32,
+    layer_start: i32,
+    layer_end: i32,
+    kind: i32,
+    free_pad: bool,
+    micro: bool,
+    place: u32,
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct PlacedKey {
+    sides: [PlacedSide; 2],
+    same_net: bool,
+    coupled: bool,
+    use_clearance_epsilon: bool,
 }
 
 impl TempSide {
@@ -59,6 +87,98 @@ impl TempSide {
     }
 }
 
+#[derive(Default)]
+struct PlaceBook {
+    known: HashMap<Vec<u32>, u32>,
+    last: Option<((i32, V2, Option<V2>, bool, Option<PlacedVia>), u32)>,
+    pads: HashMap<Kiid, (Option<Kiid>, u32)>,
+    tracks: HashMap<ItemId, Option<u32>>,
+    net_kinds: HashMap<NetMarks, u32>,
+    nets: HashMap<NetHandle, NetKind>,
+}
+
+impl PlaceBook {
+    fn number(&mut self, marks: Vec<u32>) -> u32 {
+        let next = self.known.len() as u32 + 1;
+        *self.known.entry(marks).or_insert(next)
+    }
+}
+
+type OwnedKey = (ItemId, ItemId, bool);
+
+#[derive(Default)]
+struct OwnedClearances {
+    values: HashMap<OwnedKey, i32>,
+    keys_of: HashMap<ItemId, Vec<OwnedKey>>,
+}
+
+impl OwnedClearances {
+    fn insert(&mut self, key: OwnedKey, clearance: i32) {
+        self.values.insert(key, clearance);
+        self.keys_of.entry(key.0).or_default().push(key);
+        self.keys_of.entry(key.1).or_default().push(key);
+    }
+
+    fn forget(&mut self, item: ItemId) {
+        for key in self.keys_of.remove(&item).into_iter().flatten() {
+            self.values.remove(&key);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.values.clear();
+        self.keys_of.clear();
+    }
+}
+
+const NO_CLASS: u32 = u32::MAX;
+
+#[derive(Default)]
+struct ClassClearances {
+    classes: HashMap<TempSide, u32>,
+    of_item: Vec<u32>,
+    last: Option<(TempSide, u32)>,
+    values: HashMap<u64, i32>,
+}
+
+impl ClassClearances {
+    fn class(&mut self, item: ItemRef<'_>) -> u32 {
+        let slot = item.id.map(|id| id.0 as usize);
+        if let Some(known) = slot.and_then(|slot| self.of_item.get(slot)).filter(|class| **class != NO_CLASS) {
+            return *known;
+        }
+        let side = TempSide::of(item);
+        if let Some((_, class)) = self.last.filter(|(last, _)| slot.is_none() && *last == side) {
+            return class;
+        }
+        let next = self.classes.len() as u32;
+        let class = *self.classes.entry(side).or_insert(next);
+        match slot {
+            None => self.last = Some((side, class)),
+            Some(slot) => {
+                if self.of_item.len() <= slot {
+                    self.of_item.resize(slot + 1, NO_CLASS);
+                }
+                self.of_item[slot] = class;
+            }
+        }
+        class
+    }
+
+    fn key(&mut self, a: ItemRef<'_>, b: ItemRef<'_>, use_clearance_epsilon: bool) -> u64 {
+        let (a, b) = (self.class(a), self.class(b));
+        u64::from(a.min(b)) << 32 | u64::from(a.max(b)) << 1 | u64::from(use_clearance_epsilon)
+    }
+
+    fn forget(&mut self, item: ItemId) {
+        if let Some(class) = self.of_item.get_mut(item.0 as usize) {
+            *class = NO_CLASS;
+        }
+    }
+}
+
+type HullSizes = (i32, i32, i32);
+
 pub struct PcbnewRuleResolver<'b> {
     rules: &'b BoardRules,
     board: &'b Board,
@@ -66,10 +186,11 @@ pub struct PcbnewRuleResolver<'b> {
     copper_count: i32,
     clearance_epsilon: i32,
     has_user_physical_constraint: Cell<Option<bool>>,
-    clearance_cache: RefCell<HashMap<(ItemId, ItemId, bool), i32>>,
-    temp_clearance_cache: RefCell<HashMap<(TempSide, TempSide, bool), i32>>,
-    track_clearances: RefCell<TrackClearances>,
-    hull_cache: RefCell<HashMap<(ItemId, i32, i32, i32), ShapeLineChain>>,
+    clearance_cache: RefCell<OwnedClearances>,
+    class_clearances: RefCell<ClassClearances>,
+    place_clearances: RefCell<HashMap<PlacedKey, i32>>,
+    places: RefCell<PlaceBook>,
+    hull_cache: RefCell<HashMap<ItemId, Vec<(HullSizes, Rc<ShapeLineChain>)>>>,
 }
 
 fn is_hole(item: Option<ItemRef<'_>>) -> bool {
@@ -135,8 +256,9 @@ impl<'b> PcbnewRuleResolver<'b> {
             clearance_epsilon: rules.with(|expr| expr.drc_epsilon()),
             has_user_physical_constraint: Cell::new(None),
             clearance_cache: RefCell::default(),
-            temp_clearance_cache: RefCell::default(),
-            track_clearances: RefCell::default(),
+            class_clearances: RefCell::default(),
+            place_clearances: RefCell::default(),
+            places: RefCell::default(),
             hull_cache: RefCell::default(),
         }
     }
@@ -193,8 +315,76 @@ impl<'b> PcbnewRuleResolver<'b> {
             && matches!(id.layer(self.board), EDGE_CUTS | MARGIN)
     }
 
-    fn asks_physical(&self, item: ItemRef<'_>) -> bool {
-        self.rules.has_physical_rules || self.rules_id(item.board_item()).is_some_and(|id| self.rules.with(|expr| id.kicad_type(expr.board) == PCB_BARCODE_T))
+    fn place_of(&self, item: ItemRef<'_>) -> Option<(Option<Kiid>, u32)> {
+        self.rules.places.as_ref()?;
+        if let Some(parent) = item.board_item() {
+            let moves = item.of_kind(SEGMENT_T | ARC_T | VIA_T | LINE_T);
+            return if moves { self.place_of_track(item).map(|place| (None, place)) } else { self.place_of_pad(parent.uuid) };
+        }
+        if !item.of_kind(SEGMENT_T | VIA_T | HOLE_T) {
+            return None;
+        }
+        let Some(RuleItem::Dummy(dummy)) = self.get_board_item(item, self.board_layer(item.layers().start()), 0) else { return None };
+        let spot = (item.kind(), dummy.start, dummy.end, item.parent_pad_via().is_some(), dummy.via);
+        if let Some((_, place)) = self.places.borrow().last.filter(|(last, _)| *last == spot) {
+            return Some((None, place));
+        }
+        let mut around = self.rules.place_of(dummy);
+        around.extend([self.is_drilled_hole(item), self.is_non_plated_slot(item)].map(u32::from));
+        let mut book = self.places.borrow_mut();
+        let place = book.number(around);
+        book.last = Some((spot, place));
+        Some((None, place))
+    }
+
+    fn place_of_pad(&self, uuid: Kiid) -> Option<(Option<Kiid>, u32)> {
+        if let Some(&known) = self.places.borrow().pads.get(&uuid) {
+            return Some(known);
+        }
+        let id = self.item_of(uuid).filter(|id| !matches!(id, BoardId::Track(_)))?;
+        let plain = self.rules.plain_item(id);
+        let mut book = self.places.borrow_mut();
+        let placed = plain.map_or((Some(uuid), 0), |marks| (None, book.number(marks)));
+        book.pads.insert(uuid, placed);
+        Some(placed)
+    }
+
+    fn place_of_track(&self, item: ItemRef<'_>) -> Option<u32> {
+        let slot = item.id?;
+        if let Some(&known) = self.places.borrow().tracks.get(&slot) {
+            return known;
+        }
+        let marks = self.rules_id(item.board_item()).filter(|id| matches!(id, BoardId::Track(_))).and_then(|id| self.rules.plain_item(id));
+        let mut book = self.places.borrow_mut();
+        let place = marks.map(|marks| book.number(marks));
+        book.tracks.insert(slot, place);
+        place
+    }
+
+    fn net_kind(&self, net: NetHandle) -> Option<NetKind> {
+        if let Some(&known) = self.places.borrow().nets.get(&net) {
+            return Some(known);
+        }
+        let marks = self.rules.net_marks(if net.is_null() { -1 } else { net_code(net) })?;
+        let partner = self.dp_coupled_net(net);
+        let mut book = self.places.borrow_mut();
+        let next = book.net_kinds.len() as u32;
+        let kind = NetKind { kind: *book.net_kinds.entry(marks).or_insert(next), partner };
+        book.nets.insert(net, kind);
+        Some(kind)
+    }
+
+    fn placed_key(&self, a: ItemRef<'_>, b: ItemRef<'_>, use_clearance_epsilon: bool) -> Option<PlacedKey> {
+        let side = |item: ItemRef<'_>, net: NetKind| {
+            let (board_item, place) = self.place_of(item)?;
+            let layers = item.layers();
+            Some(PlacedSide { board_item, net: net.kind, layer_start: layers.start(), layer_end: layers.end(), kind: item.kind(), free_pad: item.is_free_pad(), micro: owning_via(item).is_some_and(|via| via.via_type == ViaType::Microvia), place })
+        };
+        let (net_a, net_b) = (self.net_kind(a.net())?, self.net_kind(b.net())?);
+        let mut sides = [side(a, net_a)?, side(b, net_b)?];
+        sides.sort_unstable();
+        let coupled = !b.net().is_null() && net_a.partner == b.net() || !a.net().is_null() && net_b.partner == a.net();
+        Some(PlacedKey { sides, same_net: a.net() == b.net(), coupled, use_clearance_epsilon })
     }
 
     fn hole_parent(&self, item: ItemRef<'_>) -> Option<BoardId> {
@@ -225,37 +415,6 @@ impl<'b> PcbnewRuleResolver<'b> {
         let net = if item.net().is_null() { -1 } else { net_code(item.net()) };
         let via = (kind == DummyKind::Via && compatible()).then(|| self.placed_via(item));
         Some(RuleItem::Dummy(DummyUpdate { kind, index, layer, net, start: item.anchor(0), end, width: None, via }))
-    }
-
-    fn track_question(&self, a: ItemRef<'_>, b: ItemRef<'_>, epsilon: bool) -> Option<(ItemId, TrackQuestion)> {
-        let (head, other, obstacle) = head_and_obstacle(a, b).filter(|_| self.rules.knows_places())?;
-        let first = a.id.is_none();
-        let index = usize::from(!first);
-        let (layer, width) = (head.layer(), self.rules.dummy_width(index));
-        let probe = Probe { start: head.anchor(0), end: head.anchor(1), layer, width };
-        let known = self.track_clearances.borrow().places(&probe);
-        let places = known.unwrap_or_else(|| {
-            let Some(RuleItem::Dummy(dummy)) = self.get_board_item(head, self.board_layer(layer), index) else { unreachable!("a segment has a dummy") };
-            let places = self.rules.places(dummy);
-            self.track_clearances.borrow_mut().keep_places(probe, places);
-            places
-        });
-        let question = TrackQuestion {
-            net: head.net(),
-            layer,
-            width,
-            places,
-            free_pad: head.is_free_pad(),
-            first,
-            epsilon,
-            other: other.board_item().map(|parent| parent.uuid),
-            other_net: other.net(),
-            other_layers: (other.layers().start(), other.layers().end()),
-            other_kind: other.kind(),
-            other_width: self.rules.dummy_width(1 - index),
-            other_free_pad: other.is_free_pad(),
-        };
-        Some((obstacle, question))
     }
 
     fn evaluate_line_segments(
@@ -324,25 +483,23 @@ impl<'b> PcbnewRuleResolver<'b> {
 
 impl RuleResolver for PcbnewRuleResolver<'_> {
     fn clearance(&self, a: ItemRef<'_>, b: Option<ItemRef<'_>>, use_clearance_epsilon: bool) -> i32 {
-        let both_owned = b.is_some_and(|b| a.id.is_some() && b.id.is_some());
-        let owned_key = b.and_then(|b| Some((a.id?.min(b.id?), a.id?.max(b.id?), use_clearance_epsilon)));
-        let temp_key = b.filter(|_| !both_owned && self.rules.class_only_clearances).map(|b| {
-            let (sa, sb) = (TempSide::of(a), TempSide::of(b));
-            if sb < sa { (sb, sa, use_clearance_epsilon) } else { (sa, sb, use_clearance_epsilon) }
-        });
+        let class_only = self.rules.class_only_clearances;
+        let class_key = b.filter(|_| class_only).map(|b| self.class_clearances.borrow_mut().key(a, b, use_clearance_epsilon));
+        let owned_key = b.filter(|_| !class_only).and_then(|b| Some((a.id?.min(b.id?), a.id?.max(b.id?), use_clearance_epsilon)));
+        let place_key = b.filter(|_| !class_only && owned_key.is_none()).and_then(|b| self.placed_key(a, b, use_clearance_epsilon));
 
-        if let Some(key) = owned_key.filter(|_| both_owned) {
-            if let Some(&rv) = self.clearance_cache.borrow().get(&key) {
+        if let Some(key) = class_key {
+            if let Some(&rv) = self.class_clearances.borrow().values.get(&key) {
                 return rv;
             }
-        } else if let Some(key) = temp_key {
-            if let Some(&rv) = self.temp_clearance_cache.borrow().get(&key) {
+        } else if let Some(key) = owned_key {
+            if let Some(&rv) = self.clearance_cache.borrow().values.get(&key) {
                 return rv;
             }
-        }
-        let track = b.and_then(|b| self.track_question(a, b, use_clearance_epsilon));
-        if let Some(rv) = track.as_ref().and_then(|(obstacle, question)| self.track_clearances.borrow().get(*obstacle, question)) {
-            return rv;
+        } else if let Some(key) = &place_key {
+            if let Some(&rv) = self.place_clearances.borrow().get(key) {
+                return rv;
+            }
         }
 
         let mut constraint = Constraint::default();
@@ -358,8 +515,6 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
 
         let same_net = b.is_some_and(|b| !a.net().is_null() && a.net() == b.net());
         let free_pad = b.is_some_and(|b| a.is_free_pad() || b.is_free_pad());
-
-        let physical = self.asks_physical(a) || b.is_some_and(|b| self.asks_physical(b));
 
         let mut query_max = |ty: ConstraintType, layer: i32, rv: &mut i32| {
             if self.query_constraint(ty, Some(a), b, layer, &mut constraint) && constraint.value.min() > *rv {
@@ -382,13 +537,11 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
                 query_max(ConstraintType::EdgeClearance, layer, &mut rv);
             }
 
-            if physical && (is_hole(Some(a)) || is_hole(b)) {
+            if is_hole(Some(a)) || is_hole(b) {
                 query_max(ConstraintType::PhysicalHoleClearance, layer, &mut rv);
             }
 
-            if physical {
-                query_max(ConstraintType::PhysicalClearance, layer, &mut rv);
-            }
+            query_max(ConstraintType::PhysicalClearance, layer, &mut rv);
         }
 
         if (same_net || free_pad) && rv == 0 {
@@ -399,12 +552,12 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
             rv = (rv - self.clearance_epsilon).max(0);
         }
 
-        if let Some(key) = owned_key.filter(|_| both_owned) {
+        if let Some(key) = class_key {
+            self.class_clearances.borrow_mut().values.insert(key, rv);
+        } else if let Some(key) = owned_key {
             self.clearance_cache.borrow_mut().insert(key, rv);
-        } else if let Some(key) = temp_key {
-            self.temp_clearance_cache.borrow_mut().insert(key, rv);
-        } else if let Some((obstacle, question)) = track {
-            self.track_clearances.borrow_mut().keep(obstacle, question, rv);
+        } else if let Some(key) = place_key {
+            self.place_clearances.borrow_mut().insert(key, rv);
         }
 
         rv
@@ -611,29 +764,34 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
     }
 
     fn clear_cache_for_items(&self, items: &[ItemId]) {
-        if items.is_empty() {
-            return;
+        let (mut classes, mut clearances, mut hulls) = (self.class_clearances.borrow_mut(), self.clearance_cache.borrow_mut(), self.hull_cache.borrow_mut());
+        let mut places = self.places.borrow_mut();
+        for item in items {
+            places.tracks.remove(item);
+            classes.forget(*item);
+            clearances.forget(*item);
+            hulls.remove(item);
         }
-        self.clearance_cache.borrow_mut().retain(|(a, b, _), _| !items.contains(a) && !items.contains(b));
-        self.track_clearances.borrow_mut().forget(items);
-        self.hull_cache.borrow_mut().retain(|(item, ..), _| !items.contains(item));
     }
 
     fn clear_caches(&self) {
         self.clearance_cache.borrow_mut().clear();
-        self.temp_clearance_cache.borrow_mut().clear();
-        self.track_clearances.borrow_mut().clear();
+        self.places.borrow_mut().tracks.clear();
+        *self.class_clearances.borrow_mut() = ClassClearances::default();
         self.hull_cache.borrow_mut().clear();
         self.has_user_physical_constraint.set(None);
     }
 
     fn clear_temporary_caches(&self) {
-        self.temp_clearance_cache.borrow_mut().clear();
-        self.track_clearances.borrow_mut().clear();
+        *self.class_clearances.borrow_mut() = ClassClearances::default();
     }
 
     fn clearance_epsilon(&self) -> i32 {
         self.clearance_epsilon
+    }
+
+    fn clearance_ceiling(&self) -> Option<i32> {
+        self.rules.clearance_ceiling
     }
 
     fn hull_cache(
@@ -643,14 +801,15 @@ impl RuleResolver for PcbnewRuleResolver<'_> {
         walkaround_thickness: i32,
         layer: i32,
         iface: Option<&dyn RouterIface>,
-    ) -> ShapeLineChain {
-        let Some(id) = item.id else { return item.hull(clearance, walkaround_thickness, layer, iface) };
-        let key = (id, clearance, walkaround_thickness, layer);
-        if let Some(hull) = self.hull_cache.borrow().get(&key) {
-            return hull.clone();
-        }
-        let hull = item.hull(clearance, walkaround_thickness, layer, iface);
-        self.hull_cache.borrow_mut().insert(key, hull.clone());
-        hull
+    ) -> Rc<ShapeLineChain> {
+        let hull = || Rc::new(item.hull(clearance, walkaround_thickness, layer, iface));
+        let Some(id) = item.id else { return hull() };
+        let sizes = (clearance, walkaround_thickness, layer);
+        let known = self.hull_cache.borrow().get(&id).and_then(|hulls| hulls.iter().find(|(key, _)| *key == sizes).map(|(_, hull)| hull.clone()));
+        known.unwrap_or_else(|| {
+            let hull = hull();
+            self.hull_cache.borrow_mut().entry(id).or_default().push((sizes, hull.clone()));
+            hull
+        })
     }
 }

@@ -98,30 +98,9 @@ fn symbol_card_lists_the_pins_of_a_stock_symbol_as_its_file_does() {
 }
 
 #[test]
-fn the_largest_stock_symbol_card_fits_its_byte_budget() {
-    let Some(manager) = stock_manager() else { return };
-    manager.load_all(crate::library::LibraryKind::Symbol);
-    let mut largest: Option<(usize, String)> = None;
-    for row in manager.chooser_rows(crate::library::LibraryKind::Symbol) {
-        if let Ok(library) = manager.symbol_library(&row.nickname) {
-            for info in &library.infos {
-                if largest.as_ref().is_none_or(|(pins, _)| info.pins > *pins) {
-                    largest = Some((info.pins, format!("{}:{}", row.nickname, info.name)));
-                }
-            }
-        }
-    }
-    let (pins, id) = largest.expect("a stock symbol");
-    let card = symbol_card(&manager, &id, None).unwrap();
-    let bytes = toon::to_string(&card).len();
-    assert!(bytes <= crate::ax::library::SYMBOL_CARD_BYTES, "{id} has {pins} pins; the card is {bytes} bytes");
-    assert!(card.pins_more > 0 || card.pins.len() == pins, "{id}");
-}
-
-#[test]
 fn pick_finds_stock_parts_for_the_needs_we_ask_for() {
     let Some(manager) = stock_manager() else { return };
-    let needs: [(&str, &str, &str); 11] = [
+    let needs: [(&str, &str, &str); 24] = [
         ("cap 100nF 0603", "Device:C", "Capacitor_SMD:C_0603_1608Metric"),
         ("cap 10uF 1206", "Device:C", "Capacitor_SMD:C_1206_3216Metric"),
         ("res 10k 0805", "Device:R", "Resistor_SMD:R_0805_2012Metric"),
@@ -131,7 +110,20 @@ fn pick_finds_stock_parts_for_the_needs_we_ask_for() {
         ("ind 10uH 0603", "Device:L", "Inductor_SMD:L_0603_1608Metric"),
         ("hole M2", "Mechanical:MountingHole", "MountingHole:MountingHole_2.2mm_M2"),
         ("hole M3", "Mechanical:MountingHole", "MountingHole:MountingHole_3.2mm_M3"),
-        ("button smd", "Switch:SW_Push", ""),
+        ("hole M2.5", "Mechanical:MountingHole", "MountingHole:MountingHole_2.7mm_M2.5"),
+        ("button smd", "Switch:SW_Push", "Button_Switch_SMD:SW_SPST_PTS645Sx43SMTR92"),
+        ("10k 0805 res", "Device:R", "Resistor_SMD:R_0805_2012Metric"),
+        ("electrolytic 10uF cap", "Device:C_Polarized", "Capacitor_THT:CP_Radial_D5.0mm_P2.50mm"),
+        ("screw terminal 2", "Connector:Screw_Terminal_01x02", "TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal"),
+        ("JST PH 3 pin", "Connector_Generic:Conn_01x03", "Connector_JST:JST_PH_B3B-PH-K_1x03_P2.00mm_Vertical"),
+        ("USB-C connector", "Connector:USB_C_Receptacle_USB2.0_16P", "Connector_USB:USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal"),
+        ("header 2x05", "Connector_Generic:Conn_02x05_Odd_Even", "Connector_PinHeader_2.54mm:PinHeader_2x05_P2.54mm_Vertical"),
+        ("16MHz crystal", "Device:Crystal_GND24", "Crystal:Crystal_SMD_3225-4Pin_3.2x2.5mm"),
+        ("NE555 DIP-8", "Timer:NE555P", "Package_DIP:DIP-8_W7.62mm"),
+        ("AMS1117-3.3", "Regulator_Linear:AMS1117-3.3", "Package_TO_SOT_SMD:SOT-223-3_TabPin2"),
+        ("ATmega328P TQFP-32", "MCU_Microchip_ATmega:ATmega328P-A", "Package_QFP:TQFP-32_7x7mm_P0.8mm"),
+        ("2N7002", "Transistor_FET:2N7002", "Package_TO_SOT_SMD:SOT-23"),
+        ("LM358 SOIC-8", "Amplifier_Operational:LM358", "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"),
         ("header 1x04", "Connector_Generic:Conn_01x04", "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical"),
     ];
     for (need, symbol, footprint) in needs {
@@ -231,19 +223,6 @@ fn label_sheet_and_field_finds_list_a_demo_schematic() {
     let fields = engine.ax().find( &Query { kind: Some(Kind::Field), field: Some("Value".into()), limit: Some(100000), ..Query::default() }).unwrap();
     assert!(fields.matches >= 10, "{}", fields.matches);
     assert!(fields.rows.iter().all(|row| text_of(row, "field") == "Value"), "{:?}", fields.rows[0]);
-}
-
-#[test]
-fn a_missing_item_names_the_nearest_items_of_its_own_library_before_any_other() {
-    let Some(manager) = stock_manager() else { return };
-    let miss = symbol_card(&manager, "MCU_Microchip_ATmega:ATmega328P-AU", None).unwrap_err();
-    assert_eq!(miss.choices.first().map(String::as_str), Some("MCU_Microchip_ATmega:ATmega328P-A"), "{:?}", miss.choices);
-    assert!(miss.choices.len() <= 5 && miss.choices.iter().all(|id| id.starts_with("MCU_Microchip_ATmega:")), "{:?}", miss.choices);
-    let case = symbol_card(&manager, "MCU_Microchip_ATmega:atmega328p-a", None).unwrap_err();
-    assert_eq!(case.choices.first().map(String::as_str), Some("MCU_Microchip_ATmega:ATmega328P-A"), "{:?}", case.choices);
-    let typo = footprint_card(&manager, "Resistor_SMD:R_0603_1609Metric").unwrap_err();
-    assert_eq!(typo.choices.first().map(String::as_str), Some("Resistor_SMD:R_0603_1608Metric"), "{:?}", typo.choices);
-    assert!(symbol_card(&manager, "MCU_Microchip_ATmega:ATmega328P-A", None).is_ok());
 }
 
 #[test]

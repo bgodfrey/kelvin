@@ -1,3 +1,5 @@
+#[cfg(all(target_os = "linux", target_env = "gnu", not(feature = "mem-probe")))]
+mod allocator;
 #[cfg(test)]
 mod board_only_tests;
 mod delivery;
@@ -20,6 +22,10 @@ use kelvin_ax::access::{Level, asked_level};
 #[cfg(feature = "mem-probe")]
 #[global_allocator]
 static ALLOCATOR: kelvin_engine::kprobe::Counting = kelvin_engine::kprobe::Counting;
+
+#[cfg(all(target_os = "linux", target_env = "gnu", not(feature = "mem-probe")))]
+#[global_allocator]
+static ALLOCATOR: allocator::Allocator = allocator::Allocator;
 
 fn leveled(given: &[String]) -> (Vec<String>, Option<Level>, String) {
     let (mut words, mut flag) = (Vec::new(), None);
@@ -59,6 +65,9 @@ fn main() {
     let words: Vec<String> = std::env::args_os().skip(1).map(|word| word.to_string_lossy().into_owned()).collect();
     if let Some((_, words)) = words.split_first().filter(|(first, _)| *first == kelvin_ax::sim_worker::SIM_WORKER) {
         leave(kelvin_ax::sim_worker::sim_worker(words));
+    }
+    if let Some((_, words)) = words.split_first().filter(|(first, _)| *first == kelvin_ax::opencode::RUN) {
+        leave(kelvin_ax::opencode::run(words));
     }
     #[cfg(feature = "mem-probe")]
     kelvin_engine::kprobe::start();

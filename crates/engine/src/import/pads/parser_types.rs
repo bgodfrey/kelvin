@@ -69,6 +69,7 @@ pub struct FileHeader {
 pub struct Parameters {
     pub units: UnitType,
     pub layer_count: i32,
+    pub layer_count_text: String,
     pub origin: Point,
     pub user_grid: f64,
     pub thermal_line_width: f64,
@@ -85,6 +86,7 @@ impl Default for Parameters {
         Parameters {
             units: UnitType::Mils,
             layer_count: 2,
+            layer_count_text: String::new(),
             origin: Point::default(),
             user_grid: 0.0,
             thermal_line_width: 30.0,

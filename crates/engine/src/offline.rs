@@ -38,7 +38,7 @@ mod tests {
     #[test]
     fn a_request_under_tests_is_refused_and_recorded() {
         let error = crate::http_lib::transport::get_bytes(&format!("http://{SELF_TEST_HOST}/"), &[]).expect_err("the guard refuses the request");
-        assert!(error.contains(REFUSAL), "{error}");
+        assert!(error.message().contains(REFUSAL), "{error}");
         let log = std::fs::read_to_string(std::env::temp_dir().join(LOG_NAME)).expect("the refusal is recorded");
         assert!(log.lines().any(|line| line.starts_with(SELF_TEST_HOST)), "{log}");
     }

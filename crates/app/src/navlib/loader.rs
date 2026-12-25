@@ -97,7 +97,7 @@ impl Drop for Module {
 
 impl Library {
     pub fn system() -> Result<Library, String> {
-        let path = SYSTEM_LIBRARY.ok_or_else(|| "this system has no 3Dconnexion navigation library".to_owned())?;
+        let path = SYSTEM_LIBRARY.ok_or("this system has no 3Dconnexion navigation library")?;
         Library::open(path)
     }
 

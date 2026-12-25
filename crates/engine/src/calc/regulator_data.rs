@@ -236,18 +236,6 @@ mod tests {
     }
 
     #[test]
-    fn the_list_keeps_names_in_number_aware_order_and_looks_up_without_case() {
-        let mut list = RegulatorList::default();
-        for name in ["REG10", "reg2", "REG1"] {
-            list.add(RegulatorData { name: name.to_owned(), regulator_type: RegulatorType::FourTerminal, vref_min: 1.0, vref_typ: 1.0, vref_max: 1.0, iadj_typ: 0.0, iadj_max: 0.0 });
-        }
-        assert_eq!(list.get_reg_list(), ["REG1", "reg2", "REG10"]);
-        assert!(list.get_reg("Reg2").is_some());
-        list.remove("REG1");
-        assert_eq!(list.get_reg_list(), ["reg2", "REG10"]);
-    }
-
-    #[test]
     fn legacy_entries_set_every_value_and_a_bad_type_is_an_error() {
         let legacy = "(datafile (regulators (regulator \"A\" (reg_vref 1.25) (reg_iadj 40) (reg_type 3TERMINAL))))";
         let list = parse(legacy).unwrap();

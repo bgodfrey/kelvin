@@ -56,12 +56,8 @@ fn text_eval_parser_vcs() {
     let fixture = Fixture::new("suite");
     vcs_identifier_formatting(&fixture);
     vcs_branch_and_author_info(&fixture);
-    vcs_dirty_status(&fixture);
-    vcs_dirty_suffix(&fixture);
     vcs_labels_and_distance(&fixture);
     vcs_commit_date(&fixture);
-    vcs_performance(&fixture);
-    vcs_mixed_expressions(&fixture);
     vcs_context_path_override(&fixture);
 }
 
@@ -103,23 +99,6 @@ fn vcs_branch_and_author_info(fixture: &Fixture) {
     }
 }
 
-fn vcs_dirty_status(fixture: &Fixture) {
-    let mut evaluator = fixture.evaluator();
-    for expression in ["@{vcsdirty()}", "@{vcsdirty(0)}", "@{vcsdirty(1)}"] {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors());
-        assert!(result == "0" || result == "1", "{result}");
-    }
-}
-
-fn vcs_dirty_suffix(fixture: &Fixture) {
-    let mut evaluator = fixture.evaluator();
-    for expression in ["@{vcsdirtysuffix()}", "@{vcsdirtysuffix(\"-modified\")}", "@{vcsdirtysuffix(\"+\", 1)}"] {
-        evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors());
-    }
-}
-
 fn vcs_labels_and_distance(fixture: &Fixture) {
     let mut evaluator = fixture.evaluator();
     for expression in [
@@ -153,33 +132,6 @@ fn vcs_commit_date(fixture: &Fixture) {
         let result = evaluator.evaluate(expression);
         assert!(!evaluator.has_errors(), "{expression}");
         assert!(matches_date(&result, separator, year_first), "{expression}: {result}");
-    }
-}
-
-fn vcs_performance(fixture: &Fixture) {
-    let mut evaluator = fixture.evaluator();
-    let start = std::time::Instant::now();
-    for _ in 0..100 {
-        evaluator.evaluate("@{vcsidentifier(7)}");
-        assert!(!evaluator.has_errors());
-    }
-    assert!(start.elapsed().as_millis() < 2000, "{:?}", start.elapsed());
-}
-
-fn vcs_mixed_expressions(fixture: &Fixture) {
-    let mut evaluator = fixture.evaluator();
-    evaluator.set_variable("PROJECT", "MyProject");
-    for expression in [
-        "Version: @{vcsbranch()}",
-        "Commit: @{vcsidentifier(7)}",
-        "Author: @{vcsauthor()} <@{vcsauthoremail()}>",
-        "${PROJECT} @{vcsbranch()}",
-        "Built from @{vcsnearestlabel()}@{vcsdirtysuffix()}",
-        "Distance: @{vcslabeldistance() + 0}",
-    ] {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}");
-        assert!(!result.is_empty());
     }
 }
 

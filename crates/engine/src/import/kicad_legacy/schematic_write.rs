@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::drawing_sheet::PageInfo;
 use crate::geom::eda_angle::EdaAngle;
 use crate::libeval::units::format_g;
@@ -21,7 +22,6 @@ use crate::sch::symbol::Symbol;
 use crate::sch::text::Text;
 use crate::settings::color4d::Color4d;
 
-use super::IoError;
 
 const EESCHEMA_VERSION: i32 = 5;
 const SCH_LAYER_ID_COUNT: i32 = 52;
@@ -141,11 +141,11 @@ pub fn write_schematic(screen: &Screen, virtual_page_number: i32, page_count: i3
 }
 
 pub fn save_schematic_file(path: &Path, screen: &Screen) -> Result<(), IoError> {
-    crate::atomic_file::write_text(path, &write_schematic(screen, 1, 1)).map_err(|error| IoError(format!("{}: {error}", path.display())))
+    crate::atomic_file::write_text(path, &write_schematic(screen, 1, 1)).map_err(|error| IoError::new(format!("{}: {error}", path.display())))
 }
 
 fn save_symbol(out: &mut String, symbol: &Symbol) {
-    let reference_text = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.as_str()).unwrap_or("");
+    let reference_text = symbol.fields.iter().find(|field| field.id == FieldId::Reference).map_or("", |field| field.text.text.as_str());
     let name1 = match symbol.instances.first() {
         Some(instance) => to_utf_tilda_text(&instance.reference),
         None if reference_text.is_empty() => to_utf_tilda_text(&symbol.prefix),

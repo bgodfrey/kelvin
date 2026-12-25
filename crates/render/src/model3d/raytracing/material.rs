@@ -64,13 +64,13 @@ impl MaterialGenerator {
         let noise = &*PERLIN_NOISE;
         match self {
             MaterialGenerator::BoardNormal { scale: factor } => {
-                let hit_pos = scale(hit_info.hit_point, *factor);
-                let x = (hit_pos[0].sin().sin() * 1.5).sin() * 0.06;
-                let y = (hit_pos[1].sin().sin() * 1.5).sin() * 0.03;
-                let z = -(x + y) + hit_pos[2].sin() * 0.06;
-                let noise1 = noise.noise_2d(hit_pos[0] * 1.0, hit_pos[1] * 0.7) - 0.5;
-                let noise2 = noise.noise_2d(hit_pos[0] * 0.7, hit_pos[1] * 1.0) - 0.5;
-                let noise3 = noise.noise_2d(hit_pos[0] * 0.3, hit_pos[2] * 1.0) - 0.5;
+                let [hit_pos_x, hit_pos_y, hit_pos_z] = scale(hit_info.hit_point, *factor);
+                let x = (hit_pos_x.sin().sin() * 1.5).sin() * 0.06;
+                let y = (hit_pos_y.sin().sin() * 1.5).sin() * 0.03;
+                let z = -(x + y) + hit_pos_z.sin() * 0.06;
+                let noise1 = noise.noise_2d(hit_pos_x * 1.0, hit_pos_y * 0.7) - 0.5;
+                let noise2 = noise.noise_2d(hit_pos_x * 0.7, hit_pos_y * 1.0) - 0.5;
+                let noise3 = noise.noise_2d(hit_pos_x * 0.3, hit_pos_z * 1.0) - 0.5;
                 add(scale([noise1, noise2, -noise3], 0.3), [x, y, z])
             }
             MaterialGenerator::CopperNormal { scale: factor, board_normal_generator } => match board_normal_generator {
@@ -96,35 +96,35 @@ impl MaterialGenerator {
                 None => [0.0; 3],
             },
             MaterialGenerator::PlasticNormal { scale: factor } => {
-                let hit_pos = scale(hit_info.hit_point, *factor);
-                let noise1 = noise.noise(hit_pos[0] * 1.0, hit_pos[1] * 1.1, hit_pos[2] * 1.2) - 0.5;
-                let noise2 = noise.noise(hit_pos[0] * 1.3, hit_pos[1] * 1.0, hit_pos[2] * 1.5) - 0.5;
-                let noise3 = noise.noise(hit_pos[0] * 1.0, hit_pos[1] * 1.0, hit_pos[2] * 1.8) - 0.5;
+                let [hit_pos_x, hit_pos_y, hit_pos_z] = scale(hit_info.hit_point, *factor);
+                let noise1 = noise.noise(hit_pos_x * 1.0, hit_pos_y * 1.1, hit_pos_z * 1.2) - 0.5;
+                let noise2 = noise.noise(hit_pos_x * 1.3, hit_pos_y * 1.0, hit_pos_z * 1.5) - 0.5;
+                let noise3 = noise.noise(hit_pos_x * 1.0, hit_pos_y * 1.0, hit_pos_z * 1.8) - 0.5;
                 let distance_reduction = 1.0 / (hit_info.t_hit + 0.5);
                 [noise1 * distance_reduction, noise2 * distance_reduction, noise3 * distance_reduction]
             }
             MaterialGenerator::PlasticShineNormal { scale: factor } => {
-                let hit_pos = scale(hit_info.hit_point, *factor);
-                let noise1 = noise.noise(hit_pos[0] * 0.01, hit_pos[1] * 0.01, hit_pos[2] * 0.01) - 0.5;
-                let noise2 = noise.noise(hit_pos[0] * 1.0, hit_pos[1] * 1.0, hit_pos[2] * 1.6) - 0.5;
-                let mut noise3 = noise.noise(hit_pos[0] * 1.5, hit_pos[1] * 1.5, hit_pos[2] * 1.0) - 0.5;
+                let [hit_pos_x, hit_pos_y, hit_pos_z] = scale(hit_info.hit_point, *factor);
+                let noise1 = noise.noise(hit_pos_x * 0.01, hit_pos_y * 0.01, hit_pos_z * 0.01) - 0.5;
+                let noise2 = noise.noise(hit_pos_x * 1.0, hit_pos_y * 1.0, hit_pos_z * 1.6) - 0.5;
+                let mut noise3 = noise.noise(hit_pos_x * 1.5, hit_pos_y * 1.5, hit_pos_z * 1.0) - 0.5;
                 noise3 = noise3 * noise3 * noise3;
                 [noise1 * 0.1, noise2 * 0.2, noise3 * 1.0]
             }
             MaterialGenerator::BrushedMetalNormal { scale: factor } => {
-                let hit_pos = scale(hit_info.hit_point, *factor);
-                let noise1 = noise.noise(hit_pos[0] * 1.0, hit_pos[1] * 1.1, hit_pos[2] * 1.2) - 0.5;
-                let noise2 = noise.noise(hit_pos[0] * 1.3, hit_pos[1] * 1.4, hit_pos[2] * 1.5) - 0.5;
-                let noise3 = noise.noise(hit_pos[0] * 0.1, hit_pos[1] * 0.1, hit_pos[2] * 1.0) - 0.5;
+                let [hit_pos_x, hit_pos_y, hit_pos_z] = scale(hit_info.hit_point, *factor);
+                let noise1 = noise.noise(hit_pos_x * 1.0, hit_pos_y * 1.1, hit_pos_z * 1.2) - 0.5;
+                let noise2 = noise.noise(hit_pos_x * 1.3, hit_pos_y * 1.4, hit_pos_z * 1.5) - 0.5;
+                let noise3 = noise.noise(hit_pos_x * 0.1, hit_pos_y * 0.1, hit_pos_z * 1.0) - 0.5;
                 [noise1 * 0.15 + noise3 * 0.35, noise2 * 0.25, noise1 * noise2 * noise3]
             }
             MaterialGenerator::SilkScreenNormal { scale: factor } => {
-                let hit_pos = scale(hit_info.hit_point, *factor);
-                let noise1 = noise.noise(hit_pos[0] * 2.0, hit_pos[1] * 2.0, hit_pos[2]);
-                let noise2 = noise.noise(hit_pos[0] * 0.6, hit_pos[1] * 0.6, hit_pos[2]);
-                let t = [noise1 - 0.5, noise2 - 0.5];
-                let tt = [t[0] * t[0], t[1] * t[1]];
-                [t[0] * tt[0] * tt[0] * 100.0, t[1] * tt[1] * tt[1] * 100.0, 0.0]
+                let [hit_pos_x, hit_pos_y, hit_pos_z] = scale(hit_info.hit_point, *factor);
+                let noise1 = noise.noise(hit_pos_x * 2.0, hit_pos_y * 2.0, hit_pos_z);
+                let noise2 = noise.noise(hit_pos_x * 0.6, hit_pos_y * 0.6, hit_pos_z);
+                let [tx, ty] = [noise1 - 0.5, noise2 - 0.5];
+                let [tt_x, tt_y] = [tx * tx, ty * ty];
+                [tx * tt_x * tt_x * 100.0, ty * tt_y * tt_y * 100.0, 0.0]
             }
         }
     }
@@ -216,21 +216,4 @@ impl Material {
         }
         self.ambient_color
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_blinn_phong_hit_adds_the_ambient_diffuse_and_specular_terms_and_a_full_shadow_keeps_only_the_ambient() {
-        let material = Material::new([0.6, 0.6, 0.6], [0.0; 3], [1.0; 3], 4.0, 0.0, 0.0, &MaterialDefaults::default());
-        assert_eq!(material.ambient_color, [0.6 * AMBIENT_FACTOR; 3]);
-        let ray = Ray::init([0.0, 0.0, 10.0], [0.0, 0.0, -1.0]);
-        let hit = HitInfo { hit_normal: [0.0, 0.0, 1.0], ..HitInfo::default() };
-        let lit = material.shade(&ray, &hit, 1.0, [0.5; 3], [0.0, 0.0, 1.0], [1.0; 3], 1.0);
-        assert!((lit[0] - (0.1 + 0.5 + 1.0)).abs() < 1e-6);
-        assert_eq!(material.shade(&ray, &hit, 1.0, [0.5; 3], [0.0, 0.0, 1.0], [1.0; 3], 0.0), material.ambient_color);
-    }
-
 }

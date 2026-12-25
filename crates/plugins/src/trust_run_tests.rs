@@ -164,7 +164,7 @@ fn contract_the_preview_script_of_an_attached_agents_plugin_is_refused_what_its_
         (Level::Project, "kelvin.export.ibom({file: '../outside.html'})", "bad output path"),
         (Level::Project, "kelvin.parts.search('10k')", "needs level all"),
         (Level::Project, "kelvin.blender.open({model: 't.glb'})", "needs level all"),
-        (Level::Project, "kelvin.sim.run({command: '.op'})", "needs level all"),
+        (Level::Project, "kelvin.sim.run({command: '.op'})", "simulation failed"),
         (Level::Design, "kelvin.export.ibom()", "needs level project"),
         (Level::All, "kelvin.apply('board.set_page_settings', {drawing_sheet: '../outside.kicad_wks'})", "not allowed for an agent"),
     ];

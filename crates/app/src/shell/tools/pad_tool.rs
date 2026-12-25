@@ -51,6 +51,16 @@ pub struct PadTool {
     clicks: Vec<Kiid>,
 }
 
+impl PadTool {
+    pub(super) fn action(&self) -> Option<Action> {
+        match self.mode {
+            Mode::Place { .. } => Some(Action::PlacePad),
+            Mode::Anchor => Some(Action::PlaceAnchor),
+            Mode::Renumber(_) => None,
+        }
+    }
+}
+
 fn state_of(s: &mut State) -> Option<&mut PadTool> {
     match &mut s.tools.active {
         Some(Active::Pad(tool)) => Some(tool),
@@ -320,8 +330,8 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
                     shape = draw(shape, &polygon, fill, ink);
                 }
                 if let Some(label) = numbered {
-                    let at = to_screen(pad.pos);
-                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(radius::KEYCAP).fill(c.accent).pin(Some(at[0] - 10.0), Some(at[1] - 30.0), None, None).child(text(label.clone()).font(ty::LABEL_STRONG).color(c.accent_ink)));
+                    let [at_x, at_y] = to_screen(pad.pos);
+                    labels.push(row().key(format!("pad-label-{}", pad.uuid)).px(5.0).h(16.0).items_center().radius(radius::KEYCAP).fill(c.accent).pin(Some(at_x - 10.0), Some(at_y - 30.0), None, None).child(text(label).font(ty::LABEL_STRONG).color(c.accent_ink)));
                 }
             }
         }
@@ -335,18 +345,18 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
 pub fn status(s: &State, tool: &PadTool) -> String {
     match &tool.mode {
         Mode::Place { .. } => {
-            let name = s.keymap.binding(Action::PlacePad).name.trim_end_matches("...").to_owned();
+            let name = s.keymap.binding(Action::PlacePad).name.trim_end_matches("...");
             match &tool.ghost {
                 Some(ghost) if !ghost.number.is_empty() => format!("{name} · pad {} · click to place · Esc ends", ghost.number),
                 _ => format!("{name} · click to place · Esc ends"),
             }
         }
         Mode::Anchor => {
-            let name = s.keymap.binding(Action::PlaceAnchor).name.trim_end_matches("...").to_owned();
+            let name = s.keymap.binding(Action::PlaceAnchor).name.trim_end_matches("...");
             format!("{name} · click the new anchor · Esc ends")
         }
         Mode::Renumber(numbering) => {
-            let name = s.keymap.binding(Action::EnumeratePads).name.trim_end_matches("...").to_owned();
+            let name = s.keymap.binding(Action::EnumeratePads).name.trim_end_matches("...");
             format!("{name} · click pad {} · double-click finishes · Esc cancels all", sequence(numbering, &tool.clicks).next)
         }
     }

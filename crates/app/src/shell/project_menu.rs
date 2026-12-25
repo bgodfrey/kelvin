@@ -74,13 +74,17 @@ pub fn rows(s: &State) -> Vec<Row> {
 }
 
 pub fn toggle(s: &mut State) {
-    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(ANCHOR)) {
+    toggle_at(s, ANCHOR);
+}
+
+pub fn toggle_at(s: &mut State, anchor: &'static str) {
+    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor)) {
         s.palette.menu = None;
         return;
     }
     s.manager.load_recent();
     s.pcb_layouts = super::layouts::siblings(s).into();
-    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows: rows(s), open: None, open_sub: None, clear: None, anchor: Some(ANCHOR) });
+    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows: rows(s), open: None, open_sub: None, clear: None, anchor: Some(anchor) });
 }
 
 pub fn entry(s: &State, project: &Project, key: String, height: f32) -> El {
@@ -117,7 +121,7 @@ pub fn entry(s: &State, project: &Project, key: String, height: f32) -> El {
         .items_center()
         .radius(radius::SHEET_ROW)
         .role("menuitem")
-        .label(project.title.clone())
+        .label(&project.title)
         .checked(project.active)
         .focusable(true)
         .focus_fill(c.hover)
@@ -132,7 +136,7 @@ pub fn entry(s: &State, project: &Project, key: String, height: f32) -> El {
             workspace::show(s, index);
         })
         .child(el().w(16.0).children(project.active.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
-        .child(Cut::Middle.text(project.title.clone()).font(ty::BODY).color(c.ink).min_w(0.0).shrink())
+        .child(Cut::Middle.text(&project.title).font(ty::BODY).color(c.ink).min_w(0.0).shrink())
         .children(dot.map(|fill| el().size(size::DOT, size::DOT).radius(radius::FULL).fill(fill).a11y_hidden()))
         .child(spacer())
         .children(project.note.clone().map(|note| text(note).font(ty::FIGURE).color(c.ink_muted)))

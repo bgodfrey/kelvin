@@ -77,7 +77,7 @@ fn copper_props_compare(a: &CopperLayerProps, b: &CopperLayerProps) -> i32 {
     test_opt!(a.zone_connection, b.zone_connection, 0);
     test_opt!(a.thermal_spoke_width, b.thermal_spoke_width, 0);
     if a.thermal_spoke_angle.is_some() != b.thermal_spoke_angle.is_some() {
-        return a.thermal_spoke_angle.is_some() as i32 - b.thermal_spoke_angle.is_some() as i32;
+        return i32::from(a.thermal_spoke_angle.is_some()) - i32::from(b.thermal_spoke_angle.is_some());
     }
     let (angle_a, angle_b) = (a.thermal_spoke_angle.map_or(0.0, |x| x.degrees()), b.thermal_spoke_angle.map_or(0.0, |x| x.degrees()));
     if (angle_a - angle_b).abs() > 0.001 {
@@ -119,7 +119,7 @@ fn mask_props_compare(a: &MaskProps, b: &MaskProps) -> i32 {
     test_opt!(a.solder_mask_margin, b.solder_mask_margin, 0);
     test_opt!(a.solder_paste_margin, b.solder_paste_margin, 0);
     if a.solder_paste_margin_ratio.is_some() != b.solder_paste_margin_ratio.is_some() {
-        return a.solder_paste_margin_ratio.is_some() as i32 - b.solder_paste_margin_ratio.is_some() as i32;
+        return i32::from(a.solder_paste_margin_ratio.is_some()) - i32::from(b.solder_paste_margin_ratio.is_some());
     }
     let (ratio_a, ratio_b) = (a.solder_paste_margin_ratio.unwrap_or(0.0), b.solder_paste_margin_ratio.unwrap_or(0.0));
     if (ratio_a - ratio_b).abs() > 0.0001 {
@@ -155,7 +155,7 @@ fn post_machining_compare(a: &PostMachining, b: &PostMachining) -> i32 {
 fn padstack_compare(a: &Padstack, b: &Padstack) -> i32 {
     test!(mode_index(a.mode), mode_index(b.mode));
     if a.layer_set != b.layer_set {
-        return (a.layer_set.seq().cmp(&b.layer_set.seq()) == Ordering::Less) as i32;
+        return i32::from(a.layer_set.seq().cmp(b.layer_set.seq()) == Ordering::Less);
     }
     test!(ki_round(a.orientation.degrees() * 10.0), ki_round(b.orientation.degrees() * 10.0));
     let diff = mask_props_compare(&mask_props(a, true), &mask_props(b, true));
@@ -167,7 +167,7 @@ fn padstack_compare(a: &Padstack, b: &Padstack) -> i32 {
         return diff;
     }
     test!(crate::properties::acc_pcb::unconnected_mode_value(a.unconnected_layer_mode), crate::properties::acc_pcb::unconnected_mode_value(b.unconnected_layer_mode));
-    test!(a.custom_shape_in_zone_convexhull as i32, b.custom_shape_in_zone_convexhull as i32);
+    test!(i32::from(a.custom_shape_in_zone_convexhull), i32::from(b.custom_shape_in_zone_convexhull));
     for (x, y) in [(&a.drill, &b.drill), (&a.secondary_drill, &b.secondary_drill), (&a.tertiary_drill, &b.tertiary_drill)] {
         let diff = drill_props_compare(x, y);
         if diff != 0 {

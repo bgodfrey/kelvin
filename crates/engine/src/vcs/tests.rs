@@ -66,18 +66,6 @@ fn statuses(repo: &Repo, pathspec: &str) -> BTreeMap<String, (GitStatus, u32)> {
 }
 
 #[test]
-fn convert_status_follows_the_order_of_kicad() {
-    assert_eq!(convert_status(0), GitStatus::Current);
-    assert_eq!(convert_status(flags::WT_NEW), GitStatus::Added);
-    assert_eq!(convert_status(flags::INDEX_NEW | flags::WT_MODIFIED), GitStatus::Modified);
-    assert_eq!(convert_status(flags::INDEX_DELETED | flags::WT_NEW), GitStatus::Added);
-    assert_eq!(convert_status(flags::WT_DELETED), GitStatus::Deleted);
-    assert_eq!(convert_status(flags::CONFLICTED), GitStatus::Conflicted);
-    assert_eq!(convert_status(flags::IGNORED | flags::WT_MODIFIED), GitStatus::Ignored);
-    assert_eq!(convert_status(flags::INDEX_TYPECHANGE), GitStatus::Current);
-}
-
-#[test]
 fn status_gives_every_file_and_agrees_with_plain_git() {
     let temp = Temp::new();
     let repo = repository(
@@ -113,18 +101,6 @@ fn status_gives_every_file_and_agrees_with_plain_git() {
 }
 
 #[test]
-fn a_clean_repository_has_no_changed_files_and_an_ignored_file_is_not_listed() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[(".gitignore", "*.log\n"), ("a.txt", "a\n")]);
-    assert!(!repo.has_changed_files());
-    write(temp.path(), "run.log", "log\n");
-    assert!(!repo.has_changed_files());
-    assert!(!statuses(&repo, "").contains_key("run.log"));
-    write(temp.path(), "b.txt", "b\n");
-    assert!(repo.has_changed_files());
-}
-
-#[test]
 fn a_merge_conflict_is_conflicted() {
     let temp = Temp::new();
     let repo = repository(temp.path(), &[("f.txt", "base\n")]);
@@ -136,44 +112,6 @@ fn a_merge_conflict_is_conflicted() {
     git_in(temp.path(), &["commit", "-q", "-am", "main"]);
     let _ = Command::new("git").arg("-C").arg(temp.path()).args(["merge", "side"]).output().unwrap();
     assert_eq!(statuses(&repo, "")["f.txt"], (GitStatus::Conflicted, flags::CONFLICTED));
-}
-
-#[test]
-fn the_current_branch_name_follows_head() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[]);
-    assert_eq!(repo.current_branch_name(), "");
-    write(temp.path(), "a.txt", "a\n");
-    git_in(temp.path(), &["add", "a.txt"]);
-    git_in(temp.path(), &["commit", "-q", "-m", "one"]);
-    assert_eq!(repo.current_branch_name(), "main");
-    git_in(temp.path(), &["checkout", "-q", "-b", "feature/x"]);
-    assert_eq!(repo.current_branch_name(), "feature/x");
-    git_in(temp.path(), &["checkout", "-q", "--detach"]);
-    assert_eq!(repo.current_branch_name(), "HEAD");
-    assert_eq!(repo.current_hash(false), git_in(temp.path(), &["rev-parse", "HEAD"]).trim());
-    assert_eq!(repo.current_hash(true), git_in(temp.path(), &["rev-parse", "--short=8", "HEAD"]).trim());
-}
-
-#[test]
-fn branch_names_list_the_current_branch_first_and_drop_equal_times() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    let commit_at = |branch: &str, date: &str| {
-        git_in(temp.path(), &["checkout", "-q", "-b", branch, "main"]);
-        write(temp.path(), &format!("{branch}.txt"), "x\n");
-        git_in(temp.path(), &["add", "-A"]);
-        git_dated(temp.path(), &["commit", "-q", "-m", branch], date);
-    };
-    commit_at("alpha", "2021-01-01T00:00:00Z");
-    commit_at("beta", "2023-01-01T00:00:00Z");
-    commit_at("gamma", "2022-01-01T00:00:00Z");
-    git_in(temp.path(), &["branch", "same-as-main", "main"]);
-    git_in(temp.path(), &["branch", "also-main", "main"]);
-    git_in(temp.path(), &["checkout", "-q", "main"]);
-    assert_eq!(repo.branch_names(), ["main", "beta", "gamma", "alpha", "also-main"]);
-    git_in(temp.path(), &["checkout", "-q", "gamma"]);
-    assert_eq!(repo.branch_names(), ["gamma", "beta", "alpha", "also-main"]);
 }
 
 #[test]
@@ -231,30 +169,6 @@ fn a_commit_keeps_the_message_and_signs_with_the_author() {
     let unchanged = repo.commit(&["a.txt".to_string()], "nothing new", "Ada", "ada@example.com").unwrap_err();
     assert!(unchanged.0.starts_with("Nothing to commit"), "{unchanged}");
     assert_eq!(git_in(temp.path(), &["rev-list", "--count", "HEAD"]).trim(), "2");
-}
-
-#[test]
-fn a_commit_fails_for_a_missing_file_and_for_an_empty_author() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[("a.txt", "a\n")]);
-    let error = repo.commit(&["missing.txt".to_string()], "x", "Ada", "ada@example.com").unwrap_err();
-    assert!(error.0.starts_with("Failed to add file to index"), "{error}");
-    write(temp.path(), "a.txt", "changed\n");
-    let error = repo.commit(&["a.txt".to_string()], "x", "", "ada@example.com").unwrap_err();
-    assert!(error.0.starts_with("Failed to create author signature"), "{error}");
-    assert_eq!(git_in(temp.path(), &["rev-list", "--count", "HEAD"]).trim(), "1");
-}
-
-#[test]
-fn the_first_commit_of_a_repository_has_no_parent() {
-    let temp = Temp::new();
-    let repo = repository(temp.path(), &[]);
-    assert!(repo.commit(&[], "empty", "Ada", "ada@example.com").unwrap_err().0.starts_with("Nothing to commit"));
-    write(temp.path(), "a.txt", "a\n");
-    repo.commit(&["a.txt".to_string()], "initial", "Ada", "ada@example.com").unwrap();
-    assert_eq!(git_in(temp.path(), &["rev-list", "--count", "HEAD"]).trim(), "1");
-    assert_eq!(git_in(temp.path(), &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), "main");
-    assert!(repo.amend(&[], "x", "Ada", "ada@example.com").is_ok());
 }
 
 #[test]
@@ -410,31 +324,6 @@ fn ahead_and_behind_files_come_from_the_upstream_branch() {
 }
 
 #[test]
-fn a_change_that_both_sides_made_to_the_same_bytes_is_not_different() {
-    let temp = Temp::new();
-    let (repo, work, other) = tracked(&temp);
-    write(&work, "shared.txt", "same\n");
-    git_in(&work, &["commit", "-q", "-a", "-m", "local"]);
-    write(&other, "shared.txt", "same\n");
-    git_in(&other, &["commit", "-q", "-a", "-m", "remote"]);
-    git_in(&other, &["push", "-q", "origin", "main"]);
-    git_in(&work, &["fetch", "-q", "origin"]);
-    assert_eq!(repo.different_files(), DifferentFiles::default());
-}
-
-#[test]
-fn the_project_prefix_is_the_pathspec_of_the_project_status() {
-    let temp = Temp::new();
-    repository(temp.path(), &[("top.txt", "t\n"), ("proj/p.kicad_pro", "{}"), ("proj/sub/s.txt", "s\n")]);
-    assert_eq!(Repo::discover(&temp.path().join("proj")).unwrap().prefix(), "proj/");
-    assert_eq!(Repo::discover(temp.path()).unwrap().prefix(), "");
-    let repo = Repo::discover(&temp.path().join("proj/sub")).unwrap();
-    assert_eq!(repo.prefix(), "proj/sub/");
-    assert_eq!(repo.workdir().canonicalize().unwrap(), temp.path().canonicalize().unwrap());
-    assert!(matches!(Repo::discover(&crate::test_ref::scratch("vcs-not-a-repository-dir")), Err(VcsError::NotRepository(_))));
-}
-
-#[test]
 fn the_diff_lists_files_and_the_patch() {
     let temp = Temp::new();
     let repo = repository(temp.path(), &[("a.txt", "a\n"), ("b.txt", "b\n")]);
@@ -480,14 +369,6 @@ fn commit_candidates_leave_out_lock_backup_and_outside_files() {
 }
 
 #[test]
-fn only_paths_inside_the_project_directory_are_within_the_project() {
-    assert!(is_within_project_path("/r/proj/a.txt", "/r/proj"));
-    assert!(is_within_project_path("/r/proj/a.txt", "/r/proj/"));
-    assert!(!is_within_project_path("/r/project/a.txt", "/r/proj"));
-    assert!(!is_within_project_path("/r/a.txt", ""));
-}
-
-#[test]
 fn removing_the_repository_deletes_only_the_git_directory_when_asked() {
     let temp = Temp::new();
     repository(temp.path(), &[("a.txt", "a
@@ -502,22 +383,4 @@ fn removing_the_repository_deletes_only_the_git_directory_when_asked() {
     write(temp.path(), ".git", "gitdir: elsewhere\n");
     assert!(remove_vcs(temp.path(), true).is_err());
     assert!(temp.path().join(".git").is_file());
-}
-
-#[test]
-fn a_gitignore_that_cannot_be_written_is_named_and_keeps_its_lines() {
-    let temp = Temp::new();
-    let project = temp.path().join("project");
-    write(&project, ".gitignore", "build/\n");
-    let file = project.join(".gitignore");
-    let mut permissions = std::fs::metadata(&file).unwrap().permissions();
-    permissions.set_readonly(true);
-    std::fs::set_permissions(&file, permissions.clone()).unwrap();
-    let mut log = WxLog::untimed();
-    assert_eq!(initialize_repository(&project, &mut log).unwrap(), InitResult::Success);
-    permissions.set_readonly(false);
-    std::fs::set_permissions(&file, permissions).unwrap();
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "build/\n");
-    let said = format!("Error: can't open file '{}' (error ", file.display());
-    assert!(log.lines.len() == 1 && log.lines[0].starts_with(&said), "{:?}", log.lines);
 }

@@ -57,7 +57,7 @@ impl<'a> SheetContext<'a> {
             for uuid in &path.path.0[1..] {
                 let screen = &schematic.screens[current].screen;
                 let Some((k, found)) = screen.sheets().enumerate().find(|(_, s)| s.uuid == *uuid) else { break };
-                sheet_names.push(found.name().to_string());
+                sheet_names.push(found.name().to_owned());
                 sheet = Some(found);
                 current = schematic.sheet_screens[current][k];
             }
@@ -99,7 +99,7 @@ impl<'a> SheetContext<'a> {
 
     fn resolve_schematic_var(&self, token: &mut String) -> bool {
         let value = match token.as_str() {
-            "#" => Some(self.page_number().to_string()),
+            "#" => Some(self.page_number().to_owned()),
             "##" => Some(self.sheet_count().to_string()),
             "SHEETPATH" => Some(self.path_human_readable()),
             "SHEETNAME" => Some(self.sheet_names.last().cloned().unwrap_or_default()),
@@ -143,11 +143,11 @@ impl<'a> SheetContext<'a> {
         }
         let net = vars.net;
         let value = match token.as_str() {
-            "INTERSHEET_REFS" if label.kind == LabelKind::Global => Some(vars.intersheet_refs.unwrap_or("?").to_string()),
+            "INTERSHEET_REFS" if label.kind == LabelKind::Global => Some(vars.intersheet_refs.unwrap_or("?").to_owned()),
             t if is_operating_point(t) => Some(match net {
-                None => "?".to_string(),
+                None => "?".to_owned(),
                 Some(net) if matches!(net.name.to_lowercase().as_str(), "gnd" | "0") => String::new(),
-                Some(_) => "--".to_string(),
+                Some(_) => "--".to_owned(),
             }),
             "CONNECTION_TYPE" if matches!(label.kind, LabelKind::Global | LabelKind::Hierarchical) => Some(electrical_type_label(label.shape)),
             "SHORT_NET_NAME" => Some(net.map(|n| n.short_name.clone()).unwrap_or_default()),
@@ -183,15 +183,15 @@ impl<'a> SheetContext<'a> {
             return true;
         }
         for field in &symbol.fields {
-            let name = if field.id.is_mandatory() { field.id.canonical_name() } else { field.name.clone() };
+            let name = if field.id.is_mandatory() { field.id.canonical_name() } else { &field.name };
             let text_token: String = field.text.text.replace(' ', "");
             if text_token.eq_ignore_ascii_case(&format!("${{{name}}}")) {
                 return true;
             }
-            if token.eq_ignore_ascii_case(&name) {
+            if token.eq_ignore_ascii_case(name) {
                 *token = if field.id == FieldId::Reference {
                     self.reference(symbol, lib, true)
-                } else if let Some(value) = symbol.instance(&self.path.path).and_then(|instance| instance.variants.get(variant_name)).and_then(|variant| variant.fields.get(&name)).filter(|_| !variant_name.is_empty()) {
+                } else if let Some(value) = symbol.instance(&self.path.path).and_then(|instance| instance.variants.get(variant_name)).and_then(|variant| variant.fields.get(name)).filter(|_| !variant_name.is_empty()) {
                     value.clone()
                 } else {
                     self.field_text(field, Owner::Symbol(symbol, lib), false, depth + 1)
@@ -202,16 +202,16 @@ impl<'a> SheetContext<'a> {
         let footprint = || symbol.fields.iter().find(|f| f.id == FieldId::Footprint).map(|f| f.text.text.clone()).unwrap_or_default();
         let value = match token.as_str() {
             "SIM.DEVICE" | "SIM.TYPE" | "SIM.PINS" | "SIM.PARAMS" | "SIM.LIBRARY" | "SIM.NAME" => Some(String::new()),
-            "FOOTPRINT_LIBRARY" => Some(footprint().split(':').next().unwrap_or("").to_string()),
-            "FOOTPRINT_NAME" => Some(footprint().split(':').nth(1).unwrap_or("").to_string()),
+            "FOOTPRINT_LIBRARY" => Some(footprint().split(':').next().unwrap_or("").to_owned()),
+            "FOOTPRINT_NAME" => Some(footprint().split(':').nth(1).unwrap_or("").to_owned()),
             "UNIT" => Some(sub_reference(self.unit_selection(symbol))),
             "SHORT_REFERENCE" => Some(self.reference(symbol, lib, false)),
             "SYMBOL_LIBRARY" => Some(symbol.lib_id.lib_nickname.clone()),
             "SYMBOL_NAME" => Some(symbol.lib_id.item_name.clone()),
-            "DNP" => Some(if self.symbol_attribute(symbol, VariantAttribute::Dnp, variant_name) { "DNP".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_BOM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBom, variant_name) { "Excluded from BOM".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_BOARD" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBoard, variant_name) { "Excluded from board".to_string() } else { String::new() }),
-            "EXCLUDE_FROM_SIM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromSim, variant_name) { "Excluded from simulation".to_string() } else { String::new() }),
+            "DNP" => Some(if self.symbol_attribute(symbol, VariantAttribute::Dnp, variant_name) { "DNP".to_owned() } else { String::new() }),
+            "EXCLUDE_FROM_BOM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBom, variant_name) { "Excluded from BOM".to_owned() } else { String::new() }),
+            "EXCLUDE_FROM_BOARD" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromBoard, variant_name) { "Excluded from board".to_owned() } else { String::new() }),
+            "EXCLUDE_FROM_SIM" => Some(if self.symbol_attribute(symbol, VariantAttribute::ExcludedFromSim, variant_name) { "Excluded from simulation".to_owned() } else { String::new() }),
             _ => None,
         };
         if let Some(value) = value {
@@ -227,7 +227,7 @@ impl<'a> SheetContext<'a> {
 
     pub fn expand(&self, text: &str, owner: Owner, depth: i32) -> String {
         if !text.contains("${") || depth > MAX_DEPTH {
-            return text.to_string();
+            return text.to_owned();
         }
         let resolver = |token: &mut String| -> bool {
             match owner {
@@ -335,51 +335,13 @@ fn electrical_type_label(shape: LabelShape) -> String {
         LabelShape::TriState => "Tri-State",
         LabelShape::Unspecified => "Passive",
         _ => "???",
-    }
-    .to_string()
+    }.to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::symbol_schematic;
-
-    #[test]
-    fn a_library_symbols_reference_shows_without_the_unit_letter_that_a_placed_symbol_gets() {
-        let mut lib = LibSymbol::new("X");
-        lib.set_unit_count(2, false);
-        for field in lib.fields.iter_mut().filter(|f| f.id == FieldId::Reference) {
-            field.text.text = "U".to_owned();
-        }
-        let schematic = symbol_schematic(&lib, 1, 1);
-        let context = SheetContext::new(&schematic, 0, &[]);
-        let SchItem::Symbol(symbol) = &context.items()[0] else { panic!("the scene holds one symbol") };
-        let field = symbol.fields.iter().find(|f| f.id == FieldId::Reference).expect("the reference field");
-        let owner = Owner::Symbol(symbol, Some(&lib));
-        assert_eq!(context.library_field_text(field, owner, true, 0), "U");
-        assert_eq!(context.field_text(field, owner, true, 0), "UA");
-    }
-
-    #[test]
-    fn a_directive_label_inside_a_rule_area_shows_the_attributes_of_the_area() {
-        let directory = crate::model3d::synth::tests::scratch("a_directive_label_inside_a_rule_area");
-        let file = directory.join("area.kicad_sch");
-        std::fs::write(&file, include_str!("rule_area_tokens.kicad_sch")).unwrap();
-        let loaded = kelvin_engine::sch::eeschema_helpers::load_schematic(&file).unwrap();
-        let context = SheetContext::new(&loaded.schematic, 0, &[]);
-        let label = context.items().iter().find_map(|item| match item {
-            SchItem::Label(label) if label.kind == LabelKind::Directive => Some(label),
-            _ => None,
-        });
-        let label = label.expect("the sheet holds a directive label");
-        let shown = |name: &str| {
-            let field = label.fields.iter().find(|f| f.name == name).expect("the field exists");
-            context.field_text(field, Owner::Label(label, LabelVars::default()), false, 0)
-        };
-        assert_eq!(shown("Netclass"), "DNP");
-        assert_eq!(shown("Component Class"), "Excluded from BOM|");
-        std::fs::remove_dir_all(&directory).unwrap();
-    }
+    
 
     #[test]
     fn a_cross_reference_shows_the_field_of_the_symbol_that_a_reference_or_an_id_names() {

@@ -101,28 +101,3 @@ fn accepting_a_dry_run_across_drafts_survives_an_aborted_accept() {
     assert_eq!(engine.design().pcb().tracks.len(), 1);
     assert_eq!(engine.query("board.autoroute_failed", &json!({"run_id":id})).unwrap()["historical"], json!(true));
 }
-
-#[test]
-fn the_descriptions_of_the_arguments_are_the_ones_in_the_docs_page() {
-    let page = include_str!("../../../../../docs/ax/autoroute.md");
-    let table = page.split_once("| Argument | Default | Meaning |\n| --- | --- | --- |\n").unwrap().1;
-    let expected = AUTOROUTE
-        .args
-        .iter()
-        .map(|arg| format!("| `{}` | `{}` | {} |\n", arg.name, arg.default.unwrap_or("none"), arg.description))
-        .collect::<String>();
-    assert_eq!(table, expected);
-}
-
-#[test]
-fn a_search_setting_the_caller_gave_stays_marked_and_the_mark_cannot_be_forged() {
-    let given = |args: serde_json::Value| {
-        let args = parse(&args).unwrap();
-        (caller_set(&args, "shove"), caller_set(&args, "plane_cost"))
-    };
-    assert_eq!(given(json!({})), (false, false));
-    assert_eq!(given(json!({"shove":false})), (true, false));
-    assert_eq!(given(json!({"shove":null,"plane_cost":true,"preset":"thorough"})), (false, true));
-    let forged = parse(&json!({"caller_set":["shove"]})).unwrap_err();
-    assert!(format!("{forged:?}").contains("caller_set"), "{forged:?}");
-}

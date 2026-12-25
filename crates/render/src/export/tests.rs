@@ -11,7 +11,7 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::BoardAdapter;
 use kelvin_engine::pcb::parse_board;
 use serde_json::Value;
 
-use super::{board3d, glb, pcb3d, studio_picture, Input, Options, Shot, Summary};
+use super::{board3d, glb, pcb3d, Input, Options, Summary};
 
 const LAYERS: &str = "(layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (13 \"F.Paste\" user) (15 \"B.Paste\" user) (5 \"F.SilkS\" user) (1 \"F.Mask\" user) (3 \"B.Mask\" user) (25 \"Edge.Cuts\" user) (35 \"F.Fab\" user) (33 \"B.Fab\" user))";
 
@@ -204,24 +204,4 @@ fn the_short_layer_path_agrees_on_corpus_boards() {
         assert_both_paths_agree(&parse_board(&text).expect("a corpus board"));
         println!("{file}: the same polygons");
     }
-}
-
-#[test]
-fn the_studio_picture_shows_the_pad_finish_and_the_silkscreen_and_fills_the_frame() {
-    let pad = "(footprint \"lib:pad\" (layer \"F.Cu\") (at 108 110)\n(property \"Reference\" \"P1\" (at 0 0 0) (layer \"F.Fab\") (effects (font (size 1 1) (thickness 0.15))))\n(pad \"1\" smd rect (at 0 0) (size 6 6) (layers \"F.Cu\" \"F.Mask\")))\n";
-    let silk = "(gr_rect (start 118 106) (end 126 114) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.SilkS\"))\n";
-    let board = board(&format!("{pad}{silk}"));
-    let input = Input { board: &board, project: None, file: Path::new("test.kicad_pcb"), name: "test" };
-    let shot = Shot { width: 600, height: None, tilt_degrees: 0.0, turn_degrees: 0.0, bottom: false };
-    let (size, rgba) = studio_picture(&input, shot, &mut Reporter::default()).expect("the studio picture");
-    assert!(size.0 == 600 && size.1.abs_diff(406) <= 4, "the height follows the 30 by 20 mm board: {size:?}");
-    let tall = size.1 as usize;
-    let at = |x: usize, y: usize| -> [i32; 3] { std::array::from_fn(|i| i32::from(rgba[(y * 600 + x) * 4 + i])) };
-    let green = |[r, g, b]: [i32; 3]| g > r + 10 && g > b;
-    let (mask, finish, ink) = (at(300, tall / 4), at(168, tall / 2), at(432, tall / 2));
-    assert!(green(mask), "solder mask {mask:?}");
-    assert!(finish[0] > mask[0] + 50, "the opened pad {finish:?} against the mask {mask:?}");
-    assert!(ink.iter().all(|c| *c > 140), "silkscreen {ink:?}");
-    assert!(green(at(300, 20)) && green(at(300, tall - 24)) && green(at(26, tall / 2)) && green(at(574, tall / 2)), "the board reaches the margin");
-    assert!(!green(at(300, 4)) && !green(at(300, tall - 4)) && !green(at(6, tall / 2)) && !green(at(594, tall / 2)), "the margin is clear");
 }

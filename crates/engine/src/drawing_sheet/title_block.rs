@@ -146,28 +146,3 @@ impl TitleBlock {
         *token != format!("${{{original}}}")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clock_formats_like_wx_date_time() {
-        let clock = Clock::from_unix_seconds(1_794_000_000);
-        assert_eq!(clock.date, "2026-11-06");
-        assert_eq!(clock.time_hh_mm_ss, "21h20m00s");
-    }
-
-    #[test]
-    fn comments_resolve_by_digit_and_unknown_tokens_do_not() {
-        let mut block = TitleBlock::default();
-        block.comments[3] = "four".into();
-        let (project, clock) = (ProjectVars::default(), Clock::default());
-        let mut token = "COMMENT4".to_string();
-        assert!(block.text_var_resolver(&mut token, &project, &clock, ExpandFlags::default()));
-        assert_eq!(token, "four");
-        let mut token = "COMMENT0".to_string();
-        assert!(!block.text_var_resolver(&mut token, &project, &clock, ExpandFlags::default()));
-    }
-
-}

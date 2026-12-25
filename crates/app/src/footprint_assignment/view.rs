@@ -43,7 +43,7 @@ fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn
         .px(10.0)
         .gap(6.0)
         .items_center()
-        .help(hint.to_owned())
+        .help(hint)
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
@@ -51,10 +51,10 @@ fn pill(c: &Colors, key: &str, label: &str, hint: &str, on: bool, press: impl Fn
         .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
         .role("button")
         .checked(on)
-        .label(label.to_owned())
+        .label(label)
         .on_press(move |s: &mut State| press(s))
         .child(mark)
-        .child(text(label.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
+        .child(text(label).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(if on { c.ink } else { c.ink_muted }))
 }
 
 fn button(a: &Assign, key: &'static str, title: &'static str, enabled: bool, press: fn(&mut State)) -> El {
@@ -165,8 +165,8 @@ fn symbol_line(s: &State, index: usize) -> El {
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| list_keys(s, ev, tx, true))
         .on_press(move |s: &mut State| s.fp_select(index))
         .child(el().w(8.0).h(8.0).radius(radius::FULL).fill(if changed { c.accent } else { Color::TRANSPARENT }))
-        .child(Cut::Middle.text(component.reference.clone()).font(ty::LABEL_STRONG).color(c.ink).w(REFERENCE_W).shrink())
-        .child(Cut::Middle.text(component.value.clone()).font(ty::LABEL).color(c.ink).w(VALUE_W).shrink())
+        .child(Cut::Middle.text(&component.reference).font(ty::LABEL_STRONG).color(c.ink).w(REFERENCE_W).shrink())
+        .child(Cut::Middle.text(&component.value).font(ty::LABEL).color(c.ink).w(VALUE_W).shrink())
         .child(Cut::Middle.text(shown).font(if changed { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).min_w(0.0).grow(1.0))
 }
 
@@ -189,15 +189,15 @@ fn candidate_line(s: &State, index: usize) -> El {
         .focusable(true)
         .role("row")
         .checked(on)
-        .label(candidate.id.clone())
+        .label(&candidate.id)
         .on_key(|s: &mut State, ev: &KeyEvent, tx: &mut Tx| list_keys(s, ev, tx, false))
         .on_press(move |s: &mut State| s.fp_choose(index))
         .on_double_press(move |s: &mut State| {
             s.fp_choose(index);
             s.fp_assign();
         })
-        .child(Cut::Middle.text(candidate.name.clone()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
-        .child(Cut::Middle.text(candidate.library.clone()).font(ty::LABEL).color(c.ink_muted).w(150.0).shrink())
+        .child(Cut::Middle.text(&candidate.name).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).min_w(0.0).grow(1.0))
+        .child(Cut::Middle.text(&candidate.library).font(ty::LABEL).color(c.ink_muted).w(150.0).shrink())
         .child(text(candidate.pads.to_string()).font(ty::FIGURE).color(c.ink).w(28.0).shrink())
 }
 
@@ -275,7 +275,7 @@ fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).center().children(picture).children(note);
     let tabs = row().justify_center().gap(6.0).child(tab("fp-tab-2d", "Footprint", !a.tab3d, false, c)).child(tab("fp-tab-3d", "3D", a.tab3d, true, c));
     let caption = chosen.map(|row| {
-        col().gap(2.0).child(Cut::Middle.text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink)).children((!row.description.is_empty()).then(|| Cut::Tail.text(row.description.clone()).font(ty::LABEL).color(c.ink_muted)))
+        col().gap(2.0).child(Cut::Middle.text(&row.id).font(ty::LABEL_STRONG).color(c.ink)).children((!row.description.is_empty()).then(|| Cut::Tail.text(&row.description).font(ty::LABEL).color(c.ink_muted)))
     });
     col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(tabs).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
 }
@@ -343,7 +343,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
             .px(12.0)
             .gap(6.0)
             .items_center()
-            .child(Cut::Middle.text(file.clone()).font(ty::LABEL).color(c.ink).min_w(0.0).grow(1.0))
+            .child(Cut::Middle.text(file).font(ty::LABEL).color(c.ink).min_w(0.0).grow(1.0))
             .child(small(a, format!("fp-equ-edit-{at}"), "Edit", true, move |s: &mut State| s.fp_equ_edit(at)))
             .child(small(a, format!("fp-equ-up-{at}"), "Up", at > 0, move |s: &mut State| s.fp_equ_move(at, false)))
             .child(small(a, format!("fp-equ-down-{at}"), "Down", at < last, move |s: &mut State| s.fp_equ_move(at, true)))
@@ -367,7 +367,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
         .key("fp-equ-input")
         .autofocus();
     let table = equ.substitutions.iter().map(|(name, value)| {
-        row().h(ROW_H).px(12.0).gap(12.0).items_center().child(text(name.clone()).font(ty::LABEL).color(c.ink).w(190.0)).child(Cut::Tail.text(value.clone()).font(ty::LABEL).color(c.ink_muted).min_w(0.0).grow(1.0))
+        row().h(ROW_H).px(12.0).gap(12.0).items_center().child(text(name).font(ty::LABEL).color(c.ink).w(190.0)).child(Cut::Tail.text(value).font(ty::LABEL).color(c.ink_muted).min_w(0.0).grow(1.0))
     });
     let empty = equ.files.is_empty().then(|| text("The project names no association file.").font(ty::LABEL).color(c.ink_muted));
     col().key("fp-equ-pane")
@@ -408,7 +408,7 @@ fn footprints(s: &State, a: &Assign, body: f32) -> El {
         .min_w(0.0)
         .child(group_label(c, "Footprints"))
         .child(filter_bar(c, a))
-        .child(col().h(STATUS_H).px(12.0).child(Cut::Tail.text(a.status.clone()).font(ty::LABEL).color(c.ink_muted)))
+        .child(col().h(STATUS_H).px(12.0).child(Cut::Tail.text(&a.status).font(ty::LABEL).color(c.ink_muted)))
         .child(crate::shell::chrome::scrolled(col().h(list_h).min_h(0.0).px(4.0)).child(rows))
         .children(note.map(|note| col().h(NOTE_H).px(12.0).child(note)))
         .child(preview(s, a, (available - list_h).max(preview_h)))

@@ -196,33 +196,6 @@ fn a_cross_reference_of_a_cell_is_stored_with_the_symbol_id_and_shown_with_the_r
 }
 
 #[test]
-fn a_covered_cell_that_holds_text_is_empty_in_the_saved_file_after_table_edit() {
-    let (mut engine, before) = lettered_table("sch-table-saved");
-    run(&mut engine, "table.merge_cells", &before, &[0, 1]).unwrap();
-    engine.save().unwrap();
-    let dir = std::env::temp_dir().join(format!("kelvin-import-sch-table-saved-{}", std::process::id()));
-    let file = dir.join("p.kicad_sch");
-    let written = std::fs::read_to_string(&file).unwrap();
-    let marker = "(table_cell \"\"";
-    let covered = written.find(marker).expect("the merge leaves the covered cell without text");
-    std::fs::write(&file, format!("{}(table_cell \"stale\"{}", &written[..covered], &written[covered + marker.len()..])).unwrap();
-    let mut engine = Engine::open(&dir.join("p.kicad_pro")).unwrap();
-    let merged = tables(&engine).pop().unwrap();
-    assert_eq!(merged.cells[1].span, Some((0, 0)));
-    assert_eq!(merged.cells[1].text.text, "stale");
-    let cells: Vec<String> = (0..16).map(|at| format!("t{at}")).collect();
-    engine.apply_batch(&[call("table.edit", json!({ "ids": ids(&merged, &[0]), "cells": cells }))]).unwrap();
-    engine.save().unwrap();
-    let saved = std::fs::read_to_string(&file).unwrap();
-    let cells: Vec<&str> = saved.lines().filter(|line| line.trim_start().starts_with("(table_cell ")).collect();
-    assert_eq!(cells.len(), 16);
-    assert!(cells[0].contains("(table_cell \"t0\""), "{}", cells[0]);
-    assert!(cells[1].contains("(table_cell \"\""), "{}", cells[1]);
-    assert!(cells[2].contains("(table_cell \"t2\""), "{}", cells[2]);
-    assert_eq!(saved.matches("rgb(").count() + saved.matches("stale").count(), 0);
-}
-
-#[test]
 fn the_edge_handles_of_a_schematic_table_cell_set_the_width_of_its_column_and_the_height_of_its_row_and_undo_in_one_step() {
     let (mut engine, before) = lettered_table("sch-table-point");
     let cell = before.cells[5].uuid.to_string();

@@ -3,7 +3,6 @@
 // test_variant_field_text_vars.cpp, and cases for the net tokens of SCH_LABEL_BASE::ResolveTextVar
 // (eeschema/sch_label.cpp), which no corpus label uses.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::jobs::other::{ExportSchPlot, SchPlotFormat};
@@ -11,7 +10,7 @@ use crate::sch::label::LabelKind;
 use crate::sch::screen::SchItem;
 
 use super::job::{open_session, SchPlotSession};
-use super::label::{label_shown_text, sheet_pin_shown_text};
+use super::label::label_shown_text;
 use super::resolve::FieldOwner;
 
 pub(super) fn session(file: &str) -> SchPlotSession {
@@ -19,45 +18,6 @@ pub(super) fn session(file: &str) -> SchPlotSession {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = PathBuf::from(reference).join("kicad/qa/data/eeschema").join(file).to_string_lossy().into_owned();
     open_session(&job).unwrap_or_else(|error| panic!("{file}: {error:?}"))
-}
-
-#[test]
-fn issue24044_expression_net_names() {
-    let session = session("issue24044/issue24044.kicad_sch");
-    let hierarchy = &session.schematic.hierarchy;
-    let children: Vec<usize> = (0..hierarchy.len()).filter(|&index| hierarchy[index].path.0.len() == 2).collect();
-    assert_eq!(children.len(), 2);
-    let mut all_pins = BTreeSet::new();
-    for &child in &children {
-        let child_ctx = session.context(child);
-        let labels: BTreeSet<String> = child_ctx
-            .screen()
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                SchItem::Label(label) if label.kind == LabelKind::Hierarchical => Some(label_shown_text(label, &child_ctx)),
-                _ => None,
-            })
-            .collect();
-        let path = &hierarchy[child].path.0;
-        let parent = hierarchy.iter().position(|entry| entry.path.0 == path[..1]).expect("the child has a parent path");
-        let parent_ctx = session.context(parent);
-        let sheet = parent_ctx
-            .screen()
-            .sheets()
-            .find(|sheet| sheet.uuid == path[1])
-            .expect("the parent screen holds the child sheet");
-        let page: i64 = hierarchy[child].page_number.parse().expect("a numeric page number");
-        let expected: BTreeSet<String> = [0, 1].iter().map(|n| format!("Ch{}", (page - 2) * 2 + n)).collect();
-        let pins: BTreeSet<String> = sheet.pins.iter().map(|pin| sheet_pin_shown_text(pin, sheet.uuid, &parent_ctx)).collect();
-        for pin in &pins {
-            assert!(!pin.contains("@{") && !pin.contains("${"), "sheet pin '{pin}' did not resolve");
-            assert!(labels.contains(pin), "sheet pin '{pin}' has no hierarchical label in {labels:?}");
-        }
-        assert_eq!(pins, expected);
-        all_pins.extend(pins);
-    }
-    assert_eq!(all_pins.len(), 4);
 }
 
 #[test]

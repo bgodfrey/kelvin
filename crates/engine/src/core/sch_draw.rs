@@ -206,7 +206,7 @@ pub(crate) fn line_style(name: &str) -> LineStyle {
 
 pub(super) fn line_width(args: &Args, name: &str) -> Result<i32, CommandError> {
     match args.int(name) {
-        width if width < 0 => Err(CommandError::argument(name, "the width is negative".to_string())),
+        width if width < 0 => Err(CommandError::bad_argument(name, "the width is negative")),
         width => to_iu(name, width),
     }
 }
@@ -268,7 +268,7 @@ pub(super) fn shape_through(kind: ShapeKind, id: Kiid, points: Vec<V2>) -> Resul
         ShapeKind::Arc => {
             let (start, mid, end) = (points[0], points[1], points[2]);
             if (mid - start).cross(end - start) == 0 {
-                return Err(CommandError::argument("points", "the three points of an arc lie on one line".to_string()));
+                return Err(CommandError::bad_argument("points", "the three points of an arc lie on one line"));
             }
             shape.set_arc_geometry(start, mid, end);
         }

@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::sch::common::KiidPath;
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::Schematic;
@@ -46,8 +47,8 @@ fn symbol_folders(base: &Path, folders: &mut Vec<String>) {
     }
 }
 
-pub(super) fn geda_project_handler(project: &Path) -> Result<GedaProject, String> {
-    let text = std::fs::read(project).map_err(|_| format!("Could not open gEDA / Lepton EDA project file '{}'.", project.display()))?;
+pub(super) fn geda_project_handler(project: &Path) -> Result<GedaProject, IoError> {
+    let text = std::fs::read(project).map_err(|_| IoError::new(format!("Could not open gEDA / Lepton EDA project file '{}'.", project.display())))?;
     let text = String::from_utf8_lossy(&text);
     let folder = project.parent().unwrap_or(Path::new(""));
     let mut listed: Vec<PathBuf> = Vec::new();

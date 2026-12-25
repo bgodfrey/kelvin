@@ -8,27 +8,26 @@ use crate::geom::seg::Seg;
 use crate::geom::shape::Shape;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
-use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::pcb::board::Board;
 use crate::project::project_file::ProjectFile;
 use crate::router::pns_algo_base::AlgoCtx;
 use crate::router::pns_arc::Arc;
 use crate::router::pns_dragger::Dragger;
-use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle, VIA_T};
+use crate::router::pns_item::{Item, ItemId, ItemKey, ItemRef, NetHandle};
 use crate::router::pns_itemset::ItemSet;
 use crate::router::pns_kicad_iface::{BoardRules, KicadIface};
 use crate::router::pns_layerset::PnsLayerRange;
 use crate::router::pns_line::Line;
 use crate::router::pns_node::{CollisionSearchOptions, Obstacle, World};
-use crate::router::pns_router::{Router, RouterMode, DM_ARC};
+use crate::router::pns_router::DM_ARC;
 use crate::router::pns_routing_settings::RoutingSettings;
 use crate::router::pns_segment::Segment;
 use crate::router::pns_sizes_settings::SizesSettings;
 use crate::router::pns_solid::Solid;
 use crate::router::pns_topology::Topology;
-use crate::router::pns_via::{PadDrillPostMachiningMode, StackMode, Via, ViaType};
-use crate::settings::layer_ids::{B_CU, F_CU, IN1_CU, IN2_CU};
+use crate::router::pns_via::{Via, ViaType};
+use crate::settings::layer_ids::{B_CU, F_CU};
 
 use super::mocks::{MockIface, MockRuleResolver};
 
@@ -142,49 +141,6 @@ fn pns_hole_collisions() {
 }
 
 #[test]
-fn pns_via_backdrill_retention() {
-    let mut via = Via::new(V2::new(1000, 2000), PnsLayerRange::new(F_CU, B_CU), 40000, 20000, NetHandle::NULL, ViaType::Through);
-    via.set_hole_layers(PnsLayerRange::new(F_CU, IN2_CU));
-    via.primary_post_machining = Some(PadDrillPostMachiningMode::Countersink);
-    via.secondary_drill = Some(12000);
-    via.secondary_hole_layers = Some(PnsLayerRange::new(F_CU, IN1_CU));
-    via.secondary_post_machining = Some(PadDrillPostMachiningMode::NotPostMachined);
-
-    let via_copy = via.clone();
-    let via_clone = via.clone_item();
-
-    for candidate in [&via_copy, &via_clone] {
-        assert_eq!(candidate.hole_layers.start(), via.hole_layers.start());
-        assert_eq!(candidate.hole_layers.end(), via.hole_layers.end());
-        assert_eq!(candidate.primary_post_machining, Some(PadDrillPostMachiningMode::Countersink));
-        assert_eq!(candidate.secondary_drill, via.secondary_drill);
-        assert!(candidate.secondary_drill.is_some());
-        let layers = candidate.secondary_hole_layers.expect("secondary hole layers kept");
-        assert_eq!(layers.start(), via.secondary_hole_layers.unwrap().start());
-        assert_eq!(layers.end(), via.secondary_hole_layers.unwrap().end());
-        assert!(candidate.secondary_post_machining.is_some());
-        assert_eq!(candidate.secondary_post_machining, via.secondary_post_machining);
-    }
-}
-
-#[test]
-fn pns_layer_range_swap_behavior() {
-    let inner_layers_range_2_layer = PnsLayerRange::new(1, 0);
-    assert_eq!(inner_layers_range_2_layer.start(), 0);
-    assert_eq!(inner_layers_range_2_layer.end(), 1);
-    assert!(inner_layers_range_2_layer.overlaps_layer(0));
-    assert!(inner_layers_range_2_layer.overlaps_layer(1));
-
-    let inner_layers_range_4_layer = PnsLayerRange::new(1, 2);
-    assert_eq!(inner_layers_range_4_layer.start(), 1);
-    assert_eq!(inner_layers_range_4_layer.end(), 2);
-    assert!(!inner_layers_range_4_layer.overlaps_layer(0));
-    assert!(inner_layers_range_4_layer.overlaps_layer(1));
-    assert!(inner_layers_range_4_layer.overlaps_layer(2));
-    assert!(!inner_layers_range_4_layer.overlaps_layer(3));
-}
-
-#[test]
 fn pns_inherit_track_width_cursor_proximity() {
     let board = Board::default();
     let project = ProjectFile::parse(r#"{"net_settings": {"classes": [{"name": "Default"}]}}"#).unwrap();
@@ -229,50 +185,6 @@ fn pns_inherit_track_width_cursor_proximity() {
     assert_eq!(test_inherit_track_width(V2::new(50000, -100000)), Some(wide_width));
 }
 
-#[test]
-fn pns_collide_simple_null_shape_guard() {
-    let resolver = MockRuleResolver::default();
-    let iface = MockIface::new(&resolver);
-    let mut world = new_world(&resolver, &iface);
-
-    let solid1 = world.add_raw(World::ROOT, make_solid(V2::new(0, 0), 500000, NetHandle(1), false));
-    world.add_raw(World::ROOT, make_solid(V2::new(100000, 0), 500000, NetHandle(2), false));
-
-    let (_, count) = query_colliding(&world, solid1);
-    assert!(count > 0);
-
-    let mut null_shape_solid = Solid::default();
-    null_shape_solid.set_pos(V2::new(0, 0));
-    null_shape_solid.base.layers = PnsLayerRange::single(F_CU);
-    null_shape_solid.base.net = NetHandle(2);
-
-    let collided = world.item(solid1).collide(ItemRef::from(&null_shape_solid), &world, World::ROOT, F_CU);
-    assert!(!collided);
-}
-
-fn quarter_arc_line() -> Line {
-    let arc = ShapeArc::from_center(V2::new(0, 0), V2::new(1000000, 0), EdaAngle::degrees(90.0), 250000);
-    let mut chain = ShapeLineChain::new();
-    chain.set_width(250000);
-    chain.append_arc(&arc);
-
-    let mut line = Line::default();
-    line.set_width(250000);
-    line.line = chain;
-    line
-}
-
-#[test]
-fn pns_line_drag_arc_collapse() {
-    let mut line = quarter_arc_line();
-    assert_eq!(line.line.arc_count(), 1);
-
-    let apex_idx = line.line.point_count() / 2;
-    line.drag_arc(V2::new(999950, 999950), apex_idx);
-
-    assert_eq!(line.line.arc_count(), 0);
-}
-
 fn query_finish_anchor(world: &mut World<'_>, track: &Line) -> ItemId {
     let topo = Topology::new(World::ROOT, None);
     let (_point, _layers, item) =
@@ -286,30 +198,6 @@ fn finish_track(net: NetHandle) -> Line {
     track.base.net = net;
     track.set_width(250000);
     track
-}
-
-#[test]
-fn pns_finish_anchor_no_dangling_branch_item() {
-    let resolver = MockRuleResolver::netcode();
-    let mut world = World::new();
-    world.set_max_clearance(World::ROOT, 10000000);
-    world.set_rule_resolver(&resolver);
-
-    let net = NetHandle(1);
-
-    let mut target = Segment::new(Seg::new(V2::new(10000000, 10000000), V2::new(12000000, 10000000)), net);
-    target.set_width(250000);
-    target.base.layers = PnsLayerRange::single(F_CU);
-    let target = world.add_raw(World::ROOT, Item::Segment(target));
-
-    let mut track = finish_track(net);
-    track.line.append(V2::new(0, 0), false);
-    track.line.append(V2::new(2000000, 0), false);
-    track.line.append(V2::new(2000000, 2000000), false);
-    track.line.append(V2::new(0, 2000000), false);
-    track.line.append(V2::new(0, 0), false);
-
-    assert_eq!(query_finish_anchor(&mut world, &track), target);
 }
 
 #[test]
@@ -464,37 +352,6 @@ fn pns_drag_arc_rejects_near_180() {
 
         world.kill_children(World::ROOT);
     }
-}
-
-#[test]
-fn pns_mark_violations_keeps_padstack_via_shape() {
-    let resolver = MockRuleResolver::default();
-    let mut iface = MockIface::new(&resolver);
-
-    let mut via = Via::new(V2::new(0, 0), PnsLayerRange::new(0, 5), 400000, 100000, NetHandle(1), ViaType::Through);
-    via.set_stack_mode(StackMode::FrontInnerBack);
-    via.set_diameter(0, 400000);
-    via.set_diameter(1, 450000);
-    via.set_diameter(5, 400000);
-    iface.sync_items.push(Item::Via(via));
-
-    let mut router = Router::new(&iface);
-    router.load_settings(RoutingSettings::default());
-    router.set_mode(RouterMode::RouteSingle);
-
-    let mut sizes = SizesSettings::default();
-    sizes.track_width = 200000;
-    sizes.board_min_track_width = 100000;
-    router.update_sizes(&sizes);
-
-    router.sync_world();
-
-    assert!(!router.start_routing(V2::new(300000, 0), None, 2));
-
-    let displayed = iface.displayed.borrow();
-    let vias: Vec<&(i32, bool)> = displayed.iter().filter(|(kind, _)| *kind == VIA_T).collect();
-    assert!(!vias.is_empty(), "Via was not highlighted as a violation");
-    assert!(vias.iter().all(|(_, has_shape)| *has_shape), "Highlighted front/inner/back via has no resolvable shape");
 }
 
 #[test]

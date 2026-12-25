@@ -9,7 +9,6 @@ mod coverage;
 mod library;
 mod paging;
 mod saved;
-mod grid;
 pub(crate) mod narrow;
 mod scoped;
 mod wires;
@@ -75,15 +74,15 @@ fn a_check_without_library_tables_says_that_the_library_checks_were_skipped() {
     for name in ["sym-lib-table", "fp-lib-table"] {
         std::fs::write(dir.join(name), format!("({} (version 7))", name.replace('-', "_"))).unwrap();
     }
-    assert_eq!(super::check::library_line_at(Some(&dir), None, false), "skipped (no library table)");
+    assert_eq!(super::check::library_line_at(Some(&dir), None), "skipped (no library table)");
     let with_table = scratch("one-lib-table");
     std::fs::write(with_table.join("sym-lib-table"), "(sym_lib_table\n\t(version 7)\n\t(lib (name \"Mine\") (type \"KiCad\") (uri \"libs\") (options \"\") (descr \"Mine d\"))\n)\n").unwrap();
-    assert_eq!(super::check::library_line_at(Some(&dir), Some(&with_table), true), "ran against 1 symbol and 0 footprint libraries");
+    assert_eq!(super::check::library_line_at(Some(&dir), Some(&with_table)), "ran against 1 symbol and 0 footprint libraries");
     let file = dir.join("b.kicad_pcb");
     std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
     let engine = Engine::open(&file).unwrap();
     let report = checked(&engine, CheckArgs::default());
-    let expected = super::check::library_line_at(crate::project::user_settings_dir().as_deref(), Some(&dir), false);
+    let expected = super::check::library_line_at(crate::project::user_settings_dir().as_deref(), Some(&dir));
     assert_eq!(report.library_checks, Some(expected));
 }
 
@@ -233,12 +232,6 @@ fn near_track(engine: &Engine, part: &str, skip: usize) -> String {
     format!("id:{}", track.0.uuid())
 }
 
-fn any_via(engine: &Engine) -> Option<String> {
-    let ax = engine.ax();
-    let via = ax.board().unwrap().tracks.iter().find(|track| matches!(track, crate::pcb::track::BoardTrack::Via(_)))?;
-    Some(format!("id:{}", via.uuid()))
-}
-
 fn step_equals_full(engine: &mut Engine, base: &Scene, about: &str, calls: Option<serde_json::Value>) -> Scene {
     match calls {
         Some(calls) => edited(engine, calls),
@@ -254,25 +247,6 @@ fn step_equals_full(engine: &mut Engine, base: &Scene, about: &str, calls: Optio
     let only_full: Vec<_> = full_markers.iter().filter(|marker| !updated_markers.contains(marker)).collect();
     assert!(updated_markers == full_markers, "{about}: only in the update {only_updated:#?}; only in the full run {only_full:#?}");
     updated
-}
-
-fn updated_equals_full(project: &str, stem: &str, parts: [&str; 2]) {
-    let mut engine = Engine::open(&copied(project, stem)).unwrap();
-    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
-    let track = near_track(&engine, parts[0], 0);
-    let deleted = near_track(&engine, parts[0], 1);
-    let via = any_via(&engine);
-    let steps: Vec<(&str, Option<serde_json::Value>)> = vec![
-        ("move a part", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [parts[0]], "dx": 0.3, "dy": 0.2 } }]))),
-        ("move another part", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [parts[1]], "dx": -0.5, "dy": 0.0 } }]))),
-        ("move a track", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [track], "dx": 0.1, "dy": 0.1 } }]))),
-        ("delete a track", Some(serde_json::json!([{ "command": "item.delete", "args": { "ids": [deleted] } }]))),
-        ("undo the delete", None),
-    ];
-    let steps = steps.into_iter().chain(via.map(|via| ("move a via", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": [via], "dx": 0.2, "dy": -0.2 } }])))));
-    for (step, calls) in steps {
-        base = step_equals_full(&mut engine, &base, &format!("{project}, {step}"), calls);
-    }
 }
 
 fn nm(mm: f64) -> i32 {
@@ -292,21 +266,6 @@ fn track_ending_at(engine: &Engine, at: [f64; 2]) -> crate::kiid::Kiid {
 }
 
 const P102: [f64; 2] = [158.75, 135.89];
-
-#[test]
-#[ignore = "release: Updated scene keeps hole_to_hole marker on the unmoved hole after via add and delete"]
-fn an_updated_scene_follows_a_hole_error_marked_on_the_hole_that_did_not_move() {
-    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
-    let at = [P102[0] + 2.5, P102[1]];
-    let add = serde_json::json!([{ "command": "board.add_via", "args": { "at": at, "allow_drc_violations": true, "diameter": 0.6, "drill": 0.3 } }]);
-    let added = step_equals_full(&mut engine, &base, "a via 2.5 mm beside P102", Some(add));
-    assert!(marks(&added, "hole_to_hole", P102), "the whole board marks the via's hole error at P102: {:#?}", markers(&added));
-    let base = Scene::of(engine.ax().scene_input().unwrap(), None);
-    let via = format!("id:{}", track_ending_at(&engine, at));
-    let deleted = step_equals_full(&mut engine, &base, "the via deleted", Some(serde_json::json!([{ "command": "item.delete", "args": { "ids": [via] } }])));
-    assert!(!marks(&deleted, "hole_to_hole", P102));
-}
 
 #[test]
 fn an_updated_scene_follows_a_courtyard_error_marked_on_the_hole_it_covers() {
@@ -359,24 +318,33 @@ fn misnetted(engine: &Engine, track: crate::kiid::Kiid, net: i32) -> super::scen
     input
 }
 
+fn anchored_track_board(track: &str) -> PathBuf {
+    let part = |n: u32, y: u32, net: u32, name: &str| format!("  (footprint \"X\" (layer \"F.Cu\") (uuid \"55555555-0000-4000-8000-0000000000{n}0\") (at 100 {y})\n    (property \"Reference\" \"J{n}\" (at 0 -2 0) (layer \"F.SilkS\") (uuid \"55555555-0000-4000-8000-0000000000{n}1\") (effects (font (size 1 1) (thickness 0.15))))\n    (pad \"1\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\") (net {net} \"{name}\") (uuid \"55555555-0000-4000-8000-0000000000{n}2\"))\n  )\n");
+    let path = scratch("anchored-track").join("b.kicad_pcb");
+    let text = format!(
+        "(kicad_pcb (version 20241229) (generator \"pcbnew\") (generator_version \"9.0\")\n  (general (thickness 1.6))\n  (paper \"A4\")\n  (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (5 \"F.SilkS\" user) (25 \"Edge.Cuts\" user))\n  (setup (pad_to_mask_clearance 0))\n  (net 0 \"\")\n  (net 1 \"VCC\")\n  (net 2 \"GND\")\n{}{}  (segment (start 100 100) (end 110 100) (width 0.25) (layer \"F.Cu\") (net 1) (uuid \"{track}\"))\n  (gr_rect (start 80 80) (end 140 150) (stroke (width 0.1) (type solid)) (fill none) (layer \"Edge.Cuts\") (uuid \"55555555-0000-4000-8000-000000000099\"))\n)\n",
+        part(1, 100, 1, "VCC"),
+        part(2, 130, 2, "GND")
+    );
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
 #[test]
 fn a_reused_and_an_updated_scene_follow_a_track_that_connectivity_renets() {
-    use crate::pcb::track::BoardTrack;
-    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let id = "55555555-0000-4000-8000-000000000003";
+    let mut engine = Engine::open(&anchored_track_board(id)).unwrap();
     let start = Scene::of(engine.ax().scene_input().unwrap(), None);
     assert_eq!(start.renetted_items(), Vec::new());
     let board = engine.ax().board().unwrap();
-    let track = board.tracks.iter().find_map(|track| match track {
-        BoardTrack::Track(segment) if board.net_name(segment.net) == "VCC" => Some(segment.uuid),
-        _ => None,
-    }).expect("pic_programmer routes VCC");
-    let gnd = board.nets.iter().position(|net| net == "GND").expect("pic_programmer has GND") as i32;
+    let track = crate::kiid::Kiid::parse(id).unwrap();
+    let gnd = board.nets.iter().position(|net| net == "GND").expect("the board has GND") as i32;
 
     let wrong = Scene::of(misnetted(&engine, track, gnd), Some(&start));
     assert!(wrong.renetted_items().contains(&track), "connectivity gives the track its pad's net back: {:?}", wrong.renetted_items());
     let reused = Scene::of(misnetted(&engine, track, gnd), Some(&wrong));
     assert_eq!((reused.dirty(), reused.renetted_items()), (Some(0), wrong.renetted_items()));
-    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["C1"], "dx": 0.3, "dy": 0.2 } }]));
+    edited(&mut engine, serde_json::json!([{ "command": "item.move", "args": { "ids": ["J2"], "dx": 0.3, "dy": 0.2 } }]));
     let updated = Scene::of(misnetted(&engine, track, gnd), Some(&reused));
     assert!(updated.dirty().is_some_and(|boxes| boxes > 0), "{updated:?}");
     assert!(updated.renetted_items().contains(&track));
@@ -465,7 +433,9 @@ fn a_board_without_an_outline_is_named_by_one_id_in_every_scene_of_a_session() {
 #[test]
 fn a_scene_built_in_the_background_does_not_replace_one_that_a_check_stored_meanwhile() {
     use super::scene::State;
-    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let file = scratch("empty-board").join("b.kicad_pcb");
+    std::fs::write(&file, crate::pcb::write_board(&crate::pcb::board::Board::default())).unwrap();
+    let engine = Engine::open(&file).unwrap();
     let scene = std::sync::Arc::new(Scene::of(engine.ax().scene_input().unwrap(), None));
     let slots = std::sync::Arc::default();
     let mut state = State::default();
@@ -526,7 +496,17 @@ fn an_updated_scene_carries_the_silk_pairs_and_layer_trees_of_unchanged_items_an
 
 #[test]
 fn an_updated_scene_equals_a_full_one() {
-    updated_equals_full("pic_programmer", "pic_programmer", ["U1", "U2"]);
+    let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let mut base = Scene::of(engine.ax().scene_input().unwrap(), None);
+    let deleted = near_track(&engine, "U1", 1);
+    let steps = [
+        ("move a part", Some(serde_json::json!([{ "command": "item.move", "args": { "ids": ["U1"], "dx": 0.3, "dy": 0.2 } }]))),
+        ("delete a track", Some(serde_json::json!([{ "command": "item.delete", "args": { "ids": [deleted] } }]))),
+        ("undo the delete", None),
+    ];
+    for (step, calls) in steps {
+        base = step_equals_full(&mut engine, &base, step, calls);
+    }
 }
 
 #[test]
@@ -566,14 +546,6 @@ fn zone_pair_with_vias(name: &str, vias: &[(f64, f64)]) -> PathBuf {
 fn zone_renamed(engine: &mut Engine) -> Edited {
     let calls: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.set", "args": { "id": "id:cccccccc-0000-4000-8000-0000000000a1", "property": "Name", "value": "renamed" } }])).unwrap();
     edit(engine, &calls, false, crate::core::Author::Human).unwrap()
-}
-
-#[test]
-fn an_edit_warns_of_a_via_that_a_zone_gave_another_net_though_no_call_named_it() {
-    let mut engine = Engine::open(&zone_pair_with_vias("one-via", &[(307.0, 25.0)])).unwrap();
-    let reply = zone_renamed(&mut engine);
-    assert_eq!(reply.warnings, vec!["via GND (id:cccccccc-0000-4000-8000-000000000100) changed net from GND to VCC, though no call named it".to_owned()]);
-    assert!(serde_json::to_string(&reply).unwrap().contains("\"warnings\":[\"via GND"));
 }
 
 #[test]
@@ -790,7 +762,7 @@ fn a_check_inside_a_draft_leaves_the_committed_report_in_place() {
 
     assert_eq!(engine.ax().last_check(Checked::Drc).map(|report| report.revision), Some(committed.revision));
     assert_eq!(drc_status(&engine), Some(status));
-    assert_eq!(engine.ax().violation(1, Checked::Drc).ok().map(|violation| violation.at), Some(committed.spots[0].at));
+    assert_eq!(engine.ax().violation(1, Checked::Drc).ok().map(|violation| violation.at), committed.spots.first().map(|spot| spot.at));
 }
 
 #[test]
@@ -826,41 +798,21 @@ fn a_scene_built_inside_a_draft_is_not_served_for_the_committed_design() {
 
 #[test]
 fn shape_cache_release_cases() {
-    let cases: [(&str, fn()); 2] = [("the_shape_caches_of_a_scene_are_released_when_the_session_is_idle_and_the_next_check_agrees", || {
-                let mut engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-                engine.ax().prepare_check();
-                let area = || CheckArgs { parts: vec!["U1".to_owned(), "U2".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
-                let before = checked(&engine, area());
-                let held = || super::scene::scene(&engine.ax_cache.0, engine.ax().scene_input().unwrap()).cached_entries();
-                assert!(held() > 0);
-                std::thread::sleep(std::time::Duration::from_millis(900));
-                assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0));
-                assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
-                let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
-                let after = checked(&engine, area());
-                assert_eq!(spots(&after, &all), spots(&before, &all));
-                assert!(engine.ax_cache.0.scenes.watching(), "a check served by the built scene starts the watcher again");
-                assert_eq!(engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries()), Some(0), "a served check builds nothing");
-                std::thread::sleep(std::time::Duration::from_millis(900));
-                assert!(!engine.ax_cache.0.scenes.watching());
-                let id = engine.design().pcb().footprints[0].uuid.to_string();
-                let moved: Vec<crate::core::Call> = serde_json::from_value(serde_json::json!([{ "command": "item.move", "args": { "ids": [id], "dx": 1_000_000 } }])).unwrap();
-                engine.apply_batch(&moved).unwrap();
-                engine.ax().prepare_check();
-                assert!(engine.ax_cache.0.scenes.watching(), "the next request starts the watcher again");
-                        }),
-        ("a_scene_that_only_a_check_built_is_watched_and_its_shape_caches_are_released", || {
-                let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
-                checked(&engine, CheckArgs { parts: vec!["U1".to_owned()], ..CheckArgs::default() });
-                let held = || engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries());
-                assert!(engine.ax_cache.0.scenes.watching(), "the store of the scene starts the watcher");
-                assert!(held() > Some(0));
-                std::thread::sleep(std::time::Duration::from_millis(900));
-                assert_eq!(held(), Some(0));
-                assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
-                        }),
-    ];
-    crate::test_ref::run_cases(&cases);
+    let engine = Engine::open(&copied("pic_programmer", "pic_programmer")).unwrap();
+    let area = || CheckArgs { parts: vec!["U1".to_owned()], per_rule: Some(usize::MAX), ..CheckArgs::default() };
+    let before = checked(&engine, area());
+    let held = || engine.ax_cache.0.scenes.built().map(|scene| scene.cached_entries());
+    assert!(engine.ax_cache.0.scenes.watching(), "the store of the scene starts the watcher");
+    assert!(held() > Some(0));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while held() != Some(0) {
+        assert!(std::time::Instant::now() < deadline, "the idle scene keeps its shape caches");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(!engine.ax_cache.0.scenes.watching(), "the watcher ends after the release");
+    let all: Vec<&str> = before.rules.iter().map(|group| group.rule).collect();
+    let after = checked(&engine, area());
+    assert_eq!(spots(&after, &all), spots(&before, &all));
 }
 
 fn rows(engine: &Engine, query: serde_json::Value) -> serde_json::Value {

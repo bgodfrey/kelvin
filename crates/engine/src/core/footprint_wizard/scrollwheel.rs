@@ -300,7 +300,7 @@ fn create_pads(draw: &mut Draw, params: &Params) -> Result<()> {
 
     for i in 0..steps {
         let angle_step = i as f64 * 2.0 * PI / steps as f64;
-        let pos = rect(offset as f64, angle_step + (PI / 2.0));
+        let pos = rect(f64::from(offset), angle_step + (PI / 2.0));
         let mut step_pad = pad.clone();
         step_pad.uuid = Kiid::random();
         step_pad.number = (i + 1).to_string();

@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lints]
+workspace = true
+
 [features]
 kernel-diff = ["kelvin-engine/kernel-oracle"]
 alloc-count = []
@@ -23,3 +26,6 @@ serde_json.workspace = true
 toml = "0.8"
 miniz_oxide.workspace = true
 png.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

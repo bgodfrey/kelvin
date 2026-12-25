@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/tools/multichannel_tool.cpp (FindExistingRuleAreas, findComponentsInRuleArea, findPlacementGroup, resolveConnectionTopology, matchBySymbolInstancePath, FormatComponentList).
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::geom::V2;
@@ -85,7 +86,7 @@ fn find_components(expr: &ExprBoard, zone: usize) -> BTreeSet<usize> {
         PlacementSource::ComponentClass => format!("A.hasComponentClass('{}')", zone.placement_source),
         PlacementSource::GroupPlacement => format!("A.memberOfGroup('{}')", zone.placement_source),
     };
-    let footprints = (0..expr.board.footprints.len()).map(|at| ItemId::Footprint(at as u32));
+    let footprints = indices(&expr.board.footprints).map(ItemId::Footprint);
     matching_items(expr, &rule, footprints)
         .into_iter()
         .filter_map(|item| if let ItemId::Footprint(at) = item { Some(at as usize) } else { None })
@@ -315,9 +316,9 @@ impl MovePreview {
             super::pcb_draw::checked_point("after", [i64::from(pivot.pos.x) + i64::from(delta.x), i64::from(pivot.pos.y) + i64::from(delta.y)]).ok()
         };
         let Some(proposed) = map(self.after) else {
-            return json!({ "id": candidate.uuid.to_string(), "skip": "outside board coordinate range" });
+            return json!({ "id": candidate.uuid, "skip": "outside board coordinate range" });
         };
-        let mut row = json!({ "id": candidate.uuid.to_string(), "anchor": pivot.uuid.to_string(),
+        let mut row = json!({ "id": candidate.uuid, "anchor": pivot.uuid,
             "old": [candidate.pos.x, candidate.pos.y], "proposed": [proposed.x, proposed.y] });
         let ambiguous = |at: usize| {
             let fp = &board.footprints[at];

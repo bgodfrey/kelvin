@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.kelvin.Kelvin</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Kelvin</name>
+  <summary>Design schematics and circuit boards</summary>
+  <description>
+    <p>Kelvin is a PCB design tool for KiCad projects, with a schematic editor, a board editor, design rule checks and a command line that AI agents can use.</p>
+  </description>
+  <developer id="dev.kelvin">
+    <name>The Kelvin authors</name>
+  </developer>
+  <url type="homepage">https://trykelvin.app</url>
+  <url type="bugtracker">https://github.com/hridaya423/kelvin/issues</url>
+  <launchable type="desktop-id">dev.kelvin.Kelvin.desktop</launchable>
+  <provides>
+    <binary>kelvin</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

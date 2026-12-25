@@ -138,7 +138,7 @@ fn count_text(count: usize, overflowed: bool, one: &str, many: &str) -> String {
 }
 
 fn filter_chip(key: &str, name: &str, on: bool, mark: El, words: Option<String>, c: &Colors, toggle: impl Fn(&mut State) + 'static) -> El {
-    row().key(key.to_owned())
+    row().key(key)
         .h(space::FIELD_H)
         .px(step::S2)
         .gap(step::S1H)
@@ -187,7 +187,7 @@ fn filters(s: &State, c: &Colors) -> Option<El> {
 }
 
 fn warning_line(c: &Colors, key: &str, words: String) -> El {
-    row().key(key.to_owned())
+    row().key(key)
         .px(step::S4)
         .py(step::S1)
         .gap(step::S2)
@@ -231,7 +231,7 @@ fn progress_block(s: &State, c: &Colors) -> Option<El> {
     let phase = running.progress.message();
     let phase = if phase.is_empty() { "Starting\u{2026}".to_owned() } else { phase };
     let fraction = running.progress.fraction().map(|f| f as f32);
-    let count = (running.phases > 0).then_some((fraction.map_or(0, |at| (at as f64 * running.phases as f64).round() as u64).min(running.phases), running.phases));
+    let count = (running.phases > 0).then_some((fraction.map_or(0, |at| (f64::from(at) * running.phases as f64).round() as u64).min(running.phases), running.phases));
     let elapsed = std::time::Duration::from_secs_f64((s.ui.now - running.started).max(0.0));
     Some(
         col().key("checks-progress")
@@ -262,7 +262,7 @@ fn status(s: &State, k: &Kit, c: &Colors, problem: Option<&Problem>) -> Vec<El> 
     }
     if let Some(released) = &s.checks.released {
         lines.push(
-            text(released.clone()).key("checks-released").font(ty::LABEL).color(c.ink).wrap().px(step::S4).py(step::S1).role("status").live_region(LiveRegion::Polite),
+            text(released).key("checks-released").font(ty::LABEL).color(c.ink).wrap().px(step::S4).py(step::S1).role("status").live_region(LiveRegion::Polite),
         );
     }
     if problem.is_some() || s.checks.running.is_some() || !s.checks.ran() {
@@ -343,7 +343,7 @@ fn step_bar(s: &State, c: &Colors) -> Option<El> {
             .pl(step::S4)
             .pr(step::S2)
             .items_center()
-            .child(text(words.clone()).key("checks-position").font(ty::FIGURE).color(c.ink_muted).role("status").label(words))
+            .child(text(&words).key("checks-position").font(ty::FIGURE).color(c.ink_muted).role("status").label(words))
             .child(spacer())
             .child(step_button("checks-previous", &PREVIOUS, Action::PrevMarker))
             .child(step_button("checks-next", &NEXT, Action::NextMarker)),
@@ -420,7 +420,7 @@ pub fn overlay(s: &State) -> Option<El> {
                 s.checks.more_open = false;
             })
             .build(k)
-            .key(key.to_owned())
+            .key(key)
     };
     let exclusions = s.checks.page_counts().is_some_and(|counts| counts[2].0 > 0);
     menu = menu

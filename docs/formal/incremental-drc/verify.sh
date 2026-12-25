@@ -4,7 +4,7 @@
 #   verify.sh model       IncrementalDrc.tla: every run of run-all.sh against expected-model.txt          (Java, about 1 hour)
 #   verify.sh scenarios   the scenario tests, the incremental tests and the merge tests on the build machine     (about 5 min)
 #   verify.sh narrowing   only the scenarios that guard the narrowings of flashing, the item-local providers, the near providers, misc, diff pairs and courtyards (about 4 min)
-#   verify.sh sweep       the corpus differential on four boards, three settings                          (about 10 min)
+#   verify.sh sweep       the corpus differential on four boards, five settings                          (about 10 min)
 #   verify.sh mutations   each one-line break of the real code against expected-mutations.txt             (about 40 min)
 # TLC results are read with the statechart skill, by name: this script never calls it.
 # The build machine is whatever runs `cargo te`: BUILD_RUN is the command prefix that runs a shell string there (default: the PC through pc-sh, lane $LANE).
@@ -41,7 +41,7 @@ case "$1" in
   scenarios)
     $build_run "cargo te incremental_formal_tests -- --include-ignored --test-threads=1; cargo te incremental_tests -- --test-threads=4; cargo te merge::tests -- --test-threads=4" > "$out/scenarios.log" 2>&1
     grep -E "^test result|^failures:" -A3 "$out/scenarios.log" | head -20
-    grep -q "test result: ok. 44 passed" "$out/scenarios.log" || status=1
+    grep -q "test result: ok. 45 passed" "$out/scenarios.log" || status=1
     [ "$(grep -c '^test result: ok' "$out/scenarios.log")" = 3 ] || status=1
     ;;
   narrowing)
@@ -52,7 +52,7 @@ case "$1" in
     [ "$(grep -c '^test result: ok. 11 passed' "$out/narrowing.log")" = 1 ] || status=1
     ;;
   sweep)
-    for setting in 0 1 2; do
+    for setting in 0 1 2 3 4; do
       $build_run "KELVIN_SWEEP_SETTING=$setting KELVIN_SWEEP_ONLY=${BOARDS:-zone_filler,notched_zones,pic_programmer,multinetclasses_drc} KELVIN_SWEEP_SECONDS=${SECONDS_PER:-120} cargo te every_corpus_board_gives_the_same_findings_after_single_edits_and_boundary_probes -- --ignored --nocapture" > "$out/sweep-$setting.log" 2>&1
       grep -E "^board |^MISMATCH|test result" "$out/sweep-$setting.log"
       grep -q "^MISMATCH" "$out/sweep-$setting.log" && status=1

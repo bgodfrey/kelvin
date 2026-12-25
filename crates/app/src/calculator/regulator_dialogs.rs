@@ -28,7 +28,7 @@ fn dialog_mut(s: &mut State) -> &mut RegulatorForm {
 fn entry(s: &State, edit: &TextEdit, key: String, width: f32, access: fn(&mut State) -> &mut TextEdit) -> El {
     let c = &s.theme.c;
     text_input(edit, ty::FIGURE)
-        .key(key.clone())
+        .key(&key)
         .label(key)
         .single_line()
         .w(width)
@@ -77,17 +77,17 @@ fn kind_option(s: &State, dialog: &RegulatorForm, option: usize, label: &str) ->
         .items_center()
         .cursor(Cursor::Pointer)
         .role("radio")
-        .label(label.to_owned())
+        .label(label)
         .on_press(move |s: &mut State| dialog_mut(s).kind = option)
         .child(el().size(14.0, 14.0).radius(radius::FULL).border(1.0, if on { c.accent } else { c.ink_muted }).center().child(el().size(8.0, 8.0).radius(radius::FULL).fill(if on { c.accent } else { rune::Color::TRANSPARENT })))
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink))
+        .child(text(label).font(ty::LABEL).color(c.ink))
 }
 
 fn regulator_body(s: &State, dialog: &RegulatorForm) -> El {
     let c = &s.theme.c;
     let line = |label: &str| row().h(space::ROW_H + 4.0).gap(8.0).items_center().child(widgets::label(label, "", false, c).w(LABEL_W));
     let name = if dialog.editing {
-        row().w(NAME_W).h(CONTROL_H).px(8.0).items_center().child(Cut::Middle.text(dialog.name.text.clone()).font(ty::FIGURE).color(c.ink))
+        row().w(NAME_W).h(CONTROL_H).px(8.0).items_center().child(Cut::Middle.text(&dialog.name.text).font(ty::FIGURE).color(c.ink))
     } else {
         row().child(entry(s, &dialog.name, "regulator-name".to_owned(), NAME_W, name_edit))
     };
@@ -121,7 +121,7 @@ fn remove_body(s: &State, form: &Form) -> El {
             .hover(c.hover).press(c.pressed)
             .cursor(Cursor::Pointer)
             .on_press(move |s: &mut State| report(calc(s).pressed(REMOVE_AT + index), s))
-            .child(Cut::Middle.text(item.name.clone()).font(ty::LABEL).color(c.ink))
+            .child(Cut::Middle.text(&item.name).font(ty::LABEL).color(c.ink))
     }))
 }
 

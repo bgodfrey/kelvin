@@ -281,12 +281,12 @@ fn defaults_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             && let Some(value) = args.opt_int(arg)
             && i32::try_from(value).is_err()
         {
-            return Err(CommandError::argument(arg, "the length does not fit a board length".to_string()));
+            return Err(CommandError::bad_argument(arg, "the length does not fit a board length"));
         }
     }
     let border = "zone_border_display_style";
     if args.opt_int(border) == Some(INVISIBLE_BORDER) && current[border].as_i64() != Some(INVISIBLE_BORDER) {
-        return Err(CommandError::argument(border, "a zone cannot keep the invisible border (3): KiCad saves it as none; use 0, 1 or 2".to_string()));
+        return Err(CommandError::bad_argument(border, "a zone cannot keep the invisible border (3): KiCad saves it as none; use 0, 1 or 2"));
     }
     let changes: Vec<(String, Value)> = PARAMS
         .iter()

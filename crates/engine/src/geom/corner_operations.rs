@@ -130,7 +130,7 @@ fn fillet_corner(new_contour: &mut ShapeLineChain, x1: i32, y1: i32, a: (f64, f6
     let lena = xa.hypot(ya);
     let lenb = xb.hypot(yb);
     let cosine = (xa * xb + ya * yb) / (lena * lenb);
-    let mut radius = distance as f64;
+    let mut radius = f64::from(distance);
     let denom = (2.0 / (1.0 + cosine) - 1.0).sqrt();
     if denom.is_infinite() {
         return;
@@ -143,17 +143,17 @@ fn fillet_corner(new_contour: &mut ShapeLineChain, x1: i32, y1: i32, a: (f64, f6
     }
     let mut k = radius / (0.5 * (1.0 - cosine)).sqrt();
     let lenab = ((xa / lena + xb / lenb) * (xa / lena + xb / lenb) + (ya / lena + yb / lenb) * (ya / lena + yb / lenb)).sqrt();
-    let xc = x1 as f64 + k * (xa / lena + xb / lenb) / lenab;
-    let yc = y1 as f64 + k * (ya / lena + yb / lenb) / lenab;
+    let xc = f64::from(x1) + k * (xa / lena + xb / lenb) / lenab;
+    let yc = f64::from(y1) + k * (ya / lena + yb / lenb) / lenab;
     k = radius / (2.0 / (1.0 + cosine) - 1.0).sqrt();
-    let xs = x1 as f64 + k * xa / lena - xc;
-    let ys = y1 as f64 + k * ya / lena - yc;
-    let xe = x1 as f64 + k * xb / lenb - xc;
-    let ye = y1 as f64 + k * yb / lenb - yc;
+    let xs = f64::from(x1) + k * xa / lena - xc;
+    let ys = f64::from(y1) + k * ya / lena - yc;
+    let xe = f64::from(x1) + k * xb / lenb - xc;
+    let ye = f64::from(y1) + k * yb / lenb - yc;
     let argument = ((xs * xe + ys * ye) / (radius * radius)).clamp(-1.0, 1.0);
     let arc_angle = argument.acos();
     let segments = get_arc_to_segment_count(radius as i32, error_max, EdaAngle::radians(arc_angle));
-    let mut delta_angle = arc_angle / segments as f64;
+    let mut delta_angle = arc_angle / f64::from(segments);
     let start_angle = (-ys).atan2(xs);
     if xa * yb - ya * xb <= 0.0 {
         delta_angle *= -1.0;
@@ -167,8 +167,8 @@ fn fillet_corner(new_contour: &mut ShapeLineChain, x1: i32, y1: i32, a: (f64, f6
     let mut prev_x = ki_round(nx);
     let mut prev_y = ki_round(ny);
     for j in 0..segments {
-        nx = xc + (start_angle + (j + 1) as f64 * delta_angle).cos() * radius;
-        ny = yc - (start_angle + (j + 1) as f64 * delta_angle).sin() * radius;
+        nx = xc + (start_angle + f64::from(j + 1) * delta_angle).cos() * radius;
+        ny = yc - (start_angle + f64::from(j + 1) * delta_angle).sin() * radius;
         if nx.is_nan() || ny.is_nan() {
             continue;
         }
@@ -196,17 +196,17 @@ impl ShapePolySet {
                 let y1 = curr_contour.cpoint(curr_vertex).y;
                 let prev_vertex = if curr_vertex == 0 { count - 1 } else { curr_vertex - 1 };
                 let next_vertex = if curr_vertex == count - 1 { 0 } else { curr_vertex + 1 };
-                let xa = (curr_contour.cpoint(prev_vertex).x.wrapping_sub(x1)) as f64;
-                let ya = (curr_contour.cpoint(prev_vertex).y.wrapping_sub(y1)) as f64;
-                let xb = (curr_contour.cpoint(next_vertex).x.wrapping_sub(x1)) as f64;
-                let yb = (curr_contour.cpoint(next_vertex).y.wrapping_sub(y1)) as f64;
+                let xa = f64::from(curr_contour.cpoint(prev_vertex).x.wrapping_sub(x1));
+                let ya = f64::from(curr_contour.cpoint(prev_vertex).y.wrapping_sub(y1));
+                let xb = f64::from(curr_contour.cpoint(next_vertex).x.wrapping_sub(x1));
+                let yb = f64::from(curr_contour.cpoint(next_vertex).y.wrapping_sub(y1));
                 if (xa + xb).abs() < f64::EPSILON && (ya + yb).abs() < f64::EPSILON {
                     continue;
                 }
                 if mode == CornerMode::Chamfered {
                     let lena = xa.hypot(ya);
                     let lenb = xb.hypot(yb);
-                    let mut d = distance as f64;
+                    let mut d = f64::from(distance);
                     if 0.5 * lena < d {
                         d = 0.5 * lena;
                     }

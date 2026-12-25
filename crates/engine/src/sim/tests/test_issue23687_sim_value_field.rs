@@ -46,11 +46,6 @@ fn write_with_stored_in_value(stored: bool) -> Vec<SimField> {
 }
 
 #[test]
-fn value_preserved_when_not_stored() {
-    assert_eq!(value(&write_with_stored_in_value(false)), "3R3");
-}
-
-#[test]
 fn value_replaced_when_stored() {
     let value = value(&write_with_stored_in_value(true));
     assert_ne!(value, "${SIM.PARAMS}");

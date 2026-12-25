@@ -36,7 +36,7 @@ fn parse(args: &[String]) -> Result<Request, String> {
         }
     }
     if request.snap.is_empty() || request.symbol.is_some() == request.footprint.is_some() {
-        return Err(USAGE.to_string());
+        return Err(USAGE.to_owned());
     }
     Ok(request)
 }
@@ -54,7 +54,7 @@ fn draw(request: &Request) -> Result<Preview, String> {
         }
         _ => unreachable!("parse needs exactly one of the two"),
     };
-    preview.ok_or_else(|| "the item draws nothing".to_string())
+    preview.ok_or_else(|| "the item draws nothing".to_owned())
 }
 
 pub fn run(args: &[String]) -> Outcome {
@@ -66,24 +66,5 @@ pub fn run(args: &[String]) -> Outcome {
     match result {
         Ok(()) => Outcome::default(),
         Err(message) => Outcome::failed(1, message),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn request(size: &str) -> Result<Request, String> {
-        parse(&["--symbol".to_string(), "Device:R".to_string(), "--snap".to_string(), "out.png".to_string(), "--size".to_string(), size.to_string()])
-    }
-
-    #[test]
-    fn an_oversized_or_empty_render_size_is_a_usage_error() {
-        for size in ["0x0", "0x10", "10x0", "8193x10", "10x8193", "99999x99999"] {
-            let error = request(size).err().unwrap_or_else(|| panic!("{size} is accepted"));
-            assert_eq!(error, format!("--size needs WIDTHxHEIGHT with each side from 1 to {}\n{USAGE}", kelvin_render::MAX_PICTURE_SIDE), "{size}");
-        }
-        assert_eq!(request("8192x8192").map(|requested| requested.size).unwrap(), (8192, 8192));
-        assert_eq!(request("1x1").map(|requested| requested.size).unwrap(), (1, 1));
     }
 }

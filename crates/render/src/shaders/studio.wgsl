@@ -111,7 +111,7 @@ fn shadow_factor(world: vec3<f32>, n: vec3<f32>, rig: Rig) -> f32 {
 }
 
 fn rig_at(world: vec3<f32>) -> Rig {
-    let below = world.z < (frame.surface_z.x + frame.surface_z.y) * 0.5;
+    let below = frame.toward_eye.z < 0.0;
     let key = select(frame.key_dir.xyz, frame.key_dir.xyz * vec3<f32>(1.0, 1.0, -1.0), below);
     return Rig(below, key);
 }
@@ -134,15 +134,18 @@ fn shade(m: Material, world: vec3<f32>, v: vec3<f32>, geometric: vec3<f32>) -> v
     let shadow = mix(1.0, shadow_factor(world, geometric, rig), frame.env.w);
     let horizon = clamp(1.0 + dot(r, geometric), 0.0, 1.0);
     let base_specular = f0 * brdf.x + brdf.y;
-    var color = diffuse_color * irradiance * frame.env.y + prefiltered * base_specular * frame.env.z * horizon * horizon * mix(1.0, shadow, 0.35);
+    let local = (world.xy - frame.surface_origin.xy) / frame.surface_origin.zw - 0.5;
+    let gradient = 1.0 + dot(local, frame.key_dir.xy) * 0.54;
+    let reflection = prefiltered * base_specular * frame.env.z * horizon * horizon;
+    var color = diffuse_color * irradiance * frame.env.y + reflection * (1.0 - m.clearcoat) * mix(1.0, shadow, 0.54);
     let l = rig.key;
     let n_dot_l = max(dot(n, l), 0.0);
-    let key = frame.key_color.rgb * shadow;
+    let key = frame.key_color.rgb * shadow * gradient;
     color += diffuse_color / PI * key * n_dot_l * (vec3<f32>(1.0) - base_specular);
     if m.clearcoat > 0.0 {
         let fc = f_schlick(vec3<f32>(0.04), n_dot_v).x * m.clearcoat;
         let coat = textureSampleLevel(specular_cube, linear_sampler, env_dir(r, rig), m.clearcoat_roughness * max_mip).rgb * frame.env.z * horizon;
-        color = color * (1.0 - fc) + coat * fc * mix(1.0, shadow, 0.35);
+        color = color * (1.0 - fc) + coat * fc * mix(1.0, shadow, 0.54);
     }
     return color;
 }
@@ -184,6 +187,9 @@ struct SurfaceOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(2) @interpolate(flat) laminate: vec3<f32>,
+    @location(3) @interpolate(flat) trace: vec3<f32>,
+    @location(4) @interpolate(flat) silk: vec3<f32>,
 };
 
 @vertex
@@ -192,6 +198,12 @@ fn vs_surface(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>) 
     out.clip = frame.view_proj * vec4<f32>(position, 1.0);
     out.world = position;
     out.normal = normal;
+    if abs(normal.z) > 0.5 {
+        let mask = select(frame.mask_bot, frame.mask_top, normal.z > 0.0);
+        out.laminate = mask_albedo(mask.rgb, 0.0);
+        out.trace = mask_albedo(mask.rgb, 1.0);
+        out.silk = to_linear(select(frame.silk_bot, frame.silk_top, normal.z > 0.0).rgb) * 0.88;
+    }
     return out;
 }
 
@@ -216,10 +228,16 @@ fn finish_material(n: vec3<f32>) -> Material {
 fn mask_albedo(mask_color: vec3<f32>, copper: f32) -> vec3<f32> {
     let linear = to_linear(mask_color);
     let chroma = (max3(mask_color) - min(mask_color.r, min(mask_color.g, mask_color.b))) / max(max3(mask_color), 1e-3);
-    let through = clamp(chroma * 1.6, 0.2, 1.0);
-    let over_laminate = linear * min(frame.look.z, 0.8 / max(max3(linear), 1e-3)) * vec3<f32>(0.82, 0.8, 0.66);
-    let over_copper = over_laminate * mix(vec3<f32>(1.0), vec3<f32>(2.3, 1.75, 0.95) / vec3<f32>(0.82, 0.8, 0.66), copper * through);
-    return over_copper / max(1.0, max3(over_copper) / 0.9);
+    let film = linear * min(frame.look.z, 0.75 / max(max3(linear), 1e-3));
+    let substrate = film * mix(vec3<f32>(1.0), vec3<f32>(0.77, 0.81, 0.61), chroma);
+    let transmitted = pow(film, vec3<f32>(0.61)) * vec3<f32>(0.93, 0.62, 0.52);
+    return mix(substrate, film + transmitted * 0.38, copper * clamp(chroma * 1.4, 0.05, 1.0));
+}
+
+fn grain(p: vec3<f32>) -> f32 {
+    var q = fract(floor(p) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yxz + 33.33);
+    return fract((q.x + q.y) * q.z) - 0.5;
 }
 
 fn slope_tap(texel: vec2<f32>, size: vec2<f32>, side: i32) -> vec2<f32> {
@@ -264,8 +282,13 @@ fn coverage_mask(coverage: f32, pixel: vec2<f32>) -> u32 {
 fn fs_board(in: SurfaceOut) -> CoveredColor {
     let geometric = normalize(in.normal);
     let v = view_dir(in.world);
+    let mm = (in.world - vec3<f32>(frame.surface_origin.xy, frame.surface_z.y)) / frame.surface_size.w;
+    let footprint = length(fwidth(mm));
+    let fleck = grain(mm * 18.0) * (1.0 - smoothstep(0.035, 0.12, footprint));
     if abs(geometric.z) < 0.5 {
-        var m = Material(frame.core.rgb, 0.0, 0.7, 0.0, 0.0, geometric);
+        let ply = sin(mm.z * 39.27 + fleck * 0.35) * (1.0 - smoothstep(0.06, 0.15, footprint));
+        let cut = frame.core.rgb * vec3<f32>(1.12, 0.97, 0.71) * (1.0 + 0.16 * ply + 0.2 * fleck);
+        var m = Material(cut, 0.0, 0.76, 0.0, 0.0, geometric);
         let below_top = (frame.surface_z.x - in.world.z) / frame.surface_size.w;
         let above_bottom = (in.world.z - frame.surface_z.y) / frame.surface_size.w;
         let band = select(select(-1, 1, above_bottom < 0.03), 0, below_top < 0.03);
@@ -287,25 +310,24 @@ fn fs_board(in: SurfaceOut) -> CoveredColor {
     let cover = layers_at(clamp((raw - 0.5) * sharpen + 0.5, vec3<f32>(0.0), vec3<f32>(1.0)), side);
     let slope = slope_at(uv, side, dx, dy) * frame.look.y;
     let up = select(-1.0, 1.0, geometric.z > 0.0);
-    let bumped = normalize(vec3<f32>(-slope.x, -slope.y, up));
+    let bumped = normalize(vec3<f32>(-slope + fleck * 0.014, up));
     let variance = normal_variance(bumped);
     let body = clamp((sampled.a - 0.5) * sharpen + 0.5, 0.0, 1.0);
     let mask = coverage_mask(body, in.clip.xy);
     if mask == 0u {
         discard;
     }
-    let mask_color = select(frame.mask_bot, frame.mask_top, side == 0);
-    let silk_color = select(frame.silk_bot, frame.silk_top, side == 0);
     let copper = cover.r;
     let open = cover.g;
     let silk = cover.b * (1.0 - open);
-    var m = Material(mask_albedo(mask_color.rgb, copper), 0.0, 0.45, 1.0, frame.look.w, bumped);
-    m = Material(mix(m.albedo, to_linear(silk_color.rgb) * 0.88, silk), 0.0, mix(m.roughness, 0.7, silk), mix(m.clearcoat, 0.0, silk), m.clearcoat_roughness, bumped);
+    let dye = mix(in.laminate, in.trace, copper);
+    var m = Material(dye, 0.0, 0.45, 1.0, frame.look.w + 0.045 * fleck, bumped);
+    m = Material(mix(m.albedo, in.silk, silk), 0.0, mix(m.roughness, 0.7, silk), mix(m.clearcoat, 0.0, silk), m.clearcoat_roughness, bumped);
     let bare = (1.0 - copper) * open;
     m = Material(mix(m.albedo, frame.fr4.rgb, bare), 0.0, mix(m.roughness, 0.6, bare), mix(m.clearcoat, 0.0, bare), m.clearcoat_roughness, bumped);
     let metal = copper * open;
     m = Material(mix(m.albedo, frame.finish.rgb, metal), metal, mix(m.roughness, frame.finish.w, metal), mix(m.clearcoat, 0.0, metal), m.clearcoat_roughness, bumped);
-    m.roughness = widened(m.roughness, variance);
+    m.roughness = widened(m.roughness + fleck * 0.055, variance);
     m.clearcoat_roughness = widened(m.clearcoat_roughness, variance);
     return CoveredColor(vec4<f32>(resolvable(shade(m, in.world, v, geometric)), 1.0), mask);
 }
@@ -364,7 +386,9 @@ fn model_color(in: ModelOut) -> vec4<f32> {
     if in.params.x > 0.5 {
         albedo = mix(albedo, to_linear(frame.selection.rgb), 0.7);
     }
-    var m = Material(albedo, part.params.x, part.params.y, part.params.z, 0.08, n);
+    let mm = (in.world - vec3<f32>(frame.surface_origin.xy, 0.0)) / frame.surface_size.w;
+    let fleck = grain(mm * 25.0) * (1.0 - smoothstep(0.028, 0.09, length(fwidth(mm))));
+    var m = Material(albedo * (1.0 + 0.065 * fleck), part.params.x, part.params.y + 0.065 * fleck, part.params.z, 0.22, n);
     m.roughness = widened(m.roughness, variance);
     var color = shade(m, in.world, v, n);
     if in.params.x > 0.5 {

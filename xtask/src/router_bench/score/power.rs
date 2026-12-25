@@ -287,10 +287,10 @@ pub(super) fn measure(engine: &Engine, nets: Option<&BTreeSet<i32>>, out: &mut B
         }
         args["cursor"] = page["next_cursor"].clone();
     }
-    out.insert("power_nets_with_tracks", rails as f64);
+    out.insert("power_nets_with_tracks", f64::from(rails));
     out.insert("power_vias_requiring_array", jumps as f64);
     if rails > 0 {
-        out.insert("power_width_ok", wide as f64 / rails as f64);
+        out.insert("power_width_ok", wide as f64 / f64::from(rails));
     }
     if jumps > 0 {
         out.insert("power_vias_ok", arrays as f64 / jumps as f64);

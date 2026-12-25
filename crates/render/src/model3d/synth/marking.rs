@@ -36,7 +36,7 @@ fn outline(text: &str, height: f32) -> ShapePolySet {
     polygons
 }
 
-fn triangles(text: &str, height: f32, available: V2f) -> Vec<[V2f; 3]> {
+pub(in crate::model3d) fn triangles(text: &str, height: f32, available: V2f) -> Vec<[V2f; 3]> {
     if text.is_empty() || height <= 0.0 {
         return Vec::new();
     }
@@ -85,9 +85,9 @@ pub fn upright_reading(local: &Local, body: Rect) -> Reading {
 
 fn turned(local: &Local, body: Rect, along: Option<usize>, turns: &[(f32, V2f)]) -> Reading {
     let [w, h] = body.size();
-    let centre = body.center();
-    let first = local.pin_one().map_or([0.0; 2], |pad| [pad.at[0] - centre[0], pad.at[1] - centre[1]]);
-    let lower_left = |d: V2f| -(first[0] * d[0] + first[1] * d[1]) - (first[1] * d[0] - first[0] * d[1]);
+    let [centre_x, centre_y] = body.center();
+    let [first_x, first_y] = local.pin_one().map_or([0.0; 2], |pad| [pad.at[0] - centre_x, pad.at[1] - centre_y]);
+    let lower_left = |d: V2f| -(first_x * d[0] + first_y * d[1]) - (first_y * d[0] - first_x * d[1]);
     let (turn, d) = turns
         .iter()
         .copied()
@@ -95,7 +95,7 @@ fn turned(local: &Local, body: Rect, along: Option<usize>, turns: &[(f32, V2f)])
         .reduce(|best, next| if lower_left(next.1) > lower_left(best.1) + 0.01 { next } else { best })
         .unwrap_or(turns[0]);
     let (long, short) = if d[0] != 0.0 { (w, h) } else { (h, w) };
-    Reading { frame: Frame::rotated([centre[0], centre[1], 0.0], turn * std::f32::consts::PI), long, short }
+    Reading { frame: Frame::rotated([centre_x, centre_y, 0.0], turn * std::f32::consts::PI), long, short }
 }
 
 pub fn print(builder: &mut Builder, finish: Finish, frame: &Frame, at: V3, text: &str, height: f32, available: V2f) {

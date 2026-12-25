@@ -49,7 +49,7 @@ fn symbol_spot(engine: &Engine, names: &Names, finding: &Finding) -> Option<Spot
         let at = names.symbols(part).ok()?.first()?;
         let screen = &schematic.screens[at.screen];
         let SchItem::Symbol(symbol) = screen.screen.items.get(at.item)? else { return None };
-        Some(Spot { file: relative(dir, &screen.file), x_mm: symbol.position.x as f64 / SCH_IU_PER_MM, y_mm: symbol.position.y as f64 / SCH_IU_PER_MM, note: note(finding) })
+        Some(Spot { file: relative(dir, &screen.file), x_mm: f64::from(symbol.position.x) / SCH_IU_PER_MM, y_mm: f64::from(symbol.position.y) / SCH_IU_PER_MM, note: note(finding) })
     })
 }
 
@@ -74,7 +74,7 @@ pub fn pin(engine: &Engine, names: &Names, findings: &[Finding]) -> Result<Pinne
     let mut pinned = Pinned { file: listed["path"].as_str().unwrap_or_default().to_owned(), ..Pinned::default() };
     for finding in findings {
         let key = key(finding);
-        let on_board = Spot { file: board_file.clone(), x_mm: finding.at.x as f64 / PCB_IU_PER_MM, y_mm: finding.at.y as f64 / PCB_IU_PER_MM, note: note(finding) };
+        let on_board = Spot { file: board_file.clone(), x_mm: f64::from(finding.at.x) / PCB_IU_PER_MM, y_mm: f64::from(finding.at.y) / PCB_IU_PER_MM, note: note(finding) };
         for (spot, schematic) in std::iter::once((on_board, false)).chain(symbol_spot(engine, names, finding).map(|spot| (spot, true))) {
             if open.iter().any(|(file, note)| *file == spot.file && note.starts_with(&key)) {
                 pinned.already += 1;

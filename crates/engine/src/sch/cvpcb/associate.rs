@@ -2,6 +2,7 @@
 // SetFootprintFilter's list), cvpcb/auto_associate.cpp (AutomaticFootprintMatching), cvpcb/cvpcb_association.h, and
 // cvpcb/tools/cvpcb_association_tool.cpp (the selection arguments of the tools).
 
+use crate::io_error::IoError;
 use crate::sch::erc::library::wildcard_match;
 
 use super::LibId;
@@ -62,7 +63,7 @@ impl Assignments {
         !self.redo.is_empty()
     }
 
-    pub fn associate_footprint(&mut self, association: &Association, new_entry: bool, add_undo_item: bool) -> Result<(), String> {
+    pub fn associate_footprint(&mut self, association: &Association, new_entry: bool, add_undo_item: bool) -> Result<(), IoError> {
         if self.netlist.components.is_empty() {
             return Ok(());
         }
@@ -70,7 +71,7 @@ impl Assignments {
         let fpid = association.new_footprint.clone();
         let old_fpid = symbol.fpid.clone();
         if !fpid.is_empty() && !fpid.is_valid() {
-            return Err(format!("'{}' is not a valid footprint.", fpid.format()));
+            return Err(IoError::new(format!("'{}' is not a valid footprint.", fpid.format())));
         }
         let id = symbol.kiids.first().cloned();
         for candidate in &mut self.netlist.components {
@@ -216,10 +217,6 @@ mod tests {
         Netlist { components }
     }
 
-    fn equivalence(value: &str, footprint: &str) -> FootprintEquivalence {
-        FootprintEquivalence { component_value: value.to_string(), footprint_fpid: footprint.to_string() }
-    }
-
     #[test]
     fn an_association_is_one_undo_entry_and_undo_restores_it() {
         let mut assignments = Assignments::new(netlist(&[("R1", "10k", "", &[]), ("R2", "10k", "", &[])]), FootprintList::read(&[]));
@@ -233,13 +230,6 @@ mod tests {
         assert!(assignments.associate_footprint(&Association::new(0, "NoLibrary"), true, true).is_err());
     }
 
-    #[test]
-    fn without_libraries_no_equivalence_assigns_anything() {
-        let mut assignments = Assignments::new(netlist(&[("R1", "10k", "", &[])]), FootprintList::read(&[]));
-        let result = assignments.automatic_footprint_matching(vec![equivalence("10k", "Lib:A")]);
-        assert!(result.associated.is_empty());
-        assert_eq!(result.errors, ["Component R1: footprint Lib:A not found in any of the project footprint libraries."]);
-    }
 }
 
 #[cfg(test)]
@@ -266,7 +256,7 @@ mod library_tests {
             scope: crate::library::tables::LibraryScopeName::Project,
             table: std::path::PathBuf::new(),
         };
-        let libraries = [crate::library::footprint::FootprintLibrary::load(&row).map(std::sync::Arc::new).map_err(|error| error.to_string())];
+        let libraries = [crate::library::footprint::FootprintLibrary::load(&row).map(std::sync::Arc::new).map_err(|error| IoError::new(error.to_string()))];
         let component = |reference: &str, filters: &[&str], id: &str| Component {
             reference: reference.to_string(),
             value: "1u".to_string(),

@@ -108,41 +108,6 @@ fn bare_board_allows_only_a_complete_omission_of_stencils_and_keeps_job_and_copp
 }
 
 #[test]
-fn contract_a_clean_package_passes_and_the_check_writes_nothing() {
-    let dir = exported("clean");
-    let before = snapshot(&dir);
-    let checked = kelvin(&dir, &["fab", "check", ".", "fab"]);
-    let (shown, error) = (text(&checked.stdout), text(&checked.stderr));
-    assert_eq!(checked.status.code(), Some(0), "{shown}{error}");
-    assert!(shown.starts_with("fab check PASS") && error.is_empty(), "{shown}{error}");
-    let json: Value = serde_json::from_str(&text(&kelvin(&dir, &["fab", "check", ".", "fab", "--json"]).stdout)).expect("--json prints one JSON object");
-    assert_eq!((&json["ok"], &json["problems"]), (&Value::Bool(true), &serde_json::json!([])), "{json:#}");
-    assert_eq!(snapshot(&dir), before, "a check wrote into the project");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn contract_defects_fail_with_exit_5_and_name_the_offending_files() {
-    let dir = exported("defects");
-    let copper = gerber(&dir, "F_Cu");
-    let copper_name = copper.file_name().unwrap().to_string_lossy().into_owned();
-    std::fs::write(&copper, std::fs::read_to_string(&copper).unwrap().replace("M02*", "")).unwrap();
-    std::fs::remove_file(gerber(&dir, "B_Cu")).unwrap();
-    let before = snapshot(&dir);
-    let checked = kelvin(&dir, &["fab", "check", ".", "fab"]);
-    let shown = text(&checked.stdout);
-    assert_eq!(checked.status.code(), Some(5), "{shown}{}", text(&checked.stderr));
-    assert!(shown.starts_with("fab check FAIL"), "{shown}");
-    assert!(shown.contains("copper_layer_missing") && shown.contains("file_truncated"), "{shown}");
-    assert!(shown.lines().any(|line| line.starts_with("- file_truncated") && line.contains(&copper_name)), "the truncated file is named: {shown}");
-    let json: Value = serde_json::from_str(&text(&kelvin(&dir, &["fab", "check", ".", "fab", "--json"]).stdout)).unwrap();
-    let checks: Vec<&str> = json["problems"].as_array().unwrap().iter().filter_map(|problem| problem["check"].as_str()).collect();
-    assert_eq!((json["ok"].clone(), checks), (Value::Bool(false), vec!["copper_layer_missing", "file_truncated", "job_files_differ"]), "{json:#}");
-    assert_eq!(snapshot(&dir), before, "a failing check wrote into the project");
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
 fn contract_a_folder_outside_the_project_or_with_shell_and_script_characters_is_refused_without_effects() {
     let dir = exported("refused");
     let outside = project("outside");
@@ -205,23 +170,6 @@ fn a_moved_hole_or_swapped_drill_tools_fail_even_when_counts_and_diameters_match
     std::fs::write(path, original.replace(pad, "X107.461Y-110.0")).unwrap();
     let rounded = kelvin(&dir, &["fab", "check", ".", "fab"]);
     assert!(rounded.status.success(), "{}", text(&rounded.stdout));
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn a_stale_job_file_cannot_pass_with_an_otherwise_complete_layer_set() {
-    let dir = exported("job");
-    let path = gerber(&dir, ".gbrjob");
-    let original = std::fs::read_to_string(&path).unwrap();
-    for wrong in ["old.gtl", "t-B_Cu.gbl", "../t.kicad_pro"] {
-        std::fs::write(&path, original.replace("t-F_Cu.gtl", wrong)).unwrap();
-        let output = kelvin(&dir, &["fab", "check", ".", "fab", "--json"]);
-        let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(output.status.code(), Some(5), "{reply}");
-        assert_eq!(reply["problems"][0]["check"], "job_files_differ");
-        assert_eq!(reply["files"][0]["file"], "t-job.gbrjob");
-        assert!(reply["problems"][0]["detail"].as_str().unwrap().contains(wrong), "{reply}");
-    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

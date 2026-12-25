@@ -22,6 +22,7 @@ pub mod serializer;
 pub mod simulator;
 pub mod source;
 pub mod spice;
+pub mod strict;
 pub mod spice_grammar;
 pub mod spice_model_parser;
 pub mod spice_value;
@@ -34,17 +35,6 @@ pub mod types;
 pub mod value;
 pub mod worker;
 pub mod xspice_parser;
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct SimError(pub String);
-
-impl std::fmt::Display for SimError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for SimError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {

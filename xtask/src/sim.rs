@@ -7,6 +7,7 @@ use std::process::{Command, ExitCode};
 use std::time::Duration;
 use std::{env, fs};
 
+use kelvin_engine::io_error::IoError;
 use kelvin_engine::sch::netlist::spice::{
     OPTION_ADJUST_INCLUDE_PATHS, OPTION_SAVE_ALL_CURRENTS, OPTION_SAVE_ALL_DISSIPATIONS, OPTION_SAVE_ALL_EVENTS,
     OPTION_SAVE_ALL_VOLTAGES, OPTION_SIM_COMMAND, SpiceExporter,
@@ -191,17 +192,17 @@ fn ngspice() -> Ngspice {
     Ngspice::locate().unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn write_netlist(file: &Path, options: u32) -> Result<String, String> {
-    let previous = env::current_dir().map_err(|e| e.to_string())?;
+fn write_netlist(file: &Path, options: u32) -> Result<String, IoError> {
+    let previous = env::current_dir()?;
     if !file.with_extension("kicad_pro").exists() {
-        env::set_current_dir(file.parent().ok_or("a schematic has a directory")?).map_err(|e| e.to_string())?;
+        env::set_current_dir(file.parent().ok_or("a schematic has a directory")?)?;
     }
     let result = with_netlist(file, |netlist| {
         let mut exporter = SpiceExporter::new(netlist, false);
         let text = exporter.write_netlist(options);
-        if exporter.reporter.has_message() { Err(exporter.reporter.text()) } else { Ok(text) }
+        if exporter.reporter.has_message() { Err(exporter.reporter.text().into()) } else { Ok(text) }
     });
-    env::set_current_dir(previous).map_err(|e| e.to_string())?;
+    env::set_current_dir(previous)?;
     result
 }
 
@@ -263,15 +264,14 @@ fn export_ibis_cache(command: &mut Command, work: &Path, cache: &Path, out: &Pat
     copied
 }
 
-fn ibis_writers_project() -> Result<PathBuf, String> {
+fn ibis_writers_project() -> Result<PathBuf, IoError> {
     let dir = oracle_root().join("sim/ibis-writers");
     let root = dir.join("ibis.kicad_sch");
     if root.exists() {
         return Ok(root);
     }
-    let io = |e: std::io::Error| e.to_string();
     let demo = kicad_ref().join("demos/simulation/ibis");
-    let mut text = fs::read_to_string(demo.join("ibis.kicad_sch")).map_err(io)?;
+    let mut text = fs::read_to_string(demo.join("ibis.kicad_sch"))?;
     for (name, old, new) in [
         ("Sim.Library", "ibis_v1_1.ibs", "ibis_v5_1.ibs"),
         ("Sim.Ibis.Pin", "4", "B1"),
@@ -281,10 +281,10 @@ fn ibis_writers_project() -> Result<PathBuf, String> {
     ] {
         text = text.replace(&format!("(property \"{name}\" \"{old}\""), &format!("(property \"{name}\" \"{new}\""));
     }
-    fs::create_dir_all(&dir).map_err(io)?;
-    fs::copy(demo.join("ibis.kicad_pro"), dir.join("ibis.kicad_pro")).map_err(io)?;
-    fs::copy(eeschema_data().join("ibis_v5_1.ibs"), dir.join("ibis_v5_1.ibs")).map_err(io)?;
-    fs::write(&root, text).map_err(io)?;
+    fs::create_dir_all(&dir)?;
+    fs::copy(demo.join("ibis.kicad_pro"), dir.join("ibis.kicad_pro"))?;
+    fs::copy(eeschema_data().join("ibis_v5_1.ibs"), dir.join("ibis_v5_1.ibs"))?;
+    fs::write(&root, text)?;
     Ok(root)
 }
 
@@ -411,7 +411,7 @@ fn run_case(ngspice: &Ngspice, case: &Case, ibis: &mut IbisTally) -> Result<usiz
     Err(failures)
 }
 
-fn export_checks() -> Vec<(String, Result<(), String>)> {
+fn export_checks() -> Vec<(String, Result<(), IoError>)> {
     let mut checks = Vec::new();
     for fixture in ["opamp", "npn_ce_amp", "parallel_caps"] {
         let file = eeschema_data().join(format!("spice_netlists/{fixture}/{fixture}.kicad_sch"));
@@ -420,14 +420,14 @@ fn export_checks() -> Vec<(String, Result<(), String>)> {
             let first = exporter.write_netlist(EXPORTER_OPTIONS);
             let second = exporter.write_netlist(EXPORTER_OPTIONS);
             if exporter.reporter.has_message() {
-                return Err(exporter.reporter.text());
+                return Err(exporter.reporter.text().into());
             }
-            if first == second { Ok(()) } else { Err(format!("first export:\n{first}\nsecond export:\n{second}")) }
+            if first == second { Ok(()) } else { Err(format!("first export:\n{first}\nsecond export:\n{second}").into()) }
         });
         checks.push((format!("RepeatedExportIsDeterministic {fixture}"), result));
     }
     let shared = write_netlist(&eeschema_data().join("spice_netlists/dual_subckt/dual_subckt.kicad_sch"), EXPORTER_OPTIONS).and_then(|text| {
-        if !text.contains("OPA192#1") && text.contains("OPA192") { Ok(()) } else { Err(text) }
+        if !text.contains("OPA192#1") && text.contains("OPA192") { Ok(()) } else { Err(text.into()) }
     });
     checks.push(("SharedSubcktModelKeepsItsName".to_string(), shared));
     let fft = with_netlist(&eeschema_data().join("issue13591.kicad_sch"), |netlist| {
@@ -441,7 +441,7 @@ fn export_checks() -> Vec<(String, Result<(), String>)> {
             } else if line == ".endc" {
                 in_control = false;
             } else if !in_control && (line.starts_with("linearize") || line.starts_with("fft")) {
-                return Err(format!("Bare control command leaked into netlist: {line}"));
+                return Err(format!("Bare control command leaked into netlist: {line}").into());
             }
         }
         Ok(())
@@ -457,7 +457,7 @@ fn run_workbook(netlist: &Netlist, ngspice: &Ngspice) -> Result<Vec<String>, Str
     }
     let mut lines = Vec::new();
     for index in 0..workbook.tabs.len() {
-        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], &[], Some(TIMEOUT)).map_err(|error| error.0)?;
+        let run = workbook.run_tab(netlist, ngspice, index, &[], &[], &[], Some(TIMEOUT))?;
         let kept = workbook.tabs[index].plot.as_ref().map_or(0, |plot| plot.traces.len());
         let measurements: Vec<String> = workbook.tabs[index]
             .plot
@@ -526,7 +526,7 @@ fn kicad10_workbook(mut value: serde_json::Value) -> Result<serde_json::Value, S
         let Some(traces) = tab.get_mut("traces").and_then(|t| t.as_array_mut()) else { continue };
         let mut power = third_axis;
         for trace_js in traces.iter_mut() {
-            let trace_type = trace_js.get("trace_type").and_then(|t| t.as_u64()).unwrap_or_default() as u32;
+            let trace_type = trace_js.get("trace_type").and_then(serde_json::Value::as_u64).unwrap_or_default() as u32;
             power |= trace_type & 0x10 != 0;
             let signal = trace_js.get("signal").and_then(|s| s.as_str()).unwrap_or_default();
             let name = signal.strip_suffix(" (gain)").or_else(|| signal.strip_suffix(" (phase)")).unwrap_or(signal);
@@ -548,7 +548,7 @@ fn workbook_check(path: &Path) -> Result<(), String> {
     }
     let expected = json::dump(&kicad10_workbook(value)?);
     let mut workbook = Workbook::default();
-    workbook.load(&original).map_err(|e| e.0)?;
+    workbook.load(&original)?;
     let saved = workbook.save();
     if saved != expected {
         let line = saved.lines().zip(expected.lines()).position(|(a, b)| a != b).unwrap_or(saved.lines().count().min(expected.lines().count()));
@@ -560,7 +560,7 @@ fn workbook_check(path: &Path) -> Result<(), String> {
         ));
     }
     let mut again = Workbook::default();
-    again.load(&saved).map_err(|e| e.0)?;
+    again.load(&saved)?;
     if again.save() != saved {
         return Err("a second load and save changes the workbook".to_string());
     }
@@ -726,7 +726,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         for (name, result) in &checks {
             match result {
                 Ok(()) => println!("PASS {name}"),
-                Err(message) => println!("FAIL {name}: {}", message.lines().next().unwrap_or_default()),
+                Err(message) => println!("FAIL {name}: {}", message.message().lines().next().unwrap_or_default()),
             }
         }
         println!("export checks: {} passed, {check_failures} failed", checks.len() - check_failures);
@@ -766,7 +766,7 @@ pub fn compare(args: &[&str]) -> ExitCode {
         });
         let Ok((kelvin_netlist, compatibility, full)) = kelvin else {
             different_runs += 1;
-            println!("DIFF {name}: Kelvin export failed: {}", kelvin.err().unwrap_or_default());
+            println!("DIFF {name}: Kelvin export failed: {}", kelvin.err().map(String::from).unwrap_or_default());
             continue;
         };
         ibis.compare(root, &kelvin_netlist);

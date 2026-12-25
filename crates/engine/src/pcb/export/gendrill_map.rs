@@ -45,10 +45,10 @@ fn tool_counts(tool: &DrillTool) -> String {
     if tool.is_backdrill {
         match tool.min_stub_length {
             Some(min_stub) => {
-                let min_stub = min_stub as f64 / IU_PER_MM;
+                let min_stub = f64::from(min_stub) / IU_PER_MM;
                 match tool.max_stub_length {
                     Some(max_stub) if tool.max_stub_length != tool.min_stub_length => {
-                        extra_info.push_str(&format!(", backdrill stub {min_stub:.3}-{:.3}mm", max_stub as f64 / IU_PER_MM));
+                        extra_info.push_str(&format!(", backdrill stub {min_stub:.3}-{:.3}mm", f64::from(max_stub) / IU_PER_MM));
                     }
                     _ => extra_info.push_str(&format!(", backdrill stub {min_stub:.3}mm")),
                 }
@@ -124,16 +124,16 @@ impl GendrillWriterBase<'_> {
                 plotter.p().set_viewport(offset, IU_PER_MILS / 10.0, scale, false);
             }
             _ => {
-                let page_size_iu = V2::new((IU_PER_MILS * page_info.width_mils) as i32, (IU_PER_MILS * page_info.height_mils) as i32);
+                let page_size_iu = V2D::new(IU_PER_MILS * page_info.width_mils, IU_PER_MILS * page_info.height_mils).to_v2();
                 let margin = mm_to_iu(10.0);
-                let xscale = (page_size_iu.x - 2 * margin) as f64 / bbbox.width() as f64;
-                let ypagesize_for_board = ki_round(page_size_iu.y as f64 * 0.6);
-                let yscale = (ypagesize_for_board - margin) as f64 / bbbox.height() as f64;
+                let xscale = f64::from(page_size_iu.x - 2 * margin) / bbbox.width() as f64;
+                let ypagesize_for_board = ki_round(f64::from(page_size_iu.y) * 0.6);
+                let yscale = f64::from(ypagesize_for_board - margin) / bbbox.height() as f64;
                 scale = xscale.min(yscale).min(3.0);
                 let centre = bbbox.centre();
-                offset.x = ki_round(centre.x as f64 - (page_size_iu.x as f64 / 2.0) / scale);
-                offset.y = ki_round(centre.y as f64 - (ypagesize_for_board as f64 / 2.0) / scale);
-                bottom_limit = ((page_size_iu.y - margin) as f64 / scale.min(1.0)) as i32;
+                offset.x = ki_round(f64::from(centre.x) - (f64::from(page_size_iu.x) / 2.0) / scale);
+                offset.y = ki_round(f64::from(centre.y) - (f64::from(ypagesize_for_board) / 2.0) / scale);
+                bottom_limit = (f64::from(page_size_iu.y - margin) / scale.min(1.0)) as i32;
                 plotter.p().set_page_settings(page_settings);
                 plotter.p().set_viewport(offset, IU_PER_MILS / 10.0, scale, false);
             }
@@ -183,10 +183,10 @@ impl GendrillWriterBase<'_> {
         self.plot_drill_marks(p);
         let char_size = mm_to_iu(2.0);
         let char_scale = (1.0f64).min(1.0 / scale);
-        let scaled_char_size = char_size as f64 * char_scale;
+        let scaled_char_size = f64::from(char_size) * char_scale;
         let text_width = ki_round(scaled_char_size / 10.0);
         let mut intervalle = ki_round(scaled_char_size) + text_width;
-        let mut plot_x = ki_round(bbbox.x() as f64 + text_margin_after_symbol as f64 * char_scale);
+        let mut plot_x = ki_round(f64::from(bbbox.x()) + f64::from(text_margin_after_symbol) * char_scale);
         let mut plot_y = bbbox.bottom() + intervalle;
         let attrs = TextAttributes {
             stroke_width: text_width,
@@ -199,7 +199,7 @@ impl GendrillWriterBase<'_> {
         };
         p.plot_text(V2::new(plot_x, plot_y), &Color4d::UNSPECIFIED, "Drill Map:", &attrs, None, &Metrics::DEFAULT, None);
         let mut max_line_len = 0;
-        for (ii, tool) in self.tool_list_buffer.iter().enumerate() {
+        for (ii, tool) in (0..).zip(self.tool_list_buffer.iter()) {
             if tool.total_count == 0 {
                 continue;
             }
@@ -210,23 +210,23 @@ impl GendrillWriterBase<'_> {
                 max_line_len = 0;
             }
             let plot_diam = tool.diameter.min(ki_round(scaled_char_size));
-            let x = ki_round(plot_x as f64 - text_margin_after_symbol as f64 * char_scale - plot_diam as f64 / 2.0);
-            let y = ki_round(plot_y as f64 + scaled_char_size);
+            let x = ki_round(f64::from(plot_x) - f64::from(text_margin_after_symbol) * char_scale - f64::from(plot_diam) / 2.0);
+            let y = ki_round(f64::from(plot_y) + scaled_char_size);
             p.set_current_line_width(get_marker_best_pen_size(plot_diam), None);
-            p.marker(V2::new(x, y), plot_diam, ii as u32);
+            p.marker(V2::new(x, y), plot_diam, ii);
             p.set_current_line_width(-1, None);
-            let mut msg = format!("{:.3}mm / {:.4}\" ", diameter_in_mm(tool.diameter as f64), diameter_in_inches(tool.diameter as f64));
+            let mut msg = format!("{:.3}mm / {:.4}\" ", diameter_in_mm(f64::from(tool.diameter)), diameter_in_inches(f64::from(tool.diameter)));
             msg.push_str(&tool_counts(tool));
             if tool.hole_not_plated && !tool.is_backdrill {
                 msg.push_str(" (not plated)");
             }
             p.plot_text(V2::new(plot_x, y), &Color4d::UNSPECIFIED, &msg, &attrs, None, &Metrics::DEFAULT, None);
-            intervalle = ki_round((scaled_char_size + text_width as f64) * 1.2);
-            let minimum = plot_diam as f64 + IU_PER_MM / scale + text_width as f64;
-            if (intervalle as f64) < minimum {
+            intervalle = ki_round((scaled_char_size + f64::from(text_width)) * 1.2);
+            let minimum = f64::from(plot_diam) + IU_PER_MM / scale + f64::from(text_width);
+            if f64::from(intervalle) < minimum {
                 intervalle = minimum as i32;
             }
-            let text_len = (msg.chars().count() as f64 * (scaled_char_size + text_width as f64)) as i32;
+            let text_len = (msg.chars().count() as f64 * (scaled_char_size + f64::from(text_width))) as i32;
             max_line_len = max_line_len.max(text_len + plot_diam);
         }
         p.end_plot();

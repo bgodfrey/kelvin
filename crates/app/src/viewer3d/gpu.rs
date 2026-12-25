@@ -12,6 +12,7 @@ use rune::render::EffectSite;
 
 use super::MARK;
 use super::preview::PREVIEW_MARK;
+use crate::crash::{Crash, contained};
 use crate::shell::State;
 
 #[derive(Default)]
@@ -58,17 +59,27 @@ pub struct Viewer3dGpu {
     gpu: Option<Gpu>,
     preview: Option<Gpu>,
     camera_moving: bool,
+    stopped: Option<(u32, Crash)>,
 }
 
 impl Viewer3dGpu {
     pub fn animating(&self) -> bool {
-        self.camera_moving
+        self.camera_moving || self.stopped.is_some()
     }
 
     pub fn render(&mut self, f: &mut Frame<'_, State>) {
         self.camera_moving = f.rt.state.viewer3d.moving.is_some();
-        self.render_view(f);
-        self.render_preview(f);
+        let stopped = self.stopped.take().or_else(|| contained(|| self.render_view(f)).err().map(|crash| (MARK, crash))).or_else(|| contained(|| self.render_preview(f)).err().map(|crash| (PREVIEW_MARK, crash)));
+        let Some((mark, crash)) = stopped else { return };
+        if mark == MARK {
+            self.gpu = None;
+        } else {
+            self.preview = None;
+        }
+        f.rt.state.viewer3d.stopped = Some((mark, crash));
+        if let Some(wake) = &f.rt.state.waker {
+            wake();
+        }
     }
 
     fn render_preview(&mut self, f: &mut Frame<'_, State>) {
@@ -111,7 +122,18 @@ impl Viewer3dGpu {
         viewer.scale = f.rt.env.scale;
         let opening = viewer.camera.window_size == [0, 0] && viewer.camera.zoom == 1.0;
         viewer.camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
-        if opening {
+        let automatic = opening && viewer.studio_shown() && viewer.camera.rotate_aux == [0.0; 3] && viewer.moving.is_none();
+        if let Some(shot) = viewer.pending_shot.take().or_else(|| automatic.then(|| kelvin_render::export::Composition::for_preset(viewer.look.preset))) {
+            let placed = kelvin_render::model3d::pbr::instances(&built.adapter, &built.studio, &[]);
+            let reference = viewer.studio_reference.as_deref().filter(|_| shot == kelvin_render::export::Composition::Hero);
+            if let Err(reason) = shot.compose(&mut viewer.camera, &built.studio, &placed, viewer.studio_fill, reference) {
+                viewer.studio_reference = None;
+                f.rt.state.say(crate::shell::feedback::Kind::Refusal { near: None }, "Cannot focus", reason);
+                return;
+            }
+            viewer.studio_shot = shot;
+            viewer.macro_lens = shot.close();
+        } else if opening {
             let zoom = super::navigation::fit_zoom(&viewer.camera, viewer.scale, &built.adapter);
             viewer.camera.zoom(zoom.recip());
         }
@@ -124,7 +146,7 @@ impl Viewer3dGpu {
         }
         gpu.canvas.aim_marks(&viewer.camera);
         if viewer.cfg.render_engine != 0 {
-            viewer.tracing.advance(&built.raytrace, &viewer.camera, [size.0, size.1], viewer.generation, waker);
+            viewer.tracing.advance(&built.raytrace, &viewer.camera, [size.0, size.1], viewer.generation, waker.clone());
             if let Some(picture) = &viewer.tracing.picture {
                 gpu.canvas.show_picture(device, queue, &picture.rgba, (picture.size[0], picture.size[1]));
                 return;
@@ -141,10 +163,15 @@ impl Viewer3dGpu {
         }
         if viewer.studio_shown() {
             let studio = gpu.studio.as_mut().expect("made above");
-            let view = View { camera: &viewer.camera, preset: viewer.look.preset, key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Window, selection: viewer.selection_color() };
+            let view = View { effects: viewer.effects, camera: &viewer.camera, preset: viewer.look.preset, key: viewer.studio_key(built, &highlighted), backdrop: Backdrop::Studio, selection: viewer.selection_color() };
             let output = gpu.canvas.studio_target(device, size).clone();
             let make = || viewer.studio_instances(built, &highlighted).1;
-            studio.render(device, queue, f.encoder, &built.adapter, &built.studio, &view, &make, &viewer.gizmo, size, &output);
+            let moving = viewer.mouse_is_moving || viewer.moving.is_some();
+            if studio.render(device, queue, f.encoder, &built.adapter, &built.studio, &view, &make, &viewer.gizmo, size, &output, moving)
+                && let Some(wake) = waker
+            {
+                wake();
+            }
             return;
         }
         if let Some(studio) = &mut gpu.studio {
@@ -162,7 +189,9 @@ impl Viewer3dGpu {
         let Some(gpu) = gpu else { return true };
         let r = site.instance.rect;
         let rect = [r[0].round() - site.origin[0], r[1].round() - site.origin[1], r[2].round().max(1.0), r[3].round().max(1.0)];
-        gpu.canvas.composite(device, queue, pass, CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size }, rect);
+        if let Err(crash) = contained(|| gpu.canvas.composite(device, queue, pass, CompositeTarget { format: site.format, linear: !site.srgb_blend, size: site.size }, rect)) {
+            self.stopped = Some((site.mark, crash));
+        }
         true
     }
 }

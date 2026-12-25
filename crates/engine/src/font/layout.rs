@@ -109,20 +109,20 @@ impl Font {
         for child in &node.children {
             next_position = self.draw_markup_node(bounding_box.as_deref_mut(), glyphs.as_deref_mut(), child, next_position, placement, text_style, metrics);
         }
-        let bar_trim = placement.size.x as f64 * 0.1;
+        let bar_trim = f64::from(placement.size.x) * 0.1;
         if draw_underline {
-            let offset = metrics.underline_vertical_position(placement.size.y as f64);
+            let offset = metrics.underline_vertical_position(f64::from(placement.size.y));
             if let Some(glyphs) = glyphs.as_deref_mut() {
-                let start = V2D::new(position.x as f64 + bar_trim, position.y as f64 - offset);
-                let end = V2D::new(next_position.x as f64 - bar_trim, next_position.y as f64 - offset);
+                let start = V2D::new(f64::from(position.x) + bar_trim, f64::from(position.y) - offset);
+                let end = V2D::new(f64::from(next_position.x) - bar_trim, f64::from(next_position.y) - offset);
                 glyphs.push(bar_glyph(start, end, placement));
             }
         }
         if draw_overbar {
-            let offset = metrics.overbar_vertical_position(placement.size.y as f64);
-            if let Some(glyphs) = glyphs.as_deref_mut() {
-                let start = V2D::new(position.x as f64 + bar_trim, position.y as f64 - offset);
-                let end = V2D::new(next_position.x as f64 - bar_trim, next_position.y as f64 - offset);
+            let offset = metrics.overbar_vertical_position(f64::from(placement.size.y));
+            if let Some(glyphs) = glyphs {
+                let start = V2D::new(f64::from(position.x) + bar_trim, f64::from(position.y) - offset);
+                let end = V2D::new(f64::from(next_position.x) - bar_trim, f64::from(next_position.y) - offset);
                 glyphs.push(bar_glyph(start, end, placement));
             }
         }
@@ -142,7 +142,7 @@ impl Font {
 
     pub fn get_line_positions(&self, text: &str, position: V2, attrs: &TextAttributes, metrics: &Metrics) -> (Vec<String>, Vec<V2>, Vec<V2>) {
         let lines = split_lines(text);
-        let interline = (self.interline(attrs.size.y as f64, metrics) * attrs.line_spacing) as i32;
+        let interline = (self.interline(f64::from(attrs.size.y), metrics) * attrs.line_spacing) as i32;
         let mut extents = Vec::with_capacity(lines.len());
         let mut height: i32 = 0;
         for (i, line) in lines.iter().enumerate() {
@@ -150,15 +150,15 @@ impl Font {
             let end = self.bounding_box_single_line(line, pos, attrs.size, attrs.italic, metrics);
             extents.push(end - pos);
             if i == 0 {
-                height = (height as f64 + attrs.size.y as f64 * 1.17) as i32;
+                height = (f64::from(height) + f64::from(attrs.size.y) * 1.17) as i32;
             } else {
                 height += interline;
             }
         }
         let mut offset = V2::new(0, attrs.size.y);
         if self.is_stroke() {
-            offset.x = (offset.x as f64 + attrs.stroke_width as f64 / 1.52) as i32;
-            offset.y = (offset.y as f64 - attrs.stroke_width as f64 * 0.052) as i32;
+            offset.x = (f64::from(offset.x) + f64::from(attrs.stroke_width) / 1.52) as i32;
+            offset.y = (f64::from(offset.y) - f64::from(attrs.stroke_width) * 0.052) as i32;
         }
         match attrs.valign {
             VAlign::Top => {}
@@ -222,7 +222,7 @@ impl Font {
         let placement = Placement { size, angle: Angle::ZERO, mirror: false, origin: V2::ZERO };
         self.draw_markup(Some(&mut bounding_box), None, text, V2::ZERO, &placement, style, metrics);
         if self.is_stroke() {
-            bounding_box.inflate_by(ki_round(thickness as f64 * 1.5));
+            bounding_box.inflate_by(ki_round(f64::from(thickness) * 1.5));
         }
         V2::new(bounding_box.width() as i32, bounding_box.height() as i32)
     }

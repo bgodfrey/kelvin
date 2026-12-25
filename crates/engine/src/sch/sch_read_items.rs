@@ -306,7 +306,7 @@ impl SchReader {
                             let delta = position - label.text.pos;
                             label.text.pos = position;
                             for field in &mut label.fields {
-                                field.text.pos = field.text.pos + delta;
+                                field.text.pos += delta;
                             }
                             let spin = if angle == 90.0 { SpinStyle::Up } else { SpinStyle::Right };
                             let center = label.centers_vertically();

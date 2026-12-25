@@ -65,19 +65,19 @@ pub fn view(s: &State) -> Option<El> {
     Some(paint(mode, viewport, p, s.theme.c.ink, tool_runs))
 }
 
-pub fn paint(mode: i32, viewport: [f64; 2], p: [f32; 2], ink: Color, tool_runs: bool) -> El {
+pub fn paint(mode: i32, [width, height]: [f64; 2], [px, py]: [f32; 2], ink: Color, tool_runs: bool) -> El {
     let color = if tool_runs { ink } else { ink.alpha(0.5) };
     let line = |shape: Shape, a: [f32; 2], b: [f32; 2]| shape.line(a, b, 1.0, LineCap::Butt, color);
-    let (w, h) = (viewport[0] as f32, viewport[1] as f32);
+    let (w, h) = (width as f32, height as f32);
     let shape = match mode {
         FULLSCREEN_DIAGONAL => {
-            let rising = line(Shape::new(), [0.0, p[1] - p[0]], [w, p[1] + w - p[0]]);
-            line(rising, [0.0, p[1] + p[0]], [w, p[1] + p[0] - w])
+            let rising = line(Shape::new(), [0.0, py - px], [w, py + w - px]);
+            line(rising, [0.0, py + px], [w, py + px - w])
         }
-        FULLSCREEN_CROSS => line(line(Shape::new(), [p[0], 0.0], [p[0], h]), [0.0, p[1]], [w, p[1]]),
+        FULLSCREEN_CROSS => line(line(Shape::new(), [px, 0.0], [px, h]), [0.0, py], [w, py]),
         _ => {
             let half = SMALL_CROSS_SIZE / 2.0;
-            line(line(Shape::new(), [p[0], p[1] - half], [p[0], p[1] + half]), [p[0] - half, p[1]], [p[0] + half, p[1]])
+            line(line(Shape::new(), [px, py - half], [px, py + half]), [px - half, py], [px + half, py])
         }
     };
     canvas(shape).key("cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

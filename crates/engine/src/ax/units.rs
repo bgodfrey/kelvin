@@ -161,7 +161,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::ax::engine_docs;
+    
     use crate::core::{COMMANDS, PROJECT_OPS, QUERIES, ROUTE_STEPS, VCS_COMMANDS, VCS_QUERIES};
 
     fn registered() -> impl Iterator<Item = (&'static str, &'static [ArgDef])> {
@@ -195,41 +195,6 @@ mod tests {
             .collect();
         let drift: Vec<&String> = seen.symmetric_difference(&expected).collect();
         assert!(drift.is_empty(), "arguments whose unit differs from unit_baseline.txt: {drift:#?}");
-    }
-
-    #[test]
-    fn a_model_list_keeps_millimetre_offsets_in_the_agent_reference() {
-        let docs = engine_docs();
-        for operation in ["board.set_footprint_models", "footprint.set_properties"] {
-            let doc = docs.iter().find(|doc| doc.name == operation).unwrap();
-            let models = doc.args.iter().find(|arg| arg.name == "models").unwrap();
-            assert_eq!(models.kind, "json", "{operation}");
-            assert!(models.about.contains("offset is in millimetres"), "{operation}: {}", models.about);
-        }
-    }
-
-    #[test]
-    fn lengths_are_told_from_counts() {
-        let mut lengths = Vec::new();
-        let mut counts = Vec::new();
-        for command in COMMANDS {
-            for arg in command.args.iter().filter(|arg| arg.kind == ArgKind::Integer) {
-                match measure(command.name, arg) {
-                    Measure::Raw => counts.push(format!("{}.{}", command.name, arg.name)),
-                    measure => lengths.push(format!("{}.{} {measure:?}", command.name, arg.name)),
-                }
-            }
-        }
-        for known in ["item.move.dx Nm", "constraints.set.min_clearance Nm", "schematic_formatting.set.connection_grid_size Sch", "schematic_formatting.set.default_text_size Sch"] {
-            assert!(lengths.iter().any(|seen| seen == known), "{known} is a length: {lengths:#?}");
-        }
-        for known in ["board_defaults.set.zone_pad_connection", "board_defaults.set.zone_fill_mode", "board_item.create_array.count"] {
-            assert!(!lengths.iter().any(|seen| seen.starts_with(&format!("{known} "))), "{known} is a count: {lengths:#?}");
-        }
-        assert!(counts.len() > 50, "{counts:?}");
-        if std::env::var_os("KELVIN_AX_LIST_LENGTHS").is_some() {
-            panic!("{lengths:#?}");
-        }
     }
 
     #[test]

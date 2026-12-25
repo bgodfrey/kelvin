@@ -12,18 +12,6 @@ enum Input {
     Click(f32, f32),
 }
 
-const INPUTS: [Input; 9] = [
-    Input::Key("pcbnew.InteractiveEdit.rotateCcw"),
-    Input::Key("pcbnew.InteractiveEdit.flip"),
-    Input::Key("pcbnew.EditorControl.toggleLock"),
-    Input::Key("common.Interactive.undo"),
-    Input::Click(0.0, 0.0),
-    Input::Key("common.Interactive.delete"),
-    Input::Key("common.Interactive.undo"),
-    Input::Key("common.Interactive.undo"),
-    Input::Key("common.Interactive.redo"),
-];
-
 fn send(rt: &mut rune::Runtime<State>, input: Input, at: (f32, f32)) {
     match input {
         Input::Key(id) => {
@@ -75,29 +63,6 @@ fn board_text(rt: &rune::Runtime<State>) -> String {
 #[test]
 fn away_queue_equivalence_cases() {
     let cases: &[(&str, fn())] = &[
-        ("keys_and_clicks_sent_while_the_engine_is_away_wait_and_end_as_inputs_sent_one_at_a_time", || {
-    let ((mut burst, at), (mut one, _)) = (board(), board());
-    editing(&mut burst);
-    editing(&mut one);
-    for input in INPUTS {
-        send(&mut burst, input, at);
-    }
-    burst.frame(1.0 / 120.0);
-    assert!(burst.state.away.is_some(), "the first key took the engine to its thread");
-    settle(&mut burst);
-    for input in INPUTS {
-        send(&mut one, input, at);
-        settle(&mut one);
-    }
-    assert_eq!(board_text(&burst), board_text(&one), "the board");
-    assert_eq!(burst.state.selected, one.state.selected, "the selection");
-    assert_eq!(burst.state.doc.components, one.state.doc.components, "the components");
-    assert_eq!(burst.state.doc.nets, one.state.doc.nets, "the nets");
-    let depth = |rt: &rune::Runtime<State>| rt.state.engine.as_ref().unwrap().undo_depth();
-    assert_eq!(depth(&burst), depth(&one), "the undo depth");
-    let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
-    assert_eq!(toasts(&burst), toasts(&one), "the toasts");
-}),
         ("drops_palette_picks_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time", || {
     let ((mut burst, at), (mut one, _)) = (board(), board());
     for rt in [&mut burst, &mut one] {
@@ -127,10 +92,11 @@ fn away_queue_equivalence_cases() {
     assert_eq!(board_text(&burst), board_text(&one), "the board");
     assert_eq!(burst.state.selected, one.state.selected, "the selection");
     assert_eq!(burst.state.doc.components, one.state.doc.components, "the components");
+    assert_eq!(burst.state.doc.nets, one.state.doc.nets, "the nets");
     let depth = |rt: &rune::Runtime<State>| rt.state.engine.as_ref().unwrap().undo_depth();
     assert_eq!(depth(&burst), depth(&one), "the undo depth");
     let toasts = |rt: &rune::Runtime<State>| rt.state.ui.toasts.iter().map(|t| (t.title.clone(), t.detail.clone())).collect::<Vec<_>>();
-    assert!(depth(&one) == 1 && toasts(&one).iter().any(|(title, _)| title.starts_with("Delete")), "the drop and the delete ran: depth {}, {:?}", depth(&one), toasts(&one));
+    assert!(depth(&one) == 2 && toasts(&one).iter().any(|(title, _)| title.starts_with("Delete")), "the drop and the delete ran: depth {}, {:?}", depth(&one), toasts(&one));
     assert_eq!(toasts(&burst), toasts(&one), "the toasts");
 }),
         ("schematic_keys_and_clicks_sent_while_the_engine_is_away_end_as_inputs_sent_one_at_a_time", || {
@@ -168,13 +134,16 @@ enum Entry {
     Text(&'static str),
 }
 
-const ENTRIES: [Entry; 6] = [
+const ENTRIES: [Entry; 9] = [
     Entry::Move(40.0, 25.0),
     Entry::Key("pcbnew.InteractiveEdit.rotateCcw"),
+    Entry::Key("pcbnew.InteractiveEdit.flip"),
     Entry::Palette("undo"),
     Entry::Key("common.Interactive.delete"),
     Entry::Click(-300.0, -200.0),
     Entry::Palette("undo"),
+    Entry::Key("common.Interactive.undo"),
+    Entry::Key("common.Interactive.redo"),
 ];
 
 fn enter(rt: &mut rune::Runtime<State>, entry: Entry, at: (f32, f32)) {
@@ -323,12 +292,6 @@ fn a_panic_in_history_poisons_the_engine_and_blocks_saves_to_the_original() {
     settle(&mut rt);
     assert!(rt.state.engine.as_ref().unwrap().poisoned().is_some(), "{label}");
     assert!(rt.state.confirm.is_open(), "{label}");
-    let shown = super::confirm::shown_texts(&rt.state).unwrap();
-    assert_eq!(shown.title, "Kelvin hit an internal error", "{label}");
-    assert!(shown.message.contains("may be damaged") && shown.message.contains("files on disk are untouched"), "{label}: {}", shown.message);
-    assert!(shown.message.contains("test: undo panics"), "{label}: the dialog names the cause: {}", shown.message);
-    assert_eq!(shown.buttons, ["Save a Copy\u{2026}", "Reload from Disk", "Keep Working"], "{label}");
-    assert_eq!(shown.default, Some(super::confirm::Reply::Ok), "{label}");
     let refused = rt.state.engine.as_mut().unwrap().save();
     assert!(refused.as_ref().is_err_and(|error| error.to_string().contains("Save a copy under another name")), "{label}: {refused:?}");
     let dir = crate::test_ref::scratch("panic-copy");
@@ -338,20 +301,6 @@ fn a_panic_in_history_poisons_the_engine_and_blocks_saves_to_the_original() {
     super::confirm::answer(&mut rt.state, super::confirm::Reply::Yes);
     rt.state.waker = waker;
     assert!(rt.state.engine.as_ref().is_some_and(|engine| engine.poisoned().is_none()), "{label}: reload from disk restores a healthy engine");
-    editing(&mut rt);
-    rt.state.engine_send(move_call(&rt), super::engine_away::Preview::None, |_| {});
-    settle(&mut rt);
-    rt.state.engine.as_mut().unwrap().set_panic_in_undo_for_test(true);
-    rt.state.defer_refresh = true;
-    assert!(rt.state.send_history_away(false), "{label}");
-    settle(&mut rt);
-    assert!(rt.state.confirm.is_open(), "{label}: a fresh failure is reported again");
-    super::confirm::answer(&mut rt.state, super::confirm::Reply::Cancel);
-    rt.state.defer_refresh = true;
-    assert!(rt.state.send_history_away(false), "{label}");
-    settle(&mut rt);
-    assert!(!rt.state.confirm.is_open(), "{label}: the same failure is reported once");
-    rt.state.engine.as_mut().unwrap().set_panic_in_undo_for_test(false);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

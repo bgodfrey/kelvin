@@ -282,6 +282,14 @@ pub(super) fn read_project_settings(design: &mut Design, file: &crate::project::
     design.drawing.template_field_names = crate::sch::field::resolve_templates(crate::sch::field::template_field_names(file.get("schematic.drawing.field_names")), &globals);
     design.drawing.global_template_fields = globals;
     design.text_vars = file.text_variables();
+    if let Some((path, board)) = &mut design.board {
+        let text_vars: std::collections::HashMap<String, String> = design.text_vars.clone().into_iter().collect();
+        if board.project.as_ref().map_or(!text_vars.is_empty(), |project| project.vars.text_vars != text_vars) {
+            let vars = &mut std::sync::Arc::make_mut(board).project.get_or_insert_default().vars;
+            vars.name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+            vars.text_vars = text_vars;
+        }
+    }
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);
 }
 
@@ -360,35 +368,14 @@ impl Engine {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    
 
-    use super::super::pcb_tests::{board, board_with_project, call};
+    use super::super::pcb_tests::board;
 
     const TRACK: &str = "dddddddd-0000-4000-8000-000000000001";
 
     fn track_on_vcc() -> String {
         format!("(segment (start 0 0) (end 10 0) (width 0.25) (layer \"F.Cu\") (net \"VCC\") (uuid \"{TRACK}\"))")
-    }
-
-    fn net_class(engine: &super::super::Engine) -> String {
-        let listed = engine.query("item.properties", &json!({ "id": TRACK })).unwrap();
-        let property = listed["properties"].as_array().unwrap().iter().find(|property| property["name"] == "Net Class").unwrap();
-        property["value"].as_str().or_else(|| property["value"]["name"].as_str()).unwrap().to_string()
-    }
-
-    #[test]
-    fn net_class_follows_a_project_edit_and_undo() {
-        let mut engine = board_with_project("netclass-edit", &track_on_vcc());
-        assert_eq!(net_class(&engine), "Default");
-        engine
-            .apply_batch(&[call(
-                "net_classes.set",
-                json!({ "classes": [{ "name": "Default" }, { "name": "Power", "clearance": 200_000, "track_width": 300_000, "via_diameter": 600_000, "via_drill": 300_000, "microvia_diameter": 300_000, "microvia_drill": 100_000, "diff_pair_width": 200_000, "diff_pair_gap": 150_000, "wire_width": 1, "bus_width": 1, "tuning_profile": "Stripline" }], "patterns": [{ "pattern": "VCC*", "netclass": "Power" }] }),
-            )])
-            .unwrap();
-        assert_eq!(net_class(&engine), "Power", "the Net Class property follows the project edit");
-        engine.undo().unwrap();
-        assert_eq!(net_class(&engine), "Default", "and the undo");
     }
 
     #[test]

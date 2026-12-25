@@ -80,16 +80,6 @@ fn assert_kept(engine: &Engine, written: &[PathBuf]) {
 }
 
 #[test]
-fn a_sub_sheet_with_a_parse_error_keeps_the_items_before_the_error_and_reports_it() {
-    let project = Project::new("load", bad_sheet().as_bytes());
-    let engine = project.open();
-    assert_eq!(words(&engine, "sub.kicad_sch"), ["KEEP"]);
-    assert_eq!(words(&engine, "good.kicad_sch"), ["FINE"]);
-    let errors = engine.load_errors();
-    assert!(errors.len() == 1 && errors[0].contains("sub.kicad_sch") && errors[0].contains("Expecting"), "{errors:?}");
-}
-
-#[test]
 fn a_sub_sheet_cut_off_in_the_middle_keeps_the_complete_items() {
     let whole = format!("{HEAD}{}{}{})\n", text("ONE", '7'), sheet("DEEP", "good.kicad_sch", '8', 100), text("TWO", '9'));
     let cut = &whole[..whole.find("\"TWO\"").unwrap() + 3];

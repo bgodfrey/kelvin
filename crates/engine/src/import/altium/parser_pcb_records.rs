@@ -2,26 +2,27 @@
 
 use std::collections::BTreeMap;
 
+use crate::io_error::IoError;
 use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::{
     altium_layer_from_name, altium_versioned_layer, expect_subrecord_length_at_least, layer, pad_mode, record, text_type,
     AltiumRegionKind, AltiumVertice, ALTIUM_COMPONENT_NONE, ALTIUM_KEEPOUT_ALL, ALTIUM_POLYGON_NONE,
 };
 use super::props_utils::{convert_to_kicad_unit, read_bool, read_double, read_int, read_kicad_unit, read_string};
-use super::{AltiumError, Log};
+use super::Log;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2;
 
-fn check_record(reader: &mut AltiumBinaryParser, expected: i32, message: &str) -> Result<(), AltiumError> {
+fn check_record(reader: &mut AltiumBinaryParser, expected: i32, message: &str) -> Result<(), IoError> {
     if i32::from(reader.read_u8()) != expected {
-        return Err(AltiumError(message.to_string()));
+        return Err(IoError::new(message.to_string()));
     }
     Ok(())
 }
 
-fn parsed(reader: &AltiumBinaryParser, message: &str) -> Result<(), AltiumError> {
+fn parsed(reader: &AltiumBinaryParser, message: &str) -> Result<(), IoError> {
     if reader.has_parsing_error() {
-        return Err(AltiumError(message.to_string()));
+        return Err(IoError::new(message.to_string()));
     }
     Ok(())
 }
@@ -54,11 +55,11 @@ pub struct AArc6 {
     pub radius: u32,
     pub startangle: f64,
     pub endangle: f64,
-    pub width: u32,
+    pub width: i32,
 }
 
 impl AArc6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AArc6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AArc6, IoError> {
         check_record(reader, record::ARC, "Arcs6 stream has invalid recordtype")?;
         reader.read_and_set_subrecord_length();
         let layer_v6 = u32::from(reader.read_u8());
@@ -73,7 +74,7 @@ impl AArc6 {
         let radius = reader.read_kicad_unit() as u32;
         let startangle = reader.read_f64();
         let endangle = reader.read_f64();
-        let width = reader.read_kicad_unit() as u32;
+        let width = reader.read_kicad_unit();
         let subpolyindex = reader.read_u16();
         let remaining = reader.get_remaining_subrecord_bytes();
         let (mut unionindex, mut layer_v7) = (0, layer::UNKNOWN);
@@ -137,7 +138,7 @@ pub struct AComponentBody6 {
 }
 
 impl AComponentBody6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AComponentBody6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AComponentBody6, IoError> {
         check_record(reader, record::MODEL, "ComponentsBodies6 stream has invalid recordtype")?;
         reader.read_and_set_subrecord_length();
         reader.skip(7);
@@ -145,7 +146,7 @@ impl AComponentBody6 {
         reader.skip(9);
         let props = reader.read_properties();
         if props.is_empty() {
-            return Err(AltiumError("ComponentsBodies6 stream has no properties".to_string()));
+            return Err(IoError::new("ComponentsBodies6 stream has no properties"));
         }
         let unit = |key: &str| f64::from(read_kicad_unit(&props, key, "0mil"));
         let body = AComponentBody6 {
@@ -173,7 +174,7 @@ impl AComponentBody6 {
 #[derive(Debug, Clone)]
 pub struct APad6SizeAndShape {
     pub holeshape: u8,
-    pub slotsize: u32,
+    pub slotsize: i32,
     pub slotrotation: f64,
     pub inner_size: [V2; 29],
     pub inner_shape: [u8; 29],
@@ -199,7 +200,7 @@ pub struct APad6 {
     pub topsize: V2,
     pub midsize: V2,
     pub botsize: V2,
-    pub holesize: u32,
+    pub holesize: i32,
     pub topshape: u8,
     pub midshape: u8,
     pub botshape: u8,
@@ -219,15 +220,15 @@ pub struct APad6 {
 }
 
 impl APad6 {
-    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<APad6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, log: &mut Log) -> Result<APad6, IoError> {
         check_record(reader, record::PAD, "Pads6 stream has invalid recordtype")?;
         let subrecord1 = reader.read_and_set_subrecord_length();
         if subrecord1 == 0 {
-            return Err(AltiumError("Pads6 stream has no subrecord1 data".to_string()));
+            return Err(IoError::new("Pads6 stream has no subrecord1 data"));
         }
         let name = reader.read_wx_string();
         if reader.get_remaining_subrecord_bytes() != 0 {
-            return Err(AltiumError("Pads6 stream has invalid subrecord1 length".to_string()));
+            return Err(IoError::new("Pads6 stream has invalid subrecord1 length"));
         }
         reader.skip_subrecord();
         for _ in 2..=4 {
@@ -247,7 +248,7 @@ impl APad6 {
         let topsize = reader.read_vector2i_size();
         let midsize = reader.read_vector2i_size();
         let botsize = reader.read_vector2i_size();
-        let holesize = reader.read_kicad_unit() as u32;
+        let holesize = reader.read_kicad_unit();
         let topshape = reader.read_u8();
         let midshape = reader.read_u8();
         let botshape = reader.read_u8();
@@ -264,12 +265,9 @@ impl APad6 {
         reader.skip(3);
         let (mut pad_to_die_length, mut pad_to_die_delay) = (0, 0);
         let holerotation = if subrecord5 == 110 {
-            let unknown = reader.read_kicad_unit() as u32;
+            let unknown = reader.read_kicad_unit();
             if unknown != 0 {
-                return Err(AltiumError(format!(
-                    "Pads6 stream subrecord5 + 106 has value {}, which is unexpected",
-                    unknown as i32
-                )));
+                return Err(IoError::new(format!("Pads6 stream subrecord5 + 106 has value {unknown}, which is unexpected")));
             }
             0.0
         } else {
@@ -305,7 +303,7 @@ impl APad6 {
             }
             reader.skip(1);
             let holeshape = reader.read_u8();
-            let slotsize = reader.read_kicad_unit() as u32;
+            let slotsize = reader.read_kicad_unit();
             let slotrotation = reader.read_f64();
             let mut holeoffset = [V2::default(); 32];
             for pt in &mut holeoffset {
@@ -385,13 +383,13 @@ pub struct AVia6 {
     pub net: u16,
     pub component: u16,
     pub position: V2,
-    pub pos_tolerance: u32,
-    pub neg_tolerance: u32,
-    pub diameter: u32,
-    pub holesize: u32,
+    pub pos_tolerance: i32,
+    pub neg_tolerance: i32,
+    pub diameter: i32,
+    pub holesize: i32,
     pub thermal_relief_airgap: i32,
     pub thermal_relief_conductorcount: u32,
-    pub thermal_relief_conductorwidth: u32,
+    pub thermal_relief_conductorwidth: i32,
     pub soldermask_expansion_front: i32,
     pub soldermask_expansion_back: i32,
     pub soldermask_expansion_manual: bool,
@@ -400,11 +398,11 @@ pub struct AVia6 {
     pub layer_start: u32,
     pub layer_end: u32,
     pub viamode: u8,
-    pub diameter_by_layer: [u32; 32],
+    pub diameter_by_layer: [i32; 32],
 }
 
 impl AVia6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AVia6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AVia6, IoError> {
         check_record(reader, record::VIA, "Vias6 stream has invalid recordtype")?;
         let subrecord1 = reader.read_and_set_subrecord_length();
         reader.skip(1);
@@ -441,8 +439,8 @@ impl AVia6 {
         via.component = reader.read_u16();
         reader.skip(4);
         via.position = reader.read_vector2i_pos();
-        via.diameter = reader.read_kicad_unit() as u32;
-        via.holesize = reader.read_kicad_unit() as u32;
+        via.diameter = reader.read_kicad_unit();
+        via.holesize = reader.read_kicad_unit();
         via.layer_start = u32::from(reader.read_u8());
         via.layer_end = u32::from(reader.read_u8());
         if subrecord1 > 74 {
@@ -450,7 +448,7 @@ impl AVia6 {
             via.thermal_relief_airgap = reader.read_kicad_unit();
             via.thermal_relief_conductorcount = u32::from(reader.read_u8());
             reader.skip(1);
-            via.thermal_relief_conductorwidth = reader.read_kicad_unit() as u32;
+            via.thermal_relief_conductorwidth = reader.read_kicad_unit();
             reader.read_kicad_unit();
             reader.read_kicad_unit();
             reader.skip(4);
@@ -462,7 +460,7 @@ impl AVia6 {
             reader.skip(6);
             via.viamode = reader.read_u8();
             for diameter in &mut via.diameter_by_layer {
-                *diameter = reader.read_kicad_unit() as u32;
+                *diameter = reader.read_kicad_unit();
             }
         }
         if subrecord1 >= 246 {
@@ -475,8 +473,8 @@ impl AVia6 {
         }
         if subrecord1 >= 307 {
             reader.skip(45);
-            via.pos_tolerance = reader.read_kicad_unit() as u32;
-            via.neg_tolerance = reader.read_kicad_unit() as u32;
+            via.pos_tolerance = reader.read_kicad_unit();
+            via.neg_tolerance = reader.read_kicad_unit();
         }
         reader.skip_subrecord();
         parsed(reader, "Vias6 stream was not parsed correctly")?;
@@ -500,11 +498,11 @@ pub struct ATrack6 {
     pub unionindex: u32,
     pub start: V2,
     pub end: V2,
-    pub width: u32,
+    pub width: i32,
 }
 
 impl ATrack6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ATrack6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<ATrack6, IoError> {
         check_record(reader, record::TRACK, "Tracks6 stream has invalid recordtype")?;
         reader.read_and_set_subrecord_length();
         let layer_v6 = u32::from(reader.read_u8());
@@ -517,7 +515,7 @@ impl ATrack6 {
         reader.skip(4);
         let start = reader.read_vector2i_pos();
         let end = reader.read_vector2i_pos();
-        let width = reader.read_kicad_unit() as u32;
+        let width = reader.read_kicad_unit();
         let subpolyindex = reader.read_u16();
         reader.skip(1);
         let remaining = reader.get_remaining_subrecord_bytes();
@@ -565,9 +563,9 @@ pub struct AText6 {
     pub layer: u32,
     pub component: u16,
     pub position: V2,
-    pub height: u32,
+    pub height: i32,
     pub rotation: f64,
-    pub strokewidth: u32,
+    pub strokewidth: i32,
     pub strokefonttype: StrokeFontType,
     pub is_bold: bool,
     pub is_italic: bool,
@@ -577,10 +575,10 @@ pub struct AText6 {
     pub is_frame: bool,
     pub is_offset_border: bool,
     pub is_justification_valid: bool,
-    pub margin_border_width: u32,
-    pub textbox_rect_width: u32,
-    pub textbox_rect_height: u32,
-    pub text_offset_width: u32,
+    pub margin_border_width: i32,
+    pub textbox_rect_width: i32,
+    pub textbox_rect_height: i32,
+    pub text_offset_width: i32,
     pub textbox_rect_justification: i32,
     pub widestring_index: u32,
     pub is_comment: bool,
@@ -597,13 +595,13 @@ pub struct AText6 {
 }
 
 fn utf16_font_name(data: &[u8; 64]) -> String {
-    let units: Vec<u16> = data.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+    let units: Vec<u16> = data.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
     let decoded = String::from_utf16(&units).unwrap_or_default();
     decoded.split('\0').next().unwrap_or("").to_string()
 }
 
 impl AText6 {
-    pub fn read(reader: &mut AltiumBinaryParser, string_table: &BTreeMap<u32, String>) -> Result<AText6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, string_table: &BTreeMap<u32, String>) -> Result<AText6, IoError> {
         check_record(reader, record::TEXT, "Texts6 stream has invalid recordtype")?;
         let subrecord1 = reader.read_and_set_subrecord_length();
         let layer_v6 = u32::from(reader.read_u8());
@@ -611,7 +609,7 @@ impl AText6 {
         let component = reader.read_u16();
         reader.skip(4);
         let position = reader.read_vector2i_pos();
-        let height = reader.read_kicad_unit() as u32;
+        let height = reader.read_kicad_unit();
         let strokefonttype = match reader.read_u16() {
             1 => StrokeFontType::Default,
             2 => StrokeFontType::SansSerif,
@@ -620,7 +618,7 @@ impl AText6 {
         };
         let rotation = reader.read_f64();
         let is_mirrored = reader.read_u8() != 0;
-        let strokewidth = reader.read_kicad_unit() as u32;
+        let strokewidth = reader.read_kicad_unit();
         let mut text = AText6 {
             layer_v6,
             layer_v7: layer::UNKNOWN,
@@ -671,14 +669,14 @@ impl AText6 {
         reader.read_bytes(&mut font_data);
         text.fontname = utf16_font_name(&font_data);
         text.is_inverted = reader.read_u8() != 0;
-        text.margin_border_width = reader.read_kicad_unit() as u32;
+        text.margin_border_width = reader.read_kicad_unit();
         text.widestring_index = reader.read_u32();
         reader.skip(4);
         text.is_inverted_rect = reader.read_u8() != 0;
-        text.textbox_rect_width = reader.read_kicad_unit() as u32;
-        text.textbox_rect_height = reader.read_kicad_unit() as u32;
+        text.textbox_rect_width = reader.read_kicad_unit();
+        text.textbox_rect_height = reader.read_kicad_unit();
         text.textbox_rect_justification = i32::from(reader.read_u8());
-        text.text_offset_width = reader.read_kicad_unit() as u32;
+        text.text_offset_width = reader.read_kicad_unit();
         let remaining = reader.get_remaining_subrecord_bytes();
         if remaining >= 93 {
             reader.read_vector2i_size();
@@ -736,7 +734,7 @@ pub struct AFill6 {
 }
 
 impl AFill6 {
-    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AFill6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser) -> Result<AFill6, IoError> {
         check_record(reader, record::FILL, "Fills6 stream has invalid recordtype")?;
         reader.read_and_set_subrecord_length();
         let layer_v6 = u32::from(reader.read_u8());
@@ -796,7 +794,7 @@ pub struct ARegion6 {
 }
 
 impl ARegion6 {
-    pub fn read(reader: &mut AltiumBinaryParser, extended_vertices: bool, log: &mut Log) -> Result<ARegion6, AltiumError> {
+    pub fn read(reader: &mut AltiumBinaryParser, extended_vertices: bool, log: &mut Log) -> Result<ARegion6, IoError> {
         check_record(reader, record::REGION, "Regions6 stream has invalid recordtype")?;
         reader.read_and_set_subrecord_length();
         let layer_v6 = u32::from(reader.read_u8());
@@ -810,7 +808,7 @@ impl ARegion6 {
         reader.skip(2);
         let props = reader.read_properties();
         if props.is_empty() {
-            return Err(AltiumError("Regions6 stream has empty properties".to_string()));
+            return Err(IoError::new("Regions6 stream has empty properties"));
         }
         let layer_v7 = altium_layer_from_name(&read_string(&props, "V7_LAYER", ""), log);
         let pkind = read_int(&props, "KIND", 0);

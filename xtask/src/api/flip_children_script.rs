@@ -66,7 +66,7 @@ pub(super) fn run(
     };
     if let Some((footprint_id, pad_id)) = board.footprints.iter().find_map(|footprint| footprint.pads.iter().find(|pad| symmetric_pad(pad) && mirrored(mirrored(pad.padstack.layer_set)) == pad.padstack.layer_set).map(|pad| (footprint.uuid, pad.uuid))) {
         let footprint = footprint_of(&board, footprint_id);
-        let before = footprint.pads.iter().find(|pad| pad.uuid == pad_id).expect("the pad exists").clone();
+        let before = footprint.pads.iter().find(|pad| pad.uuid == pad_id).expect("the pad exists");
         let mut flipped = before.clone();
         flipped.padstack.orientation = (-before.padstack.orientation).normalized();
         for props in flipped.padstack.copper_props.values_mut() {
@@ -113,10 +113,10 @@ pub(super) fn run(
     let board = live();
     if let Some((footprint_id, field_id)) = board.footprints.iter().find_map(|footprint| footprint.fields.first().map(|field| (footprint.uuid, field.text.uuid))) {
         let footprint = footprint_of(&board, footprint_id);
-        let before = footprint.fields.iter().find(|field| field.text.uuid == field_id).expect("the field exists").clone();
+        let before = footprint.fields.iter().find(|field| field.text.uuid == field_id).expect("the field exists");
         let mut after = footprint.clone();
         flip_footprint_child(&mut after, field_id, FlipDirection::TopBottom, &context);
-        let flipped = after.fields.iter().find(|field| field.text.uuid == field_id).expect("the field stays").clone();
+        let flipped = after.fields.iter().find(|field| field.text.uuid == field_id).expect("the field stays");
         let ctx = BoardCtx::new(&board, board_uuid);
         let message = flip_message(header, field_id);
         send("FlipItems (field of a footprint)", request(token, &message), ok(token, &response(header, ItemRef::Field(&flipped, &after).pack(&ctx))));
@@ -134,11 +134,11 @@ pub(super) fn run(
     let board = live();
     let mut made = false;
     let group = board.groups.iter().find(|group| group.members.len() >= 2).map(|group| group.uuid).or_else(|| {
-        let ids: Vec<String> = board.tracks.iter().map(|track| track.uuid()).filter(|id| board.groups.iter().all(|group| !group.members.contains(id))).take(2).map(|id| id.to_string()).collect();
+        let ids: Vec<String> = board.tracks.iter().map(kelvin_engine::pcb::track::BoardTrack::uuid).filter(|id| board.groups.iter().all(|group| !group.members.contains(id))).take(2).map(|id| id.to_string()).collect();
         if ids.len() < 2 {
             return None;
         }
-        let mut guard = shared.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let api = guard.as_mut().expect("a server is set");
         api.engine.apply_batch(&[Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) }]).ok()?;
         made = true;
@@ -148,7 +148,7 @@ pub(super) fn run(
         let members = |board: &Board| format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones.iter().filter(|zone| !zone.is_teardrop_area()).collect::<Vec<_>>());
         let board = live();
         let before = members(&board);
-        let found = board.groups.iter().find(|group| group.uuid == group_id).expect("the group exists").clone();
+        let found = board.groups.iter().find(|group| group.uuid == group_id).expect("the group exists");
         let ctx = BoardCtx::new(&board, board_uuid);
         let message = flip_message(header, group_id);
         send("FlipItems (group)", request(token, &message), ok(token, &response(header, ItemRef::Group(&found, None).pack(&ctx))));
@@ -160,7 +160,7 @@ pub(super) fn run(
         let restored = members(&live());
         checks.push(("FlipItems (group restored)", restored == before, "two flips about the same centre did not restore the members".to_owned()));
         if made {
-            let mut guard = shared.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.as_mut().expect("a server is set").engine.undo();
         }
     }

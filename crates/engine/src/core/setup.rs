@@ -298,6 +298,7 @@ pub const CONSTRAINTS_SET: CommandDef = CommandDef {
         ArgDef::new("min_via_annular_width_mm", ArgKind::Number, "The same as min_annular_mm."),
         ArgDef::new("min_copper_edge_clearance_mm", ArgKind::Number, "The same as min_copper_edge_mm."),
         ArgDef::new("min_through_hole_diameter_mm", ArgKind::Number, "The same as min_via_drill_mm."),
+        ArgDef::new("fit_parts", ArgKind::Bool, "Lower the minimum drill and the copper to hole clearance, where they still have the usual 0.3 mm and 0.25 mm, to what the pads inside the placed footprints need, not below 0.2 mm and 0.15 mm. The output lists each rule and its parts.").default("false"),
     ],
     kicad_actions: &[],
     run: constraints_set,
@@ -379,7 +380,7 @@ fn setup_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     if args.text("page") == "custom_rules" && board.is_some() {
         return Ok(rules::custom_rules_page(design.drc_rules.as_deref()));
     }
-    read_page(args.text("page"), project, board).ok_or_else(|| CommandError::argument("page", "no such page".to_string()))
+    read_page(args.text("page"), project, board).ok_or_else(|| CommandError::bad_argument("page", "no such page"))
 }
 
 fn no_project() -> CommandError {
@@ -443,7 +444,7 @@ const NAME_EXCLUDES: &str = "{}[]()%~<>\"='`;:.,&?/\\|$";
 
 fn text_variables_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Object(given) = args.json("variables") else {
-        return Err(CommandError::argument("variables", "the variables are an object of name to value".to_string()));
+        return Err(CommandError::bad_argument("variables", "the variables are an object of name to value"));
     };
     let validate = args.bool("validate");
     let mut variables = BTreeMap::new();
@@ -519,7 +520,7 @@ pub(crate) fn severity_name(severity: i32) -> &'static str {
 
 fn given_severities(args: &Args, keys: &[&str]) -> Result<BTreeMap<String, &'static str>, CommandError> {
     let Value::Object(given) = args.json("severities") else {
-        return Err(CommandError::argument("severities", "the severities are an object of rule key to severity".to_string()));
+        return Err(CommandError::bad_argument("severities", "the severities are an object of rule key to severity"));
     };
     let mut out = BTreeMap::new();
     for (key, value) in given {
@@ -648,9 +649,19 @@ fn constraints_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
                 None | Some(Value::Null) => {}
                 Some(Value::Bool(flag)) if current[name] == json!(flag) => {}
                 Some(Value::Bool(flag)) => writes.push((path, json!(flag))),
-                Some(_) => return Err(CommandError::argument(name, "the value is true or false".to_string())),
+                Some(_) => return Err(CommandError::bad_argument(name, "the value is true or false")),
             },
         }
+    }
+    if args.bool("fit_parts")
+        && let Some(board) = board
+    {
+        let settings = BoardDesignSettings::load(Some(commit.project_file()?), board);
+        let fitted = super::part_limits::fitted(board, &settings);
+        for (key, least, _) in &fitted {
+            writes.push((format!("{DESIGN_SETTINGS}.rules.{key}"), mm(i64::from(*least))));
+        }
+        commit.output(Value::Array(fitted.into_iter().map(|(.., row)| row).collect()));
     }
     commit.edit_project(|file| {
         for (path, value) in writes {
@@ -690,7 +701,7 @@ fn read_sizes(file: &ProjectFile) -> Value {
 fn optional_length(value: Option<&Value>, what: &str) -> Result<Option<i64>, CommandError> {
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => value.as_i64().map(Some).ok_or_else(|| CommandError::argument(what, "a length is an integer in nanometres".to_string())),
+        Some(value) => value.as_i64().map(Some).ok_or_else(|| CommandError::bad_argument(what, "a length is an integer in nanometres")),
     }
 }
 
@@ -713,7 +724,7 @@ const VIA_MM: [(&str, &str); 2] = [("diameter", "diameter_mm"), ("drill", "drill
 const PAIR_MM: [(&str, &str); 3] = [("width", "width_mm"), ("gap", "gap_mm"), ("via_gap", "via_gap_mm")];
 
 fn size_entries(args: &Args, name: &str, fields: &[(&str, &str)]) -> Result<Vec<Value>, CommandError> {
-    let Value::Array(entries) = args.json(name) else { return Err(CommandError::argument(name, "the value is a list".to_string())) };
+    let Value::Array(entries) = args.json(name) else { return Err(CommandError::bad_argument(name, "the value is a list")) };
     let mut entries = entries.clone();
     if fields.is_empty() {
         return Ok(entries);
@@ -745,7 +756,7 @@ fn predefined_sizes_set(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         let gap = optional_length(entry.get("gap"), "diff_pair_dimensions")?;
         let via_gap = optional_length(entry.get("via_gap"), "diff_pair_dimensions")?;
         if width.is_some() && gap.is_none() {
-            return Err(CommandError::argument(&format!("diff_pair_dimensions[{row}]"), "No differential pair gap defined.".to_string()));
+            return Err(CommandError::bad_argument(&format!("diff_pair_dimensions[{row}]"), "No differential pair gap defined."));
         }
         pairs.push((width.unwrap_or(0), gap.unwrap_or(0), via_gap.unwrap_or(0)));
     }

@@ -303,7 +303,7 @@ fn build_text(spec: &Spec) -> String {
             ..Stackup::default()
         };
     }
-    board.nets = std::iter::once(String::new()).chain(spec.nets.iter().map(|net| net.to_string())).collect();
+    board.nets = std::iter::once(String::new()).chain(spec.nets.iter().map(std::string::ToString::to_string)).collect();
     let skeleton = kelvin_engine::pcb::write_board(&board);
     let end = skeleton.trim_end().rfind(')').expect("a board file ends with a parenthesis");
     let mut ids = Ids { board: spec.name, n: 0 };

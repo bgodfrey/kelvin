@@ -68,7 +68,7 @@ fn check_scale(pixels: (i32, i32), scale: f64, confirmed: bool) -> Result<(), Co
 }
 
 fn edit_image(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let [id] = args.ids("ids") else { return Err(CommandError::argument("ids", "select one image".to_string())) };
+    let [id] = args.ids("ids") else { return Err(CommandError::bad_argument("ids", "select one image")) };
     let (doc, slot) = commit.design().find_one(*id)?;
     let item = commit.design().get(doc, slot);
     let scale = args.opt_number("scale");

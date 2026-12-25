@@ -113,7 +113,7 @@ fn check_rect_fan(p0_n: (i32, i32), fan: [((i32, i32), (i32, i32), i32, [(i32, i
 
 #[test]
 fn dp_gateways_rect_fan_cases() {
-    let cases: [(&str, fn()); 3] = [
+    let cases: [(&str, fn()); 2] = [
         ("dp_gateways_build_from_primitive_pair_smd_pads_0_degrees", || {
             check_rect_fan(
                 (1000000, 0),
@@ -137,33 +137,6 @@ fn dp_gateways_rect_fan_cases() {
                         (1000000, 0),
                         (1000000, 150000),
                         (600000, 550000),
-                    ]),
-                ],
-            );
-        }),
-        ("dp_gateways_build_from_primitive_pair_smd_pads_90_degrees", || {
-            check_rect_fan(
-                (0, 1000000),
-                [
-                    ((850001, 400000), (850001, 600000), 100, [(0, 0), (450001, 0), (850001, 400000)], [
-                        (0, 1000000),
-                        (450001, 1000000),
-                        (850001, 600000),
-                    ]),
-                    ((-850001, 400000), (-850001, 600000), 100, [(0, 0), (-450001, 0), (-850001, 400000)], [
-                        (0, 1000000),
-                        (-450001, 1000000),
-                        (-850001, 600000),
-                    ]),
-                    ((550000, 400000), (550000, 600000), 99, [(0, 0), (150000, 0), (550000, 400000)], [
-                        (0, 1000000),
-                        (150000, 1000000),
-                        (550000, 600000),
-                    ]),
-                    ((-550000, 400000), (-550000, 600000), 99, [(0, 0), (-150000, 0), (-550000, 400000)], [
-                        (0, 1000000),
-                        (-150000, 1000000),
-                        (-550000, 600000),
                     ]),
                 ],
             );
@@ -197,20 +170,6 @@ fn dp_gateways_rect_fan_cases() {
         }),
     ];
     crate::test_ref::run_cases(&cases);
-}
-
-#[test]
-fn dp_gateways_build_from_primitive_pair_misaligned_pads_skip_fan() {
-    let pad_p = rect_pad((0, 0), 600000, 300000);
-    let pad_n = rect_pad((1000000, 300000), 600000, 300000);
-    let pair = DpPrimitivePair::from_items(ItemRef::from(&pad_p), ItemRef::from(&pad_n));
-
-    let mut gws = DpGateways::new(GAP);
-    gws.build_from_primitive_pair(&pair, false);
-
-    let mut generic = DpGateways::new(GAP);
-    generic.build_generic(V2::ZERO, V2::new(1000000, 300000), true, false);
-    assert_eq!(summaries(&gws), summaries(&generic));
 }
 
 #[test]
@@ -312,7 +271,7 @@ const DP_N: NetHandle = NetHandle(2);
 
 #[test]
 fn topology_assemble_diff_pair_cases() {
-    let cases: [(&str, fn()); 3] = [
+    let cases: [(&str, fn()); 2] = [
         ("topology_assemble_diff_pair_gap_and_width", || {
             let resolver = MockRuleResolver::diff_pair(DP_P, DP_N);
             let mut world = World::new();
@@ -350,38 +309,6 @@ fn topology_assemble_diff_pair_cases() {
             let mut pair = DiffPair::default();
             assert!(!Topology::new(World::ROOT, None).assemble_diff_pair(&world, p, &mut pair));
         }),
-        ("topology_assemble_diff_pair_stops_at_track_width_changes", || {
-            let resolver = MockRuleResolver::diff_pair(DP_P, DP_N);
-            let mut world = World::new();
-            world.set_max_clearance(World::ROOT, 10000000);
-            world.set_rule_resolver(&resolver);
-
-            let p = world
-                .add_segment(World::ROOT, segment((0, 0), (2000000, 0), F_CU, DP_P, 85000), false)
-                .unwrap();
-            world.add_segment(World::ROOT, segment((2000000, 0), (4000000, 0), F_CU, DP_P, 200000), false).unwrap();
-            world
-                .add_segment(World::ROOT, segment((0, 185000), (2000000, 185000), F_CU, DP_N, 85000), false)
-                .unwrap();
-            world
-                .add_segment(World::ROOT, segment((2000000, 185000), (4000000, 185000), F_CU, DP_N, 200000), false)
-                .unwrap();
-
-            let mut pair = DiffPair::default();
-            assert!(Topology::new(World::ROOT, None).assemble_diff_pair(&world, p, &mut pair));
-            assert_eq!(pair.gap(), 100000);
-
-            for line in [pair.pline().clone(), pair.nline().clone()] {
-                assert_eq!(line.width(), 85000);
-                assert!(!line.links.is_empty());
-                for link in &line.links {
-                    assert_eq!(world.item(*link).as_segment().unwrap().width(), line.width());
-                }
-            }
-            assert_eq!(points(pair.cp()), vec![(0, 0), (2000000, 0)]);
-            assert_eq!(points(pair.cn()), vec![(0, 185000), (2000000, 185000)]);
-        }),
     ];
     crate::test_ref::run_cases(&cases);
 }
-

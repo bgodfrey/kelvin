@@ -79,18 +79,18 @@ pub(in crate::core) fn check_extremes(extremes: &Extremes, delta: V2, x_name: &s
     let moved_min_x = extremes.min_x + i64::from(delta.x);
     let moved_max_x = extremes.max_x + i64::from(delta.x);
     if moved_min_x < -limit && (extremes.min_x >= -limit || moved_min_x < extremes.min_x) {
-        return Err(CommandError::argument(x_name, "the item would leave the board range of about 1 m; move it less".to_string()));
+        return Err(CommandError::bad_argument(x_name, "the item would leave the board range of about 1 m; move it less"));
     }
     if moved_max_x > limit && (extremes.max_x <= limit || moved_max_x > extremes.max_x) {
-        return Err(CommandError::argument(x_name, "the item would leave the board range of about 1 m; move it less".to_string()));
+        return Err(CommandError::bad_argument(x_name, "the item would leave the board range of about 1 m; move it less"));
     }
     let moved_min_y = extremes.min_y + i64::from(delta.y);
     let moved_max_y = extremes.max_y + i64::from(delta.y);
     if moved_min_y < -limit && (extremes.min_y >= -limit || moved_min_y < extremes.min_y) {
-        return Err(CommandError::argument(y_name, "the item would leave the board range of about 1 m; move it less".to_string()));
+        return Err(CommandError::bad_argument(y_name, "the item would leave the board range of about 1 m; move it less"));
     }
     if moved_max_y > limit && (extremes.max_y <= limit || moved_max_y > extremes.max_y) {
-        return Err(CommandError::argument(y_name, "the item would leave the board range of about 1 m; move it less".to_string()));
+        return Err(CommandError::bad_argument(y_name, "the item would leave the board range of about 1 m; move it less"));
     }
     Ok(())
 }

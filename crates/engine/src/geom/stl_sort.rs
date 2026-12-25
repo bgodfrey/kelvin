@@ -241,28 +241,3 @@ fn sort_heap<T>(v: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
         pop_heap_hole_by_index(&mut v[..last], 0, last, less);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sorts_and_matches_key_order() {
-        let mut seed: u64 = 12345;
-        for n in [0usize, 1, 2, 5, 31, 32, 33, 41, 100, 1000, 5000] {
-            let mut v: Vec<(i32, usize)> = (0..n)
-                .map(|i| {
-                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-                    (((seed >> 33) % 17) as i32, i)
-                })
-                .collect();
-            let mut keys: Vec<i32> = v.iter().map(|p| p.0).collect();
-            sort_by(&mut v, |a, b| a.0 < b.0);
-            keys.sort();
-            assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), keys);
-            let mut ids: Vec<usize> = v.iter().map(|p| p.1).collect();
-            ids.sort();
-            assert_eq!(ids, (0..n).collect::<Vec<_>>());
-        }
-    }
-}

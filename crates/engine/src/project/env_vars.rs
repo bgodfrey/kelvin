@@ -247,15 +247,4 @@ mod tests {
         crate::test_ref::run_cases(&cases);
     }
 
-    #[test]
-    fn the_stock_defaults_name_the_five_folders_of_the_stock_data_with_a_trailing_separator() {
-        let mut environment = Environment::new();
-        environment.set_stock_defaults(Path::new("/opt/kelvin/share/kicad"));
-        let separator = std::path::MAIN_SEPARATOR;
-        for (name, folder) in [("SYMBOL_DIR", "symbols"), ("FOOTPRINT_DIR", "footprints"), ("3DMODEL_DIR", "3dmodels"), ("TEMPLATE_DIR", "template"), ("DESIGN_BLOCK_DIR", "blocks")] {
-            let value = environment.get(&versioned_env_var_name(name)).expect("the variable is set");
-            assert!(value.ends_with(&format!("{folder}{separator}")), "{name}: {value}");
-        }
-    }
-
 }

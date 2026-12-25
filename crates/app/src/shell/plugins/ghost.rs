@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kelvin_ax::ax::Out;
 use kelvin_engine::ax::{AxError, Fault};
-use kelvin_engine::core::{Applied, Author, Diff, DocId, Engine, Parked, Stale};
+use kelvin_engine::core::{Applied, Author, Diff, DocId, Engine, Parked};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
@@ -85,7 +85,7 @@ pub(in crate::shell) fn inspect(engine: &mut Engine, parked: &mut Parked) -> Opt
 }
 
 pub struct Settled {
-    applied: Result<Applied, Stale>,
+    applied: Result<Applied, String>,
     label: String,
     report: Value,
     reply: Option<Answer>,
@@ -169,10 +169,11 @@ fn short(value: &Value) -> String {
 
 pub(super) fn result_lines(report: &Value) -> Vec<String> {
     let mut lines: Vec<String> = match &report["result"] {
-        Value::Null => report["logs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect(),
+        Value::Null => report["logs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(),
         Value::Object(map) => map.iter().map(|(key, value)| format!("{}: {}", key.replace('_', " "), short(value))).collect(),
         other => vec![short(other)],
     };
+    lines.extend(report["writes"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|path| format!("writes {path}")));
     let more = lines.len().saturating_sub(RESULT_LINES);
     lines.truncate(RESULT_LINES);
     for line in &mut lines {
@@ -208,7 +209,7 @@ impl State {
             Author::Agent { name } => name.clone(),
             Author::Human => "a plugin".to_string(),
         };
-        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: lines, files: 0 });
+        self.doc.agent.proposal = Some(Proposal { title: label.clone(), author: name.clone(), summary, commands: lines, files: parked.file_writes() });
         let shows_board = board.is_some();
         let change = Change::Parked(Box::new(ParkedChange { parked, board, on_board: on_board.clone(), label, author, report }));
         let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
@@ -271,15 +272,20 @@ impl State {
         } else if let Some(engine) = self.engine.as_mut() {
             engine.set_agent_run(Some(session * 2));
         }
+        let untouched = self.engine.as_ref().is_some_and(|engine| !engine.is_current(&parked) && engine.untouched_since(&parked));
+        let commit = move |engine: &mut kelvin_engine::core::Engine| {
+            let applied = engine.commit_parked(parked, &label, author.clone()).map_err(|cause| if untouched { format!("{cause}; {}", kelvin_ax::attach::UNTOUCHED) } else { cause });
+            (applied, label)
+        };
         if self.may_go_away() {
             self.send_away(Preview::None, None, move |engine| {
-                let applied = engine.commit_parked(parked, &label, author);
+                let (applied, label) = commit(engine);
                 Returned::Settled(Box::new(Settled { applied, label, report, reply, named, session, author_name, auto }))
             });
             return;
         }
         let Some(engine) = self.engine.as_mut() else { return };
-        let applied = engine.commit_parked(parked, &label, author);
+        let (applied, label) = commit(engine);
         self.settled(Settled { applied, label, report, reply, named, session, author_name, auto });
     }
 
@@ -311,13 +317,16 @@ impl State {
                 if auto {
                     self.record_run_step(session, &author_name, &changes, &applied.diff);
                 } else {
+                    if !author_name.is_empty() {
+                        crate::usage::settled(self, author_name, true);
+                    }
                     self.say(Kind::HiddenEdit { undo: true }, "Proposal accepted", format!("{label}. Undo takes it back."));
                 }
                 self.refresh_after(&applied.diff);
             }
-            Err(stale) => {
-                answer(Err(stale.to_string()));
-                self.say(Kind::Refusal { near: None }, "Not applied", "The design changed after the run. Run it again.");
+            Err(cause) => {
+                answer(Err(cause.clone()));
+                self.say(Kind::Refusal { near: None }, "Not applied", cause);
                 self.refresh(BoardChange::Whole);
             }
         }
@@ -328,10 +337,12 @@ impl State {
         if engine.is_current(&change.parked) {
             return false;
         }
+        let untouched = engine.untouched_since(&change.parked);
         let Some(Pending { change: Change::Parked(change), reply, .. }) = self.agents.pending.take() else { return false };
         self.doc.agent.proposal = None;
         if let Some(reply) = reply {
-            let _ = reply.send(Err("the user changed the design, so the proposal was dropped; run it again".into()));
+            let rerun = if untouched { format!("; {}", kelvin_ax::attach::UNTOUCHED) } else { String::new() };
+            let _ = reply.send(Err(format!("the user changed the design, so the proposal was dropped; run it again{rerun}")));
         }
         self.say(Kind::Info, "Proposal dropped", format!("The design changed. Run {} again.", change.label));
         self.refresh(BoardChange::Whole);

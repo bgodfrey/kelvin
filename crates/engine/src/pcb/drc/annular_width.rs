@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_annular_width.cpp, with FOOTPRINT::GetPads.
 
+use crate::pcb::board::indices;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::rotate_point_around;
@@ -24,7 +25,7 @@ fn has_hole(pad: &Pad) -> bool {
 
 fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, constraint: &Constraint, same_num_pads: &[u32]) -> (V2, V2) {
     let board = run.board.board;
-    let fp = &board.footprints[footprint as usize];
+    let fp = board.footprint(footprint);
     let pad = &fp.pads[index as usize];
     let props = &pad.padstack.copper_layer(layer).shape;
     let max_error = run.board.design.max_error;
@@ -35,8 +36,8 @@ fn pad_annulus_pts(run: &DrcRun, footprint: u32, index: u32, layer: PcbLayerId, 
     if props.offset == V2::ZERO {
         let size = pad.padstack.copper_layer(F_CU).shape.size;
         let drill = pad.padstack.drill.size;
-        let x_dist = ki_round((size.x - drill.x) as f64 / 2.0);
-        let y_dist = ki_round((size.y - drill.y) as f64 / 2.0);
+        let x_dist = ki_round(f64::from(size.x - drill.x) / 2.0);
+        let y_dist = ki_round(f64::from(size.y - drill.y) / 2.0);
         if y_dist < x_dist {
             pt_a = pad.pos - V2::new(0, drill.y / 2);
             pt_b = pad.pos - V2::new(0, size.y / 2);
@@ -140,14 +141,14 @@ fn check_constraint(run: &mut DrcRun, constraint: &Constraint, item: ItemId, pos
     violation.path = Some((pt_a, pt_b));
     if fail_min {
         let detail = if mode == PadstackMode::Normal {
-            run.format_msg("(%s min annular width %s; actual %s)", &name, v_min as f64, width as f64)
+            run.format_msg("(%s min annular width %s; actual %s)", &name, f64::from(v_min), f64::from(width))
         } else {
-            run.format_msg_with("(%s min annular width %s; actual %s on %s)", &name, v_min as f64, width as f64, Some(&layer_desc()))
+            run.format_msg_with("(%s min annular width %s; actual %s on %s)", &name, f64::from(v_min), f64::from(width), Some(&layer_desc()))
         };
         violation.set_error_detail(&detail);
     }
     if fail_max {
-        violation.set_error_detail(&run.format_msg("(%s max annular width %s; actual %s)", &name, v_max as f64, width as f64));
+        violation.set_error_detail(&run.format_msg("(%s max annular width %s; actual %s)", &name, f64::from(v_max), f64::from(width)));
     }
     violation.rule = run.violating_rule(constraint);
     run.report_violation(violation);
@@ -172,8 +173,8 @@ fn check_annular_width(run: &mut DrcRun, item: ItemId) -> bool {
                 return true;
             }
             let ItemId::Pad { footprint, pad: index } = item else { unreachable!("a pad item is a pad") };
-            let fp = &board.footprints[footprint as usize];
-            let same_num_pads: Vec<u32> = (0..fp.pads.len() as u32).filter(|&p| p != index && fp.pads[p as usize].number == pad.number).collect();
+            let fp = board.footprint(footprint);
+            let same_num_pads: Vec<u32> = indices(&fp.pads).filter(|&p| p != index && fp.pads[p as usize].number == pad.number).collect();
             for layer in pad.padstack.unique_layers() {
                 let constraint = run.engine.eval_rules(run.board, DrcConstraintType::AnnularWidth, Some(item), None, layer);
                 let (pt_a, pt_b) = pad_annulus_pts(run, footprint, index, layer, &constraint, &same_num_pads);
@@ -215,11 +216,11 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     let board = run.board.board;
-    let pads = || board.footprints.iter().enumerate().flat_map(|(f, fp)| (0..fp.pads.len() as u32).map(move |pad| ItemId::Pad { footprint: f as u32, pad }));
-    let tracks = || (0..board.tracks.len() as u32).map(ItemId::Track);
+    let pads = || (0..).zip(board.footprints.iter()).flat_map(|(f, fp)| indices(&fp.pads).map(move |pad| ItemId::Pad { footprint: f, pad }));
+    let tracks = || indices(&board.tracks).map(ItemId::Track);
     let total: usize = tracks().chain(pads()).map(|item| calc_effort(board, item)).sum();
     let mut done = 0;
-    for index in 0..board.tracks.len() as u32 {
+    for index in indices(&board.tracks) {
         let item = ItemId::Track(index);
         done += calc_effort(board, item);
         if !run.report_progress_every(done, total, 500) {
@@ -229,9 +230,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             break;
         }
     }
-    for (f, fp) in board.footprints.iter().enumerate() {
-        for pad in 0..fp.pads.len() as u32 {
-            let item = ItemId::Pad { footprint: f as u32, pad };
+    for (f, fp) in (0..).zip(board.footprints.iter()) {
+        for pad in indices(&fp.pads) {
+            let item = ItemId::Pad { footprint: f, pad };
             done += calc_effort(board, item);
             if !run.report_progress_every(done, total, 500) {
                 return false;

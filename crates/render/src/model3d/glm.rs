@@ -9,24 +9,28 @@ pub type Quat = [f32; 4];
 pub const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 pub const QUAT_IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 
-pub fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+pub fn at_height([x, y]: [f32; 2], z: f32) -> Vec3 {
+    [x, y, z]
 }
 
-pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+pub fn add([ax, ay, az]: Vec3, [bx, by, bz]: Vec3) -> Vec3 {
+    [ax + bx, ay + by, az + bz]
 }
 
-pub fn scale(v: Vec3, factor: f32) -> Vec3 {
-    [v[0] * factor, v[1] * factor, v[2] * factor]
+pub fn sub([ax, ay, az]: Vec3, [bx, by, bz]: Vec3) -> Vec3 {
+    [ax - bx, ay - by, az - bz]
 }
 
-pub fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+pub fn scale([vx, vy, vz]: Vec3, factor: f32) -> Vec3 {
+    [vx * factor, vy * factor, vz * factor]
 }
 
-pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [a[1] * b[2] - b[1] * a[2], a[2] * b[0] - b[2] * a[0], a[0] * b[1] - b[0] * a[1]]
+pub fn dot([ax, ay, az]: Vec3, [bx, by, bz]: Vec3) -> f32 {
+    ax * bx + ay * by + az * bz
+}
+
+pub fn cross([ax, ay, az]: Vec3, [bx, by, bz]: Vec3) -> Vec3 {
+    [ay * bz - by * az, az * bx - bz * ax, ax * by - bx * ay]
 }
 
 pub fn length(v: Vec3) -> f32 {
@@ -47,23 +51,23 @@ pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     result
 }
 
-pub fn mul_vec4(m: &Mat4, v: Vec4) -> Vec4 {
+pub fn mul_vec4(m: &Mat4, [vx, vy, vz, vw]: Vec4) -> Vec4 {
     let mut result = [0.0; 4];
     for (row, value) in result.iter_mut().enumerate() {
-        *value = m[0][row] * v[0] + m[1][row] * v[1] + m[2][row] * v[2] + m[3][row] * v[3];
+        *value = m[0][row] * vx + m[1][row] * vy + m[2][row] * vz + m[3][row] * vw;
     }
     result
 }
 
-pub fn translation(v: Vec3) -> Mat4 {
+pub fn translation([vx, vy, vz]: Vec3) -> Mat4 {
     let mut result = IDENTITY;
-    result[3] = [v[0], v[1], v[2], 1.0];
+    result[3] = [vx, vy, vz, 1.0];
     result
 }
 
-pub fn translate(m: &Mat4, v: Vec3) -> Mat4 {
+pub fn translate(m: &Mat4, [vx, vy, vz]: Vec3) -> Mat4 {
     let mut result = *m;
-    result[3] = std::array::from_fn(|row| m[0][row] * v[0] + m[1][row] * v[1] + m[2][row] * v[2] + m[3][row]);
+    result[3] = std::array::from_fn(|row| m[0][row] * vx + m[1][row] * vy + m[2][row] * vz + m[3][row]);
     result
 }
 
@@ -85,11 +89,11 @@ pub fn rotate(m: &Mat4, angle: f32, v: Vec3) -> Mat4 {
     let c = angle.cos();
     let s = angle.sin();
     let axis = normalize(v);
-    let temp = scale(axis, 1.0 - c);
+    let [temp_x, temp_y, temp_z] = scale(axis, 1.0 - c);
     let r = [
-        [c + temp[0] * axis[0], temp[0] * axis[1] + s * axis[2], temp[0] * axis[2] - s * axis[1]],
-        [temp[1] * axis[0] - s * axis[2], c + temp[1] * axis[1], temp[1] * axis[2] + s * axis[0]],
-        [temp[2] * axis[0] + s * axis[1], temp[2] * axis[1] - s * axis[0], c + temp[2] * axis[2]],
+        [c + temp_x * axis[0], temp_x * axis[1] + s * axis[2], temp_x * axis[2] - s * axis[1]],
+        [temp_y * axis[0] - s * axis[2], c + temp_y * axis[1], temp_y * axis[2] + s * axis[0]],
+        [temp_z * axis[0] + s * axis[1], temp_z * axis[1] - s * axis[0], c + temp_z * axis[2]],
     ];
     let column = |i: usize| -> Vec4 {
         let mut out = [0.0; 4];

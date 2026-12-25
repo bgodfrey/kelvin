@@ -24,14 +24,14 @@ pub struct ArcChordParams {
 impl ArcChordParams {
     pub fn compute(&mut self, start: V2, mid: V2, end: V2) -> bool {
         self.valid = false;
-        let dx = end.x as f64 - start.x as f64;
-        let dy = end.y as f64 - start.y as f64;
+        let dx = f64::from(end.x) - f64::from(start.x);
+        let dy = f64::from(end.y) - f64::from(start.y);
         self.chord_len = (dx * dx + dy * dy).sqrt();
         if self.chord_len <= 0.0 {
             return false;
         }
-        let mx = mid.x as f64 - start.x as f64;
-        let my = mid.y as f64 - start.y as f64;
+        let mx = f64::from(mid.x) - f64::from(start.x);
+        let my = f64::from(mid.y) - f64::from(start.y);
         let cross = mx * dy - my * dx;
         if cross == 0.0 {
             return false;
@@ -54,8 +54,8 @@ impl ArcChordParams {
             self.ny = -self.ny;
         }
         self.center_offset = self.radius - self.sagitta;
-        self.midx = (start.x as f64 + end.x as f64) * 0.5;
-        self.midy = (start.y as f64 + end.y as f64) * 0.5;
+        self.midx = (f64::from(start.x) + f64::from(end.x)) * 0.5;
+        self.midy = (f64::from(start.y) + f64::from(end.y)) * 0.5;
         self.valid = true;
         true
     }

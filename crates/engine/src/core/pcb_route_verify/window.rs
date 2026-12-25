@@ -47,7 +47,7 @@ impl<'a> Window<'a> {
     pub(in crate::core) fn for_edit(board: &'a Board, inputs: &'a RouterInputs, added: Option<&BTreeSet<Kiid>>) -> Result<Self, String> {
         let file = inputs.board_file();
         let mut full = board.clone();
-        crate::pcb::text_vars::set_project(&mut full, file);
+        crate::pcb::text_vars::set_project_from(&mut full, file, inputs.project_file());
         full.synchronize_properties();
         let settings = BoardSettings::for_board(file, &full, inputs.project_file());
         let mut drc = DrcBoard::with_loaded_settings(file, full, inputs.project_file().cloned(), settings.clone(), false, None);

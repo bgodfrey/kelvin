@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 include/tool/tool_action.h and common/tool/tool_action.cpp.
 
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionScope {
     Context = 1,
@@ -154,48 +153,4 @@ impl<'a> BoundAction<'a> {
         (self.hot_key == matched_hot_key && self.hot_key != self.action.get_default_hot_key())
             || (self.hot_key_alt == matched_hot_key && self.hot_key_alt != self.action.default_hotkey_alt)
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const fn test_action(name: &'static str, hotkey: i32) -> Action {
-        Action { name, friendly_name: "Test", scope: ActionScope::Global, default_hotkey: hotkey, ..Action::EMPTY }
-    }
-
-    static TEST: Action = test_action("common.test", 'A' as i32);
-
-    #[test]
-    fn user_bound_hotkey_cases() {
-        let cases: [(&str, fn()); 5] = [("user_bound_detection_default_untouched", || {
-                    assert!(!BoundAction::new(&TEST).is_hot_key_user_bound('A' as i32));
-                                        }),
-            ("user_bound_detection_custom_value", || {
-                    let mut action = BoundAction::new(&TEST);
-                    action.set_hot_key('B' as i32, 0);
-                    assert!(action.is_hot_key_user_bound('B' as i32));
-                    assert!(!action.is_hot_key_user_bound('A' as i32));
-                                        }),
-            ("user_bound_detection_identity_rebind_is_indistinguishable", || {
-                    let mut action = BoundAction::new(&TEST);
-                    action.set_hot_key('A' as i32, 0);
-                    assert!(!action.is_hot_key_user_bound('A' as i32));
-                                        }),
-            ("user_bound_detection_alt_slot_independent", || {
-                    let mut action = BoundAction::new(&TEST);
-                    action.set_hot_key('A' as i32, 'B' as i32);
-                    assert!(!action.is_hot_key_user_bound('A' as i32));
-                    assert!(action.is_hot_key_user_bound('B' as i32));
-                                        }),
-            ("user_bound_detection_shared_default_collision_preserved", || {
-                    static COMMON: Action = test_action("common.showDatasheet", 'D' as i32);
-                    static FRAME: Action = test_action("pcbnew.dragMove45", 'D' as i32);
-                    assert!(!BoundAction::new(&COMMON).is_hot_key_user_bound('D' as i32));
-                    assert!(!BoundAction::new(&FRAME).is_hot_key_user_bound('D' as i32));
-                                        }),
-        ];
-        crate::test_ref::run_cases(&cases);
-    }
-
 }

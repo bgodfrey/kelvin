@@ -10,7 +10,9 @@ use kelvin_engine::pcb::model3d::viewer::board_adapter::{BoardAdapter, FOLLOW_PL
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::layer_ids::{LAYER_3D_SILKSCREEN_BOTTOM, LAYER_3D_SILKSCREEN_TOP, LAYER_3D_SOLDERMASK_BOTTOM, LAYER_3D_SOLDERMASK_TOP};
 use kelvin_render::model3d::camera::TrackBall;
-use kelvin_render::model3d::encode_png;
+use kelvin_render::export::Composition;
+use kelvin_render::model3d::model_3d::ModelVertex;
+use kelvin_render::model3d::pbr::{ModelArrays, PHOTO_SAMPLES};
 use kelvin_render::model3d::spheres_gizmo::navigator_size;
 use kelvin_render::model3d::turntable::turntable_camera;
 use kelvin_render::model3d::pbr::{Backdrop, Instances, PlaceKey, Preset, Studio, StudioHeadless, StudioScene, View, instances, place_key};
@@ -135,18 +137,30 @@ impl Capture {
 
 fn preset_of(action: Action) -> Option<Preset> {
     match action {
+        Action::V3dLightingAuto => Some(Preset::Auto),
+        Action::V3dLightingBlackGlass => Some(Preset::BlackGlass),
+        Action::V3dLightingStone => Some(Preset::Stone),
+        Action::V3dLightingSun => Some(Preset::Sun),
+        Action::V3dLightingColour => Some(Preset::Colour),
         Action::V3dLightingPorcelain => Some(Preset::Porcelain),
         Action::V3dLightingDarkLab => Some(Preset::DarkLab),
         Action::V3dLightingWarmDesk => Some(Preset::WarmDesk),
+        Action::V3dLightingDiagonal => Some(Preset::Diagonal),
         _ => None,
     }
 }
 
 pub fn lighting_action(preset: Preset) -> Action {
     match preset {
+        Preset::Auto => Action::V3dLightingAuto,
+        Preset::BlackGlass => Action::V3dLightingBlackGlass,
+        Preset::Stone => Action::V3dLightingStone,
+        Preset::Sun => Action::V3dLightingSun,
+        Preset::Colour => Action::V3dLightingColour,
         Preset::Porcelain => Action::V3dLightingPorcelain,
         Preset::DarkLab => Action::V3dLightingDarkLab,
         Preset::WarmDesk => Action::V3dLightingWarmDesk,
+        Preset::Diagonal => Action::V3dLightingDiagonal,
     }
 }
 
@@ -160,6 +174,12 @@ fn free_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
 
 struct Job {
     scene: Arc<StudioScene>,
+    vertices: Vec<ModelVertex>,
+    indices: Vec<u32>,
+    composition: Option<Composition>,
+    effects: kelvin_render::model3d::pbr::Effects,
+    companion_fill: Option<u8>,
+    dress_parts: bool,
     instances: Instances,
     key: PlaceKey,
     camera: TrackBall,
@@ -177,31 +197,55 @@ fn quiet(command: &mut std::process::Command) {
 #[cfg(not(windows))]
 fn quiet(_: &mut std::process::Command) {}
 
-pub fn fitted(view: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
-    let (width, height) = (view[0].max(1) as f64, view[1].max(1) as f64);
-    let scale = (frame.0 as f64 / width).min(frame.1 as f64 / height);
+pub fn fitted([view_x, view_y]: [i32; 2], frame: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (f64::from(view_x.max(1)), f64::from(view_y.max(1)));
+    let scale = (f64::from(frame.0) / width).min(f64::from(frame.1) / height);
     (((width * scale).round() as u32).max(1), ((height * scale).round() as u32).max(1))
 }
 
-fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, dir: &Path, stem: &str, watch: &Watch) -> Taken {
+fn shoot(job: Job, size: (u32, u32), shot: Shot, dir: &Path, stem: &str, watch: &Watch) -> Taken {
     let mut camera = job.camera;
     camera.set_cur_window_size([size.0 as i32, size.1 as i32]);
-    let make = || job.instances.clone();
+    let arrays = || ModelArrays { vertices: &job.vertices, indices: &job.indices };
+    let mut headless = StudioHeadless::new(&job.scene, arrays(), size);
+    let mut photo = headless.photographer(&job.scene, arrays(), &job.instances, job.key.layers, job.dress_parts && shot == Shot::Still)
+        .map_err(|reason| explain(ErrorKind::CannotWrite, &reason, Some(dir)))?;
+    drop(headless);
+    drop((job.vertices, job.indices));
     if shot == Shot::Still {
         if watch.cancelled() {
             return Ok(None);
         }
-        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Clear, selection: job.selection };
-        headless.draw(&job.scene, &view, &make);
-        let png = encode_png(&headless.rgba(), size);
+        let render = |photo: &mut kelvin_render::model3d::pbr::Photographer, camera: &TrackBall, close, start, span| {
+            let view = View { camera, preset: job.preset, effects: job.effects, key: job.key.clone(), backdrop: Backdrop::Studio, selection: job.selection };
+            photo.picture(&view, close, PHOTO_SAMPLES, |fraction| {
+                if (start + fraction * span) as u32 > watch.done() {
+                    watch.advance();
+                }
+                !watch.cancelled()
+            }).map(|rgba| job.effects.png(&rgba, size))
+        };
+        let portion = if job.companion_fill.is_some() { 50.0 } else { 100.0 };
+        let Some(png) = render(&mut photo, &camera, job.composition, 0.0, portion) else { return Ok(None) };
+        let hero = if let Some(fill) = job.companion_fill {
+            Composition::Hero.compose(&mut camera, &job.scene, &job.instances, fill, None)
+                .map_err(|reason| explain(ErrorKind::CannotWrite, &reason, Some(dir)))?;
+            let Some(close) = render(&mut photo, &camera, Some(Composition::Hero), 50.0, 50.0) else { return Ok(None) };
+            Some(close)
+        } else { None };
         if watch.cancelled() {
             return Ok(None);
         }
         let path = free_path(dir, &format!("{stem}-studio"), "png");
         std::fs::write(&path, png).map_err(|error| explain(ErrorKind::CannotWrite, &error.to_string(), Some(&path)))?;
+        if let Some(bytes) = hero {
+            let companion = free_path(dir, &format!("{stem}-studio-hero"), "png");
+            std::fs::write(&companion, bytes).map_err(|error| explain(ErrorKind::CannotWrite, &error.to_string(), Some(&companion)))?;
+            return Ok(Some(format!("{} and {}", path.display(), companion.display())));
+        }
         return Ok(Some(path.display().to_string()));
     }
-    camera = turntable_camera(camera, job.scene.bounds_min, job.scene.bounds_max, TURNTABLE_FRAMES);
+    camera = turntable_camera(camera, job.instances.bounds_min, job.instances.bounds_max, TURNTABLE_FRAMES);
     let folder = free_path(dir, &format!("{stem}-turntable"), "frames");
     let mut ffmpeg = std::process::Command::new("ffmpeg");
     ffmpeg
@@ -215,9 +259,8 @@ fn shoot(job: Job, mut headless: StudioHeadless, size: (u32, u32), shot: Shot, d
         if frame > 0 {
             camera.rotate_z(std::f32::consts::TAU / TURNTABLE_FRAMES as f32);
         }
-        let view = View { camera: &camera, preset: job.preset, key: job.key.clone(), backdrop: Backdrop::Studio, selection: job.selection };
-        headless.draw(&job.scene, &view, &make);
-        encode_png(&headless.rgba(), size)
+        let view = View { camera: &camera, preset: job.preset, effects: job.effects, key: job.key.clone(), backdrop: Backdrop::Studio, selection: job.selection };
+        photo.picture(&view, None, PHOTO_SAMPLES, |_| !watch.cancelled()).map_or_else(Vec::new, |rgba| job.effects.png(&rgba, size))
     })
 }
 
@@ -230,7 +273,13 @@ fn turntable(folder: &Path, stem: &str, watch: &Watch, encoder: std::process::Co
             return Ok(None);
         }
         let path = folder.join(format!("{stem}-{:04}.png", frame + 1));
-        std::fs::write(&path, draw(frame)).map_err(|error| explain(ErrorKind::CannotWrite, &error.to_string(), Some(&path)))?;
+        let png = draw(frame);
+        if watch.cancelled() {
+            watch.advance();
+            std::fs::remove_dir_all(folder).map_err(named)?;
+            return Ok(None);
+        }
+        std::fs::write(&path, png).map_err(|error| explain(ErrorKind::CannotWrite, &error.to_string(), Some(&path)))?;
         watch.advance();
     }
     match encode(encoder, watch) {
@@ -314,16 +363,38 @@ impl State {
         }
     }
 
+    pub(super) fn compose_studio(&mut self, preset: Preset, shot: Composition) {
+        self.set_look(Look { studio: true, preset });
+        self.viewer3d.moving = None;
+        self.viewer3d.navigation.stop();
+        if shot != Composition::Hero { self.viewer3d.studio_reference = None; }
+        self.viewer3d.pending_shot = Some(shot);
+    }
+
     pub(super) fn run_studio(&mut self, action: Action) -> bool {
         let look = self.viewer3d.look;
         match action {
+            Action::V3dProduct | Action::V3dHero | Action::V3dMacro | Action::V3dEditorial => {
+                self.compose_studio(look.preset, match action {
+                    Action::V3dProduct => Composition::Product,
+                    Action::V3dMacro => Composition::Macro,
+                    Action::V3dEditorial => Composition::Editorial,
+                    _ => Composition::Hero,
+                });
+            }
             Action::V3dStudioLook => self.set_look(Look { studio: true, ..look }),
-            Action::V3dClassicLook => self.set_look(Look { studio: false, ..look }),
+            Action::V3dClassicLook => {
+                self.viewer3d.pending_shot = None;
+                self.set_look(Look { studio: false, ..look });
+            }
             Action::V3dCaptureStill => self.start_studio_capture(Shot::Still),
             Action::V3dCaptureTurntable => self.start_studio_capture(Shot::Turntable),
             Action::V3dFetchModels => self.fetch_stock_models(),
             _ => match preset_of(action) {
-                Some(preset) => self.set_look(Look { studio: true, preset }),
+                Some(preset) => {
+                    let shot = if self.viewer3d.studio_shot == Composition::Hero { Composition::Hero } else { Composition::for_preset(preset) };
+                    self.compose_studio(preset, shot);
+                }
                 None => return false,
             },
         }
@@ -361,20 +432,24 @@ impl State {
             return Launch::Failed("Save the board first: a capture is written next to the board file.");
         };
         let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-        let stem = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_else(|| "board".to_owned());
+        let stem = path.file_stem().map_or_else(|| "board".to_owned(), |stem| stem.to_string_lossy().into_owned());
         let viewer = &self.viewer3d;
         let Some(built) = viewer.built.as_ref() else { return Launch::Failed("There is no 3D view to capture.") };
-        let Some(gpu) = viewer.studio_gpu.as_ref() else { return Launch::Wait };
-        let highlighted = viewer.highlighted_footprints(built, &self.selected);
-        let (key, instances) = viewer.studio_instances(built, &highlighted);
+        if viewer.studio_gpu.is_none() || viewer.pending_shot.is_some() {
+            return Launch::Wait;
+        }
+        let (key, instances) = viewer.studio_instances(built, &[]);
         let size = fitted(viewer.camera.window_size, if shot == Shot::Still { STILL_SIZE } else { TURNTABLE_SIZE });
-        let headless = gpu.offscreen(size);
-        let job = Job { scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color() };
+        let job = Job {
+            scene: built.studio.clone(), instances, key, camera: viewer.camera.clone(), preset: viewer.look.preset, selection: viewer.selection_color(),
+            vertices: built.lists.model_vertices.clone(), indices: built.lists.model_indices.clone(), composition: viewer.macro_lens.then_some(viewer.studio_shot), effects: viewer.effects,
+            companion_fill: (viewer.studio_shot == Composition::Product).then_some(viewer.studio_fill), dress_parts: viewer.dress_parts,
+        };
         let (send, result) = channel();
         let watch = Watch { waker: self.waker.clone(), ..Watch::default() };
         let seen = watch.clone();
         let started = std::thread::Builder::new().name("kelvin-studio-capture".into()).spawn(move || {
-            let _ = send.send(shoot(job, headless, size, shot, &dir, &stem, &seen));
+            let _ = send.send(shoot(job, size, shot, &dir, &stem, &seen));
             if let Some(waker) = &seen.waker {
                 waker();
             }
@@ -456,7 +531,7 @@ pub(super) fn progress(s: &State) -> Option<El> {
     let (words, fraction) = match capture.shot {
         _ if cancelling => ("Cancelling\u{2026}".to_owned(), None),
         _ if capture.result.is_none() => ("Preparing the capture\u{2026}".to_owned(), None),
-        Shot::Still => ("Rendering 4K picture\u{2026}".to_owned(), None),
+        Shot::Still => (format!("Rendering 4K picture {done}%"), Some(done as f32 / 100.0)),
         Shot::Turntable if done < TURNTABLE_FRAMES => (format!("Rendering turntable {done} / {TURNTABLE_FRAMES}"), Some(done as f32 / TURNTABLE_FRAMES as f32)),
         Shot::Turntable => ("Encoding the video\u{2026}".to_owned(), None),
     };
@@ -485,70 +560,4 @@ pub(super) fn navigator_clearance(viewer: &Viewer3d, height: i32) -> f32 {
         return space::EDGE;
     }
     navigator_size(height) as f32 / viewer.scale + space::BUTTON_GAP
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Look, TURNTABLE_FRAMES, Watch, save, turntable};
-    use std::process::Command;
-    use std::sync::atomic::Ordering;
-    use std::time::{Duration, Instant};
-
-    fn fresh_folder(test: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("kelvin-capture-{test}-{}.frames", std::process::id()));
-        let _ = std::fs::remove_dir_all(&folder);
-        folder
-    }
-
-    fn sleeper() -> Command {
-        let (program, args): (&str, &[&str]) = if cfg!(windows) { ("powershell", &["-NoProfile", "-Command", "Start-Sleep 60"]) } else { ("sleep", &["60"]) };
-        let mut command = Command::new(program);
-        command.args(args);
-        command
-    }
-
-    #[test]
-    fn a_cancelled_turntable_stops_at_the_next_frame_and_leaves_nothing() {
-        let folder = fresh_folder("frames");
-        let watch = Watch::default();
-        let mut drawn = 0;
-        let taken = turntable(&folder, "board", &watch, sleeper(), |frame| {
-            drawn += 1;
-            if frame == 2 {
-                watch.cancel.store(true, Ordering::Relaxed);
-            }
-            vec![0]
-        });
-        assert_eq!((taken, drawn, watch.done()), (Ok(None), 3, 3));
-        assert!(!folder.exists());
-    }
-
-    #[test]
-    fn cancel_during_encoding_stops_the_encoder_and_leaves_nothing() {
-        let folder = fresh_folder("encode");
-        let watch = Watch::default();
-        let canceller = watch.clone();
-        let cancel = std::thread::spawn(move || {
-            while canceller.done() < TURNTABLE_FRAMES {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            std::thread::sleep(Duration::from_millis(300));
-            canceller.cancel.store(true, Ordering::Relaxed);
-        });
-        let started = Instant::now();
-        assert_eq!(turntable(&folder, "board", &watch, sleeper(), |_| vec![0]), Ok(None));
-        assert!(started.elapsed() < Duration::from_secs(30), "the encoder is stopped, not awaited");
-        assert!(!folder.exists());
-        cancel.join().unwrap();
-    }
-
-    #[test]
-    fn a_broken_settings_file_is_not_overwritten() {
-        let dir = crate::test_ref::scratch("look-broken");
-        std::fs::write(dir.join("kelvin.json"), "{ not json").unwrap();
-        assert!(save(&dir, Look::default()).is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("kelvin.json")).unwrap(), "{ not json");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
 }

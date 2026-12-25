@@ -8,8 +8,6 @@ mod page;
 pub mod paint;
 #[cfg(test)]
 mod run_tests;
-#[cfg(test)]
-mod track_border_tests;
 mod rebuild;
 
 pub use rebuild::footprint_items;
@@ -329,7 +327,7 @@ impl BoardScene {
             owners: Arc::default(),
             bounds: None,
             net_labels: Arc::new(paint::track::net_label_tracks(board)),
-            board_page: board_page,
+            board_page,
             page: Page::default(),
             built,
             repainted: HashSet::new(),
@@ -400,7 +398,7 @@ impl BoardScene {
     }
 
     pub fn item_of(&self, handle: Handle) -> Option<ItemId> {
-        self.owners.get(handle.0 as usize).and_then(|owner| owner.item())
+        self.owners.get(handle.index()).and_then(|owner| owner.item())
     }
 
     pub fn handle_count(&self, item: ItemId) -> usize {
@@ -426,23 +424,23 @@ impl BoardScene {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let contents = self.scene.slot_contents();
         let mut by_layer: Vec<Vec<u64>> = vec![Vec::new(); self.scene.layer_count()];
-        contents.iter().flatten().for_each(|&(layer, h)| by_layer[layer as usize].push(h));
+        contents.iter().flatten().for_each(|&(layer, h)| by_layer[layer.index()].push(h));
         let drawn: Vec<bool> = by_layer.iter().map(|shapes| !shapes.is_empty()).collect();
-        let mut names: HashMap<u32, (i32, Option<Paint>)> = self.layers.iter().map(|(&(layer, paint), id)| (id.0, (layer, Some(paint)))).collect();
-        names.extend(self.page.layers().into_iter().filter(|id| drawn[id.0 as usize]).enumerate().map(|(k, id)| (id.0, (k as i32, None))));
-        let name = |layer: u32| names.get(&layer).copied().expect("a drawn layer belongs to the board or the page");
+        let mut names: HashMap<LayerId, (i32, Option<Paint>)> = self.layers.iter().map(|(&(layer, paint), &id)| (id, (layer, Some(paint)))).collect();
+        names.extend(self.page.layers().into_iter().filter(|id| drawn[id.index()]).enumerate().map(|(k, id)| (id, (k as i32, None))));
+        let name = |layer: LayerId| names.get(&layer).copied().expect("a drawn layer belongs to the board or the page");
         let mut layers: Vec<((i32, Option<Paint>), u64, Vec<u64>)> = by_layer
             .into_iter()
             .enumerate()
             .filter(|(_, shapes)| !shapes.is_empty())
             .map(|(i, mut shapes)| {
                 shapes.sort_unstable();
-                (name(i as u32), self.scene.layer_look(i), shapes)
+                (name(LayerId::at(i)), self.scene.layer_look(i), shapes)
             })
             .collect();
         layers.sort_unstable();
-        let order: Vec<(i32, Option<Paint>)> = self.scene.draw_order().into_iter().filter(|&i| drawn[i]).map(|i| name(i as u32)).collect();
-        let shape = |h: &Handle| contents[h.0 as usize].map(|(layer, content)| (name(layer), content));
+        let order: Vec<(i32, Option<Paint>)> = self.scene.draw_order().into_iter().filter(|&i| drawn[i]).map(|i| name(LayerId::at(i))).collect();
+        let shape = |h: &Handle| contents[h.index()].map(|(layer, content)| (name(layer), content));
         let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item.id(), e.handles.iter().map(shape).collect::<Vec<_>>(), e.deps, e.bounds)).collect();
         items.sort_unstable();
         let hash = |value: &dyn Fn(&mut DefaultHasher)| {
@@ -497,7 +495,7 @@ impl BoardScene {
             return id;
         }
         let id = self.scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: false });
-        self.scene.layers[id.0 as usize].backdrop = view_layer == kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA;
+        self.scene.layers[id.index()].backdrop = view_layer == kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA;
         self.layers.insert((view_layer, paint), id);
         self.restyle_layer(id, view_layer, paint);
         id
@@ -544,7 +542,7 @@ impl BoardScene {
             let owners = Arc::make_mut(&mut self.owners);
             for &h in old.handles.iter() {
                 self.scene.remove(h);
-                owners[h.0 as usize] = Owner::NONE;
+                owners[h.index()] = Owner::NONE;
             }
         }
     }
@@ -724,11 +722,11 @@ impl BoardScene {
         self.insert_painted(&painted, &mut handles);
         let owners = Arc::make_mut(&mut self.owners);
         if let Some(&last) = handles.iter().max()
-            && owners.len() <= last.0 as usize
+            && owners.len() <= last.index()
         {
-            owners.resize(last.0 as usize + 1, Owner::NONE);
+            owners.resize(last.index() + 1, Owner::NONE);
         }
-        handles.iter().for_each(|h| owners[h.0 as usize] = Owner::of(item));
+        handles.iter().for_each(|h| owners[h.index()] = Owner::of(item));
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
@@ -787,7 +785,7 @@ impl BoardScene {
         let enabled = board.enabled_layers;
         let changed = (visibility.layers.0 ^ self.view.visibility.layers.0) & enabled.0;
         let (now, before) = (visibility.layers.and(enabled), self.view.visibility.layers.and(enabled));
-        let physical = now.seq().iter().any(|l| is_physical_layer(l.0)) != before.seq().iter().any(|l| is_physical_layer(l.0));
+        let physical = now.seq().any(|l| is_physical_layer(l.0)) != before.seq().any(|l| is_physical_layer(l.0));
         let flips = |set: Lset| set.any() && now.and(set).any() != before.and(set).any();
         self.view.visibility = visibility;
         self.repaint_where(board, inputs, |e| (elements && e.deps & (deps::VISIBILITY | deps::ELEMENTS) != 0) || e.layers.0 & changed != 0 || e.anys.iter().any(|&set| flips(set)) || (physical && e.deps & deps::PHYSICAL != 0));

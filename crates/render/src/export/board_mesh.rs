@@ -40,7 +40,7 @@ fn flat(shape: &BoardShape, triangles: &[[V2; 3]], z: f32, upward: bool, grid: O
     let normal = from_z_up([0.0, 0.0, if upward { 1.0 } else { -1.0 }]);
     let mut seen: HashMap<V2, u32> = HashMap::new();
     for &[a, b, c] in triangles {
-        let area = (i64::from(b.x) - i64::from(a.x)) as i128 * (i64::from(c.y) - i64::from(a.y)) as i128 - (i64::from(b.y) - i64::from(a.y)) as i128 * (i64::from(c.x) - i64::from(a.x)) as i128;
+        let area = i128::from(i64::from(b.x) - i64::from(a.x)) * i128::from(i64::from(c.y) - i64::from(a.y)) - i128::from(i64::from(b.y) - i64::from(a.y)) * i128::from(i64::from(c.x) - i64::from(a.x));
         if area == 0 {
             continue;
         }
@@ -125,15 +125,15 @@ fn walls(shape: &BoardShape, set: &ShapePolySet, z: [f32; 2], mut choose: impl F
                 if own[0] * other[0] + own[1] * other[1] < SMOOTH_COSINE {
                     return [own[0] as f32, own[1] as f32, 0.0];
                 }
-                let sum = [own[0] + other[0], own[1] + other[1]];
-                let length = sum[0].hypot(sum[1]);
-                [(sum[0] / length) as f32, (sum[1] / length) as f32, 0.0]
+                let [sum_x, sum_y] = [own[0] + other[0], own[1] + other[1]];
+                let length = sum_x.hypot(sum_y);
+                [(sum_x / length) as f32, (sum_y / length) as f32, 0.0]
             };
             for i in 0..count {
                 let (a, b) = (ring[i], ring[(i + 1) % count]);
-                let middle = [(f64::from(a.x) + f64::from(b.x)) / 2.0, (f64::from(a.y) + f64::from(b.y)) / 2.0];
-                let beyond = [middle[0] + outward[i][0] * NUDGE_NM, middle[1] - outward[i][1] * NUDGE_NM];
-                let primitive = &mut primitives[choose(beyond[0], beyond[1])];
+                let [middle_x, middle_y] = [(f64::from(a.x) + f64::from(b.x)) / 2.0, (f64::from(a.y) + f64::from(b.y)) / 2.0];
+                let [beyond_x, beyond_y] = [middle_x + outward[i][0] * NUDGE_NM, middle_y - outward[i][1] * NUDGE_NM];
+                let primitive = &mut primitives[choose(beyond_x, beyond_y)];
                 let (start, end) = (corner(i, (i + count - 1) % count), corner(i, (i + 1) % count));
                 primitive.quad(
                     [metres(shape.local(a, z[0])), metres(shape.local(b, z[0])), metres(shape.local(b, z[1])), metres(shape.local(a, z[1]))],

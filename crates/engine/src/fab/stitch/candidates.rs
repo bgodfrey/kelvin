@@ -111,7 +111,7 @@ impl Copper {
         match self {
             Copper::Box(bounds) => {
                 let (left, top) = (i64::from(bounds.x()), i64::from(bounds.y()));
-                let (right, bottom) = (left + i64::from(bounds.width()), top + i64::from(bounds.height()));
+                let (right, bottom) = (left + bounds.width(), top + bounds.height());
                 let dx = (left - i64::from(point.x)).max(i64::from(point.x) - right).max(0);
                 let dy = (top - i64::from(point.y)).max(i64::from(point.y) - bottom).max(0);
                 (dx as f64).hypot(dy as f64)
@@ -164,7 +164,7 @@ impl<'a> Obstacles<'a> {
                 copper.push((Copper::Box(pad_bbox(pad, board.design.max_error)), pad.net));
             }
         }
-        for item in board.tracks.iter() {
+        for item in &board.tracks {
             match item {
                 BoardTrack::Track(track) => match track.mid {
                     Some(mid) => {
@@ -198,7 +198,7 @@ impl<'a> Obstacles<'a> {
             return false;
         }
         let layers = self.pours.iter().filter(|(_, area)| area.holds(point, radius)).fold(Lset::EMPTY, |all, (layers, _)| all.or(*layers));
-        if layers.seq().len() < 2 {
+        if layers.count() < 2 {
             return false;
         }
         let hole_gap = |other: &Hole| between(point, other.center) >= f64::from(drill / 2 + other.radius + design.hole_to_hole_min);
@@ -277,9 +277,9 @@ pub fn grid(set: &ShapePolySet, spacing: i32) -> Vec<V2> {
         let at = |edge: &Seg| f64::from(edge.a.x) + (y - i64::from(edge.a.y)) as f64 * f64::from(edge.b.x - edge.a.x) / f64::from(edge.b.y - edge.a.y);
         let mut crossings: Vec<f64> = edges.iter().filter(crossing).map(at).collect();
         crossings.sort_by(f64::total_cmp);
-        for inside in crossings.chunks_exact(2) {
-            let mut x = left + ((inside[0] - left as f64) / step as f64).ceil() as i64 * step;
-            while x as f64 <= inside[1] {
+        for &[enter, leave] in crossings.as_chunks().0 {
+            let mut x = left + ((enter - left as f64) / step as f64).ceil() as i64 * step;
+            while x as f64 <= leave {
                 places.push(V2::new(x as i32, y as i32));
                 x += step;
             }
@@ -307,18 +307,4 @@ fn evenly(points: &[V2], spacing: i32) -> Vec<V2> {
         walked += side;
     }
     placed
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn candidates_are_spread_evenly_round_the_outline() {
-        let square = [V2::new(0, 0), V2::new(1000, 0), V2::new(1000, 1000), V2::new(0, 1000)];
-        let placed = evenly(&square, 450);
-        assert_eq!(placed.len(), 8);
-        assert_eq!(&placed[..4], &[V2::new(0, 0), V2::new(500, 0), V2::new(1000, 0), V2::new(1000, 500)]);
-    }
-
 }

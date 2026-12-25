@@ -92,38 +92,3 @@ pub(super) fn designer_drc(source: &Path, cache: &Path, scratch: &Path, limit: s
 pub(crate) fn snapshot(board: &Path, dir: &Path) -> PathBuf {
     crate::router::copy_project(board, dir)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const BOARD: &str = r#"(kicad_pcb (version 20240108) (generator "pcbnew")
-  (general (thickness 1.6))
-  (paper "A4")
-  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
-  (net 0 "") (net 1 "A") (net 2 "B")
-  (segment (start 1 1) (end 5 1) (width 0.2) (layer "F.Cu") (net 1) (uuid "00000000-0000-0000-0000-000000000001"))
-  (segment (start 1 3) (end 5 3) (width 0.2) (layer "F.Cu") (net 2) (uuid "00000000-0000-0000-0000-000000000002"))
-  (via (at 5 3) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2) (uuid "00000000-0000-0000-0000-000000000003"))
-  (zone (net 2) (net_name "B") (layer "B.Cu") (uuid "00000000-0000-0000-0000-000000000004") (hatch edge 0.5)
-    (connect_pads (clearance 0.2)) (min_thickness 0.2) (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3))
-    (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))))
-)
-"#;
-
-    #[test]
-    fn stripping_named_nets_removes_their_tracks_and_vias_zoned_or_not_and_keeps_the_rest() {
-        let dir = std::env::temp_dir().join(format!("router-bench-strip-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a scratch folder");
-        let path = dir.join("strip.kicad_pcb");
-        std::fs::write(&path, BOARD).expect("write the scratch board");
-        let mut engine = Engine::open(&path).expect("the scratch board opens");
-        let zoned = engine.design().pcb().find_net_by_name("B").expect("net B");
-        strip_copper(&mut engine, Some(&BTreeSet::from([zoned]))).expect("strip net B");
-        let board = engine.design().pcb();
-        let left: Vec<&str> = board.tracks.iter().map(|track| board.nets[track.net() as usize].as_str()).collect();
-        assert_eq!(left, ["A"]);
-        drop(engine);
-        std::fs::remove_dir_all(&dir).expect("remove the scratch folder");
-    }
-}

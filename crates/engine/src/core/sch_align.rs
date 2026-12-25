@@ -77,7 +77,7 @@ fn item_align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let mut boxes: Vec<(Kiid, Box2I)> = Vec::new();
     for target in targets {
         let Target::Item(id) = target else {
-            return Err(CommandError::argument("ids", "a sheet pin is not aligned by this command".to_string()));
+            return Err(CommandError::bad_argument("ids", "a sheet pin is not aligned by this command"));
         };
         let item = work.get(id).ok_or(CommandError::UnknownItem(id))?;
         boxes.push((id, work.bbox(&item)));

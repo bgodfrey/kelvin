@@ -56,7 +56,7 @@ impl Stamp {
 fn list(dir: &Path, prefix: &str, found: &mut Vec<(String, Option<std::time::SystemTime>, u64)>) -> bool {
     let Ok(entries) = std::fs::read_dir(dir) else { return true };
     let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
         if matches!(name.as_str(), ".git" | "__pycache__" | ".DS_Store") {

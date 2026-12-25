@@ -35,7 +35,7 @@ impl BoardPage {
                 properties: board.properties.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
                 file_name: file_name.to_owned(),
                 variant_name: board.current_variant.clone(),
-                variant_description: board.get_variant_description(&board.current_variant).to_string(),
+                variant_description: board.get_variant_description(&board.current_variant).to_owned(),
             },
         }
     }

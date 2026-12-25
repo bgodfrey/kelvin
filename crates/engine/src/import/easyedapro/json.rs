@@ -1,29 +1,29 @@
 // Port of the parts of nlohmann::json that KiCad 10.0.8 common/io/easyedapro/ and pcbnew/pcb_io/easyedapro/ use:
 // `at`, `value`, and the conversions of `get`, with the texts of their exceptions.
 
+use crate::io_error::IoError;
 use serde_json::Value;
 
-use crate::import::easyeda::IoError;
 
 pub use crate::core::args::json_type as type_name;
 
 pub fn type_must_be(what: &str, json: &Value) -> IoError {
-    IoError(format!("[json.exception.type_error.302] type must be {what}, but is {}", type_name(json)))
+    IoError::new(format!("[json.exception.type_error.302] type must be {what}, but is {}", type_name(json)))
 }
 
 pub fn at(json: &Value, index: usize) -> Result<&Value, IoError> {
     match json {
         Value::Array(items) => {
-            items.get(index).ok_or_else(|| IoError(format!("[json.exception.out_of_range.401] array index {index} is out of range")))
+            items.get(index).ok_or_else(|| IoError::new(format!("[json.exception.out_of_range.401] array index {index} is out of range")))
         }
-        other => Err(IoError(format!("[json.exception.type_error.304] cannot use at() with {}", type_name(other)))),
+        other => Err(IoError::new(format!("[json.exception.type_error.304] cannot use at() with {}", type_name(other)))),
     }
 }
 
 pub fn key<'a>(json: &'a Value, name: &str) -> Result<&'a Value, IoError> {
     match json {
-        Value::Object(map) => map.get(name).ok_or_else(|| IoError(format!("[json.exception.out_of_range.403] key '{name}' not found"))),
-        other => Err(IoError(format!("[json.exception.type_error.304] cannot use at() with {}", type_name(other)))),
+        Value::Object(map) => map.get(name).ok_or_else(|| IoError::new(format!("[json.exception.out_of_range.403] key '{name}' not found"))),
+        other => Err(IoError::new(format!("[json.exception.type_error.304] cannot use at() with {}", type_name(other)))),
     }
 }
 

@@ -121,7 +121,7 @@ pub(super) const UNMERGE_CELLS: CommandDef = CommandDef {
 
 pub(super) const EXPORT_TABLE_CSV: CommandDef = CommandDef {
     name: "board.export_table_csv",
-    effects: &[Effect::ExportsCsv],
+    effects: &[Effect::StagesFiles, Effect::ExportsCsv],
     title: "Export Table to CSV",
     description: "Writes the shown text of every cell of the table, row by row, to a CSV file, as KiCad's Export Table to \
                   CSV does: a text variable is resolved, and a field with a comma, a quote or a line break is wrapped in \
@@ -142,7 +142,7 @@ fn selected_table(commit: &Commit, args: &Args) -> Result<(Table, Vec<usize>), C
             Drawing::Table(table) if ids.iter().any(|id| table.cells.iter().any(|cell| cell.textbox.uuid == *id)) => Some(table),
             _ => None,
         })
-        .ok_or_else(|| CommandError::argument("ids", "select cells of a table".to_string()))?;
+        .ok_or_else(|| CommandError::bad_argument("ids", "select cells of a table"))?;
     let mut cells = Vec::new();
     for id in ids {
         let Some(at) = table.cells.iter().position(|cell| cell.textbox.uuid == *id) else {
@@ -360,5 +360,6 @@ fn export_table_csv(commit: &mut Commit, args: &Args) -> Result<(), CommandError
     let columns = columns(&table);
     let board = commit.design().pcb();
     let shown = |row: usize| (0..columns).map(|column| table_cell_shown_text(board, None, &table, row * columns + column, 0)).collect();
-    save_csv(args, (0..table.row_count()).map(shown).collect())
+    let rows = (0..table.row_count()).map(shown).collect();
+    save_csv(commit, args, rows)
 }

@@ -41,11 +41,11 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
     }
     let generating = phase("tests: caches");
     let caches = DrcCaches::generate(engine, board);
-    let copper = Lset::all_cu_mask(board.board.copper_layer_count).seq();
+    let copper = Lset::all_cu_mask(board.board.copper_layer_count);
     let fills: Vec<(ItemId, PcbLayerId)> = caches
         .copper_zones
         .iter()
-        .flat_map(|&zone| copper.iter().filter(move |&&layer| zone.is_on_layer(board.board, layer)).map(move |&layer| (zone, layer)))
+        .flat_map(|&zone| copper.seq().filter(move |&layer| zone.is_on_layer(board.board, layer)).map(move |layer| (zone, layer)))
         .collect();
     let filling = phase("tests: zone fills");
     board.cache_zone_fills(&fills);

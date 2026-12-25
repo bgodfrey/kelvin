@@ -6,12 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::drawing_sheet::PageSizeType;
 use crate::geom::box2::Box2I;
 use crate::geom::util::ki_round;
 use crate::geom::V2;
 use crate::import::common::sch_screen::fixup_junctions_after_import;
-use crate::import::easyeda::IoError;
 use crate::import::geda::wx::Tokenizer;
 use crate::kiid::Kiid;
 use crate::sch::common::KiidPath;
@@ -85,12 +85,12 @@ fn cp1252_text(bytes: &[u8]) -> String {
 
 fn safe_read_file(path: &str) -> Result<String, IoError> {
     if !Path::new(path).is_file() {
-        return Err(IoError(format!("File '{path}' does not exist.")));
+        return Err(IoError::new(format!("File '{path}' does not exist.")));
     }
-    let bytes = fs::read(path).map_err(|_| IoError(format!("Cannot open file '{path}'.")))?;
+    let bytes = fs::read(path).map_err(|_| IoError::new(format!("Cannot open file '{path}'.")))?;
     let utf16le = bytes.get(1).copied().unwrap_or(0) == 0;
     let mut contents = if utf16le {
-        let units: Vec<u16> = bytes.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        let units: Vec<u16> = bytes.as_chunks().0.iter().map(|&unit| u16::from_le_bytes(unit)).collect();
         String::from_utf16(&units).unwrap_or_default()
     } else {
         String::from_utf8(bytes.clone()).unwrap_or_default()
@@ -99,7 +99,7 @@ fn safe_read_file(path: &str) -> Result<String, IoError> {
         contents = cp1252_text(&bytes);
     }
     if contents.is_empty() {
-        return Err(IoError(format!("Unable to read file '{path}'.")));
+        return Err(IoError::new(format!("Unable to read file '{path}'.")));
     }
     Ok(contents.replace("\r\r\n", "\n"))
 }
@@ -243,7 +243,7 @@ impl LtspiceSchematic {
         let mut root = Some(root);
         for element_name in &unique_asc_name_keys {
             let file = project_dir.join(self.get_schematic_file_name(element_name));
-            let screen = if *element_name == root_element_name { root.take().unwrap_or_else(Screen::new) } else { Screen::new() };
+            let screen = if *element_name == root_element_name { root.take().unwrap_or_default() } else { Screen::new() };
             screen_by_key.insert(element_name.clone(), screens.len());
             screens.push(LoadedScreen { file, screen: screen.into() });
         }

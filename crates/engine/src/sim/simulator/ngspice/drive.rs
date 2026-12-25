@@ -77,7 +77,7 @@ pub fn busy() -> bool {
 }
 
 impl Ngspice {
-    fn with_loaded<T>(&self, use_loaded: impl FnOnce(&Loaded) -> T) -> Result<T, SimError> {
+    fn with_loaded<T>(&self, use_loaded: impl FnOnce(&Loaded) -> T) -> Result<T, IoError> {
         let mut guard = INSTANCE.lock().unwrap_or_else(PoisonError::into_inner);
         if EXITED.swap(false, Ordering::SeqCst) {
             unload(guard.take());
@@ -92,13 +92,13 @@ impl Ngspice {
         code_model_folder(&self.library).map(|folder| std::fs::canonicalize(&folder).unwrap_or(folder))
     }
 
-    pub fn version(&self) -> Result<String, SimError> {
+    pub fn version(&self) -> Result<String, IoError> {
         let text = self.with_loaded(|loaded| loaded.ask("version"))?;
         let version = text.split_once("ngspice-").map(|(_, rest)| rest.chars().take_while(|c| c.is_ascii_alphanumeric() || ".+-".contains(*c)).collect::<String>());
         Ok(version.filter(|version| !version.is_empty()).unwrap_or_else(|| "unknown".to_owned()))
     }
 
-    pub fn drive<T>(&self, deck: &Deck, abort: &AtomicBool, read: impl FnOnce(&Driven) -> T) -> Result<T, SimError> {
+    pub fn drive<T>(&self, deck: &Deck, abort: &AtomicBool, read: impl FnOnce(&Driven) -> T) -> Result<T, IoError> {
         self.with_loaded(|loaded| {
             loaded.halt_running();
             output().clear();

@@ -46,7 +46,7 @@ pub(super) fn list(s: &State, sel: &Selection) -> Option<El> {
     let rows = sel.members.iter().map(|member| {
         let id = member.id;
         let detail = if member.value.is_empty() { member.kind.clone() } else { format!("{} · {}", member.kind, member.value) };
-        let reference = cut(text(member.reference.clone()).font(ty::MONO).color(c.ink), &member.reference, Cut::Tail);
+        let reference = cut(text(&member.reference).font(ty::MONO).color(c.ink), &member.reference, Cut::Tail);
         row().key(format!("member-{id}")).h(space::ROW_H).items_center().gap(step::S2H).px(space::ROW_PAD)
             .radius(radius::ROW).cursor(Cursor::Pointer).press(c.pressed).focusable(true)
             .role("button").label(format!("Select {} · {detail}", member.reference))

@@ -188,9 +188,9 @@ impl FeaturesManager {
         let stroke_width = shape.width();
         match shape.shape {
             ShapeType::Circle => {
-                let diameter = shape.radius() as i64 * 2;
-                let inner_diameter = diameter - stroke_width as i64;
-                let outer = self.sym((diameter + stroke_width as i64) as f64);
+                let diameter = i64::from(shape.radius()) * 2;
+                let inner_diameter = diameter - i64::from(stroke_width);
+                let outer = self.sym((diameter + i64::from(stroke_width)) as f64);
                 let symbol = if shape.is_solid_fill() || inner_diameter <= 0 {
                     self.symbol_index(format!("r{outer}"))
                 } else {
@@ -204,17 +204,17 @@ impl FeaturesManager {
                     let width = (shape.end.x - shape.start.x).abs();
                     let height = (shape.end.y - shape.start.y).abs();
                     let center = V2::new(
-                        shape.start.x + ((shape.end.x - shape.start.x) as f64 / 2.0) as i32,
-                        shape.start.y + ((shape.end.y - shape.start.y) as f64 / 2.0) as i32,
+                        shape.start.x + (f64::from(shape.end.x - shape.start.x) / 2.0) as i32,
+                        shape.start.y + (f64::from(shape.end.y - shape.start.y) / 2.0) as i32,
                     );
-                    let key = format!("rect{}x{}", self.sym(width as f64), self.sym(height as f64));
+                    let key = format!("rect{}x{}", self.sym(f64::from(width)), self.sym(f64::from(height)));
                     let symbol = self.symbol_index(key);
                     self.push_pad(center, symbol, ANGLE_0, false);
                 }
                 if stroke_width > 0 {
                     let corners = shape.rect_corners();
                     for ii in 0..corners.len() {
-                        self.add_feature_line(corners[ii], corners[(ii + 1) % corners.len()], stroke_width as i64);
+                        self.add_feature_line(corners[ii], corners[(ii + 1) % corners.len()], i64::from(stroke_width));
                     }
                 }
             }
@@ -242,28 +242,28 @@ impl FeaturesManager {
                             let outline = poly_set.coutline(ii);
                             for jj in 0..outline.segment_count() {
                                 let seg = outline.csegment(jj);
-                                self.add_feature_line(seg.a, seg.b, stroke_width as i64);
+                                self.add_feature_line(seg.a, seg.b, i64::from(stroke_width));
                             }
                         }
                     }
                 } else {
-                    self.add_poly_set_outlines(&poly_set, stroke_width as i64);
+                    self.add_poly_set_outlines(&poly_set, i64::from(stroke_width));
                 }
             }
             ShapeType::Arc => {
                 let mid = shape.arc_mid();
-                let orient = (mid.x as f64 - shape.start.x as f64) * (shape.end.y as f64 - shape.start.y as f64)
-                    - (mid.y as f64 - shape.start.y as f64) * (shape.end.x as f64 - shape.start.x as f64);
+                let orient = (f64::from(mid.x) - f64::from(shape.start.x)) * (f64::from(shape.end.y) - f64::from(shape.start.y))
+                    - (f64::from(mid.y) - f64::from(shape.start.y)) * (f64::from(shape.end.x) - f64::from(shape.start.x));
                 let is_clockwise_arc = orient < 0.0;
-                self.add_feature_arc(shape.start, shape.end, shape.arc_center, stroke_width as i64, !is_clockwise_arc);
+                self.add_feature_arc(shape.start, shape.end, shape.arc_center, i64::from(stroke_width), !is_clockwise_arc);
             }
             ShapeType::Bezier => {
                 let points = shape.bezier_points(ARC_HIGH_DEF);
                 for pair in points.windows(2) {
-                    self.add_feature_line(pair[0], pair[1], stroke_width as i64);
+                    self.add_feature_line(pair[0], pair[1], i64::from(stroke_width));
                 }
             }
-            ShapeType::Segment => self.add_feature_line(shape.start, shape.end, stroke_width as i64),
+            ShapeType::Segment => self.add_feature_line(shape.start, shape.end, i64::from(stroke_width)),
         }
     }
 
@@ -274,16 +274,16 @@ impl FeaturesManager {
         let mask_clearance = expansion.x;
         let plot_size = pad.size(layer) + expansion * 2;
         let center = pad.shape_pos(layer);
-        let width = self.sym(plot_size.x.abs() as f64);
-        let height = self.sym(plot_size.y.abs() as f64);
+        let width = self.sym(f64::from(plot_size.x.abs()));
+        let height = self.sym(f64::from(plot_size.y.abs()));
         match pad.shape(layer) {
             PadShape::Circle => {
-                let symbol = self.circle_symbol(plot_size.x as i64);
+                let symbol = self.circle_symbol(i64::from(plot_size.x));
                 self.push_pad(center, symbol, orientation, mirror);
             }
             PadShape::Rectangle => {
                 let key = if mask_clearance > 0 {
-                    format!("rect{width}x{height}xr{}", self.sym(mask_clearance as f64))
+                    format!("rect{width}x{height}xr{}", self.sym(f64::from(mask_clearance)))
                 } else {
                     format!("rect{width}x{height}")
                 };
@@ -295,15 +295,15 @@ impl FeaturesManager {
                 self.push_pad(center, symbol, orientation, mirror);
             }
             PadShape::RoundRect => {
-                let radius = self.sym(pad.padstack.round_rect_radius(layer) as f64);
+                let radius = self.sym(f64::from(pad.padstack.round_rect_radius(layer)));
                 let symbol = self.symbol_index(format!("rect{width}x{height}xr{radius}"));
                 self.push_pad(center, symbol, orientation, mirror);
             }
             PadShape::ChamferedRect => {
                 let props = &pad.padstack.copper_layer(layer).shape;
                 let shorter_side = plot_size.x.min(plot_size.y);
-                let chamfer = ki_round(props.chamfered_rect_ratio * shorter_side as f64).max(0);
-                let mut key = format!("rect{width}x{height}xc{}", self.sym(chamfer as f64));
+                let chamfer = ki_round(props.chamfered_rect_ratio * f64::from(shorter_side)).max(0);
+                let mut key = format!("rect{width}x{height}xc{}", self.sym(f64::from(chamfer)));
                 let positions = props.chamfered_rect_positions;
                 if positions != RECT_CHAMFER_ALL {
                     key.push('x');

@@ -6,6 +6,7 @@ pub(super) fn look<S>(state: &mut S, inner: super::Inner<S>, look: &Value, schem
     let mut request = match look {
         Value::String(focus) => json!({"size": 640, "focus": focus}),
         Value::Bool(true) => json!({"size": 640}),
+        Value::Number(size) => json!({"size": size}),
         _ => return,
     };
     if schematic && !look.as_str().is_some_and(|name| name.starts_with("pcb:")) {
@@ -19,6 +20,10 @@ pub(super) fn look<S>(state: &mut S, inner: super::Inner<S>, look: &Value, schem
         Ok(view) => reply["look_failed"] = Value::String(view.text),
         Err(message) => reply["look_failed"] = Value::String(message),
     }
+}
+
+pub(super) fn laid_out(reply: &Value) -> bool {
+    reply["result"]["board"]["placed"] == "auto" && reply["applied"] == true
 }
 
 fn part_ref(items: &str) -> Option<String> {
@@ -54,6 +59,14 @@ fn worse_rows<'a>(verified: &'a Map<String, Value>, name: &str) -> impl Iterator
     verified.get(name).and_then(|block| block["worse"].as_array()).into_iter().flatten()
 }
 
+pub(super) fn unstarted_board(report: &Value) -> Option<Value> {
+    let rules = report["rules"].as_array()?;
+    let count = |name: &str| rules.iter().filter(|row| row["rule"] == name).filter_map(|row| row["count"].as_u64()).sum::<u64>();
+    let missing = count("missing_footprint");
+    let only = rules.iter().all(|row| row["rule"] == "missing_footprint" || row["rule"] == "invalid_outline");
+    (only && missing > 0 && count("invalid_outline") > 0).then(|| json!(format!("the board has no outline yet, {missing} symbols are not on it")))
+}
+
 pub(super) fn compact(verified: &mut Map<String, Value>) {
     for field in ["revision", "library_checks", "rules_changed"] {
         if let Some(shared) = verified.get("drc").and_then(|drc| drc.get(field))
@@ -64,6 +77,12 @@ pub(super) fn compact(verified: &mut Map<String, Value>) {
                 verified.get_mut(name).and_then(Value::as_object_mut).expect("the check has this field").remove(field);
             }
             verified.insert(field.into(), shared);
+        }
+    }
+    for row in verified.get_mut("drc").and_then(|block| block.get_mut("worse")).and_then(Value::as_array_mut).into_iter().flatten() {
+        if row["rule"] == "missing_footprint" && row["more"].as_u64() > Some(NAMED_MISSING) {
+            row.as_object_mut().map(|row| row.remove("spots"));
+            row["means"] = json!("symbols that are not on the board yet");
         }
     }
     if !["drc", "erc"].iter().any(|name| worse_rows(verified, name).any(|row| rank(row) < PLAIN_WARNING)) {
@@ -86,7 +105,24 @@ const AREA_BLIND: [&str; 18] = [
     "lib_footprint_issues", "lib_footprint_mismatch", "length_out_of_range", "skew_out_of_range", "too_many_vias",
     "diff_pair_gap_out_of_range", "diff_pair_uncoupled_length_too_long", "copper_sliver",
 ];
+const PARITY_RULES: [&str; 7] = [
+    "missing_footprint", "duplicate_footprints", "extra_footprint", "net_conflict", "footprint_symbol_mismatch",
+    "footprint_filters_mismatch", "footprint_symbol_field_mismatch",
+];
+
+pub(super) fn without_parity(verdict: &Value) -> Value {
+    let parity = |rule: Option<&str>| rule.is_some_and(|rule| PARITY_RULES.contains(&rule));
+    let mut judged = verdict.clone();
+    if let Some(rows) = judged["worse"].as_array_mut() {
+        rows.retain(|row| !parity(row["rule"].as_str()));
+    }
+    if let Some(rules) = judged["not_countable"].as_array_mut() {
+        rules.retain(|rule| !parity(rule.as_str()));
+    }
+    judged
+}
 const REPAIR_HINTS: usize = 3;
+const NAMED_MISSING: u64 = 3;
 const BUILT_ITEMS: u64 = 10;
 
 fn new_rows(verified: &Map<String, Value>) -> Vec<(bool, &Value)> {
@@ -237,68 +273,4 @@ pub(super) fn next_hints(reply: &Value, verified: &Map<String, Value>, applied: 
         return hints;
     }
     Vec::new()
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::{Value, json};
-
-    use super::super::{Answer, run, said};
-
-    use crate::ax::{Format, Out, Syntax};
-    use crate::do_keys::Keys;
-
-    type Log = Vec<(String, Value)>;
-
-    fn rule(rule: &str, severity: &str, spots: &[(u64, &str)]) -> Value {
-        let violations: Vec<Value> = spots.iter().map(|(n, items)| json!({ "n": n, "items": items, "detail": "d" })).collect();
-        json!({ "rule": rule, "severity": severity, "count": violations.len(), "violations": violations })
-    }
-
-    fn after_an_edit(log: &mut Log, tool: &str, args: Value, drc: Value, erc: Value) -> Result<Answer, String> {
-        log.push((tool.to_owned(), args.clone()));
-        Ok(said(match tool {
-            "execute" => json!({ "applied": true }).to_string(),
-            "check" => {
-                let rules = if args["saved"] == true { json!([]) } else if args["erc"] == true { erc } else { drc };
-                json!({ "errors": 0, "warnings": 0, "rules": rules }).to_string()
-            }
-            _ => "{}".to_owned(),
-        }))
-    }
-
-    fn warnings() -> Value {
-        rule("courtyards_overlap", "warning", &[(5, "W1.1"), (6, "W2.1"), (7, "W3.1")])
-    }
-
-    fn parity_after_a_warning(log: &mut Log, tool: &str, args: Value) -> Result<Answer, String> {
-        after_an_edit(log, tool, args, json!([warnings(), rule("net_conflict", "warning", &[(8, "R4.1"), (9, "R5.1")])]), json!([]))
-    }
-
-    fn edit(inner: super::super::Inner<Log>) -> String {
-        run(&mut Log::new(), &mut Keys::default(), inner, json!({ "code": "x" })).unwrap().text
-    }
-
-    #[test]
-    fn a_parity_warning_that_holds_a_save_is_not_hidden_behind_other_warnings() {
-        let reply = edit(parity_after_a_warning);
-        assert!(reply.find("net_conflict").unwrap() < reply.find("courtyards_overlap").unwrap(), "{reply}");
-        assert!(reply.contains("render {violation: 8}") && reply.contains("R5.1") && !reply.contains("W2.1"), "{reply}");
-    }
-
-    fn hinted(reply: Value, verified: Value, applied: bool) -> Vec<String> {
-        let out = Out { format: Format::Toon, syntax: Syntax::Do };
-        super::next_hints(&reply, verified.as_object().unwrap(), applied, false, &None).iter().map(|hint| out.call(hint)).collect()
-    }
-
-    fn row(name: &str, severity: &str, n: u64, items: &str) -> Value {
-        json!({ "rule": name, "severity": severity, "more": 1, "spots": [{ "n": n, "items": items, "x": 10.0, "y": 20.0, "detail": "d" }] })
-    }
-
-    #[test]
-    fn an_untrusted_verdict_gets_no_repair_advice() {
-        let verified = json!({ "drc": { "not_checked": "DRC used stale copper", "worse": [row("starved_thermal", "error", 2, "J1.6")] } });
-        let calls = hinted(json!({}), verified, false);
-        assert_eq!(calls, ["render {violation: 2}", "do {code: \"return kelvin.drc.local({parts: ['J1']})\"}"]);
-    }
 }

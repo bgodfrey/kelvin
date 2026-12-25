@@ -1,5 +1,6 @@
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
-use kelvin_engine::project::read_drawing_sheet;
+use kelvin_engine::project::{read_drawing_sheet, user_settings_dir};
+use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_render::sch::{Connectivity, SchRenderSettings, SchematicSettings, SheetContext, SheetScene, build_sheet_scene, sheet_nets};
 
 use super::*;
@@ -22,9 +23,9 @@ pub(super) fn sheet_frame(engine: &Engine, views: &mut Views, args: &RenderArgs,
     };
     let page = args.sheet.as_deref();
     let index = match (page, symbol, spot) {
-        (Some(page), ..) => schematic.hierarchy.iter().position(|path| path.page_number == page).ok_or_else(|| {
-            let pages: Vec<&str> = schematic.hierarchy.iter().map(|path| path.page_number.as_str()).collect();
-            AxError::argument("sheet", format!("no sheet has page number {page}"), format!("the pages are {}", pages.join(", ")))
+        (Some(page), ..) => schematic.hierarchy.iter().position(|path| path.page_number == page).or_else(|| ax.names().sheet_called(page)).ok_or_else(|| {
+            let pages: Vec<String> = schematic.hierarchy.iter().enumerate().map(|(at, path)| format!("{} {}", path.page_number, ax.names().sheet(at))).collect();
+            AxError::argument("sheet", format!("no sheet has the page number or name {page}"), format!("the pages are {}", pages.join(", ")))
         })?,
         (None, Some(symbol), _) => symbol.sheet,
         (None, None, Some(&Violation { sheet: Some(sheet), .. })) => sheet,
@@ -115,5 +116,9 @@ pub fn sheet_scene(engine: &Engine, index: usize) -> SheetScene {
     if let Some(nets) = sheet_nets(schematic, project.map(|p| &p.file), &settings).get(index) {
         nets.apply(&mut connectivity);
     }
-    build_sheet_scene(&context, &SchRenderSettings::editor(&settings), &settings, &connectivity)
+    let mut eeschema = new_eeschema_settings();
+    let _ = eeschema.load_from_file(user_settings_dir().as_deref());
+    let mut render = SchRenderSettings::editor(&settings);
+    render.default_font = eeschema.values.appearance_default_font.clone();
+    build_sheet_scene(&context, &render, &settings, &connectivity)
 }

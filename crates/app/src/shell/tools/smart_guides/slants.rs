@@ -56,22 +56,22 @@ pub(super) fn paint(s: &State, slanted: &Slanted, shape: Shape) -> (Shape, Vec<E
     let color = s.theme.c.guide;
     let casing = s.theme.c.ground;
     let [lo, hi] = slanted.placed.map(|corner| screen(s, corner));
-    let centre = screen(s, slanted.at);
+    let [centre_x, centre_y] = screen(s, slanted.at);
     let reach = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) / 2.0 + MARGIN;
     let mut runs: Vec<[[f32; 2]; 2]> = Vec::new();
     let mut ends: Vec<([f32; 2], [f32; 2])> = Vec::new();
     for ray in slanted.rays.iter().flatten() {
         let from = screen(s, ray.through);
-        let (dx, dy) = (centre[0] - from[0], centre[1] - from[1]);
+        let (dx, dy) = (centre_x - from[0], centre_y - from[1]);
         let away = dx.hypot(dy);
         if away < 0.5 {
             continue;
         }
-        let unit = [dx / away, dy / away];
+        let [unit_x, unit_y] = [dx / away, dy / away];
         let back = away.min(reach);
-        runs.push([[centre[0] - unit[0] * back, centre[1] - unit[1] * back], [centre[0] + unit[0] * reach, centre[1] + unit[1] * reach]]);
+        runs.push([[centre_x - unit_x * back, centre_y - unit_y * back], [centre_x + unit_x * reach, centre_y + unit_y * reach]]);
         if away <= reach {
-            ends.push((from, [-unit[1], unit[0]]));
+            ends.push((from, [-unit_y, unit_x]));
         }
     }
     let mut shape = runs.iter().fold(shape, |shape, run| dashed(shape, run, false, CASING, casing));
@@ -97,7 +97,7 @@ pub(super) fn paint(s: &State, slanted: &Slanted, shape: Shape) -> (Shape, Vec<E
     if lines.is_empty() {
         return (shape, names);
     }
-    let below = [centre[0], lo[1].max(hi[1])];
+    let below = [centre_x, lo[1].max(hi[1])];
     let mut out = names;
     out.push(length_pill(s, "guide-slant".to_owned(), below, 0, lines));
     (shape, out)

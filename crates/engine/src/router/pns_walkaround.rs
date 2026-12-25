@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/router/pns_walkaround.h and pns_walkaround.cpp.
 
 use std::collections::BTreeSet;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::geom::direction45::CornerMode;
@@ -9,13 +10,15 @@ use crate::geom::shape_line_chain::ShapeLineChain;
 use super::pns_item::{ItemId, ItemRef, ANY_T, SOLID_T};
 use super::pns_line::Line;
 use super::pns_link_holder::LinkHolder;
-use super::pns_node::{CollisionSearchContext, CollisionSearchOptions, NodeId, Obstacle, World};
+use super::pns_node::{CollisionSearchContext, CollisionSearchOptions, NodeId, Obstacle, SidesSeen, World};
 use super::pns_routing_settings::RoutingSettings;
 use super::pns_topology::{Cluster, Topology};
 
 pub const MAX_WALK_POLICIES: usize = 3;
 
 const PROCESS_CLUSTER_TIMEOUT_MS: u64 = 100;
+const LONGEST_SKIPPED: i32 = 900;
+const TOUCHING: i32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WalkaroundStatus {
@@ -59,6 +62,13 @@ pub struct Walkaround {
     enabled_policies: [bool; MAX_WALK_POLICIES],
     processed_items: BTreeSet<ItemId>,
     current_result: WalkaroundResult,
+    seen: SidesSeen,
+}
+
+fn is_apart(hull: &ShapeLineChain, line: &ShapeLineChain) -> bool {
+    let hull = hull.bbox(TOUCHING);
+    let past = |a: i32, b: i32, low: i32, high: i32| a.max(b) < low || a.min(b) > high;
+    line.cpoints().windows(2).all(|side| past(side[0].x, side[1].x, hull.left(), hull.right()) || past(side[0].y, side[1].y, hull.top(), hull.bottom()))
 }
 
 impl Walkaround {
@@ -74,6 +84,7 @@ impl Walkaround {
             enabled_policies: [false; MAX_WALK_POLICIES],
             processed_items: BTreeSet::new(),
             current_result: WalkaroundResult::default(),
+            seen: SidesSeen::default(),
         }
     }
 
@@ -122,6 +133,7 @@ impl Walkaround {
 
     fn start(&mut self, initial_path: &Line) {
         self.iteration = 0;
+        self.seen.clear();
         for pol in 0..MAX_WALK_POLICIES {
             self.current_result.status[pol] = WalkaroundStatus::InProgress;
             self.current_result.lines[pol] = initial_path.clone();
@@ -129,7 +141,7 @@ impl Walkaround {
         }
     }
 
-    fn nearest_obstacle(&self, world: &World<'_>, corner_mode: CornerMode, path: &Line) -> Option<Obstacle> {
+    fn nearest_obstacle(&self, world: &World<'_>, corner_mode: CornerMode, path: &Line, seen: &mut SidesSeen) -> Option<Obstacle> {
         let restricted = |item: ItemRef<'_>| item.id.is_some_and(|id| self.restricted_set.contains(&id));
         let opts = CollisionSearchOptions {
             kind_mask: self.item_mask,
@@ -137,13 +149,15 @@ impl Walkaround {
             use_clearance_epsilon: true,
             ..CollisionSearchOptions::default()
         };
-        world.nearest_obstacle(self.world, path, &opts, corner_mode)
+        world.nearest_obstacle(self.world, path, &opts, corner_mode, seen)
     }
 
     fn process_cluster(&self, world: &World<'_>, corner_mode: CornerMode, cluster: &Cluster, line: &mut Line, cw: bool) -> bool {
         let start_time = super::time_limit::Started::now();
         let resolver = world.get_rule_resolver().expect("walkaround needs a rule resolver");
 
+        let mut walked = false;
+        let mut crosses_itself = None;
         for cl_item in &cluster.items {
             if super::time_limit::elapsed_over(start_time, Duration::from_millis(PROCESS_CLUSTER_TIMEOUT_MS)) {
                 return false;
@@ -160,10 +174,20 @@ impl Walkaround {
                 hull.append_xy(bbox.right(), bbox.top());
                 hull.append_xy(bbox.right(), bbox.bottom());
                 hull.append_xy(bbox.left(), bbox.bottom());
-                hull
+                Rc::new(hull)
             } else {
                 cached_hull
             };
+
+            if walked && line.arc_count() == 0 && (1..LONGEST_SKIPPED).contains(&line.segment_count()) {
+                let crosses = *crosses_itself.get_or_insert_with(|| {
+                    line.line.simplify2(true);
+                    line.line.self_intersecting().is_some()
+                });
+                if !crosses && is_apart(&hull, &line.line) {
+                    continue;
+                }
+            }
 
             let mut tmp = line.clone();
             line.line.simplify2(true);
@@ -172,12 +196,15 @@ impl Walkaround {
                 return false;
             }
             line.set_shape(tmp.line);
+            walked = true;
+            crosses_itself = None;
         }
         true
     }
 
     fn single_step(&mut self, world: &World<'_>, corner_mode: CornerMode) {
         let topo = Topology::new(self.world, world.iface());
+        let mut seen = std::mem::take(&mut self.seen);
         let mut pending_clusters: [Cluster; MAX_WALK_POLICIES] = Default::default();
 
         for i in 0..MAX_WALK_POLICIES {
@@ -185,13 +212,14 @@ impl Walkaround {
                 continue;
             }
             let line = &self.current_result.lines[i];
-            let Some(obstacle) = self.nearest_obstacle(world, corner_mode, line) else {
+            let Some(obstacle) = self.nearest_obstacle(world, corner_mode, line, &mut seen) else {
                 self.current_result.status[i] = WalkaroundStatus::Done;
                 continue;
             };
             let item = obstacle.item.stored().expect("walkaround obstacle is a stored item");
             pending_clusters[i] = topo.assemble_cluster(world, item, line.base.layers.start(), 0.0, line.base.net);
         }
+        self.seen = seen;
 
         if self.enabled_policies[WalkPolicy::Cw as usize] {
             let mut line = std::mem::take(&mut self.current_result.lines[WalkPolicy::Cw as usize]);

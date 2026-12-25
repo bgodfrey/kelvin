@@ -3,11 +3,12 @@
 
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::pcb::layer::{PcbLayerId, UNDEFINED_LAYER};
 
-use super::model::{wx, Bytes, Fabmaster, SectionType};
+use super::model::{wx, Bytes, Fabmaster, SectionType, SingleRow};
 
-pub type IoResult<T> = Result<T, String>;
+pub type IoResult<T> = Result<T, IoError>;
 
 const IU_PER_MM: f64 = 1e6;
 const IU_PER_MILS: f64 = IU_PER_MM * 0.0254;
@@ -65,7 +66,7 @@ fn leading_int(text: &[u8]) -> Option<(i64, usize)> {
 }
 
 pub fn read_int(text: &[u8]) -> i32 {
-    leading_int(text).map_or(0, |(value, _)| value.clamp(i32::MIN as i64, i32::MAX as i64) as i32)
+    leading_int(text).map_or(0, |(value, _)| value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
 }
 
 pub fn scan_ints(text: &[u8], values: &mut [i32]) -> usize {
@@ -88,7 +89,7 @@ impl Fabmaster {
         for &ch in &buffer {
             match ch {
                 b'"' => {
-                    if cell.is_empty() || cell[0] == b'"' {
+                    if cell.first().is_none_or(|&first| first == b'"') {
                         quoted = !quoted;
                     }
                     cell.push(ch);
@@ -119,18 +120,13 @@ impl Fabmaster {
         true
     }
 
-    pub fn detect_type(&mut self, offset: usize) -> SectionType {
-        let Some(row) = self.rows.get(offset) else { return SectionType::UnknownExtract };
-        if row.len() < 3 {
-            return SectionType::UnknownExtract;
-        }
-        if row[0].last() != Some(&b'A') {
+    fn detect_type(&mut self, row: &[Bytes], offset: usize) -> SectionType {
+        let [tag, row1, row2, rest @ ..] = row else { return SectionType::UnknownExtract };
+        if tag.last() != Some(&b'A') {
             return SectionType::UnknownExtract;
         }
         let strip = |cell: &Bytes| -> Bytes { cell.iter().copied().filter(|&c| c != b'_').collect() };
-        let row1 = strip(&row[1]);
-        let row2 = strip(&row[2]);
-        let row3 = row.get(3).map(strip).unwrap_or_default();
+        let (row1, row2, row3) = (strip(row1), strip(row2), rest.first().map(strip).unwrap_or_default());
         let (r1, r2, r3) = (row1.as_slice(), row2.as_slice(), row3.as_slice());
         if r1 == b"REFDES" && r2 == b"COMPCLASS" {
             return SectionType::ExtractRefdes;
@@ -170,25 +166,24 @@ impl Fabmaster {
         SectionType::UnknownExtract
     }
 
-    pub fn process_scale_factor(&mut self, row: usize) -> f64 {
-        let mut retval = 0.0;
-        let Some(cells) = self.rows.get(row) else { return -1.0 };
+    pub fn process_scale_factor(&mut self, cells: &[Bytes], row: usize) -> f64 {
         if cells.len() < 11 {
             let message = format!("Invalid row size in J row {row}. Expecting 11 elements but found {}.", cells.len());
             self.log.error(&message);
             return -1.0;
         }
-        let mut i = 7;
-        while i < 10 && retval < 1.0 {
-            let units = cells[i].to_ascii_uppercase();
-            match units.as_slice() {
+        let mut retval = 0.0;
+        for units in &cells[7..10] {
+            match units.to_ascii_uppercase().as_slice() {
                 b"MILS" => retval = IU_PER_MILS,
                 b"MILLIMETERS" => retval = IU_PER_MM,
                 b"MICRONS" => retval = IU_PER_MM * 10.0,
                 b"INCHES" => retval = IU_PER_MILS * 1000.0,
                 _ => {}
             }
-            i += 1;
+            if retval >= 1.0 {
+                break;
+            }
         }
         if retval < 1.0 {
             self.log.error("Could not find units value, defaulting to mils.");
@@ -197,53 +192,97 @@ impl Fabmaster {
         retval
     }
 
-    pub fn get_col_from_name(&self, row: usize, name: &str) -> IoResult<usize> {
-        let Some(header) = self.rows.get(row) else { return Ok(usize::MAX) };
-        for (i, cell) in header.iter().enumerate() {
-            if cell.iter().copied().filter(|&c| c != b'_').eq(name.bytes()) {
-                return Ok(i);
-            }
-        }
-        Err(format!("Could not find column label {name}."))
-    }
-
     pub fn get_layer(&self, name: &[u8]) -> PcbLayerId {
         self.layers.get(name).map_or(UNDEFINED_LAYER, |layer| PcbLayerId(layer.layerid))
     }
 
-    pub fn log_row_size(&mut self, rownum: usize, expected: usize, found: usize) {
-        let message = format!("Invalid row size in row {rownum}. Expecting {expected} elements but found {found}.");
-        self.log.error(&message);
-    }
-
-    pub fn is_data_row(&self, rownum: usize) -> bool {
-        self.rows.get(rownum).is_some_and(|row| !row.is_empty() && row[0] == b"S")
+    pub fn row_fits(&mut self, section: &Section, rownum: usize, cells: &[Bytes]) -> bool {
+        let (expected, found) = (section.header_len(), cells.len());
+        if found != expected {
+            self.log.error(&format!("Invalid row size in row {rownum}. Expecting {expected} elements but found {found}."));
+        }
+        found == expected
     }
 
     pub fn process(&mut self) -> IoResult<()> {
+        let rows = std::mem::take(&mut self.rows);
         let mut i = 0;
-        while i < self.rows.len() {
-            let retval = match self.detect_type(i) {
-                SectionType::ExtractPadstacks => {
-                    self.process_pad_stack_layers(i)?;
-                    self.assign_layers();
-                    self.process_pad_stacks(i)?
+        while let Some(rest) = rows.get(i..).filter(|rest| !rest.is_empty()) {
+            let kind = self.detect_type(&rest[0], i);
+            i += match Section::new(rest, i) {
+                Some(section) => self.process_section(kind, &section)?,
+                None => {
+                    if kind == SectionType::ExtractPadstacks {
+                        self.assign_layers();
+                    }
+                    1
                 }
-                SectionType::ExtractFullLayers => self.process_layers(i)?,
-                SectionType::ExtractBasicLayers => self.process_simple_layers(i)?,
-                SectionType::ExtractVias => self.process_vias(i)?,
-                SectionType::ExtractTraces => self.process_traces(i)?,
-                SectionType::ExtractRefdes => self.process_footprints(i)?,
-                SectionType::ExtractNets => self.process_nets(i)?,
-                SectionType::ExtractGraphics => self.process_geometry(i)?,
-                SectionType::ExtractPins => self.process_pins(i)?,
-                SectionType::ExtractPadShapes => self.process_custom_pads(i)?,
-                SectionType::UnknownExtract | SectionType::FabmasterExtractPins => 1,
             };
-            i += retval.max(1) as usize;
         }
         Ok(())
     }
+
+    fn process_section(&mut self, kind: SectionType, section: &Section) -> IoResult<usize> {
+        if kind == SectionType::ExtractPadstacks {
+            self.process_pad_stack_layers(section)?;
+            self.assign_layers();
+        }
+        let process = match kind {
+            SectionType::ExtractPadstacks => Self::process_pad_stacks,
+            SectionType::ExtractFullLayers => Self::process_layers,
+            SectionType::ExtractBasicLayers => Self::process_simple_layers,
+            SectionType::ExtractVias => Self::process_vias,
+            SectionType::ExtractTraces => Self::process_traces,
+            SectionType::ExtractRefdes => Self::process_footprints,
+            SectionType::ExtractNets => Self::process_nets,
+            SectionType::ExtractGraphics => Self::process_geometry,
+            SectionType::ExtractPins => Self::process_pins,
+            SectionType::ExtractPadShapes => Self::process_custom_pads,
+            SectionType::UnknownExtract | SectionType::FabmasterExtractPins => return Ok(1),
+        };
+        let scale_factor = self.process_scale_factor(section.units, section.row + 1);
+        if scale_factor <= 0.0 {
+            return Ok(1);
+        }
+        process(self, section, scale_factor)?;
+        Ok(2 + section.rows().count())
+    }
 }
 
-pub const NO_SECTION: i64 = -1;
+pub struct Section<'a> {
+    row: usize,
+    header: &'a [Bytes],
+    units: &'a [Bytes],
+    data: &'a [SingleRow],
+}
+
+impl<'a> Section<'a> {
+    fn new(rows: &'a [SingleRow], row: usize) -> Option<Section<'a>> {
+        match rows {
+            [header, units, data @ ..] if !data.is_empty() => Some(Section { row, header, units, data }),
+            _ => None,
+        }
+    }
+
+    pub fn header_len(&self) -> usize {
+        self.header.len()
+    }
+
+    pub fn columns<const N: usize>(&self, names: [&str; N]) -> IoResult<[usize; N]> {
+        let mut columns = [0; N];
+        for (column, name) in columns.iter_mut().zip(names) {
+            *column = self
+                .header
+                .iter()
+                .position(|cell| cell.iter().copied().filter(|&c| c != b'_').eq(name.bytes()))
+                .ok_or_else(|| IoError::new(format!("Could not find column label {name}.")))?;
+        }
+        Ok(columns)
+    }
+
+    pub fn rows(&self) -> impl Iterator<Item = (usize, &'a [Bytes])> + use<'a> {
+        let first = self.row + 2;
+        let is_data = |cells: &&SingleRow| cells.first().is_some_and(|tag| tag == b"S");
+        self.data.iter().take_while(is_data).enumerate().map(move |(at, cells)| (first + at, cells.as_slice()))
+    }
+}

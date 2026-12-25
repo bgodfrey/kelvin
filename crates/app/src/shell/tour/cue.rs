@@ -89,7 +89,7 @@ pub(super) fn shortcut(s: &State, action: Action) -> El {
     let mut button = row().key(id).items_center().gap(step::S1H)
         .label(label).role("button").focusable(true).autofocus().cursor(Cursor::Pointer)
         .radius(radius::CHIP).hover(c.hover).press(c.pressed).focus_ring(stroke::RING, step::S1, c.focus_ring)
-        .help(format!("Open {name}")).help_keys(caps.clone())
+        .help(format!("Open {name}")).help_keys(&caps)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             s.run(action);

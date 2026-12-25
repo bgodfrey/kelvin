@@ -3,6 +3,7 @@
 // postKnockoutMinWidthPrune, dropSubResolutionOutlines and fillNonCopperZone, with the knockout keys that
 // deduplicate coincident items.
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeSet, HashSet};
 
 use rayon::prelude::*;
@@ -90,7 +91,7 @@ pub(super) fn outline_without_arcs(outline: &ShapePolySet) -> ShapePolySet {
 }
 
 pub(super) fn drop_sub_resolution_outlines(polys: &mut ShapePolySet, max_error: i32) {
-    let noise_area = max_error as f64 * max_error as f64;
+    let noise_area = f64::from(max_error) * f64::from(max_error);
     for ii in (0..polys.outline_count()).rev() {
         if polys.coutline(ii).area(true) < noise_area {
             polys.delete_polygon(ii);
@@ -158,9 +159,9 @@ impl Filler<'_> {
         let mut holes = ShapePolySet::new();
         let mut processed_pads: HashSet<PadKnockoutKey> = HashSet::new();
         let mut processed_vias: HashSet<ViaKnockoutKey> = HashSet::new();
-        for (f, fp) in board.footprints.iter().enumerate() {
-            for (p, pad) in fp.pads.iter().enumerate() {
-                let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
+        for (f, fp) in (0..).zip(board.footprints.iter()) {
+            for (p, pad) in (0..).zip(fp.pads.iter()) {
+                let item = ItemId::Pad { footprint: f, pad: p };
                 let npth_with_hole = pad.attribute == PadAttrib::Npth && pad.padstack.drill.size.x > 0;
                 if !pad.is_on_layer(layer) && !npth_with_hole {
                     continue;
@@ -217,9 +218,9 @@ impl Filler<'_> {
             }
         }
         if hatch {
-            for (t, track) in board.tracks.iter().enumerate() {
+            for (t, track) in (0..).zip(board.tracks.iter()) {
                 let BoardTrack::Via(via) = track else { continue };
-                let item = ItemId::Track(t as u32);
+                let item = ItemId::Track(t);
                 if !via.is_on_layer(layer, board) || !via.bounding_box().inflated_by(self.state.worst_clearance).intersects(&info.bbox) {
                     continue;
                 }
@@ -425,8 +426,8 @@ impl Filler<'_> {
 
         let mut processed_vias: HashSet<ViaKnockoutKey> = HashSet::new();
         let mut processed_tracks: HashSet<TrackKnockoutKey> = HashSet::new();
-        for (t, track) in board.tracks.iter().enumerate() {
-            let item = ItemId::Track(t as u32);
+        for (t, track) in (0..).zip(board.tracks.iter()) {
+            let item = ItemId::Track(t);
             if !item.is_on_layer(board, layer) {
                 continue;
             }
@@ -448,13 +449,13 @@ impl Filler<'_> {
             }
             let drawings: Vec<u32> = match self.index {
                 Some(index) => index.copper_drawings[f].clone(),
-                None => (0..fp.drawings.len() as u32).collect(),
+                None => indices(&fp.drawings).collect(),
             };
             if !drawings.is_empty() {
                 jobs.push(Knockout::FootprintDrawings(f, drawings));
             }
         }
-        jobs.extend((0..board.drawings.len()).map(|d| Knockout::Graphic(ItemId::Drawing(d as u32))));
+        jobs.extend(indices(&board.drawings).map(|d| Knockout::Graphic(ItemId::Drawing(d))));
         if include_zone_clearances {
             jobs.extend((0..self.zones.len()).map(Knockout::Zone));
         }
@@ -607,7 +608,7 @@ impl Filler<'_> {
         if half_min_width - epsilon <= epsilon {
             return;
         }
-        let key = self.memo.and_then(|memo| memo.poly_key(9, &[&*fill, same_net_apron], &[min_thickness as i64, self.max_error as i64]));
+        let key = self.memo.and_then(|memo| memo.poly_key(9, &[&*fill, same_net_apron], &[i64::from(min_thickness), i64::from(self.max_error)]));
         if let Some(done) = key.and_then(|key| super::memo::get_poly(self.memo, key)) {
             let _scope = crate::geom::op_trace::scope("prune_memo_hit");
             *fill = done.clone_drop_triangulation();
@@ -721,7 +722,7 @@ impl Filler<'_> {
             let outline_boxes: Vec<Box2I> = (0..test_areas.outline_count()).map(|i| *test_areas.coutline(i).cached_bbox()).collect();
             for (s, spoke) in thermal_spokes.iter().enumerate() {
                 let test_pt = spoke.cpoint(3);
-                if outline_boxes.iter().enumerate().any(|(i, outline_box)| outline_box.contains(test_pt) && test_areas.contains(test_pt, i as i32, 1, true)) {
+                if (0..).zip(outline_boxes.iter()).any(|(i, outline_box)| outline_box.contains(test_pt) && test_areas.contains(test_pt, i, 1, true)) {
                     fill.add_outline(spoke);
                     continue;
                 }
@@ -837,7 +838,7 @@ impl Filler<'_> {
             return None;
         }
         let mut hasher = memo.hasher(3);
-        hasher.int(z.min_thickness as i64).int(self.max_error as i64).flag(self.iterative_refill).int(thermal_spokes.len() as i64);
+        hasher.int(i64::from(z.min_thickness)).int(i64::from(self.max_error)).flag(self.iterative_refill).int(thermal_spokes.len() as i64);
         for spoke in thermal_spokes {
             if !hasher.chain(spoke) {
                 return None;
@@ -862,18 +863,18 @@ impl Filler<'_> {
                 self.add_graphic_knockout(item, layer, 0, true, &mut clearance_holes);
             }
         };
-        for (f, fp) in board.footprints.iter().enumerate() {
+        for (f, fp) in (0..).zip(board.footprints.iter()) {
             for id in [FieldId::Reference, FieldId::Value] {
                 if let Some(field) = fp.fields.iter().position(|field| field.id == id) {
-                    knockout_graphic_item(ItemId::Field { footprint: f as u32, field: field as u32 });
+                    knockout_graphic_item(ItemId::Field { footprint: f, field: field as u32 });
                 }
             }
-            for d in 0..fp.drawings.len() {
-                knockout_graphic_item(ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 });
+            for d in indices(&fp.drawings) {
+                knockout_graphic_item(ItemId::FpDrawing { footprint: f, drawing: d });
             }
         }
-        for d in 0..board.drawings.len() {
-            knockout_graphic_item(ItemId::Drawing(d as u32));
+        for d in indices(&board.drawings) {
+            knockout_graphic_item(ItemId::Drawing(d));
         }
 
         let mut fill = smoothed_outline.clone();

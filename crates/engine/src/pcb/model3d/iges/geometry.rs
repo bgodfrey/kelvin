@@ -6,6 +6,8 @@ use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVe
 use truck_stepio::r#in::alias::Sphere;
 use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface, SweptCurve};
 
+use crate::geom::xyz::{add, cross, dot, length, sub};
+
 use super::records::{Entry, Iges};
 
 const MAXIMUM_CHAIN: usize = 8;
@@ -24,25 +26,13 @@ fn point(entry: &Entry, at: usize) -> Option<[f64; 3]> {
     Some([entry.real(at)?, entry.real(at + 1)?, entry.real(at + 2)?])
 }
 
-fn to_point(p: [f64; 3]) -> Point3 {
-    Point3::new(p[0], p[1], p[2])
-}
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-fn length(a: [f64; 3]) -> f64 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+fn to_point([x, y, z]: [f64; 3]) -> Point3 {
+    Point3::new(x, y, z)
 }
 
 fn unit(a: [f64; 3]) -> Option<[f64; 3]> {
     let n = length(a);
-    (n > 1e-12).then(|| [a[0] / n, a[1] / n, a[2] / n])
+    (n > 1e-12).then(|| a.map(|c| c / n))
 }
 
 impl Builder<'_> {
@@ -69,7 +59,7 @@ impl Builder<'_> {
 
     fn mover(&self, entry: &Entry) -> impl Fn([f64; 3]) -> [f64; 3] {
         let matrix = self.matrix(entry, 0);
-        move |p| std::array::from_fn(|row| matrix[row][0] * p[0] + matrix[row][1] * p[1] + matrix[row][2] * p[2] + matrix[row][3])
+        move |p| matrix.map(|[x, y, z, offset]| dot([x, y, z], p) + offset)
     }
 
     fn location(&self, de: usize) -> Option<[f64; 3]> {
@@ -259,8 +249,8 @@ impl Builder<'_> {
                 let place = self.mover(entry);
                 let normal = unit([entry.real(0)?, entry.real(1)?, entry.real(2)?])?;
                 let along = entry.real(3)? / (entry.real(0)?.powi(2) + entry.real(1)?.powi(2) + entry.real(2)?.powi(2)).sqrt();
-                let origin = [normal[0] * along, normal[1] * along, normal[2] * along];
-                plane(place(origin), place([origin[0] + normal[0], origin[1] + normal[1], origin[2] + normal[2]]), None)
+                let origin = normal.map(|c| c * along);
+                plane(place(origin), place(add(origin, normal)), None)
             }
             190 => {
                 let origin = self.location(entry.pointer(0))?;
@@ -268,7 +258,7 @@ impl Builder<'_> {
                 let reference = (entry.pointer(2) != 0).then(|| self.direction(entry.pointer(2))).flatten();
                 let place = self.mover(entry);
                 let moved = place(origin);
-                plane(moved, [moved[0] + normal[0], moved[1] + normal[1], moved[2] + normal[2]], reference)
+                plane(moved, add(moved, normal), reference)
             }
             192 => self.cylinder(entry),
             194 => self.cone(entry),
@@ -290,7 +280,7 @@ impl Builder<'_> {
         let helper = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let x = reference.and_then(|r| unit(cross(cross(axis, r), axis))).or_else(|| unit(cross(axis, helper)))?;
         let y = cross(axis, x);
-        let vector = |v: [f64; 3]| Vector3::new(v[0], v[1], v[2]);
+        let vector = |[x, y, z]: [f64; 3]| Vector3::new(x, y, z);
         Some((to_point(origin), vector(x), vector(y), vector(axis)))
     }
 
@@ -380,8 +370,8 @@ impl Builder<'_> {
         for j in 0..nv {
             for (i, column) in grid.iter_mut().enumerate() {
                 let w = entry.real(weights + j * nu + i)?;
-                let p = place(point(entry, points + 3 * (j * nu + i))?);
-                column.push(Vector4::new(p[0] * w, p[1] * w, p[2] * w, w));
+                let [x, y, z] = place(point(entry, points + 3 * (j * nu + i))?);
+                column.push(Vector4::new(x * w, y * w, z * w, w));
             }
         }
         let surface = BSplineSurface::try_new((KnotVec::try_from(u?).ok()?, KnotVec::try_from(v?).ok()?), grid).ok()?;
@@ -411,7 +401,7 @@ fn nurbs_curve(degree: usize, knots: Vec<f64>, points: &[[f64; 3]], weights: &[f
     if points.len() != weights.len() || knots.len() != points.len() + degree + 1 {
         return None;
     }
-    let control: Vec<Vector4> = points.iter().zip(weights).map(|(p, w)| Vector4::new(p[0] * w, p[1] * w, p[2] * w, *w)).collect();
+    let control: Vec<Vector4> = points.iter().zip(weights).map(|(&[x, y, z], &w)| Vector4::new(x * w, y * w, z * w, w)).collect();
     let curve = BSplineCurve::try_new(KnotVec::try_from(knots).ok()?, control).ok()?;
     Some(Curve3D::NurbsCurve(NurbsCurve::new(curve)))
 }
@@ -421,7 +411,7 @@ fn plane(origin: [f64; 3], tip: [f64; 3], reference: Option<[f64; 3]>) -> Option
     let helper = if normal[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let u = reference.and_then(|r| unit(cross(cross(normal, r), normal))).or_else(|| unit(cross(normal, helper)))?;
     let v = cross(normal, u);
-    let at = |d: [f64; 3]| to_point([origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]]);
+    let at = |d: [f64; 3]| to_point(add(origin, d));
     Some(Surface::ElementarySurface(Box::new(ElementarySurface::Plane(Plane::new(to_point(origin), at(u), at(v))))))
 }
 

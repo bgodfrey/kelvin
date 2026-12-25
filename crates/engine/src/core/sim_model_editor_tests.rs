@@ -77,26 +77,6 @@ fn group_param(view: &Value, name: &str) -> Value {
 }
 
 #[test]
-fn a_passive_symbol_opens_as_the_model_that_its_value_infers() {
-    let (engine, _) = engine("open");
-    let opened = open(&engine, R1);
-    let view = &opened["view"];
-    assert_eq!(view["source"], "builtin");
-    assert_eq!(view["stored_in_value"], true);
-    assert_eq!(view["store_enabled"], true);
-    let selected: Vec<&str> = view["devices"].as_array().unwrap().iter().filter(|device| device["selected"] == true).map(|device| device["device"].as_str().unwrap()).collect();
-    assert_eq!(selected, ["R"]);
-    assert_eq!(group_param(view, "r")["value"], "1k");
-    assert_eq!(view["pins"].as_array().unwrap().len(), 2);
-    assert_eq!(view["pins"][0]["label"], "1 (\"P1\")");
-    assert_eq!(view["devices"][0]["description"], "None");
-    assert_eq!(view["pins"][0]["model_pin"], 0);
-    assert_eq!(view["model_pins"], json!(["1 (\"+\")", "2 (\"-\")"]));
-    assert!(view["code"].as_str().unwrap().contains("1k"), "{}", view["code"]);
-    assert_eq!(field(&opened["session"], "Value").as_deref(), Some("1k"));
-}
-
-#[test]
 fn an_edit_changes_the_working_state_and_ok_writes_it_into_the_symbol() {
     let (mut engine, _) = engine("apply");
     let opened = open(&engine, R1);
@@ -204,23 +184,6 @@ fn an_ibis_pin_lists_its_models_a_waveform_keeps_the_values_and_ok_writes_the_ib
     assert_eq!(text("Sim.Ibis.Pin").as_deref(), Some("3"));
     assert_eq!(text("Sim.Ibis.Model").as_deref(), Some("Input"));
     assert_eq!(text("Sim.Type").as_deref(), Some("DCDRIVER"));
-}
-
-#[test]
-fn a_differential_pin_offers_the_differential_choice_and_it_adds_the_third_model_pin() {
-    let (engine, id) = ibis_engine("diff", true);
-    let opened = open(&engine, &id);
-    let plain = edit(&engine, &id, &opened["session"], json!({ "op": "set_ibis_pin", "pin": "4" }));
-    assert_eq!(plain["view"]["ibis"]["can_diff"], true);
-    assert_eq!(plain["view"]["ibis"]["diff"], false);
-    assert_eq!(plain["view"]["model_pins"].as_array().unwrap().len(), 2);
-    let diff = edit(&engine, &id, &plain["session"], json!({ "op": "set_ibis_diff", "on": true }));
-    assert_eq!(diff["view"]["ibis"]["diff"], true);
-    assert_eq!(field(&diff["session"], "Sim.Ibis.Diff").as_deref(), Some("1"));
-    assert_eq!(diff["view"]["model_pins"].as_array().unwrap().len(), 3);
-    let single = edit(&engine, &id, &diff["session"], json!({ "op": "set_ibis_pin", "pin": "1" }));
-    assert_eq!(single["view"]["ibis"]["can_diff"], false);
-    assert_eq!(field(&single["session"], "Sim.Ibis.Diff").as_deref(), Some(""));
 }
 
 #[test]

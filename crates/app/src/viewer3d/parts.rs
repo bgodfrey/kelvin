@@ -9,10 +9,16 @@ use super::Viewer3d;
 use crate::shell::State;
 use crate::shell::feedback::Kind;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parts {
     pub fill_missing: bool,
     pub hide_synthesized: bool,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self { fill_missing: false, hide_synthesized: true }
+    }
 }
 
 impl Parts {
@@ -22,7 +28,7 @@ impl Parts {
 
     pub fn model_cache(self, project: Option<&Project>, board_dir: &Path) -> ModelCache {
         let cache = ModelCache::new(project, board_dir);
-        if self.fill_missing { cache.with_installed_libraries() } else { cache }
+        if self.fill_missing { cache.substituting_missing_wrl().with_installed_libraries() } else { cache }
     }
 }
 
@@ -32,9 +38,11 @@ fn unset(backplane: bool) -> Parts {
 
 pub fn load(dir: &Path) -> Parts {
     let settings = crate::kelvin_json::read(dir);
-    let flag = |pointer: &str, unset: bool| settings.pointer(pointer).and_then(Value::as_bool).unwrap_or(unset);
-    let unset = unset(kelvin_engine::backplane::compatible());
-    Parts { fill_missing: flag("/missing_models/fill", unset.fill_missing), hide_synthesized: flag("/missing_models/hide_synthesized", unset.hide_synthesized) }
+    let mut parts = unset(kelvin_engine::backplane::compatible());
+    let flag = |pointer: &str| settings.pointer(pointer).and_then(Value::as_bool);
+    parts.fill_missing = flag("/missing_models/fill").unwrap_or(parts.fill_missing);
+    parts.hide_synthesized = flag("/missing_models/hide_synthesized").unwrap_or(parts.hide_synthesized);
+    parts
 }
 
 pub fn save(dir: &Path, parts: Parts) -> Result<(), String> {

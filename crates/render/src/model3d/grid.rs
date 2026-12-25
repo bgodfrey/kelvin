@@ -32,8 +32,8 @@ pub fn grid_size_mm(grid_type: i32) -> Option<f64> {
 }
 
 fn color(ii: i32) -> [f32; 4] {
-    let c = if ii % 5 != 0 { GRID_COLOR } else { GRID_COLOR_MARKER };
-    [c[0], c[1], c[2], TRANSPARENCY]
+    let [r, g, b] = if ii % 5 != 0 { GRID_COLOR } else { GRID_COLOR_MARKER };
+    [r, g, b, TRANSPARENCY]
 }
 
 pub fn generate_3d_grid(adapter: &BoardAdapter, grid_size_mm: f64) -> Vec<LineSegment> {

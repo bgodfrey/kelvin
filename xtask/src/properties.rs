@@ -205,11 +205,11 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
         reg.getter = args.get(2).cloned().unwrap_or_default();
         reg.setter = args.get(1).cloned().unwrap_or_default();
         reg.display = args.iter().find(|a| a.contains("PT_")).cloned().unwrap_or_default();
-        let tail_end = text[args_end..].find(';').map(|p| args_end + p).unwrap_or(text.len());
+        let tail_end = text[args_end..].find(';').map_or(text.len(), |p| args_end + p);
         let tail = &text[args_end + 1..tail_end];
         let before = text[..at].rfind("AddProperty").filter(|p| at - p < 40);
         if before.is_some() {
-            let group_arg = tail.trim_start().strip_prefix(',').map(|rest| rest.trim_start());
+            let group_arg = tail.trim_start().strip_prefix(',').map(str::trim_start);
             if let Some(rest) = group_arg {
                 let token: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
                 let resolved = groups.iter().rev().find(|(pos, var, _)| *pos < at && *var == token).map(|(_, _, v)| v.clone());
@@ -227,7 +227,7 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
         if !text[ty_end + 1..].trim_start().starts_with("::Instance()") {
             continue;
         }
-        let stmt_end = text[ty_end..].find(';').map(|p| ty_end + p).unwrap_or(text.len());
+        let stmt_end = text[ty_end..].find(';').map_or(text.len(), |p| ty_end + p);
         let stmt = &text[ty_end..stmt_end];
         let mut entries = Vec::new();
         let mut pos = 0;
@@ -274,7 +274,7 @@ pub fn scan_text(raw: &str, file: &str, scan: &mut Scan) {
                     let name = string_literal(&args[1]).unwrap_or_else(|| args[1].clone());
                     let new_expr = args.get(2).cloned().unwrap_or_default();
                     let owner_text = if new_expr.contains("new PROPERTY") {
-                        Some(new_expr.clone())
+                        Some(new_expr)
                     } else {
                         let decl = format!("{} = new PROPERTY", new_expr.trim());
                         text[..at].rfind(&decl).map(|p| text[p..].chars().take(80).collect::<String>())

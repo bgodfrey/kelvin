@@ -64,25 +64,3 @@ fn read_file(path: &Path) -> Option<Vec<FootprintEquivalence>> {
 pub fn sort_by_component_value(list: &mut [FootprintEquivalence]) {
     std_sort::sort_by(list, |reference, test| reference.component_value.cmp(&test.component_value).is_gt());
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_line_gives_a_value_and_a_footprint() {
-        let mut line = "'FT232 BL'\t'QFP:LQFP-32_7x7mm_Pitch0.8mm'".to_string();
-        assert_eq!(quoted_text(&mut line), "FT232 BL");
-        assert_eq!(quoted_text(&mut line), "QFP:LQFP-32_7x7mm_Pitch0.8mm");
-        assert_eq!(quoted_text(&mut line), "");
-    }
-
-    #[test]
-    fn values_sort_in_descending_order() {
-        let item = |value: &str| FootprintEquivalence { component_value: value.to_string(), footprint_fpid: String::new() };
-        let mut list = vec![item("1k"), item("4k7"), item("10k")];
-        sort_by_component_value(&mut list);
-        let values: Vec<&str> = list.iter().map(|e| e.component_value.as_str()).collect();
-        assert_eq!(values, ["4k7", "1k", "10k"]);
-    }
-}

@@ -89,7 +89,7 @@ fn read_text(path: &Path) -> String {
 
 fn has_shared_identifiers(text: &str) -> bool {
     let mut seen = std::collections::BTreeSet::new();
-    text.lines().filter(|line| line.trim_start().starts_with("(uuid \"")).any(|line| !seen.insert(line.trim().to_string()))
+    text.lines().filter(|line| line.trim_start().starts_with("(uuid \"")).any(|line| !seen.insert(line.trim()))
 }
 
 fn has_aliased_fields(text: &str) -> bool {
@@ -174,7 +174,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         }
         if let Some(library) = result["symbol_library"].as_str() {
             let text = read_text(Path::new(library));
-            let file = Path::new(library).file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+            let file = Path::new(library).file_name().and_then(|n| n.to_str()).unwrap_or_default();
             problems.extend(kicad_resave("sym", &private.join("kicad-resave").join("sym"), &file, &text, &text));
         }
         if !read_text(&project_file).contains("top_level_sheets") {

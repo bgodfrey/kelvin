@@ -33,9 +33,9 @@ fn through_grid(pads: &[&LocalPad]) -> Option<Grid> {
     let along = usize::from(bounds.height() > bounds.width());
     let columns = distinct(pads.iter().map(|pad| pad.at[along]));
     let rows = distinct(pads.iter().map(|pad| pad.at[1 - along]));
-    let pitch = columns.windows(2).map(|pair| pair[1] - pair[0]).next()?;
+    let pitch = columns.array_windows().map(|&[a, b]| b - a).next()?;
     let pitch = PITCHES.into_iter().find(|standard| (pitch - standard).abs() < 0.04)?;
-    let even = |values: &[f32]| values.windows(2).all(|pair| (pair[1] - pair[0] - pitch).abs() < 0.04);
+    let even = |values: &[f32]| values.array_windows().all(|&[a, b]| (b - a - pitch).abs() < 0.04);
     (rows.len() <= 2 && even(&columns) && even(&rows) && pads.len() == columns.len() * rows.len()).then_some(Grid { pitch, columns: columns.len(), rows: rows.len() })
 }
 
@@ -74,7 +74,7 @@ fn is_dual_inline(local: &Local) -> bool {
     let across = usize::from(bounds.height() <= bounds.width());
     let rows = distinct(pads.iter().map(|pad| pad.at[across]));
     let positions = distinct(pads.iter().map(|pad| pad.at[1 - across]));
-    rows.len() == 2 && [7.62f32, 10.16, 15.24].iter().any(|spacing| (rows[1] - rows[0] - spacing).abs() < 0.1) && positions.len() == pads.len() / 2 && positions.windows(2).all(|pair| (pair[1] - pair[0] - 2.54).abs() < 0.04)
+    rows.len() == 2 && [7.62f32, 10.16, 15.24].iter().any(|spacing| (rows[1] - rows[0] - spacing).abs() < 0.1) && positions.len() == pads.len() / 2 && positions.array_windows().all(|&[a, b]| (b - a - 2.54).abs() < 0.04)
 }
 
 fn surface_package(local: &Local) -> Option<Package> {

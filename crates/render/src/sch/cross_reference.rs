@@ -65,7 +65,7 @@ impl<'a> SheetContext<'a> {
     }
 
     pub(super) fn resolve_cross_reference(&self, token: &mut String, depth: i32) -> bool {
-        let (reference, remainder) = token.split_once(':').map(|(r, rest)| (r.to_owned(), rest.to_owned())).unwrap_or_else(|| (token.clone(), String::new()));
+        let (reference, remainder) = token.split_once(':').map_or_else(|| (token.clone(), String::new()), |(r, rest)| (r.to_owned(), rest.to_owned()));
         let steps: Vec<Option<Kiid>> = reference.split('/').filter(|step| !step.is_empty()).map(Kiid::parse).collect();
         let hierarchy = &self.schematic.hierarchy;
         let target = steps.last().copied().flatten().and_then(|id| self.find_by_uuid(id));

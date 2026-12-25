@@ -24,7 +24,7 @@ pub fn two_pin_axis(local: &Local, name: &Name<'_>) -> Option<Axis> {
     let (a, b) = (first.center(), far.1.center());
     let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
     let body = local.body()?;
-    let centre = if local.fab.is_some() { body.center() } else { [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0] };
+    let [centre_x, centre_y] = if local.fab.is_some() { body.center() } else { [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0] };
     let along_x = angle.cos().abs() >= angle.sin().abs();
     let (mut length, mut width) = if along_x { (body.width(), body.height()) } else { (body.height(), body.width()) };
     if let Some((metric_length, metric_width)) = name.metric_chip().or_else(|| name.imperial_chip()) {
@@ -33,11 +33,11 @@ pub fn two_pin_axis(local: &Local, name: &Name<'_>) -> Option<Axis> {
         length = far.0 * 0.85;
         width = if along_x { first.size()[1] } else { first.size()[0] } * 0.85;
     }
-    Some(Axis { frame: Frame::rotated([centre[0], centre[1], 0.0], angle), length, width, pad_reach: far.0 })
+    Some(Axis { frame: Frame::rotated([centre_x, centre_y, 0.0], angle), length, width, pad_reach: far.0 })
 }
 
-pub fn distance(a: V2f, b: V2f) -> f32 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+pub fn distance([ax, ay]: V2f, [bx, by]: V2f) -> f32 {
+    ((ax - bx).powi(2) + (ay - by).powi(2)).sqrt()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

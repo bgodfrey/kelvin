@@ -264,6 +264,10 @@ impl State {
                     self.ui.inspect.display = prop.map(|p| p.display);
                     match (prop, self.front_value(name)) {
                         (Some(prop), Some(v)) if p.value != PropValue::Mixed => value::field_text(prop, &v, self.doc_kind()),
+                        (None, _) => match &p.value {
+                            PropValue::Text(text) => text.clone(),
+                            _ => String::new(),
+                        },
                         _ => String::new(),
                     }
                 };
@@ -388,7 +392,7 @@ impl State {
             (None, false) => rows.len().checked_sub(1),
         };
         let Some(next) = next else { return false };
-        let name = rows[next].clone();
+        let name = &rows[next];
         tx.scroll_into_view(row_key(&name));
         if self.inspected(&name).is_some_and(|p| p.edit == Edit::Field) {
             self.begin_edit(&name, tx);

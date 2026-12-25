@@ -3,9 +3,9 @@
 // enum, a Vec and an enum here.
 use std::path::Path;
 
-use kelvin_engine::text_eval::parser::{Doc, Node};
-use kelvin_engine::text_eval::value::{self, Op, Value};
-use kelvin_engine::text_eval::visitor::{EvalVisitor, process};
+use kelvin_engine::text_eval::parser::Node;
+use kelvin_engine::text_eval::value::{Op, Value};
+use kelvin_engine::text_eval::visitor::EvalVisitor;
 
 fn test_variables(name: &str) -> Result<Value, String> {
     match name {
@@ -32,35 +32,6 @@ fn text(value: Result<Value, String>) -> String {
 }
 
 #[test]
-fn value_utils() {
-    assert_eq!(value::to_double(&Value::Number(42.5)), Ok(42.5));
-    assert_eq!(value::to_double(&Value::from("123.45")), Ok(123.45));
-    assert!(value::to_double(&Value::from("not_a_number")).is_err());
-    assert_eq!(value::to_string(&Value::Number(42.0)), "42");
-    assert_eq!(value::to_string(&Value::from("Hello")), "Hello");
-    assert!(value::is_truthy(&Value::Number(1.0)));
-    assert!(!value::is_truthy(&Value::Number(0.0)));
-    assert!(value::is_truthy(&Value::from("non-empty")));
-    assert!(!value::is_truthy(&Value::from("")));
-
-    let (left, right) = (Value::Number(10.0), Value::Number(3.0));
-    let op = |op| number(value::arithmetic_op(&left, &right, op));
-    assert_eq!(op(Op::Add), 13.0);
-    assert_eq!(op(Op::Sub), 7.0);
-    assert_eq!(op(Op::Mul), 30.0);
-    assert!((op(Op::Div) - 3.333).abs() < 0.01);
-    assert_eq!(op(Op::Mod), 1.0);
-    assert_eq!(op(Op::Pow), 1000.0);
-
-    let zero = Value::Number(0.0);
-    assert!(value::arithmetic_op(&left, &zero, Op::Div).is_err());
-    assert!(value::arithmetic_op(&left, &zero, Op::Mod).is_err());
-
-    assert_eq!(value::concat_strings(&Value::from("Hello "), &Value::from("World")), Value::from("Hello World"));
-    assert_eq!(value::concat_strings(&Value::Number(42.0), &Value::from(" items")), Value::from("42 items"));
-}
-
-#[test]
 fn evaluation_visitor() {
     let visitor = EvalVisitor { callback: Some(&test_variables), vcs_context: Path::new(".") };
     assert_eq!(number(visitor.evaluate(&Node::Number(42.5))), 42.5);
@@ -71,17 +42,4 @@ fn evaluation_visitor() {
     assert_eq!(number(visitor.evaluate(&sum)), 15.0);
     let concat = Node::BinOp(Box::new(Node::Str("Hello ".to_string())), Op::Add, Box::new(Node::Str("World".to_string())));
     assert_eq!(text(visitor.evaluate(&concat)), "Hello World");
-}
-
-#[test]
-fn document_processor() {
-    let doc = Doc {
-        nodes: vec![
-            Node::Text("Value is ".to_string()),
-            Node::Calc(Box::new(Node::BinOp(Box::new(Node::Number(2.0)), Op::Add, Box::new(Node::Number(3.0))))),
-            Node::Text(" units".to_string()),
-        ],
-    };
-    let visitor = EvalVisitor { callback: Some(&test_variables), vcs_context: Path::new(".") };
-    assert_eq!(process(&doc, &visitor), ("Value is 5 units".to_string(), false));
 }

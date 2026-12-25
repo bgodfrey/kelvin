@@ -37,21 +37,18 @@ fn parse_pin_elec_type(c: u8) -> PinElecType {
     }
 }
 
-fn strip_one_space(mut text: String) -> String {
-    if text.starts_with(' ') {
-        text.remove(0);
-    }
-    text
+fn strip_one_space(text: &str) -> &str {
+    text.strip_prefix(' ').unwrap_or(text)
 }
 
 pub(super) fn name_and_value(line: &str) -> (String, String) {
     if let Some(quoted) = line.strip_prefix('"') {
-        return quoted.split_once('"').map_or_else(Default::default, |(name, value)| (name.to_string(), strip_one_space(value.to_string())));
+        return quoted.split_once('"').map_or_else(Default::default, |(name, value)| (name.to_owned(), strip_one_space(value).to_owned()));
     }
     let mut iss = Iss::new(line);
     let name = iss.next_word();
     iss.ws();
-    (name, strip_one_space(iss.rest()))
+    (name.to_owned(), strip_one_space(iss.rest()).to_owned())
 }
 
 fn read_naming(ss: &mut Iss, next_token: &mut String, naming: &mut String, read_next: bool) {
@@ -212,38 +209,25 @@ impl Parser {
         let mut current_block: Option<String> = None;
         while let Some(line) = self.read_data_line() {
             let mut ss = Iss::new(&line);
-            let mut keyword = String::new();
-            ss.word(&mut keyword);
-
+            let keyword = ss.next_word();
             if keyword == "TYPE" {
-                let typename_val = strip_one_space(ss.rest());
-                let block = ReuseBlock { name: typename_val.clone(), ..ReuseBlock::default() };
-                self.reuse_blocks.insert(typename_val.clone(), block);
-                current_block = Some(typename_val);
+                let name = strip_one_space(ss.rest()).to_owned();
+                self.reuse_blocks.insert(name.clone(), ReuseBlock { name: name.clone(), ..ReuseBlock::default() });
+                current_block = Some(name);
                 continue;
             }
-            let Some(key) = current_block.clone() else { continue };
-            match keyword.as_str() {
+            let Some(block) = current_block.as_ref().and_then(|name| self.reuse_blocks.get_mut(name)) else { continue };
+            match keyword {
                 "TIMESTAMP" => {
-                    let mut timestamp = 0;
-                    ss.i32(&mut timestamp);
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").timestamp = timestamp as i64;
+                    let [timestamp] = ss.i32s();
+                    block.timestamp = i64::from(timestamp);
                 }
-                "PART_NAMING" => {
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").part_naming = strip_one_space(ss.rest());
-                }
-                "PART" => {
-                    let part_name = strip_one_space(ss.rest());
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").part_names.push(part_name);
-                }
-                "NET_NAMING" => {
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").net_naming = strip_one_space(ss.rest());
-                }
+                "PART_NAMING" => strip_one_space(ss.rest()).clone_into(&mut block.part_naming),
+                "PART" => block.part_names.push(strip_one_space(ss.rest()).to_owned()),
+                "NET_NAMING" => strip_one_space(ss.rest()).clone_into(&mut block.net_naming),
                 "NET" => {
-                    let mut merge_flag = 0;
-                    ss.i32(&mut merge_flag);
-                    let netname = strip_one_space(ss.rest());
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").nets.push(ReuseNet { merge: merge_flag == 1, name: netname });
+                    let [merge] = ss.i32s();
+                    block.nets.push(ReuseNet { merge: merge == 1, name: strip_one_space(ss.rest()).to_owned() });
                 }
                 "REUSE" => {
                     let mut instance = ReuseInstance::default();
@@ -252,13 +236,9 @@ impl Parser {
                     ss.word(&mut next_token);
                     read_naming(&mut ss, &mut next_token, &mut instance.part_naming, true);
                     read_naming(&mut ss, &mut next_token, &mut instance.net_naming, false);
-                    let mut glued_str = String::new();
-                    ss.f64(&mut instance.location.x);
-                    ss.f64(&mut instance.location.y);
-                    ss.f64(&mut instance.rotation);
-                    ss.word(&mut glued_str);
-                    instance.glued = matches!(glued_str.as_str(), "Y" | "YES" | "1");
-                    self.reuse_blocks.get_mut(&key).expect("the block exists").instances.push(instance);
+                    ss.read_f64s([&mut instance.location.x, &mut instance.location.y, &mut instance.rotation]);
+                    instance.glued = matches!(ss.next_word(), "Y" | "YES" | "1");
+                    block.instances.push(instance);
                 }
                 _ => {}
             }
@@ -531,7 +511,7 @@ impl Parser {
                 }
             } else if token == "LAYER_NAME" && in_layer_block {
                 iss.ws();
-                current_layer.name = iss.rest();
+                iss.rest().clone_into(&mut current_layer.name);
             } else if token == "LAYER_TYPE" && in_layer_block {
                 let mut type_str = String::new();
                 iss.word(&mut type_str);

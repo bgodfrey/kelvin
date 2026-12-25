@@ -2,6 +2,7 @@
 // GetParentFootprint, GetParentGroup) for every item of a board, with the IsOnLayer and GetLayerSet overrides of
 // footprint.cpp, pcb_group.cpp and pcb_generator.cpp.
 
+use crate::pcb::board::indices;
 use crate::kiid::Kiid;
 use crate::properties::{Cx, ItemRef};
 
@@ -49,15 +50,15 @@ impl ItemId {
     }
 
     pub fn view(self, board: &Board) -> ItemRef<'_> {
-        let fp = |i: u32| &board.footprints[i as usize];
+        let fp = |i: u32| board.footprint(i);
         match self {
-            ItemId::Track(i) => match &board.tracks[i as usize] {
+            ItemId::Track(i) => match board.track(i) {
                 BoardTrack::Track(track) => ItemRef::Track(track),
                 BoardTrack::Via(via) => ItemRef::Via(via),
             },
-            ItemId::Drawing(i) => drawing_view(&board.drawings[i as usize]),
+            ItemId::Drawing(i) => drawing_view(board.drawing(i)),
             ItemId::TableCell { table, cell } => ItemRef::PcbTableCell(&table_of(&board.drawings, table).cells[cell as usize]),
-            ItemId::Zone(i) => ItemRef::Zone(&board.zones[i as usize]),
+            ItemId::Zone(i) => ItemRef::Zone(board.zone(i)),
             ItemId::Footprint(i) => ItemRef::Footprint(fp(i)),
             ItemId::Field { footprint, field } => ItemRef::PcbField(&fp(footprint).fields[field as usize]),
             ItemId::Pad { footprint, pad } => ItemRef::Pad(&fp(footprint).pads[pad as usize]),
@@ -169,7 +170,7 @@ impl ItemId {
             ItemRef::Zone(zone) => zone.layers.contains(layer),
             ItemRef::Footprint(_) => {
                 let ItemId::Footprint(index) = self else { unreachable!() };
-                footprint_children(&board.footprints[index as usize], index)
+                footprint_children(board.footprint(index), index)
                     .into_iter()
                     .any(|child| child.is_on_layer(board, layer))
             }
@@ -272,10 +273,10 @@ fn table_of(drawings: &[Drawing], index: u32) -> &Table {
 
 pub fn footprint_children(fp: &Footprint, index: u32) -> Vec<ItemId> {
     let mut children = Vec::new();
-    children.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint: index, pad }));
-    children.extend((0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint: index, zone }));
-    children.extend((0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint: index, field }));
-    children.extend((0..fp.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint: index, drawing }));
+    children.extend(indices(&fp.pads).map(|pad| ItemId::Pad { footprint: index, pad }));
+    children.extend(indices(&fp.zones).map(|zone| ItemId::FpZone { footprint: index, zone }));
+    children.extend(indices(&fp.fields).map(|field| ItemId::Field { footprint: index, field }));
+    children.extend(indices(&fp.drawings).map(|drawing| ItemId::FpDrawing { footprint: index, drawing }));
     children
 }
 
@@ -296,17 +297,17 @@ fn extend(add: &mut impl FnMut(ItemId), items: impl Iterator<Item = ItemId>) {
 pub fn each_footprint_item(board: &Board, index: usize, add: &mut impl FnMut(ItemId)) {
     let (footprint, fp) = (index as u32, &board.footprints[index]);
     add(ItemId::Footprint(footprint));
-    extend(&mut *add, (0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
-    extend(&mut *add, (0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
-    for (d, drawing) in fp.drawings.iter().enumerate() {
-        add(ItemId::FpDrawing { footprint, drawing: d as u32 });
+    extend(&mut *add, indices(&fp.fields).map(|field| ItemId::Field { footprint, field }));
+    extend(&mut *add, indices(&fp.pads).map(|pad| ItemId::Pad { footprint, pad }));
+    for (d, drawing) in (0..).zip(fp.drawings.iter()) {
+        add(ItemId::FpDrawing { footprint, drawing: d });
         if let Drawing::Table(table) = drawing {
-            extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::FpTableCell { footprint, table: d as u32, cell }));
+            extend(&mut *add, indices(&table.cells).map(|cell| ItemId::FpTableCell { footprint, table: d, cell }));
         }
     }
-    extend(&mut *add, (0..fp.zones.len() as u32).map(|zone| ItemId::FpZone { footprint, zone }));
-    extend(&mut *add, (0..fp.points.len() as u32).map(|point| ItemId::FpPoint { footprint, point }));
-    extend(&mut *add, (0..fp.groups.len() as u32).map(|group| ItemId::FpGroup { footprint, group }));
+    extend(&mut *add, indices(&fp.zones).map(|zone| ItemId::FpZone { footprint, zone }));
+    extend(&mut *add, indices(&fp.points).map(|point| ItemId::FpPoint { footprint, point }));
+    extend(&mut *add, indices(&fp.groups).map(|group| ItemId::FpGroup { footprint, group }));
 }
 
 pub fn each_board_item(board: &Board, add: &mut impl FnMut(ItemId)) {
@@ -315,20 +316,20 @@ pub fn each_board_item(board: &Board, add: &mut impl FnMut(ItemId)) {
 }
 
 fn each_drawn_item(board: &Board, add: &mut impl FnMut(ItemId)) {
-    (0..board.tracks.len() as u32).map(ItemId::Track).for_each(&mut *add);
-    for (i, drawing) in board.drawings.iter().enumerate() {
-        add(ItemId::Drawing(i as u32));
+    indices(&board.tracks).map(ItemId::Track).for_each(&mut *add);
+    for (i, drawing) in (0..).zip(board.drawings.iter()) {
+        add(ItemId::Drawing(i));
         if let Drawing::Table(table) = drawing {
-            extend(&mut *add, (0..table.cells.len() as u32).map(|cell| ItemId::TableCell { table: i as u32, cell }));
+            extend(&mut *add, indices(&table.cells).map(|cell| ItemId::TableCell { table: i, cell }));
         }
     }
-    extend(&mut *add, (0..board.zones.len() as u32).map(ItemId::Zone));
+    extend(&mut *add, indices(&board.zones).map(ItemId::Zone));
 }
 
 fn each_grouping_item(board: &Board, add: &mut impl FnMut(ItemId)) {
-    extend(&mut *add, (0..board.groups.len() as u32).map(ItemId::Group));
-    extend(&mut *add, (0..board.generators.len() as u32).map(ItemId::Generator));
-    extend(&mut *add, (0..board.points.len() as u32).map(ItemId::Point));
+    extend(&mut *add, indices(&board.groups).map(ItemId::Group));
+    extend(&mut *add, indices(&board.generators).map(ItemId::Generator));
+    extend(&mut *add, indices(&board.points).map(ItemId::Point));
 }
 
 pub fn each_item(board: &Board, add: &mut impl FnMut(ItemId)) {

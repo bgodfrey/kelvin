@@ -30,7 +30,7 @@ impl Engine {
             routing: status.routing,
             corner_mode: route_steps::corner_mode_name(status.corner_mode),
             nets,
-            layer: self.design.pcb().layer_name(status.active_layer).to_string(),
+            layer: self.design.pcb().layer_name(status.active_layer),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],
             placing_via: status.placing_via,
@@ -171,12 +171,32 @@ impl Engine {
         self.route.tool.as_ref().map(|tool| tool.preview())
     }
 
+    pub fn route_ghost(&mut self) -> crate::router::pns_kicad_iface::Preview {
+        self.route.tool.as_mut().map(|tool| tool.ghost_preview()).unwrap_or_default()
+    }
+
+    pub fn route_unfinished(&mut self) -> bool {
+        self.route.tool.as_mut().is_some_and(|tool| tool.is_unfinished())
+    }
+
+    pub fn route_part_could_move(&mut self) -> bool {
+        self.route.tool.as_mut().is_some_and(|tool| tool.could_push_part())
+    }
+
     pub fn route_meter(&mut self) -> Option<crate::router::router_tool::RouteMeter> {
         self.route.tool.as_mut().and_then(|tool| tool.meter())
     }
 
     pub fn courtyard_conflicts(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
         pcb_courtyard_conflicts::moving_conflicts(self, items, offset, highlight_moved)
+    }
+
+    pub fn route_part_offset(&self) -> Option<crate::geom::V2> {
+        self.route.tool.as_ref().and_then(|tool| tool.footprint_drag()).map(|(_, offset)| offset)
+    }
+
+    pub fn route_moved_parts(&self) -> Vec<(Kiid, crate::geom::V2)> {
+        self.route.tool.as_ref().map(|tool| tool.moved_parts()).unwrap_or_default()
     }
 
     pub fn route_courtyard_conflicts(&self) -> Result<Vec<Kiid>, CommandError> {
@@ -197,13 +217,18 @@ impl Engine {
 
     pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((connectivity, board)) = self.design.live() else { return Vec::new() };
-        let mut pads: Vec<ItemRef> = board
+        let moving: Vec<ItemRef> = board
             .footprints
             .iter()
             .enumerate()
             .filter(|(_, footprint)| moved.contains(&footprint.uuid))
             .flat_map(|(footprint, moving)| (0..moving.pads.len()).map(move |pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }))
-            .filter(|&pad| !connectivity.ratsnest_for_pad(board, pad).is_empty())
+            .collect();
+        let mut pads: Vec<ItemRef> = moving
+            .iter()
+            .zip(connectivity.ratsnest_for_pads(board, &moving))
+            .filter(|(_, edges)| !edges.is_empty())
+            .map(|(pad, _)| *pad)
             .collect();
         pads.extend(board.tracks.iter().enumerate().filter(|(_, track)| moved.contains(&track.uuid())).map(|(index, _)| ItemRef::Track(index as u32)));
         if pads.is_empty() {

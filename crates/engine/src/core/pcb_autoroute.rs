@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/router/router_tool.cpp (ROUTER_TOOL::RouteSelected: the anchors of the selected items, and the Autoroute variant as one call).
 
+use crate::pcb::board::indices;
 use crate::core::ReadScope;
 use std::collections::BTreeSet;
 
@@ -64,12 +65,12 @@ fn anchors_of(edges: &[UnconnectedEdge], item: ItemRef) -> Vec<(usize, V2)> {
 
 fn uuid_of(board: &Board, item: ItemRef) -> Kiid {
     match item {
-        ItemRef::Pad { footprint, pad } => board.footprints[footprint as usize].pads[pad as usize].uuid,
-        ItemRef::Track(index) => match &board.tracks[index as usize] {
+        ItemRef::Pad { footprint, pad } => board.pad(footprint, pad).uuid,
+        ItemRef::Track(index) => match board.track(index) {
             BoardTrack::Track(track) => track.uuid,
             BoardTrack::Via(via) => via.uuid,
         },
-        ItemRef::Zone(index) => board.zones[index as usize].uuid,
+        ItemRef::Zone(index) => board.zone(index).uuid,
         ItemRef::Shape(_) => unreachable!("a ratsnest edge joins pads, tracks, vias and zones"),
     }
 }
@@ -84,10 +85,10 @@ fn route_selected_anchors(engine: &Engine, args: &Args) -> Result<Value, Command
             let edge = &edges[index];
             let (other_item, other) = if edge.source == item { (edge.target, edge.target_pos) } else { (edge.source, edge.source_pos) };
             anchors.push(json!({
-                "item": uuid_of(board, item).to_string(),
+                "item": uuid_of(board, item),
                 "net": board.nets[edge.net as usize],
                 "at": [at.x, at.y],
-                "other_item": uuid_of(board, other_item).to_string(),
+                "other_item": uuid_of(board, other_item),
                 "other": [other.x, other.y],
             }));
         }
@@ -99,11 +100,11 @@ pub(super) fn selected_items(board: &Board, ids: &[Kiid]) -> Result<Vec<ItemRef>
     let mut items = Vec::new();
     for &id in ids {
         if let Some((footprint, owner)) = board.footprints.iter().enumerate().find(|(_, footprint)| footprint.uuid == id) {
-            items.extend((0..owner.pads.len()).map(|pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }));
+            items.extend(indices(&owner.pads).map(|pad| ItemRef::Pad { footprint: footprint as u32, pad }));
             continue;
         }
-        let pad = board.footprints.iter().enumerate().find_map(|(footprint, owner)| {
-            owner.pads.iter().position(|pad| pad.uuid == id).map(|pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 })
+        let pad = (0..).zip(board.footprints.iter()).find_map(|(footprint, owner)| {
+            owner.pads.iter().position(|pad| pad.uuid == id).map(|pad| ItemRef::Pad { footprint, pad: pad as u32 })
         });
         let track = board.tracks.iter().position(|track| match track {
             BoardTrack::Track(track) => track.uuid == id,

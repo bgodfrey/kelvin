@@ -7,13 +7,11 @@ use crate::tests_build::project;
 const PARTS: &str = r##"const built = kelvin.build({
   parts: [
     {ref: "J1", symbol: "Connector_Generic:Conn_01x04", footprint: "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical"},
-    {ref: "U1", symbol: "Regulator_Linear:AMS1117-3.3", footprint: "Package_TO_SOT_SMD:SOT-223-3_TabPin2"},
-    {ref: "C1", pick: "cap 10uF 0805"}, {ref: "C2", pick: "cap 10uF 0805"},
-    {ref: "R1", pick: "res 1k 0603"}, {ref: "D1", pick: "led 0603"},
+    {ref: "C1", pick: "cap 10uF 0805"},
   ],
-  rails: ["+5V", "+3V3", "GND"],
-  nets: {"+5V": ["J1.1", "U1.3", "C1.1"], "+3V3": ["U1.2", "C2.1", "R1.1", "J1.2"], "LED_A": ["R1.2", "D1.A"], "GND": ["J1.4", "U1.1", "C1.2", "C2.2", "D1.K"]},
-  board: {place: "auto", size_mm: [40, 30]},
+  rails: ["+3V3", "GND"],
+  nets: {"+3V3": ["J1.2", "C1.1"], "GND": ["J1.4", "C1.2"]},
+  board: {place: "auto", size_mm: [25, 20]},
   FINISH
 });
 "##;

@@ -63,27 +63,3 @@ fn a_text_source_connects_through_the_odbc_manager_and_reads_rows() {
     assert!(!dc.is_connected());
     let _ = std::fs::remove_dir_all(&directory);
 }
-
-#[test]
-fn a_library_file_names_the_text_driver_and_its_rows_become_symbols() {
-    let directory = scratch("plugin");
-    if connect(&directory).is_none() {
-        return;
-    }
-    let library = serde_json::json!({
-        "meta": { "version": 0, "filename": "text.kicad_dbl" },
-        "name": "Text source",
-        "description": "Rows of a CSV file through the ODBC manager",
-        "source": { "type": "odbc", "dsn": "", "username": "", "password": "", "timeout_seconds": 2, "connection_string": connection_string(&directory) },
-        "libraries": [{ "name": "Parts", "table": "Parts.csv", "key": "Part ID", "symbols": "Symbols", "footprints": "Footprints", "fields": [{ "column": "Value", "name": "Value", "visible_on_add": true, "visible_in_chooser": true, "show_name": false }] }]
-    });
-    let path = directory.join("text.kicad_dbl");
-    std::fs::write(&path, serde_json::to_string_pretty(&library).expect("the library is serialized")).expect("the library is written");
-
-    let mut plugin = SchIoDatabase::new();
-    let symbols = plugin.enumerate_symbol_lib(&path.to_string_lossy(), false, &no_source).expect("the library loads");
-    assert_eq!(symbols.len(), 3);
-    let symbol = plugin.load_symbol(&path.to_string_lossy(), "Parts/R-2", &no_source).expect("the library loads").expect("Parts/R-2 loads");
-    assert_eq!(symbol.field(FieldId::Footprint).map(|field| field.text.text.as_str()), Some("Resistor_SMD:R_0402_1005Metric"));
-    let _ = std::fs::remove_dir_all(&directory);
-}

@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::jobs::{Job, SymUpgrade};
 use crate::pcb::export::jobs::{JobOutcome, ERR_INVALID_OUTPUT_CONFLICT, ERR_UNKNOWN, OK};
@@ -19,7 +20,7 @@ use super::wx_log::WxLog;
 pub struct SymbolLibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
-    pub enumerate_symbol_lib: fn(&Path, &mut WxLog) -> Result<Vec<LibSymbol>, String>,
+    pub enumerate_symbol_lib: fn(&Path, &mut WxLog) -> Result<Vec<LibSymbol>, IoError>,
 }
 
 pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
@@ -31,22 +32,22 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
     SymbolLibraryPlugin {
         name: cadstar::sch_io::FORMAT_NAME,
         can_read_library: cadstar::sch_io::can_read_library,
-        enumerate_symbol_lib: |path, log| cadstar::sch_io::enumerate_symbol_lib(path, log).map_err(|e| e.0),
+        enumerate_symbol_lib: |path, log| cadstar::sch_io::enumerate_symbol_lib(path, log),
     },
     SymbolLibraryPlugin {
         name: "Eagle",
         can_read_library: eagle::sch_io_eagle_library::can_read_library,
-        enumerate_symbol_lib: |path, log| eagle::sch_io_eagle_library::enumerate_symbol_lib(path, log).map_err(|e| e.to_string()),
+        enumerate_symbol_lib: |path, log| eagle::sch_io_eagle_library::enumerate_symbol_lib(path, log).map_err(|e| IoError::new(e.to_string())),
     },
     SymbolLibraryPlugin {
         name: "EasyEDA / JLCEDA Std",
         can_read_library: easyeda::sch::can_read_schematic_file,
-        enumerate_symbol_lib: |path, _log| easyeda::sch::enumerate_symbols(path).map_err(|e| e.0),
+        enumerate_symbol_lib: |path, _log| easyeda::sch::enumerate_symbols(path),
     },
     SymbolLibraryPlugin {
         name: "EasyEDA / JLCEDA Pro",
         can_read_library: easyedapro::pcb::can_read_library,
-        enumerate_symbol_lib: |path, log| easyedapro::sch::enumerate_symbol_lib(path, log).map_err(|e| e.0),
+        enumerate_symbol_lib: |path, log| easyedapro::sch::enumerate_symbol_lib(path, log),
     },
     SymbolLibraryPlugin {
         name: pads::sch_io::FORMAT_NAME,
@@ -56,12 +57,12 @@ pub const SYMBOL_LIBRARY_PLUGINS: &[SymbolLibraryPlugin] = &[
     SymbolLibraryPlugin {
         name: "Database library",
         can_read_library: can_read_database_library,
-        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.to_string()),
+        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.into()),
     },
     SymbolLibraryPlugin {
         name: "HTTP library",
         can_read_library: can_read_http_library,
-        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.to_string()),
+        enumerate_symbol_lib: |_, _| Err(LIVE_BACKEND.into()),
     },
 ];
 

@@ -59,8 +59,8 @@ pub(super) fn step_fields(s: &State, fields: El) -> El {
             .checked(on)
             .label(format!("{name} ({id})"))
             .child(dot)
-            .child(super::chrome::Cut::Middle.text(name.to_owned()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).grow(1.0).min_w(0.0))
-            .child(super::chrome::Cut::Middle.text(id.to_owned()).font(ty::MONO).color(c.ink_muted))
+            .child(super::chrome::Cut::Middle.text(name).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).grow(1.0).min_w(0.0))
+            .child(super::chrome::Cut::Middle.text(id).font(ty::MONO).color(c.ink_muted))
             .on_press(move |s: &mut State| {
                 if let Some(ImportStep::Choose { selected, .. }) = &mut s.palette.import_step {
                     *selected = index;
@@ -124,7 +124,7 @@ pub(super) fn choose_project(s: &mut State, choices: Vec<(String, String)>) {
 }
 
 fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
-    let project = engine.project.as_ref().ok_or("Open a project first.")?.path.clone();
+    let project = &engine.project.as_ref().ok_or("Open a project first.")?.path;
     let source = std::path::absolute(source).map_err(|error| error.to_string())?;
     if !source.is_file() {
         return Err(format!("No loader can read the specified file: '{}'.", source.display()));

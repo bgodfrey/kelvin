@@ -1,6 +1,6 @@
 # Kelvin site: progress
 
-Kelvin runs at [trykelvin.app](https://trykelvin.app/). Cloudflare Pages project `trykelvin` uses direct uploads. A push to `main` runs the site checks. To publish an approved build, run `pnpm build` in `site`, then `pnpm dlx wrangler@4 pages deploy dist --project-name trykelvin --branch main` from the same directory so Wrangler includes `functions/`.
+Kelvin runs at [trykelvin.app](https://trykelvin.app/). Cloudflare Pages project `trykelvin` uses direct uploads. A push to `main` that changes `site/`, `docs/` or the Site workflow runs the checks, then publishes the build. A failed check publishes nothing. The workflow uses the repository secret `CLOUDFLARE_API_TOKEN`. To publish by hand, run `pnpm build` in `site`, then `pnpm dlx wrangler@4 pages deploy dist --project-name trykelvin --branch main` from the same directory so Wrangler includes `functions/`.
 
 ## Run
 

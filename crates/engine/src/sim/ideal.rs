@@ -7,13 +7,13 @@ use super::model::{Category, ParamInfo};
 use super::types::Type;
 use super::value::{self, ValueType};
 
-fn make_param_info(name: &str, description: &str, unit: &str) -> ParamInfo {
+fn make_param_info(name: &'static str, description: &'static str, unit: &'static str) -> ParamInfo {
     ParamInfo {
-        name: name.to_string(),
+        name: name.into(),
         value_type: ValueType::Float,
-        unit: unit.to_string(),
+        unit: unit.into(),
         category: Category::Principal,
-        description: description.to_string(),
+        description: description.into(),
         ..ParamInfo::default()
     }
 }

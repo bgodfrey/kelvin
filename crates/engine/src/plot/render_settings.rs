@@ -42,15 +42,15 @@ impl Default for RenderSettings {
 
 impl RenderSettings {
     pub fn dash_length(&self, line_width: i32) -> f64 {
-        (self.dash_length_ratio - CORRECTION).max(1.0) * line_width as f64
+        (self.dash_length_ratio - CORRECTION).max(1.0) * f64::from(line_width)
     }
 
     pub fn dot_length(&self, line_width: i32) -> f64 {
-        (1.0 - CORRECTION).max(0.2) * line_width as f64
+        (1.0 - CORRECTION).max(0.2) * f64::from(line_width)
     }
 
     pub fn gap_length(&self, line_width: i32) -> f64 {
-        (self.gap_length_ratio + CORRECTION).max(1.0) * line_width as f64
+        (self.gap_length_ratio + CORRECTION).max(1.0) * f64::from(line_width)
     }
 
     pub fn layer_color(&self, layer: i32) -> Color4d {

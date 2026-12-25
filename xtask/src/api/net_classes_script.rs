@@ -260,7 +260,7 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
         return;
     }
     model.apply(&added, false);
-    send("SetNetClasses (merge, a new class)", set(vec![added.clone()], merge), ok(token, &()));
+    send("SetNetClasses (merge, a new class)", set(vec![added], merge), ok(token, &()));
     send("GetNetClasses (added)", get(), ok(token, &model.list()));
 
     let changed = cp::NetClass {

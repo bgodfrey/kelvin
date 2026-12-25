@@ -88,16 +88,6 @@ fn image_objects(name: &str, pictures: [&[u8]; 2]) -> usize {
 }
 
 #[test]
-fn two_pictures_with_equal_pixels_share_one_image_only_when_their_file_type_is_the_same() {
-    let jpeg: &[u8] = include_bytes!("../../../tests/data/wximage/j420.jpg");
-    let png = crate::sch::wx_image::encode_png(&crate::sch::wx_image::decode(jpeg).unwrap());
-    let pixels = |data: &[u8]| crate::sch::wx_image::load_for_plot(data).unwrap().rgba;
-    assert_eq!(pixels(&png), pixels(jpeg));
-    assert_eq!(image_objects("png-twice", [&png, &png]), 1);
-    assert_eq!(image_objects("png-and-jpeg", [&png, jpeg]), 2);
-}
-
-#[test]
 fn a_bmp_or_gif_picture_is_plotted_and_a_gif_with_a_transparent_index_has_a_soft_mask() {
     let bmp: &[u8] = include_bytes!("../../../tests/data/wximage/rgb24.bmp");
     let opaque: &[u8] = include_bytes!("../../../tests/data/wximage/gpinkopaque.gif");

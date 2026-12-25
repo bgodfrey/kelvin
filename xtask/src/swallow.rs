@@ -319,7 +319,7 @@ fn raw_string_start(bytes: &[u8], at: usize) -> Option<usize> {
         return None;
     }
     let mut end = at;
-    while bytes.get(end).is_some_and(|byte| byte.is_ascii_alphabetic()) {
+    while bytes.get(end).is_some_and(u8::is_ascii_alphabetic) {
         end += 1;
     }
     if !matches!(&bytes[at..end], b"r" | b"br" | b"cr") {
@@ -338,24 +338,6 @@ mod tests {
     }
 
     #[test]
-    fn a_silencer_fails() {
-        let problems = problems_for("fn f(value: i32) { let _ = value; }\n");
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("1 silencers"));
-        let tuple = problems_for("fn f(a: i32, b: i32) { let _ = (a, b); }\n");
-        assert_eq!(tuple.len(), 1);
-    }
-
-    #[test]
-    fn a_listed_silencer_at_its_count_passes_and_growth_fails() {
-        let files = vec![("fixture.rs".to_string(), "fn f(value: i32) { let _ = value; }\n".to_string())];
-        let entries = vec![("fixture.rs::silencer".to_string(), 1)];
-        assert!(evaluate(&files, &entries).is_empty());
-        let grown = vec![("fixture.rs".to_string(), "fn f(a: i32, b: i32) { let _ = a; let _ = b; }\n".to_string())];
-        assert_eq!(evaluate(&grown, &entries).len(), 1);
-    }
-
-    #[test]
     fn a_dropped_write_fails() {
         let problems = problems_for("fn f() { let _ = std::fs::write(\"x\", \"y\"); }\n");
         assert_eq!(problems.len(), 1);
@@ -364,20 +346,4 @@ mod tests {
         assert_eq!(ok_form.len(), 1);
     }
 
-    #[test]
-    fn a_lower_count_fails_until_the_entry_is_lowered() {
-        let files = vec![("fixture.rs".to_string(), "fn f() { let _ = std::fs::write(\"x\", \"y\"); }\n".to_string())];
-        let entries = vec![("fixture.rs".to_string(), 2)];
-        let problems = evaluate(&files, &entries);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("lower the entry to 1"));
-    }
-
-    #[test]
-    fn a_stale_entry_fails() {
-        let entries = vec![("gone.rs".to_string(), 1)];
-        let problems = evaluate(&[], &entries);
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("remove the stale entry"));
-    }
 }

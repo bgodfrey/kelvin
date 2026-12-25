@@ -67,8 +67,8 @@ pub fn watch(s: &mut State) -> bool {
     }
     if started && s.ui.pointer.is_none() {
         let point = s.ui.pointer_held.unwrap_or_else(|| {
-            let viewport = super::canvas(s).viewport();
-            [viewport[0] as f32 / 2.0, viewport[1] as f32 / 2.0]
+            let [width, height] = super::canvas(s).viewport();
+            [width as f32 / 2.0, height as f32 / 2.0]
         });
         super::dispatch(s, super::ToolEvent::Moved(point), &mut rune::Tx::default());
     }
@@ -96,24 +96,24 @@ fn first_point(s: &State) -> Option<V2> {
 }
 
 fn item_box(s: &State, point: [f32; 2]) -> [f32; 4] {
-    let centre = s.tools.snapped.pointer(s).map(|at| super::screen(s, super::editor(s).mirror(s, at))).unwrap_or(point);
-    [centre[0] - 12.0, centre[1] - 12.0, centre[0] + 12.0, centre[1] + 12.0]
+    let [centre_x, centre_y] = s.tools.snapped.pointer(s).map_or(point, |at| super::screen(s, super::editor(s).mirror(s, at)));
+    [centre_x - 12.0, centre_y - 12.0, centre_x + 12.0, centre_y + 12.0]
 }
 
-fn overlaps(a: [f32; 2], size: [f32; 2], b: [f32; 4]) -> bool {
-    a[0] < b[2] && a[0] + size[0] > b[0] && a[1] < b[3] && a[1] + size[1] > b[1]
+fn overlaps([ax, ay]: [f32; 2], [width, height]: [f32; 2], b: [f32; 4]) -> bool {
+    ax < b[2] && ax + width > b[0] && ay < b[3] && ay + height > b[1]
 }
 
 pub fn place(s: &State, point: [f32; 2], size: [f32; 2], viewport: [f64; 2]) -> [f32; 2] {
     let from = first_point(s).map(|at| super::screen(s, super::editor(s).mirror(s, at)));
-    let (right, below) = from.map_or((true, true), |from| (point[0] >= from[0], point[1] >= from[1]));
-    let room = [(viewport[0] as f32 - size[0] - EDGE).max(EDGE), (viewport[1] as f32 - size[1] - crate::shell::frame::ABOVE_PALETTE).max(EDGE)];
+    let (right, below) = from.map_or((true, true), |[from_x, from_y]| (point[0] >= from_x, point[1] >= from_y));
+    let [room_x, room_y] = [(viewport[0] as f32 - size[0] - EDGE).max(EDGE), (viewport[1] as f32 - size[1] - crate::shell::frame::ABOVE_PALETTE).max(EDGE)];
     let kept = item_box(s, point);
     let mut fallback: Option<[f32; 2]> = None;
     for (r, b) in [(right, below), (!right, below), (right, !below), (!right, !below)] {
         let x = if r { point[0] + OFFSET[0] } else { point[0] - OFFSET[0] - size[0] };
         let y = if b { point[1] + OFFSET[1] } else { point[1] - OFFSET[1] - size[1] };
-        let at = [x.clamp(EDGE, room[0]), y.clamp(EDGE, room[1])];
+        let at = [x.clamp(EDGE, room_x), y.clamp(EDGE, room_y)];
         if fallback.is_none() {
             fallback = Some(at);
         }
@@ -128,10 +128,15 @@ pub fn view(s: &State) -> Option<El> {
     if s.chooser.is_some() || s.palette.menu.is_some() || (s.ui.view == crate::shell::View::Board && s.tools.via_nets.is_some()) || matches!(&s.tools.active, Some(Active::Route(r)) if r.hud_shown()) {
         return None;
     }
-    if s.ui.view == crate::shell::View::Board && s.net.is_some() && matches!(s.tools.active, None | Some(Active::HighlightNets | Active::Route(_))) {
+    let blocked = match &s.tools.active {
+        Some(Active::Route(r)) => r.blocked(),
+        _ => None,
+    };
+    if blocked.is_none() && s.ui.view == crate::shell::View::Board && s.net.is_some() && matches!(s.tools.active, None | Some(Active::HighlightNets | Active::Route(_))) {
         return super::route_hud::legend(s);
     }
     let words = match &s.tools.active {
+        _ if blocked.is_some() => blocked?.to_owned(),
         Some(Active::Meander(m)) if s.palette.form.is_none() => super::meander::pointer_hint(m)?.to_owned(),
         _ => shown(s)?,
     };
@@ -147,7 +152,7 @@ pub fn view(s: &State) -> Option<El> {
         let [x, y] = place(s, point, [w, space::CONTROL], viewport);
         let c = &s.theme.c;
         return Some(chrome::pill(c).key("tool-hint").pin(Some(x), Some(y), None, None).max_w(w).px(space::ROW_PAD)
-            .child(text(words.clone()).font(ty::LABEL).color(c.ink).min_w(0.0).shrink().truncate().help_when_truncated(words)));
+            .child(text(&words).font(ty::LABEL).color(c.ink).min_w(0.0).shrink().truncate().help_when_truncated(words)));
     }
     let size = [words.chars().count() as f32 * CHAR_WIDTH + PAD, space::CONTROL];
     let [x, y] = place(s, point, size, canvas(s).viewport());

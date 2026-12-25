@@ -100,7 +100,7 @@ pub fn output(s: &State, form: &Form, field: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .border(if form.alerts[field] == Alert::None { 0.0 } else { 1.5 }, alert_edge(form, field, c).1)
-        .child(text(value.clone()).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(value.clone()));
+        .child(text(&value).font(ty::FIGURE).color(c.ink).truncate().help_when_truncated(&value));
     if value.is_empty() {
         return cell;
     }
@@ -111,7 +111,7 @@ pub fn output(s: &State, form: &Form, field: usize) -> El {
         .hover(c.hover)
         .press(c.pressed)
         .motion(motion::FAST)
-        .on_press_tx(move |_: &mut State, tx| tx.copy(shown.clone()))
+        .on_press_tx(move |_: &mut State, tx| tx.copy(&shown))
 }
 
 fn unit_cell(s: &State, calculator: &Calculator, form: &Form, field: usize) -> El {
@@ -265,7 +265,7 @@ pub fn copy_button(s: &State, label: &str, content: String) -> El {
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
         .role("button")
-        .on_press_tx(move |_: &mut State, tx| tx.copy(content.clone()))
+        .on_press_tx(move |_: &mut State, tx| tx.copy(&content))
         .child(text(label.to_owned()).font(ty::LABEL_STRONG).color(c.ink))
 }
 

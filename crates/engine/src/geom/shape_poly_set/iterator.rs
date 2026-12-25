@@ -27,7 +27,7 @@ impl PolyIterator {
             return false;
         }
         let current_polygon = poly.cpolygon(self.current_polygon);
-        (self.current_contour as i64) < current_polygon.len() as i64 - 1
+        i64::from(self.current_contour) < current_polygon.len() as i64 - 1
             || self.current_vertex < current_polygon[self.current_contour as usize].point_count()
     }
 

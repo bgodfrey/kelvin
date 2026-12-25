@@ -165,7 +165,7 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     let fields: Vec<&str> = FIELDS.iter().filter(|(control, _)| on(values, control)).map(|(_, name)| *name).collect();
     let mut fields = fields;
-    let named: Vec<&str> = values.get("user_field_names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let named = values.get("user_field_names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     fields.extend(named);
     args.insert("fields".into(), json!(fields));
     args.extend(given(values, OPTIONS));

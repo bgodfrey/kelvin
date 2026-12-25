@@ -3,11 +3,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use super::binary_parser::{AltiumBinaryParser, AltiumCompoundFile};
 use super::compound_file_reader::CfbEntry;
 use super::parser_pcb::AModel;
 use super::props_utils::{read_string, read_unicode_string};
-use super::AltiumError;
 
 #[derive(Debug, Clone)]
 pub struct NoCaseMap<V> {
@@ -67,7 +67,7 @@ pub struct AltiumPcbCompoundFile {
 }
 
 impl AltiumPcbCompoundFile {
-    pub fn open(path: &Path) -> Result<AltiumPcbCompoundFile, AltiumError> {
+    pub fn open(path: &Path) -> Result<AltiumPcbCompoundFile, IoError> {
         Ok(AltiumPcbCompoundFile::new(AltiumCompoundFile::open(path)?))
     }
 
@@ -80,14 +80,14 @@ impl AltiumPcbCompoundFile {
         }
     }
 
-    pub fn list_lib_footprints(&mut self) -> Result<NoCaseMap<String>, AltiumError> {
+    pub fn list_lib_footprints(&mut self) -> Result<NoCaseMap<String>, IoError> {
         if self.lib_footprint_dir_name_cache.is_empty() {
             self.cache_lib_footprint_names()?;
         }
         Ok(self.lib_footprint_dir_name_cache.clone())
     }
 
-    pub fn find_lib_footprint_dir_name(&mut self, fp_unicode_name: &str) -> Result<Option<(String, CfbEntry)>, AltiumError> {
+    pub fn find_lib_footprint_dir_name(&mut self, fp_unicode_name: &str) -> Result<Option<(String, CfbEntry)>, IoError> {
         if self.lib_footprint_name_cache.is_empty() {
             self.cache_lib_footprint_names()?;
         }
@@ -98,7 +98,7 @@ impl AltiumPcbCompoundFile {
         self.lib_models_cache.get(model_name).map(|(_, value)| value)
     }
 
-    fn cache_lib_footprint_names(&mut self) -> Result<(), AltiumError> {
+    fn cache_lib_footprint_names(&mut self) -> Result<(), IoError> {
         self.lib_footprint_dir_name_cache.clear();
         self.lib_footprint_name_cache.clear();
         let reader = &self.file.reader;
@@ -135,7 +135,7 @@ impl AltiumPcbCompoundFile {
         Ok(())
     }
 
-    pub fn cache_lib_models(&mut self) -> Result<bool, AltiumError> {
+    pub fn cache_lib_models(&mut self) -> Result<bool, IoError> {
         if !self.lib_models_cache.is_empty() {
             return Ok(false);
         }

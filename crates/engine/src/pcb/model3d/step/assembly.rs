@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use truck_stepio::r#in::ruststep::ast::{EntityInstance, Parameter, Record};
 
+use crate::geom::xyz::{cross, dot, length, sub};
+
 use super::records::{arguments, entities, entity, number, simple_records};
 
 pub type Matrix = [[f64; 4]; 3];
@@ -27,16 +29,8 @@ fn vector(records: &HashMap<u64, &Record>, parameter: Option<&Parameter>) -> Opt
 }
 
 fn normalised(v: [f64; 3]) -> Option<[f64; 3]> {
-    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    (length > 1e-12).then(|| v.map(|c| c / length))
-}
-
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    let norm = length(v);
+    (norm > 1e-12).then(|| v.map(|c| c / norm))
 }
 
 fn axis_placement(records: &HashMap<u64, &Record>, id: u64) -> Option<Matrix> {
@@ -46,9 +40,9 @@ fn axis_placement(records: &HashMap<u64, &Record>, id: u64) -> Option<Matrix> {
     let z = normalised(vector(records, arguments.get(2)).unwrap_or([0.0, 0.0, 1.0]))?;
     let hint = vector(records, arguments.get(3)).unwrap_or(if z[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] });
     let along = dot(hint, z);
-    let x = normalised([hint[0] - along * z[0], hint[1] - along * z[1], hint[2] - along * z[2]])?;
+    let x = normalised(sub(hint, z.map(|c| along * c)))?;
     let y = cross(z, x);
-    Some([[x[0], y[0], z[0], origin[0]], [x[1], y[1], z[1], origin[1]], [x[2], y[2], z[2], origin[2]]])
+    Some(std::array::from_fn(|row| [x[row], y[row], z[row], origin[row]]))
 }
 
 fn assembly_first(instances: &[EntityInstance], records: &HashMap<u64, &Record>) -> HashSet<u64> {
@@ -101,7 +95,7 @@ fn inverse(m: &Matrix) -> Matrix {
 }
 
 pub fn apply(m: &Matrix, p: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|row| m[row][0] * p[0] + m[row][1] * p[1] + m[row][2] * p[2] + m[row][3])
+    m.map(|[x, y, z, offset]| dot([x, y, z], p) + offset)
 }
 
 impl Placements {

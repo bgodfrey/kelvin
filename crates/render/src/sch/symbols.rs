@@ -197,7 +197,7 @@ fn symbol_pin_links(symbol: &Symbol, lib: &LibSymbol) -> HashMap<usize, usize> {
             None => unassigned.push(k),
         }
     }
-    let mut reuse = (0..symbol.pins.len()).filter(|&i| !taken[i]).collect::<Vec<_>>().into_iter();
+    let mut reuse = (0..symbol.pins.len()).filter(|&i| !taken[i]);
     for k in unassigned {
         if let Some(i) = reuse.next() {
             links.insert(k, i);
@@ -336,7 +336,7 @@ impl Painter<'_> {
                             let symbol_pin = &symbol.pins[i];
                             placed_pin.uuid = symbol_pin.uuid;
                             let alt = (!symbol_pin.alt.is_empty()).then(|| pin.alternates.get(&symbol_pin.alt)).flatten();
-                            let shown_name = if symbol_pin.alt.is_empty() { pin.name.clone() } else { symbol_pin.alt.clone() };
+                            let shown_name = if symbol_pin.alt.is_empty() { &pin.name } else { &symbol_pin.alt };
                             placed_pin.pin.name = self.sheet.expand(&shown_name, owner, 0);
                             if let Some(alt) = alt {
                                 placed_pin.kind = alt.kind;

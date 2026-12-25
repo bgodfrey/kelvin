@@ -36,8 +36,8 @@ pub fn view(p: &Preferences, c: &Colors) -> El {
                 let (package, repository) = label.split_once(" \u{2014} ").unwrap_or((label, ""));
                 row().min_h(space::ROW_H).items_center().gap(space::ROW_PAD)
                     .child(icon(&glyphs::CHECK, step::S3).color(c.ink).label("Installed").help("Installed"))
-                    .child(text(package.to_owned()).font(ty::LABEL_STRONG).color(c.ink).grow(1.0).min_w(0.0).wrap())
-                    .child(text(repository.to_owned()).font(ty::LABEL).color(c.ink_muted).shrink().wrap())
+                    .child(text(package).font(ty::LABEL_STRONG).color(c.ink).grow(1.0).min_w(0.0).wrap())
+                    .child(text(repository).font(ty::LABEL).color(c.ink_muted).shrink().wrap())
             })));
             "Manage data sources…"
         }

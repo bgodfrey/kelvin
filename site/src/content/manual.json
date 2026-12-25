@@ -20,6 +20,11 @@
     "sub": "Place, route, fill, tune"
   },
   {
+    "href": "/manual/3d/",
+    "label": "3D view",
+    "sub": "Studio stills and lighting"
+  },
+  {
     "href": "/manual/checks/",
     "label": "Checks",
     "sub": "DRC, ERC and parity"

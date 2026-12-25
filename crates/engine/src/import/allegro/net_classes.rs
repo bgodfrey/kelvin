@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use crate::io_error::IoError;
 use crate::pcb::net_settings::NetSettings;
 use crate::pcb::netclass::{NetClass, Param, DEFAULT};
 
@@ -66,7 +67,7 @@ impl<'a> Builder<'a> {
             chain.push(object);
             let next = object.primary_next();
             if !visited.insert(next) {
-                return Err(format!("Detected loop in DB_REF_CHAIN at key {next:#010x} for m_FieldsChain"));
+                return Err(IoError::new(format!("Detected loop in DB_REF_CHAIN at key {next:#010x} for m_FieldsChain")));
             }
             if next == tail || next == 0 {
                 break;
@@ -84,7 +85,7 @@ impl<'a> Builder<'a> {
         let Some(field) = self.net_field(block, net, FIELD_MIN_LINE_WIDTH)? else { return Ok(None) };
         match field_value(field) {
             FieldValue::Word(word) => Ok(Some(word as i32)),
-            FieldValue::Text(_) => Err(format!("FIELD code {FIELD_MIN_LINE_WIDTH:#04x} is not an integer (subtype: {:#04x} )", data_as!(field, Field).sub_type)),
+            FieldValue::Text(_) => Err(IoError::new(format!("FIELD code {FIELD_MIN_LINE_WIDTH:#04x} is not an integer (subtype: {:#04x} )", data_as!(field, Field).sub_type))),
         }
     }
 
@@ -127,8 +128,8 @@ impl<'a> Builder<'a> {
             index += 1;
             let Some(record) = constraint_set.data_b.first() else { continue };
             let mut fields = [0i32; 14];
-            for (field, bytes) in fields.iter_mut().zip(record.chunks_exact(4)) {
-                *field = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            for (field, &bytes) in fields.iter_mut().zip(record.as_chunks().0) {
+                *field = i32::from_le_bytes(bytes);
             }
             let (line_width, clearance) = if is_v172_plus { (self.scale_int(fields[1]), self.scale_int(fields[4])) } else { (self.scale_int(fields[0]), self.scale_int(fields[1])) };
             let definition = ConstraintSetDefinition { line_width, clearance, diff_pair_gap: self.scale_int(fields[7]) };

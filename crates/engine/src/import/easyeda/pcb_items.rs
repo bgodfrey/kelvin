@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/easyeda/pcb_io_easyeda_parser.cpp: the arc, 3D model, text and pad records.
 
 use std::collections::BTreeMap;
+use crate::io_error::IoError;
 use crate::font::strings::{escape_string, EscapeContext};
 use crate::geom::eda_angle::EdaAngle as GeomAngle;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -17,7 +18,6 @@ use crate::pcb::trigo::{EdaAngle, ANGLE_0, ANGLE_180};
 use crate::pcb::units::format_g;
 use super::base::{at, convert, read_number, transform_text_to_baseline, wx_split};
 use super::common::unescape_html;
-use super::IoError;
 use super::pcb_parser::*;
 
 impl PcbParser {
@@ -38,14 +38,15 @@ impl PcbParser {
                 read_number(&data, &mut pos, &mut y);
                 arc_start = V2D::new(convert(&x)?, convert(&y)?);
             } else if sym == 'A' {
-                let mut fields: [String; 7] = Default::default();
-                for field in &mut fields {
-                    read_number(&data, &mut pos, field);
-                }
-                is_far = fields[3] == "1";
-                cw = fields[4] == "1";
-                rad = V2D::new(convert(&fields[0])?, convert(&fields[1])?);
-                arc_end = V2D::new(convert(&fields[5])?, convert(&fields[6])?);
+                let [rad_x, rad_y, _, far, clockwise, end_x, end_y]: [String; 7] = std::array::from_fn(|_| {
+                    let mut field = String::new();
+                    read_number(&data, &mut pos, &mut field);
+                    field
+                });
+                is_far = far == "1";
+                cw = clockwise == "1";
+                rad = V2D::new(convert(&rad_x)?, convert(&rad_y)?);
+                arc_end = V2D::new(convert(&end_x)?, convert(&end_y)?);
             }
             if pos >= data.len() {
                 break;
@@ -65,7 +66,7 @@ impl PcbParser {
         if c_etype != "outline3D" {
             return Ok(());
         }
-        let mut offset = [0.0f64; 3];
+        let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
         let mut rotation = [0.0f64; 3];
 
         if let Some(uuid) = get("uuid") {
@@ -78,39 +79,27 @@ impl PcbParser {
             add_hidden_user_field(footprint, MODEL_SIZE_KEY, &format!("{} {}", format_g(fit_x, 6), format_g(fit_y, 6)));
         }
         if let Some(origin) = get("c_origin") {
-            let parts = wx_split(origin, ',');
-            if parts.len() == 2 {
-                let pos = V2D::new(convert(parts[0].trim())?, convert(parts[1].trim())?);
-                let rel = self.base.rel_pos(pos);
-                offset[0] = -iu_to_mm(rel.x);
-                offset[1] = -iu_to_mm(rel.y);
-                let (mut x, mut y) = (offset[0], offset[1]);
+            if let [origin_x, origin_y] = wx_split(origin, ',').as_slice() {
+                let rel = self.base.rel_pos(V2D::new(convert(origin_x.trim())?, convert(origin_y.trim())?));
+                (x, y) = (-iu_to_mm(rel.x), -iu_to_mm(rel.y));
                 rotate_point_d(&mut x, &mut y, -footprint.orient);
-                offset[0] = x;
-                offset[1] = y;
             }
         }
-        if let Some(z) = get("z") {
-            offset[2] = iu_to_mm(self.base.scale_size(convert(z.trim())?));
+        if let Some(height) = get("z") {
+            z = iu_to_mm(self.base.scale_size(convert(height.trim())?));
         }
         if let Some(c_rotation) = get("c_rotation") {
-            let parts = wx_split(c_rotation, ',');
-            if parts.len() == 3 {
-                rotation[0] = -convert(parts[0].trim())?;
-                rotation[1] = -convert(parts[1].trim())?;
-                rotation[2] = -convert(parts[2].trim())? + footprint.orient.degrees();
+            if let [turn_x, turn_y, turn_z] = wx_split(c_rotation, ',').as_slice() {
+                rotation = [-convert(turn_x.trim())?, -convert(turn_y.trim())?, -convert(turn_z.trim())? + footprint.orient.degrees()];
             }
         }
         if footprint.layer == B_CU {
             rotation[2] = 180.0 - rotation[2];
-            let (mut x, mut y) = (offset[0], offset[1]);
             rotate_point_d(&mut x, &mut y, ANGLE_180);
-            offset[0] = x;
-            offset[1] = y;
         }
         footprint.models.push(Model3d {
             filename: format!("{kicad_model_prefix}{}.step", escape_string(title, EscapeContext::Filename)),
-            offset,
+            offset: [x, y, z],
             scale: [1.0; 3],
             rotation,
             opacity: 1.0,
@@ -269,13 +258,13 @@ impl PcbParser {
             if hole_l > 0.0 {
                 pad.padstack.drill.shape = DrillShape::Oblong;
                 pad.padstack.drill.size = if size.x < size.y {
-                    V2::new(hole_d as i32, hole_l as i32)
+                    V2D::new(hole_d, hole_l).to_v2()
                 } else {
-                    V2::new(hole_l as i32, hole_d as i32)
+                    V2D::new(hole_l, hole_d).to_v2()
                 };
             } else {
                 pad.padstack.drill.shape = DrillShape::Circle;
-                pad.padstack.drill.size = V2::new(hole_d as i32, hole_d as i32);
+                pad.padstack.drill.size = V2D::new(hole_d, hole_d).to_v2();
             }
         }
         let paste_exp = at(arr, 17);

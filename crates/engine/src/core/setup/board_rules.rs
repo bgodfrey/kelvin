@@ -194,7 +194,7 @@ fn object<'a>(args: &'a Args, name: &str, known: &[&str]) -> Result<Option<&'a M
     match args.opt_json(name) {
         None | Some(Value::Null) => Ok(None),
         Some(value @ Value::Object(given)) => refuse_unknown(value, known, name).map(|()| Some(given)),
-        Some(_) => Err(CommandError::argument(name, "the value is an object".to_string())),
+        Some(_) => Err(CommandError::bad_argument(name, "the value is an object")),
     }
 }
 
@@ -428,7 +428,7 @@ fn tuning_patterns_set(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
             None => {}
             Some(Some("chamfer")) => meander.fillet = false,
             Some(Some("fillet")) => meander.fillet = true,
-            Some(_) => return Err(CommandError::argument(name, "corner_style is chamfer or fillet".to_string())),
+            Some(_) => return Err(CommandError::bad_argument(name, "corner_style is chamfer or fillet")),
         }
         set_if_given(&mut meander.corner_radius_percentage, whole(given, name, "corner_radius_percentage", "a whole number of percent")?);
         set_if_given(&mut meander.single_sided, flag(given, name, "single_sided")?);
@@ -495,7 +495,7 @@ pub const FORMATTING: CommandDef = CommandDef {
 fn formatting_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ratio = |name: &str| match args.opt_json(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(value) => value.as_f64().map(Some).ok_or_else(|| CommandError::argument(name, "the ratio is a number".to_string())),
+        Some(value) => value.as_f64().map(Some).ok_or_else(|| CommandError::bad_argument(name, "the ratio is a number")),
     };
     let (dash, gap) = (ratio("dash_ratio")?, ratio("gap_ratio")?);
     commit.edit_board_settings(|settings| {
@@ -556,7 +556,7 @@ pub const MASK_PASTE: CommandDef = CommandDef {
 fn mask_paste_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ratio = match args.opt_json("solder_paste_margin_ratio") {
         None | Some(Value::Null) => None,
-        Some(value) => Some(value.as_f64().ok_or_else(|| CommandError::argument("solder_paste_margin_ratio", "the ratio is a number".to_string()))?),
+        Some(value) => Some(value.as_f64().ok_or_else(|| CommandError::bad_argument("solder_paste_margin_ratio", "the ratio is a number"))?),
     };
     let int = |name: &str| args.opt_length(name);
     commit.edit_board_settings(|settings| {

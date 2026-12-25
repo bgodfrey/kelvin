@@ -128,7 +128,7 @@ pub fn plot_field_text(
         FieldOwner::LibSymbol(_) => text_pos = transform_coordinate(transform, text_pos) + offset,
         FieldOwner::Label(label) => {
             if label.kind == crate::sch::label::LabelKind::Global {
-                text_pos = text_pos + super::label::schematic_text_offset(label, ctx);
+                text_pos += super::label::schematic_text_offset(label, ctx);
             } else if label.kind == crate::sch::label::LabelKind::Directive {
                 let net_class = ctx.net_class(label.uuid);
                 if net_class.color != Color4d::UNSPECIFIED && color_mode {

@@ -64,8 +64,8 @@ impl Renderer {
             self.changed = true;
             queue.write_buffer(&self.moved, 0, bytemuck::cast_slice(&[by.x, by.y, i32::from(by != V2::ZERO), 0]));
         }
-        for (i, (lo, hi)) in scene.moving_points() {
-            if let Some(layer) = self.layers.get_mut(i as usize) {
+        for (layer, (lo, hi)) in scene.moving_points() {
+            if let Some(layer) = self.layers.get_mut(layer.index()) {
                 layer.extent = layer.extent.add([lo.x, lo.y]).add([hi.x, hi.y]);
             }
         }
@@ -139,12 +139,12 @@ impl Renderer {
             layer.tinted = !palette.is_empty();
         }
         if grew_prims || grew_tris || grew_palette {
-            layer.bind = layer_bind(device, &self.layer_layout, [&layer.prims, &layer.tris, &layer.palette, &layer.pages]);
+            layer.bind = layer_bind(device, &self.pipelines.layer_layout, [&layer.prims, &layer.tris, &layer.palette, &layer.pages]);
         }
         layer.prim_count = prims.len().min(prim_room) as u32;
         layer.tri_count = tris.len().min(tri_room) as u32;
         if !sorted || grew_prims {
-            layer.lean.sort(device, queue, &self.list_layout, &prims[..layer.prim_count as usize]);
+            layer.lean.sort(device, queue, &self.pipelines.list_layout, &prims[..layer.prim_count as usize]);
         }
         if prims.len() > prim_room || tris.len() > tri_room {
             let room = if prims.len() > prim_room { prim_room } else { tri_room };
@@ -160,8 +160,8 @@ impl Renderer {
             let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
             let pages = Grown::empty(&self.empty, "kelvin pages", 16, self.max_binding);
             let chunks = Chunks::default();
-            let bind = layer_bind(device, &self.layer_layout, [&prims, &tris, &palette, &pages]);
-            let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
+            let bind = layer_bind(device, &self.pipelines.layer_layout, [&prims, &tris, &palette, &pages]);
+            let lean = Lists::new(device, &self.pipelines.list_layout, self.max_binding, &self.empty);
             self.layers.push(LayerBuffers { prims, tris, palette, pages, chunks, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }
     }
@@ -194,7 +194,7 @@ impl Renderer {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("kelvin image"),
-            layout: &self.image_layout,
+            layout: &self.pipelines.image_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: quad.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },

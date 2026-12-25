@@ -205,7 +205,7 @@ impl Fabmaster {
         let seg_layer = self.get_layer(&seg.layer);
         let layer = if is_pcb_layer(seg_layer) { seg_layer } else { DWGS_USER };
         let default_stroke = Stroke::new(line_thickness(layer), LineStyle::Default);
-        let solid_or_default = |width: i32| if width == 0 { default_stroke.clone() } else { Stroke::new(width, LineStyle::Solid) };
+        let solid_or_default = |width: i32| if width == 0 { default_stroke } else { Stroke::new(width, LineStyle::Solid) };
         let mirror_y = |point: V2| if src.mirror { V2::new(point.x, 2 * src.y - point.y) } else { point };
         let side_layer = if src.mirror { opposites.flip(layer) } else { layer };
         match &seg.shape {
@@ -261,7 +261,7 @@ impl Fabmaster {
                 rect.set_layer(side_layer);
                 rect.base.start = mirror_y(V2::new(seg.start_x, seg.start_y));
                 rect.base.end = mirror_y(V2::new(*end_x, *end_y));
-                rect.base.stroke = default_stroke.clone();
+                rect.base.stroke = default_stroke;
                 fp.drawings.push(Drawing::Shape(rect));
             }
             GraphicShape::Text(gtext) => {

@@ -30,18 +30,18 @@ fn variants(send: &mut impl FnMut(&str, Vec<u8>, ApiResponse), document: &ct::Do
         document: Some(document.clone()),
         variants: list.iter().map(|(name, description)| ct::DesignVariant { name: name.clone(), description: description.clone() }).collect(),
     };
-    let current = |name: Option<&str>| cmd::CurrentVariantResponse { name: name.map(str::to_string) };
+    let current = |name: Option<&str>| cmd::CurrentVariantResponse { name: name.map(str::to_owned) };
     let invalid = |name: &str| error(token, ApiStatusCode::AsBadRequest, &format!("'{name}' is not a valid variant name"));
     let missing = |name: &str| error(token, ApiStatusCode::AsBadRequest, &format!("no variant named '{name}' exists"));
     let exists = |name: &str| error(token, ApiStatusCode::AsBadRequest, &format!("a variant named '{name}' already exists"));
     let elsewhere = error(token, ApiStatusCode::AsBadRequest, "the requested document other.kicad_pcb is not open");
     let get = || request(token, &cmd::GetVariants { document: Some(document.clone()) });
     let get_current = || request(token, &cmd::GetCurrentVariant { document: Some(document.clone()) });
-    let add = |name: &str, description: Option<&str>| request(token, &cmd::AddVariant { document: Some(document.clone()), name: name.to_string(), description: description.map(str::to_string) });
-    let set_current = |name: Option<&str>| request(token, &cmd::SetCurrentVariant { document: Some(document.clone()), name: name.map(str::to_string) });
+    let add = |name: &str, description: Option<&str>| request(token, &cmd::AddVariant { document: Some(document.clone()), name: name.to_string(), description: description.map(str::to_owned) });
+    let set_current = |name: Option<&str>| request(token, &cmd::SetCurrentVariant { document: Some(document.clone()), name: name.map(str::to_owned) });
     let describe = |name: &str, description: &str| request(token, &cmd::SetVariantDescription { document: Some(document.clone()), name: name.to_string(), description: description.to_string() });
     let copy = |from: &str, to: &str, description: Option<&str>| {
-        request(token, &cmd::CopyVariant { document: Some(document.clone()), old_name: from.to_string(), new_name: to.to_string(), new_description: description.map(str::to_string) })
+        request(token, &cmd::CopyVariant { document: Some(document.clone()), old_name: from.to_string(), new_name: to.to_string(), new_description: description.map(str::to_owned) })
     };
     let rename = |from: &str, to: &str| request(token, &cmd::RenameVariant { document: Some(document.clone()), old_name: from.to_string(), new_name: to.to_string() });
     let delete = |name: &str| request(token, &cmd::DeleteVariant { document: Some(document.clone()), name: name.to_string() });

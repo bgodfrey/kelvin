@@ -87,7 +87,7 @@ impl Padstack {
                 drill.start = side_layer(top);
                 drill.shape = DrillShape::Circle;
                 if drill.size.x <= 0 {
-                    drill.size = V2 { x: (main_size.x as f64 * 1.1) as i32, y: (main_size.y as f64 * 1.1) as i32 };
+                    drill.size = V2 { x: (f64::from(main_size.x) * 1.1) as i32, y: (f64::from(main_size.y) * 1.1) as i32 };
                 }
             } else {
                 self.clear_backdrill_side(top);

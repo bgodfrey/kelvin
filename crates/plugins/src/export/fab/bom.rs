@@ -13,9 +13,9 @@ const BUILT_IN_FIELDS: [&str; 6] = ["Reference", "Value", "Footprint", "Datashee
 
 pub(super) fn export(schematic: &Path, output: &Path, chosen: &[String], variant: &str) -> Option<JobOutcome> {
     let mut fields: Vec<String> = chosen.to_vec();
-    let mut group_by: Vec<String> = PLAIN_BOM_GROUP_BY.iter().map(|field| field.to_string()).collect();
+    let mut group_by: Vec<String> = PLAIN_BOM_GROUP_BY.iter().map(std::string::ToString::to_string).collect();
     if fields.is_empty() {
-        fields = PLAIN_BOM_FIELDS.iter().map(|field| field.to_string()).collect();
+        fields = PLAIN_BOM_FIELDS.iter().map(std::string::ToString::to_string).collect();
     } else {
         group_by.extend(chosen.iter().filter(|name| !matches!(name.as_str(), "Reference" | "${QUANTITY}")).cloned());
         fields.extend(PLAIN_BOM_GROUP_BY.iter().filter(|&&needed| !chosen.iter().any(|name| name == needed)).map(|hidden| format!("__{hidden}")));
@@ -23,14 +23,14 @@ pub(super) fn export(schematic: &Path, output: &Path, chosen: &[String], variant
     let mut bom = ExportSchBom::default();
     bom.filename = schematic.to_string_lossy().into_owned();
     bom.base.set_configured_output_path(&output.display().to_string());
-    bom.field_delimiter = ",".to_string();
-    bom.string_delimiter = "\"".to_string();
-    bom.ref_delimiter = ",".to_string();
+    bom.field_delimiter = ",".to_owned();
+    bom.string_delimiter = "\"".to_owned();
+    bom.ref_delimiter = ",".to_owned();
     bom.ref_range_delimiter = String::new();
     bom.fields_ordered = fields;
     bom.fields_labels = Vec::new();
     bom.fields_group_by = group_by;
-    bom.sort_field = "Reference".to_string();
+    bom.sort_field = "Reference".to_owned();
     bom.sort_asc = true;
     bom.group_symbols = true;
     bom.exclude_dnp = !chosen.is_empty();
@@ -42,10 +42,10 @@ pub(super) fn export(schematic: &Path, output: &Path, chosen: &[String], variant
 
 pub(crate) fn refused_columns(engine: &Engine, chosen: &[String]) -> Option<String> {
     if chosen.first().is_none_or(|name| name != "Reference") {
-        return Some("bom_fields starts with \"Reference\"".to_string());
+        return Some("bom_fields starts with \"Reference\"".to_owned());
     }
     let Some(schematic) = engine.design().schematic.as_ref() else {
-        return Some("bom_fields needs the schematic of the board".to_string());
+        return Some("bom_fields needs the schematic of the board".to_owned());
     };
     let own: BTreeSet<String> = schematic
         .screens
@@ -57,7 +57,7 @@ pub(crate) fn refused_columns(engine: &Engine, chosen: &[String]) -> Option<Stri
         })
         .flatten()
         .filter(|field| !field.private)
-        .map(|field| field.display_name())
+        .map(|field| field.display_name().into_owned())
         .collect();
     let mut seen = BTreeSet::new();
     for name in chosen {
@@ -73,9 +73,9 @@ pub(crate) fn refused_columns(engine: &Engine, chosen: &[String]) -> Option<Stri
 }
 
 pub(crate) fn column_problems(text: &str, chosen: &[String], references: &[String]) -> Vec<String> {
-    let labels = chosen.iter().map(|name| name.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).unwrap_or(name).to_string()).collect();
+    let labels = chosen.iter().map(|name| name.strip_prefix("${").and_then(|rest| rest.strip_suffix('}')).unwrap_or(name).to_owned()).collect();
     if !text.starts_with(&write_lines(&[labels])) {
-        return vec!["bom.csv does not start with the columns in bom_fields".to_string()];
+        return vec!["bom.csv does not start with the columns in bom_fields".to_owned()];
     }
     let rows = auto_decode_csv(text).unwrap_or_default();
     let listed: BTreeSet<&str> = rows.iter().skip(1).filter_map(|row| row.first()).flat_map(|cell| cell.split(',')).collect();

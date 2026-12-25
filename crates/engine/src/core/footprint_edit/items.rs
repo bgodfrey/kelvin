@@ -20,6 +20,7 @@ use crate::pcb::zone::Zone;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
+use super::super::design::DocId;
 use crate::pcb::board::Board;
 
 use super::super::pcb_edit;
@@ -249,7 +250,7 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = footprint_document(commit.design(), args.text("document"))?;
     let parsed = parse_children(args.text("text"))?;
     if super::children(&parsed).is_empty() {
-        return Err(CommandError::argument("text", "the text holds no item".to_string()));
+        return Err(CommandError::bad_argument("text", "the text holds no item"));
     }
     modify_footprint(commit, doc, |footprint| {
         for field in parsed.fields {
@@ -341,6 +342,22 @@ pub(super) fn move_child(child: ChildMut, delta: V2) {
     }
 }
 
+pub(in crate::core) fn place_child(commit: &mut Commit, doc: DocId, id: Kiid, across: bool, to: i32) -> Result<(), CommandError> {
+    modify_footprint(commit, doc, |footprint| {
+        let child = child_mut(footprint, id).ok_or(CommandError::UnknownItem(id))?;
+        let at = match &child {
+            ChildMut::Field(field) => Some(field.text.base.pos),
+            ChildMut::Pad(pad) => Some(pad.pos),
+            ChildMut::Point(point) => Some(point.pos),
+            ChildMut::Drawing(drawing) => pcb_item::position(BoardItem::Drawing((*drawing).clone()).as_ref()),
+            ChildMut::Zone(_) | ChildMut::Group(_) => None,
+        };
+        let at = at.ok_or_else(|| CommandError::Refused(format!("{id} has no position of its own; move it with footprint_item.move and dx, dy")))?;
+        move_child(child, if across { V2::new(to - at.x, 0) } else { V2::new(0, to - at.y) });
+        Ok(())
+    })
+}
+
 fn item_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = children_document(commit.design(), args.ids("ids"))?;
     modify_footprint(commit, doc, |footprint| {
@@ -354,7 +371,7 @@ fn item_group(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
         if members.len() < 2 {
-            return Err(CommandError::argument("ids", "a group needs two items that can be grouped".to_string()));
+            return Err(CommandError::bad_argument("ids", "a group needs two items that can be grouped"));
         }
         for group in &mut footprint.groups {
             group.members.retain(|member| !members.contains(member));
@@ -424,10 +441,10 @@ fn as_board_item(child: ChildMut, run: impl FnOnce(&mut BoardItem)) {
 
 fn centre(footprint: &Footprint, args: &Args, at_center: bool) -> Result<V2, CommandError> {
     if let Some([x, y]) = args.opt_point("center") {
-        let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::argument("center", "the point is out of range".to_string()));
+        let coordinate = |value: i64| i32::try_from(value).map_err(|_| CommandError::bad_argument("center", "the point is out of range"));
         return Ok(V2::new(coordinate(x)?, coordinate(y)?));
     }
-    let needs = || CommandError::argument("center", "several items or a group need a center".to_string());
+    let needs = || CommandError::bad_argument("center", "several items or a group need a center");
     let [id] = args.ids("ids") else { return Err(needs()) };
     let child = super::children(footprint).into_iter().find(|(child, _)| child == id).map(|(_, child)| child);
     match child {

@@ -70,7 +70,7 @@ fn fill_changed<'a>(board: &'a Board, checked: &Board, zones: &[u32]) -> Vec<&'a
     let before: HashMap<Kiid, &Shared<Zone>> = checked.zones.iter().map(|zone| (zone.uuid, zone)).collect();
     zones
         .iter()
-        .map(|&index| &board.zones[index as usize])
+        .map(|&index| board.zone(index))
         .filter(|zone| before.get(&zone.uuid).is_none_or(|was| !Shared::ptr_eq(was, zone) && (was.fills != zone.fills || was.is_filled != zone.is_filled)))
         .map(|zone| &**zone)
         .collect()
@@ -127,7 +127,7 @@ pub(super) fn refill(board: &mut Board, checked: &Board, source: &Source, edit: 
         let before = wanted.len();
         wanted.extend(spread);
         if wanted.len() == before {
-            return Some(zones.iter().map(|&index| board.zones[index as usize].uuid).collect());
+            return Some(zones.iter().map(|&index| board.zone(index).uuid).collect());
         }
     }
 }

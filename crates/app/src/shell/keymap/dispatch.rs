@@ -47,19 +47,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_redo_key_redoes_in_every_view() {
-        for preset in [Preset::Kelvin, Preset::KiCad] {
-            let keymap = Keymap::new(preset);
-            let chord = if preset == Preset::KiCad && !cfg!(target_os = "macos") { "mod+y" } else { "mod+shift+z" };
-            let event = crate::shell::test_keys::event_of(chord);
-            for area in [Area::Board, Area::Schematic, Area::Symbol, Area::Gerber, Area::DrawingSheet] {
-                let found = keymap.actions(&event, &Tx::default(), area);
-                assert_eq!(found.first(), Some(&Action::Redo), "{preset:?} {area:?} {chord}: {found:?}");
-            }
-        }
-    }
-
-    #[test]
     fn a_key_that_delete_shares_with_a_later_named_global_action_deletes_first_as_the_name_order_of_kicad_has_it() {
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

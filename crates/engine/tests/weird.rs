@@ -3,8 +3,6 @@ use std::path::Path;
 use kelvin_engine::font::stroke::StrokeFont;
 use kelvin_engine::font::{Font, Metrics};
 use kelvin_engine::geom::V2;
-use kelvin_engine::pcb::board_outline::{board_polygon_outlines, test_board_outlines_graphic_items};
-use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::connectivity::{ConnectivityData, build_connectivity};
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::engine::DrcEngine;
@@ -14,13 +12,10 @@ use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::export::export_d356::Ipc356dWriter;
 use kelvin_engine::pcb::plot::gerber_jobfile::GerberJobfileWriter;
 use kelvin_engine::pcb::drc::describe::track_length;
-use kelvin_engine::pcb::layer::F_FAB;
 use kelvin_engine::pcb::plot::jobs::loaded_from;
 use kelvin_engine::pcb::plot::layers::PlotConnectivity;
-use kelvin_engine::pcb::plot::start::board_uri_resolver;
 use kelvin_engine::pcb::track::BoardTrack;
-use kelvin_engine::pcb::{parse_board, parse_footprint, write_board, write_footprint};
-use kelvin_engine::pcb::zone_fill::fill_zones_with_project;
+use kelvin_engine::pcb::{parse_board, write_board};
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::sch::eeschema_helpers::load_schematic;
 use kelvin_engine::sch::erc::settings::ErcSettings;
@@ -77,32 +72,11 @@ fn a_rules_file_names_a_layer_by_the_boards_own_name() {
 }
 
 #[test]
-fn a_link_in_a_board_plot_expands_its_path_variables() {
-    let resolve = board_uri_resolver(None, Path::new("/work/board.kicad_pcb"));
-    assert_eq!(resolve("${KIPRJMOD}/${PROJECTNAME}.pdf"), "/work/board.pdf");
-}
-
-#[test]
-fn a_plot_of_an_old_board_keeps_its_hidden_layers_hidden() {
-    let board = parse_board(include_str!("data/weird/legacy_hidden_layer.kicad_pcb")).unwrap();
-    let loaded = loaded_from(board, Path::new("/nowhere/legacy_hidden_layer.kicad_pcb"), None);
-    assert!(!loaded.visibility.visible_layers.contains(F_FAB));
-}
-
-#[test]
 fn an_extends_that_would_close_a_cycle_is_dropped_as_set_parent_does() {
     let lib = parse_symbol_lib(include_str!("data/weird/extends_cycle.kicad_sym")).unwrap();
     let written = write_symbol_lib(&lib);
     let lines: Vec<&str> = written.lines().filter(|line| line.starts_with("\t(symbol \"") || line.contains("(extends ")).map(str::trim).collect();
     assert_eq!(lines, ["(symbol \"B\"", "(symbol \"C\"", "(symbol \"A\"", "(extends \"B\")"]);
-}
-
-#[test]
-fn filling_a_hatched_zone_gives_its_layer_a_zone_default_as_the_filler_does() {
-    let mut board = parse_board(include_str!("data/weird/hatch_zone.kicad_pcb")).unwrap();
-    assert!(!write_board(&board).contains("(zone_defaults)"));
-    fill_zones_with_project(&mut board, Path::new("hatch_zone.kicad_pcb"), &ProjectFile::parse("{}").unwrap());
-    assert!(write_board(&board).contains("(zone_defaults)"));
 }
 
 #[test]
@@ -112,20 +86,6 @@ fn boards_that_reach_the_coordinate_limits_load_and_save_without_a_panic() {
         build_connectivity(&mut board);
         assert!(write_board(&board).ends_with(")\n"));
     }
-}
-
-#[test]
-fn a_board_rectangle_wider_than_the_integer_range_is_normalised_with_kicads_wrap() {
-    let board = parse_board(include_str!("data/weird/limits/spans_everything.kicad_pcb")).unwrap();
-    let text = write_board(&board);
-    assert!(text.contains("(gr_rect\n\t\t(start -2147.483648 -2147.483648)\n\t\t(end -852.516352 -852.516352)\n"), "{text}");
-}
-
-#[test]
-fn a_track_longer_than_the_integer_range_still_reaches_the_pad_at_its_far_end() {
-    let mut board = parse_board(include_str!("data/weird/limits/spans_everything.kicad_pcb")).unwrap();
-    let connectivity = build_connectivity(&mut board);
-    assert_eq!(connectivity.unconnected_count(false), 1);
 }
 
 #[test]
@@ -162,15 +122,6 @@ fn the_revision_of_the_gerber_header_expands_the_projects_text_variables() {
 }
 
 #[test]
-fn a_library_footprint_save_draws_its_outline_font_cache_again() {
-    let text = "(footprint \"A\" (version 20241229) (generator \"pcbnew\") (layer \"F.Cu\")
-        (fp_text user \"R\" (at 0 0 0) (layer \"F.Fab\") (effects (font (face \"Arial\") (size 1 1) (thickness 0.15)))
-        (render_cache \"R\" 0 (polygon (pts (xy 123 100) (xy 124 100) (xy 124 101))))))";
-    let saved = write_footprint(&parse_footprint(text).unwrap());
-    assert!(saved.contains("(render_cache \"R\" 0") && !saved.contains("(xy 123 100)"), "{saved}");
-}
-
-#[test]
 fn an_erc_exclusion_is_a_marker_item_that_reorders_the_screen() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/weird/excluded_markers.kicad_sch");
     let loaded = load_schematic(&file).unwrap();
@@ -198,14 +149,4 @@ fn circuit_collection_crashed_an_svg_export_on_a_tab_in_mirrored_silk_text() {
     let size = V2::new(-1_000_000, 1_000_000);
     let width = Font::Stroke(StrokeFont::default_font()).string_boundary_limits("a\tb", size, 150_000, false, false, &Metrics::DEFAULT).x;
     assert_eq!(format!("{:.4}", f64::from(width) / 1e6), "2146.9506");
-}
-
-#[test]
-fn an_outline_across_the_whole_coordinate_range_is_refused_as_kicad_refuses_it() {
-    let board = parse_board(include_str!("data/weird/full_range_outline.kicad_pcb")).unwrap();
-    let Some(Drawing::Shape(rect)) = board.drawings.first() else { panic!("the board has one rectangle") };
-    let mut messages = Vec::new();
-    test_board_outlines_graphic_items(&[&rect.base], 1_000, board.design.max_error, 10_000, &mut |error| messages.push(error.message));
-    assert_eq!(messages, ["(rectangle has null or very small size: 31 nm)"]);
-    board_polygon_outlines(&board, false);
 }

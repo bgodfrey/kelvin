@@ -83,7 +83,7 @@ fn outline_glyphs(text: &EdaText, font: &Font, shown: &str, rotation: EdaAngle) 
         .iter()
         .map(|glyph| match glyph {
             Glyph::Outline(outline) => DrawnGlyph::Outline(glyph_poly_set(outline)),
-            Glyph::Stroke(_) => DrawnGlyph::Stroke(glyph.stroke_segments().iter().map(|s| (s.start, s.end)).collect()),
+            Glyph::Stroke(_) => DrawnGlyph::Stroke(glyph.stroke_segments().map(|s| (s.start, s.end)).collect()),
         })
         .collect()
 }
@@ -131,7 +131,7 @@ pub fn text_to_poly_set(text: &Text, shown: &str, rotation: EdaAngle, clearance:
     let mut text_shape = rendered_text_shape(eda, shown, rotation, max_error, error_loc);
     text_shape.simplify();
     if text.knockout {
-        let margin = ki_round(pen_width as f64 / 2.0).max(ki_round(eda.size.y as f64 / 9.0));
+        let margin = ki_round(f64::from(pen_width) / 2.0).max(ki_round(f64::from(eda.size.y) / 9.0));
         let mut final_poly = bounding_hull(&text_shape, margin + clearance, rotation, eda.pos);
         final_poly.boolean_subtract(&text_shape);
         return final_poly;
@@ -301,7 +301,7 @@ impl BrdItemsPlotter<'_> {
                 self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
             }
         } else {
-            self.out.p().plot_text(pos, &color, &shown, &attrs, Some(font.clone()), &Metrics::DEFAULT, md);
+            self.out.p().plot_text(pos, &color, &shown, &attrs, Some(font), &Metrics::DEFAULT, md);
             if strikeout {
                 self.strikeout_text(text, &shown, rotation, attrs.stroke_width, md);
             }

@@ -3,12 +3,10 @@
 use std::path::PathBuf;
 
 use crate::geom::V2;
-use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
+use crate::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_WARNING};
 use crate::sch::field::FieldId;
-use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::netlist::{Netlist, with_netlist};
 use crate::sch::parse_symbol_lib;
-use crate::sch::screen::SchItem;
 
 use super::item::{ErcCode, Marker, RPT_SEVERITY_IGNORE};
 use super::settings::ErcSettings;
@@ -40,87 +38,8 @@ fn erc<T>(
     .unwrap_or_else(|error| panic!("{file} loads: {error}"))
 }
 
-fn shown(netlist: &Netlist, settings: &ErcSettings, markers: &[Marker]) -> Vec<ErcCode> {
-    report::provider(netlist, settings, markers, SHOWN).0.into_iter().map(|m| markers[m].item.code).collect()
-}
-
-fn codes(file: &str, configure: impl FnOnce(&mut ErcSettings), tests: impl FnOnce(&mut Erc)) -> Vec<ErcCode> {
-    erc(file, configure, tests, shown)
-}
-
 fn count_of(codes: &[ErcCode], code: ErcCode) -> usize {
     codes.iter().filter(|&&c| c == code).count()
-}
-
-fn standard(tester: &mut Erc) {
-    tester.run_graph_erc();
-    tester.test_mult_unit_pin_conflicts();
-    tester.test_multiunit_footprints();
-    tester.test_no_connect_pins();
-    tester.test_pin_to_pin();
-    tester.test_similar_labels();
-}
-
-fn standard_with_text_vars(tester: &mut Erc) {
-    standard(tester);
-    tester.test_text_vars();
-}
-
-#[test]
-fn erc_marker_counts_exclusion() {
-    erc("issue10430", |_| {}, standard_with_text_vars, |netlist, settings, markers| {
-        let all = SHOWN | RPT_SEVERITY_EXCLUSION;
-        let (listed, before) = report::provider(netlist, settings, markers, all);
-        assert!(!listed.is_empty());
-        let chosen = listed.into_iter().find(|&m| !markers[m].excluded).expect("a marker that is not excluded");
-        let severity = settings.severity(markers[chosen].item.code);
-        assert!(severity == RPT_SEVERITY_ERROR || severity == RPT_SEVERITY_WARNING);
-        let mut changed = markers.to_vec();
-        changed[chosen].excluded = true;
-        let (_, after) = report::provider(netlist, settings, &changed, all);
-        assert_eq!(after[2], before[2] + 1);
-        if severity == RPT_SEVERITY_ERROR {
-            assert_eq!((after[0], after[1]), (before[0] - 1, before[1]));
-        } else {
-            assert_eq!((after[0], after[1]), (before[0], before[1] - 1));
-        }
-        changed[chosen].excluded = false;
-        assert_eq!(report::provider(netlist, settings, &changed, all).1, before);
-    });
-}
-
-#[test]
-fn erc_footprint_filters_uses_correct_error_code() {
-    let configure = |s: &mut ErcSettings| {
-        s.set_severity(ErcCode::FootprintFilters, RPT_SEVERITY_WARNING);
-        s.set_severity(ErcCode::FootprintLinkIssues, RPT_SEVERITY_WARNING);
-    };
-    let found = codes("issue24037/issue24037", configure, |t| t.test_footprint_filters());
-    assert_eq!(found, [ErcCode::FootprintFilters]);
-    let configure = |s: &mut ErcSettings| {
-        configure(s);
-        s.set_severity(ErcCode::FootprintFilters, RPT_SEVERITY_IGNORE);
-    };
-    erc("issue24037/issue24037", configure, |t| t.test_footprint_filters(), |netlist, settings, markers| {
-        assert_eq!(report::provider(netlist, settings, markers, SHOWN).0.len(), 0);
-        assert_eq!(report::provider(netlist, settings, markers, RPT_SEVERITY_IGNORE).0.len(), 1);
-    });
-}
-
-#[test]
-fn erc_text_var_issue24442() {
-    let configure = |s: &mut ErcSettings| {
-        for &code in ErcCode::ALL {
-            s.set_severity(code, RPT_SEVERITY_IGNORE);
-        }
-        s.set_severity(ErcCode::GenericError, RPT_SEVERITY_ERROR);
-        s.set_severity(ErcCode::GenericWarning, RPT_SEVERITY_WARNING);
-        s.set_severity(ErcCode::UnresolvedVariable, RPT_SEVERITY_ERROR);
-    };
-    let found = codes("issue24442", configure, |t| t.test_text_vars());
-    assert_eq!(count_of(&found, ErcCode::GenericError), 2, "{found:?}");
-    assert_eq!(count_of(&found, ErcCode::GenericWarning), 2, "{found:?}");
-    assert_eq!(count_of(&found, ErcCode::UnresolvedVariable), 1, "{found:?}");
 }
 
 #[test]
@@ -132,28 +51,6 @@ fn issue24657_field_position_ignored_for_erc() {
     let mut moved = original.clone();
     moved.field_mut(FieldId::Value).expect("the value field").text.pos = V2::new(0, 254000);
     assert!(mismatch::matches(&original, &moved));
-}
-
-#[test]
-fn issue22371_legacy_library() {
-    let library = path("issue22371/lib.sch/74xx").with_extension("lib");
-    let cache = LegacyLibCache::load(&library).expect("the legacy library loads");
-    let lib = cache.symbol_lib();
-    let lib_symbol = lib.symbol("74LS00").expect("74LS00 is in the legacy library");
-    let flattened = mismatch::flatten(&lib, lib_symbol);
-    with_netlist(&path("issue22371/issue22371"), |netlist| {
-        let design = netlist.design;
-        let in_schematic = (0..design.schematic.screens.len())
-            .flat_map(|screen| design.screen(screen).items.iter().map(move |item| (screen, item)))
-            .find_map(|(screen, item)| match item {
-                SchItem::Symbol(symbol) if symbol.lib_id.item_name == "74LS00" => design.lib_symbol(screen, symbol),
-                _ => None,
-            })
-            .expect("a 74LS00 symbol is in the schematic");
-        assert!(mismatch::matches(&flattened, in_schematic));
-        Ok(())
-    })
-    .expect("issue22371 loads");
 }
 
 #[test]

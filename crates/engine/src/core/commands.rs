@@ -10,11 +10,11 @@ use super::zone_merge::zone_merge_filled;
 use super::{pcb_item::BoardItem, pcb_transform::FlipContext};
 use super::{
     CommandError, Effect, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image, pcb_import_graphics,
-    pcb_autoplace, pcb_place_near, pcb_convert, pcb_convert_polys, pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, xray_widen, pcb_fillet_tracks, pcb_group, pcb_item,
-    pcb_embedded, sch_embedded, pcb_modify_lines, pcb_marker, pcb_origin, pcb_outset, pcb_properties, pcb_page, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_route_pair, pcb_shape_edit, pcb_swap, pcb_text,
-    pcb_append, pcb_increment, pcb_microwave, pcb_repair, pcb_point, pcb_table_cells, pcb_table_create, pcb_table_edit, pcb_track, pcb_unroute, pcb_via, pcb_zone_create, pcb_zone_derived, project_ipc2581, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_import_graphics, sch_move_to_sheet,
+    pcb_arrange, pcb_autoplace, pcb_place_near, pcb_convert, pcb_convert_polys, pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, xray_widen, pcb_fillet_tracks, pcb_group, pcb_item,
+    pcb_embedded, sch_embedded, pcb_modify_lines, pcb_marker, pcb_origin, pcb_outset, pcb_properties, pcb_page, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_route_pair, pcb_route_ribbon, pcb_shape_edit, pcb_swap, pcb_text,
+    pcb_append, pcb_increment, pcb_microwave, pcb_repair, pcb_point, pcb_table_cells, pcb_table_create, pcb_table_edit, pcb_track, pcb_unroute, pcb_via, pcb_zone_create, pcb_zone_derived, project_ipc2581, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_import_graphics, sch_move_to_sheet, sch_sheet_pin,
     sch_edit, sch_fields, sch_find, sch_global_edit, sch_increment, sch_item, sch_justify, sch_label, sch_net_rename, sch_properties, sch_repeat, sch_sheet,
-    sch_pin_helper, sch_remap, sch_rescue, sch_swap, sch_swap_labels, sch_swap_pins, sch_symbol, symbol_edit, sync, variants,
+    sch_pin_connect, sch_pin_helper, sch_remap, sch_rescue, sch_swap, sch_swap_labels, sch_swap_pins, sch_symbol, symbol_edit, sync, variants,
 };
 
 pub struct CommandDef {
@@ -39,6 +39,26 @@ pub static COMMANDS: &[CommandDef] = &[
         args: &[],
         kicad_actions: &[],
         run: super::sch_project::create,
+    },
+    CommandDef {
+        name: "schematic.create",
+        effects: &[],
+        title: "Create an empty schematic beside the board",
+        description: "Adds an empty root sheet named after the project, or after the board file, to a design that has a board and \
+                      no schematic; the next save writes it. Refuses when a schematic is open or a file of that name exists.",
+        args: &[],
+        kicad_actions: &[],
+        run: super::pcb_from_board::create_schematic,
+    },
+    CommandDef {
+        name: "board.link_symbols",
+        effects: &[],
+        title: "Link footprints to their symbols",
+        description: "Writes into each footprint the link to the symbol of the same reference on the root sheet: the symbol path, \
+                      sheet name, sheet file and footprint filters. It changes no net, field, position or copper.",
+        args: &[],
+        kicad_actions: &[],
+        run: super::pcb_from_board::link_symbols,
     },
     CommandDef {
         name: "item.add",
@@ -98,6 +118,7 @@ pub static COMMANDS: &[CommandDef] = &[
     },
     sch_create::SYMBOL_PLACE,
     super::sch_power_flag::ADD_POWER_FLAG,
+    super::sch_tidy::SCHEMATIC_TIDY,
     sch_create::WIRE_ADD,
     sch_create::BUS_ADD,
     sch_create::LINE_ADD,
@@ -108,8 +129,8 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_create::SHEET_ADD,
     super::sch_import::SHEET_ADD_FROM_FILE,
     super::sch_import::SHEET_IMPORT,
-    sch_create::SHEET_PIN_ADD,
-    sch_create::SHEET_PIN_SET,
+    sch_sheet_pin::SHEET_PIN_ADD,
+    sch_sheet_pin::SHEET_PIN_SET,
     sch_draw::BUS_ENTRY_ADD,
     sch_draw::TEXT_ADD,
     sch_draw::TEXT_BOX_ADD,
@@ -145,6 +166,8 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_sheet::SHEET_SAVE_COPY,
     sch_label::LABEL_CONVERT,
     sch_net_rename::NET_RENAME,
+    super::reference_rename::REFERENCE_RENAME,
+    super::reference_rename::RENAME_NETS,
     sch_justify::TEXT_JUSTIFY,
     sch_global_edit::SCH_EDIT_TEXT_AND_GRAPHICS,
     sch_increment::TEXT_INCREMENT,
@@ -157,6 +180,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_swap::ITEM_SWAP,
     sch_swap_labels::PIN_SWAP_LABELS,
     sch_swap_labels::SYMBOL_SWAP_UNIT_LABELS,
+    sch_pin_connect::PIN_CONNECT,
     sch_pin_helper::PIN_HELPER,
     sch_swap_pins::PIN_SWAP_PINS,
     sch_rescue::PROJECT_RESCUE_SYMBOLS,
@@ -208,6 +232,7 @@ pub static COMMANDS: &[CommandDef] = &[
     drawing_sheet::APPEND,
     pcb_route::ROUTE,
     pcb_route_pair::ROUTE_DIFF_PAIR,
+    pcb_route_ribbon::ROUTE_RIBBON,
     super::sch_drag::ITEM_DRAG,
     super::sch_drag::WIRE_BREAK,
     super::sch_drag::WIRE_SLICE,
@@ -390,6 +415,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_delete::DELETE,
     pcb_fillet_tracks::FILLET_TRACKS,
     pcb_outset::OUTSET,
+    pcb_arrange::ARRANGE,
     pcb_autoplace::AUTOPLACE_SELECTED,
     pcb_autoplace::AUTOPLACE_OFFBOARD,
     pcb_autoplace::PLACE_FOOTPRINTS,
@@ -407,6 +433,9 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_create::PLACE_FOOTPRINT,
     pcb_via::ADD_VIA,
     super::stitch_vias::STITCH_VIAS,
+    super::pcb_escape::ESCAPE,
+    super::pcb_lengths::MATCH_LENGTHS,
+    super::pcb_pair::ROUTE_PAIRS,
     super::pcb_fanout::FANOUT,
     super::stackup_preset::APPLY,
     super::fab_apply::APPLY_HOUSE,
@@ -444,6 +473,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_edit::EDIT_ZONE,
     super::pcb_global_teardrops::EDIT_TEARDROPS,
     super::pcb_pad_properties::SET_PAD_PROPERTIES,
+    super::pcb_paste::SET_PASTE,
     super::pcb_footprint_fields::EDIT_FOOTPRINT_FIELDS,
     super::pcb_footprint_fields::PATCH_FIELDS,
     super::pcb_footprint_properties::SET_FOOTPRINT_PROPERTIES,
@@ -763,7 +793,7 @@ fn item_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let doc = super::args::document_for_commit(commit, args)?;
     let parsed = parse_text(commit, doc, args.text("text"))?;
     if parsed.items.is_empty() {
-        return Err(CommandError::argument("text", "the text holds no item".to_string()));
+        return Err(CommandError::bad_argument("text", "the text holds no item"));
     }
     stage(commit, doc, &parsed)?;
     for item in parsed.items {
@@ -879,6 +909,11 @@ pub(super) fn set_item_property(commit: &mut Commit, id: Kiid, field: Option<&st
     if doc == DocId::Board && pcb_property::completes(commit.design(), id, property) {
         let context = FlipContext::new(commit.design().pcb());
         return pcb_property::set_property(commit, &context, id, property, value);
+    }
+    if matches!(doc, DocId::Footprint(_)) && matches!(property, "Position X" | "Position Y")
+        && let Some(to) = value.as_i64().and_then(|to| i32::try_from(to).ok())
+    {
+        return super::footprint_edit::place_child(commit, doc, id, property == "Position X", to);
     }
     let slot = commit.design().locate(doc, holder).ok_or(CommandError::UnknownItem(id))?;
     let mut item = commit.design().get(doc, slot);

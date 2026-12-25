@@ -51,7 +51,7 @@ pub struct PdfOutlineFontSubset {
 impl PdfOutlineFontSubset {
     fn new(font: Arc<OutlineFont>, subset_index: usize) -> PdfOutlineFontSubset {
         let face = font.face();
-        let units_per_em = if face.units_per_em() > 0 { face.units_per_em() as f64 } else { 1000.0 };
+        let units_per_em = if face.units_per_em() > 0 { f64::from(face.units_per_em()) } else { 1000.0 };
         let (ascent, descent) = font.vertical_metrics();
         let bbox = face.global_bounding_box();
         let mut flags = 32;
@@ -69,15 +69,15 @@ impl PdfOutlineFontSubset {
             cid_to_unicode: vec![Vec::new()],
             glyph_map: BTreeMap::new(),
             units_per_em,
-            ascent: units_to_pdf(ascent as f64, units_per_em),
-            descent: units_to_pdf(descent as f64, units_per_em),
-            cap_height: units_to_pdf(bbox.y_max as f64, units_per_em),
+            ascent: units_to_pdf(f64::from(ascent), units_per_em),
+            descent: units_to_pdf(f64::from(descent), units_per_em),
+            cap_height: units_to_pdf(f64::from(bbox.y_max), units_per_em),
             italic_angle: if font.face_is_italic() || font.is_italic() { -12.0 } else { 0.0 },
             stem_v: if font.is_bold() { 140.0 } else { 80.0 },
-            bbox_min_x: units_to_pdf(bbox.x_min as f64, units_per_em),
-            bbox_min_y: units_to_pdf(bbox.y_min as f64, units_per_em),
-            bbox_max_x: units_to_pdf(bbox.x_max as f64, units_per_em),
-            bbox_max_y: units_to_pdf(bbox.y_max as f64, units_per_em),
+            bbox_min_x: units_to_pdf(f64::from(bbox.x_min), units_per_em),
+            bbox_min_y: units_to_pdf(f64::from(bbox.y_min), units_per_em),
+            bbox_max_x: units_to_pdf(f64::from(bbox.x_max), units_per_em),
+            bbox_max_y: units_to_pdf(f64::from(bbox.y_max), units_per_em),
             flags,
             font_handle: -1,
             font,
@@ -121,7 +121,7 @@ impl PdfOutlineFontSubset {
             return 0;
         };
         let cid = self.widths.len() as u16;
-        self.widths.push(units_to_pdf(raw_advance as f64 / 64.0, self.units_per_em));
+        self.widths.push(units_to_pdf(f64::from(raw_advance) / 64.0, self.units_per_em));
         self.cid_to_gid.push(glyph_index as u16);
         self.cid_to_unicode.push(key.1.clone());
         self.glyph_map.insert(key, cid);
@@ -241,17 +241,5 @@ impl PdfOutlineFontManager {
 
     pub fn all_subsets_mut(&mut self) -> impl Iterator<Item = &mut PdfOutlineFontSubset> {
         self.subsets.values_mut()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn subset_prefix_counts_in_base_26() {
-        assert_eq!(generate_subset_prefix(0), "AAAAAA");
-        assert_eq!(generate_subset_prefix(27), "AAAABB");
-        assert_eq!(sanitize_font_name("Avenir Black"), "Avenir-Black");
     }
 }

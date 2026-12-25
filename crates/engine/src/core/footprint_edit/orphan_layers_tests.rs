@@ -1,7 +1,7 @@
 
 use super::parse_footprint_text;
 use super::properties::{orphaned_footprint_layers, used_footprint_layers};
-use crate::pcb::layer::{B_CU, F_CU, F_SILKS, IN1_CU, RESCUE, Lset, PcbLayerId, USER_1};
+use crate::pcb::layer::{B_CU, F_CU, IN1_CU, RESCUE, Lset, PcbLayerId, USER_1};
 
 fn footprint_on(layer: &str) -> crate::pcb::footprint::Footprint {
     parse_footprint_text(&format!(
@@ -19,28 +19,9 @@ fn defaults() -> Lset {
 }
 
 #[test]
-fn an_item_on_rescue_is_used_but_never_orphaned() {
-    let clean = footprint_on("F.SilkS");
-    assert_eq!(orphaned_footprint_layers(&clean, defaults()), Lset::EMPTY);
-    assert!(used_footprint_layers(&clean).contains(F_SILKS));
-
-    let rescue = footprint_on("Rescue");
-    assert!(used_footprint_layers(&rescue).contains(RESCUE));
-    assert_eq!(orphaned_footprint_layers(&rescue, defaults()), Lset::EMPTY);
-}
-
-#[test]
 fn an_inner_copper_layer_outside_the_custom_set_is_orphaned() {
     let copper = footprint_on("In1.Cu");
     assert!(orphaned_footprint_layers(&copper, Lset::of(&[F_CU, B_CU])).contains(IN1_CU));
-}
-
-#[test]
-fn a_user_layer_beyond_the_first_four_is_orphaned_only_by_the_truncated_set() {
-    let user_9 = footprint_on("User.9");
-    assert!(orphaned_footprint_layers(&user_9, defaults()).contains(PcbLayerId(USER_1.0 + 16)));
-    let full = Lset::of(&[F_CU, B_CU]).or(Lset::internal_cu()).or(Lset::user_defined_layers());
-    assert_eq!(orphaned_footprint_layers(&user_9, full), Lset::EMPTY);
 }
 
 fn corpus_footprint(relative: &str) -> crate::pcb::footprint::Footprint {

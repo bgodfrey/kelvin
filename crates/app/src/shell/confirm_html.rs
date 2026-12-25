@@ -111,7 +111,7 @@ pub fn plain(blocks: &[Block]) -> String {
 fn pieces(c: &Colors, pieces: &[Piece]) -> El {
     let last = pieces.len().saturating_sub(1);
     row().gap(0.0).children(pieces.iter().enumerate().map(|(at, piece)| {
-        let words = text(piece.text.clone()).font(if piece.bold { ty::BODY_STRONG } else { ty::BODY }).color(c.ink);
+        let words = text(&piece.text).font(if piece.bold { ty::BODY_STRONG } else { ty::BODY }).color(c.ink);
         if at == last { words.wrap().grow(1.0).min_w(0.0) } else { words }
     }))
 }

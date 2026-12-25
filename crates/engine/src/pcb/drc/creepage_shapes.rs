@@ -203,7 +203,7 @@ fn closest_point_on_segment(a: V2, b: V2, p: V2) -> V2 {
     }
     let ab = b - a;
     let ap = p - a;
-    let t = (ab.dot(ap) as f32 / ab.squared_euclidean_norm() as f32) as f64;
+    let t = f64::from(ab.dot(ap) as f32 / ab.squared_euclidean_norm() as f32);
     let t = if t < 1.0 { t } else { 1.0 };
     let t = if 0.0 < t { t } else { 0.0 };
     (a.to_v2d() + ab * t).to_v2()
@@ -226,13 +226,13 @@ impl BePoint {
             return Vec::new();
         }
         let point_to_center_distance_squared = (point_pos - circle_center).squared_euclidean_norm() as f64;
-        let weight_squared = point_to_center_distance_squared - (radius as f32 * radius as f32) as f64;
+        let weight_squared = point_to_center_distance_squared - f64::from(radius as f32 * radius as f32);
         if weight_squared > max_squared_weight {
             return Vec::new();
         }
-        let direction1 = V2D::new((point_pos.x - circle_center.x) as f64, (point_pos.y - circle_center.y) as f64).resize(1.0);
+        let direction1 = V2D::new(f64::from(point_pos.x - circle_center.x), f64::from(point_pos.y - circle_center.y)).resize(1.0);
         let direction2 = direction1.perpendicular();
-        let radius_squared = radius as f64 * radius as f64;
+        let radius_squared = f64::from(radius) * f64::from(radius);
         let distance = point_to_center_distance_squared.sqrt();
         let value1 = radius_squared / distance;
         let value2 = (radius_squared - value1 * value1).sqrt();
@@ -240,7 +240,7 @@ impl BePoint {
         let mut result = Vec::new();
         for sign in [1.0, -1.0] {
             let result_point = direction1 * value1 + direction2 * value2 * sign + circle_center.to_v2d();
-            pc.a2 = V2D::new(result_point.x as i32 as f64, result_point.y as i32 as f64);
+            pc.a2 = V2D::new(f64::from(result_point.x as i32), f64::from(result_point.y as i32));
             result.push(pc);
         }
         result
@@ -278,15 +278,15 @@ impl BeCircle {
         let mut result = Vec::new();
         let p1 = self.pos;
         let p2 = s2.pos;
-        let dist_squared = V2D::new((p2 - p1).x as f64, (p2 - p1).y as f64);
+        let dist_squared = V2D::new(f64::from((p2 - p1).x), f64::from((p2 - p1).y));
         let weight_squared = dist_squared.squared_euclidean_norm();
-        let r1 = self.radius as f64;
-        let r2 = s2.radius as f64;
+        let r1 = f64::from(self.radius);
+        let r2 = f64::from(s2.radius);
         let r_diff = (r1 - r2).abs();
         let r_sum = r1 + r2;
         let weight_squared1 = weight_squared - r_diff * r_diff;
         let weight_squared2 = weight_squared - r_sum * r_sum;
-        let direction1 = || V2D::new((p2.x - p1.x) as f64, (p2.y - p1.y) as f64).resize(1.0);
+        let direction1 = || V2D::new(f64::from(p2.x - p1.x), f64::from(p2.y - p1.y)).resize(1.0);
         if weight_squared1 <= max_squared_weight {
             let d1 = direction1();
             let d2 = d1.perpendicular();
@@ -321,10 +321,10 @@ impl BeCircle {
     pub fn paths_be_arc(&self, s2: &BeArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
         let mut result = Vec::new();
         let circle_center = self.pos;
-        let circle_radius = self.radius as f64;
+        let circle_radius = f64::from(self.radius);
         let arc_center = s2.pos;
-        let arc_radius = s2.radius as f64;
-        let center_distance = (circle_center - arc_center).euclidean_norm() as f64;
+        let arc_radius = f64::from(s2.radius);
+        let center_distance = f64::from((circle_center - arc_center).euclidean_norm());
         if center_distance + arc_radius < circle_radius {
             return result;
         }
@@ -354,7 +354,7 @@ impl BeArc {
     }
 
     fn is_there_a_tangent_passing_through_point(&self, point: &BePoint) -> (bool, bool) {
-        let r = self.radius as f64;
+        let r = f64::from(self.radius);
         let new_point = point.pos - self.pos;
         if new_point.squared_euclidean_norm() as f64 <= r * r {
             return (false, false);
@@ -364,7 +364,7 @@ impl BeArc {
         let end_angle = self.end_angle.as_radians();
         let point_angle = test_angle.as_radians();
         let greater_than_180 = (self.end_angle - self.start_angle) > EdaAngle::degrees(180.0);
-        let (nx, ny) = (new_point.x as f64, new_point.y as f64);
+        let (nx, ny) = (f64::from(new_point.x), f64::from(new_point.y));
         let projection = |angle: f64| angle.cos() * nx + angle.sin() * ny;
         let outside_range = point_angle >= end_angle || point_angle <= start_angle;
 
@@ -386,10 +386,10 @@ impl BeArc {
     pub fn paths_be_arc(&self, s2: &BeArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
         let mut result = Vec::new();
         let circle_center = self.pos;
-        let circle_radius = self.radius as f64;
+        let circle_radius = f64::from(self.radius);
         let arc_center = s2.pos;
-        let arc_radius = s2.radius as f64;
-        let center_distance = (circle_center - arc_center).euclidean_norm() as f64;
+        let arc_radius = f64::from(s2.radius);
+        let center_distance = f64::from((circle_center - arc_center).euclidean_norm());
         if center_distance + arc_radius < circle_radius {
             return result;
         }
@@ -416,7 +416,7 @@ impl CuSegment {
 
     fn projected_pos(&self, point: V2) -> f64 {
         let track_angle = EdaAngle::from_vector(self.end - self.start).as_radians();
-        track_angle.cos() * (point.x - self.start.x) as f64 + track_angle.sin() * (point.y - self.start.y) as f64
+        track_angle.cos() * f64::from(point.x - self.start.x) + track_angle.sin() * f64::from(point.y - self.start.y)
     }
 
     fn side_offset(&self, track_side: f64) -> V2 {
@@ -427,7 +427,7 @@ impl CuSegment {
         let (start, end) = (self.start, self.end);
         let half_width = self.half_width();
         let point_pos = s2.pos;
-        let length = (start - end).euclidean_norm() as f64;
+        let length = f64::from((start - end).euclidean_norm());
         let projected_pos = self.projected_pos(point_pos);
         let new_point = if projected_pos <= 0.0 {
             start + resize(point_pos - start, half_width)
@@ -451,9 +451,9 @@ impl CuSegment {
         let mut result = Vec::new();
         let (start, end) = (self.start, self.end);
         let half_width = self.half_width();
-        let circle_radius = s2.radius as f64;
+        let circle_radius = f64::from(s2.radius);
         let circle_center = s2.pos;
-        let length = (start - end).euclidean_norm() as f64;
+        let length = f64::from((start - end).euclidean_norm());
         let centre_projection = self.projected_pos(circle_center);
         let projected_pos2 = centre_projection + circle_radius;
         let projected_pos1 = centre_projection - circle_radius;
@@ -515,7 +515,7 @@ impl CuSegment {
         let (s_start, s_end) = (self.start, self.end);
         let half_width = self.half_width();
         let point_pos = s2.pos;
-        let length = (s_start - s_end).euclidean_norm() as f64;
+        let length = f64::from((s_start - s_end).euclidean_norm());
         let projected_pos = self.projected_pos(point_pos);
         if projected_pos <= 0.0 || s_start == s_end {
             return CuCircle { pos: s_start, radius: half_width }.paths_cu_circle(s2, max_weight, max_squared_weight);
@@ -523,7 +523,7 @@ impl CuSegment {
         if projected_pos >= length {
             return CuCircle { pos: s_end, radius: half_width }.paths_cu_circle(s2, max_weight, max_squared_weight);
         }
-        let radius = s2.radius as i32 as f64;
+        let radius = f64::from(s2.radius as i32);
         let track_side = if (s_end - s_start).cross(point_pos - s_start) > 0 { 1.0 } else { -1.0 };
         let a1 = (s_start + resize(s_end - s_start, projected_pos)).to_v2d()
             + (s_end - s_start).perpendicular().resize(half_width as i32) * track_side;
@@ -537,8 +537,8 @@ impl CuSegment {
 
     pub fn paths_cu_arc(&self, s2: &CuArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
         let half_width1 = self.half_width();
-        let arc_radius = s2.radius as i32 as f64;
-        let half_width2 = s2.width as f64 / 2.0;
+        let arc_radius = f64::from(s2.radius as i32);
+        let half_width2 = f64::from(s2.width) / 2.0;
         let csc = CuCircle { pos: s2.pos, radius: arc_radius + half_width2 };
         let pcs = self.paths_cu_circle(&csc, max_weight, max_squared_weight);
         let Some(&first) = pcs.first() else { return Vec::new() };
@@ -595,13 +595,13 @@ impl CuSegment {
 
 impl CuCircle {
     fn radius_i(&self) -> f64 {
-        self.radius as i32 as f64
+        f64::from(self.radius as i32)
     }
 
     pub fn paths_be_point(&self, s2: &BePoint, max_weight: f64, _max_squared_weight: f64) -> Vec<PathConnection> {
         let r = self.radius_i();
         let (center, point) = (self.pos, s2.pos);
-        let weight = (center - point).euclidean_norm() as f64 - r;
+        let weight = f64::from((center - point).euclidean_norm()) - r;
         if weight > max_weight {
             return Vec::new();
         }
@@ -615,9 +615,9 @@ impl CuCircle {
 
     pub fn paths_be_circle(&self, s2: &BeCircle, max_weight: f64, _max_squared_weight: f64) -> Vec<PathConnection> {
         let r1 = self.radius_i();
-        let r2 = s2.radius as f64;
+        let r2 = f64::from(s2.radius);
         let (center1, center2) = (self.pos, s2.pos);
-        let dist = (center1 - center2).euclidean_norm() as f64;
+        let dist = f64::from((center1 - center2).euclidean_norm());
         if dist > max_weight || dist == 0.0 {
             return Vec::new();
         }
@@ -662,7 +662,7 @@ impl CuCircle {
         if ((c1 - c2).squared_euclidean_norm() as f64) < (r1 - r2) * (r1 - r2) {
             return Vec::new();
         }
-        let weight = (c1 - c2).euclidean_norm() as f64 - r1 - r2;
+        let weight = f64::from((c1 - c2).euclidean_norm()) - r1 - r2;
         if weight > max_weight || weight < 0.0 {
             return Vec::new();
         }
@@ -678,10 +678,10 @@ impl CuCircle {
         let circle_pos = self.pos;
         let arc_pos = s2.pos;
         let circle_radius = self.radius_i();
-        let arc_radius = s2.radius as i32 as f64;
-        let half_width = s2.width as f64 / 2.0;
+        let arc_radius = f64::from(s2.radius as i32);
+        let half_width = f64::from(s2.width) / 2.0;
         let csc = CuCircle { pos: arc_pos, radius: arc_radius + half_width };
-        if (circle_pos - arc_pos).euclidean_norm() as f64 > arc_radius + circle_radius {
+        if f64::from((circle_pos - arc_pos).euclidean_norm()) > arc_radius + circle_radius {
             let pcs = self.paths_cu_circle(&csc, max_weight, max_squared_weight);
             if pcs.len() == 1 && s2.angle_between_start_and_end(pcs[0].a2.to_v2()) < s2.end_angle {
                 return pcs;
@@ -704,7 +704,7 @@ impl CuCircle {
             && s2.angle_between_start_and_end(circle_pos) < s2.end_angle
         {
             consider(PathConnection {
-                weight: std_max(arc_radius - (circle_pos - arc_pos).euclidean_norm() as f64 - circle_radius, 0.0),
+                weight: std_max(arc_radius - f64::from((circle_pos - arc_pos).euclidean_norm()) - circle_radius, 0.0),
                 a1: (circle_pos + resize(circle_pos - arc_pos, circle_radius)).to_v2d(),
                 a2: (arc_pos + resize(circle_pos - arc_pos, arc_radius - half_width)).to_v2d(),
                 ..PathConnection::default()
@@ -720,11 +720,11 @@ impl CuArc {
     }
 
     fn radius_i(&self) -> f64 {
-        self.radius as i32 as f64
+        f64::from(self.radius as i32)
     }
 
     fn end_circle(&self, point: V2) -> CuCircle {
-        CuCircle { pos: point, radius: self.width as f64 / 2.0 }
+        CuCircle { pos: point, radius: f64::from(self.width) / 2.0 }
     }
 
     fn paths_cu_circle(&self, s2: &CuCircle, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
@@ -735,14 +735,14 @@ impl CuArc {
         let point = s2.pos;
         let arc_center = self.pos;
         let radius = self.radius_i();
-        let width = self.width as f64;
+        let width = f64::from(self.width);
         if self.angle_between_start_and_end(point) < self.end_angle {
             if (point - arc_center).squared_euclidean_norm() as f64 > radius * radius {
                 let circle = CuCircle { pos: arc_center, radius: radius + width / 2.0 };
                 return circle.paths_be_point(s2, max_weight, max_squared_weight);
             }
             let pc = PathConnection {
-                weight: std_max((radius - width / 2.0) - (point - arc_center).euclidean_norm() as f64, 0.0),
+                weight: std_max((radius - width / 2.0) - f64::from((point - arc_center).euclidean_norm()), 0.0),
                 a1: (resize(point - arc_center, radius - width / 2.0) + arc_center).to_v2d(),
                 a2: point.to_v2d(),
                 ..PathConnection::default()
@@ -758,7 +758,7 @@ impl CuArc {
     }
 
     pub fn paths_be_circle(&self, _s2: &BeCircle, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
-        let csc = CuCircle { pos: self.pos, radius: self.radius_i() + self.width as f64 / 2.0 };
+        let csc = CuCircle { pos: self.pos, radius: self.radius_i() + f64::from(self.width) / 2.0 };
         let mut result: Vec<PathConnection> = self
             .paths_cu_circle(&csc, max_weight, max_squared_weight)
             .into_iter()
@@ -781,8 +781,8 @@ impl CuArc {
     pub fn paths_cu_arc(&self, s2: &CuArc, max_weight: f64, max_squared_weight: f64) -> Vec<PathConnection> {
         let r1 = self.radius_i();
         let r2 = s2.radius_i();
-        let csc1 = CuCircle { pos: self.pos, radius: r1 + self.width as f64 / 2.0 };
-        let csc2 = CuCircle { pos: s2.pos, radius: r2 + s2.width as f64 / 2.0 };
+        let csc1 = CuCircle { pos: self.pos, radius: r1 + f64::from(self.width) / 2.0 };
+        let csc2 = CuCircle { pos: s2.pos, radius: r2 + f64::from(s2.width) / 2.0 };
         let mut best_path = PathConnection { weight: f64::INFINITY, ..PathConnection::default() };
         for pcs in [
             csc1.paths_cu_circle(&csc2, max_weight, max_squared_weight),
@@ -829,7 +829,7 @@ impl BeArc {
     }
 
     fn cuts(&self, pc: &PathConnection) -> bool {
-        segment_intersects_arc(pc.a1.to_v2(), pc.a2.to_v2(), self.pos, self.radius as f64, self.start_angle, self.end_angle)
+        segment_intersects_arc(pc.a1.to_v2(), pc.a2.to_v2(), self.pos, f64::from(self.radius), self.start_angle, self.end_angle)
     }
 }
 

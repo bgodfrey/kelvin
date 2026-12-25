@@ -463,7 +463,7 @@ impl State {
 
     pub fn fields_table_filter(&mut self) {
         let t = table(self);
-        let text = t.filter.text.clone();
+        let text = &t.filter.text;
         t.settings.insert("filter_string".into(), json!(text));
         self.fields_table_load();
     }
@@ -487,12 +487,12 @@ impl State {
         let Some(row) = t.rows.get(t.active.0) else { return };
         let Some(first) = row.members.first() else { return };
         let sheet = first.sheet.clone();
-        let ids: Vec<Kiid> = row.members.iter().take(if mode == 0 { 1 } else { usize::MAX }).filter_map(|member| Kiid::parse(&member.id)).collect();
+        let ids = row.members.iter().take(if mode == 0 { 1 } else { usize::MAX }).filter_map(|member| Kiid::parse(&member.id)).collect();
         let index = self.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| entry.path == sheet));
         if let Some(index) = index.filter(|&index| self.sheets.as_ref().is_some_and(|sheets| sheets.current != index)) {
             self.go_to_sheet(index);
         }
-        self.set_selection(ids.into_iter().collect());
+        self.set_selection(ids);
         self.focus_on_selection();
     }
 
@@ -610,7 +610,7 @@ impl State {
         }
         let place = shown.iter().position(|&c| c == column).unwrap_or(0);
         let (row, column) = match step {
-            Step::Down => (follow(after, t).or_else(|| follow(edited.clone(), t)).unwrap_or(row), column),
+            Step::Down => (follow(after, t).or_else(|| follow(edited, t)).unwrap_or(row), column),
             Step::Right => (follow(edited, t).unwrap_or(row), shown[(place + 1).min(shown.len() - 1)]),
             Step::Left => (follow(edited, t).unwrap_or(row), shown[place.saturating_sub(1)]),
             Step::Stay => (follow(edited, t).unwrap_or(row), column),

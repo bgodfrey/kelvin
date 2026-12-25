@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::io_error::IoError;
 use crate::geom::V2;
-use crate::import::easyeda::IoError;
 use crate::import::geda::wx::to_long;
 
 use super::model::*;
@@ -14,7 +14,7 @@ use super::schematic::{get_shortest_key, wx_split, LtspiceSchematic};
 pub(super) fn integer_check(token: &str, line_number: i32, file_name: &str) -> Result<i32, IoError> {
     match to_long(token) {
         Some(value) => Ok(value as i32),
-        None => Err(IoError(format!("Expecting integer at line {line_number} in file {file_name}"))),
+        None => Err(IoError::new(format!("Expecting integer at line {line_number} in file {file_name}"))),
     }
 }
 
@@ -24,9 +24,9 @@ pub(super) fn point_check(token_x: &str, token_y: &str, line_number: i32, file_n
 
 pub(super) fn tokens_size_range_check(actual: usize, min: usize, max: usize, line_number: i32, file_name: &str) -> Result<(), IoError> {
     if actual < min {
-        Err(IoError(format!("Expected data missing on line {line_number} in file {file_name}")))
+        Err(IoError::new(format!("Expected data missing on line {line_number} in file {file_name}")))
     } else if actual > max {
-        Err(IoError(format!("Extra data found on line {line_number} in file {file_name}")))
+        Err(IoError::new(format!("Extra data found on line {line_number} in file {file_name}")))
     } else {
         Ok(())
     }
@@ -50,7 +50,7 @@ fn get_line_style(value: i32) -> Result<LineStyle, IoError> {
         2 => Ok(LineStyle::Dot),
         3 => Ok(LineStyle::DashDot),
         4 => Ok(LineStyle::DashDotDot),
-        _ => Err(IoError("Expecting 0, 1, 2, 3 or 4".to_string())),
+        _ => Err(IoError::new("Expecting 0, 1, 2, 3 or 4")),
     }
 }
 
@@ -58,7 +58,7 @@ fn get_line_width(value: &str) -> Result<LineWidth, IoError> {
     match value.to_uppercase().as_str() {
         "NORMAL" => Ok(LineWidth::Normal),
         "WIDE" => Ok(LineWidth::Wide),
-        _ => Err(IoError("Expecting NORMAL or WIDE".to_string())),
+        _ => Err(IoError::new("Expecting NORMAL or WIDE")),
     }
 }
 
@@ -67,7 +67,7 @@ fn get_polarity(value: &str) -> Result<Polarity, IoError> {
         "I" | "IN" => Ok(Polarity::PinInput),
         "O" | "OUT" => Ok(Polarity::Output),
         "B" | "BIDIR" => Ok(Polarity::Bidir),
-        _ => Err(IoError("Expecting I, O, B, IN, OUT or BIDIR".to_string())),
+        _ => Err(IoError::new("Expecting I, O, B, IN, OUT or BIDIR")),
     }
 }
 
@@ -81,7 +81,7 @@ fn get_symbol_rotation_or_mirror(value: &str) -> Result<Orientation, IoError> {
         "M90" => Ok(Orientation::M90),
         "M180" => Ok(Orientation::M180),
         "M270" => Ok(Orientation::M270),
-        _ => Err(IoError("Expecting R0, R90, R18, R270, M0, M90, M180 or M270".to_string())),
+        _ => Err(IoError::new("Expecting R0, R90, R18, R270, M0, M90, M180 or M270")),
     }
 }
 
@@ -98,7 +98,7 @@ fn get_text_justification(value: &str) -> Result<Justification, IoError> {
         "VBOTTOM" => Ok(Justification::VBottom),
         "VTOP" => Ok(Justification::VTop),
         "INVISIBLE" => Ok(Justification::Invisible),
-        _ => Err(IoError("Expecting LEFT, CENTER, RIGHT, TOP, BOTTOM, VLEFT, VRIGHT, VCENTER, VTOP, VBOTTOM or INVISIBLE".to_string())),
+        _ => Err(IoError::new("Expecting LEFT, CENTER, RIGHT, TOP, BOTTOM, VLEFT, VRIGHT, VCENTER, VTOP, VBOTTOM or INVISIBLE")),
     }
 }
 
@@ -114,7 +114,7 @@ fn get_pin_justification(value: &str) -> Result<Justification, IoError> {
         "VRIGHT" => Ok(Justification::VRight),
         "VCENTER" => Ok(Justification::VCenter),
         "VTOP" => Ok(Justification::VTop),
-        _ => Err(IoError("Expecting NONE, BOTTOM, TOP, LEFT, RIGHT, VBOTTOM, VTOP, VCENTER, VLEFT or VRIGHT".to_string())),
+        _ => Err(IoError::new("Expecting NONE, BOTTOM, TOP, LEFT, RIGHT, VBOTTOM, VTOP, VCENTER, VLEFT or VRIGHT")),
     }
 }
 
@@ -122,7 +122,7 @@ fn get_symbol_type(value: &str) -> Result<SymbolType, IoError> {
     match value.to_uppercase().as_str() {
         "CELL" => Ok(SymbolType::Cell),
         "BLOCK" => Ok(SymbolType::Block),
-        _ => Err(IoError("Expecting CELL or BLOCK".to_string())),
+        _ => Err(IoError::new("Expecting CELL or BLOCK")),
     }
 }
 
@@ -192,7 +192,7 @@ fn parse_window(frame: &Frame) -> Result<LtWindow, IoError> {
 }
 
 fn too_few(line: i32, file: &str) -> IoError {
-    IoError(format!("Expected data missing on line {line} in file {file}"))
+    IoError::new(format!("Expected data missing on line {line} in file {file}"))
 }
 
 pub(super) fn parse_symbol(symbol_name: &str, asy_content: &str) -> Result<LtSymbol, IoError> {
@@ -312,11 +312,11 @@ impl LtspiceSchematic {
         let key = get_shortest_key(&self.asy_names_map, symbol_name);
         if !self.asy_names_map.contains_key(&key) {
             let full_name = Path::new(file_name).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            return Err(IoError(format!("Missing symbol file '{symbol_name}.asy', referenced from '{full_name}' at line {line_number}")));
+            return Err(IoError::new(format!("Missing symbol file '{symbol_name}.asy', referenced from '{full_name}' at line {line_number}")));
         }
         let path = &self.asy_names_map[&key];
         let Some(content) = self.asy_file_cache.get(path) else {
-            return Err(IoError(format!("Unable to read '{path}'")));
+            return Err(IoError::new(format!("Unable to read '{path}'")));
         };
         Ok((key, parse_symbol(symbol_name, content)?))
     }
@@ -351,7 +351,7 @@ impl LtspiceSchematic {
                     let symbol = match attempt {
                         Ok(symbol) => symbol,
                         Err(error) => {
-                            self.reports.push(error.0);
+                            self.reports.push(error.into());
                             let mut symbol = make_dummy_symbol(&symbol_name);
                             symbol.offset = point_check(&tokens[2], &tokens[3], line_number, file_name)?;
                             symbol.symbol_orientation = get_symbol_rotation_or_mirror(&tokens[4])?;

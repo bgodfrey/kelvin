@@ -1,3 +1,4 @@
+mod fab;
 mod layout;
 mod parts;
 pub mod pins;
@@ -37,12 +38,13 @@ pub const POWER_TRACK_MM: f64 = 0.2;
 pub const POWER_TRACK_LENGTH_MM: f64 = 3.0;
 pub const TOMBSTONE_PAD_MM: f64 = 1.0;
 
-pub const CHECKS: [(&str, &str); 5] = [
+pub const CHECKS: [(&str, &str); 6] = [
     ("power", "rails are nets with power_in or power_out pins or a power symbol; advisory: a rail with one pad, two names for one voltage, power tracks under 0.2 mm and over 3 mm long (Kelvin heuristics)"),
     ("decoupling", "each active part's power_in pin has a capacitor from that rail to ground within 6.35 mm in a straight line (Microchip, Decoupling Capacitors: trace from pin to capacitor within one-quarter inch); connectors and passives are skipped"),
     ("crystal", "advisory: the crystal, its load capacitors and the IC pins on its nets span under 50 mm2, the IC pin within 10 mm (Kelvin heuristics; ST AN2867 gives no number)"),
     ("pairs", "P/N nets routed side by side: USB 2.0 skew 1.27 mm (TI SPRAAR7J: 50 mil), PCIe, SATA, USB 3, HDMI 0.127 mm (SPRAAR7J: 5 mil), DDR strobes and clocks 0.15 mm (Intel Agilex 7 DDR4: under 1 ps, at 6.7 ps/mm); advisory for other pairs"),
     ("thermal", "through-hole leads join pours through thermal reliefs (IPC-2221A 9.1.3), one finding per pour; advisory: two-pad SMD parts with pads up to 1 mm joined solidly on one pad only"),
+    ("fab", "every pad on an outer copper layer has a solder mask opening there; no text or graphic of a copper, mask, paste or silkscreen layer lies outside the board outline"),
 ];
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -87,6 +89,8 @@ pub enum Cause {
     SkewWithoutLimit,
     SolidLead,
     OneSidedPour,
+    CoveredPad,
+    OutsideBoard,
 }
 
 impl Cause {
@@ -105,6 +109,8 @@ impl Cause {
             Cause::SkewWithoutLimit => ("pairs.no_limit", Inference, Advisory),
             Cause::SolidLead => ("thermal.solid_lead", Observation, Warning),
             Cause::OneSidedPour => ("thermal.one_sided", Inference, Advisory),
+            Cause::CoveredPad => ("fab.covered_pad", Observation, Warning),
+            Cause::OutsideBoard => ("fab.outside_board", Observation, Warning),
         }
     }
 }
@@ -251,7 +257,8 @@ pub fn review(engine: &Engine, names: &Names, args: &ReviewArgs) -> Result<Revie
             "decoupling" => power::decoupling(board, &rails, &parts),
             "crystal" => signals::crystals(board, &rails, &parts),
             "pairs" => signals::pairs(board, &rails),
-            _ => layout::thermal(board),
+            "thermal" => layout::thermal(board),
+            _ => fab::fab(board),
         };
         let mut found = pass.found;
         found.sort_by(|a, b| a.cause.described().2.cmp(&b.cause.described().2).then(b.size.total_cmp(&a.size)).then(a.label.cmp(&b.label)));

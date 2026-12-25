@@ -130,14 +130,14 @@ pub(super) fn selection_in(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<
             return Err(CommandError::argument("ids", format!("{id} is a board item; this command edits a schematic")));
         }
         if doc.is_some_and(|doc| doc != found) {
-            return Err(CommandError::argument("ids", "the items are on more than one sheet".to_string()));
+            return Err(CommandError::bad_argument("ids", "the items are on more than one sheet"));
         }
         doc = Some(found);
         if !targets.contains(&target) {
             targets.push(target);
         }
     }
-    let doc = doc.ok_or_else(|| CommandError::argument("ids", "no item is given".to_string()))?;
+    let doc = doc.ok_or_else(|| CommandError::bad_argument("ids", "no item is given"))?;
     let in_selected_group = |mut id: Kiid| {
         while let Some(group) = design.parent_group(doc, id) {
             if targets.contains(&Target::Item(group)) {
@@ -206,6 +206,19 @@ pub fn item_boxes(design: &Design, sheet: usize, ids: &HashSet<Kiid>) -> HashMap
     boxes
 }
 
+fn resolved_text(texts: &TextResolver, sheet: Option<usize>, text: &str) -> String {
+    let text = unescape_string(text);
+    match sheet {
+        Some(sheet) => texts.field_shown_text(&text, sheet),
+        None => text,
+    }
+}
+
+pub(super) fn label_bbox(texts: &TextResolver, sheet: Option<usize>, label: &Label, settings: &DrawingSettings) -> Box2I {
+    let text = |value: &str| resolved_text(texts, sheet, value);
+    bbox::label_bbox(label, &text(&label.text.text), settings, &|field| bbox::field_shown_text(field, &text(&field.text.text)))
+}
+
 pub(super) struct Work<'a> {
     design: &'a Design,
     doc: DocId,
@@ -256,11 +269,7 @@ impl<'a> Work<'a> {
     }
 
     pub(super) fn text(&self, text: &str) -> String {
-        let text = unescape_string(text);
-        match self.sheet {
-            Some(sheet) => self.texts.field_shown_text(&text, sheet),
-            None => text,
-        }
+        resolved_text(&self.texts, self.sheet, text)
     }
 
     fn field(&self, field: &Field) -> String {
@@ -289,7 +298,7 @@ impl<'a> Work<'a> {
             SchItem::Shape(shape) => bbox::shape_bbox(shape, max_error),
             SchItem::RuleArea(area) => bbox::shape_bbox(&area.polyline, max_error),
             SchItem::Text(text) => bbox::text_bbox(&text.text, &self.text(&text.text.text)),
-            SchItem::Label(label) => bbox::label_bbox(label, &self.text(&label.text.text), settings, &|field| self.field(field)),
+            SchItem::Label(label) => label_bbox(&self.texts, self.sheet, label, settings),
             SchItem::TextBox(text_box) => bbox::text_box_bbox(text_box, max_error),
             SchItem::Table(table) => bbox::table_bbox(table, max_error),
             SchItem::Group(group) => {

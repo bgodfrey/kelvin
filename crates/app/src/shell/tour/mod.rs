@@ -210,7 +210,7 @@ impl State {
 
     pub(in crate::shell) fn tour_pads(&self) -> Option<[V2; 2]> {
         let anchors = &self.tour.as_ref()?.anchors;
-        Some(anchors.board.map(|at| V2::new(at[0] as i32, at[1] as i32)))
+        Some(anchors.board.map(|[at_x, at_y]| V2::new(at_x as i32, at_y as i32)))
     }
 
     pub(in crate::shell) fn tour_over_margin(&self, local: [f32; 2]) -> bool {

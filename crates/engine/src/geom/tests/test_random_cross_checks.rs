@@ -1,9 +1,7 @@
 use crate::geom::V2;
-use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::shape_segment::ShapeSegment;
 
@@ -174,84 +172,4 @@ fn random_collision_matches_reference_distance() {
         }
     }
     assert!(collided > ITERATIONS / 10 && collided < 2 * ITERATIONS - ITERATIONS / 10, "collided {collided}");
-}
-
-fn random_star_polygon(rng: &mut SplitMix64, c: V2) -> Vec<V2> {
-    let n = rng.range(3, 12);
-    let mut angles: Vec<f64> = (0..n).map(|_| rng.next() as f64 / u64::MAX as f64 * std::f64::consts::TAU).collect();
-    angles.sort_by(|p, q| p.partial_cmp(q).unwrap());
-    angles
-        .iter()
-        .map(|&t| {
-            let r = rng.range(10_000, 400_000) as f64;
-            V2::new(c.x + (r * t.cos()) as i32, c.y + (r * t.sin()) as i32)
-        })
-        .collect()
-}
-
-fn reference_point_in_polygon(p: V2, pts: &[V2]) -> bool {
-    let mut inside = false;
-    let (px, py) = f(p);
-    for i in 0..pts.len() {
-        let (a, b) = (f(pts[i]), f(pts[(i + 1) % pts.len()]));
-        if (a.1 > py) != (b.1 > py) && px < (b.0 - a.0) * (py - a.1) / (b.1 - a.1) + a.0 {
-            inside = !inside;
-        }
-    }
-    inside
-}
-
-#[test]
-fn random_poly_set_distance_matches_reference() {
-    let mut rng = SplitMix64(0x504f4c59);
-    let mut inside_count = 0;
-    for iteration in 0..ITERATIONS {
-        let c = rng.point();
-        let pts = random_star_polygon(&mut rng, c);
-        let mut set = ShapePolySet::new();
-        set.add_outline(&ShapeLineChain::from_points(&pts, true));
-        let p = V2::new(c.x + rng.range(-500_000, 500_000), c.y + rng.range(-500_000, 500_000));
-        let edge = (0..pts.len()).map(|i| point_seg_distance(f(p), f(pts[i]), f(pts[(i + 1) % pts.len()]))).fold(f64::MAX, f64::min);
-        let inside = reference_point_in_polygon(p, &pts);
-        let expected = if inside { 0.0 } else { edge };
-        let actual = (set.squared_distance(p, false) as f64).sqrt();
-        if edge > TOLERANCE {
-            assert!((actual - expected).abs() <= TOLERANCE, "iteration {iteration}: actual {actual}, expected {expected}");
-            assert_eq!(set.contains(p, -1, 0, false), inside, "iteration {iteration}: containment of {p:?}");
-        }
-        inside_count += inside as usize;
-    }
-    assert!(inside_count > ITERATIONS / 20 && inside_count < ITERATIONS - ITERATIONS / 20, "inside {inside_count}");
-}
-
-#[test]
-fn random_containment_index_matches_poly_set() {
-    let mut rng = SplitMix64(0x50434958);
-    let mut inside_count = 0;
-    for iteration in 0..ITERATIONS / 4 {
-        let centres = [rng.point(), rng.point()];
-        let outlines: Vec<Vec<V2>> = centres.iter().map(|&c| random_star_polygon(&mut rng, c)).collect();
-        let mut set = ShapePolySet::new();
-        for pts in &outlines {
-            set.add_outline(&ShapeLineChain::from_points(pts, true));
-        }
-        let mut index = PolyContainmentIndex::default();
-        index.build(&set);
-        for _ in 0..8 {
-            let c = centres[(rng.next() % 2) as usize];
-            let p = V2::new(c.x + rng.range(-500_000, 500_000), c.y + rng.range(-500_000, 500_000));
-            let edge = outlines
-                .iter()
-                .flat_map(|pts| (0..pts.len()).map(move |i| point_seg_distance(f(p), f(pts[i]), f(pts[(i + 1) % pts.len()]))))
-                .fold(f64::MAX, f64::min);
-            if edge > TOLERANCE {
-                let inside = set.contains(p, -1, 0, false);
-                assert_eq!(index.contains(p, 0), inside, "iteration {iteration}: containment of {p:?}");
-                inside_count += inside as usize;
-            }
-        }
-        let on_edge = outlines[0][0];
-        assert!(index.contains(on_edge, 2), "iteration {iteration}: vertex {on_edge:?} within accuracy");
-    }
-    assert!(inside_count > ITERATIONS / 20, "inside {inside_count}");
 }

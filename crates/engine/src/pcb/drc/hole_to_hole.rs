@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_hole_to_hole.cpp.
 
+use crate::pcb::board::indices;
 use std::collections::HashSet;
 
 use crate::geom::shape::ShapeRef;
@@ -34,7 +35,7 @@ fn test_hole_against_hole(run: &mut DrcRun, item: ItemId, hole: (V2, i32), other
     let pcb = run.board.board;
     let other_hole = hole_shape(run, other);
     let epsilon = run.board.drc_epsilon();
-    let epsilon_sq = epsilon as i64 * epsilon as i64;
+    let epsilon_sq = i64::from(epsilon) * i64::from(epsilon);
     if item.kicad_type(pcb) == PCB_VIA_T && other.kicad_type(pcb) == PCB_VIA_T {
         let via_hole_layers = item.layer_set(pcb).and(Lset::all_cu());
         if !via_hole_layers.and(other.layer_set(pcb)).any() {
@@ -46,7 +47,7 @@ fn test_hole_against_hole(run: &mut DrcRun, item: ItemId, hole: (V2, i32), other
     if a.uuid(pcb) > b.uuid(pcb) {
         std::mem::swap(&mut a, &mut b);
     }
-    if (delta.x as i64 * delta.x as i64 + delta.y as i64 * delta.y as i64) < epsilon_sq {
+    if (i64::from(delta.x) * i64::from(delta.x) + i64::from(delta.y) * i64::from(delta.y)) < epsilon_sq {
         if report_co_location {
             let mut violation = run.item(DrcCode::DrilledHolesColocated, &[a, b], hole.0, UNDEFINED_LAYER);
             violation.path = Some((hole.0, hole.0));
@@ -57,7 +58,7 @@ fn test_hole_against_hole(run: &mut DrcRun, item: ItemId, hole: (V2, i32), other
         let constraint = run.engine.eval_rules(run.board, DrcConstraintType::HoleToHole, Some(item), Some(other), UNDEFINED_LAYER);
         let min_clearance = constraint.value.min();
         if constraint.severity(run.engine) != Severity::Ignore && min_clearance >= 0 && actual < (min_clearance - epsilon).max(0) {
-            let detail = run.format_msg("(%s min %s; actual %s)", &constraint.name(run.engine), min_clearance as f64, actual as f64);
+            let detail = run.format_msg("(%s min %s; actual %s)", &constraint.name(run.engine), f64::from(min_clearance), f64::from(actual));
             let mut violation = run.item(DrcCode::DrilledHolesTooClose, &[a, b], hole.0, UNDEFINED_LAYER);
             violation.set_error_detail(&detail);
             violation.rule = run.violating_rule(&constraint);
@@ -110,7 +111,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
     }
     let mut checked_pairs = HashSet::new();
-    for index in 0..pcb.tracks.len() as u32 {
+    for index in indices(&pcb.tracks) {
         let item = ItemId::Track(index);
         if let ItemRef::Via(via) = item.view(pcb) {
             if !run.report_progress_every(done, count, 200) {
@@ -123,9 +124,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
     }
     checked_pairs.clear();
-    for (f, fp) in pcb.footprints.iter().enumerate() {
-        for pad in 0..fp.pads.len() as u32 {
-            let item = ItemId::Pad { footprint: f as u32, pad };
+    for (f, fp) in (0..).zip(pcb.footprints.iter()) {
+        for pad in indices(&fp.pads) {
+            let item = ItemId::Pad { footprint: f, pad };
             if !run.report_progress_every(done, count, 200) {
                 return false;
             }

@@ -118,7 +118,7 @@ pub(crate) fn edges_of(board: &Board, data: &ConnectivityData) -> (Vec<(Ours, Ou
     let anchors = anchors(board, data);
     let end = |board: &Board, item: ItemRef, anchor: V2| {
         let pos = board.item_position(item);
-        Ours { pos: (pos.x as i64, pos.y as i64), uuid: board.item_uuid(item).to_string(), anchor: (anchor.x as i64, anchor.y as i64) }
+        Ours { pos: (i64::from(pos.x), i64::from(pos.y)), uuid: board.item_uuid(item).to_string(), anchor: (i64::from(anchor.x), i64::from(anchor.y)) }
     };
     let edges = data
         .unconnected_edges()
@@ -135,7 +135,7 @@ pub(super) fn anchors(board: &Board, data: &ConnectivityData) -> Anchors {
         let entry = anchors.entry(board.item_uuid(item.parent).to_string()).or_default();
         entry.extend(item.anchors().iter().map(|&a| {
             let p = data.algo.list.anchors[a].pos;
-            (p.x as i64, p.y as i64)
+            (i64::from(p.x), i64::from(p.y))
         }));
     }
     anchors
@@ -388,7 +388,7 @@ fn our_d356_records(board: &Board) -> Vec<String> {
     let names: BTreeSet<String> = raw.iter().filter(|r| !r.0.is_empty()).map(|r| r.0.clone()).collect();
     let signals = d356_signal_names(&names);
     let origin = board.design.aux_origin;
-    let iu_to_d356 = |iu: i32| ki_round(iu as f64 / 2540.0).clamp(-999_999, 999_999);
+    let iu_to_d356 = |iu: i32| ki_round(f64::from(iu) / 2540.0).clamp(-999_999, 999_999);
     raw.iter()
         .map(|(net, refdes, pin, pos)| {
             let signal = if net.is_empty() { "N/C" } else { signals[net].as_str() };

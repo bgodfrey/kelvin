@@ -93,8 +93,8 @@ pub fn sphere_vertices() -> Vec<Vertex> {
     };
     let mut triangles = Vec::new();
     let mut fan = |apex: Vertex, rim: Vec<Vertex>| {
-        for pair in rim.windows(2) {
-            triangles.extend([apex, pair[0], pair[1]]);
+        for &[a, b] in rim.array_windows() {
+            triangles.extend([apex, a, b]);
         }
     };
     let north = vertex([0.0, 0.0, SPHERE_RADIUS], [0.0, 0.0, cos_cache_2b[0]]);
@@ -213,7 +213,7 @@ impl SpheresGizmo {
         labels.push(line(y, glm::sub(y, up), black));
         let z = at(4);
         let strip = [glm::sub(glm::add(z, up), right), glm::add(glm::add(z, up), right), glm::sub(glm::sub(z, up), right), glm::add(glm::sub(z, up), right)];
-        labels.extend(strip.windows(2).map(|pair| line(pair[0], pair[1], black)));
+        labels.extend(strip.array_windows().map(|&[a, b]| line(a, b, black)));
         let axes = vec![
             line([0.0; 3], [ARROW_SIZE, 0.0, 0.0], [self.axes[0][0], self.axes[0][1], self.axes[0][2], 1.0]),
             line([0.0; 3], [0.0, ARROW_SIZE, 0.0], [self.axes[1][0], self.axes[1][1], self.axes[1][2], 1.0]),

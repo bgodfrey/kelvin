@@ -28,7 +28,7 @@ fn scratch() -> PathBuf {
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
 struct Random(u64);
@@ -207,7 +207,7 @@ fn compare_triangulation(board: &Board, path: &std::path::Path) -> Vec<String> {
 }
 
 fn copper_layers(board: &Board) -> Vec<PcbLayerId> {
-    board.enabled_layers.and(Lset::all_cu()).seq()
+    board.enabled_layers.and(Lset::all_cu()).seq().collect()
 }
 
 const KINDS: [&str; 31] = [
@@ -327,7 +327,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
                     let moved = zone.outline[chain].points[k] + V2::new(random.delta(800_000), random.delta(800_000));
                     zone.outline[chain].set_point(k as i32, moved);
                 }
-                8 => zone.priority = (zone.priority as i64 + random.delta(2) as i64).max(0) as u32,
+                8 => zone.priority = (i64::from(zone.priority) + i64::from(random.delta(2))).max(0) as u32,
                 9 => zone.clearance = (zone.clearance + random.delta(150_000)).max(0),
                 10 => zone.min_thickness = [mm(0.1), mm(0.15), mm(0.2), mm(0.25), mm(0.3), mm(0.5)][random.below(6)],
                 11 => zone.thermal_gap = [mm(0.2), mm(0.3), mm(0.5), mm(0.8)][random.below(4)],
@@ -342,7 +342,7 @@ fn apply_edit(kind: usize, state: &mut State, random: &mut Random) -> bool {
                 17 => zone.island_removal_mode = [IslandRemovalMode::Always, IslandRemovalMode::Never, IslandRemovalMode::Area][random.below(3)],
                 24 => {
                     let layer = layers[random.below(layers.len())];
-                    let mut current = zone.layers.and(Lset::all_cu()).seq();
+                    let mut current: Vec<PcbLayerId> = zone.layers.and(Lset::all_cu()).seq().collect();
                     if current.contains(&layer) && current.len() > 1 {
                         current.retain(|l| *l != layer);
                     } else if !current.contains(&layer) {
@@ -555,20 +555,20 @@ fn edits(run: &Run) -> Outcome {
         match kind {
             22 => {
                 let Some(previous) = history.pop() else { continue };
-                redo.push(state.clone());
+                redo.push(state);
                 next = previous;
                 came_from_undo = true;
             }
             23 => {
                 let Some(forward) = redo.pop() else { continue };
-                history.push(state.clone());
+                history.push(state);
                 next = forward;
             }
             _ => {
                 if !apply_edit(kind, &mut next, &mut random) {
                     continue;
                 }
-                history.push(state.clone());
+                history.push(state);
                 redo.clear();
             }
         }
@@ -739,7 +739,7 @@ fn hashes() -> ExitCode {
         let x = (i % 4096) as i32 * 1000;
         let y = (i / 4096) as i32 * 1000;
         let mut hasher = Hasher::new(1);
-        hasher.word(1).word(1).word(4).flag(true).int(0).word((x as u32 as u64) | ((y as u32 as u64) << 32)).word(77);
+        hasher.word(1).word(1).word(4).flag(true).int(0).word(u64::from(x as u32) | (u64::from(y as u32) << 32)).word(77);
         if !seen.insert(hasher.finish()) {
             collisions += 1;
         }

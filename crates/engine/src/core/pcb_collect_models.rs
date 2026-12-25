@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::import::common::embedded_files::compress_and_encode;
 use crate::kiid::Kiid;
 use crate::pcb::embedded::{add_file, EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
-use crate::pcb::model3d::resolver::FilenameResolver;
+use crate::pcb::model3d::resolver::{FilenameResolver, ModelOrigin};
 use crate::project::EMBED_PREFIX;
 use crate::project::env_vars::Environment;
 
@@ -58,7 +58,7 @@ fn collect_3d_models(commit: &mut Commit, _args: &Args) -> Result<(), CommandErr
     let board_path = commit.design().file(DocId::Board).to_path_buf();
     let environment = commit.project().map_or_else(Environment::from_process, |project| project.environment.clone());
     let resolver = FilenameResolver::new(environment, board_path.parent());
-    let working_path = board_path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+    let origin = ModelOrigin { folder: board_path.parent().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default(), owner: None };
     let mut files = commit.design().pcb().embedded_files.clone();
     let mut changes: Vec<(Kiid, Vec<(usize, String)>)> = Vec::new();
     let mut embedded = 0;
@@ -68,7 +68,7 @@ fn collect_3d_models(commit: &mut Commit, _args: &Args) -> Result<(), CommandErr
             if model.filename.starts_with(EMBED_PREFIX) {
                 continue;
             }
-            let Some(full_path) = resolver.resolve_path(&model.filename, &working_path) else { continue };
+            let Some(full_path) = resolver.resolve_path(&model.filename, &origin) else { continue };
             let Some(link) = add_file_from_disk(&mut files, &full_path) else { continue };
             renamed.push((index, link));
             embedded += 1;

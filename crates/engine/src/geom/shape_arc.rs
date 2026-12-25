@@ -74,7 +74,7 @@ impl ShapeArc {
                 let p_to_a_angle = EdaAngle::from_vector(p_to_a);
                 let p_to_b_angle = EdaAngle::from_vector(p_to_b);
                 let alpha = (p_to_a_angle - p_to_b_angle).normalized180();
-                let dist_pc = radius as f64 / (alpha.as_radians() / 2.0).sin().abs();
+                let dist_pc = f64::from(radius) / (alpha.as_radians() / 2.0).sin().abs();
                 let ang_pc = p_to_a_angle - alpha / 2.0;
                 let arc_center = V2::new(
                     p.x.wrapping_add(ki_round(dist_pc * ang_pc.cos())),
@@ -211,7 +211,7 @@ impl ShapeArc {
         {
             let a_dist_sq = (seg.a - center).squared_euclidean_norm();
             let b_dist_sq = (seg.b - center).squared_euclidean_norm();
-            let radius_sq = Seg::square((radius - clearance as f64) as i32);
+            let radius_sq = Seg::square((radius - f64::from(clearance)) as i32);
             if a_dist_sq < radius_sq && b_dist_sq < radius_sq {
                 return false;
             }
@@ -321,7 +321,7 @@ impl ShapeArc {
     pub fn bbox(&self, clearance: i32) -> Box2I {
         let mut bbox = self.bbox;
         if self.width != 0 {
-            bbox.inflate_by(ki_round(self.width as f64 / 2.0) + 1);
+            bbox.inflate_by(ki_round(f64::from(self.width) / 2.0) + 1);
         }
         if clearance != 0 {
             bbox.inflate_by(clearance);
@@ -356,7 +356,7 @@ impl ShapeArc {
     }
 
     pub fn nearest_points_circle(&self, circle: &ShapeCircle) -> (V2, V2, i64) {
-        if self.center() == circle.center() && self.radius() == circle.radius() as f64 {
+        if self.center() == circle.center() && self.radius() == f64::from(circle.radius()) {
             return (self.p0(), self.p0(), 0);
         }
         let mut dist_sq = i64::MAX;
@@ -420,7 +420,7 @@ impl ShapeArc {
         let center1 = self.center();
         let center2 = arc.center();
         let center_dist_sq = center1.squared_distance(center2);
-        let center_epsilon = ki_round(self.radius.min(arc.radius()) / 1000.0) as i64;
+        let center_epsilon = i64::from(ki_round(self.radius.min(arc.radius()) / 1000.0));
         let colocated = center_dist_sq < center_epsilon * center_epsilon;
         let pts1 = [self.start, self.end];
         let pts2 = [arc.p0(), arc.p1()];
@@ -605,17 +605,17 @@ impl ShapeArc {
         let c = self.center();
         let ca = self.central_angle();
         let start_to_end = Seg::new(self.p0(), self.p1());
-        let half_max_error = 1.0_f64.max(max_error as f64 / 2.0);
+        let half_max_error = 1.0_f64.max(f64::from(max_error) / 2.0);
         let mut n;
-        let external_radius = r + (self.width as f64 / 2.0);
+        let external_radius = r + (f64::from(self.width) / 2.0);
         let effective_error;
-        if external_radius < half_max_error || (start_to_end.distance(self.arc_mid()) as f64) < half_max_error {
+        if external_radius < half_max_error || f64::from(start_to_end.distance(self.arc_mid())) < half_max_error {
             n = 0;
             effective_error = external_radius;
         } else {
             n = get_arc_to_segment_count(external_radius as i32, max_error, ca);
-            let seg360 = (n as f64 * 360.0 / ca.as_degrees().abs()) as i32;
-            effective_error = circle_to_end_segment_delta_radius(external_radius as i32, seg360) as f64;
+            let seg360 = (f64::from(n) * 360.0 / ca.as_degrees().abs()) as i32;
+            effective_error = f64::from(circle_to_end_segment_delta_radius(external_radius as i32, seg360));
         }
         r += effective_error / 2.0;
         n *= 2;
@@ -624,10 +624,10 @@ impl ShapeArc {
         while i < n {
             let mut a = sa;
             if n != 0 {
-                a += (ca * i as f64) / n as f64;
+                a += (ca * f64::from(i)) / f64::from(n);
             }
-            let x = c.x as f64 + r * a.cos();
-            let y = c.y as f64 + r * a.sin();
+            let x = f64::from(c.x) + r * a.cos();
+            let y = f64::from(c.y) + r * a.sin();
             rv.append(V2::new(ki_round(x), ki_round(y)), false);
             i += 2;
         }

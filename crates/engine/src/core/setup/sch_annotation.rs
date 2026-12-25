@@ -91,7 +91,7 @@ fn schematic_annotation_set(commit: &mut Commit, args: &Args) -> Result<(), Comm
     let order = ranged(args, "sort_order", 1)?;
     let algo = ranged(args, "method", 2)?;
     let start = match args.opt_int("start_number") {
-        Some(value) => Some(i32::try_from(value).map_err(|_| CommandError::argument("start_number", "the number is out of range".to_string()))?),
+        Some(value) => Some(i32::try_from(value).map_err(|_| CommandError::bad_argument("start_number", "the number is out of range"))?),
         None => None,
     };
     let reuse_given = args.opt_bool("reuse_designators");

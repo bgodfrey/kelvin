@@ -16,12 +16,13 @@ pub struct RubricRow {
     pub why: Option<&'static str>,
 }
 
-const NOT_APPLICABLE: [(&str, &str); 5] = [
+const NOT_APPLICABLE: [(&str, &str); 6] = [
     ("power", "no power rail has a pad"),
     ("decoupling", "no active part has a power pin on a rail"),
     ("crystal", "no crystal is wired to a driver"),
     ("pairs", "no coupled pair is routed"),
     ("thermal", "no through-hole lead or small two-pad part is on the board"),
+    ("fab", "the board has no pad and no drawing on a fabrication layer"),
 ];
 
 const NOT_JUDGED: [(&str, &str); 3] = [

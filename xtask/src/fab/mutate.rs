@@ -52,7 +52,7 @@ fn mutate_drill(text: &str) -> Option<(String, String)> {
     let inch = text.contains("INCH");
     let delta = if inch { 0.002 } else { 0.05 };
     let unit = if inch { "in" } else { "mm" };
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let (index, tool, old, decimals) = lines.iter().enumerate().find_map(|(index, line)| {
         let rest = line.strip_prefix('T')?;
         let digits = rest.chars().take_while(char::is_ascii_digit).count();
@@ -100,7 +100,7 @@ fn parse_aperture(line: &str) -> Option<(i32, Aperture)> {
     let body = rest[digits..].strip_suffix("*%")?;
     let (shape, values) = body.split_once(',')?;
     let shape = shape.chars().next().filter(|_| shape.len() == 1 && matches!(shape, "C" | "R" | "O"))?;
-    let mut numbers = values.split('X').map(|value| value.parse::<f64>());
+    let mut numbers = values.split('X').map(str::parse::<f64>);
     let first = numbers.next()?.ok()?;
     let second = numbers.next().and_then(Result::ok).unwrap_or(first);
     Some((number, Aperture { shape, first, second }))
@@ -119,10 +119,10 @@ fn replace_coordinate(line: &str, letter: char, value: i64) -> String {
 }
 
 fn visible_copper_mutation(text: &str, pad: bool) -> Option<(String, String)> {
-    let before = gerber::read_gerber(text.as_bytes());
+    let before = gerber::read_gerber(text.as_bytes()).ok()?;
     (0..500).find_map(|skip| {
         let (changed, note) = mutate_copper(text, pad, skip)?;
-        (raster_diff(&before, &gerber::read_gerber(changed.as_bytes()), 2.0).diff_pixels > 0).then_some((changed, note))
+        (raster_diff(&before, &gerber::read_gerber(changed.as_bytes()).ok()?, 2.0).diff_pixels > 0).then_some((changed, note))
     })
 }
 
@@ -132,12 +132,12 @@ fn mutate_copper(text: &str, pad: bool, skip: usize) -> Option<(String, String)>
     let scale = 10f64.powi(format.decimals);
     let unit_mm = if format.inch { 25.4 } else { 1.0 };
     let shift_units = (SHIFT_MM / unit_mm * scale).round() as i64;
-    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
     let mut apertures = std::collections::BTreeMap::new();
     let (mut current, mut in_region, mut linear) = (None::<i32>, false, true);
     let (mut x, mut y, mut previous_was_move) = (0i64, 0i64, false);
     for index in 0..lines.len() {
-        let line = lines[index].clone();
+        let line = &lines[index];
         if let Some((number, aperture)) = parse_aperture(&line) {
             apertures.insert(number, aperture);
             continue;

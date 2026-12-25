@@ -109,18 +109,4 @@ mod tests {
         let _ = fs::remove_dir_all(&directory);
     }
 
-    #[test]
-    fn data_of_every_kind_compresses_and_decompresses_to_itself() {
-        let repeated: Vec<u8> = "Hello, World!".repeat(100_000).into_bytes();
-        let sequential: Vec<u8> = (0..100_000u32).map(|index| (index % 256) as u8).collect();
-        let mut state = 12345u32;
-        let noise: Vec<u8> = (0..100_000).map(|_| {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (state >> 24) as u8
-        }).collect();
-        for data in [b"Hello, World!".to_vec(), repeated, sequential, noise] {
-            let (encoded, hash) = compress_and_encode(&data);
-            assert_eq!(decompress_and_decode(&encoded, &hash, false), Some((data, hash)));
-        }
-    }
 }

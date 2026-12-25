@@ -68,7 +68,7 @@ impl<'a> SpiceGenerator<'a> {
                 continue;
             }
             let name = if !param.info.spice_model_name.is_empty() {
-                param.info.spice_model_name.as_str()
+                param.info.spice_model_name.as_ref()
             } else {
                 param.info.name.strip_suffix('_').unwrap_or(&param.info.name)
             };

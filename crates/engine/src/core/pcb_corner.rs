@@ -481,7 +481,7 @@ pub(super) fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     match (args.opt_int("point"), args.opt_int("line")) {
         (Some(point), None) => Ok(Edited::Point(index("point", point)?)),
         (None, Some(line)) => Ok(Edited::Line(index("line", line)?)),
-        _ => Err(CommandError::argument("point", "give exactly one of point and line".to_string())),
+        _ => Err(CommandError::bad_argument("point", "give exactly one of point and line")),
     }
 }
 

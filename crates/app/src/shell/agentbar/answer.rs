@@ -13,7 +13,7 @@ use crate::theme::{Colors, radius, size, space, text as ty};
 const SHOWN_TURNS: usize = 3;
 const REPLY_LINES: usize = 8;
 const SHOWN_STEPS: usize = 6;
-const SPEAKER: f32 = 52.0;
+const SPEAKER: f32 = 64.0;
 const INDENT: f32 = SPEAKER + 8.0;
 const TURN_GAP: f32 = 14.0;
 pub(super) const HISTORY_W: f32 = 560.0;
@@ -21,7 +21,7 @@ const HISTORY_CHROME: f32 = 90.0;
 
 fn step_row(c: &Colors, key: String, words: &str, current: bool) -> El {
     let mark = if current { el().w(14.0).h(16.0).items_center().justify_center().child(presence_dot(c, true)) } else { el().w(14.0).h(16.0).items_center().justify_center().child(icon(&glyphs::CHECK_SMALL, 14.0).color(c.ink_muted)) };
-    row().key(key).gap(8.0).items_center().child(mark).child(Cut::Tail.text(words.to_owned()).font(ty::LABEL).color(c.ink_muted).max_lines(1).shrink())
+    row().key(key).gap(8.0).items_center().child(mark).child(Cut::Tail.text(words).font(ty::LABEL).color(c.ink_muted).max_lines(1).shrink())
 }
 
 fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
@@ -37,13 +37,13 @@ fn turn_view(s: &State, k: usize, turn: &Turn, last: bool) -> El {
         Outcome::Stopped if turn.reply.is_empty() => Some(text("Stopped. The design is as the accepted proposals left it.").font(ty::BODY).color(c.ink_muted).wrap()),
         _ if thinking => Some(text(format!("{} is reading the design\u{2026}", turn.agent)).font(ty::BODY).color(c.ink).wrap()),
         _ if turn.reply.is_empty() => None,
-        _ => Some(text(turn.reply.clone()).font(ty::BODY).color(if running { c.ink_muted } else { c.ink }).wrap().max_lines(REPLY_LINES)),
+        _ => Some(text(&turn.reply).font(ty::BODY).color(if running { c.ink_muted } else { c.ink }).wrap().max_lines(REPLY_LINES)),
     };
     col().key(format!("agent-turn-{k}"))
         .gap(crate::theme::step::S1H)
-        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(text(turn.prompt.clone()).font(ty::BODY_MEDIUM).color(c.ink).wrap().max_lines(4).shrink()))
+        .child(row().gap(8.0).items_start().child(text("You").font(ty::LABEL_STRONG).color(c.ink_muted).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(text(&turn.prompt).font(ty::BODY_MEDIUM).color(c.ink).wrap().max_lines(4).shrink()))
         .children((!turn.steps.is_empty()).then(|| steps.pl(INDENT)))
-        .children(answer.map(|answer| row().gap(8.0).items_start().child(Cut::Middle.text(turn.agent.clone()).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(answer.shrink())))
+        .children(answer.map(|answer| row().gap(8.0).items_start().child(Cut::Middle.text(&turn.agent).font(ty::LABEL_STRONG).color(c.ink_muted).max_lines(1).w(SPEAKER).min_w(SPEAKER).pt(crate::theme::step::HALF)).child(answer.shrink())))
         .children(super::save::view(s, k, turn).map(|save| save.pl(INDENT)))
 }
 
@@ -97,7 +97,7 @@ pub(super) fn problem(s: &State, width: f32) -> Option<El> {
                     .px(space::ROW_PAD)
                     .py(crate::theme::step::S1H)
                     .child(icon(&glyphs::CIRCLE_X, 14.0).color(c.warning).mt(crate::theme::step::HAIR))
-                    .child(text(words.clone()).font(ty::LABEL).color(c.ink).wrap().max_lines(4).shrink())
+                    .child(text(words).font(ty::LABEL).color(c.ink).wrap().max_lines(4).shrink())
                     .child(button_caps(&s.theme.kit, c, "agent-problem-dismiss", "Dismiss", Vec::new(), Weight::Secondary).on_press(|s: &mut State| s.agent_bar.problem = None)),
             )
             .radius(radius::PANEL),

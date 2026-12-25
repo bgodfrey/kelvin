@@ -33,31 +33,35 @@ pub enum NoImpedance {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Slab {
-    height_nm: f64,
-    epsilon_r: f64,
+pub(super) struct Slab {
+    pub height_nm: f64,
+    pub epsilon_r: f64,
     tan_delta: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Neighbour {
-    layer: PcbLayerId,
-    slab: Slab,
+pub(super) struct Neighbour {
+    pub layer: PcbLayerId,
+    pub slab: Slab,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Section {
-    copper_nm: f64,
-    above: Option<Neighbour>,
-    below: Option<Neighbour>,
+pub(super) struct Section {
+    pub copper_nm: f64,
+    pub above: Option<Neighbour>,
+    pub below: Option<Neighbour>,
 }
 
 pub fn typed_power_layers(board: &Board) -> Vec<PcbLayerId> {
     board.layers.iter().filter(|descr| descr.layer_type == LayerType::Power).filter_map(|descr| PcbLayerId::name_to_layer(&descr.name)).filter(|layer| layer.is_copper()).collect()
 }
 
+pub(super) fn pours(board: &Board) -> impl Iterator<Item = &Zone> {
+    board.zones.iter().map(|zone| &**zone).filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None)
+}
+
 pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: Option<i32>, at: V2) -> Result<TrackImpedance, NoImpedance> {
-    let planes: Vec<&Zone> = board.zones.iter().map(|zone| &**zone).filter(|zone| zone.net > 0 && !zone.is_rule_area && zone.teardrop_type == TeardropType::None).collect();
+    let planes: Vec<&Zone> = pours(board).collect();
     let assumed = planes.is_empty();
     let typed = typed_power_layers(board);
     let reference = |other: PcbLayerId, adjacent: bool| if assumed { adjacent } else { (typed.is_empty() || typed.contains(&other)) && planes.iter().any(|zone| covers(zone, other, at)) };
@@ -137,7 +141,7 @@ pub fn track_impedance(board: &Board, layer: PcbLayerId, width: i32, pair_gap: O
     Ok(TrackImpedance { ohms, model, references, stackup_from_board: board.design.has_stackup, planes_assumed: assumed })
 }
 
-fn covers(zone: &Zone, layer: PcbLayerId, at: V2) -> bool {
+pub(super) fn covers(zone: &Zone, layer: PcbLayerId, at: V2) -> bool {
     if !zone.layers.contains(layer) {
         return false;
     }
@@ -169,7 +173,7 @@ fn blend(slabs: &[Slab]) -> Option<Slab> {
     })
 }
 
-fn section(stackup: &Stackup, layer: PcbLayerId, reference: impl Fn(PcbLayerId, bool) -> bool) -> Option<Section> {
+pub(super) fn section(stackup: &Stackup, layer: PcbLayerId, reference: impl Fn(PcbLayerId, bool) -> bool) -> Option<Section> {
     let copper: Vec<usize> = (0..stackup.items.len()).filter(|&i| stackup.items[i].item_type == StackupItemType::Copper).collect();
     let at = copper.iter().position(|&i| stackup.items[i].layer == layer)?;
     let between = |from: usize, to: usize| -> Option<Slab> {

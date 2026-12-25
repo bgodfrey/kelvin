@@ -180,8 +180,8 @@ impl Overlay {
     }
 }
 
-fn luminance(color: Rgb) -> f32 {
-    0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2]
+fn luminance([r, g, b]: Rgb) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 pub(crate) fn ghost(scene: &mut Scene) {
@@ -190,7 +190,7 @@ pub(crate) fn ghost(scene: &mut Scene) {
         if scene.layers[index].backdrop {
             continue;
         }
-        let layer = LayerId(index as u32);
+        let layer = LayerId::at(index);
         let mut style = scene.layer_style(layer);
         style.color = crate::scene::dim([luminance(style.color); 3], ground, false);
         scene.set_layer_style(layer, style);

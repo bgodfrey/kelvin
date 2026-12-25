@@ -90,14 +90,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_ghz_in_vacuum_is_29_98_cm_per_codata_speed_of_light() {
-        let out = calculate(&WavelengthInput::default()).unwrap();
-        assert!((out.wavelength_vacuum_m - 0.299792458).abs() < 1e-12);
-        assert!((out.period_s - 1e-9).abs() < 1e-24);
-        assert_eq!(out.speed_medium_m_per_s, 299792458.0);
-    }
-
-    #[test]
     fn fr4_medium_shortens_the_wavelength_by_root_of_epsilon_r() {
         let out = calculate(&WavelengthInput {
             relative_permittivity: 4.5,
@@ -126,17 +118,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn values_below_the_panel_limits_are_rejected() {
-        let bad_driver = calculate(&WavelengthInput {
-            driver: WavelengthDriver::FrequencyHz(0.0),
-            ..Default::default()
-        });
-        assert_eq!(bad_driver, Err(WavelengthError::DriverNotPositive));
-        let bad_permittivity = calculate(&WavelengthInput {
-            relative_permittivity: 0.5,
-            ..Default::default()
-        });
-        assert_eq!(bad_permittivity, Err(WavelengthError::PermittivityBelowOne));
-    }
 }

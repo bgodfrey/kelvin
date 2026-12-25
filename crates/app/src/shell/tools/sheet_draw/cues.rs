@@ -46,11 +46,11 @@ pub(super) fn cues(s: &State, d: &Draw, cursor: V2) -> Vec<El> {
     let mut shape = Shape::new();
     let mut any = false;
     for point in crossings(s, d) {
-        let at = screen(s, point);
+        let [at_x, at_y] = screen(s, point);
         let ring: Vec<[f32; 2]> = (0..16)
             .map(|k| {
                 let t = std::f32::consts::TAU * k as f32 / 16.0;
-                [at[0] + RING * t.cos(), at[1] + RING * t.sin()]
+                [at_x + RING * t.cos(), at_y + RING * t.sin()]
             })
             .collect();
         shape = shape.stroke_with(ring.clone(), true, 3.0, LineCap::Round, c.ground).stroke_with(ring, true, 1.0, LineCap::Round, c.ink_muted);
@@ -61,20 +61,20 @@ pub(super) fn cues(s: &State, d: &Draw, cursor: V2) -> Vec<El> {
         && d.drawing()
         && terminal(s, layer, cursor)
     {
-        let at = screen(s, cursor);
+        let [at_x, at_y] = screen(s, cursor);
         let dot: Vec<[f32; 2]> = (0..24)
             .map(|k| {
                 let t = std::f32::consts::TAU * k as f32 / 24.0;
-                [at[0] + DOT_RADIUS * t.cos(), at[1] + DOT_RADIUS * t.sin()]
+                [at_x + DOT_RADIUS * t.cos(), at_y + DOT_RADIUS * t.sin()]
             })
             .collect();
         shape = shape.fill(dot.clone(), c.accent).stroke_with(dot, true, 1.5, LineCap::Round, c.ground);
         any = true;
-        let viewport = super::super::canvas(s).viewport();
-        let floor = viewport[1] as f32 - crate::shell::frame::ABOVE_PALETTE;
-        let below = at[1] + 18.0;
-        let y = if below + PILL_H <= floor { below } else { (at[1] - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
-        let x = (at[0] + 12.0).min((viewport[0] as f32 - 80.0).max(8.0));
+        let [width, height] = super::super::canvas(s).viewport();
+        let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
+        let below = at_y + 18.0;
+        let y = if below + PILL_H <= floor { below } else { (at_y - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
+        let x = (at_x + 12.0).min((width as f32 - 80.0).max(8.0));
         out.push(draw_marks::value_pill(s, "Connects".to_owned(), [x, y]));
     }
     if any {
@@ -83,7 +83,7 @@ pub(super) fn cues(s: &State, d: &Draw, cursor: V2) -> Vec<El> {
     out
 }
 
-pub(super) fn placement(s: &State, draw: &Draw, p: [f32; 2], out: &mut Vec<El>) {
+pub(super) fn placement(s: &State, draw: &Draw, [px, py]: [f32; 2], out: &mut Vec<El>) {
     let c = &s.theme.c;
     if draw.kind == Kind::Import
         && let Some(&(lo, hi)) = draw.staged_bounds.as_ref()
@@ -94,15 +94,15 @@ pub(super) fn placement(s: &State, draw: &Draw, p: [f32; 2], out: &mut Vec<El>) 
         let nm = super::super::editor(s).nm_per_iu();
         let wide = super::super::measure::dimension_label("", f64::from((hi.x - lo.x).abs()) * nm, super::super::measure::units(s), true);
         let tall = super::super::measure::dimension_label("", f64::from((hi.y - lo.y).abs()) * nm, super::super::measure::units(s), true);
-        let top = screen(s, lo);
-        out.push(draw_marks::value_pill(s, format!("{wide} \u{d7} {tall}"), [top[0], (top[1] - 24.0).max(crate::theme::space::EDGE)]));
+        let [top_x, top_y] = screen(s, lo);
+        out.push(draw_marks::value_pill(s, format!("{wide} \u{d7} {tall}"), [top_x, (top_y - 24.0).max(crate::theme::space::EDGE)]));
     }
     if draw.placing.is_some() || draw.staged.is_some() {
-        let viewport = super::super::canvas(s).viewport();
-        let x = (p[0] + 16.0).min((viewport[0] as f32 - 160.0).max(8.0));
-        let floor = viewport[1] as f32 - crate::shell::frame::ABOVE_PALETTE;
-        let below = p[1] + 18.0;
-        let y = if below + PILL_H <= floor { below } else { (p[1] - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
+        let [width, height] = super::super::canvas(s).viewport();
+        let x = (px + 16.0).min((width as f32 - 160.0).max(8.0));
+        let floor = height as f32 - crate::shell::frame::ABOVE_PALETTE;
+        let below = py + 18.0;
+        let y = if below + PILL_H <= floor { below } else { (py - 18.0 - PILL_H).max(crate::theme::space::EDGE) };
         out.push(draw_marks::value_pill(s, draw.hint(), [x, y]));
     }
 }

@@ -30,7 +30,7 @@ impl Bounds {
         self.max_y = self.max_y.max(other.max_y);
     }
 
-    fn of_points(points: &[P]) -> Bounds {
+    pub(super) fn of_points(points: &[P]) -> Bounds {
         let mut bounds = Bounds::empty();
         for point in points {
             bounds.include(&Bounds { min_x: point[0], min_y: point[1], max_x: point[0], max_y: point[1] });
@@ -38,7 +38,7 @@ impl Bounds {
         bounds
     }
 
-    fn grown(self, by: f64) -> Bounds {
+    pub(super) fn grown(self, by: f64) -> Bounds {
         Bounds { min_x: self.min_x - by, min_y: self.min_y - by, max_x: self.max_x + by, max_y: self.max_y + by }
     }
 }

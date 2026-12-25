@@ -80,8 +80,8 @@ pub fn bbox_inside(bbox: &Bbox3d, other: &Bbox3d) -> bool {
     inside(&other.min) && inside(&other.max)
 }
 
-fn rgb_to_gray(color: [f32; 3]) -> f32 {
-    color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722
+fn rgb_to_gray([r, g, b]: [f32; 3]) -> f32 {
+    r * 0.2126 + g * 0.7152 + b * 0.0722
 }
 
 pub fn material_diffuse_to_color_cad(diffuse: [f32; 3]) -> [f32; 3] {
@@ -147,7 +147,7 @@ impl Model3d {
             let mut avg_color = diffuse;
             for (i, &position) in mesh.positions.iter().enumerate() {
                 bbox_union(&mut mesh_bbox, &Bbox3d { min: position, max: position });
-                let normal = mesh.normals[i];
+                let [normal_x, normal_y, normal_z] = mesh.normals[i];
                 let color = mesh.colors.as_ref().map_or(diffuse, |colors| colors[i]);
                 if mesh.colors.is_some() {
                     avg_color = std::array::from_fn(|c| (avg_color[c] + color[c]) * 0.5);
@@ -158,7 +158,7 @@ impl Model3d {
                 };
                 group.vertices.push(ModelVertex {
                     position,
-                    normal: [normal[0], normal[1], normal[2], 1.0].map(|n| (n * 127.0).clamp(-127.0, 127.0) as i8),
+                    normal: [normal_x, normal_y, normal_z, 1.0].map(|n| (n * 127.0).clamp(-127.0, 127.0) as i8),
                     color,
                 });
             }

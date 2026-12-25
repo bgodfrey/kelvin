@@ -112,10 +112,10 @@ pub fn calc_arc_center_f64(start: (f64, f64), mid: (f64, f64), end: (f64, f64)) 
 }
 
 pub fn calc_arc_center(start: V2, mid: V2, end: V2) -> V2 {
-    let f = |p: V2| (p.x as f64, p.y as f64);
+    let f = |p: V2| (f64::from(p.x), f64::from(p.y));
     let (x, y) = calc_arc_center_f64(f(start), f(mid), f(end));
-    let lo = (i32::MIN + 100) as f64;
-    let hi = (i32::MAX - 100) as f64;
+    let lo = f64::from(i32::MIN + 100);
+    let hi = f64::from(i32::MAX - 100);
     V2 { x: ki_round(x.clamp(lo, hi)), y: ki_round(y.clamp(lo, hi)) }
 }
 

@@ -25,7 +25,7 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: i32, message: &str) -> Failure {
-        Failure { code, message: Some(message.to_string()) }
+        Failure { code, message: Some(message.to_owned()) }
     }
 
     pub fn silent(code: i32) -> Failure {
@@ -45,12 +45,10 @@ pub fn board_read_error(reporter: &Reporter) -> String {
         .messages
         .iter()
         .rev()
-        .find(|(severity, _)| *severity == Severity::Error)
-        .map(|(_, message)| {
+        .find(|(severity, _)| *severity == Severity::Error).map_or_else(|| "unknown error".to_owned(), |(_, message)| {
             let text = message.trim_end_matches('\n');
-            text.strip_prefix("Failed to load board: ").unwrap_or(text).to_string()
+            text.strip_prefix("Failed to load board: ").unwrap_or(text).to_owned()
         })
-        .unwrap_or_else(|| "unknown error".to_string())
 }
 
 pub fn input(io: Io) -> Arg {
@@ -254,16 +252,16 @@ impl<'a> Args<'a> {
     }
 
     pub fn print(&mut self, text: &str) {
-        self.stdout.push(text.to_string());
+        self.stdout.push(text.to_owned());
     }
 
     pub fn warn(&mut self, text: &str) {
-        self.stderr.push(text.to_string());
+        self.stderr.push(text.to_owned());
     }
 
     pub fn print_help_and_fail(&mut self) -> Failure {
         let help = self.command.help(&self.path);
-        self.stdout.push(help.trim_end_matches('\n').to_string());
+        self.stdout.push(help.trim_end_matches('\n').to_owned());
         Failure::silent(ERR_ARGS)
     }
 
@@ -271,7 +269,7 @@ impl<'a> Args<'a> {
         let mut args = Args {
             command,
             parsed,
-            path: path.to_string(),
+            path: path.to_owned(),
             input: String::new(),
             output: String::new(),
             drawing_sheet: String::new(),
@@ -298,7 +296,7 @@ impl<'a> Args<'a> {
                 if parts.len() != 2 {
                     return Err(Failure::silent(ERR_ARGS));
                 }
-                args.define_vars.insert(parts[0].to_string(), parts[1].to_string());
+                args.define_vars.insert(parts[0].to_owned(), parts[1].to_owned());
             }
         }
         if args.has("--variant") && args.is_used("--variant") {
@@ -318,7 +316,7 @@ pub fn tokenize_default(list: &str) -> Vec<String> {
     if list.is_empty() {
         return Vec::new();
     }
-    let mut tokens: Vec<String> = list.split(',').map(str::to_string).collect();
+    let mut tokens: Vec<String> = list.split(',').map(str::to_owned).collect();
     if tokens.last().is_some_and(String::is_empty) {
         tokens.pop();
     }
@@ -326,7 +324,7 @@ pub fn tokenize_default(list: &str) -> Vec<String> {
 }
 
 pub fn tokenize_strtok(list: &str) -> Vec<String> {
-    list.split(',').filter(|token| !token.is_empty()).map(str::to_string).collect()
+    list.split(',').filter(|token| !token.is_empty()).map(str::to_owned).collect()
 }
 
 pub fn file_exists(path: &str) -> bool {

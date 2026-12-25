@@ -114,7 +114,10 @@ pub static QUERIES: &[QueryDef] = &[
         title: "Show item",
         description: "Returns one item as KiCad file text, exactly as a save writes it, with its document, kind, label and \
                       position in nanometres.",
-        args: &[ArgDef::new("id", ArgKind::Id, "The item.").required()],
+        args: &[
+            ArgDef::new("id", ArgKind::Id, "The item.").required(),
+            ArgDef::new("document", ArgKind::Text, "The document that holds it, as summary names it, or \"board\"; needed only when two documents have an item with this id."),
+        ],
         run: item,
     },
     sch_annotate::ANNOTATION_CHECK,
@@ -130,6 +133,7 @@ pub static QUERIES: &[QueryDef] = &[
     sch_fields_table::SYMBOL_FIELDS_TABLE,
     sch_find::SCHEMATIC_FIND,
     super::sch_search::SEARCH,
+    super::pcb_from_board::FOOTPRINT_PINS,
     drc_rules::DRC_RULES,
     drc_rules::DRC_RULE_MATCHES,
     super::checks::DRC_MARKERS,
@@ -137,6 +141,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_autoroute::AUTOROUTE_INTENT,
     super::pcb_route_contract::FAILED,
     super::pcb_courtyard_conflicts::COURTYARD_CONFLICTS,
+    super::pcb_paste::PASTE,
     super::pcb_multichannel::MULTICHANNEL_AREAS,
     super::pcb_multichannel_generate::RULE_AREA_SOURCES,
     super::checks::DRC_REPORT,
@@ -589,6 +594,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_net_query::NETS,
     super::pcb_net_query::NET_ITEMS,
     super::pcb_net_query::RATSNEST,
+    super::pcb_crosstalk::CROSSTALK,
     super::pcb_select_unconnected::SELECT_UNCONNECTED,
     super::pcb_migrate_3d::MIGRATE_3D_MODELS_MISSING,
     super::pcb_migrate_3d::UNRESOLVED_WRL_REFERENCES,
@@ -679,7 +685,7 @@ fn summary(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
 }
 
 struct Listed {
-    id: String,
+    id: Kiid,
     kind: &'static str,
     position: Option<V2>,
     label: String,
@@ -751,13 +757,13 @@ fn listed_document(design: &Design, args: &Args) -> Result<DocId, CommandError> 
         }
         return Ok(doc);
     }
-    let mut groups: Vec<(DocId, Vec<String>)> = Vec::new();
+    let mut groups: Vec<(DocId, Vec<Kiid>)> = Vec::new();
     for &id in ids {
         match documents_with_id(design, id).as_slice() {
             [] => return Err(not_listed(design, id)),
             [doc] => match groups.iter_mut().find(|(at, _)| at == doc) {
-                Some((_, held)) => held.push(id.to_string()),
-                None => groups.push((*doc, vec![id.to_string()])),
+                Some((_, held)) => held.push(id),
+                None => groups.push((*doc, vec![id])),
             },
             many => {
                 let homes = names_of(design, many).join(", ");
@@ -772,7 +778,8 @@ fn listed_document(design: &Design, args: &Args) -> Result<DocId, CommandError> 
         },
         [(doc, _)] => Ok(*doc),
         many => {
-            let each: Vec<String> = many.iter().map(|(doc, held)| format!("{} has {}", design.name(*doc), held.join(", "))).collect();
+            let listed = |held: &[Kiid]| held.iter().map(Kiid::to_string).collect::<Vec<_>>().join(", ");
+            let each: Vec<String> = many.iter().map(|(doc, held)| format!("{} has {}", design.name(*doc), listed(held))).collect();
             Err(CommandError::Refused(format!("The ids are in {} documents: {}. Call items once for each document with its own ids.", many.len(), each.join("; "))))
         }
     }
@@ -800,7 +807,7 @@ fn across_documents(design: &Design, error: CommandError) -> CommandError {
     }
     let homes = names_of(design, &homes).join(", ");
     CommandError::Refused(format!(
-        "More than one item has the id {id}, in {homes}. Read one with the items query, {{document, ids}}; give them their own ids before a change by id."
+        "More than one item has the id {id}, in {homes}. Name the document: {{id, document}}; give them their own ids before a change by id."
     ))
 }
 
@@ -823,7 +830,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             items
                 .iter()
                 .map(|item| Listed {
-                    id: item.uuid().to_string(),
+                    id: item.uuid(),
                     kind: sch_item::kind(item),
                     position: sch_item::position(item),
                     label: sch_item::label(item, ordinal_path),
@@ -834,7 +841,7 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         DocId::Board => design
             .board_items()
             .map(|(_, item)| Listed {
-                id: item.uuid().to_string(),
+                id: item.uuid(),
                 kind: item.kind(),
                 position: pcb_item::position(item),
                 label: pcb_item::label(item, design.pcb()),
@@ -844,19 +851,19 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             .into_iter()
             .map(|(id, child)| {
                 let (position, label) = super::footprint_edit::child_position_and_label(child);
-                Listed { id: id.to_string(), kind: super::footprint_edit::child_kind(child), position, label }
+                Listed { id, kind: super::footprint_edit::child_kind(child), position, label }
             })
             .collect(),
         DocId::SymbolLib(_) => unreachable!("a symbol library is not a document that a name gives"),
     };
     let kind = args.opt_text("kind");
     let area = args.opt_box("box");
-    let wanted: Option<Vec<String>> = args.opt_ids("ids").map(|ids| ids.iter().map(Kiid::to_string).collect());
+    let wanted = args.opt_ids("ids");
     let (offset, limit) = (args.int("offset").max(0) as usize, args.int("limit").max(0) as usize);
     let mut total = 0;
     let mut listed = Vec::new();
     for item in all {
-        if kind.is_some_and(|kind| kind != item.kind) || wanted.as_ref().is_some_and(|wanted| !wanted.contains(&item.id)) {
+        if kind.is_some_and(|kind| kind != item.kind) || wanted.is_some_and(|wanted| !wanted.contains(&item.id)) {
             continue;
         }
         let position = item.position.map(|at| nanometres(doc, at));
@@ -886,7 +893,13 @@ fn items(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
 fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    let (doc, slot) = design.find_one(id).map_err(|error| across_documents(design, error))?;
+    let (doc, slot) = match args.opt_text("document") {
+        Some(name) => {
+            let doc = design.document(name)?;
+            (doc, design.locate(doc, id).ok_or_else(|| not_listed(design, id))?)
+        }
+        None => design.find_one(id).map_err(|error| across_documents(design, error))?,
+    };
     let (kind, text, label, position) = match doc {
         DocId::Screen(screen) => {
             let schematic = design.schematic();
@@ -901,10 +914,10 @@ fn item(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             let text = pcb_item::write_item(design.pcb(), item);
             (item.kind(), text, pcb_item::label(item, design.pcb()), pcb_item::position(item))
         }
-        DocId::Footprint(_) => ("footprint", design.render(doc), design.name(doc), Some(design.footprint(doc).pos)),
+        DocId::Footprint(_) => ("footprint", crate::pcb::footprint_text_with_ids(design.footprint(doc)), design.name(doc), Some(design.footprint(doc).pos)),
         DocId::SymbolLib(_) => unreachable!("find_one finds only items of screens and the board"),
     };
-    let mut entry = json!({ "document": design.name(doc), "id": id.to_string(), "kind": kind, "label": label, "text": text });
+    let mut entry = json!({ "document": design.name(doc), "id": id, "kind": kind, "label": label, "text": text });
     if let Some((x, y)) = position.map(|at| nanometres(doc, at)) {
         entry["x"] = json!(x);
         entry["y"] = json!(y);
@@ -931,7 +944,7 @@ fn item_properties_query(engine: &Engine, args: &Args) -> Result<Value, CommandE
     };
     Ok(json!({
         "document": design.name(doc),
-        "id": id.to_string(),
+        "id": id,
         "kind": kind,
         "holder": holder.to_string(),
         "properties": listed,

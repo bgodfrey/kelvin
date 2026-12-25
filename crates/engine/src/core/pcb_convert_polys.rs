@@ -568,9 +568,9 @@ fn convert_to_polygon(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     let (items, parents, library) = selection(commit, args.ids("ids"));
     let layer = drawing_layer_in(commit.design(), library, args)?;
     let strategy = parse_strategy(args)?;
-    let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::argument("gap", "does not fit a coordinate".to_string()))?;
+    let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::bad_argument("gap", "does not fit a coordinate"))?;
     let mut line_width =
-        i32::try_from(args.int("line_width")).map_err(|_| CommandError::argument("line_width", "does not fit a coordinate".to_string()))?;
+        i32::try_from(args.int("line_width")).map_err(|_| CommandError::bad_argument("line_width", "does not fit a coordinate"))?;
     let holder = geometry_board(commit, library);
     let board = holder.as_ref().unwrap_or_else(|| commit.design().pcb());
     if make_polys(board, &items, &parents, Strategy::BoundingHull, 0).is_none() {
@@ -616,7 +616,7 @@ fn convert_to_zones(commit: &mut Commit, args: &Args, rule_area: bool) -> Result
         Strategy::CopyLinewidth => Strategy::Centerline,
         other => other,
     };
-    let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::argument("gap", "does not fit a coordinate".to_string()))?;
+    let gap = i32::try_from(args.int("gap")).map_err(|_| CommandError::bad_argument("gap", "does not fit a coordinate"))?;
     let holder = geometry_board(commit, library);
     let Some(outlines) = make_polys(holder.as_ref().unwrap_or_else(|| commit.design().pcb()), &items, &parents, strategy, gap) else {
         return Err(CommandError::Refused("select closed shapes, zones, texts or lines and tracks that form a closed chain".to_string()));

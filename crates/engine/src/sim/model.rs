@@ -1,14 +1,16 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_model.cpp: SIM_MODEL creation, field reading and writing, pins and
 // parameters. The type tables are in `types.rs`, InferSimModel and MigrateSimModel in `infer.rs` and `migrate.rs`.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
+use crate::io_error::IoError;
 use crate::sch::lib_symbol::str_num_cmp_ignore_case;
 use crate::sch::std_sort;
 
 use super::types::{DeviceInfo, DeviceType, SpiceInfo, Type, TypeInfo, device_info, spice_info, type_info};
 use super::value::{self, Notation, ValueType};
-use super::{Reporter, Severity, SimError};
+use super::{Reporter, Severity};
 
 pub const SIM_REFERENCE_FIELD: &str = "Reference";
 pub const SIM_VALUE_FIELD: &str = "Value";
@@ -59,37 +61,37 @@ pub enum Category {
 
 #[derive(Debug, Clone)]
 pub struct ParamInfo {
-    pub name: String,
+    pub name: Cow<'static, str>,
     pub id: u32,
     pub dir: Dir,
     pub value_type: ValueType,
-    pub unit: String,
+    pub unit: Cow<'static, str>,
     pub category: Category,
-    pub default_value: String,
-    pub description: String,
+    pub default_value: Cow<'static, str>,
+    pub description: Cow<'static, str>,
     pub is_spice_instance_param: bool,
     pub is_instance_param: bool,
-    pub spice_model_name: String,
-    pub spice_instance_name: String,
-    pub enum_values: Vec<String>,
+    pub spice_model_name: Cow<'static, str>,
+    pub spice_instance_name: Cow<'static, str>,
+    pub enum_values: &'static [&'static str],
 }
 
 impl Default for ParamInfo {
     fn default() -> ParamInfo {
         ParamInfo {
-            name: String::new(),
+            name: Cow::Borrowed(""),
             id: 0,
             dir: Dir::InOut,
             value_type: ValueType::Float,
-            unit: String::new(),
+            unit: Cow::Borrowed(""),
             category: Category::Principal,
-            default_value: String::new(),
-            description: String::new(),
+            default_value: Cow::Borrowed(""),
+            description: Cow::Borrowed(""),
             is_spice_instance_param: false,
             is_instance_param: false,
-            spice_model_name: String::new(),
-            spice_instance_name: String::new(),
-            enum_values: Vec::new(),
+            spice_model_name: Cow::Borrowed(""),
+            spice_instance_name: Cow::Borrowed(""),
+            enum_values: &[],
         }
     }
 }
@@ -302,9 +304,8 @@ impl SimModel {
         if let Err(error) = model.read_data_fields(Some(fields), resolve, depth, pins) {
             reporter.report(
                 &format!(
-                    "Error reading simulation model from symbol '{}':\n{}",
-                    reference_field_value(fields),
-                    error.0
+                    "Error reading simulation model from symbol '{}':\n{error}",
+                    reference_field_value(fields)
                 ),
                 Severity::Error,
             );
@@ -317,7 +318,7 @@ impl SimModel {
         let mut model = SimModel::create_type(model_type);
         if let Err(error) = model.read_data_fields(Some(fields), resolve, depth, pins) {
             if resolve.is_none() {
-                reporter.report(&error.0, Severity::Error);
+                reporter.report(error.message(), Severity::Error);
                 return model;
             }
             let mut model_data = get_field_value(Some(fields), SIM_PARAMS_FIELD, resolve, depth);
@@ -329,9 +330,8 @@ impl SimModel {
             if let Err(error) = model.parse_pins(&get_field_value(Some(fields), SIM_PINS_FIELD, resolve, depth)) {
                 reporter.report(
                     &format!(
-                        "Error reading simulation model from symbol '{}':\n{}",
-                        reference_field_value(fields),
-                        error.0
+                        "Error reading simulation model from symbol '{}':\n{error}",
+                        reference_field_value(fields)
                     ),
                     Severity::Error,
                 );
@@ -340,7 +340,7 @@ impl SimModel {
         model
     }
 
-    pub fn read_data_fields(&mut self, fields: Option<&[SimField]>, resolve: Resolve, depth: i32, pins: &[String]) -> Result<(), SimError> {
+    pub fn read_data_fields(&mut self, fields: Option<&[SimField]>, resolve: Resolve, depth: i32, pins: &[String]) -> Result<(), IoError> {
         let diff_mode = get_field_value(fields, IBIS_DIFF_FIELD, resolve, depth) == "1";
         self.switch_single_ended_diff(diff_mode);
         self.parse_enable(&get_field_value(fields, SIM_LEGACY_ENABLE_FIELD_V7, resolve, depth));
@@ -460,7 +460,7 @@ impl SimModel {
         }
     }
 
-    pub fn assign_symbol_pin_number_to_model_pin(&mut self, model_pin_name: &str, symbol_pin_number: &str) -> Result<(), SimError> {
+    pub fn assign_symbol_pin_number_to_model_pin(&mut self, model_pin_name: &str, symbol_pin_number: &str) -> Result<(), IoError> {
         match self.kind {
             Kind::RawSpice => {
                 let pin_index = strtol(model_pin_name);
@@ -483,14 +483,14 @@ impl SimModel {
         }
     }
 
-    fn base_assign_pin(&mut self, model_pin_name: &str, symbol_pin_number: &str) -> Result<(), SimError> {
+    fn base_assign_pin(&mut self, model_pin_name: &str, symbol_pin_number: &str) -> Result<(), IoError> {
         if let Some(pin) = self.model_pins.iter_mut().find(|pin| pin.model_pin_name == model_pin_name) {
             pin.symbol_pin_number = symbol_pin_number.to_string();
             return Ok(());
         }
         let pin_index = strtol(model_pin_name);
         if pin_index < 1 || pin_index > self.model_pins.len() as i64 {
-            return Err(SimError(format!("Unknown simulation model pin '{model_pin_name}'")));
+            return Err(IoError::new(format!("Unknown simulation model pin '{model_pin_name}'")));
         }
         self.model_pins[pin_index as usize - 1].symbol_pin_number = symbol_pin_number.to_string();
         Ok(())
@@ -508,7 +508,7 @@ impl SimModel {
     }
 
     pub fn add_param(&mut self, info: Arc<ParamInfo>) {
-        let value = if info.enum_values.is_empty() { String::new() } else { info.default_value.clone() };
+        let value = if info.enum_values.is_empty() { String::new() } else { info.default_value.clone().into_owned() };
         self.params.push(Param { value, info });
     }
 
@@ -559,8 +559,8 @@ impl SimModel {
         }
     }
 
-    pub fn set_param_value_by_name(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), SimError> {
-        let index = self.find_param_index(name).ok_or_else(|| SimError(format!("Unknown simulation model parameter '{name}'")))?;
+    pub fn set_param_value_by_name(&mut self, name: &str, value: &str, notation: Notation) -> Result<(), IoError> {
+        let index = self.find_param_index(name).ok_or_else(|| IoError::new(format!("Unknown simulation model parameter '{name}'")))?;
         self.set_param_value(index, value, notation);
         Ok(())
     }
@@ -574,10 +574,10 @@ impl SimModel {
             } else {
                 for param_index in 0..index {
                     if self.get_param(param_index).value.is_empty() {
-                        let default = self.params[index].info.default_value.clone();
-                        let default = if wx_to_double(&default) { default } else { "0".to_string() };
-                        self.params[index].value = default.clone();
-                        self.set_param_value(param_index, &default, Notation::Si);
+                        let info = Arc::clone(&self.params[index].info);
+                        let default = if wx_to_double(&info.default_value) { &info.default_value } else { "0" };
+                        self.params[index].value = default.to_owned();
+                        self.set_param_value(param_index, default, Notation::Si);
                     }
                 }
             }

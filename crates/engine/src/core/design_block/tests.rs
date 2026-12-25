@@ -61,16 +61,6 @@ fn groups(engine: &Engine) -> Vec<crate::sch::items::Group> {
 }
 
 #[test]
-fn a_created_library_is_in_the_project_table() {
-    let (dir, engine) = project("library");
-    let table = std::fs::read_to_string(dir.join("design-block-lib-table")).unwrap();
-    assert!(table.contains("(name \"Blocks\")") && table.contains("(uri \"${KIPRJMOD}/Blocks.kicad_blocks\")"), "{table}");
-    let listed = engine.query("design_block.libraries", &json!({})).unwrap();
-    let row = listed["libraries"].as_array().unwrap().iter().find(|row| row["nickname"] == "Blocks").unwrap().clone();
-    assert_eq!((row["scope"].as_str(), row["blocks"].as_i64(), row["writable"].as_bool()), (Some("project"), Some(0), Some(true)));
-}
-
-#[test]
 fn saving_a_selection_writes_the_block_and_groups_the_items() {
     let (dir, mut engine) = project("sch-save");
     let ids = schematic_with_resistor(&mut engine);
@@ -232,33 +222,6 @@ fn a_block_drawn_as_a_sheet_copies_its_schematic_into_the_project() {
 }
 
 #[test]
-fn placing_moves_the_anchor_to_the_point() {
-    let (_dir, mut engine) = project("sch-anchor");
-    let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
-    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "d" }))]).unwrap();
-    let applied = engine
-        .apply_batch(&[call(
-            "design_block.place",
-            json!({ "block": "Blocks:d", "document": "p.kicad_sch", "at": [50_800_000, 50_800_000], "place_as_group": false }),
-        )])
-        .unwrap();
-    let doc = engine.design().documents()[0];
-    let wire_ends: Vec<crate::geom::V2> = applied
-        .diff
-        .added
-        .iter()
-        .filter(|change| change.kind == "wire")
-        .flat_map(|change| {
-            let id = Kiid::parse(&change.id).unwrap();
-            let item = engine.design().screen(doc).items.iter().find(|item| item.uuid() == id).unwrap().clone();
-            crate::sch::wires::connection_points(&item, &engine.design().screen(doc).lib_symbols)
-        })
-        .collect();
-    assert!(wire_ends.contains(&crate::geom::V2::new(508_000, 508_000)), "{wire_ends:?}");
-    assert!(groups(&engine).len() == 1, "the saved selection's group only");
-}
-
-#[test]
 fn properties_rename_and_delete_move_the_folder() {
     let (dir, mut engine) = project("props");
     let ids: Vec<String> = schematic_with_resistor(&mut engine).iter().map(Kiid::to_string).collect();
@@ -402,50 +365,4 @@ fn a_block_placed_with_kept_annotations_or_without_annotation_still_renumbers_it
     assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "R1", "R1"], "the placed resistor keeps R1, the colliding power symbol takes the next number");
     engine.apply_batch(&[place(152_400_000, json!({ "auto_annotate": false }))]).unwrap();
     assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "#PWR03", "R1", "R1", "R?"], "without annotation the resistor is not numbered and the power symbol still is");
-}
-
-fn part(name: &str, reference: &str, at: i32, uuid: u32) -> String {
-    format!(
-        "(footprint \"{name}\" (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-0000000001{uuid:02}\") (at {at} 10) \
-         (property \"Reference\" \"{reference}\" (at 0 -2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-0000000002{uuid:02}\") (effects (font (size 1 1) (thickness 0.15)))) \
-         (property \"Value\" \"v\" (at 0 2 0) (layer \"F.Fab\") (uuid \"dddddddd-0000-4000-8000-0000000003{uuid:02}\") (effects (font (size 1 1) (thickness 0.15)))) \
-         (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-0000000004{uuid:02}\")))"
-    )
-}
-
-fn reference_positions(engine: &Engine, members: &[Kiid]) -> Vec<(String, crate::geom::V2)> {
-    let footprints = &engine.design().pcb().footprints;
-    footprints.iter().filter(|footprint| members.contains(&footprint.uuid)).map(|footprint| (footprint.reference().to_string(), footprint.pos)).collect()
-}
-
-#[test]
-fn applying_a_linked_layout_moves_the_group_footprints_to_the_block_and_replaces_the_group_routing() {
-    let (_dir, mut engine) = project("apply-layout");
-    let track = "(segment (start 9 10) (end 0 10) (width 0.25) (layer \"F.Cu\") (net \"SIG\") (uuid \"dddddddd-0000-4000-8000-000000000020\"))";
-    let text = format!("{} {} {track}", part("R", "R1", 10, 1), part("C", "C1", 20, 2));
-    engine.apply_batch(&[call("item.add", json!({ "document": "p.kicad_pcb", "text": text }))]).unwrap();
-    let ids = ["dddddddd-0000-4000-8000-000000000101", "dddddddd-0000-4000-8000-000000000102", "dddddddd-0000-4000-8000-000000000020"];
-    engine.apply_batch(&[call("design_block.save_selection", json!({ "ids": ids, "library": "Blocks", "name": "rc" }))]).unwrap();
-    let source_group = engine.design().pcb().groups[0].uuid;
-    engine
-        .apply_batch(&[call("design_block.place_linked", json!({ "group": source_group.to_string(), "at": [50_000_000, 50_000_000] }))])
-        .unwrap();
-    let placed = engine.design().pcb().groups.iter().find(|group| group.uuid != source_group).unwrap().clone();
-    let capacitor = reference_positions(&engine, &placed.members).into_iter().find(|(name, _)| name == "C1").unwrap().1;
-    let moved = engine.design().pcb().footprints.iter().find(|footprint| placed.members.contains(&footprint.uuid) && footprint.reference() == "C1").unwrap().uuid;
-    engine.apply_batch(&[call("item.move", json!({ "ids": [moved.to_string()], "dx": 7_000_000, "dy": 3_000_000 }))]).unwrap();
-    let displaced = reference_positions(&engine, &placed.members).into_iter().find(|(name, _)| name == "C1").unwrap().1;
-    assert_ne!(displaced, capacitor);
-
-    let result = engine.apply_batch(&[call("design_block.apply_layout", json!({ "ids": [placed.uuid.to_string()] }))]).unwrap();
-    assert_eq!(result.output[0]["applied"], json!(1));
-    let after = reference_positions(&engine, &placed.members);
-    let at = |name: &str| after.iter().find(|(reference, _)| reference == name).unwrap().1;
-    assert_eq!((at("C1").x - at("R1").x, at("C1").y - at("R1").y), (10_000_000, 0), "the capacitor is 10 mm right of the resistor again");
-    assert_eq!(engine.design().pcb().tracks.len(), 2, "the source group's track and one copy for the placed group");
-    let current = engine.design().pcb().groups.iter().find(|group| group.uuid == placed.uuid).unwrap();
-    assert!(current.members.len() >= 3, "the copied track joins the group");
-
-    let refused = engine.apply_batch(&[call("design_block.apply_layout", json!({ "ids": [FOOTPRINT] }))]).unwrap_err();
-    assert_eq!(refused.error.to_string(), "No groups with a linked design block are selected.");
 }

@@ -111,7 +111,7 @@ fn library_match(design: &Design, id: &LibId) -> Option<LibSymbol> {
     let symbol = library.lib.symbol(&id.item_name)?;
     if symbol.is_derived {
         let root = root_symbol(&library.lib, symbol)?;
-        let mut renamed = library_symbol(design, &LibId { lib_nickname: id.lib_nickname.clone(), item_name: root.name.clone() }).ok()?;
+        let mut renamed = library_symbol(design, &LibId { lib_nickname: id.lib_nickname.clone(), item_name: root.name }).ok()?;
         renamed.lib_id = id.clone();
         return Some(renamed);
     }

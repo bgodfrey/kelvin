@@ -26,12 +26,13 @@
     },
     "agent_tokens": {
       "tasks": 8,
-      "kelvin": 1020715,
+      "kelvin": 504316,
       "kicad": 2334646,
       "source": {
-        "date": "2026-12-17",
+        "date": "2026-12-25",
         "report": "docs/ax/agent-tokens.md",
-        "plan_sha256": "858fee049224b76676d44f3c15b6e1e54152f3ccdb42e61266fe40f5523e5153"
+        "plan_sha256": "216b87cb42075f380b6141dd89048d7473bfb9974b207f147d8c573a4d40b0d1",
+        "kicad_date": "2026-12-17"
       }
     },
     "frame_cpu": {

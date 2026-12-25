@@ -113,7 +113,7 @@ fn listing(design: &super::design::Design) -> Result<Vec<Value>, CommandError> {
             json!({
                 "sheet": entry.sheet,
                 "path": resolver.path_human_readable(entry.sheet, false, false),
-                "labels": entry.labels.iter().map(|(id, text)| json!({ "id": id.to_string(), "text": text })).collect::<Vec<_>>(),
+                "labels": entry.labels.iter().map(|(id, text)| json!({ "id": id, "text": text })).collect::<Vec<_>>(),
                 "proposals": proposals(&entry.labels),
                 "driver_at": entry.at,
             })

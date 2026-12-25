@@ -264,7 +264,7 @@ impl State {
         let units = e.units;
         let rule = e.tree.rule_mut(id).expect("the rule is there");
         apply_draft(&draft, &mut rule.data, &board, units);
-        let title = draft.title.clone();
+        let title = draft.title;
         let fresh = Draft::load(id, rule.panel_type, &title, &rule.data, &board, units, false);
         e.drafts.insert(id, fresh);
         e.refresh_rows();

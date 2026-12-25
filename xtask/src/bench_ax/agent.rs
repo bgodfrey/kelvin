@@ -182,7 +182,7 @@ pub(crate) fn finish(spec: &ArmSpec, run_dir: &Path, mut command: Command, model
         .stdin(File::open(run_dir.join("prompt.txt")).map_err(|e| e.to_string())?)
         .stdout(File::create(&transcript).map_err(|e| e.to_string())?)
         .stderr(File::create(run_dir.join("stderr.txt")).map_err(|e| e.to_string())?);
-    let started_at = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let started_at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let started = Instant::now();
     let ended = crate::oracle_run::run_child(&mut command, limit);
     let wall_s = started.elapsed().as_secs_f64();
@@ -209,7 +209,7 @@ pub(crate) fn finish(spec: &ArmSpec, run_dir: &Path, mut command: Command, model
 }
 
 fn claude_program() -> PathBuf {
-    std::env::var_os("BENCH_AX_CLAUDE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("claude"))
+    std::env::var_os("BENCH_AX_CLAUDE").map_or_else(|| PathBuf::from("claude"), PathBuf::from)
 }
 
 pub fn summarize(transcript: &str) -> Value {
@@ -267,7 +267,7 @@ pub fn summarize(transcript: &str) -> Value {
         cache_write += usage["cacheCreationInputTokens"].as_u64().unwrap_or(0);
         output += usage["outputTokens"].as_u64().unwrap_or(0);
         cost += usage["costUSD"].as_f64().unwrap_or(0.0);
-        models.push(model.clone());
+        models.push(model);
     }
     let mut cost_estimated = false;
     if result["modelUsage"].as_object().is_none() {
@@ -286,7 +286,7 @@ pub fn summarize(transcript: &str) -> Value {
         "model": init["model"],
         "models_billed": models,
         "claude_code": init["claude_code_version"],
-        "tools_offered": init["tools"].as_array().map(|list| list.len()).unwrap_or(0),
+        "tools_offered": init["tools"].as_array().map_or(0, std::vec::Vec::len),
         "mcp_servers": init["mcp_servers"],
         "tokens": {
             "input": input,

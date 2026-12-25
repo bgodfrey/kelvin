@@ -185,14 +185,14 @@ pub fn search_trigger(s: &State) -> El {
 }
 
 pub(super) fn field(label: &str, value: String, c: &Colors) -> El {
-    row().gap(crate::theme::step::S1H).items_center().child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::FIGURE).color(c.ink))
+    row().gap(crate::theme::step::S1H).items_center().child(text(label).font(ty::LABEL).color(c.ink_muted)).child(text(value).font(ty::FIGURE).color(c.ink))
 }
 
 pub(super) fn live(label: &str, sizing: &str, value: &LiveText, c: &Colors) -> El {
     row().gap(crate::theme::step::S1H)
         .items_center()
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink_muted))
-        .child(text(sizing.to_owned()).live_text(value).font(ty::FIGURE).color(c.ink))
+        .child(text(label).font(ty::LABEL).color(c.ink_muted))
+        .child(text(sizing).live_text(value).font(ty::FIGURE).color(c.ink))
 }
 
 pub(super) fn cursor_sizing(s: &State) -> String {

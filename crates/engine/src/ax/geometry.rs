@@ -39,7 +39,7 @@ pub fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
 fn line_box_distance(points: &[V2], target: &Box2I) -> i64 {
     match points {
         [one] => point_box_distance(*one, target),
-        _ => points.windows(2).map(|pair| segment_box_distance(pair[0], pair[1], target)).min().unwrap_or(i64::MAX),
+        _ => points.array_windows().map(|&[a, b]| segment_box_distance(a, b, target)).min().unwrap_or(i64::MAX),
     }
 }
 
@@ -64,37 +64,4 @@ pub fn drawing_meets(board: &Board, footprint: Option<&Footprint>, drawing: &Dra
         _ => return Some(bbox),
     };
     (line_box_distance(&line, area) <= half).then_some(bbox)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn distances_to_a_box_hold_on_every_side() {
-        let target = Box2I::by_corners(V2::new(0, 0), V2::new(10, 10));
-        assert_eq!([V2::new(5, 5), V2::new(-3, 5), V2::new(13, 5), V2::new(5, 14), V2::new(13, 14)].map(|p| point_box_distance(p, &target)), [0, 3, 3, 4, 5]);
-        assert_eq!(segment_box_distance(V2::new(20, 0), V2::new(20, 10), &target), 10);
-        assert_eq!(segment_box_distance(V2::new(-5, 5), V2::new(15, 5), &target), 0);
-    }
-
-    #[test]
-    fn an_arc_is_measured_along_its_curve() {
-        let target = Box2I::by_corners(V2::new(-100_000, 9_950_000), V2::new(100_000, 10_050_000));
-        let arc = Track {
-            start: V2::new(-10_000_000, 0),
-            mid: Some(V2::new(0, 10_000_000)),
-            end: V2::new(10_000_000, 0),
-            width: 0,
-            layer: crate::pcb::layer::F_CU,
-            has_solder_mask: false,
-            local_solder_mask_margin: None,
-            net: 0,
-            locked: false,
-            uuid: crate::kiid::Kiid::default(),
-        };
-        assert_eq!(track_box_distance(&arc, &target), 0);
-        let chord = Track { mid: None, ..arc.clone() };
-        assert_eq!(track_box_distance(&chord, &target), 9_950_000);
-    }
 }

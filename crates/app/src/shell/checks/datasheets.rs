@@ -203,7 +203,7 @@ fn reveal(s: &mut State, places: &[Places]) {
 
 fn dismiss(s: &mut State) {
     let page = &s.checks.datasheets;
-    let (Some(id), Some(reason), Some(engine)) = (page.selected, page.dismissing.as_ref().map(|edit| edit.text.trim().to_owned()), s.engine.as_ref()) else { return };
+    let (Some(id), Some(reason), Some(engine)) = (page.selected, page.dismissing.as_ref().map(|edit| edit.text.trim()), s.engine.as_ref()) else { return };
     if reason.is_empty() {
         return;
     }
@@ -257,7 +257,7 @@ fn reread(s: &mut State, failed: Option<datasheet_check::CheckError>) {
 }
 
 fn line(c: &Colors, key: &str, words: impl Into<String>, muted: bool) -> El {
-    text(words.into()).key(key.to_owned()).font(ty::LABEL).color(if muted { c.ink_muted } else { c.ink }).wrap()
+    text(words.into()).key(key).font(ty::LABEL).color(if muted { c.ink_muted } else { c.ink }).wrap()
 }
 
 fn marks(entry: &Listed) -> Vec<&'static str> {
@@ -286,13 +286,13 @@ fn finding_row(s: &State, c: &Colors, entry: &Listed) -> El {
         .child(el().size(step::S2H, step::S4).center().child(severity_mark(severity, c)))
         .child(
             col().gap(step::HALF).min_w(0.0).grow(1.0).shrink()
-                .child(text(entry.finding.claim.clone()).font(ty::LABEL).color(if entry.dismissed { c.ink_muted } else { c.ink }).wrap())
+                .child(text(&entry.finding.claim).font(ty::LABEL).color(if entry.dismissed { c.ink_muted } else { c.ink }).wrap())
                 .child(text(about).font(ty::MICRO).color(c.ink_muted).wrap()),
         )
 }
 
 fn actions(s: &State, k: &Kit, entry: &Listed) -> El {
-    let button = |words: &str| Button::new(words.to_owned()).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular);
+    let button = |words: &str| Button::new(words).variant(ButtonVariant::Neutral).control_size(ControlSize::Regular);
     let mut buttons = row().gap(step::S1);
     if !entry.finding.datasheet.is_empty() {
         let (name, url) = (entry.finding.datasheet.clone(), entry.finding.url.clone());
@@ -327,7 +327,7 @@ fn actions(s: &State, k: &Kit, entry: &Listed) -> El {
 
 fn detail(s: &State, k: &Kit, c: &Colors, entry: &Listed) -> El {
     let finding = &entry.finding;
-    let title = |words: &str| text(words.to_owned()).font(ty::LABEL_STRONG).color(c.ink);
+    let title = |words: &str| text(words).font(ty::LABEL_STRONG).color(c.ink);
     let section = |name: &str, words: &str| col().gap(step::HALF).child(title(name)).child(line(c, &format!("datasheet-{}", name.to_lowercase()), words, false));
     let mut block = col().key("datasheet-detail").pl(step::S4 + step::S4).pr(step::S4).pt(step::S1).pb(step::S3).gap(step::S2);
     if entry.out_of_date {
@@ -497,7 +497,7 @@ fn unchecked_rows(s: &State, c: &Colors) -> Option<El> {
                 .focusable(true)
                 .on_press(move |s: &mut State| select_unchecked(s, index))
                 .child(text(refs).font(ty::LABEL).color(c.ink).wrap())
-                .child(text(item.why.clone()).font(ty::MICRO).color(c.ink_muted).wrap()),
+                .child(text(&item.why).font(ty::MICRO).color(c.ink_muted).wrap()),
         );
     }
     Some(block)

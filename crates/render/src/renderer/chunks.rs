@@ -24,14 +24,14 @@ pub(super) trait Bounded {
 impl Bounded for GpuPrim {
     fn bound(&self) -> Option<[i64; 4]> {
         let kind = self.kind & 0xFF;
-        let at = |p: [i32; 2], r: i64| [i64::from(p[0]) - r, i64::from(p[1]) - r, i64::from(p[0]) + r, i64::from(p[1]) + r];
+        let at = |p: [i32; 2], r: i64| {
+            let [x, y] = p.map(i64::from);
+            [x - r, y - r, x + r, y + r]
+        };
         let half_width = i64::from(self.i0).abs() / 2 + 1;
         match kind {
             0 => None,
-            KIND_SEGMENT | KIND_EDGE => {
-                let (a, b) = (self.p0.map(i64::from), self.p1.map(i64::from));
-                Some([a[0].min(b[0]) - half_width, a[1].min(b[1]) - half_width, a[0].max(b[0]) + half_width, a[1].max(b[1]) + half_width])
-            }
+            KIND_SEGMENT | KIND_EDGE => Some(union(at(self.p0, half_width), at(self.p1, half_width))),
             KIND_ARC => Some(at(self.p2, i64::from(self.i1).abs() + half_width)),
             KIND_DISC => Some(at(self.p0, i64::from(self.i0).abs() + 1)),
             KIND_CROSS => Some(at(self.p0, 0)),
@@ -42,14 +42,22 @@ impl Bounded for GpuPrim {
 
 impl Bounded for GpuTri {
     fn bound(&self) -> Option<[i64; 4]> {
-        let xs = self.v.map(|v| i64::from(v[0]));
-        let ys = self.v.map(|v| i64::from(v[1]));
-        Some([xs.into_iter().min()?, ys.into_iter().min()?, xs.into_iter().max()?, ys.into_iter().max()?])
+        self.v
+            .map(|corner| {
+                let [x, y] = corner.map(i64::from);
+                [x, y, x, y]
+            })
+            .into_iter()
+            .reduce(union)
     }
 }
 
+pub(super) fn union<T: Ord>([ax0, ay0, ax1, ay1]: [T; 4], [bx0, by0, bx1, by1]: [T; 4]) -> [T; 4] {
+    [ax0.min(bx0), ay0.min(by0), ax1.max(bx1), ay1.max(by1)]
+}
+
 fn chunk_bound<T: Bounded>(items: &[T]) -> [i32; 4] {
-    let wide = items.iter().filter_map(Bounded::bound).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    let wide = items.iter().filter_map(Bounded::bound).reduce(union);
     wide.map_or(EMPTY_BOUND, narrowed)
 }
 
@@ -57,7 +65,7 @@ fn group_bound(bounds: &[[i32; 4]]) -> [i32; 4] {
     if bounds.contains(&NO_BOUND) {
         return NO_BOUND;
     }
-    bounds.iter().fold(EMPTY_BOUND, |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+    bounds.iter().copied().fold(EMPTY_BOUND, union)
 }
 
 fn update<T: Bounded>(bounds: &mut Vec<[i32; 4]>, groups: &mut Vec<[i32; 4]>, before: usize, items: &[T], dirty: Option<&[Range<u32>]>) {
@@ -110,21 +118,22 @@ impl Chunks {
         let scale = f64::from(view.scale);
         let point_px = scale / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
         let pad = NEAR_PAD_PX + CROSS_ARM * point_px;
-        let anchor = view.anchor.map(f64::from);
-        let screens: Vec<[f64; 4]> = views.iter().map(|v| v.clip.map(f64::from)).map(|[x0, y0, x1, y1]| [x0 - anchor[0], y0 - anchor[1], x1 - anchor[0], y1 - anchor[1]]).collect();
-        let center = view.center.map(i64::from);
+        let [anchor_x, anchor_y] = view.anchor.map(f64::from);
+        let screens: Vec<[f64; 4]> = views.iter().map(|v| v.clip.map(f64::from)).map(|[x0, y0, x1, y1]| [x0 - anchor_x, y0 - anchor_y, x1 - anchor_x, y1 - anchor_y]).collect();
+        let [center_x, center_y] = view.center.map(i64::from);
         let near = |b: &[i32; 4]| {
             if *b == NO_BOUND {
                 return true;
             }
-            if b[0] > b[2] {
+            let [x0, y0, x1, y1] = *b;
+            if x0 > x1 {
                 return false;
             }
-            let a = [(i64::from(b[0]) - center[0]) as f64 * scale, (i64::from(b[1]) - center[1]) as f64 * scale];
-            let c = [(i64::from(b[2]) - center[0]) as f64 * scale, (i64::from(b[3]) - center[1]) as f64 * scale];
-            let (lo, hi) = ([a[0].min(c[0]), a[1].min(c[1])], [a[0].max(c[0]), a[1].max(c[1])]);
-            let pad = pad + lo.iter().chain(&hi).fold(0.0f64, |m, v| m.max(v.abs())) * 1e-5;
-            screens.iter().any(|s| !(hi[0] + pad < s[0] || hi[1] + pad < s[1] || lo[0] - pad > s[2] || lo[1] - pad > s[3]))
+            let on_screen = |v: i32, center: i64| (i64::from(v) - center) as f64 * scale;
+            let (ax, ay, bx, by) = (on_screen(x0, center_x), on_screen(y0, center_y), on_screen(x1, center_x), on_screen(y1, center_y));
+            let (left, top, right, bottom) = (ax.min(bx), ay.min(by), ax.max(bx), ay.max(by));
+            let pad = pad + [left, top, right, bottom].into_iter().fold(0.0f64, |m, v| m.max(v.abs())) * 1e-5;
+            screens.iter().any(|&[sx0, sy0, sx1, sy1]| !(right + pad < sx0 || bottom + pad < sy0 || left - pad > sx1 || top - pad > sy1))
         };
         let bounds = &self.bounds[kind];
         for (g, group) in self.groups[kind].iter().enumerate() {
@@ -141,7 +150,8 @@ impl Chunks {
         }
         let need = reach.need;
         let moving = reach.moved != [0.0; 2];
-        let from = [need[0] - reach.moved[0], need[1] - reach.moved[1], need[2] - reach.moved[0], need[3] - reach.moved[1]];
+        let ([need_x0, need_y0, need_x1, need_y1], [moved_x, moved_y]) = (need, reach.moved);
+        let from = [need_x0 - moved_x, need_y0 - moved_y, need_x1 - moved_x, need_y1 - moved_y];
         if self.clear.is_some_and(|clear| inside(need, clear) && inside(from, clear)) {
             return false;
         }
@@ -149,11 +159,11 @@ impl Chunks {
             if *b == NO_BOUND {
                 return f64::NEG_INFINITY;
             }
-            if b[0] > b[2] {
+            let [x0, y0, x1, y1] = b.map(f64::from);
+            if x0 > x1 {
                 return f64::INFINITY;
             }
-            let b = b.map(f64::from);
-            let to = |r: [f64; 4]| (b[0] - r[2]).max(r[0] - b[2]).max(b[1] - r[3]).max(r[1] - b[3]);
+            let to = |[rx0, ry0, rx1, ry1]: [f64; 4]| (x0 - rx1).max(rx0 - x1).max(y0 - ry1).max(ry0 - y1);
             if moving { to(need).min(to(from)) } else { to(need) }
         };
         let mut free = reach.margin;
@@ -161,7 +171,7 @@ impl Chunks {
             return true;
         }
         if !moving {
-            self.clear = Some([need[0] - free, need[1] - free, need[2] + free, need[3] + free]);
+            self.clear = Some([need_x0 - free, need_y0 - free, need_x1 + free, need_y1 + free]);
         }
         false
     }
@@ -200,14 +210,14 @@ impl Reach {
     pub(super) fn new(camera: &Camera, size: (u32, u32), view: &View, moved: [i32; 2]) -> Reach {
         let nm_per_px = 1.0 / camera.pixels_per_nm;
         let point_px = f64::from(view.scale) / (f64::from(view.lod_scale) * POINTS_PER_VIEW_SCALE);
-        let half = [size.0, size.1].map(|n| (f64::from(n) / 2.0 + NEAR_PAD_PX + CROSS_ARM * point_px + 1.0) * nm_per_px);
+        let [half_w, half_h] = [size.0, size.1].map(|n| (f64::from(n) / 2.0 + NEAR_PAD_PX + CROSS_ARM * point_px + 1.0) * nm_per_px);
         let [x, y] = camera.center;
-        Reach { need: [x - half[0], y - half[1], x + half[0], y + half[1]], margin: half[0].min(half[1]), moved: moved.map(f64::from) }
+        Reach { need: [x - half_w, y - half_h, x + half_w, y + half_h], margin: half_w.min(half_h), moved: moved.map(f64::from) }
     }
 }
 
-fn inside(rect: [f64; 4], clear: [f64; 4]) -> bool {
-    rect[0] > clear[0] && rect[1] > clear[1] && rect[2] < clear[2] && rect[3] < clear[3]
+fn inside([x0, y0, x1, y1]: [f64; 4], [clear_x0, clear_y0, clear_x1, clear_y1]: [f64; 4]) -> bool {
+    x0 > clear_x0 && y0 > clear_y0 && x1 < clear_x1 && y1 < clear_y1
 }
 
 fn narrowed(bound: [i64; 4]) -> [i32; 4] {

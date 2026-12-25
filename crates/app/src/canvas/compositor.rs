@@ -176,7 +176,7 @@ impl<S: 'static> CanvasCompositor<S> {
             let moved = canvas.step(clock);
             self.moving |= moved;
             let Some(rect) = slot else { continue };
-            let renderer = renderer.get_or_insert_with(|| Renderer::new(device));
+            let renderer = renderer.get_or_insert_with(|| gpu.parked.last().map_or_else(|| Renderer::new(device), Renderer::fresh_on_same_device));
             if self.snapshot {
                 renderer.set_full_draw_ms(0.0);
             }

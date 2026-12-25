@@ -9,7 +9,7 @@ pub const VERBS: &str = "class, width, ripup, route, pour, place, autoplace, sti
 const HEADER: &str = r##"const out = [];
 const pick = (globs) => { const tests = globs.map(g => new RegExp("^" + g.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*") + "$")); return name => tests.some(t => t.test(name)); };
 const copper = (kinds, nets) => { const ok = nets === "all" ? () => true : pick(nets); return kinds.flatMap(kind => [...kelvin.find({kind, fields: ["id", "net"], limit: 1000000})]).filter(row => ok(row.net)).map(row => row.id); };
-const parts = (refs) => refs.map(ref => { const part = [...kelvin.find({kind: "part", ref, fields: ["id", "x", "y"]})][0]; if (!part) throw new Error("no part " + ref); return part; });
+const parts = (refs) => refs.map(ref => { const part = [...kelvin.find({kind: "part", ref, fields: ["id", "x", "y", "angle"]})][0]; if (!part) throw new Error("no part " + ref); return part; });
 "##;
 
 const CLASS: &str = r##"kelvin.setup({net_classes: @CLASS@});
@@ -22,25 +22,27 @@ const WIDTH: &str = r##"{ const ids = copper(["track"], @NETS@); if (ids.length)
 const RIPUP: &str = r##"{ const ids = copper(["track", "via"], @NETS@); if (ids.length) kelvin.apply("item.delete", {ids}); out.push("ripup " + ids.length + " tracks and vias"); }
 "##;
 
-const ROUTE: &str = r##"{ const done = kelvin.apply("board.autoroute", @ARGS@); out.push(done.output?.[0] ?? done); }
+const ROUTE: &str = r##"{ const done = kelvin.board.autoroute(@ARGS@); const {connections, routed, vias, board_opens, high_voltage, note} = done; const said = {route: note ?? `${routed} of ${connections} routed, ${board_opens} open on the board, ${vias} vias`, ...(done.failed?.length ? {failed: done.failed.length} : {}), ...(high_voltage ? {high_voltage} : {})}; out.push(Object.keys(said).length === 1 ? "route " + said.route : said); }
 "##;
 
 const POUR: &str = r##"out.push(kelvin.board.pour(@SPEC@));
 "##;
 
-const AUTOPLACE: &str = r##"{ const refs = @REFS@; const done = refs.length ? kelvin.apply("board.autoplace_selected", {ids: parts(refs).map(part => part.id)}) : kelvin.apply("board.autoplace_offboard", {}); out.push(done.output?.[0] ?? "autoplace"); }
+const AUTOPLACE: &str = r##"{ out.push(kelvin.layout.arrange(@ARGS@)); }
 "##;
 
-const STITCH: &str = r##"{ const done = kelvin.apply("board.stitch_vias", @ARGS@); out.push(done.output?.[0] ?? done); }
+const STITCH: &str = r##"{ const args = @ARGS@; const layers = new Set([...kelvin.find({kind: "zone", net: args.net, fields: ["layers", "keepout"], limit: 1000})].filter(zone => !zone.keepout).flatMap(zone => zone.layers.split(" "))); if (args.along !== "edge" && layers.size === 1) { const done = kelvin.board.pour({net: args.net, layers: [...layers]}); out.push("stitch " + args.net + ": " + (done.plane_vias ? done.plane_vias + " vias from surface pads down to the pour" : done.unreached ? "no via fits" : "nothing to add, every pad of the net reaches the pour on " + [...layers][0]) + (done.unreached ? ", " + done.unreached + " connections still open" : "")); } else { const done = kelvin.apply("board.stitch_vias", args); out.push(done.output?.[0] ?? done); } }
 "##;
 
-const CHECK: &str = r##"out.push(kelvin.inspect({refill: true, layout: true}));
+const CHECK_ALONE: &str = "out.push(kelvin.inspect({refill: true, layout: true}));\n";
+
+const CHECK: &str = r##"{ const {board, drc, erc} = kelvin.inspect({refill: true}); const short = one => typeof one === "string" ? one : Object.fromEntries(["errors", "warnings", "unconnected", "parity", "rules", "not_checked"].filter(key => key === "errors" || key === "warnings" || (Array.isArray(one[key]) ? one[key].length : one[key])).map(key => [key, one[key]])); out.push({drc: short(drc), ...(typeof erc === "string" ? {} : {erc: short(erc)}), unrouted: board?.unrouted}); }
 "##;
 
-const PLACE: &str = r##"{ const [part] = parts([@REF@]); kelvin.apply("board_item.move_exact", {ids: [part.id], dx: mm(@X@ - part.x), dy: mm(@Y@ - part.y), angle: @TURN@, anchor: "item"}); out.push("place " + @REF@); }
+const PLACE: &str = r##"{ const [part] = parts([@REF@]); kelvin.patch({[@REF@]: {pos: [@X@, @Y@], angle: @ROT@ ?? part.angle + @TURN@}}, {reroute: @REROUTE@}); out.push("place " + @REF@); }
 "##;
 
-const TRACK: &str = r##"{ const pts = @POINTS@; for (let i = 1; i < pts.length; i++) kelvin.apply("board.add_track", {layer: @LAYER@, start: [mm(pts[i - 1][0]), mm(pts[i - 1][1])], end: [mm(pts[i][0]), mm(pts[i][1])], width: @WIDTH@ > 0 ? mm(@WIDTH@) : undefined}); out.push("track " + (pts.length - 1) + " segments"); }
+const TRACK: &str = r##"{ const pts = @POINTS@, net = @NET@; const made = []; for (let i = 1; i < pts.length; i++) made.push(...kelvin.apply("board.add_track", {layer: @LAYER@, start: [mm(pts[i - 1][0]), mm(pts[i - 1][1])], end: [mm(pts[i][0]), mm(pts[i][1])], width: @WIDTH@ > 0 ? mm(@WIDTH@) : undefined}).diff.added.map(one => one.id)); if (net !== null && ![...kelvin.find({kind: "track", net, fields: ["id"], limit: 1000000})].some(row => row.id === made[0])) throw new Error("the track from " + pts[0].join(",") + " is not on " + net + ": start it on a pad, via or track of that net"); out.push("track " + (pts.length - 1) + " segments"); }
 "##;
 
 const VIA: &str = r##"{ const spec = @SPEC@; kelvin.apply("board.add_via", {at: [mm(spec.at[0]), mm(spec.at[1])], net: spec.net, diameter: spec.size ? mm(spec.size[0]) : undefined, drill: spec.size ? mm(spec.size[1]) : undefined}); out.push("via " + spec.at.join(",")); }
@@ -74,20 +76,20 @@ out.push(@MODE@ + " " + @REFS@.join(","));
 fn usage(verb: &str) -> &'static str {
     match verb {
         "class" => "class NAME [w=mm] [clr=mm] [via=DIAMETER/DRILL] [nets=A,B]",
-        "width" => "width NETS w=mm",
+        "width" => "width NETS w=mm, on the tracks there are and on a route after it",
         "ripup" => "ripup NETS|all",
         "route" => "route [NETS|all] [max=seconds]",
         "pour" => "pour NET layers=F.Cu,B.Cu [clr=mm] [thermal=auto|relief|solid|none]",
-        "place" => "place REFS at=X,Y|edge=N|S|E|W|near=REF[.N|.S|.E|.W] [gap=mm] [align=start|center|end] [turn=deg]",
+        "place" => "place REFS at=X,Y|edge=N|S|E|W|near=REF[.N|.S|.E|.W] [gap=mm] [align=start|center|end] [turn=deg|rot=deg]",
         "decouple" => "decouple IC caps=C1,C2 [max=mm] [vias]",
         "reroute" => "reroute NETS|all|class:NAME|box:X1,Y1,X2,Y2 [max=seconds]",
         "converge" => "converge [max=iterations] [budget=seconds] [lock=REFS]",
         "read" => "read",
-        "autoplace" => "autoplace [REFS]: the parts named, or the parts off the outline",
+        "autoplace" => "autoplace [REFS|all] [gap=mm]: the parts named, or the parts off the outline",
         "stitch" => "stitch NET [along=edge|zone|area] [spacing=mm]",
         "check" => "check",
-        "track" => "track layer=F.Cu [w=mm] X,Y X,Y [X,Y ...]; the net comes from the pad, via or track at the first point",
-        "via" => "via X,Y [net=NAME] [size=DIAMETER/DRILL]",
+        "track" => "track [NET] layer=F.Cu [w=mm] X,Y X,Y [X,Y ...]; the net comes from the pad, via or track at the first point, NET only checks it",
+        "via" => "via [NET] X,Y [size=DIAMETER/DRILL]",
         "zone" => "zone NET layer=In1.Cu [name=TEXT] [clr=mm] [min=mm] X,Y X,Y (two corners) or three or more points",
         "fill" => "fill",
         _ => "lock REFS, or unlock REFS",
@@ -99,6 +101,7 @@ struct Statement<'a> {
     verb: &'a str,
     words: Vec<&'a str>,
     keys: BTreeMap<&'a str, &'a str>,
+    routed_later: bool,
 }
 
 impl Statement<'_> {
@@ -118,6 +121,13 @@ impl Statement<'_> {
         match text.parse::<f64>() {
             Ok(value) if value.is_finite() && value >= 0.0 => Ok(Some(value)),
             _ => Err(self.fail(format!("{key}= is a length in mm, 0 or more, not {text:?}"))),
+        }
+    }
+
+    fn net_first(&self) -> (Option<&str>, &[&str]) {
+        match (self.keys.get("net"), self.words.split_first()) {
+            (None, Some((first, rest))) if point(first).is_none() => (Some(first), rest),
+            (net, _) => (net.copied(), &self.words),
         }
     }
 
@@ -197,6 +207,14 @@ fn emit(statement: &Statement) -> Result<String, String> {
         "width" => {
             statement.only(&["w"])?;
             let width = statement.number("w")?.filter(|width| *width > 0.0).ok_or_else(|| statement.fail("give w=, the track width in mm"))?;
+            if statement.routed_later {
+                let (name, nets) = (format!("{width} mm"), statement.targets()?);
+                let patterns: Vec<Value> = nets.as_array().into_iter().flatten().map(|pattern| json!({"pattern": pattern, "netclass": name})).collect();
+                if !patterns.is_empty() {
+                    let class = fill(CLASS, &[("CLASS", json!({"classes": [{"name": name, "track_mm": width}], "patterns": patterns})), ("NAME", json!(name))]);
+                    return Ok(class + &fill(WIDTH, &[("NETS", nets), ("WIDTH", json!(width))]));
+                }
+            }
             Ok(fill(WIDTH, &[("NETS", statement.targets()?), ("WIDTH", json!(width))]))
         }
         "ripup" => {
@@ -233,20 +251,21 @@ fn emit(statement: &Statement) -> Result<String, String> {
             Ok(fill(POUR, &[("SPEC", spec)]))
         }
         "place" => {
-            statement.only(&["at", "turn", "edge", "near", "gap", "align"])?;
+            statement.only(&["at", "turn", "rot", "edge", "near", "gap", "align"])?;
             let refs = statement.refs()?;
             if ["at", "edge", "near"].iter().filter(|key| statement.keys.contains_key(*key)).count() != 1 {
                 return Err(statement.fail("give one of at=, edge= and near="));
             }
-            let turn = match statement.keys.get("turn") {
-                None => None,
-                Some(turn) => Some(turn.parse::<f64>().ok().filter(|turn| turn.is_finite()).ok_or_else(|| statement.fail("turn= is degrees"))?),
-            };
+            let degrees = |key: &str| statement.keys.get(key).map(|text| text.parse::<f64>().ok().filter(|angle| angle.is_finite()).ok_or_else(|| statement.fail(format!("{key}= is degrees")))).transpose();
+            let (turn, rot) = (degrees("turn")?, degrees("rot")?);
+            if rot.is_some() && (turn.is_some() || refs.len() > 1 || !statement.keys.contains_key("at")) {
+                return Err(statement.fail("rot= is the final angle of one part with at=; turn= rotates"));
+            }
             let mut args = json!({"parts": refs});
             if let Some(at) = statement.keys.get("at") {
                 let Some([x, y]) = point(at) else { return Err(statement.fail("give at=X,Y in mm")) };
                 if let [reference] = refs.as_slice() {
-                    return Ok(fill(PLACE, &[("REF", json!(reference)), ("X", json!(x)), ("Y", json!(y)), ("TURN", json!(turn.unwrap_or(0.0)))]));
+                    return Ok(fill(PLACE, &[("REF", json!(reference)), ("X", json!(x)), ("Y", json!(y)), ("TURN", json!(turn.unwrap_or(0.0))), ("ROT", json!(rot)), ("REROUTE", json!(!statement.routed_later))]));
                 }
                 args["at"] = json!([x, y]);
             }
@@ -280,13 +299,18 @@ fn emit(statement: &Statement) -> Result<String, String> {
             Ok(fill(GROUP, &[("ARGS", args)]))
         }
         "autoplace" => {
-            statement.only(&[])?;
-            let refs = match statement.words.as_slice() {
-                [] => Vec::new(),
-                [list] => statement.list(list),
-                _ => return Err(statement.fail("name parts, comma separated, or nothing")),
-            };
-            Ok(fill(AUTOPLACE, &[("REFS", json!(refs))]))
+            statement.only(&["gap"])?;
+            let mut args = json!({});
+            match statement.words.as_slice() {
+                [] => {}
+                ["all"] => args["parts"] = json!("all"),
+                [list] => args["parts"] = json!(statement.list(list)),
+                _ => return Err(statement.fail("name parts, comma separated, all, or nothing")),
+            }
+            if let Some(gap) = statement.number("gap")? {
+                args["gap_mm"] = json!(gap);
+            }
+            Ok(fill(AUTOPLACE, &[("ARGS", args)]))
         }
         "stitch" => {
             statement.only(&["along", "spacing"])?;
@@ -310,19 +334,21 @@ fn emit(statement: &Statement) -> Result<String, String> {
             }
         }
         "track" => {
-            statement.only(&["layer", "w"])?;
+            statement.only(&["layer", "w", "net"])?;
             let layer = statement.keys.get("layer").ok_or_else(|| statement.fail("give layer=, such as layer=F.Cu"))?;
-            let points: Option<Vec<[f64; 2]>> = statement.words.iter().map(|word| point(word)).collect();
+            let (net, words) = statement.net_first();
+            let points: Option<Vec<[f64; 2]>> = words.iter().map(|word| point(word)).collect();
             let Some(points) = points.filter(|points| points.len() >= 2) else { return Err(statement.fail("give two or more points as X,Y in mm")) };
             let width = statement.number("w")?.unwrap_or(0.0);
-            Ok(fill(TRACK, &[("POINTS", json!(points)), ("LAYER", json!(layer)), ("WIDTH", json!(width))]))
+            Ok(fill(TRACK, &[("POINTS", json!(points)), ("LAYER", json!(layer)), ("WIDTH", json!(width)), ("NET", json!(net))]))
         }
         "via" => {
             statement.only(&["net", "size"])?;
-            let at = statement.words.as_slice().first().filter(|_| statement.words.len() == 1).and_then(|word| point(word));
+            let (net, words) = statement.net_first();
+            let at = words.first().filter(|_| words.len() == 1).and_then(|word| point(word));
             let Some(at) = at else { return Err(statement.fail("give one point as X,Y in mm")) };
             let mut spec = json!({"at": at});
-            if let Some(net) = statement.keys.get("net") {
+            if let Some(net) = net {
                 spec["net"] = json!(net);
             }
             if let Some(size) = statement.keys.get("size") {
@@ -419,11 +445,37 @@ fn emit(statement: &Statement) -> Result<String, String> {
     }
 }
 
+fn meant<'a>(verb: &str, key: &'a str) -> &'a str {
+    match (verb, key) {
+        ("class" | "width" | "track", "track" | "width" | "track_mm") => "w",
+        ("class" | "pour" | "zone", "clearance" | "clearance_mm") => "clr",
+        ("place", "angle" | "rotation" | "orientation") => "rot",
+        ("place", "rotate") => "turn",
+        ("pour", "layer") => "layers",
+        ("route" | "reroute" | "converge", "seconds" | "max_seconds" | "limit") => "max",
+        _ => key,
+    }
+}
+
+pub fn declared_classes(text: &str) -> Option<String> {
+    let verbs: Vec<&str> = text.lines().flat_map(|line| line.split(';')).filter_map(|piece| piece.split_whitespace().next()).collect();
+    let declares = verbs.contains(&"class") || verbs.iter().position(|verb| *verb == "width").is_some_and(|at| verbs[at..].iter().any(|verb| routes(verb)));
+    declares.then(|| compile(text).ok()).flatten()
+}
+
+fn routes(piece: &str) -> bool {
+    matches!(piece.split_whitespace().next(), Some("ripup" | "route" | "reroute" | "converge"))
+}
+
 pub fn compile(text: &str) -> Result<String, String> {
     let mut body = String::from(HEADER);
     let mut statements = 0;
+    let last_route = text.lines().flat_map(|line| line.split(';')).enumerate().filter(|(_, piece)| routes(piece)).map(|(at, _)| at).last();
+    let mut at = 0;
     for (index, line) in text.lines().enumerate() {
         for piece in line.split(';') {
+            let routed_later = last_route.is_some_and(|last| last > at);
+            at += 1;
             let piece = piece.trim();
             if piece.is_empty() || piece.starts_with('#') {
                 continue;
@@ -434,30 +486,23 @@ pub fn compile(text: &str) -> Result<String, String> {
             let verb = tokens.next().unwrap_or_default();
             for token in tokens {
                 match token.split_once('=') {
-                    Some((key, value)) if keys.insert(key, value).is_none() => {}
+                    Some((key, value)) if keys.insert(meant(verb, key), value).is_none() => {}
                     Some((key, _)) => return Err(format!("do: dsl line {}: {key}= is given twice", index + 1)),
                     None => words.push(token),
                 }
             }
             let verb = VERBS.split(", ").find(|known| *known == verb).ok_or_else(|| format!("do: dsl line {}: {verb:?} is not a verb; the verbs are {VERBS}", index + 1))?;
-            body.push_str(&emit(&Statement { number: index + 1, verb, words, keys })?);
+            body.push_str(&emit(&Statement { number: index + 1, verb, words, keys, routed_later })?);
             statements += 1;
         }
     }
     if statements == 0 {
         return Err(format!("do: dsl has no statement; write one per line, such as {}", usage("route")));
     }
+    if statements == 1 && body.ends_with(CHECK) {
+        body.truncate(body.len() - CHECK.len());
+        body.push_str(CHECK_ALONE);
+    }
     body.push_str("return out.length === 1 ? out[0] : out;\n");
     Ok(body)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::compile;
-
-    #[test]
-    fn a_net_name_stays_data_in_the_script() {
-        let code = compile("ripup a\"b\\c").unwrap();
-        assert!(code.contains(r#"["a\"b\\c"]"#), "{code}");
-    }
 }

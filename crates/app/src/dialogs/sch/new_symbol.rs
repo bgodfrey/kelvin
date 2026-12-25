@@ -91,7 +91,7 @@ fn check(values: &Values) -> Option<(&'static str, String)> {
 }
 
 pub fn create(s: &mut State, args: Value) {
-    let (library, name) = (args["library"].as_str().unwrap_or_default().to_owned(), args["name"].as_str().unwrap_or_default().to_owned());
+    let (library, name) = (args["library"].as_str().unwrap_or_default(), args["name"].as_str().unwrap_or_default());
     let in_use = s.engine.as_ref().and_then(|engine| engine.design().library_view(&library).ok().map(|lib| kelvin_engine::sch::symbol_editor::symbol_name_in_use(&lib, &name.replace(' ', "_")))).unwrap_or(false);
     if !in_use {
         return done(s, args);

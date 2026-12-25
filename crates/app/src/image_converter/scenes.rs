@@ -7,7 +7,7 @@ pub(super) fn logo() -> SourceImage {
     let mut rgba = Vec::with_capacity((w * h * 4) as usize);
     for y in 0..h {
         for x in 0..w {
-            let (dx, dy) = (x as f64 - 96.0, y as f64 - 72.0);
+            let (dx, dy) = (f64::from(x) - 96.0, f64::from(y) - 72.0);
             let distance = (dx * dx + dy * dy).sqrt();
             let ring = (46.0..60.0).contains(&distance);
             let bar = (30..42).contains(&(x - y / 3).rem_euclid(192)) && distance < 46.0;

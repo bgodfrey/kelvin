@@ -10,11 +10,11 @@ use super::vector2d::{V2, V2D};
 pub fn is_point_on_segment(seg_start: V2, seg_end: V2, test_point: V2) -> bool {
     let vect_seg = seg_end - seg_start;
     let vect_point = test_point - seg_start;
-    if vect_seg.x as i64 * vect_point.y as i64 - vect_seg.y as i64 * vect_point.x as i64 != 0 {
+    if i64::from(vect_seg.x) * i64::from(vect_point.y) - i64::from(vect_seg.y) * i64::from(vect_point.x) != 0 {
         return false;
     }
-    if (vect_seg.x as i64 * vect_point.x as i64 + vect_seg.y as i64 * vect_point.y as i64)
-        < (vect_point.x as i64 * vect_point.x as i64 + vect_point.y as i64 * vect_point.y as i64)
+    if (i64::from(vect_seg.x) * i64::from(vect_point.x) + i64::from(vect_seg.y) * i64::from(vect_point.y))
+        < (i64::from(vect_point.x) * i64::from(vect_point.x) + i64::from(vect_point.y) * i64::from(vect_point.y))
     {
         return false;
     }
@@ -28,12 +28,12 @@ pub fn segment_intersects_segment(
     p2_l2: V2,
     intersection_point: Option<&mut V2>,
 ) -> bool {
-    let dx_a = p2_l1.x as i64 - p1_l1.x as i64;
-    let dy_a = p2_l1.y as i64 - p1_l1.y as i64;
-    let dx_b = p2_l2.x as i64 - p1_l2.x as i64;
-    let dy_b = p2_l2.y as i64 - p1_l2.y as i64;
-    let dx_ab = p1_l2.x as i64 - p1_l1.x as i64;
-    let dy_ab = p1_l2.y as i64 - p1_l1.y as i64;
+    let dx_a = i64::from(p2_l1.x) - i64::from(p1_l1.x);
+    let dy_a = i64::from(p2_l1.y) - i64::from(p1_l1.y);
+    let dx_b = i64::from(p2_l2.x) - i64::from(p1_l2.x);
+    let dy_b = i64::from(p2_l2.y) - i64::from(p1_l2.y);
+    let dx_ab = i64::from(p1_l2.x) - i64::from(p1_l1.x);
+    let dy_ab = i64::from(p1_l2.y) - i64::from(p1_l1.y);
     let mut den = dy_a * dx_b - dy_b * dx_a;
     if den == 0 {
         return false;
@@ -104,8 +104,8 @@ pub fn rotate_point(p: &mut V2, angle: EdaAngle) {
         let sinus = angle.sin();
         let cosinus = angle.cos();
         V2::new(
-            ki_round((p.y as f64 * sinus) + (p.x as f64 * cosinus)),
-            ki_round((p.y as f64 * cosinus) - (p.x as f64 * sinus)),
+            ki_round((f64::from(p.y) * sinus) + (f64::from(p.x) * cosinus)),
+            ki_round((f64::from(p.y) * cosinus) - (f64::from(p.x) * sinus)),
         )
     };
     *p = pt;
@@ -277,8 +277,8 @@ pub fn calc_arc_center_d(start: V2D, mid: V2D, end: V2D) -> V2D {
 
 pub fn calc_arc_center(start: V2, mid: V2, end: V2) -> V2 {
     let c = calc_arc_center_d(start.to_v2d(), mid.to_v2d(), end.to_v2d());
-    let lo = (i32::MIN + 100) as f64;
-    let hi = (i32::MAX - 100) as f64;
+    let lo = f64::from(i32::MIN + 100);
+    let hi = f64::from(i32::MAX - 100);
     V2::new(ki_round(c.x.clamp(lo, hi)), ki_round(c.y.clamp(lo, hi)))
 }
 

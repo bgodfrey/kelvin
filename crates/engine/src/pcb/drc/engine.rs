@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (InitEngine, loadImplicitRules, loadRules, compileRules, the
 // constraint queries and the error limits) and pcbnew/drc/drc_engine.h.
 
+use crate::pcb::board::indices;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -33,6 +34,7 @@ use super::code::DrcCode;
 use super::item_props::is_keepout_zone;
 
 const RULE_MEMO_LIMIT: usize = 250_000;
+const MEMOISED_ANSWERS: usize = 4;
 pub const ERROR_LIMIT: i32 = 199;
 pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
@@ -109,7 +111,7 @@ pub struct DrcEngine {
     pub rules: Vec<DrcRule<PcbExpr>>,
     constraint_map: Vec<Vec<EngineConstraint>>,
     pub(crate) has_explicit_clearance_rules: bool,
-    memoised_types: [bool; 2],
+    memoised_types: [Option<Vec<usize>>; 2],
     pub(crate) rule_memo: super::super::expr::sharded::ShardedMap<super::eval::RuleMemoKey, Constraint>,
     rule_memo_size: std::sync::atomic::AtomicUsize,
     pub(crate) has_diff_pair_clearance_overrides: bool,
@@ -152,7 +154,7 @@ impl DrcEngine {
             rules: Vec::new(),
             constraint_map: (0..CONSTRAINT_TYPE_COUNT).map(|_| Vec::new()).collect(),
             has_explicit_clearance_rules: false,
-            memoised_types: [false; 2],
+            memoised_types: [None, None],
             rule_memo: Default::default(),
             rule_memo_size: std::sync::atomic::AtomicUsize::new(0),
             has_diff_pair_clearance_overrides: false,
@@ -260,10 +262,10 @@ impl DrcEngine {
         self.netclass_clearances = netclass_rules.clearances;
         self.has_diff_pair_clearance_overrides = netclass_rules.diff_pair_clearance_overrides;
 
-        let footprint_zones = board.board.footprints.iter().enumerate().flat_map(|(footprint, fp)| {
-            (0..fp.zones.len()).map(move |zone| ItemId::FpZone { footprint: footprint as u32, zone: zone as u32 })
+        let footprint_zones = (0..).zip(board.board.footprints.iter()).flat_map(|(footprint, fp)| {
+            (0..fp.zones.len()).map(move |zone| ItemId::FpZone { footprint, zone: zone as u32 })
         });
-        for item in (0..board.board.zones.len() as u32).map(ItemId::Zone).chain(footprint_zones) {
+        for item in indices(&board.board.zones).map(ItemId::Zone).chain(footprint_zones) {
             if is_keepout_zone(board.board, item) {
                 let reference = item.parent_footprint().map(|fp| describe_ref(board.board.footprints[fp].reference()));
                 let zone = match item.view(board.board) {
@@ -308,7 +310,8 @@ impl DrcEngine {
         self.rule_memo.clear();
         self.rule_memo_size.store(0, std::sync::atomic::Ordering::Relaxed);
         for (slot, ty) in [DrcConstraintType::Clearance, DrcConstraintType::HoleClearance].into_iter().enumerate() {
-            self.memoised_types[slot] = self.constraint_map[ty as usize].iter().all(|c| self.condition(c).is_none_or(DrcRuleCondition::reads_only_item_classes));
+            let read_items: Vec<usize> = self.constraint_map[ty as usize].iter().enumerate().filter(|(_, c)| self.condition(c).is_some_and(|condition| !condition.reads_only_item_classes())).map(|(index, _)| index).collect();
+            self.memoised_types[slot] = (read_items.len() <= MEMOISED_ANSWERS).then_some(read_items);
         }
         self.has_explicit_clearance_rules = false;
         self.has_geometry_dependent_rules = false;
@@ -377,15 +380,15 @@ impl DrcEngine {
 
     #[cfg(test)]
     pub(crate) fn without_memo(mut self) -> DrcEngine {
-        self.memoised_types = [false; 2];
+        self.memoised_types = [None, None];
         self
     }
 
-    pub(crate) fn memoises(&self, ty: DrcConstraintType) -> bool {
+    pub(crate) fn conditions_on_items(&self, ty: DrcConstraintType) -> Option<&[usize]> {
         match ty {
-            DrcConstraintType::Clearance => self.memoised_types[0],
-            DrcConstraintType::HoleClearance => self.memoised_types[1],
-            _ => false,
+            DrcConstraintType::Clearance => self.memoised_types[0].as_deref(),
+            DrcConstraintType::HoleClearance => self.memoised_types[1].as_deref(),
+            _ => None,
         }
     }
 

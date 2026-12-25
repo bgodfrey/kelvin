@@ -51,7 +51,7 @@ fn suggested(prompt: &str) -> String {
 }
 
 pub(super) fn begin(s: &mut State, turn: usize) {
-    let Some(prompt) = s.agent_bar.conversation.turns.get(turn).map(|turn| turn.prompt.clone()) else { return };
+    let Some(prompt) = s.agent_bar.conversation.turns.get(turn).map(|turn| &turn.prompt) else { return };
     let mut name = TextEdit::new(suggested(&prompt));
     name.set_selection(0, name.text.len());
     name.focused = true;
@@ -75,8 +75,8 @@ pub(super) fn commit(s: &mut State) {
     if name.chars().count() > LONGEST_NAME {
         return problem(s, format!("Use at most {LONGEST_NAME} characters."));
     }
-    let Some((scripts, prompt)) = s.agent_bar.conversation.turns.get(turn).map(|turn| (turn.scripts.clone(), turn.prompt.clone())) else { return };
-    let Some(folder) = s.engine.as_ref().map(|engine| engine.design().dir.clone()).filter(|dir| !dir.as_os_str().is_empty()) else {
+    let Some((scripts, prompt)) = s.agent_bar.conversation.turns.get(turn).map(|turn| (&turn.scripts, &turn.prompt)) else { return };
+    let Some(folder) = s.engine.as_ref().map(|engine| &engine.design().dir).filter(|dir| !dir.as_os_str().is_empty()) else {
         return problem(s, "Save the project first. A command is kept in its .kelvin/plugins folder.".to_owned());
     };
     let root = kelvin_plugins::project_plugins(&folder);
@@ -138,7 +138,7 @@ pub(super) fn view(s: &State, k: usize, turn: &Turn) -> Option<El> {
         let line = row().gap(8.0).items_center().child(row().grow(1.0).min_w(0.0).h(28.0).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(field.grow(1.0).min_w(0.0)))
             .child(soft(c, "agent-save-confirm", "Save the command").px(8.0).h(24.0).child(text("Save").font(ty::LABEL_STRONG).color(c.ink)).on_press(commit))
             .child(soft(c, "agent-save-cancel", "Cancel saving").px(8.0).h(24.0).child(text("Cancel").font(ty::LABEL).color(c.ink_muted)).on_press(cancel));
-        return Some(rune::col().key("agent-save").gap(4.0).child(line).children(save.problem.as_ref().map(|words| text(words.clone()).font(ty::LABEL).color(c.error).wrap().role("alert"))));
+        return Some(rune::col().key("agent-save").gap(4.0).child(line).children(save.problem.as_ref().map(|words| text(words).font(ty::LABEL).color(c.error).wrap().role("alert"))));
     }
     Some(soft(c, "agent-save-command", "Save this run as a command in the palette").px(8.0).h(24.0).child(text("Save as command").font(ty::LABEL).color(c.ink_muted)).on_press(move |s: &mut State| begin(s, k)))
 }

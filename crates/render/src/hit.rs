@@ -1,59 +1,77 @@
+use std::ops::Range;
+
 use kelvin_engine::geom::V2;
 use rayon::prelude::*;
 
 use crate::encode::{GpuPrim, GpuTri, KIND_ARC, KIND_CROSS, KIND_DISC, KIND_EDGE, KIND_RECT, KIND_SEGMENT};
 use crate::scene::TRIS;
 
-fn point(p: [i32; 2]) -> [f64; 2] {
-    [f64::from(p[0]), f64::from(p[1])]
+type Point = [f64; 2];
+
+fn point(p: [i32; 2]) -> Point {
+    p.map(f64::from)
 }
 
-fn distance_to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+fn place(at: V2) -> Point {
+    [f64::from(at.x), f64::from(at.y)]
+}
+
+fn distance([px, py]: Point, [qx, qy]: Point) -> f64 {
+    (px - qx).hypot(py - qy)
+}
+
+fn in_frame(prim: &GpuPrim, [px, py]: Point) -> Point {
+    let [x, y] = point(prim.p0);
+    let (dx, dy) = (px - x, py - y);
+    let (cos, sin) = prim.rotation();
+    let (cos, sin) = (f64::from(cos), f64::from(sin));
+    [dx * cos + dy * sin, -dx * sin + dy * cos]
+}
+
+fn distance_to_segment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point) -> f64 {
+    let (dx, dy) = (bx - ax, by - ay);
     let length = dx * dx + dy * dy;
-    let t = if length > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-    (p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy)
+    let t = if length > 0.0 { (((px - ax) * dx + (py - ay) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
+    (px - ax - t * dx).hypot(py - ay - t * dy)
 }
 
-fn on_sweep(p: [f64; 2], c: [f64; 2], s: [f64; 2], e: [f64; 2]) -> bool {
-    let angle = |q: [f64; 2]| (q[1] - c[1]).atan2(q[0] - c[0]);
+fn on_sweep(p: Point, [cx, cy]: Point, s: Point, e: Point) -> bool {
+    let angle = |[x, y]: Point| (y - cy).atan2(x - cx);
     let turn = |from: f64, to: f64| (to - from).rem_euclid(std::f64::consts::TAU);
     let sweep = turn(angle(s), angle(e));
     sweep == 0.0 || turn(angle(s), angle(p)) <= sweep
 }
 
 pub(crate) fn prim_hit(prim: &GpuPrim, at: V2, slop: f64) -> bool {
-    let p = [f64::from(at.x), f64::from(at.y)];
+    let p = place(at);
     match prim.kind & 0xFF {
         KIND_SEGMENT => distance_to_segment(p, point(prim.p0), point(prim.p1)) <= f64::from(prim.i0) / 2.0 + slop,
         KIND_EDGE => distance_to_segment(p, point(prim.p0), point(prim.p1)) <= slop,
         KIND_DISC => {
-            let d = (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1]));
+            let d = distance(p, point(prim.p0));
             d <= f64::from(prim.i0) + slop && d >= f64::from(prim.i1) - slop
         }
         KIND_ARC => {
             let (s, e, c) = (point(prim.p0), point(prim.p1), point(prim.p2));
             let half = f64::from(prim.i0) / 2.0 + slop;
-            let ring = ((p[0] - c[0]).hypot(p[1] - c[1]) - f64::from(prim.i1)).abs() <= half;
-            let caps = (p[0] - s[0]).hypot(p[1] - s[1]) <= half || (p[0] - e[0]).hypot(p[1] - e[1]) <= half;
+            let ring = (distance(p, c) - f64::from(prim.i1)).abs() <= half;
+            let caps = distance(p, s) <= half || distance(p, e) <= half;
             caps || (ring && on_sweep(p, c, s, e))
         }
         KIND_RECT => {
-            let (dx, dy) = (p[0] - f64::from(prim.p0[0]), p[1] - f64::from(prim.p0[1]));
-            let (cos, sin) = prim.rotation();
-            let (cos, sin) = (f64::from(cos), f64::from(sin));
-            let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
-            local[0].abs() <= f64::from(prim.p1[0]) + slop && local[1].abs() <= f64::from(prim.p1[1]) + slop
+            let ([x, y], [half_w, half_h]) = (in_frame(prim, p), point(prim.p1));
+            x.abs() <= half_w + slop && y.abs() <= half_h + slop
         }
-        KIND_CROSS => (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1])) <= slop,
+        KIND_CROSS => distance(p, point(prim.p0)) <= slop,
         _ => false,
     }
 }
 
 pub(crate) fn tri_hit(tri: &GpuTri, at: V2) -> bool {
-    let p = [f64::from(at.x), f64::from(at.y)];
+    let p = place(at);
     let [a, b, c] = tri.v.map(point);
-    let side = |u: [f64; 2], v: [f64; 2]| (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]);
+    let [px, py] = p;
+    let side = |[ux, uy]: Point, [vx, vy]: Point| (vx - ux) * (py - uy) - (vy - uy) * (px - ux);
     let (d1, d2, d3) = (side(a, b), side(b, c), side(c, a));
     !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
 }
@@ -62,10 +80,15 @@ pub(crate) fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
     (V2::new(a0.x.min(b0.x), a0.y.min(b0.y)), V2::new(a1.x.max(b1.x), a1.y.max(b1.y)))
 }
 
+pub(crate) fn overlap((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> bool {
+    a0.x <= b1.x && a1.x >= b0.x && a0.y <= b1.y && a1.y >= b0.y
+}
+
 pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
-    let grow = |a: [i32; 2], b: [i32; 2], r: i32| {
-        (V2::new(a[0].min(b[0]).saturating_sub(r), a[1].min(b[1]).saturating_sub(r)), V2::new(a[0].max(b[0]).saturating_add(r), a[1].max(b[1]).saturating_add(r)))
+    let around = |[ax, ay]: [i32; 2], [bx, by]: [i32; 2], rx: i32, ry: i32| {
+        (V2::new(ax.min(bx).saturating_sub(rx), ay.min(by).saturating_sub(ry)), V2::new(ax.max(bx).saturating_add(rx), ay.max(by).saturating_add(ry)))
     };
+    let grow = |a, b, r| around(a, b, r, r);
     match prim.kind & 0xFF {
         KIND_SEGMENT => grow(prim.p0, prim.p1, prim.i0 / 2),
         KIND_DISC => grow(prim.p0, prim.p0, prim.i0),
@@ -74,46 +97,39 @@ pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
         KIND_RECT => {
             let (cos, sin) = prim.rotation();
             let (cos, sin) = (f64::from(cos).abs(), f64::from(sin).abs());
-            let (hx, hy) = (f64::from(prim.p1[0]), f64::from(prim.p1[1]));
-            let extent = [(hx * cos + hy * sin).ceil() as i32, (hx * sin + hy * cos).ceil() as i32];
-            let c = prim.p0;
-            (V2::new(c[0].saturating_sub(extent[0]), c[1].saturating_sub(extent[1])), V2::new(c[0].saturating_add(extent[0]), c[1].saturating_add(extent[1])))
+            let [hx, hy] = point(prim.p1);
+            around(prim.p0, prim.p0, (hx * cos + hy * sin).ceil() as i32, (hx * sin + hy * cos).ceil() as i32)
         }
         _ => grow(prim.p0, prim.p1, 0),
     }
 }
 
 pub(crate) fn tri_bounds(tri: &GpuTri) -> (V2, V2) {
-    let xs = tri.v.map(|v| v[0]);
-    let ys = tri.v.map(|v| v[1]);
-    (V2::new(xs.into_iter().min().unwrap_or(0), ys.into_iter().min().unwrap_or(0)), V2::new(xs.into_iter().max().unwrap_or(0), ys.into_iter().max().unwrap_or(0)))
+    let [a, b, c] = tri.v.map(|[x, y]| V2::new(x, y));
+    join(join((a, a), (b, b)), (c, c))
 }
 
 pub(crate) fn prim_distance(prim: &GpuPrim, at: V2) -> f64 {
-    let p = [f64::from(at.x), f64::from(at.y)];
+    let p = place(at);
     match prim.kind & 0xFF {
         KIND_SEGMENT => (distance_to_segment(p, point(prim.p0), point(prim.p1)) - f64::from(prim.i0) / 2.0).max(0.0),
         KIND_EDGE => distance_to_segment(p, point(prim.p0), point(prim.p1)),
         KIND_DISC => {
-            let d = (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1]));
+            let d = distance(p, point(prim.p0));
             (d - f64::from(prim.i0)).max(f64::from(prim.i1) - d).max(0.0)
         }
         KIND_ARC => {
             let (s, e, c) = (point(prim.p0), point(prim.p1), point(prim.p2));
             let half = f64::from(prim.i0) / 2.0;
-            let caps = (p[0] - s[0]).hypot(p[1] - s[1]).min((p[0] - e[0]).hypot(p[1] - e[1]));
-            let ring = if on_sweep(p, c, s, e) { ((p[0] - c[0]).hypot(p[1] - c[1]) - f64::from(prim.i1)).abs() } else { f64::INFINITY };
+            let caps = distance(p, s).min(distance(p, e));
+            let ring = if on_sweep(p, c, s, e) { (distance(p, c) - f64::from(prim.i1)).abs() } else { f64::INFINITY };
             (ring.min(caps) - half).max(0.0)
         }
         KIND_RECT => {
-            let (dx, dy) = (p[0] - f64::from(prim.p0[0]), p[1] - f64::from(prim.p0[1]));
-            let (cos, sin) = prim.rotation();
-            let (cos, sin) = (f64::from(cos), f64::from(sin));
-            let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
-            let outside = [(local[0].abs() - f64::from(prim.p1[0])).max(0.0), (local[1].abs() - f64::from(prim.p1[1])).max(0.0)];
-            outside[0].hypot(outside[1])
+            let ([x, y], [half_w, half_h]) = (in_frame(prim, p), point(prim.p1));
+            (x.abs() - half_w).max(0.0).hypot((y.abs() - half_h).max(0.0))
         }
-        KIND_CROSS => (p[0] - f64::from(prim.p0[0])).hypot(p[1] - f64::from(prim.p0[1])),
+        KIND_CROSS => distance(p, point(prim.p0)),
         _ => f64::INFINITY,
     }
 }
@@ -122,13 +138,13 @@ pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
     if tri_hit(tri, at) {
         return 0.0;
     }
-    let p = [f64::from(at.x), f64::from(at.y)];
+    let p = place(at);
     let [a, b, c] = tri.v.map(point);
     distance_to_segment(p, a, b).min(distance_to_segment(p, b, c)).min(distance_to_segment(p, c, a))
 }
 
 const MAX_CELLS_PER_SIDE: i64 = 512;
-const BIG_ITEM_CELLS: i64 = 256;
+const BIG_ITEM_CELLS: usize = 256;
 const BUILD_BANDS: usize = 64;
 const FRESH_LIMIT: usize = 1 << 14;
 
@@ -148,14 +164,72 @@ fn band_slices<'a, 'c, T>(mut rest: &'a mut [T], counts: impl Iterator<Item = &'
     out
 }
 
-pub(crate) struct HitIndex {
-    origin: [i64; 2],
-    cell: i64,
-    dims: [i64; 2],
-    first_offsets: Vec<u32>,
-    firsts: Vec<u32>,
+#[derive(Clone)]
+struct CellSpan {
+    columns: Range<u16>,
+    rows: Range<u16>,
+}
+
+impl CellSpan {
+    fn is_big(&self) -> bool {
+        self.columns.len() * self.rows.len() > BIG_ITEM_CELLS
+    }
+
+    fn meets(&self, other: &CellSpan) -> bool {
+        self.columns.start < other.columns.end && other.columns.start < self.columns.end && self.rows.start < other.rows.end && other.rows.start < self.rows.end
+    }
+
+    fn cells(&self, width: usize) -> impl Iterator<Item = usize> + '_ {
+        self.rows.clone().flat_map(move |y| self.columns.clone().map(move |x| usize::from(y) * width + usize::from(x)))
+    }
+
+    fn cells_in(&self, band: &Range<usize>, width: usize) -> impl Iterator<Item = usize> {
+        let CellSpan { columns, rows } = self.clone();
+        let first = band.start;
+        (usize::from(rows.start).max(first)..usize::from(rows.end).min(band.end)).flat_map(move |y| columns.clone().map(move |x| (y - first) * width + usize::from(x)))
+    }
+}
+
+#[derive(Default)]
+struct Buckets<T> {
     offsets: Vec<u32>,
-    entries: Vec<Entry>,
+    items: Vec<T>,
+}
+
+impl<T: Clone + Default> Buckets<T> {
+    fn sized<'c>(cells: usize, counts: impl Iterator<Item = &'c Vec<u32>>) -> Buckets<T> {
+        let mut offsets = Vec::with_capacity(cells + 1);
+        let mut end = 0u32;
+        offsets.push(end);
+        offsets.extend(counts.flatten().map(|count| {
+            end += count;
+            end
+        }));
+        Buckets { offsets, items: vec![T::default(); end as usize] }
+    }
+
+    fn cursor(&self, first_cell: usize, cells: usize) -> Vec<u32> {
+        let starts = &self.offsets[first_cell..first_cell + cells];
+        starts.iter().map(|&start| start - starts[0]).collect()
+    }
+
+    fn of(&self, cell: usize) -> &[T] {
+        &self.items[self.offsets[cell] as usize..self.offsets[cell + 1] as usize]
+    }
+}
+
+fn put<T>(slice: &mut [T], next: &mut u32, item: T) {
+    slice[*next as usize] = item;
+    *next += 1;
+}
+
+pub(crate) struct HitIndex {
+    origin: V2,
+    cell: i64,
+    width: usize,
+    height: usize,
+    firsts: Buckets<u32>,
+    rest: Buckets<Entry>,
     extra: Vec<Vec<Entry>>,
     big: Vec<(Entry, (V2, V2))>,
     fresh: Vec<(Entry, (V2, V2))>,
@@ -166,83 +240,71 @@ pub(crate) struct HitIndex {
 impl HitIndex {
     pub(crate) fn build(boxes: Vec<(Entry, (V2, V2))>) -> HitIndex {
         let (lo, hi) = boxes.par_iter().map(|&(_, b)| b).reduce_with(join).unwrap_or((V2::ZERO, V2::ZERO));
-        let span = (i64::from(hi.x) - i64::from(lo.x)).max(i64::from(hi.y) - i64::from(lo.y)).max(1);
+        let (across, down) = (i64::from(hi.x) - i64::from(lo.x), i64::from(hi.y) - i64::from(lo.y));
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
-        let cell = (span / side).max(1) + 1;
-        let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
-        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, first_offsets: Vec::new(), firsts: Vec::new(), offsets: Vec::new(), entries: Vec::new(), extra: Vec::new(), big: Vec::new(), fresh: Vec::new(), built: boxes.len(), added: 0 };
-        let ranges: Vec<([i64; 2], [i64; 2])> = boxes.par_iter().map(|&(_, (lo, hi))| index.range(lo, hi)).collect();
-        let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
-        index.big = boxes.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed).collect();
-        let (width, height) = (dims[0] as usize, dims[1] as usize);
-        let rows_per_band = height.div_ceil(BUILD_BANDS);
-        let mut bands: Vec<Vec<u32>> = vec![Vec::new(); BUILD_BANDS];
-        for (k, r) in ranges.iter().enumerate().filter(|(_, r)| !big(r)) {
-            for band in &mut bands[r.0[1] as usize / rows_per_band..=r.1[1] as usize / rows_per_band] {
-                band.push(k as u32);
+        let cell = (across.max(down).max(1) / side).max(1) + 1;
+        let (width, height) = ((across / cell + 1) as usize, (down / cell + 1) as usize);
+        let mut index = HitIndex { origin: lo, cell, width, height, firsts: Buckets::default(), rest: Buckets::default(), extra: Vec::new(), big: Vec::new(), fresh: Vec::new(), built: boxes.len(), added: 0 };
+        let spans: Vec<(Entry, CellSpan)> = boxes.par_iter().map(|&(entry, b)| (entry, index.span(b))).collect();
+        index.big = boxes.iter().zip(&spans).filter(|(_, (_, span))| span.is_big()).map(|(&placed, _)| placed).collect();
+        let rows_per_band = index.rows_per_band();
+        let mut bands: Vec<Vec<&(Entry, CellSpan)>> = vec![Vec::new(); BUILD_BANDS];
+        for member in spans.iter().filter(|(_, span)| !span.is_big()) {
+            let rows = &member.1.rows;
+            for band in &mut bands[usize::from(rows.start) / rows_per_band..=usize::from(rows.end - 1) / rows_per_band] {
+                band.push(member);
             }
         }
-        let cells_of = |band: usize| ((band * rows_per_band).min(height), ((band + 1) * rows_per_band).min(height));
-        let each_cell = |band: usize, members: &[u32], visit: &mut dyn FnMut(usize, u32)| {
-            let (first, last) = cells_of(band);
-            for &k in members {
-                let (a, b) = ranges[k as usize];
-                for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
-                    for x in a[0] as usize..=b[0] as usize {
-                        visit((y - first) * width + x, k);
-                    }
-                }
-            }
-        };
-        let kind = |k: u32| usize::from(!is_first(boxes[k as usize].0));
+        let rows_of = |band: usize| (band * rows_per_band).min(height)..((band + 1) * rows_per_band).min(height);
         let counted: Vec<[Vec<u32>; 2]> = bands
             .par_iter()
             .enumerate()
             .map(|(band, members)| {
-                let (first, last) = cells_of(band);
-                let mut counts = [vec![0u32; (last - first) * width], vec![0u32; (last - first) * width]];
-                each_cell(band, members, &mut |cell, k| counts[kind(k)][cell] += 1);
-                counts
+                let rows = rows_of(band);
+                let [mut firsts, mut rest] = [vec![0u32; rows.len() * width], vec![0u32; rows.len() * width]];
+                for (entry, span) in members {
+                    let counts = if is_first(*entry) { &mut firsts } else { &mut rest };
+                    span.cells_in(&rows, width).for_each(|cell| counts[cell] += 1);
+                }
+                [firsts, rest]
             })
             .collect();
-        let offsets_of = |kind: usize| {
-            let mut offsets = Vec::with_capacity(width * height + 1);
-            offsets.push(0u32);
-            for &count in counted.iter().flat_map(|counts| &counts[kind]) {
-                offsets.push(offsets[offsets.len() - 1] + count);
-            }
-            offsets
-        };
-        let (first_offsets, offsets) = (offsets_of(0), offsets_of(1));
-        let mut firsts = vec![0u32; first_offsets[first_offsets.len() - 1] as usize];
-        let mut entries = vec![(0u32, 0u32); offsets[offsets.len() - 1] as usize];
-        let first_slices = band_slices(&mut firsts, counted.iter().map(|counts| &counts[0]));
-        let slices = band_slices(&mut entries, counted.iter().map(|counts| &counts[1]));
-        first_slices.into_par_iter().zip(slices).zip(counted.par_iter()).zip(bands.par_iter()).enumerate().for_each(|(band, (((first_slice, slice), counts), members))| {
-            let cell0 = cells_of(band).0 * width;
-            let cursor_of = |offsets: &[u32]| -> Vec<u32> { offsets[cell0..cell0 + counts[0].len()].iter().map(|&o| o - offsets[cell0]).collect() };
-            let (mut first_cursor, mut cursor) = (cursor_of(&first_offsets), cursor_of(&offsets));
-            each_cell(band, members, &mut |cell, k| {
-                let entry = boxes[k as usize].0;
-                if is_first(entry) {
-                    first_slice[first_cursor[cell] as usize] = entry.0 | entry.1;
-                    first_cursor[cell] += 1;
+        let first_counts = || counted.iter().map(|[firsts, _]| firsts);
+        let rest_counts = || counted.iter().map(|[_, rest]| rest);
+        let mut firsts = Buckets::<u32>::sized(width * height, first_counts());
+        let mut rest = Buckets::<Entry>::sized(width * height, rest_counts());
+        let cursors: Vec<_> = (0..bands.len())
+            .map(|band| {
+                let rows = rows_of(band);
+                let cells = rows.len() * width;
+                (firsts.cursor(rows.start * width, cells), rest.cursor(rows.start * width, cells))
+            })
+            .collect();
+        let slices = band_slices(&mut firsts.items, first_counts()).into_par_iter().zip(band_slices(&mut rest.items, rest_counts()));
+        slices.zip(cursors).zip(&bands).enumerate().for_each(|(band, (((firsts, rest), (mut first_cursor, mut cursor)), members))| {
+            let rows = rows_of(band);
+            for (entry, span) in members {
+                if is_first(*entry) {
+                    span.cells_in(&rows, width).for_each(|cell| put(firsts, &mut first_cursor[cell], entry.0 | entry.1));
                 } else {
-                    slice[cursor[cell] as usize] = entry;
-                    cursor[cell] += 1;
+                    span.cells_in(&rows, width).for_each(|cell| put(rest, &mut cursor[cell], *entry));
                 }
-            });
+            }
         });
-        index.first_offsets = first_offsets;
         index.firsts = firsts;
-        index.offsets = offsets;
-        index.entries = entries;
+        index.rest = rest;
         index
     }
 
-    fn range(&self, lo: V2, hi: V2) -> ([i64; 2], [i64; 2]) {
-        let at = |v: i32, axis: usize| ((i64::from(v) - self.origin[axis]) / self.cell).clamp(0, self.dims[axis] - 1);
-        ([at(lo.x, 0), at(lo.y, 1)], [at(hi.x, 0), at(hi.y, 1)])
+    fn rows_per_band(&self) -> usize {
+        self.height.div_ceil(BUILD_BANDS)
+    }
+
+    fn span(&self, (lo, hi): (V2, V2)) -> CellSpan {
+        let at = |v: i32, origin: i32, cells: usize| ((i64::from(v) - i64::from(origin)) / self.cell).clamp(0, cells as i64 - 1) as u16;
+        let columns = at(lo.x, self.origin.x, self.width)..at(hi.x, self.origin.x, self.width) + 1;
+        let rows = at(lo.y, self.origin.y, self.height)..at(hi.y, self.origin.y, self.height) + 1;
+        CellSpan { columns, rows }
     }
 
     pub(crate) fn add(&mut self, entry: Entry, b: (V2, V2)) -> bool {
@@ -256,48 +318,34 @@ impl HitIndex {
 
     fn flush(&mut self) {
         let fresh = std::mem::take(&mut self.fresh);
-        let ranges: Vec<([i64; 2], [i64; 2])> = fresh.iter().map(|&(_, (lo, hi))| self.range(lo, hi)).collect();
-        let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
-        self.big.extend(fresh.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed));
-        let (width, height) = (self.dims[0] as usize, self.dims[1] as usize);
-        let rows_per_band = height.div_ceil(BUILD_BANDS);
+        let (big, small): (Vec<_>, Vec<_>) = fresh.into_iter().map(|placed| (placed, self.span(placed.1))).partition(|(_, span)| span.is_big());
+        self.big.extend(big.into_iter().map(|(placed, _)| placed));
+        let (width, rows_per_band) = (self.width, self.rows_per_band());
         if self.extra.is_empty() {
-            self.extra = vec![Vec::new(); width * height];
+            self.extra = vec![Vec::new(); width * self.height];
         }
         self.extra.par_chunks_mut(rows_per_band * width).enumerate().for_each(|(band, cells)| {
-            let (first, last) = (band * rows_per_band, ((band + 1) * rows_per_band).min(height));
-            for ((entry, _), (a, b)) in fresh.iter().zip(&ranges).filter(|(_, r)| !big(r)) {
-                for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
-                    for x in a[0] as usize..=b[0] as usize {
-                        cells[(y - first) * width + x].push(*entry);
-                    }
-                }
+            let first = band * rows_per_band;
+            let rows = first..first + cells.len() / width;
+            for ((entry, _), span) in &small {
+                span.cells_in(&rows, width).for_each(|cell| cells[cell].push(*entry));
             }
         });
     }
 
-    pub(crate) fn admits(&self, (a0, a1): (V2, V2), lo: V2, hi: V2) -> bool {
-        let (a, b) = self.range(a0, a1);
-        if (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS {
-            return a0.x <= hi.x && a1.x >= lo.x && a0.y <= hi.y && a1.y >= lo.y;
-        }
-        let (c, d) = self.range(lo, hi);
-        a[0] <= d[0] && c[0] <= b[0] && a[1] <= d[1] && c[1] <= b[1]
+    pub(crate) fn admits(&self, b: (V2, V2), lo: V2, hi: V2) -> bool {
+        let span = self.span(b);
+        if span.is_big() { overlap(b, (lo, hi)) } else { span.meets(&self.span((lo, hi))) }
     }
 
     pub(crate) fn query(&self, lo: V2, hi: V2) -> Vec<Entry> {
-        let (a, b) = self.range(lo, hi);
-        let meets = |&&(_, (a, b)): &&(Entry, (V2, V2))| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y;
-        let mut out: Vec<Entry> = self.big.iter().filter(meets).map(|&(entry, _)| entry).collect();
+        let mut out: Vec<Entry> = self.big.iter().filter(|&&(_, b)| overlap(b, (lo, hi))).map(|&(entry, _)| entry).collect();
         out.extend(self.fresh.iter().filter(|&&(_, b)| self.admits(b, lo, hi)).map(|&(entry, _)| entry));
-        for y in a[1]..=b[1] {
-            for x in a[0]..=b[0] {
-                let cell = (y * self.dims[0] + x) as usize;
-                out.extend(self.firsts[self.first_offsets[cell] as usize..self.first_offsets[cell + 1] as usize].iter().map(|&packed| (packed & !TRIS, packed & TRIS)));
-                out.extend_from_slice(&self.entries[self.offsets[cell] as usize..self.offsets[cell + 1] as usize]);
-                if let Some(more) = self.extra.get(cell) {
-                    out.extend_from_slice(more);
-                }
+        for cell in self.span((lo, hi)).cells(self.width) {
+            out.extend(self.firsts.of(cell).iter().map(|&packed| (packed & !TRIS, packed & TRIS)));
+            out.extend_from_slice(self.rest.of(cell));
+            if let Some(more) = self.extra.get(cell) {
+                out.extend_from_slice(more);
             }
         }
         out.sort_unstable();

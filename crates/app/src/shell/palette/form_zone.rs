@@ -67,12 +67,12 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
             })
     } else {
         let name = if name.is_empty() { "Unnamed zone" } else { name };
-        crate::shell::chrome::cut(text(name.to_owned()).font(ty::LABEL_STRONG).color(c.ink).shrink(), name, crate::shell::chrome::Cut::Tail)
+        crate::shell::chrome::cut(text(name).font(ty::LABEL_STRONG).color(c.ink).shrink(), name, crate::shell::chrome::Cut::Tail)
     };
-    let swatches = row().gap(4.0).items_center().flex_wrap().children(layers.iter().map(|(layer, color)| row().gap(4.0).items_center().child(el().size(10.0, 10.0).radius(radius::MARK).fill(*color).border(0.5, c.rule)).child(text(layer.clone()).font(ty::LABEL).color(c.ink))));
+    let swatches = row().gap(4.0).items_center().flex_wrap().children(layers.iter().map(|(layer, color)| row().gap(4.0).items_center().child(el().size(10.0, 10.0).radius(radius::MARK).fill(*color).border(0.5, c.rule)).child(text(layer).font(ty::LABEL).color(c.ink))));
     let facts_col = col().gap(crate::theme::step::HALF).grow(1.0).min_w(0.0)
-        .child(row().gap(8.0).items_center().child(title).child(text("·").font(ty::LABEL).color(c.ink_muted)).child(crate::shell::chrome::cut(text(net_label.clone()).font(ty::LABEL).color(c.ink).shrink(), &net_label, crate::shell::chrome::Cut::Tail)).child(swatches))
-        .child(row().gap(crate::theme::step::S2H).items_center().child(crate::shell::chrome::cut(text(place.clone()).font(ty::LABEL).color(c.ink_muted).shrink(), &place, crate::shell::chrome::Cut::Tail)));
+        .child(row().gap(8.0).items_center().child(title).child(text("·").font(ty::LABEL).color(c.ink_muted)).child(crate::shell::chrome::cut(text(&net_label).font(ty::LABEL).color(c.ink).shrink(), &net_label, crate::shell::chrome::Cut::Tail)).child(swatches))
+        .child(row().gap(crate::theme::step::S2H).items_center().child(crate::shell::chrome::cut(text(&place).font(ty::LABEL).color(c.ink_muted).shrink(), &place, crate::shell::chrome::Cut::Tail)));
     let number = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(64.0),
         _ => el(),

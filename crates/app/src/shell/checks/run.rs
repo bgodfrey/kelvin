@@ -534,7 +534,7 @@ impl State {
         let progress = Arc::new(ProgressReporter::new(phases));
         let reporter = progress.clone();
         self.checks.after_edit.forget();
-        let wanted = Wanted { units: options.units, report_all_track_errors: options.report_all_track_errors, refill };
+        let wanted = Wanted { units: options.units, report_all_track_errors: options.report_all_track_errors, refill, parity: false, every: false };
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
             if !options.test_footprints {
@@ -548,7 +548,7 @@ impl State {
                 };
             }
             let filled = if refill { input.refill_zones(&reporter) } else { None };
-            let markers = match input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity)) {
+            let markers = match input.run(options, Some(&reporter), DrcMarkers::new) {
                 Ok(markers) => markers,
                 Err(refused) => return Ok(Outcome::Failed(CheckFailure { text: refused.to_string(), rules: matches!(refused, DrcRefused::CustomRules(_)) })),
             };
@@ -701,6 +701,9 @@ impl State {
                 self.checks.erc_drawn = drawn;
                 self.checks.done_at = self.ui.now;
                 self.checks.ran_for[Checker::Electrical.index()] = running.of.map(|(stamp, _)| stamp).filter(|_| !cancelled);
+                if !cancelled {
+                    crate::usage::counted(self, crate::usage::Counter::Checks);
+                }
             }
             Ok(Outcome::Failed(failure)) => {
                 self.checks.problem = Some(Problem { checker, text: failure.text, rules: failure.rules });
@@ -920,11 +923,11 @@ impl State {
         }
         let canvas = &self.canvases[self.ui.view.canvas()];
         let (centre, scale) = canvas.destination();
-        let vp = canvas.viewport();
-        if vp[0] > 0.0 && vp[1] > 0.0 {
+        let [vp_x, vp_y] = canvas.viewport();
+        if vp_x > 0.0 && vp_y > 0.0 {
             let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
-            let xy = [vp[0] / 2.0 + mirror * (f64::from(at.x) - centre[0]) * scale, vp[1] / 2.0 + (f64::from(at.y) - centre[1]) * scale];
-            self.ui.ring = Some(([xy[0] as f32, xy[1] as f32], self.ui.now));
+            let [ring_x, ring_y] = [vp_x / 2.0 + mirror * (f64::from(at.x) - centre[0]) * scale, vp_y / 2.0 + (f64::from(at.y) - centre[1]) * scale];
+            self.ui.ring = Some(([ring_x as f32, ring_y as f32], self.ui.now));
         }
     }
 }

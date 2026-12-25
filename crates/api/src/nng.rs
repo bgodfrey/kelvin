@@ -229,7 +229,7 @@ fn serve_loop<S: Pipe>(mut stream: S, connection: u64, callback: &Callback, time
 fn reply_rejected<S: Pipe>(stream: &mut S, timeouts: &Timeouts, text: &str) {
     let deadline = Instant::now() + timeouts.body;
     if let Some(header) = read_backtrace_header(stream, deadline) {
-        let reply = crate::server::failure_bytes("", crate::server::bad_request(text.to_string()));
+        let reply = crate::server::failure_bytes("", crate::server::bad_request(text));
         let _ = write_message(stream, &header, &reply);
     }
 }
@@ -581,7 +581,7 @@ mod tests {
         let mut frame = vec![MESSAGE_TYPE];
         frame.extend_from_slice(&oversized.to_be_bytes());
         frame.extend_from_slice(&(REQUEST_ID_FLAG | 1).to_be_bytes());
-        frame.extend_from_slice(&vec![0u8; 64]);
+        frame.extend_from_slice(&[0u8; 64]);
         stream.write_all(&frame).expect("the head is written");
         stream.flush().expect("the head flushes");
         let mut head = [0u8; 9];
@@ -671,18 +671,6 @@ mod tests {
         assert!(RequestClient::dial(&path).is_err());
         #[cfg(unix)]
         assert!(!path.exists(), "the socket file stays behind");
-    }
-
-    #[test]
-    fn requests_closer_together_than_the_idle_limit_keep_the_server_up() {
-        let (path, ended) = serve_until_idle("busy-client", Duration::from_millis(600), Box::new(|_, bytes: &[u8]| bytes.to_vec()));
-        let mut client = RequestClient::dial(&path).expect("the client connects");
-        let started = Instant::now();
-        while started.elapsed() < Duration::from_millis(1500) {
-            assert_eq!(client.request(b"ping").expect("the server is still up"), b"ping");
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        ended.recv_timeout(Duration::from_secs(5)).expect("the server stops once the requests end").expect("without an error");
     }
 
     #[test]

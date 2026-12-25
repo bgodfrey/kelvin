@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kelvin
+GenericName=PCB design
+Comment=Design schematics and circuit boards
+Exec=AppRun %F
+Icon=dev.kelvin.Kelvin
+Terminal=false
+Categories=Development;Electronics;
+MimeType=application/x-kicad-project;application/x-kicad-pcb;application/x-kicad-schematic;

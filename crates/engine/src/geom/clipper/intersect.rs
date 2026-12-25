@@ -197,7 +197,7 @@ impl Clipper64<'_> {
             }
             self.swap_outrecs(e1, e2);
         } else {
-            let (w1, w2) = (self.ae[e1 as usize].wind_cnt2 as i64, self.ae[e2 as usize].wind_cnt2 as i64);
+            let (w1, w2) = (i64::from(self.ae[e1 as usize].wind_cnt2), i64::from(self.ae[e2 as usize].wind_cnt2));
             let (e1_wc2, e2_wc2) = match self.fillrule {
                 FillRule::EvenOdd | FillRule::NonZero => (w1.abs(), w2.abs()),
                 _ => {

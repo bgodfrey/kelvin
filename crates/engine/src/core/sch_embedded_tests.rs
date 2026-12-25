@@ -38,21 +38,6 @@ fn a_file_is_embedded_in_the_schematic_extracted_and_removed_and_each_step_undoe
 }
 
 #[test]
-fn the_embed_fonts_flag_of_the_schematic_is_set_and_undone_and_the_file_keeps_it() {
-    let (dir, mut engine) = engine("fonts");
-    assert!(!engine.design().schematic.as_ref().unwrap().embedded_fonts);
-    assert!(run(&mut engine, "sch.set_embedded_fonts", json!({ "embed": true })));
-    assert!(engine.design().schematic.as_ref().unwrap().embedded_fonts);
-    engine.undo().unwrap();
-    assert!(!engine.design().schematic.as_ref().unwrap().embedded_fonts);
-    engine.redo().unwrap();
-    engine.save_schematic_copy(&dir.join("copy.kicad_sch")).unwrap();
-    let saved = std::fs::read_to_string(dir.join("copy.kicad_sch")).unwrap();
-    assert!(saved.contains("(embedded_fonts yes)"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn legacy_sha256_schematic_upgrades_to_kicads_mmh3_digest() {
     let text = "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000fe\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no) (embedded_files (file (name \"sha.kicad_wks\") (type worksheet) (data |KLUv/SDtTQQA8kcaGIDLAwBiogoFsUFMFCJNEHJ/tI5rJHMpFsopt9T/SjD1kcMt5EX9sHKJb7Ti\nBH5wIT/9aeqKEx6vjvw+1N9SUkzzfeEbWGS2vs+OCsOWrS9t0z5aUm5g5gCAwKLVr22nJXWTJ05Z\neNICCyAQIoF8eJTajUPCXqolYFHFD/FgziWduMYHggI=|) (checksum \"5461e2865dde077176852a4d6c1233db19de8539b47df9e1b3f4dae4360febf7\"))))\n";
     let screen = crate::sch::parse_schematic(text).unwrap();

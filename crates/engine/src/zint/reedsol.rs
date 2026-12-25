@@ -5,9 +5,6 @@ pub struct Rs {
     logt: [u8; 256],
     alog: [u8; 510],
     rspoly: Vec<u8>,
-    log_rspoly: Vec<u8>,
-    nsym: usize,
-    zero: bool,
 }
 
 impl Rs {
@@ -15,54 +12,38 @@ impl Rs {
         let mut logt = [0u8; 256];
         let mut alog = [0u8; 510];
         let mut p = 1u32;
-        for v in 0..255 {
-            alog[v] = p as u8;
-            alog[255 + v] = p as u8;
-            logt[p as usize] = v as u8;
+        for v in 0..255u8 {
+            alog[usize::from(v)] = p as u8;
+            alog[255 + usize::from(v)] = p as u8;
+            logt[p as usize] = v;
             p <<= 1;
             if p & 256 != 0 {
                 p ^= prime_poly;
             }
         }
-        let mut rs = Rs { logt, alog, rspoly: vec![0; nsym + 1], log_rspoly: vec![0; nsym + 1], nsym, zero: false };
-        let mut index = index;
-        rs.rspoly[0] = 1;
-        for i in 1..=nsym {
-            rs.rspoly[i] = 1;
-            for k in (1..i).rev() {
-                if rs.rspoly[k] != 0 {
-                    rs.rspoly[k] = rs.alog[rs.logt[rs.rspoly[k] as usize] as usize + index];
-                }
-                rs.rspoly[k] ^= rs.rspoly[k - 1];
-            }
-            rs.rspoly[0] = rs.alog[rs.logt[rs.rspoly[0] as usize] as usize + index];
-            index += 1;
-        }
-        for i in 0..=nsym {
-            rs.log_rspoly[i] = rs.logt[rs.rspoly[i] as usize];
-            rs.zero |= rs.rspoly[i] == 0;
+        let mut rs = Rs { logt, alog, rspoly: vec![1] };
+        for root in index..index + nsym {
+            let shifted = std::iter::once(0).chain(rs.rspoly.iter().copied());
+            let scaled = rs.rspoly.iter().map(|&factor| rs.scale(factor, root)).chain([0]);
+            rs.rspoly = shifted.zip(scaled).map(|(a, b)| a ^ b).collect();
         }
         rs
     }
 
+    fn scale(&self, factor: u8, log: usize) -> u8 {
+        if factor == 0 { 0 } else { self.alog[usize::from(self.logt[usize::from(factor)]) + log] }
+    }
+
     pub fn encode(&self, data: &[u8]) -> Vec<u8> {
-        let nsym = self.nsym;
-        let mut res = vec![0u8; nsym];
+        let mut res = vec![0u8; self.rspoly.len() - 1];
         for &byte in data {
-            let m = (res[nsym - 1] ^ byte) as usize;
+            res.rotate_right(1);
+            let m = std::mem::take(&mut res[0]) ^ byte;
             if m != 0 {
-                let log_m = self.logt[m] as usize;
-                for k in (1..nsym).rev() {
-                    res[k] = if self.zero && self.rspoly[k] == 0 {
-                        res[k - 1]
-                    } else {
-                        res[k - 1] ^ self.alog[log_m + self.log_rspoly[k] as usize]
-                    };
+                let log_m = usize::from(self.logt[usize::from(m)]);
+                for (r, &factor) in res.iter_mut().zip(&self.rspoly) {
+                    *r ^= self.scale(factor, log_m);
                 }
-                res[0] = self.alog[log_m + self.log_rspoly[0] as usize];
-            } else {
-                res.copy_within(0..nsym - 1, 1);
-                res[0] = 0;
             }
         }
         res.reverse();

@@ -7,6 +7,7 @@ use super::model::Solid;
 use super::wire_check::arcs_valid;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::xyz::{cross, length, sub};
 use crate::geom::V2;
 
 #[derive(Clone, Copy)]
@@ -211,16 +212,15 @@ pub fn triangle_specs(triangles: &[Triangle]) -> Vec<FaceSpec> {
     let mut specs = Vec::new();
     for triangle in triangles {
         let [a, b, c] = *triangle;
-        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        let length = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
-        if length < 1e-9 || key(a) == key(b) || key(b) == key(c) || key(a) == key(c) {
+        let u = sub(b, a);
+        let normal = cross(u, sub(c, a));
+        let area = length(normal);
+        if area < 1e-9 || key(a) == key(b) || key(b) == key(c) || key(a) == key(c) {
             continue;
         }
-        let edge_length = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+        let edge_length = length(u);
         let corner = |point: Point| Corner { point, arc: None };
-        specs.push(plane(vec![vec![corner(a), corner(b), corner(c)]], cross.map(|value| value / length), u.map(|value| value / edge_length)));
+        specs.push(plane(vec![vec![corner(a), corner(b), corner(c)]], normal.map(|value| value / area), u.map(|value| value / edge_length)));
     }
     specs
 }

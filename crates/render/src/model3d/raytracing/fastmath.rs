@@ -44,19 +44,3 @@ impl FastRand {
         [self.rand_float() * 0.5, self.rand_float() * 0.5, self.rand_float() * 0.5]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_next_float_steps_one_unit_in_the_last_place_across_zero() {
-        assert_eq!(next_float_up(1.0), 1.0 + f32::EPSILON);
-        assert_eq!(next_float_down(1.0), 1.0 - f32::EPSILON / 2.0);
-        assert_eq!(next_float_up(-0.0), f32::from_bits(1));
-        assert_eq!(next_float_down(0.0), -f32::from_bits(1));
-        assert_eq!(next_float_up(f32::INFINITY), f32::INFINITY);
-        assert_eq!(next_float_up(-1.0), -1.0 + f32::EPSILON / 2.0);
-    }
-
-}

@@ -114,7 +114,7 @@ struct Tally {
 }
 
 fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally, oracle: Oracle) -> Result<(), String> {
-    let name = source.file_stem().and_then(|stem| stem.to_str()).ok_or("a footprint file name")?.to_string();
+    let name = source.file_stem().and_then(|stem| stem.to_str()).ok_or("a footprint file name")?;
     let _ = fs::remove_dir_all(dir);
     let library = dir.join("test.pretty");
     fs::create_dir_all(&library).map_err(|e| e.to_string())?;

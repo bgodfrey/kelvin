@@ -225,7 +225,7 @@ fn load(form: &mut Form, s: &PcbCalculatorSettings) {
         (IADJ_MAX, &s.regulators_iadj_max),
     ];
     for (field, value) in texts {
-        form.set_text(field, value.clone());
+        form.set_text(field, value);
     }
     form.choices[TYPE] = usize::try_from(s.regulators_type).unwrap_or(1).min(1);
     let last = usize::try_from(s.regulators_last_param).ok().filter(|p| *p < 3).unwrap_or(0);
@@ -345,7 +345,7 @@ fn list_card(s: &State, calculator: &Calculator, form: &Form) -> El {
         .child(widgets::button(s, "Edit Regulator", EDIT).help("Edit the current selected regulator.").opacity(if book.selected_index().is_some() { 1.0 } else { 0.5 }))
         .child(widgets::button(s, "Add Regulator", ADD).help("Enter a new item to the current list of available regulators"))
         .child(widgets::button(s, "Remove Regulator", REMOVE).help("Remove an item from the current list of available regulators").opacity(if empty { 0.5 } else { 1.0 }));
-    let message = book.message.clone();
+    let message = &book.message;
     col().gap(4.0)
         .padding(16.0)
         .fill(c.panel)

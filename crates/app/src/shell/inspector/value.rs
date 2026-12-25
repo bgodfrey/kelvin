@@ -85,7 +85,7 @@ fn optional(kind: ValueKind) -> bool {
 }
 
 fn integer(kind: ValueKind, iu: i64) -> Result<Value, String> {
-    let bad = || NOT_A_VALUE.to_owned();
+    let bad = || NOT_A_VALUE;
     Ok(match kind {
         ValueKind::Long => Value::Long(iu),
         ValueKind::Uint => Value::Uint(u32::try_from(iu).map_err(|_| bad())?),
@@ -261,11 +261,114 @@ mod tests {
         let error = PropError::TooLarge { actual: "2000000".into(), maximum: "1270000".into() };
         assert_eq!(refusal(&radius, &Value::Int(2_000_000), &error, MM), "Width: Value must be less than or equal to 1.27 mm");
     }),
+            ("clicking_datasheet_then_footprint_keeps_datasheet_text_and_row", clicking_datasheet_then_footprint_keeps_datasheet_text_and_row),
         ];
         crate::test_cases::run_cases(cases);
     }
 
+    fn clicking_datasheet_then_footprint_keeps_datasheet_text_and_row() {
+        use kelvin_engine::kiid::Kiid;
+        use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime, TextEdit, col};
 
+        use super::super::super::model::PropValue;
+        use super::super::super::{State, View, open};
+        use super::super::{WIDTH, cell_key, empty, view};
 
+        const ROOT: &str = "dddddddd-0000-4000-8000-0000000000ff";
+        const SYMBOL: &str = "dddddddd-0000-4000-8000-000000000001";
+        const FONT: &str = "(effects (font (size 1.27 1.27)))";
+        const DATASHEET: &str = "https://example.com/r.pdf";
+        const FOOTPRINT: &str = "Resistor_SMD:R_0603_1608Metric";
+        const DESCRIPTION: &str = "Thick film resistor";
 
+        let dir = crate::test_ref::scratch("inspector-symbol-fields");
+        std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+        let lib = format!(
+            "(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) \
+             (property \"Reference\" \"R\" (at 2.032 0 90) {FONT}) \
+             (property \"Value\" \"R\" (at 0 0 90) {FONT}) \
+             (property \"Footprint\" \"\" (at 0 0 0) {FONT}) \
+             (property \"Datasheet\" \"~\" (at 0 0 0) {FONT}) \
+             (property \"Description\" \"\" (at 0 0 0) {FONT}) \
+             (symbol \"R_1_1\" (rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type none)))))"
+        );
+        let symbol = format!(
+            "(symbol (lib_id \"Device:R\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"{SYMBOL}\") \
+             (property \"Reference\" \"R1\" (at 50.8 50.8 0) {FONT}) \
+             (property \"Value\" \"10k\" (at 50.8 50.8 0) {FONT}) \
+             (property \"Footprint\" \"{FOOTPRINT}\" (at 50.8 50.8 0) {FONT}) \
+             (property \"Datasheet\" \"{DATASHEET}\" (at 50.8 50.8 0) {FONT}) \
+             (property \"Description\" \"{DESCRIPTION}\" (at 50.8 50.8 0) {FONT}) \
+             (instances (project \"t\" (path \"/{ROOT}\" (reference \"R1\") (unit 1)))))"
+        );
+        std::fs::write(
+            dir.join("t.kicad_sch"),
+            format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols {lib}) {symbol} (embedded_fonts no))\n"),
+        )
+        .unwrap();
+
+        let mut s = State::blank();
+        s.install(open::open(&dir.join("t.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.set_selection(Kiid::parse(SYMBOL).into_iter().collect());
+        assert!(!s.ui.show_empty_fields);
+        let depth = s.engine.as_ref().unwrap().undo_depth();
+
+        fn host_view(s: &State, _: &mut Cx<State>) -> El {
+            let body = match &s.doc.selection {
+                Some(sel) => view(s, sel),
+                None => empty(s),
+            };
+            col().size(WIDTH, 600.0).child(body)
+        }
+
+        let find_el = |rt: &Runtime<State>, key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key));
+        let step = |rt: &mut Runtime<State>| {
+            rt.frame(1.0 / 60.0);
+            rt.update(|s, tx| {
+                s.commit_blurred(tx);
+            });
+            rt.frame(1.0 / 60.0);
+        };
+        let click = |rt: &mut Runtime<State>, key: &str| {
+            let info = find_el(rt, key).unwrap_or_else(|| panic!("{key} is on screen"));
+            let (x, y) = (info.rect[0] + info.rect[2] / 2.0, info.rect[1] + info.rect[3] / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            step(rt);
+            rt.pointer_up(x, y);
+            step(rt);
+        };
+
+        let mut rt = Runtime::new(s, host_view, (WIDTH, 600.0), Env::new(true, 1.0));
+        step(&mut rt);
+
+        click(&mut rt, &cell_key("Datasheet"));
+        assert_eq!(rt.state.ui.inspect.row.as_deref(), Some("Datasheet"));
+        assert_eq!(rt.state.ui.inspect.field.text, DATASHEET);
+        assert!(rt.state.ui.inspect.field.focused);
+
+        click(&mut rt, &cell_key("Footprint"));
+        assert_eq!(rt.state.ui.inspect.row.as_deref(), Some("Footprint"));
+        assert_eq!(rt.state.ui.inspect.field.text, FOOTPRINT);
+        assert!(rt.state.ui.inspect.field.focused);
+        assert_eq!(rt.state.engine.as_ref().unwrap().undo_depth(), depth);
+        assert_eq!(rt.state.inspected("Datasheet").map(|p| &p.value), Some(&PropValue::Text(DATASHEET.into())));
+        assert!(find_el(&rt, &cell_key("Datasheet")).is_some());
+
+        click(&mut rt, &cell_key("Datasheet"));
+        rt.update(|s, _| {
+            s.ui.inspect.field = TextEdit::new("https://example.com/r-rev2.pdf");
+            s.ui.inspect.field.focused = true;
+        });
+        step(&mut rt);
+        rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+        step(&mut rt);
+        assert!(rt.state.ui.inspect.row.is_none());
+        assert_eq!(rt.state.engine.as_ref().unwrap().undo_depth(), depth + 1);
+        assert_eq!(rt.state.inspected("Datasheet").map(|p| &p.value), Some(&PropValue::Text("https://example.com/r-rev2.pdf".into())));
+        assert!(find_el(&rt, &cell_key("Datasheet")).is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

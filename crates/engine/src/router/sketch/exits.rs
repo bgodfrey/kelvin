@@ -30,7 +30,7 @@ impl PadBox {
         } else if pad.is_on_layer(B_CU) {
             B_CU
         } else {
-            *copper.seq().first()?
+            copper.seq().next()?
         };
         let size = pad.size(layer);
         let half = V2D::new(f64::from(size.x) / 2.0, f64::from(size.y) / 2.0);

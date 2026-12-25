@@ -60,7 +60,7 @@ impl ErcMarkers {
                 let marker = &markers[index];
                 let item = &marker.item;
                 let mut node =
-                    MarkerNode::new(serialize(netlist, marker), marker_severity(settings, marker), settings.severity(item.code), &item.error_message());
+                    MarkerNode::new(serialize(netlist, marker), marker_severity(settings, marker), settings.severity(item.code), item.error_message());
                 let parts = item.main.map(|main| (main, item.main_sheet)).into_iter().chain(item.main.and(item.aux).map(|aux| (aux, item.aux_sheet)));
                 let mut details = Vec::new();
                 for (part, sheet) in parts {

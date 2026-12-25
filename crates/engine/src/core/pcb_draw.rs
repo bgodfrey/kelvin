@@ -253,7 +253,7 @@ fn add_line(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let start = point(args, "start")?;
     let end = clamped_difference_end(start, point(args, "end")?);
     if start == end {
-        return Err(CommandError::argument("end", "a line of length 0 is not drawn".to_string()));
+        return Err(CommandError::bad_argument("end", "a line of length 0 is not drawn"));
     }
     let mut line = new_shape(commit, args, ShapeType::Segment)?;
     (line.base.start, line.base.end) = (start, end);
@@ -264,7 +264,7 @@ fn add_rectangle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let start = point(args, "start")?;
     let end = clamped_difference_end(start, point(args, "end")?);
     if start == end {
-        return Err(CommandError::argument("end", "a rectangle with equal corners is not drawn".to_string()));
+        return Err(CommandError::bad_argument("end", "a rectangle with equal corners is not drawn"));
     }
     let mut rect = new_shape(commit, args, ShapeType::Rectangle)?;
     (rect.base.start, rect.base.end) = (start, end);
@@ -276,7 +276,7 @@ fn add_circle(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let center = point(args, "center")?;
     let end = clamped_radius_end(center, point(args, "point")?);
     if center == end {
-        return Err(CommandError::argument("point", "a circle of radius 0 is not drawn".to_string()));
+        return Err(CommandError::bad_argument("point", "a circle of radius 0 is not drawn"));
     }
     let mut circle = new_shape(commit, args, ShapeType::Circle)?;
     (circle.base.start, circle.base.end) = (center, end);
@@ -294,13 +294,13 @@ pub fn arc_geometry(origin: V2, start: V2, end: V2, manager_clockwise: bool) -> 
     let rad_vec = start - origin;
     let radius = f64::from(rad_vec.euclidean_norm());
     if radius == 0.0 {
-        return Err(CommandError::argument("start", "the start is the centre".to_string()));
+        return Err(CommandError::bad_argument("start", "the start is the centre"));
     }
     let start_angle = positive(EdaAngle::from_vector(f64::from(rad_vec.x), f64::from(rad_vec.y)));
     let end_vec = end - origin;
     let end_angle = positive(EdaAngle::from_vector(f64::from(end_vec.x), f64::from(end_vec.y)));
     if end_angle == start_angle {
-        return Err(CommandError::argument("end", "the end ray passes through the start".to_string()));
+        return Err(CommandError::bad_argument("end", "the end ray passes through the start"));
     }
     let mut angle = end_angle - start_angle;
     if end_angle <= start_angle {
@@ -327,7 +327,7 @@ fn add_arc(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn add_bezier(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (start, c1, c2, end) = (point(args, "start")?, point(args, "c1")?, point(args, "c2")?, point(args, "end")?);
     if end == start {
-        return Err(CommandError::argument("end", "a Bezier curve that ends at its start is not drawn".to_string()));
+        return Err(CommandError::bad_argument("end", "a Bezier curve that ends at its start is not drawn"));
     }
     let mut bezier = new_shape(commit, args, ShapeType::Bezier)?;
     (bezier.base.start, bezier.base.bezier_c1, bezier.base.bezier_c2, bezier.base.end) = (start, c1, c2, end);

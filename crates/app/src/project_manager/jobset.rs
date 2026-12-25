@@ -215,7 +215,7 @@ pub(crate) fn select(s: &mut State, index: usize) {
         if let Value::Object(settings) = entry.job.to_settings() {
             options.extend(settings.into_iter().filter(|(key, _)| key != "description").map(|(key, value)| OptionField {
                 kind: kind_of(&entry.job, &entry.job_type, &key, &value),
-                edit: TextEdit::new(&shown(&value)),
+                edit: TextEdit::new(shown(&value)),
                 section: placement(&entry.job_type, &key).map(|(title, _)| title),
                 label: job_label(&entry.job_type, &key),
                 key,
@@ -259,7 +259,7 @@ fn commit(editor: &mut Editor, k: usize, value: Value) {
     let (Some(index), Some(field)) = (editor.selected, editor.options.get_mut(k)) else { return };
     field.value = value.clone();
     if !matches!(field.kind, Kind::Text | Kind::List) {
-        field.edit = TextEdit::new(&shown(&value));
+        field.edit = TextEdit::new(shown(&value));
     }
     let Some(entry) = editor.jobset.jobs.get_mut(index) else { return };
     if field.description {
@@ -323,8 +323,8 @@ fn icon_button(key: String, glyph: &'static rune::Icon, help: &str, enabled: boo
         .press(c.pressed)
         .cursor(Cursor::Pointer)
         .role("button")
-        .label(help.to_owned())
-        .help(help.to_owned())
+        .label(help)
+        .help(help)
         .motion(motion::FAST)
         .child(icon(glyph, 14.0).color(if enabled { c.ink_muted } else { c.rule }))
 }
@@ -358,7 +358,7 @@ fn layer_checklist(s: &State, k: usize, names: &[String], on: &[kelvin_engine::p
                 .collect::<Vec<El>>(),
         )
     };
-    row().role("group").label(label.to_owned()).gap(28.0).items_start().grow(1.0).shrink().min_w(0.0).px(crate::theme::step::S1H).py(crate::theme::step::S1H).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(column(copper)).child(column(technical))
+    row().role("group").label(label).gap(28.0).items_start().grow(1.0).shrink().min_w(0.0).px(crate::theme::step::S1H).py(crate::theme::step::S1H).radius(radius::ROW).fill(c.well).border(0.5, c.edge).child(column(copper)).child(column(technical))
 }
 
 fn option_row(s: &State, k: usize, field: &OptionField) -> El {
@@ -441,7 +441,7 @@ fn type_row(job_type: &'static str, c: &Colors) -> El {
 }
 
 fn section(title: &str, count: usize, c: &Colors) -> El {
-    row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(title.to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(text(count.to_string()).font(ty::FIGURE).color(c.ink))
+    row().h(space::ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(count.to_string()).font(ty::FIGURE).color(c.ink))
 }
 
 fn source_of(job_type: &str) -> &'static str {
@@ -503,7 +503,7 @@ fn log_panel(s: &State, editor: &Editor, destination: &kelvin_engine::jobs::jobs
         col().gap(crate::theme::step::S1H).child(text(issue.title).font(ty::LABEL_STRONG).color(c.error))
             .child(text(issue.cause).font(ty::LABEL).color(c.ink).wrap()).child(details(&issue.details, c))
     } else {
-        text(messages.to_owned()).font(ty::MONO).color(c.ink).wrap()
+        text(messages).font(ty::MONO).color(c.ink).wrap()
     };
     Some(
         col().key("jobset-log")

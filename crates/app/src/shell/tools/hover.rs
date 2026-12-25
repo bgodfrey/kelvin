@@ -155,7 +155,7 @@ pub fn overlay(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let shape = match hovered.segment {
         Some((a, b, width)) => {
-            let line = (width as f64 / per_point(s)) as f32 + HALO_EXTRA_POINTS;
+            let line = (f64::from(width) / per_point(s)) as f32 + HALO_EXTRA_POINTS;
             Shape::new().line(screen(s, a), screen(s, b), line, LineCap::Round, c.accent.alpha(0.42))
         }
         None => {

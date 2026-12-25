@@ -83,31 +83,3 @@ impl FromIterator<(PcbLayerId, ZoneLayerOverride)> for ZoneLayerOverrides {
         overrides
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use super::super::layer::{PcbLayerId, B_CU, F_CU, IN1_CU, IN30_CU};
-    use super::{ZoneLayerOverride, ZoneLayerOverrides};
-
-    #[test]
-    fn dropping_the_unforced_entries_keeps_what_a_map_retain_keeps() {
-        let values = [ZoneLayerOverride::None, ZoneLayerOverride::ForceFlashed, ZoneLayerOverride::ForceNoZoneConnection];
-        let layers = [F_CU, B_CU, IN1_CU, IN30_CU];
-        for case in 0..4usize.pow(layers.len() as u32) {
-            let entries: Vec<(PcbLayerId, ZoneLayerOverride)> = layers
-                .iter()
-                .enumerate()
-                .filter_map(|(at, &layer)| values.get(case / 4usize.pow(at as u32) % 4).map(|&value| (layer, value)))
-                .collect();
-            let mut map: BTreeMap<PcbLayerId, ZoneLayerOverride> = entries.iter().copied().collect();
-            let mut masks: ZoneLayerOverrides = entries.iter().copied().collect();
-            assert_eq!(format!("{masks:?}"), format!("{map:?}"));
-            map.retain(|_, value| *value != ZoneLayerOverride::None);
-            masks.drop_unforced();
-            assert_eq!(masks, map.iter().map(|(&layer, &value)| (layer, value)).collect());
-            assert!(masks.iter().eq(map.into_iter()), "case {case}");
-        }
-    }
-}

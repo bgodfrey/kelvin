@@ -37,7 +37,7 @@ fn copy_button(k: &Kit, index: usize, words: &str) -> El {
     Button::new("Copy")
         .variant(ButtonVariant::Ghost)
         .control_size(ControlSize::Regular)
-        .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(copied.clone()))
+        .on_press_tx(move |_: &mut State, tx: &mut Tx| tx.copy(&copied))
         .build(k)
         .key(format!("syntax-copy-{index}"))
 }

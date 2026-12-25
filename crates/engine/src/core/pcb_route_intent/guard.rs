@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use super::{DesignIntent, NetIntent, NetRole};
 const WIDTHS_APART: i64 = 3;
 const MARGIN: i64 = 50_000;
 const SAMPLE: i64 = 50_000;
+const MOST_CLOSE: i64 = 5_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Side {
@@ -68,6 +69,24 @@ impl DesignIntent {
     }
 
     pub(in crate::core) fn analog_close(&self, base: &Board, changes: &[BoardChange]) -> Value {
+        self.crowded(base, changes)
+            .into_iter()
+            .filter_map(|(net, nm)| {
+                let row = self.get(net)?;
+                Some(json!({
+                    "net": base.net_name(net), "close_mm": nm as f64 / 1e6, "confidence": row.confidence,
+                    "evidence": row.evidence, "guarded": side(row, false).is_some()
+                }))
+            })
+            .collect()
+    }
+
+    pub(in crate::core) fn guarded_too_close(&self, base: &Board, changes: &[BoardChange]) -> BTreeSet<i32> {
+        let guarded = |net: i32| self.get(net).is_some_and(|row| side(row, false).is_some());
+        self.crowded(base, changes).into_iter().filter(|&(net, nm)| nm > MOST_CLOSE && guarded(net)).map(|(net, _)| net).collect()
+    }
+
+    fn crowded(&self, base: &Board, changes: &[BoardChange]) -> BTreeMap<i32, i64> {
         let gone: HashSet<_> = changes.iter().filter_map(replaced).collect();
         let after: Vec<&BoardTrack> = base.tracks.iter().filter(|track| !gone.contains(&track.uuid())).chain(changes.iter().filter_map(written)).collect();
         let mut close = BTreeMap::<i32, i64>::new();
@@ -82,17 +101,8 @@ impl DesignIntent {
                 *close.entry(track.net).or_default() += guard.crowded_nm(track);
             }
         }
+        close.retain(|_, nm| *nm > 0);
         close
-            .into_iter()
-            .filter(|&(_, nm)| nm > 0)
-            .filter_map(|(net, nm)| {
-                let row = self.get(net)?;
-                Some(json!({
-                    "net": base.net_name(net), "close_mm": nm as f64 / 1e6, "confidence": row.confidence,
-                    "evidence": row.evidence, "guarded": side(row, false).is_some()
-                }))
-            })
-            .collect()
     }
 }
 

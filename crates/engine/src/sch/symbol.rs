@@ -302,32 +302,3 @@ impl Default for Symbol {
         Symbol::new()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn orientation_round_trips_through_the_transform() {
-        for (angle, transform) in [
-            (SYM_ORIENT_0, Transform::IDENTITY),
-            (SYM_ORIENT_90, Transform::new(0, 1, -1, 0)),
-            (SYM_ORIENT_180, Transform::new(-1, 0, 0, -1)),
-            (SYM_ORIENT_270, Transform::new(0, -1, 1, 0)),
-        ] {
-            for mirror in [0, SYM_MIRROR_X, SYM_MIRROR_Y] {
-                let mut t = transform;
-                if mirror != 0 {
-                    t.set_orientation(mirror);
-                }
-                let found = t.orientation();
-                let mut again = Transform::IDENTITY;
-                again.set_orientation(found);
-                assert_eq!(again, t, "angle {angle} mirror {mirror}");
-            }
-        }
-        let mut t = Transform::IDENTITY;
-        t.set_orientation(SYM_MIRROR_X);
-        assert_eq!(t.orientation(), SYM_MIRROR_X + SYM_ORIENT_0);
-    }
-}

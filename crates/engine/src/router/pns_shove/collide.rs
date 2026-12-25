@@ -10,7 +10,7 @@ use super::super::pns_item::{
 };
 use super::super::pns_line::Line;
 use super::super::pns_link_holder::LinkHolder;
-use super::super::pns_node::{CollisionSearchOptions, Obstacle, World};
+use super::super::pns_node::{CollisionSearchOptions, Obstacle, SidesSeen, World};
 use super::super::pns_segment::Segment;
 use super::super::pns_topology::Topology;
 use super::super::pns_via::{Via, ViaHandle};
@@ -838,7 +838,7 @@ impl Shove {
 
             for search_order in [SOLID_T, VIA_T, SEGMENT_T, HOLE_T] {
                 let opts = CollisionSearchOptions { kind_mask: search_order, filter: Some(&filter), ..CollisionSearchOptions::default() };
-                nearest = world.nearest_obstacle(node, &current_line, &opts, corner_mode);
+                nearest = world.nearest_obstacle(node, &current_line, &opts, corner_mode, &mut SidesSeen::default());
                 if nearest.is_some() {
                     break;
                 }

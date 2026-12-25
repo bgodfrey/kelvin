@@ -124,7 +124,7 @@ fn table_type(kind: TableKind) -> LibraryTableType {
 
 fn entry_of(row: &LibraryTableRow) -> Entry {
     Entry {
-        cells: [TextEdit::new(row.nickname.clone()), TextEdit::new(row.uri.clone()), TextEdit::new(row.library_type.clone()), TextEdit::new(row.options.clone()), TextEdit::new(row.description.clone())],
+        cells: [TextEdit::new(&row.nickname), TextEdit::new(&row.uri), TextEdit::new(&row.library_type), TextEdit::new(&row.options), TextEdit::new(&row.description)],
         enabled: !row.disabled,
         visible: !row.hidden,
     }
@@ -143,7 +143,7 @@ fn stock_rows(kind: TableKind) -> Vec<LibraryTableRow> {
 fn global_side(kind: TableKind) -> Side {
     let path = user_settings_dir().map(|dir| dir.join(file_name(kind)));
     let user = path.as_ref().filter(|path| !session_only() && path.is_file()).and_then(|path| LibraryTable::read(path, table_type(kind)).ok());
-    let rows = user.map(|table| table.rows).unwrap_or_else(|| stock_rows(kind));
+    let rows = user.map_or_else(|| stock_rows(kind), |table| table.rows);
     Side { path, entries: rows.iter().map(entry_of).collect(), before: rows }
 }
 
@@ -462,7 +462,7 @@ impl State {
         let Some((old, new)) = self.migration_target(migration.row) else { return };
         if matches!(migration.asking, Asking::Replace) {
             let tables = panel(self);
-            let uri = tables.side().map(|side| side.entries[migration.row].cells[URI].text.trim().to_owned()).unwrap_or_default();
+            let uri = tables.side().map(|side| side.entries[migration.row].cells[URI].text.trim()).unwrap_or_default();
             if !old.exists() {
                 tables.status = Some(format!("Library '{uri}' not found."));
                 return;
@@ -518,7 +518,7 @@ impl State {
                     Some("Library must have a nickname.".to_owned())
                 } else if let Some(bad) = illegal_character(nickname) {
                     Some(format!("Illegal character '{bad}' in nickname '{nickname}'."))
-                } else if !seen.insert(nickname.to_owned()) {
+                } else if !seen.insert(nickname) {
                     Some(format!("Multiple libraries cannot share the same nickname ('{nickname}')."))
                 } else {
                     None

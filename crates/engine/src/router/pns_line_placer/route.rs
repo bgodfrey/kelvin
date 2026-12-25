@@ -7,7 +7,7 @@ use crate::geom::V2;
 use super::super::pns_algo_base::AlgoCtx;
 use super::super::pns_item::{ItemId, ItemRef, ANY_T, SOLID_T};
 use super::super::pns_line::Line;
-use super::super::pns_node::{CollisionSearchOptions, World};
+use super::super::pns_node::{CollisionSearchOptions, SidesSeen, World};
 use super::super::pns_optimizer::{Optimizer, FANOUT_CLEANUP, MERGE_SEGMENTS, ORTHO_PAD_EXITS, SMART_PADS};
 use super::super::pns_pad_entry::{applies_to, ExitRequest};
 use super::super::pns_routing_settings::{PnsMode, PnsOptimizationEffort, RoutingSettings};
@@ -555,7 +555,7 @@ impl LinePlacer {
 
         let node = self.node();
         let corner_mode = ctx.settings.get_corner_mode();
-        let obs = ctx.world.nearest_obstacle(node, &head, &CollisionSearchOptions::default(), corner_mode);
+        let obs = ctx.world.nearest_obstacle(node, &head, &CollisionSearchOptions::default(), corner_mode, &mut SidesSeen::default());
 
         if let Some(obs) = obs {
             let nearest = {

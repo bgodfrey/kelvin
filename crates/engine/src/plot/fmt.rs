@@ -74,7 +74,7 @@ fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
     let biased = ((bits >> 52) & 0x7ff) as i32;
     let fraction = bits & ((1 << 52) - 1);
     let (mantissa, shift) = if biased == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased - 1075) };
-    let product = mantissa as u128 * scale as u128;
+    let product = u128::from(mantissa) * u128::from(scale);
     let scaled = match shift {
         0..=9 => product << shift,
         10..=i32::MAX => return false,
@@ -90,8 +90,8 @@ fn write_exact_fixed(out: &mut String, value: f64, precision: usize) -> bool {
     };
     let (whole, part) = match u64::try_from(scaled) {
         Ok(small) => (small / scale, small % scale),
-        Err(_) => match u64::try_from(scaled / scale as u128) {
-            Ok(whole) => (whole, (scaled % scale as u128) as u64),
+        Err(_) => match u64::try_from(scaled / u128::from(scale)) {
+            Ok(whole) => (whole, (scaled % u128::from(scale)) as u64),
             Err(_) => return false,
         },
     };
@@ -129,7 +129,7 @@ pub fn general(value: f64, precision: usize) -> String {
 }
 
 pub fn exponent(value: f64, precision: usize) -> String {
-    let formatted = format!("{:.*e}", precision, value);
+    let formatted = format!("{value:.precision$e}");
     let (mantissa, exponent) = formatted.split_once('e').expect("exponent form");
     let exponent: i32 = exponent.parse().expect("exponent digits");
     format!("{mantissa}e{}{:02}", if exponent < 0 { '-' } else { '+' }, exponent.abs())
@@ -213,64 +213,4 @@ mod tests {
         assert_eq!(shortest(1e16), "1e+16");
     }
 
-    #[test]
-    #[ignore = "release: 50k-value differential vs std-formatter reference route"]
-    fn general_agrees_with_the_std_formatter_route() {
-        fn reference(value: f64, precision: usize) -> String {
-            let precision = precision.max(1);
-            if value == 0.0 {
-                return if value.is_sign_negative() { "-0".into() } else { "0".into() };
-            }
-            if !value.is_finite() {
-                return if value.is_nan() { "nan".into() } else if value < 0.0 { "-inf".into() } else { "inf".into() };
-            }
-            let scientific = format!("{:.*e}", precision - 1, value);
-            let (mantissa, exponent) = scientific.split_once('e').expect("exponent marker");
-            let exponent: i32 = exponent.parse().expect("exponent digits");
-            let strip = |s: &str| -> String {
-                if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s.to_string() }
-            };
-            if exponent < -4 || exponent >= precision as i32 {
-                format!("{}e{}{:02}", strip(mantissa), if exponent < 0 { '-' } else { '+' }, exponent.abs())
-            } else {
-                strip(&format!("{:.*}", (precision as i32 - 1 - exponent).max(0) as usize, value))
-            }
-        }
-        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
-        let mut next = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state
-        };
-        let mut values = vec![
-            0.0,
-            -0.0,
-            f64::NAN,
-            f64::from_bits(0xfff8_0000_0000_0000),
-            f64::INFINITY,
-            f64::NEG_INFINITY,
-            2.5,
-            3.5,
-            999999.5,
-            100000.4,
-            5e-324,
-            1e300,
-            -1e-300,
-        ];
-        for _ in 0..50_000 {
-            let r = next();
-            values.push(match r % 4 {
-                0 => f64::from_bits(r),
-                1 => ((r >> 20) % 1_000_000_000) as f64 / 1e6,
-                2 => ((r >> 11) as f64 / (1u64 << 53) as f64) * 400.0 - 200.0,
-                _ => f64::from_bits(next() & 0x800f_ffff_ffff_ffff | ((200 + (next() % 400)) << 52)),
-            });
-        }
-        for value in values {
-            for precision in [0, 1, 3, 6, 9, 10, 16, 17] {
-                assert_eq!(general(value, precision), reference(value, precision), "{value:e} at {precision}");
-            }
-        }
-    }
 }

@@ -22,7 +22,7 @@ pub(super) fn verdict(k: &Kit, c: &Colors, base: &Base) -> El {
         let whose = warmest.map_or_else(|| "these parts".to_string(), |hot| hot.part.clone());
         format!("Kelvin does not know how warm {whose} may get, so it cannot say whether this is a problem. A datasheet states the highest temperature.")
     });
-    let mut body = col().key("xray-verdict").gap(step::S1).label(said.clone()).child(text(said).font(ty::BODY_STRONG).color(c.ink).wrap()).children(unjudged.map(|unjudged| line(unjudged, c))).child(line("In a 25 \u{b0}C room, in still air.".to_string(), c));
+    let mut body = col().key("xray-verdict").gap(step::S1).label(&said).child(text(said).font(ty::BODY_STRONG).color(c.ink).wrap()).children(unjudged.map(|unjudged| line(unjudged, c))).child(line("In a 25 \u{b0}C room, in still air.".to_string(), c));
     if let Some(doubt) = doubt(base) {
         body = body.child(col().key("xray-heat-doubt").child(line(doubt, c)));
     }
@@ -90,7 +90,7 @@ pub(super) fn rows(c: &Colors, base: &Base) -> El {
                 .label(format!("{}, {said} {}", hot.part, by.unwrap_or_default()))
                 .focusable(true)
                 .on_press(move |s: &mut State| s.xray_show_area(area))
-                .child(text(hot.part.clone()).font(ty::LABEL).color(c.ink))
+                .child(text(&hot.part).font(ty::LABEL).color(c.ink))
                 .children(by.map(|by| text(by).font(ty::LABEL).color(c.ink_muted)))
                 .child(el().grow(1.0))
                 .child(text(said).font(ty::FIGURE).color(c.ink)),

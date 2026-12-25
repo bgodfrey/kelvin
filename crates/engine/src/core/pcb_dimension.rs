@@ -136,14 +136,14 @@ impl MeasurementDefaults {
 
 pub(super) fn measurement_defaults(project: Option<&Project>) -> MeasurementDefaults {
     let settings = project.and_then(|project| project.file.get("board.design_settings"));
-    let enumeration = |path: &str, default: i32, min: i32, max: i32| {
+    let enumeration = |path: &'static str, default: i32, min: i32, max: i32| {
         let mut value = default;
         if let Some(settings) = settings {
             ParamEnum::new(path, default, min, max).load(&mut value, settings, true);
         }
         value
     };
-    let flag = |path: &str, default: bool| {
+    let flag = |path: &'static str, default: bool| {
         let mut value = default;
         if let Some(settings) = settings {
             Param::new(path, default).load(&mut value, settings, true);
@@ -162,7 +162,7 @@ pub(super) fn measurement_defaults(project: Option<&Project>) -> MeasurementDefa
 
 fn arrow_and_offset(project: Option<&Project>) -> (i32, i32) {
     let settings = project.and_then(|project| project.file.get("board.design_settings"));
-    let value = |path: &str, default: i32| {
+    let value = |path: &'static str, default: i32| {
         let mut value = default;
         if let Some(settings) = settings {
             Param::new(path, default).load(&mut value, settings, true);
@@ -193,7 +193,7 @@ fn new_dimension(board: &Board, project: Option<&Project>, layer: PcbLayerId, ki
 fn measured_points(args: &Args, origin: &str) -> Result<(V2, V2), CommandError> {
     let (start, end) = (point(args, origin)?, point(args, "end")?);
     if start == end {
-        return Err(CommandError::argument("end", "a dimension whose origin and end are the same point is not valid".to_string()));
+        return Err(CommandError::bad_argument("end", "a dimension whose origin and end are the same point is not valid"));
     }
     Ok((start, end))
 }

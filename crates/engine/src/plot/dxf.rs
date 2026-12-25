@@ -577,7 +577,7 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
     }
 
     fn circle(&mut self, centre: V2, diameter: i32, fill: FillT, _width: i32) {
-        let radius = self.base.user_to_device_size((diameter / 2) as f64);
+        let radius = self.base.user_to_device_size(f64::from(diameter / 2));
         let centre_dev = self.base.user_to_device_coordinates(centre);
         let layer = self.layer();
         if radius > 0.0 {
@@ -656,8 +656,8 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
         let mut buffer_polybase = ShapePolySet::new();
         buffer_polybase.new_outline();
         let error = self.base.plotter_arc_high_def();
-        for pair in corner_list.windows(2) {
-            transform_oval_to_polygon(&mut buffer_outline, pair[0], pair[1], width, error, ErrorLoc::Inside, 0);
+        for &[start, end] in corner_list.array_windows() {
+            transform_oval_to_polygon(&mut buffer_outline, start, end, width, error, ErrorLoc::Inside, 0);
         }
         for corner in corner_list {
             buffer_polybase.append(*corner, -1, -1);
@@ -729,8 +729,8 @@ $ANGDIR\n  70\n1\n  9\n$MEASUREMENT\n  70\n{}\n  9\n$INSUNITS\n  70\n{}\n  0\nEN
 
     fn thick_arc(&mut self, centre: V2D, start_angle: EdaAngle, angle: EdaAngle, radius: f64, width: i32, data: PlotData) {
         if self.sketch && data.is_some() {
-            self.arc(centre, start_angle, angle, radius - (width / 2) as f64, FillT::NoFill, DXF_LINE_WIDTH);
-            self.arc(centre, start_angle, angle, radius + (width / 2) as f64, FillT::NoFill, DXF_LINE_WIDTH);
+            self.arc(centre, start_angle, angle, radius - f64::from(width / 2), FillT::NoFill, DXF_LINE_WIDTH);
+            self.arc(centre, start_angle, angle, radius + f64::from(width / 2), FillT::NoFill, DXF_LINE_WIDTH);
         } else {
             self.arc(centre, start_angle, angle, radius, FillT::NoFill, DXF_LINE_WIDTH);
         }

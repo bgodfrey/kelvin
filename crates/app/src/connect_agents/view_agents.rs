@@ -28,7 +28,7 @@ fn status(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
 
 fn diff(c: &Colors, change: &Result<Preview, String>) -> El {
     let change = match change {
-        Err(error) => return note(c, error.clone()).color(c.error),
+        Err(error) => return note(c, error).color(c.error),
         Ok(change) => change,
     };
     let before = &change.before;
@@ -54,7 +54,7 @@ fn client_row(open: &ConnectAgents, c: &Colors, entry: &Row) -> El {
         .child(text(client.name()).font(ty::BODY_STRONG).color(c.ink))
         .child(text(paths).font(ty::MONO).color(c.ink_muted).wrap());
     if let Progress::Failed(cause) = &entry.progress {
-        details = details.child(note(c, cause.clone()).color(c.error));
+        details = details.child(note(c, cause).color(c.error));
     }
     let mut body = col().gap(step::S1).py(step::S2).border_sides([stroke::HAIRLINE, 0.0, 0.0, 0.0], c.rule)
         .child(row().gap(step::S3).items_center().child(icon(marks::of(client), step::S5).color(c.ink)).child(details).child(status(open, c, entry)));
@@ -84,7 +84,7 @@ pub fn view(s: &State) -> El {
     }
     let Some(open) = s.connect_agents.as_deref() else { return page.child(note(c, "No agents found.")) };
     let keys = s.keymap.caps(Action::AgentBar);
-    let copy = button(c, "copy-attach", "Copy", Weight::Quiet, true).on_press_tx(|_: &mut State, tx| tx.copy("kelvin mcp --attach".to_owned()));
+    let copy = button(c, "copy-attach", "Copy", Weight::Quiet, true).on_press_tx(|_: &mut State, tx| tx.copy("kelvin mcp --attach"));
     page.child(row().items_center().gap(step::S2).child(note(c, "Kelvin’s own agent bar")).child(caps(c, &keys)).child(note(c, "needs none of this.")).child(spacer())
             .child(button(c, "scan-agents", "Look again", Weight::Quiet, !open.agents.busy()).on_press(State::scan_outside_agents)))
         .child(note(c, "Connect adds a kelvin entry to the config file listed under the agent. Connect only agents you use outside Kelvin."))

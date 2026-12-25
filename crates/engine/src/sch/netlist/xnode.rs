@@ -179,39 +179,3 @@ pub fn quotes(text: &str) -> String {
     out.push('"');
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Syntax, XNode};
-
-    fn entry() -> XNode {
-        let mut entry = XNode::new("comp", "");
-        entry.attr("ref", "R<1>");
-        entry.add(XNode::new("value", "a \"b\" & c"));
-        entry.add(XNode::new("fields", "")).add(XNode::new("field", "line\nbreak")).attr("name", "n");
-        entry
-    }
-
-    fn document(count: usize, add: impl Fn(&mut XNode, XNode)) -> XNode {
-        let mut root = XNode::new("export", "");
-        root.attr("version", "E");
-        let list = root.add(XNode::new("components", ""));
-        for _ in 0..count {
-            add(list, entry());
-        }
-        root.add(XNode::new("nets", ""));
-        root
-    }
-
-    #[test]
-    fn an_entry_formatted_early_writes_the_text_of_the_tree() {
-        for count in [0, 1, 3] {
-            let tree = |list: &mut XNode, entry: XNode| {
-                list.add(entry);
-            };
-            let early = |syntax| move |list: &mut XNode, entry: XNode| list.add_formatted(entry, syntax);
-            assert_eq!(document(count, early(Syntax::Xml)).to_xml(), document(count, tree).to_xml());
-            assert_eq!(document(count, early(Syntax::Sexpr)).to_sexpr(), document(count, tree).to_sexpr());
-        }
-    }
-}

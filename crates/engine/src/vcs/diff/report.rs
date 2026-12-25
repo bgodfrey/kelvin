@@ -24,7 +24,7 @@ fn sheet_title<'a>(diff: &'a Diff, entry: &Entry) -> Option<&'a str> {
     (diff.sheets.len() > 1).then(|| diff.sheets.get(entry.sheet).map(|sheet| sheet.title.as_str())).flatten()
 }
 
-fn categories<'a>(diff: &'a Diff) -> impl Iterator<Item = (Category, Vec<&'a Entry>)> {
+fn categories(diff: &Diff) -> impl Iterator<Item = (Category, Vec<&Entry>)> {
     Category::ALL.iter().filter_map(|&category| {
         let entries: Vec<&Entry> = diff.entries.iter().filter(|entry| entry.category == category).collect();
         (!entries.is_empty()).then_some((category, entries))

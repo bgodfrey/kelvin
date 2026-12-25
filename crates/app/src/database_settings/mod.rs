@@ -98,10 +98,10 @@ impl State {
         let mut opened = DatabaseSettingsDialog {
             path: path.to_owned(),
             by_string: !source.connection_string.is_empty(),
-            dsn: TextEdit::new(source.dsn.clone()),
-            username: TextEdit::new(source.username.clone()),
-            password: TextEdit::new(source.password.clone()).secure(),
-            connection_string: TextEdit::new(source.connection_string.clone()).secure(),
+            dsn: TextEdit::new(&source.dsn),
+            username: TextEdit::new(&source.username),
+            password: TextEdit::new(&source.password).secure(),
+            connection_string: TextEdit::new(&source.connection_string).secure(),
             cache: settings.cache,
             plugin: SchIoDatabase::new(),
             details: issue.as_ref().map(|error| error.details.clone()),
@@ -150,7 +150,7 @@ impl State {
                     }
                 }
             }
-            Err(message) => opened.connection_failed(message),
+            Err(error) => opened.connection_failed(error.into()),
         }
     }
 

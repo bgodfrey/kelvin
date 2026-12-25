@@ -94,7 +94,7 @@ impl Analysis {
                 let max = max.map_or(String::new(), |max| format!(" {max:e}"));
                 format!(".tran {step:e} {stop:e} {start:e}{max}")
             }
-            Analysis::Op => ".op".to_string(),
+            Analysis::Op => ".op".to_owned(),
             Analysis::Dc { source, start, stop, step } => format!(".dc {source} {start:e} {stop:e} {step:e}"),
         }
     }
@@ -141,7 +141,7 @@ fn name(word: &str) -> Result<String, String> {
 }
 
 fn words(line: &str) -> Vec<String> {
-    line.replace('(', " ( ").replace(')', " ) ").replace(',', " ").split_whitespace().map(str::to_string).collect()
+    line.replace('(', " ( ").replace(')', " ) ").replace(',', " ").split_whitespace().map(str::to_owned).collect()
 }
 
 fn source_terms(words: &[String], periods: &mut Vec<f64>) -> Result<String, String> {
@@ -168,12 +168,12 @@ fn source_terms(words: &[String], periods: &mut Vec<f64>) -> Result<String, Stri
                 let values = words[at + 2..close].iter().map(|word| value(word)).collect::<Result<Vec<_>, _>>()?;
                 if key == "sin" {
                     if !(3..=6).contains(&values.len()) || values[2] <= 0.0 {
-                        return Err("SIN takes 3 to 6 values: offset amplitude frequency [delay damping phase], frequency above 0".to_string());
+                        return Err("SIN takes 3 to 6 values: offset amplitude frequency [delay damping phase], frequency above 0".to_owned());
                     }
                     periods.push(1.0 / values[2]);
                 } else {
                     if !(2..=7).contains(&values.len()) || values[2..].iter().any(|&time| time < 0.0) || values.get(6) == Some(&0.0) {
-                        return Err("PULSE takes 2 to 7 values: v1 v2 [delay rise fall width period], times not negative, period above 0".to_string());
+                        return Err("PULSE takes 2 to 7 values: v1 v2 [delay rise fall width period], times not negative, period above 0".to_owned());
                     }
                     periods.extend(values.get(6).copied());
                 }
@@ -242,12 +242,12 @@ fn parse(text: &str) -> Result<Circuit, String> {
                 previous.push_str(rest);
             }
             (Some(_), None) => return Err(format!("line {}: a '+' line continues nothing", index + 1)),
-            (None, _) => lines.push((index + 1, line.to_string())),
+            (None, _) => lines.push((index + 1, line.to_owned())),
         }
     }
     let title = words(text.lines().next().unwrap_or_default());
     if title.first().is_some_and(|word| word.starts_with('.')) || (!title.is_empty() && element(&mut Circuit::default(), 1, &title).is_ok()) {
-        return Err("line 1: the first line is a title, which SPICE does not read; add a title line above it".to_string());
+        return Err("line 1: the first line is a title, which SPICE does not read; add a title line above it".to_owned());
     }
     let mut circuit = Circuit::default();
     let mut ended = false;
@@ -276,10 +276,10 @@ fn parse(text: &str) -> Result<Circuit, String> {
         }
     }
     if circuit.elements.is_empty() {
-        return Err("the netlist holds no element".to_string());
+        return Err("the netlist holds no element".to_owned());
     }
     if !circuit.nodes.contains("0") && !circuit.nodes.contains("gnd") {
-        return Err("no element connects to ground (node 0)".to_string());
+        return Err("no element connects to ground (node 0)".to_owned());
     }
     Ok(circuit)
 }
@@ -295,10 +295,10 @@ fn analysis(words: &[String], circuit: &Circuit) -> Result<Analysis, String> {
             let points: u32 = points.parse().ok().filter(|&n| n > 0).ok_or("the .ac point count is a whole number above 0")?;
             let (start, stop) = (value(start)?, value(stop)?);
             if !circuit.ac_source {
-                return Err(".ac needs a source with an AC value, such as 'V1 in 0 AC 1'".to_string());
+                return Err(".ac needs a source with an AC value, such as 'V1 in 0 AC 1'".to_owned());
             }
             if start <= 0.0 || stop < start {
-                return Err(".ac needs 0 < fstart <= fstop".to_string());
+                return Err(".ac needs 0 < fstart <= fstop".to_owned());
             }
             let total = match sweep {
                 "dec" => f64::from(points) * (stop / start).log10() + 1.0,
@@ -315,7 +315,7 @@ fn analysis(words: &[String], circuit: &Circuit) -> Result<Analysis, String> {
             let start = optional.first().map_or(Ok(0.0), |word| value(word))?;
             let max = optional.get(1).map(|word| value(word)).transpose()?;
             if step <= 0.0 || start < 0.0 || stop <= start || max.is_some_and(|max| max <= 0.0) {
-                return Err(".tran needs tstep > 0, 0 <= tstart < tstop and tmax > 0".to_string());
+                return Err(".tran needs tstep > 0, 0 <= tstart < tstop and tmax > 0".to_owned());
             }
             let total = (stop / step).max(max.map_or(0.0, |max| stop / max));
             if total > MAX_POINTS {
@@ -334,14 +334,14 @@ fn analysis(words: &[String], circuit: &Circuit) -> Result<Analysis, String> {
             let (start, stop, step) = (value(start)?, value(stop)?, value(step)?);
             let total = (stop - start) / step + 1.0;
             if !(total.is_finite() && total >= 1.0) {
-                return Err(".dc needs a step that leads from start to stop".to_string());
+                return Err(".dc needs a step that leads from start to stop".to_owned());
             }
             if total > MAX_POINTS {
                 return Err(too_many(total));
             }
             Ok(Analysis::Dc { source, start, stop, step })
         }
-        _ => Err("the analysis is '.ac dec|oct|lin N fstart fstop', '.tran tstep tstop [tstart [tmax]]', '.op' or '.dc SOURCE start stop step'".to_string()),
+        _ => Err("the analysis is '.ac dec|oct|lin N fstart fstop', '.tran tstep tstop [tstart [tmax]]', '.op' or '.dc SOURCE start stop step'".to_owned()),
     }
 }
 
@@ -351,7 +351,7 @@ fn chosen(circuit: &Circuit, requested: Option<&str>) -> Result<Analysis, String
     }
     match circuit.analyses.as_slice() {
         [(line, words)] => analysis(words, circuit).map_err(|error| format!("line {line}: {error}")),
-        [] => Err("the netlist has no analysis line; give --analysis".to_string()),
+        [] => Err("the netlist has no analysis line; give --analysis".to_owned()),
         several => {
             let lines: Vec<String> = several.iter().take(4).map(|(_, words)| words.join(" ")).collect();
             let rest = if several.len() > lines.len() { format!(" ({} more)", several.len() - lines.len()) } else { String::new() };
@@ -430,7 +430,7 @@ pub(super) fn degrees((re, im): (f64, f64)) -> f64 {
 fn listed(found: &[Crossing], rising: bool, unit: &str) -> String {
     let frequencies: Vec<f64> = found.iter().filter(|crossing| crossing.rising == rising).map(|crossing| crossing.at).collect();
     if frequencies.is_empty() {
-        return "none".to_string();
+        return "none".to_owned();
     }
     let shown: Vec<String> = frequencies.iter().take(4).map(|f| format!("{} {unit}", format_g(*f))).collect();
     let more = if frequencies.len() > 4 { format!(" and {} more", frequencies.len() - 4) } else { String::new() };
@@ -454,9 +454,9 @@ pub(super) fn ac_summary(label: &str, unit: &str, frequency: &[f64], values: &[(
     if brief {
         let band = match band_edges(&found, peak) {
             (Some(lo), Some(hi)) => format!("width {} Hz", format_g(hi - lo)),
-            (None, Some(_)) => "lower edge unresolved".to_string(),
-            (Some(_), None) => "upper edge unresolved".to_string(),
-            (None, None) => "both edges unresolved".to_string(),
+            (None, Some(_)) => "lower edge unresolved".to_owned(),
+            (Some(_), None) => "upper edge unresolved".to_owned(),
+            (None, None) => "both edges unresolved".to_owned(),
         };
         let gain = if unit == "V/V" {
             format!(" ({} dB), phase {} deg", format_g(magnitude_to_db(magnitude[peak])), format_g(degrees(values[peak])))
@@ -505,7 +505,7 @@ pub(super) fn swept_summary(label: &str, unit: &str, axis: &[f64], values: &[f64
 
 pub(super) fn coordinates(unit: &str, requested: &[String]) -> Result<Vec<f64>, String> {
     if !requested.is_empty() && unit.is_empty() {
-        return Err("--at needs a sweep. Omit --at for an operating point.".to_string());
+        return Err("--at needs a sweep. Omit --at for an operating point.".to_owned());
     }
     requested.iter().map(|word| {
         let si = word.strip_suffix("MHz").map(|value| format!("{value}MegHz"));
@@ -523,7 +523,7 @@ pub(super) fn reading_at(axis: &[f64], values: &[(f64, f64)], x: f64) -> Option<
     if let Some(i) = axis.iter().position(|&t| (x - t).abs() <= 1e-11 * t.abs().max(x.abs())) {
         return Some((values[i], Source::Sample));
     }
-    let i = axis.windows(2).position(|w| w[0].min(w[1]) < x && x < w[0].max(w[1]))?;
+    let i = axis.array_windows().position(|&[a, b]| a.min(b) < x && x < a.max(b))?;
     let (a, b) = (axis[i], axis[i + 1]);
     let fraction = (x - a) / (b - a);
     let blend = |u: f64, v: f64| u * (1.0 - fraction) + v * fraction;
@@ -540,7 +540,7 @@ pub(super) fn readings(label: &str, unit: &str, axis: &[f64], axis_unit: &str, v
     for &x in at {
         let ((re, im), source) = reading_at(axis, values, x).ok_or_else(|| outside_range(x, axis, axis_unit))?;
         let source = match source {
-            Source::Sample => "sample".to_string(),
+            Source::Sample => "sample".to_owned(),
             Source::Interpolated { from, to } => format!("interpolated from {} to {} {axis_unit}", format_g(from), format_g(to)),
         };
         let ac = axis_unit == "Hz";
@@ -561,7 +561,7 @@ pub(super) fn readings(label: &str, unit: &str, axis: &[f64], axis_unit: &str, v
 
 fn thresholds(analysis: &Analysis, signals: &[Probe], requested: &[String]) -> Result<Vec<f64>, String> {
     if !requested.is_empty() && matches!(analysis, Analysis::Op) {
-        return Err("--cross needs a sweep. Omit --cross for an operating point.".to_string());
+        return Err("--cross needs a sweep. Omit --cross for an operating point.".to_owned());
     }
     requested.iter().map(|word| {
         let mut level = None;
@@ -572,7 +572,7 @@ fn thresholds(analysis: &Analysis, signals: &[Probe], requested: &[String]) -> R
             };
             level = Some(threshold_value(word, unit, matches!(analysis, Analysis::Ac { .. }))?);
         }
-        level.ok_or_else(|| "--cross needs a signal".to_string())
+        level.ok_or_else(|| "--cross needs a signal".to_owned())
     }).collect()
 }
 
@@ -580,7 +580,7 @@ pub(super) fn threshold_value(word: &str, unit: &str, ac: bool) -> Result<f64, S
     let value = number_with_unit(word, Some(unit))
         .ok_or_else(|| format!("--cross '{word}' needs a number in {unit}. Omit the unit for mixed signals."))?;
     if ac && value <= 0.0 {
-        return Err("--cross needs a positive magnitude for AC".to_string());
+        return Err("--cross needs a positive magnitude for AC".to_owned());
     }
     Ok(value)
 }
@@ -627,7 +627,7 @@ fn sweep_axis(results: &SimResults, analysis: &Analysis) -> Result<Vec<f64>, Str
     };
     let axis = if axis_name.is_empty() { Vec::new() } else { results.get_real_vector(&axis_name, None) };
     if !matches!(analysis, Analysis::Op) && axis.is_empty() {
-        return Err("ngspice returned no sweep points".to_string());
+        return Err("ngspice returned no sweep points".to_owned());
     }
     if let (Analysis::Tran { stop, .. }, Some(&end)) = (analysis, axis.last())
         && end < stop * (1.0 - 1e-6)
@@ -684,12 +684,12 @@ fn measure(results: &SimResults, analysis: &Analysis, signals: &[Probe], brief: 
     let axis = sweep_axis(results, analysis)?;
     let axis_unit = analysis.axis_unit();
     let mut text = match analysis {
-        Analysis::Op => "DC operating point\n".to_string(),
+        Analysis::Op => "DC operating point\n".to_owned(),
         _ => {
             let kind = match analysis {
-                Analysis::Ac { .. } => "AC".to_string(),
+                Analysis::Ac { .. } => "AC".to_owned(),
                 Analysis::Dc { source, .. } => format!("DC sweep of {source}"),
-                _ => "Transient".to_string(),
+                _ => "Transient".to_owned(),
             };
             format!("{kind}: {} points from {} to {} {axis_unit}\n", axis.len(), format_g(axis[0]), format_g(axis[axis.len() - 1]))
         }
@@ -756,8 +756,8 @@ fn measure_json(results: &SimResults, analysis: &Analysis, signals: &[Probe], at
 
 fn simulate(netlist: String, timeout: Duration) -> Result<SimResults, String> {
     let unavailable = |cause: String| format!("Simulator unavailable: {}. No simulation ran and nothing was estimated. Set KELVIN_NGSPICE to the ngspice shared library.", cause.trim_end_matches('.'));
-    let ngspice = Ngspice::locate().map_err(|error| unavailable(error.0))?;
-    ngspice.run(&Session { netlist, timeout: Some(timeout), ..Session::default() }).map_err(|error| format!("ngspice: {}", error.0))
+    let ngspice = Ngspice::locate().map_err(|error| unavailable(error.into()))?;
+    ngspice.run(&Session { netlist, timeout: Some(timeout), ..Session::default() }).map_err(|error| format!("ngspice: {error}"))
 }
 
 #[derive(Debug, PartialEq)]
@@ -777,7 +777,7 @@ fn arguments(argv: &[String]) -> Result<Option<SimArgs>, String> {
         return Ok(None);
     }
     let Some(("netlist", rest)) = argv.split_first().map(|(command, rest)| (command.as_str(), rest)) else {
-        return Err("expected 'netlist' after 'sim'".to_string());
+        return Err("expected 'netlist' after 'sim'".to_owned());
     };
     let mut args = SimArgs { file: String::new(), signals: Vec::new(), at: Vec::new(), cross: Vec::new(), analysis: None, timeout: 10, brief: false, json: false };
     let mut rest = rest.iter();
@@ -786,19 +786,19 @@ fn arguments(argv: &[String]) -> Result<Option<SimArgs>, String> {
         match arg.as_str() {
             "--signal" => args.signals.push(given()?),
             "--cross" if args.cross.len() < 8 => args.cross.push(given()?),
-            "--cross" => return Err("give --cross at most 8 times".to_string()),
+            "--cross" => return Err("give --cross at most 8 times".to_owned()),
             "--at" if args.at.len() < 8 => args.at.push(given()?),
-            "--at" => return Err("give --at at most 8 times".to_string()),
+            "--at" => return Err("give --at at most 8 times".to_owned()),
             "--analysis" if args.analysis.is_none() => args.analysis = Some(given()?),
             "--brief" if !args.brief => args.brief = true,
             "--json" if !args.json => args.json = true,
             "--timeout" => args.timeout = given()?.parse().ok().filter(|seconds| (1..=30).contains(seconds)).ok_or("--timeout: 1 to 30 seconds")?,
-            other if !other.starts_with('-') && args.file.is_empty() => args.file = other.to_string(),
+            other if !other.starts_with('-') && args.file.is_empty() => args.file = other.to_owned(),
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
     if args.file.is_empty() {
-        return Err("FILE is missing".to_string());
+        return Err("FILE is missing".to_owned());
     }
     if !(1..=MAX_SIGNALS).contains(&args.signals.len()) {
         return Err(format!("give --signal 1 to {MAX_SIGNALS} times, such as --signal 'V(out)'"));

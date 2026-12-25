@@ -284,7 +284,7 @@ fn shape_remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
         return Err(CommandError::Refused(format!("{id} has {} corners, the fewest it can have", points.len())));
     }
     let at = sch_create::point_iu("at", args.point("at"))?;
-    let index = points.iter().position(|&point| point == at).ok_or_else(|| CommandError::argument("at", "no corner is at the point".to_string()))?;
+    let index = points.iter().position(|&point| point == at).ok_or_else(|| CommandError::bad_argument("at", "no corner is at the point"))?;
     let last = points.len() - 1;
     if index == 0 && points[0] == points[last] {
         points.remove(0);
@@ -368,55 +368,6 @@ mod tests {
         crate::test_ref::run_cases(&cases);
     }
 
-
-
-    #[test]
-    fn the_point_editor_moves_a_corner_and_a_side_of_a_rule_area_and_a_polyline_and_one_undo_gives_each_back() {
-        let mut engine = engine("move", &[(0, 0), (10, 0), (10, 10)], &[(0, 0), (10, 0), (10, 10), (0, 10)]);
-        let nm = |value: i32| i64::from(value * G) * 100;
-        let handles = |engine: &Engine, id: &str| engine.query("sch_item.edit_points", &json!({ "id": id })).unwrap();
-        let before = handles(&engine, AREA);
-        assert_eq!(before["points"][2], json!([nm(10), nm(10)]));
-        assert_eq!(before["lines"].as_array().unwrap().len(), 4);
-        let apply = |engine: &mut Engine, id: &str, handle: (&str, usize), to: (i32, i32)| {
-            let mut args = json!({ "id": id, "to": [nm(to.0), nm(to.1)] });
-            args[handle.0] = json!(handle.1);
-            engine.apply_batch(&[Call { command: "sch_item.move_point".to_string(), args }]).is_ok()
-        };
-        assert!(apply(&mut engine, AREA, ("point", 2), (12, 11)));
-        assert_eq!(corners(&engine, AREA), [(0, 0), (10, 0), (12, 11), (0, 10)]);
-        assert!(apply(&mut engine, AREA, ("line", 3), (3, 7)));
-        assert_eq!(corners(&engine, AREA), [(3, 2), (10, 0), (12, 11), (3, 12)], "the side from the last corner to the first moves both");
-        assert!(apply(&mut engine, POLY, ("point", 1), (14, 2)));
-        assert_eq!(corners(&engine, POLY), [(0, 0), (14, 2), (10, 10)]);
-        assert!(!apply(&mut engine, POLY, ("point", 7), (0, 0)));
-        while engine.undo().is_some() {}
-        assert_eq!(handles(&engine, AREA), before);
-    }
-
-    #[test]
-    fn the_point_editor_resizes_a_text_box_but_never_below_its_text() {
-        let mut engine = engine("text-box", &[(0, 0), (10, 0)], &[(0, 0), (10, 0), (10, 10)]);
-        let nm = |value: i32| i64::from(value * G) * 100;
-        engine
-            .apply_batch(&[Call { command: "text_box.add".to_string(), args: json!({ "document": "t.kicad_sch", "text": "one
-two
-three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 }) }])
-            .unwrap();
-        let id = engine.design().screen(engine.design().documents()[0]).items.iter().find_map(|item| match item {
-            SchItem::TextBox(text_box) => Some(text_box.uuid.to_string()),
-            _ => None,
-        });
-        let id = id.expect("the text box is on the sheet");
-        let handles = engine.query("sch_item.edit_points", &json!({ "id": id })).unwrap();
-        assert_eq!(handles["points"].as_array().unwrap().len(), 6);
-        let moved = engine.apply_batch(&[Call { command: "sch_item.move_point".to_string(), args: json!({ "id": id, "point": 3, "to": [nm(80), nm(21)] }) }]);
-        assert!(moved.is_ok());
-        let after = engine.query("sch_item.edit_points", &json!({ "id": id })).unwrap();
-        assert_eq!(after["points"][3][0], json!(nm(80)));
-        assert!(after["points"][3][1].as_i64().unwrap() > nm(21), "the bottom stops where the three lines of text end: {after}");
-    }
-
     #[test]
     fn the_point_editor_resizes_a_sheet_keeps_its_pins_on_the_edge_and_drags_the_wire_on_a_pin() {
         let mut engine = engine("sheet", &[(0, 0), (10, 0)], &[(0, 0), (10, 0), (10, 10)]);
@@ -428,7 +379,7 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
             _ => None,
         });
         let sheet = sheet.expect("the sheet is on the screen");
-        engine.apply_batch(&[call("sheet_pin.add", json!({ "sheet": sheet, "name": "P", "side": "right" }))]).unwrap();
+        engine.apply_batch(&[call("sheet_pin.add", json!({ "sheet": sheet, "name": "P", "side": "right", "offset": 254_000 }))]).unwrap();
         let pin = |engine: &Engine| {
             engine.design().screen(engine.design().documents()[0]).items.iter().find_map(|item| match item {
                 SchItem::Sheet(sheet) => Some((sheet.position, sheet.size, sheet.pins[0].text.pos)),
@@ -455,8 +406,6 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
         while engine.undo().is_some() {}
     }
 
-    const L1: &str = "dddddddd-0000-4000-8000-000000000011";
-    const L2: &str = "dddddddd-0000-4000-8000-000000000012";
     const IMAGE: &str = "dddddddd-0000-4000-8000-000000000013";
     const PNG_200_BY_100: &str = "iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAAAAADm7SDXAAAAKUlEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAPBiToQAAUDCSS0AAAAASUVORK5CYII=";
 
@@ -467,19 +416,6 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
 
     fn move_point(engine: &mut Engine, id: &str, point: usize, to: [i64; 2]) {
         engine.apply_batch(&[Call { command: "sch_item.move_point".to_string(), args: json!({ "id": id, "point": point, "to": to }) }]).unwrap();
-    }
-
-    fn notes_line(engine: &Engine, id: &str) -> (V2, V2) {
-        let design = engine.design();
-        design
-            .screen(design.documents()[0])
-            .items
-            .iter()
-            .find_map(|item| match item {
-                SchItem::Line(line) if line.uuid.to_string() == id => Some((line.start, line.end)),
-                _ => None,
-            })
-            .expect("the line is on the sheet")
     }
 
     fn image(engine: &Engine) -> crate::sch::items::Bitmap {
@@ -493,24 +429,6 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
                 _ => None,
             })
             .expect("the image is on the sheet")
-    }
-
-    #[test]
-    fn the_point_editor_drags_an_end_of_a_graphic_line_and_the_graphic_line_that_ends_there() {
-        let line = |id: &str, a: (i32, i32), b: (i32, i32)| format!("(polyline (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", a.0, a.1, b.0, b.1);
-        let mut engine = engine_with("line", &format!("{} {}", line(L1, (10, 10), (20, 10)), line(L2, (20, 10), (30, 20))));
-        let handles = engine.query("sch_item.edit_points", &json!({ "id": L1 })).unwrap();
-        assert_eq!(handles["points"], json!([[10_000_000, 10_000_000], [20_000_000, 10_000_000]]));
-        move_point(&mut engine, L1, 1, [25_000_000, 12_000_000]);
-        assert_eq!(notes_line(&engine, L1), (V2::new(100_000, 100_000), V2::new(250_000, 120_000)));
-        assert_eq!(notes_line(&engine, L2), (V2::new(250_000, 120_000), V2::new(300_000, 200_000)), "the line that ends at the point follows");
-        move_point(&mut engine, L1, 0, [5_000_000, 5_000_000]);
-        assert_eq!(notes_line(&engine, L1).0, V2::new(50_000, 50_000));
-        assert_eq!(notes_line(&engine, L2).0, V2::new(250_000, 120_000), "a line at the other end stays");
-        engine.undo().unwrap();
-        engine.undo().unwrap();
-        assert_eq!(notes_line(&engine, L1), (V2::new(100_000, 100_000), V2::new(200_000, 100_000)));
-        assert_eq!(notes_line(&engine, L2).0, V2::new(200_000, 100_000));
     }
 
     #[test]

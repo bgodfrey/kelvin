@@ -7,11 +7,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::io_error::IoError;
 use crate::sch::common::LibId;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::lib_symbol::{LibSymbol, PowerKind};
 
-use super::IoError;
 use super::connection::{DatabaseConnection, Row};
 use super::lib_settings::{DatabaseLibSettings, DatabaseLibTable};
 
@@ -94,7 +94,7 @@ impl SchIoDatabase {
         self.ensure_connection()?;
         self.cache_lib(false, loader)?;
         if self.conn.is_none() {
-            return Err(IoError(self.last_error.clone()));
+            return Err(IoError::new(self.last_error.clone()));
         }
         Ok(self
             .name_to_symbol_cache
@@ -113,7 +113,7 @@ impl SchIoDatabase {
         self.ensure_settings(library_path)?;
         self.ensure_connection()?;
         if self.conn.is_none() {
-            return Err(IoError(self.last_error.clone()));
+            return Err(IoError::new(self.last_error.clone()));
         }
         self.cache_lib(false, loader)?;
 
@@ -173,14 +173,14 @@ impl SchIoDatabase {
         self.default_shown_fields.iter().cloned().collect()
     }
 
-    pub fn test_connection(&mut self) -> Result<(), String> {
+    pub fn test_connection(&mut self) -> Result<(), IoError> {
         if self.conn.as_ref().is_some_and(DatabaseConnection::is_connected) {
             return Ok(());
         }
         self.connect();
         match &self.conn {
             Some(conn) if conn.is_connected() => Ok(()),
-            _ => Err(self.last_error.clone()),
+            _ => Err(IoError::new(self.last_error.clone())),
         }
     }
 
@@ -242,7 +242,7 @@ impl SchIoDatabase {
                 None if refreshing => return Ok(None),
                 None => {
                     if !conn.last_error().is_empty() {
-                        return Err(IoError(format!("Error reading database table {}: {}", table.table, conn.last_error())));
+                        return Err(IoError::new(format!("Error reading database table {}: {}", table.table, conn.last_error())));
                     }
                 }
             }
@@ -289,7 +289,7 @@ impl SchIoDatabase {
     fn ensure_settings(&mut self, settings_path: &str) -> Result<(), IoError> {
         let try_load = |settings: &mut DatabaseLibSettings| {
             settings.load_from_file().map_err(|_| {
-                IoError(format!("Could not load database library: settings file {settings_path} missing or invalid"))
+                IoError::new(format!("Could not load database library: settings file {settings_path} missing or invalid"))
             })
         };
         if self.settings.is_none() && !settings_path.is_empty() {
@@ -311,7 +311,7 @@ impl SchIoDatabase {
         self.connect();
         if !self.conn.as_ref().is_some_and(DatabaseConnection::is_connected) {
             let dsn = self.settings.as_ref().map(|settings| settings.source.dsn.clone()).unwrap_or_default();
-            return Err(IoError(format!("Could not load database library: could not connect to database {dsn} ({})", self.last_error)));
+            return Err(IoError::new(format!("Could not load database library: could not connect to database {dsn} ({})", self.last_error)));
         }
         Ok(())
     }
@@ -377,7 +377,7 @@ pub fn load_symbol_from_row(
         }
 
         if let Some(mut source) = original {
-            source.source_lib_id = symbol_id.clone().unwrap_or_default();
+            source.source_lib_id = symbol_id.unwrap_or_default();
             symbol = Some(source);
         }
         if let Some(key) = guard_key {

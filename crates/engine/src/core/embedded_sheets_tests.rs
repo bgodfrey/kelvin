@@ -28,7 +28,7 @@ fn the_embedded_sheet_of_a_corpus_board_project_opens_as_a_file_that_exists() {
     let project = engine.project.as_ref().unwrap();
     assert_eq!(project.file.board_drawing_sheet_file(), "kicad-embed://V2_A4_Empty.kicad_wks");
     let path = project.board_drawing_sheet_file.as_ref().expect("the embedded link resolves to a file");
-    assert_eq!(path.file_name().unwrap(), "V2_A4_Empty.kicad_wks");
+    assert_eq!(path.file_name().unwrap(), "kicad_embedded_00BCE598336E5951A5D0C187D2E96FE2.kicad_wks");
     assert!(path.is_file());
     assert!(crate::project::read_drawing_sheet(Some(path)).is_ok());
 

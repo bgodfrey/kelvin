@@ -82,7 +82,7 @@ fn orient_label(orientation: PinOrientation, symbol_orientation: i32) -> SpinSty
 impl Nets<'_> {
     fn add_connections(&self, item: ItemId, sheet: usize, connected: &mut BTreeSet<ItemId>) {
         if connected.insert(item) {
-            for next in self.graph.connected_items(item, sheet) {
+            for &next in self.graph.connected_items(item, sheet) {
                 self.add_connections(next, sheet, connected);
             }
         }

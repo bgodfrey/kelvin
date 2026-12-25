@@ -229,12 +229,3 @@ fn patch_fields_through_ax_takes_board_selectors_and_reports_name_and_type_error
     let right_editor = engine.ax().resolve(&[call("item.delete", json!({ "ids": [format!("pcb:{}", handle(second))] }))]).unwrap();
     assert_eq!(right_editor[0].args["ids"], json!([second.to_string()]));
 }
-
-#[test]
-fn a_name_that_stands_for_two_pads_lists_both_ids() {
-    let pad = |uuid: &str| format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{uuid}\"))");
-    let pads = [pad("eeeeeeee-0000-4000-8000-000000000001"), pad("eeeeeeee-0000-4000-8000-000000000002")].concat();
-    let (engine, _) = placed("pcb-two-pads", &footprint(&pads));
-    let refused = engine.ax().resolve(&[call("board.edit_footprint_fields", json!({ "footprint": "R1.1", "rows": [] }))]).unwrap_err();
-    assert_eq!(refused.choices, ["id:eeeeeeee-0000-4000-8000-000000000001", "id:eeeeeeee-0000-4000-8000-000000000002"]);
-}

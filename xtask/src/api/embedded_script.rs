@@ -80,12 +80,12 @@ pub fn run(tally: &mut Tally, client: &mut RequestClient, shared: &Arc<Mutex<Opt
     let a_not_zstd = ct::EmbeddedFile { data: b"AAAAAAAA".to_vec(), ..a.clone() };
     let a_not_text = ct::EmbeddedFile { data: vec![0xff, 0xfe], ..a.clone() };
     let a_empty_data = ct::EmbeddedFile { data: Vec::new(), ..a.clone() };
-    let a_other_data = ct::EmbeddedFile { data: data_b.clone().into_bytes(), data_hash: hash_b.clone(), ..a.clone() };
+    let a_other_data = ct::EmbeddedFile { data: data_b.into_bytes(), data_hash: hash_b, ..a.clone() };
 
     send("GetEmbeddedFiles", get(), ok(token, &listed(original.clone())));
     send("GetEmbeddedFiles (other board)", request(token, &bc::GetEmbeddedFiles { board: Some(other.clone()) }), elsewhere.clone());
     send("AddEmbeddedFiles (other board)", request(token, &bc::AddEmbeddedFiles { board: Some(other.clone()), files: None }), elsewhere.clone());
-    send("SetEmbeddedFiles (other board)", request(token, &bc::SetEmbeddedFiles { board: Some(other.clone()), files: None }), elsewhere);
+    send("SetEmbeddedFiles (other board)", request(token, &bc::SetEmbeddedFiles { board: Some(other), files: None }), elsewhere);
 
     send("AddEmbeddedFiles (the files of the board again)", add(original.clone()), ok(token, &()));
     if !sha_hashes {

@@ -284,20 +284,12 @@ impl Reference {
         } else if !last.is_ascii_digit() {
             self.is_new = true;
         } else {
-            let mut ll = text.len() as isize - 1;
-            while ll >= 0 {
-                let c = text[ll as usize];
-                if c <= b' ' || c.is_ascii_digit() {
-                    ll -= 1;
-                    continue;
+            if let Some(prefix_end) = text.iter().rposition(|&c| c > b' ' && !c.is_ascii_digit()) {
+                let number = text.split_off(prefix_end + 1);
+                if number.first().is_some_and(u8::is_ascii_digit) {
+                    self.num_ref = atoi(&number);
                 }
-                let start = (ll + 1) as usize;
-                if text[start].is_ascii_digit() {
-                    self.num_ref = atoi(&text[start..]);
-                }
-                self.num_ref_str = String::from_utf8_lossy(&text[start..]).into_owned();
-                text.truncate(start);
-                break;
+                self.num_ref_str = String::from_utf8_lossy(&number).into_owned();
             }
             self.reference = String::from_utf8_lossy(&text).into_owned();
         }

@@ -242,19 +242,14 @@ pub fn render_boundary(mesh: &Mesh, primitives: &mut Vec<Primitive>) {
 const SIGN_INCONSISTENT: i32 = 2;
 
 fn check_orientation(cache: &[([f64; 3], Data)], norm: [f64; 3]) -> i32 {
-    let v0 = cache[0].0;
+    let [([x0, y0, z0], _), rest @ ..] = cache else { return 0 };
+    let from_first = |([x, y, z], _): &([f64; 3], Data)| [x - x0, y - y0, z - z0];
+    let [nx, ny, nz] = norm;
     let mut sign = 0;
-    let vc = cache[1].0;
-    let mut xc = vc[0] - v0[0];
-    let mut yc = vc[1] - v0[1];
-    let mut zc = vc[2] - v0[2];
-    for (vc, _) in &cache[2..] {
-        let (xp, yp, zp) = (xc, yc, zc);
-        xc = vc[0] - v0[0];
-        yc = vc[1] - v0[1];
-        zc = vc[2] - v0[2];
-        let n = [yp * zc - zp * yc, zp * xc - xp * zc, xp * yc - yp * xc];
-        let dot = n[0] * norm[0] + n[1] * norm[1] + n[2] * norm[2];
+    for [previous, current] in rest.array_windows() {
+        let [xp, yp, zp] = from_first(previous);
+        let [xc, yc, zc] = from_first(current);
+        let dot = (yp * zc - zp * yc) * nx + (zp * xc - xp * zc) * ny + (xp * yc - yp * xc) * nz;
         if dot != 0.0 {
             if dot > 0.0 {
                 if sign < 0 {

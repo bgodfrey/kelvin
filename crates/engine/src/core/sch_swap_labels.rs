@@ -71,7 +71,7 @@ fn single_net_label(graph: &ConnectionGraph, pin: ItemId, sheet: usize) -> Optio
 
 fn current_sheet(design: &Design, doc: DocId) -> Result<(usize, usize), CommandError> {
     let DocId::Screen(screen) = doc else {
-        return Err(CommandError::argument("ids", "the items are not on a schematic sheet".to_string()));
+        return Err(CommandError::bad_argument("ids", "the items are not on a schematic sheet"));
     };
     let sheet = design.schematic().hierarchy.iter().position(|path| path.screen == screen);
     let sheet = sheet.ok_or_else(|| CommandError::Refused("the sheet is on no sheet path".to_string()))?;
@@ -80,7 +80,7 @@ fn current_sheet(design: &Design, doc: DocId) -> Result<(usize, usize), CommandE
 
 fn one_screen(found: &mut Option<DocId>, doc: DocId) -> Result<(), CommandError> {
     if found.is_some_and(|found| found != doc) {
-        return Err(CommandError::argument("ids", "the items are on more than one sheet".to_string()));
+        return Err(CommandError::bad_argument("ids", "the items are on more than one sheet"));
     }
     *found = Some(doc);
     Ok(())
@@ -121,7 +121,7 @@ fn pin_swap_labels(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
         pins.push((index, pin));
     }
     if pins.len() < 2 {
-        return Err(CommandError::argument("pins", "at least two pins are needed".to_string()));
+        return Err(CommandError::bad_argument("pins", "at least two pins are needed"));
     }
     let doc = doc.expect("two pins were found");
     let (screen, sheet) = current_sheet(design, doc)?;
@@ -178,7 +178,7 @@ fn symbol_swap_unit_labels(commit: &mut Commit, args: &Args) -> Result<(), Comma
             indices.push(index);
         }
     }
-    let doc = doc.ok_or_else(|| CommandError::argument("ids", "no item is given".to_string()))?;
+    let doc = doc.ok_or_else(|| CommandError::bad_argument("ids", "no item is given"))?;
     let (screen, sheet) = current_sheet(design, doc)?;
     let resolver = Resolver::new(design.schematic(), Vec::new(), design.text_vars.clone());
     let graph = recalculate(design, &resolver);

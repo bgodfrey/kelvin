@@ -194,7 +194,7 @@ impl AxError {
     }
 
     pub fn no_schematic() -> AxError {
-        AxError::new(Fault::NoSchematic, None, "the open design has no schematic", "open a .kicad_pro or .kicad_sch that has a schematic")
+        AxError::new(Fault::NoSchematic, None, "the open design has no schematic", "kelvin.build({from:\"board\"}) draws one from the open board")
     }
 }
 

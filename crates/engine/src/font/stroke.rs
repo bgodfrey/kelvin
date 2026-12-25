@@ -32,17 +32,17 @@ fn load_glyph(entry: &[u8]) -> StrokeGlyph {
     let mut start_x = 0.0;
     let mut width = 0.0;
     let (mut min_y, mut max_y) = (0.0_f64, 0.0_f64);
-    for (index, pair) in entry.chunks_exact(2).enumerate() {
-        let (first, second) = (pair[0] as i32, pair[1] as i32);
-        let r = b'R' as i32;
+    for (index, pair) in entry.as_chunks().0.iter().enumerate() {
+        let [first, second] = pair.map(i32::from);
+        let r = i32::from(b'R');
         if index == 0 {
-            start_x = (first - r) as f64 * STROKE_FONT_SCALE;
-            let end_x = (second - r) as f64 * STROKE_FONT_SCALE;
+            start_x = f64::from(first - r) * STROKE_FONT_SCALE;
+            let end_x = f64::from(second - r) * STROKE_FONT_SCALE;
             width = end_x - start_x;
         } else if pair == b" R" {
             pen_is_down = false;
         } else {
-            let point = V2D::new((first - r) as f64 * STROKE_FONT_SCALE - start_x, (second - r + FONT_OFFSET) as f64 * STROKE_FONT_SCALE);
+            let point = V2D::new(f64::from(first - r) * STROKE_FONT_SCALE - start_x, f64::from(second - r + FONT_OFFSET) * STROKE_FONT_SCALE);
             if !pen_is_down {
                 glyph.strokes.push(Vec::new());
                 pen_is_down = true;
@@ -107,12 +107,12 @@ impl StrokeFont {
         let mut char_count: i32 = 0;
         if style.subscript() || style.superscript() {
             glyph_size = V2D::new(glyph_size.x * SUPER_SUB_SIZE, glyph_size.y * SUPER_SUB_SIZE);
-            cursor.y = (cursor.y as f64 + glyph_size.y * self.super_sub_baseline_offset(style)) as i32;
+            cursor.y = (f64::from(cursor.y) + glyph_size.y * self.super_sub_baseline_offset(style)) as i32;
         }
         for c in text.chars() {
             if c == '\t' {
                 char_count = (char_count / TAB_WIDTH + 1) * TAB_WIDTH - 1;
-                let mut new_cursor = (position.x as f64 + size.x.wrapping_mul(char_count) as f64 + size.x as f64 * space_width) as i32;
+                let mut new_cursor = (f64::from(position.x) + f64::from(size.x.wrapping_mul(char_count)) + f64::from(size.x) * space_width) as i32;
                 while new_cursor <= cursor.x {
                     char_count = char_count.wrapping_add(TAB_WIDTH);
                     new_cursor = new_cursor.wrapping_add(size.x.wrapping_mul(TAB_WIDTH));
@@ -136,7 +136,7 @@ impl StrokeFont {
         }
         let mut bounding_box = Box2I::default();
         bounding_box.set_origin(position);
-        bounding_box.set_end(V2::new(cursor.x.wrapping_sub(ki_round(glyph_size.x * INTER_CHAR)), (cursor.y as f64 - glyph_size.y) as i32));
+        bounding_box.set_end(V2::new(cursor.x.wrapping_sub(ki_round(glyph_size.x * INTER_CHAR)), (f64::from(cursor.y) - glyph_size.y) as i32));
         bounding_box.normalize();
         TextRun { next: V2::new(cursor.x, position.y), bounding_box: bounding_box.into() }
     }

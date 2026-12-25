@@ -119,7 +119,7 @@ fn activate(s: &mut State, id: LayerId) {
 
 pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open: bool, toggle: fn(&mut State)) -> El {
     let c = &s.theme.c;
-    row().key(key.to_owned())
+    row().key(key)
         .h(space::ROW_H)
         .pl(8.0)
         .pr(0.0)
@@ -127,7 +127,7 @@ pub fn disclosure(s: &State, key: &str, title: &str, count: Option<usize>, open:
         .items_center()
         .cursor(Cursor::Pointer)
         .on_press(toggle)
-        .child(text(title.to_owned()).font(ty::LABEL).color(c.ink_muted))
+        .child(text(title).font(ty::LABEL).color(c.ink_muted))
         .child(spacer())
         .children(count.map(|n| {
             let what = if key == "technical" { "technical layers".into() } else { title.to_lowercase() };
@@ -153,12 +153,12 @@ pub fn choice(s: &State, key: &str, labels: &[(&'static str, &'static str)], cho
             })
             .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, i == chosen, if i == chosen { c.ink } else { c.ink_muted }))
     });
-    row().key(key.to_owned()).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
+    row().key(key).w(CHOICE_W).h(space::ROW_H).radius(radius::ROW).fill(c.well).child(mark).children(cells)
 }
 
 pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>, press: fn(&mut State)) -> El {
     let c = &s.theme.c;
-    row().key(key.to_owned())
+    row().key(key)
         .min_h(space::ROW_H)
         .py(4.0)
         .px(8.0)
@@ -168,7 +168,7 @@ pub fn check_row(s: &State, key: &str, label: &str, on: bool, keys: Vec<String>,
         .cursor(Cursor::Pointer)
         .hover(c.hover).press(c.pressed)
         .on_press(press)
-        .child(Checkbox::new(on).label(label.to_owned()).on_toggle(press).build(&s.theme.kit).key(format!("{key}-box")))
+        .child(Checkbox::new(on).label(label).on_toggle(press).build(&s.theme.kit).key(format!("{key}-box")))
         .child(spacer())
         .children((!keys.is_empty()).then(|| caps(c, &keys)))
 }
@@ -180,7 +180,7 @@ pub fn radio_row(s: &State, key: &str, label: &str, on: bool, right: &str, enabl
         .radius(radius::FULL)
         .border(1.0, if on { c.ink } else { c.ink_muted })
         .child(el().size(6.0, 6.0).radius(radius::FULL).fill(c.ink).opacity(if on { 1.0 } else { 0.0 }).opacity_motion(motion::flip(on)));
-    let row = row().key(key.to_owned())
+    let row = row().key(key)
         .min_h(space::ROW_H)
         .px(8.0)
         .gap(4.0)
@@ -191,8 +191,8 @@ pub fn radio_row(s: &State, key: &str, label: &str, on: bool, right: &str, enabl
         .press(c.pressed)
         .on_press(press)
         .child(dot)
-        .child(text(label.to_owned()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
-        .child(text(right.to_owned()).font(ty::FIGURE).color(c.ink_muted).wrap());
+        .child(text(label).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap())
+        .child(text(right).font(ty::FIGURE).color(c.ink_muted).wrap());
     if enabled { row } else { disabled_with(row, None) }
 }
 
@@ -274,7 +274,7 @@ fn tab(s: &State, which: Tab, label: &str) -> El {
         .hover(c.hover).press(c.pressed)
         .role("tab")
         .checked(on)
-        .label(label.to_owned())
+        .label(label)
         .on_press_tx(move |s: &mut State, tx| {
             tx.instant();
             s.appearance.tab = which;

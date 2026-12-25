@@ -270,7 +270,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
                 .into_iter()
                 .chain(options.iter().copied())
                 .chain(["-o"])
-                .map(|s| s.to_string())
+                .map(std::borrow::ToOwned::to_owned)
                 .chain([actual_path.to_string_lossy().into_owned(), copy.to_string_lossy().into_owned()])
                 .collect();
             let outcome = kelvin_ax::cli::execute(&argv);
@@ -313,7 +313,7 @@ pub fn compare(gate: Gate, filter: Option<&str>) -> ExitCode {
 pub fn bench(board: Option<&str>) -> ExitCode {
     let demos = kicad_ref().join("demos");
     let board = board.map_or_else(|| demos.join("jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb"), PathBuf::from);
-    let argv: Vec<String> = ["kelvin", "pcb", "render", "-o", "bench.png"].iter().map(|s| s.to_string()).chain([board.to_string_lossy().into_owned()]).collect();
+    let argv: Vec<String> = ["kelvin", "pcb", "render", "-o", "bench.png"].iter().map(std::string::ToString::to_string).chain([board.to_string_lossy().into_owned()]).collect();
     let job = match kelvin_ax::cli::job_from_argv(&argv) {
         Ok(Job::PcbRender(job)) => job,
         Ok(_) => unreachable!("pcb render makes a render job"),
@@ -329,7 +329,7 @@ pub fn bench(board: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut frames = times.frames.clone();
+    let mut frames = times.frames;
     frames.sort();
     let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
     let mean = frames.iter().map(|frame| ms(*frame)).sum::<f64>() / frames.len() as f64;

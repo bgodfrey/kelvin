@@ -1,5 +1,5 @@
 mod axial;
-mod bands;
+pub(super) mod bands;
 mod batteries;
 mod chips;
 mod classify;
@@ -10,9 +10,9 @@ mod headers;
 mod leaded;
 mod leadless;
 mod local;
-mod marking;
+pub(super) mod marking;
 mod mesh;
-mod names;
+pub(super) mod names;
 mod palette;
 mod radial;
 mod sockets;
@@ -26,6 +26,7 @@ use kelvin_engine::pcb::footprint::{Footprint, FP_BOARD_ONLY};
 use kelvin_engine::pcb::layer::{B_PASTE, F_PASTE};
 use kelvin_engine::pcb::pad::PadAttrib;
 use kelvin_engine::pcb::model3d::cache::ModelCache;
+use kelvin_engine::pcb::model3d::resolver::ModelOrigin;
 use kelvin_engine::pcb::model3d::s3d_model::S3dModel;
 
 pub use classify::Package;
@@ -42,19 +43,19 @@ pub struct Synthesized {
     pub model: S3dModel,
 }
 
-pub fn is_missing(footprint: &Footprint, base_path: &str, cache: &mut ModelCache) -> bool {
+pub fn is_missing(footprint: &Footprint, origin: &ModelOrigin, cache: &mut ModelCache) -> bool {
     if !footprint.models.is_empty() && footprint.models.iter().all(|model| !model.show) {
         return false;
     }
-    !footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.get_model(&model.filename, base_path).is_some())
+    !footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.get_model(&model.filename, origin).is_some())
 }
 
 pub fn unresolved(board: &Board, footprint: &Footprint, cache: &ModelCache) -> Option<Synthesized> {
     if !footprint.models.is_empty() && footprint.models.iter().all(|model| !model.show) {
         return None;
     }
-    let base_path = cache.footprint_library_path(footprint);
-    if footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.not_found(&model.filename, &base_path).is_none()) {
+    let origin = cache.origin(board, footprint);
+    if footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).any(|model| cache.not_found(&model.filename, &origin).is_none()) {
         return None;
     }
     synthesize(board, footprint)
@@ -64,7 +65,7 @@ fn name_hints(footprint: &Footprint) -> Vec<String> {
     let stems = footprint.models.iter().filter_map(|model| {
         let file = model.filename.rsplit(['/', '\\', ':']).next()?;
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-        (!stem.is_empty()).then(|| stem.to_string())
+        (!stem.is_empty()).then(|| stem.to_owned())
     });
     std::iter::once(footprint.fpid.item.clone()).chain(stems).collect()
 }

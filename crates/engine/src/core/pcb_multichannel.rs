@@ -97,7 +97,7 @@ fn analyse(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         let preview = args.opt_id("source").is_some() || args.opt_id("anchor").is_some() || args.opt_point("after").is_some();
         let Some(reference) = args.opt_id("reference") else {
             if preview {
-                return Err(CommandError::argument("reference", "A move preview needs a reference area".to_owned()));
+                return Err(CommandError::bad_argument("reference", "A move preview needs a reference area"));
             }
             return Ok(json!({ "areas": areas.iter().map(listed).collect::<Vec<_>>() }));
         };
@@ -106,15 +106,15 @@ fn analyse(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         };
         let movement = if preview {
             let footprint = |name| {
-                let id = args.opt_id(name).ok_or_else(|| CommandError::argument(name, "Expected a footprint UUID".to_owned()))?;
+                let id = args.opt_id(name).ok_or_else(|| CommandError::bad_argument(name, "Expected a footprint UUID"))?;
                 areas[ref_at].components.iter().copied().find(|&at| board.footprints[at].uuid == id)
                     .ok_or_else(|| CommandError::argument(name, format!("{id} is not in the reference area")))
             };
             let (source, anchor) = (footprint("source")?, footprint("anchor")?);
             if source == anchor {
-                return Err(CommandError::argument("anchor", "Choose a different footprint from the source".to_owned()));
+                return Err(CommandError::bad_argument("anchor", "Choose a different footprint from the source"));
             }
-            let after = args.opt_point("after").ok_or_else(|| CommandError::argument("after", "Expected a proposed position".to_owned()))?;
+            let after = args.opt_point("after").ok_or_else(|| CommandError::bad_argument("after", "Expected a proposed position"))?;
             Some(super::pcb_multichannel_areas::MovePreview { source, anchor, after: super::pcb_draw::checked_point("after", after)?, locked: board.group_locked_items() })
         } else {
             None
@@ -137,7 +137,7 @@ fn analyse(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         if let Some(movement) = movement {
             let source = &board.footprints[movement.source];
             result["revision"] = json!(engine.revision());
-            result["move"] = json!({ "source": source.uuid.to_string(), "anchor": board.footprints[movement.anchor].uuid.to_string(),
+            result["move"] = json!({ "source": source.uuid, "anchor": board.footprints[movement.anchor].uuid,
                 "before": [source.pos.x, source.pos.y], "after": [movement.after.x, movement.after.y] });
         }
         Ok(result)
@@ -224,7 +224,7 @@ fn plan_repeat(expr: &ExprBoard, args: &Args) -> Result<Outcome, CommandError> {
         let id = zone_id(board, &areas[target]);
         let compat: Compat = resolve_connection_topology(board, &areas, ref_at, target);
         let selected = wanted.is_none_or(|ids| ids.contains(&id));
-        let mut row = json!({ "id": id.to_string(), "name": areas[target].name, "copied": false });
+        let mut row = json!({ "id": id, "name": areas[target].name, "copied": false });
         if !selected {
             row["reason"] = json!("not selected");
         } else if !compat.ok {

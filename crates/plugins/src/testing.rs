@@ -56,6 +56,17 @@ const NEW_LISTED: usize = 20;
 pub struct Scratch(PathBuf);
 
 impl Scratch {
+    fn named() -> Scratch {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        Scratch(std::env::temp_dir().join(format!("kelvin-plugin-test-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))))
+    }
+
+    pub(crate) fn empty() -> std::io::Result<Scratch> {
+        let scratch = Scratch::named();
+        std::fs::create_dir_all(scratch.path())?;
+        Ok(scratch)
+    }
+
     pub fn path(&self) -> &Path {
         &self.0
     }
@@ -68,7 +79,6 @@ impl Drop for Scratch {
 }
 
 pub fn copy_design(design: &Path) -> Result<(Scratch, PathBuf), Failure> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
     let failed = |path: &Path, error: std::io::Error| Failure::new("cannot copy the design", path.display().to_string(), error.to_string(), "free space for the copy of the design, then run again");
     let design = std::path::absolute(design).map_err(|error| failed(design, error))?;
     if !design.is_file() {
@@ -77,7 +87,7 @@ pub fn copy_design(design: &Path) -> Result<(Scratch, PathBuf), Failure> {
     let (Some(folder), Some(file)) = (design.parent(), design.file_name()) else {
         return Err(Failure::new("no such design", design.display().to_string(), "the path names no file in a folder", "--board takes a .kicad_pcb, .kicad_sch or .kicad_pro file"));
     };
-    let scratch = Scratch(std::env::temp_dir().join(format!("kelvin-plugin-test-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))));
+    let scratch = Scratch::named();
     let mut budget = Budget { bytes: COPY_LIMIT, entries: ENTRY_LIMIT };
     copy_folder(folder, scratch.path(), 0, &mut budget).map_err(|error| match error.kind() {
         std::io::ErrorKind::FileTooLarge => Failure::new(
@@ -152,7 +162,7 @@ fn findings(engine: &Engine, check: Check) -> Result<Findings, Failure> {
     let mut found = Findings::new();
     for page in ["violations", "unconnected"] {
         for violation in report[page].as_array().into_iter().flatten() {
-            let text = |key: &str| violation[key].as_str().unwrap_or_default().to_string();
+            let text = |key: &str| violation[key].as_str().unwrap_or_default().to_owned();
             let items: Vec<&str> = violation["items"].as_array().into_iter().flatten().filter_map(|item| item["text"].as_str()).collect();
             let described = format!("{} [{}]", text("text"), items.join("; "));
             *found.entry((text("rule"), text("severity"), described)).or_default() += 1;
@@ -186,7 +196,7 @@ fn delta(before: &Findings, after: &Findings) -> Delta {
     };
     let new = beyond(after, before);
     Delta {
-        rules: rules.into_iter().map(|((rule, severity), (before, after))| RuleCount { rule: rule.to_string(), severity: severity.to_string(), before, after }).collect(),
+        rules: rules.into_iter().map(|((rule, severity), (before, after))| RuleCount { rule: rule.to_owned(), severity: severity.to_owned(), before, after }).collect(),
         new_total: new.iter().map(|(_, count)| count).sum(),
         fixed_total: beyond(before, after).iter().map(|(_, count)| count).sum(),
         new: new.into_iter().take(NEW_LISTED).map(|(text, _)| text).collect(),

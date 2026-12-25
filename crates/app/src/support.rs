@@ -40,9 +40,11 @@ impl State {
         if self.support.helper_launch {
             return;
         }
+        self.crash = crate::crash::left_behind().or(self.crash.take());
         self.start_whats_new();
         if self.first_run.is_none() {
             crate::update_notice::start(&mut self.updates, waker);
+            crate::usage::start(&mut self.usage);
         }
         self.count_start_for_support();
     }

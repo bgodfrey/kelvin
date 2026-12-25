@@ -191,9 +191,9 @@ fn details(s: &State, c: &Colors) -> El {
     };
     let description = if t.description.is_empty() { "This template has no description.".to_owned() } else { t.description.clone() };
     col().gap(6.0)
-        .child(text(t.title.clone()).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(&t.title).font(ty::BODY_STRONG).color(c.ink))
         .child(text(description).font(ty::LABEL).color(c.ink_muted).wrap())
-        .child(cut(text(shown(&t.base_path)).font(ty::MICRO).color(c.ink_muted), &t.base_path.display().to_string(), Cut::Middle))
+        .child(cut(text(shown(&t.base_path)).font(ty::MICRO).color(c.ink_muted), t.base_path.display().to_string(), Cut::Middle))
 }
 
 pub(super) fn field(label: &str, input: El, c: &Colors) -> El {

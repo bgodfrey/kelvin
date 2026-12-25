@@ -177,7 +177,7 @@ pub(super) fn run(run: &Run, record: &mut Record) -> Result<(), String> {
     let Run { row, options, source, dir, cache, expected_input } = run;
     let limit = Duration::from_secs(options.timeout.unwrap_or(row.timeout_s));
     let kicad_limit = limit.max(Duration::from_secs(900));
-    let stem = source.file_stem().expect("a board has a name").to_string_lossy().to_string();
+    let stem = source.file_stem().expect("a board has a name").to_string_lossy();
 
     let designer_copy = strip::snapshot(source, &dir.join("designer"));
     let designer_report = match options.kicad_drc {
@@ -194,7 +194,7 @@ pub(super) fn run(run: &Run, record: &mut Record) -> Result<(), String> {
             if let Some(missing) = names.iter().find(|name| designer_board.find_net_by_name(name).is_none()) {
                 return Err(format!("the board has no net {missing}"));
             }
-            Some(names.iter().map(|name| name.to_string()).collect())
+            Some(names.iter().map(std::string::ToString::to_string).collect())
         }
         Scope::Repair { footprint, .. } | Scope::ReroutePart { footprint, .. } => {
             let names = part_nets(designer_board, footprint)?;

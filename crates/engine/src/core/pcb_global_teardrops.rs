@@ -244,7 +244,7 @@ fn edit_teardrops(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
                 PadAttrib::Npth => false,
             };
             let round = is_round(source);
-            let layer = source.padstack.layer_set.seq().first().copied().unwrap_or(F_CU);
+            let layer = source.padstack.layer_set.seq().next().unwrap_or(F_CU);
             let selected = run.is_selected(&source.uuid, Some(&original.uuid));
             if remove_all || (kind_on && run.passes(selected, source.net, layer, round, source.teardrop.enabled)) {
                 run.process(&mut pad.teardrop, round);

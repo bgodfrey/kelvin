@@ -23,6 +23,7 @@ mod tests;
 mod texts;
 mod units;
 
+use crate::io_error::IoError;
 use crate::kicad11::incomplete_check;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -51,13 +52,13 @@ pub struct Erc<'n, 'a> {
     ref_map: BTreeMap<String, Vec<units::Reference>>,
 }
 
-pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, String> {
+pub fn json_report_file(file: &Path, severities: i32, units: Units) -> Result<String, IoError> {
     report_file(file, severities, units, true, &BTreeMap::new()).map(|(report, _)| report)
 }
 
-pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), String> {
+pub fn report_file(file: &Path, severities: i32, units: Units, json: bool, overrides: &BTreeMap<String, String>) -> Result<(String, usize), IoError> {
     crate::trace::mark("erc: start");
-    let mut loaded = crate::threads::DropLater::new(load_schematic(file).map_err(|error| error.to_string())?);
+    let mut loaded = crate::threads::DropLater::new(load_schematic(file)?);
     crate::trace::mark("erc: loaded");
     if let Some(project) = loaded.project.as_mut().filter(|_| !overrides.is_empty()) {
         let mut variables = project.text_variables();

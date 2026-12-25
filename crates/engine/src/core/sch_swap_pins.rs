@@ -49,13 +49,13 @@ fn pin_swap_pins(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         });
         let (screen, symbol_id, number) = found.ok_or(CommandError::UnknownItem(id))?;
         if symbol.is_some_and(|known| known != (screen, symbol_id)) {
-            return Err(CommandError::argument("pins", "all pins must be on the same symbol".to_string()));
+            return Err(CommandError::bad_argument("pins", "all pins must be on the same symbol"));
         }
         symbol = Some((screen, symbol_id));
         numbers.push(number);
     }
     let Some((screen, symbol_id)) = symbol.filter(|_| numbers.len() >= 2) else {
-        return Err(CommandError::argument("pins", "at least two pins are needed".to_string()));
+        return Err(CommandError::bad_argument("pins", "at least two pins are needed"));
     };
     let schematic = design.schematic();
     let SchItem::Symbol(parent) = schematic.screens[screen].screen.items.iter().find(|item| item.uuid() == symbol_id).expect("the symbol of a pin exists") else {

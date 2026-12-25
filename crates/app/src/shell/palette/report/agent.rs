@@ -35,8 +35,9 @@ pub fn offered(s: &mut State, scan: bool) -> Option<String> {
 
 pub fn start(s: &mut State, prompt: &str) -> Result<Run, String> {
     let agent = s.agent_bar.agent().cloned().ok_or("No agent is set up in the agent bar.")?;
-    let work = s.agent_bar.home.get_or_insert_with(Home::of_this_computer).work.join("report");
-    let launch = agent.launch_text(prompt, &work, std::env::vars().collect()).ok_or_else(|| format!("{} cannot draft a report without tools.", agent.name))?;
+    let home = s.agent_bar.home.get_or_insert_with(Home::of_this_computer);
+    let (work, kelvin) = (home.work.join("report"), home.kelvin.clone());
+    let launch = agent.launch_text(prompt, &work, kelvin.as_deref(), std::env::vars().collect()).ok_or_else(|| format!("{} cannot draft a report without tools.", agent.name))?;
     let process = Process::start(&launch, &work, s.waker.clone()).map_err(|error| format!("{} did not start: {error}", agent.name))?;
     if let Some(wake) = s.waker.clone() {
         std::thread::spawn(move || {
@@ -55,7 +56,7 @@ impl Run {
                     self.reply = text;
                     self.final_seen = true;
                 }
-                Ok(Said::Note(text)) if !self.final_seen => self.reply = text,
+                Ok(Said::Note(text) | Said::Failed(text)) if !self.final_seen => self.reply = text,
                 Ok(_) => {}
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {

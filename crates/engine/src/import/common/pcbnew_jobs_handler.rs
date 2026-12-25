@@ -9,6 +9,7 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::io_error::IoError;
 use crate::core::pcb_item::BoardItem;
 use crate::core::pcb_transform::{flip_item, set_footprint_orientation, FlipContext};
 use crate::geom::shape::FlipDirection;
@@ -37,7 +38,7 @@ pub struct ImportPlugin {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LoadError {
-    Io(String),
+    Io(IoError),
     NoBoard,
     Unhandled(UnhandledException),
 }
@@ -57,8 +58,8 @@ fn can_read_kicad_board(path: &Path) -> bool {
 }
 
 fn load_kicad_board(path: &Path) -> Result<Board, LoadError> {
-    let text = fs::read_to_string(path).map_err(|error| LoadError::Io(error.to_string()))?;
-    crate::pcb::parse_board(&text).map_err(|error| LoadError::Io(error.to_string()))
+    let text = fs::read_to_string(path).map_err(|error| LoadError::Io(error.into()))?;
+    crate::pcb::parse_board(&text).map_err(|error| LoadError::Io(error.into()))
 }
 
 pub const PLUGINS: &[ImportPlugin] = &[
@@ -182,32 +183,32 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
 pub struct LibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,
-    pub footprint_enumerate: fn(&Path, &mut WxLog) -> Result<Vec<String>, String>,
-    pub footprint_load: fn(&Path, &str, &mut WxLog) -> Result<Option<Footprint>, String>,
+    pub footprint_enumerate: fn(&Path, &mut WxLog) -> Result<Vec<String>, IoError>,
+    pub footprint_load: fn(&Path, &str, &mut WxLog) -> Result<Option<Footprint>, IoError>,
 }
 
 pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     LibraryPlugin {
         name: "Legacy",
         can_read_library: |path| path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("mod")),
-        footprint_enumerate: |path, _| kicad_legacy::library::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name, _| kicad_legacy::library::footprint_load(path, name).map_err(|error| error.0),
+        footprint_enumerate: |path, _| kicad_legacy::library::footprint_enumerate(path),
+        footprint_load: |path, name, _| kicad_legacy::library::footprint_load(path, name),
     },
     LibraryPlugin {
         name: "Altium Designer",
         can_read_library: altium::designer::can_read_library,
-        footprint_enumerate: |path, _| altium::designer::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name, log| altium::designer::footprint_load(path, name, log).map_err(|error| error.0),
+        footprint_enumerate: |path, _| altium::designer::footprint_enumerate(path),
+        footprint_load: |path, name, log| altium::designer::footprint_load(path, name, log),
     },
     LibraryPlugin {
         name: cadstar::pcb_io::FORMAT_NAME,
         can_read_library: cadstar::pcb_io::can_read_board,
         footprint_enumerate: |path, log| {
-            let footprints = cadstar::pcb_io::load_library(path, log).map_err(|error| error.0)?;
+            let footprints = cadstar::pcb_io::load_library(path, log)?;
             Ok(footprints.into_iter().map(|footprint| footprint.fpid.item).collect())
         },
         footprint_load: |path, name, _| {
-            let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default()).map_err(|error| error.0)?;
+            let footprints = cadstar::pcb_io::load_library(path, &mut WxLog::default())?;
             Ok(footprints.into_iter().find(|footprint| footprint.fpid.item == name))
         },
     },
@@ -220,14 +221,14 @@ pub const LIBRARY_PLUGINS: &[LibraryPlugin] = &[
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Std",
         can_read_library: easyeda::pcb::can_read_board,
-        footprint_enumerate: |path, _| easyeda::pcb::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name, _| easyeda::pcb::footprint_load(path, name).map_err(|error| error.0),
+        footprint_enumerate: |path, log| easyeda::pcb::footprint_enumerate(path, log),
+        footprint_load: |path, name, _| easyeda::pcb::footprint_load(path, name),
     },
     LibraryPlugin {
         name: "EasyEDA / JLCEDA Pro",
         can_read_library: easyedapro::pcb::can_read_library,
-        footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path).map_err(|error| error.0),
-        footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name).map_err(|error| error.0),
+        footprint_enumerate: |path, _| easyedapro::pcb::footprint_enumerate(path),
+        footprint_load: |path, name, _| easyedapro::pcb::footprint_load(path, name),
     },
     LibraryPlugin {
         name: "gEDA / Lepton EDA",
@@ -361,7 +362,6 @@ fn write_report(job: &PcbImport, format_name: &str, output_path: &str, board: &B
         let layers: BTreeMap<String, Value> = board
             .enabled_layers
             .seq()
-            .into_iter()
             .map(|layer| (board.layer_name(layer), json!({ "kicad_layer": layer.name(), "method": "auto" })))
             .collect();
         let report = json!({

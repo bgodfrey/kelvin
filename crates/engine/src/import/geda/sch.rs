@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::geom::V2;
 use crate::geom::shape::FlipDirection;
-use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::sch::common::{Fill, FillType, HAlign, KiidPath, LineStyle, Stroke, VAlign};
 use crate::sch::format::ki_round;
@@ -17,7 +17,7 @@ use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::symbol::Transform;
 use crate::sch::text::Text;
 
-use super::sch_symbols::{path_tokens, take_numbers};
+use super::sch_symbols::{path_tokens, sym_point, take_numbers};
 use super::wx::{make_absolute, next_lines, skip_block, to_long, trim_both, trim_left, trim_right, TextFile, Tokenizer};
 
 pub const GEDA_DEFAULT_TEXT_SIZE_MILS: i32 = 50;
@@ -25,32 +25,21 @@ pub const DEFAULT_SYMBOL_SIZE_MILS: i32 = 200;
 pub const MILS_TO_IU: i32 = 254;
 
 pub fn convert_overbars(input: &str) -> String {
-    let chars: Vec<char> = input.chars().collect();
-    let mut result = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        if i + 1 < chars.len() && chars[i] == '\\' && chars[i + 1] == '_' {
-            let bar_end = (i + 2..chars.len().saturating_sub(1)).find(|&j| chars[j] == '\\' && chars[j + 1] == '_');
-            match bar_end {
-                Some(end) => {
-                    result.push_str("~{");
-                    result.extend(&chars[i + 2..end]);
-                    result.push('}');
-                    i = end + 2;
-                }
-                None => {
-                    result.push(chars[i]);
-                    i += 1;
-                }
-            }
-        } else if i + 1 < chars.len() && chars[i] == '\\' && chars[i + 1] == '\\' {
-            result.push('\\');
-            i += 2;
+    let mut result = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some((plain, escaped)) = rest.split_once('\\') {
+        result.push_str(plain);
+        if let Some((barred, after)) = escaped.strip_prefix('_').and_then(|barred| barred.split_once("\\_")) {
+            result.push_str("~{");
+            result.push_str(barred);
+            result.push('}');
+            rest = after;
         } else {
-            result.push(chars[i]);
-            i += 1;
+            result.push('\\');
+            rest = escaped.strip_prefix('\\').unwrap_or(escaped);
         }
     }
+    result.push_str(rest);
     result
 }
 
@@ -83,6 +72,10 @@ pub fn read_longs<const N: usize>(tok: &mut Tokenizer) -> [i64; N] {
     values
 }
 
+pub(super) fn read_ints<const N: usize>(tok: &mut Tokenizer) -> [i32; N] {
+    read_longs(tok).map(|value| value as i32)
+}
+
 pub fn parse_attributes(file: &TextFile, line_idx: &mut usize) -> Vec<Attr> {
     let mut attrs = Vec::new();
     while *line_idx < file.len() {
@@ -94,31 +87,16 @@ pub fn parse_attributes(file: &TextFile, line_idx: &mut usize) -> Vec<Attr> {
         if line.starts_with("T ") {
             let mut tok = Tokenizer::new(line);
             tok.skip();
-            let mut fields = [0i64; 8];
-            for field in &mut fields {
-                tok.next_long(field);
-            }
+            let [x, y, _color, size] = read_ints(&mut tok);
+            let [vis] = read_longs(&mut tok);
+            let [show_nv, angle, align] = read_ints(&mut tok);
             let mut num_lines = 1i64;
             tok.next_long(&mut num_lines);
-            let [x, y, _color, size, vis, show_nv, angle, align] = fields;
             *line_idx += 1;
             let content = next_lines(file, line_idx, num_lines).join("\n");
             if let Some((name, value)) = content.split_once('=') {
-                let mut value = value.to_string();
-                if value.chars().count() >= 2 && value.starts_with('"') && value.ends_with('"') {
-                    value = value[1..value.len() - 1].to_string();
-                }
-                attrs.push(Attr {
-                    name: name.to_string(),
-                    value,
-                    x: x as i32,
-                    y: y as i32,
-                    size: size as i32,
-                    angle: angle as i32,
-                    align: align as i32,
-                    visible: vis == 1,
-                    show_nv: show_nv as i32,
-                });
+                let value = value.strip_prefix('"').and_then(|value| value.strip_suffix('"')).unwrap_or(value);
+                attrs.push(Attr { name: name.to_owned(), value: value.to_owned(), x, y, size, angle, align, visible: vis == 1, show_nv });
             }
             continue;
         }
@@ -155,8 +133,13 @@ pub fn to_fill(fill_type: i64) -> Fill {
     Fill { kind, ..Fill::default() }
 }
 
-pub fn to_kicad_dist(mils: i32) -> i32 {
-    (i64::from(mils) * i64::from(MILS_TO_IU)) as i32
+pub fn to_kicad_dist(mils: impl Into<i64>) -> i32 {
+    mils.into().wrapping_mul(i64::from(MILS_TO_IU)) as i32
+}
+
+pub(super) fn on_circle(center: V2, radius: i32, degrees: i64) -> V2 {
+    let (sin, cos) = (degrees as f64).to_radians().sin_cos();
+    V2::new(center.x + ki_round(f64::from(radius) * cos), center.y - ki_round(f64::from(radius) * sin))
 }
 
 pub struct Pending {
@@ -276,8 +259,8 @@ impl SchIoGeda {
         }
     }
 
-    pub fn to_kicad(&self, geda_x: i32, geda_y: i32) -> V2 {
-        V2::new(to_kicad_dist(geda_x), to_kicad_dist(self.max_y - geda_y))
+    pub fn to_kicad(&self, geda_x: impl Into<i64>, geda_y: impl Into<i64>) -> V2 {
+        V2::new(to_kicad_dist(geda_x), to_kicad_dist(i64::from(self.max_y).wrapping_sub(geda_y.into())))
     }
 
     pub fn track_endpoint(&mut self, geda_x: i32, geda_y: i32) {
@@ -330,28 +313,17 @@ impl SchIoGeda {
         self.flush_pending_component();
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x, y, _selectable, angle, mirror] = read_longs::<5>(&mut tok);
-        let mut basename = if tok.has_more_tokens() { tok.next_token() } else { String::new() };
-        if let Some(rest) = basename.strip_prefix("EMBEDDED") {
-            basename = rest.to_string();
-        }
+        let [x, y, _selectable, angle, mirror] = read_ints(&mut tok);
+        let basename = tok.next_token();
+        let basename = basename.strip_prefix("EMBEDDED").unwrap_or(&basename).to_owned();
         let attrs = maybe_parse_attributes(file, line_idx);
-        self.pending = Some(Pending {
-            basename,
-            x: x as i32,
-            y: y as i32,
-            angle: angle as i32,
-            mirror: mirror as i32,
-            attrs,
-            embedded: false,
-            embedded_sym: None,
-        });
+        self.pending = Some(Pending { basename, x, y, angle, mirror, attrs, embedded: false, embedded_sym: None });
     }
 
     fn parse_net(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x1, y1, x2, y2] = read_longs::<4>(&mut tok).map(|v| v as i32);
+        let [x1, y1, x2, y2] = read_ints(&mut tok);
         let start = self.to_kicad(x1, y1);
         let end = self.to_kicad(x2, y2);
         self.append_line(LineLayer::Wire, start, end, Stroke::new(0, LineStyle::Default));
@@ -367,27 +339,20 @@ impl SchIoGeda {
     fn parse_bus(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x1, y1, x2, y2, _color] = read_longs::<5>(&mut tok).map(|v| v as i32);
-        let mut ripper_dir = 0i64;
-        if self.release_version > 20_020_825 {
-            tok.next_long(&mut ripper_dir);
-        }
+        let [x1, y1, x2, y2, _color] = read_ints(&mut tok);
+        let [ripper_dir] = if self.release_version > 20_020_825 { read_ints(&mut tok) } else { [0] };
         let start = self.to_kicad(x1, y1);
         let end = self.to_kicad(x2, y2);
         self.append_line(LineLayer::Bus, start, end, Stroke::new(0, LineStyle::Default));
-        self.bus_segments.push(BusSegment { start, end, ripper_dir: ripper_dir as i32 });
+        self.bus_segments.push(BusSegment { start, end, ripper_dir });
         maybe_parse_attributes(file, line_idx);
     }
 
     fn parse_pin(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x1, y1, x2, y2, _color] = read_longs::<5>(&mut tok).map(|v| v as i32);
-        let (mut _pin_type, mut which_end) = (0i64, 0i64);
-        if self.release_version > 20_020_825 {
-            tok.next_long(&mut _pin_type);
-            tok.next_long(&mut which_end);
-        }
+        let [x1, y1, x2, y2, _color] = read_ints(&mut tok);
+        let [_pin_type, which_end] = if self.release_version > 20_020_825 { read_longs(&mut tok) } else { [0; 2] };
         let start = self.to_kicad(x1, y1);
         let end = self.to_kicad(x2, y2);
         self.append_line(LineLayer::Wire, start, end, Stroke::new(0, LineStyle::Default));
@@ -482,11 +447,11 @@ impl SchIoGeda {
                 _ => format!("{name}={value}"),
             };
         }
-        let position = self.to_kicad(x as i32, y as i32);
+        let position = self.to_kicad(x, y);
         let mut text = Text::new(Kiid::random());
         text.text.text = content;
         text.text.pos = position;
-        let mut text_size = to_kicad_dist((size * 10) as i32);
+        let mut text_size = to_kicad_dist(size.wrapping_mul(10));
         if text_size < to_kicad_dist(10) {
             text_size = to_kicad_dist(10);
         }
@@ -514,39 +479,40 @@ impl SchIoGeda {
     fn parse_line(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x1, y1, x2, y2, _color] = read_longs::<5>(&mut tok).map(|v| v as i32);
-        let (mut width, mut dash_style) = (0i64, 0i64);
-        if self.release_version > 20_000_704 {
-            let [w, _cap, dash, _length, _space] = read_longs::<5>(&mut tok);
-            width = w;
-            dash_style = dash;
-        }
+        let [x1, y1, x2, y2, _color] = read_ints(&mut tok);
+        let (width, dash_style) = self.read_style(&mut tok);
         let start = self.to_kicad(x1, y1);
         let end = self.to_kicad(x2, y2);
-        self.append_line(LineLayer::Notes, start, end, Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style)));
+        self.append_line(LineLayer::Notes, start, end, Stroke::new(to_kicad_dist(width), to_line_style(dash_style)));
         maybe_parse_attributes(file, line_idx);
     }
 
-    fn read_style_and_fill(&self, tok: &mut Tokenizer) -> (i64, i64, i64) {
-        let (mut width, mut dash_style, mut fill_type) = (0i64, 0i64, 0i64);
-        if self.release_version > 20_000_704 {
-            let [w, _cap, dash, _length, _space, fill, _fill_width, _a1, _p1, _a2, _p2] = read_longs::<11>(tok);
-            width = w;
-            dash_style = dash;
-            fill_type = fill;
+    fn read_style(&self, tok: &mut Tokenizer) -> (i64, i64) {
+        if self.release_version <= 20_000_704 {
+            return (0, 0);
         }
-        (width, dash_style, fill_type)
+        let [width, _cap, dash, _length, _space] = read_longs(tok);
+        (width, dash)
+    }
+
+    fn read_style_and_fill(&self, tok: &mut Tokenizer) -> (i64, i64, i64) {
+        if self.release_version <= 20_000_704 {
+            return (0, 0, 0);
+        }
+        let (width, dash) = self.read_style(tok);
+        let [fill, _fill_width, _a1, _p1, _a2, _p2] = read_longs(tok);
+        (width, dash, fill)
     }
 
     fn parse_box(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x, y, w, h, _color] = read_longs::<5>(&mut tok).map(|v| v as i32);
+        let [x, y, w, h, _color] = read_ints(&mut tok);
         let (width, dash_style, fill_type) = self.read_style_and_fill(&mut tok);
         let mut rect = Shape::new(ShapeKind::Rectangle, Kiid::random());
         rect.start = self.to_kicad(x, y + h);
         rect.end = self.to_kicad(x + w, y);
-        rect.stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style));
+        rect.stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash_style));
         rect.fill = to_fill(fill_type);
         self.screen.items.push(SchItem::Shape(rect));
         maybe_parse_attributes(file, line_idx);
@@ -555,13 +521,13 @@ impl SchIoGeda {
     fn parse_circle(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [cx, cy, radius, _color] = read_longs::<4>(&mut tok).map(|v| v as i32);
+        let [cx, cy, radius, _color] = read_ints(&mut tok);
         let (width, dash_style, fill_type) = self.read_style_and_fill(&mut tok);
         let center = self.to_kicad(cx, cy);
         let mut circle = Shape::new(ShapeKind::Circle, Kiid::random());
         circle.start = center;
         circle.end = V2::new(center.x + to_kicad_dist(radius), center.y);
-        circle.stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style));
+        circle.stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash_style));
         circle.fill = to_fill(fill_type);
         self.screen.items.push(SchItem::Shape(circle));
         maybe_parse_attributes(file, line_idx);
@@ -571,23 +537,16 @@ impl SchIoGeda {
         let mut tok = Tokenizer::new(line);
         tok.skip();
         let [cx, cy, radius, start_angle, sweep_angle, _color] = read_longs::<6>(&mut tok);
-        let (mut width, mut dash_style) = (0i64, 0i64);
-        if self.release_version > 20_000_704 {
-            let [w, _cap, dash, _length, _space] = read_longs::<5>(&mut tok);
-            width = w;
-            dash_style = dash;
-        }
-        let center = self.to_kicad(cx as i32, cy as i32);
-        let r = to_kicad_dist(radius as i32);
-        let start_rad = (start_angle as f64).to_radians();
-        let end_rad = ((start_angle + sweep_angle) as f64).to_radians();
-        let arc_start = V2::new(center.x + ki_round(f64::from(r) * start_rad.cos()), center.y - ki_round(f64::from(r) * start_rad.sin()));
-        let arc_end = V2::new(center.x + ki_round(f64::from(r) * end_rad.cos()), center.y - ki_round(f64::from(r) * end_rad.sin()));
+        let (width, dash_style) = self.read_style(&mut tok);
+        let center = self.to_kicad(cx, cy);
+        let r = to_kicad_dist(radius);
+        let arc_start = on_circle(center, r, start_angle);
+        let arc_end = on_circle(center, r, start_angle + sweep_angle);
         let mut arc = Shape::new(ShapeKind::Arc, Kiid::random());
         arc.arc_center = center;
         arc.start = arc_end;
         arc.end = arc_start;
-        arc.stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style));
+        arc.stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash_style));
         self.screen.items.push(SchItem::Shape(arc));
         maybe_parse_attributes(file, line_idx);
     }
@@ -597,23 +556,23 @@ impl SchIoGeda {
         tok.skip();
         let [_color, width, _cap, dash_style, _length, _space, _fill, _fill_width, _a1, _p1, _a2, _p2, num_lines] = read_longs::<13>(&mut tok);
         let path_data = path_tokens(file, line_idx, num_lines);
-        let stroke = Stroke::new(to_kicad_dist(width as i32), to_line_style(dash_style));
+        let stroke = Stroke::new(to_kicad_dist(width), to_line_style(dash_style));
         let mut start_point = V2::ZERO;
         let mut current = V2::ZERO;
-        let relative = |current: V2, dx: i64, dy: i64| current + V2::new(to_kicad_dist(dx as i32), -to_kicad_dist(dy as i32));
+        let relative = |current: V2, dx: i64, dy: i64| current + sym_point(dx, dy);
         let mut path_tok = Tokenizer::with_delimiters(&path_data, " ,\t");
         while path_tok.has_more_tokens() {
             let token = path_tok.next_token();
             match token.as_str() {
                 "M" | "m" => {
                     if let Some([px, py]) = take_numbers::<2>(&mut path_tok) {
-                        current = if token == "M" { self.to_kicad(px as i32, py as i32) } else { relative(current, px, py) };
+                        current = if token == "M" { self.to_kicad(px, py) } else { relative(current, px, py) };
                         start_point = current;
                     }
                 }
                 "L" | "l" => {
                     if let Some([px, py]) = take_numbers::<2>(&mut path_tok) {
-                        let point = if token == "L" { self.to_kicad(px as i32, py as i32) } else { relative(current, px, py) };
+                        let point = if token == "L" { self.to_kicad(px, py) } else { relative(current, px, py) };
                         self.append_line(LineLayer::Notes, current, point, stroke);
                         current = point;
                     }
@@ -622,9 +581,9 @@ impl SchIoGeda {
                     if let Some([cx1, cy1, cx2, cy2, px, py]) = take_numbers::<6>(&mut path_tok) {
                         let (cp1, cp2, end_point) = if token == "C" {
                             (
-                                self.to_kicad(cx1 as i32, cy1 as i32),
-                                self.to_kicad(cx2 as i32, cy2 as i32),
-                                self.to_kicad(px as i32, py as i32),
+                                self.to_kicad(cx1, cy1),
+                                self.to_kicad(cx2, cy2),
+                                self.to_kicad(px, py),
                             )
                         } else {
                             (relative(current, cx1, cy1), relative(current, cx2, cy2), relative(current, px, py))
@@ -654,7 +613,8 @@ impl SchIoGeda {
     fn parse_picture(&mut self, line: &str, file: &TextFile, line_idx: &mut usize) {
         let mut tok = Tokenizer::new(line);
         tok.skip();
-        let [x, y, w, h, angle, mirror, embedded] = read_longs::<7>(&mut tok);
+        let [x, y, w, h] = read_ints(&mut tok);
+        let [angle, mirror, embedded] = read_longs(&mut tok);
         let mut filename = String::new();
         if *line_idx < file.len() {
             filename = trim_both(file.line(*line_idx)).to_string();
@@ -683,7 +643,6 @@ impl SchIoGeda {
         }
         let Some(data) = data.and_then(crate::sch::bitmap_base::read_image) else { return };
         let Some(pixels) = crate::sch::bounding_box::png_size(&data) else { return };
-        let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
         let center = self.to_kicad(x + w / 2, y + h / 2);
         let target_width = to_kicad_dist(w);
         let ppi = crate::sch::items::png_ppi(&data);
@@ -721,10 +680,10 @@ impl SchIoGeda {
         self.power_counter = 0;
 
         let Some(file) = TextFile::open(file_name) else {
-            return Err(IoError(format!("Cannot open file '{}'.", file_name.display())));
+            return Err(IoError::new(format!("Cannot open file '{}'.", file_name.display())));
         };
         if file.len() == 0 {
-            return Err(IoError(format!("File '{}' is empty.", file_name.display())));
+            return Err(IoError::new(format!("File '{}' is empty.", file_name.display())));
         }
         self.scan_max_y(&file);
         self.max_y += 1000;
@@ -733,7 +692,7 @@ impl SchIoGeda {
         let first_line = file.line(line_idx).to_string();
         line_idx += 1;
         if !self.parse_version_line(&first_line) {
-            return Err(IoError(format!("File '{}' is not a valid gEDA schematic.", file_name.display())));
+            return Err(IoError::new(format!("File '{}' is not a valid gEDA schematic.", file_name.display())));
         }
         while line_idx < file.len() {
             let line = file.line(line_idx).to_string();
@@ -765,93 +724,73 @@ impl SchIoGeda {
     }
 
     fn scan_max_y(&mut self, file: &TextFile) {
-        let mut i = 0;
-        while i < file.len() {
-            let line = file.line(i);
-            let kind = line.chars().next().unwrap_or('\0');
-            if kind == '[' {
-                i += 1;
-                while i < file.len() {
-                    if trim_right(file.line(i)) == "]" {
-                        break;
-                    }
-                    i += 1;
+        let mut lines = file.lines.iter();
+        while let Some(line) = lines.next() {
+            let mut tok = Tokenizer::new(line);
+            match line.chars().next() {
+                Some('[') => {
+                    lines.by_ref().find(|line| trim_right(line) == "]");
                 }
-                i += 1;
-                continue;
-            }
-            if matches!(kind, 'C' | 'N' | 'U' | 'T' | 'L' | 'B' | 'V' | 'A' | 'P' | 'G') {
-                let mut tok = Tokenizer::new(line);
-                tok.skip();
-                let mut val = 0i64;
-                tok.skip();
-                if tok.has_more_tokens() {
-                    tok.next_long(&mut val);
-                    self.max_y = self.max_y.max(val as i32);
-                }
-                if matches!(kind, 'N' | 'U' | 'L' | 'P') {
+                Some(kind @ ('C' | 'N' | 'U' | 'T' | 'L' | 'B' | 'V' | 'A' | 'P' | 'G')) => {
                     tok.skip();
-                    if tok.has_more_tokens() {
-                        tok.next_long(&mut val);
-                        self.max_y = self.max_y.max(val as i32);
-                    }
-                }
-                if kind == 'B' {
-                    let (mut bw, mut bh) = (0i64, 0i64);
-                    tok.next_long(&mut bw);
-                    tok.next_long(&mut bh);
-                    let top = val + bh;
-                    if top > i64::from(self.max_y) {
-                        self.max_y = top as i32;
-                    }
-                }
-                if matches!(kind, 'V' | 'A') {
-                    let mut radius = 0i64;
-                    tok.next_long(&mut radius);
-                    let extent = val + radius;
-                    if extent > i64::from(self.max_y) {
-                        self.max_y = extent as i32;
-                    }
-                }
-                if kind == 'T' {
-                    let mut num_text_lines = 1i64;
-                    for _ in 0..6 {
-                        tok.skip();
-                    }
-                    tok.next_long(&mut num_text_lines);
-                    i += num_text_lines as usize;
-                }
-            } else if kind == 'H' {
-                let mut tok = Tokenizer::new(line);
-                tok.skip();
-                let mut num_lines = 0i64;
-                for _ in 0..12 {
                     tok.skip();
-                }
-                tok.next_long(&mut num_lines);
-                let mut j = 0;
-                while j < num_lines && i + 1 < file.len() {
-                    i += 1;
-                    let path_line = file.line(i);
-                    let mut path_tok = Tokenizer::with_delimiters(path_line, " ,\t");
-                    let mut next_is_y = false;
-                    while path_tok.has_more_tokens() {
-                        let token = path_tok.next_token();
-                        if token.chars().count() == 1 && token.chars().all(|c| c.is_alphabetic()) {
-                            next_is_y = false;
-                            continue;
+                    let [y] = read_longs(&mut tok);
+                    self.max_y = self.max_y.max(y as i32);
+                    match kind {
+                        'N' | 'U' | 'L' | 'P' => {
+                            tok.skip();
+                            let [y] = read_ints(&mut tok);
+                            self.max_y = self.max_y.max(y);
                         }
-                        if let Some(value) = to_long(&token) {
-                            if next_is_y && value > i64::from(self.max_y) {
-                                self.max_y = value as i32;
-                            }
-                            next_is_y = !next_is_y;
+                        'B' => {
+                            let [_width, height] = read_longs(&mut tok);
+                            self.raise_max_y(y + height);
                         }
+                        'V' | 'A' => {
+                            let [radius] = read_longs(&mut tok);
+                            self.raise_max_y(y + radius);
+                        }
+                        'T' => {
+                            (0..6).for_each(|_| tok.skip());
+                            let mut num_lines = 1;
+                            tok.next_long(&mut num_lines);
+                            lines.by_ref().take(usize::try_from(num_lines).unwrap_or(0)).for_each(drop);
+                        }
+                        _ => {}
                     }
-                    j += 1;
                 }
+                Some('H') => {
+                    (0..13).for_each(|_| tok.skip());
+                    let [num_lines] = read_longs(&mut tok);
+                    for path in lines.by_ref().take(usize::try_from(num_lines).unwrap_or(0)) {
+                        self.scan_path(path);
+                    }
+                }
+                _ => {}
             }
-            i += 1;
+        }
+    }
+
+    fn scan_path(&mut self, path: &str) {
+        let mut tok = Tokenizer::with_delimiters(path, " ,\t");
+        let mut next_is_y = false;
+        while tok.has_more_tokens() {
+            let token = tok.next_token();
+            let mut chars = token.chars();
+            if chars.next().is_some_and(char::is_alphabetic) && chars.next().is_none() {
+                next_is_y = false;
+            } else if let Some(value) = to_long(&token) {
+                if next_is_y {
+                    self.raise_max_y(value);
+                }
+                next_is_y = !next_is_y;
+            }
+        }
+    }
+
+    fn raise_max_y(&mut self, y: i64) {
+        if y > i64::from(self.max_y) {
+            self.max_y = y as i32;
         }
     }
 

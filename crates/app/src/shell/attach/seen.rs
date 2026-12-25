@@ -92,6 +92,6 @@ mod tests {
         let sheet = parsed(&mut s);
         assert_eq!((&sheet["shown"], &sheet["sheet"]), (&json!("schematic"), &json!("1")));
         assert!(sheet.get("selection").is_none() && sheet.get("side").is_none(), "{sheet}");
-        std::fs::remove_dir_all(project.parent().unwrap()).unwrap();
+        kelvin_engine::fs_retry::remove_dir_all(project.parent().unwrap()).unwrap();
     }
 }

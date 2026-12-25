@@ -69,7 +69,7 @@ pub fn load_step(path: &Path) -> Result<Scene, StepError> {
     load_text(&String::from_utf8_lossy(&bytes))
 }
 
-fn load_text(text: &str) -> Result<Scene, StepError> {
+pub fn load_text(text: &str) -> Result<Scene, StepError> {
     catch_unwind(AssertUnwindSafe(|| build(text))).unwrap_or(Err(StepError::Geometry))
 }
 

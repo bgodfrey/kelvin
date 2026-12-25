@@ -2,10 +2,14 @@
 
 mod assemble;
 mod edit;
+mod near;
 mod query;
+
+pub(in crate::router) use query::SidesSeen;
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use crate::geom::shape::Shape;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -115,6 +119,7 @@ pub struct CollisionSearchOptions<'f> {
     pub limit_count: i32,
     pub kind_mask: i32,
     pub use_clearance_epsilon: bool,
+    pub rounding: i32,
     pub filter: Option<ItemFilter<'f>>,
     pub layer: i32,
 }
@@ -128,6 +133,7 @@ impl Default for CollisionSearchOptions<'_> {
             limit_count: -1,
             kind_mask: -1,
             use_clearance_epsilon: true,
+            rounding: 0,
             filter: None,
             layer: -1,
         }
@@ -185,6 +191,10 @@ pub trait RuleResolver {
         0
     }
 
+    fn clearance_ceiling(&self) -> Option<i32> {
+        None
+    }
+
     fn hull_cache(
         &self,
         item: ItemRef<'_>,
@@ -192,8 +202,8 @@ pub trait RuleResolver {
         walkaround_thickness: i32,
         layer: i32,
         iface: Option<&dyn RouterIface>,
-    ) -> ShapeLineChain {
-        item.hull(clearance, walkaround_thickness, layer, iface)
+    ) -> Rc<ShapeLineChain> {
+        Rc::new(item.hull(clearance, walkaround_thickness, layer, iface))
     }
 }
 
@@ -245,6 +255,7 @@ pub struct World<'r> {
     rule_resolver: Option<&'r dyn RuleResolver>,
     iface: Option<&'r dyn RouterIface>,
     next_uid: UniqId,
+    near: near::Near,
 }
 
 fn slot_item(items: &[Option<Slot>], id: ItemId) -> Option<ItemRef<'_>> {
@@ -271,10 +282,12 @@ impl<'r> World<'r> {
             rule_resolver: None,
             iface: None,
             next_uid: 1,
+            near: near::Near::default(),
         }
     }
 
     pub fn set_rule_resolver(&mut self, resolver: &'r dyn RuleResolver) {
+        self.near.forget_at(World::ROOT);
         self.rule_resolver = Some(resolver);
     }
 
@@ -388,12 +401,14 @@ impl<'r> World<'r> {
     }
 
     fn index_add(&mut self, node: NodeId, id: ItemId) {
+        self.near.forget_at(node);
         let World { items, nodes, .. } = self;
         let item = slot_item(items, id).expect("item was released");
         nodes[node.0 as usize].as_mut().expect("node was released").index.add(item);
     }
 
     fn index_remove(&mut self, node: NodeId, id: ItemId) {
+        self.near.forget_at(node);
         let World { items, nodes, .. } = self;
         let item = slot_item(items, id).expect("item was released");
         nodes[node.0 as usize].as_mut().expect("node was released").index.remove(item);
@@ -426,6 +441,7 @@ impl<'r> World<'r> {
     }
 
     pub fn set_max_clearance(&mut self, node: NodeId, clearance: i32) {
+        self.near.forget_at(node);
         self.node_mut(node).max_clearance = clearance;
     }
 

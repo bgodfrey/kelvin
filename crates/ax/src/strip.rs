@@ -244,8 +244,8 @@ pub fn preview(engine: &Engine, shown: &Preview) -> Option<Vec<u8>> {
                     canvas.polygon(&points, color, alpha);
                 }
                 let width = (*width as f64 * scale).max(1.4);
-                for pair in points.windows(2) {
-                    canvas.line(pair[0], pair[1], width, color);
+                for &[a, b] in points.array_windows() {
+                    canvas.line(a, b, width, color);
                 }
                 if *closed && points.len() > 2 {
                     canvas.line(points[points.len() - 1], points[0], width, color);

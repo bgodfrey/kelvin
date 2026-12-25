@@ -34,6 +34,7 @@ mod render;
 mod sweep;
 mod tessmono;
 
+use crate::geom::xyz::dot;
 use mesh::{EId, Mesh, NONE, V_HEAD};
 
 pub const MAX_COORD: f64 = 1.0e150;
@@ -109,10 +110,6 @@ fn long_axis(v: [f64; 3]) -> usize {
         i = 2;
     }
     i
-}
-
-fn dot(u: [f64; 3], v: [f64; 3]) -> f64 {
-    u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
 }
 
 fn project_polygon(mesh: &mut Mesh, norm: [f64; 3]) {

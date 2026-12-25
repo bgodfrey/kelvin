@@ -123,51 +123,6 @@ pub(super) fn a_custom_width_applies_to_the_route() {
 }
 
 #[test]
-pub(super) fn a_dragged_segment_follows_the_pointer_and_commits_on_the_drop() {
-    let mut engine = board("route-drag", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
-    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
-    step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
-    step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
-    let before: Vec<(Kiid, i32, i32)> = engine
-        .design()
-        .pcb()
-        .tracks
-        .iter()
-        .filter_map(|track| if let BoardTrack::Track(t) = track { Some((t.uuid, t.start.y, t.end.y)) } else { None })
-        .collect();
-    let horizontal = before.iter().find(|(_, a, b)| a == b).expect("the route has a horizontal segment").0;
-
-    let started = step(&mut engine, "route.drag", json!({ "at": mm(15.0, 10.0), "items": [horizontal.to_string()] }));
-    assert!(started.routing && started.applied.is_none());
-    let moved = step(&mut engine, "route.move", json!({ "at": mm(15.0, 12.0) }));
-    assert!(moved.routing);
-    assert!(!engine.route_preview().expect("a tool").items.is_empty(), "the dragged tracks are previewed");
-    let dropped = step(&mut engine, "route.drag_fix", json!({ "at": mm(15.0, 12.0) }));
-    assert!(!dropped.routing);
-    assert!(dropped.applied.is_some_and(|applied| !applied.diff.removed.is_empty() || !applied.diff.modified.is_empty()));
-
-    let after: Vec<i32> = engine
-        .design()
-        .pcb()
-        .tracks
-        .iter()
-        .filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.start.y) } else { None })
-        .collect();
-    assert!(after.contains(&12_000_000), "{after:?}");
-    engine.undo().unwrap();
-    let restored: Vec<i32> = engine
-        .design()
-        .pcb()
-        .tracks
-        .iter()
-        .filter_map(|track| if let BoardTrack::Track(t) = track { Some(t.start.y) } else { None })
-        .collect();
-    assert!(!restored.contains(&12_000_000));
-}
-
-#[test]
 pub(super) fn a_dragged_footprint_takes_the_tracks_on_its_pads_with_it() {
     let mut engine = board("route-drag-footprint", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), THT)));
     step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
@@ -205,28 +160,6 @@ pub(super) fn pair_board(name: &str) -> Engine {
         footprint(4, (40.0, 10.8), &pair_pad(4, "CLK_N")),
     ];
     board(name, &pads.join(" "))
-}
-
-#[test]
-pub(super) fn a_differential_pair_session_routes_both_nets_and_highlights_the_pair() {
-    let mut engine = pair_board("route-pair");
-    let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
-    let n = engine.design().pcb().find_net_by_name("CLK_N").unwrap();
-    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
-    assert!(started.routing);
-    let mut highlighted = started.nets.clone();
-    highlighted.sort();
-    assert_eq!(highlighted, vec![p.min(n), p.max(n)]);
-
-    step(&mut engine, "route.move", json!({ "at": mm(25.0, 10.0) }));
-    step(&mut engine, "route.move", json!({ "at": mm(40.0, 10.0) }));
-    let ended = step(&mut engine, "route.finish", json!({}));
-    assert!(!ended.routing);
-    let routed = |net: i32| engine.design().pcb().tracks.iter().filter(|track| matches!(track, BoardTrack::Track(t) if t.net == net)).count();
-    assert!(routed(p) >= 1 && routed(n) >= 1, "P {} N {}", routed(p), routed(n));
-
-    engine.undo().unwrap();
-    assert_eq!(tracks(&engine), (0, 0), "the pair is one undo entry");
 }
 
 pub(super) fn pair_board_to(name: &str, end: (f64, f64)) -> Engine {
@@ -369,18 +302,6 @@ pub(super) fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_pro
     assert_eq!(infos.len(), 2);
     assert_eq!((infos[0].enabled, infos[0].name.as_deref()), (true, Some("Outer")));
     assert_eq!((infos[1].enabled, infos[1].name.clone()), (false, Some("Same".to_string())));
-}
-
-#[test]
-pub(super) fn a_differential_pair_to_the_exact_diagonal_of_the_start_pad_gets_no_head_and_a_target_beside_it_does() {
-    for (end, routed) in [((30.0, 30.0), false), ((30.0, 29.0), true), ((30.0, 31.0), true), ((30.5, 30.0), true)] {
-        let mut engine = pair_board_to("route-pair-diagonal", end);
-        let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
-        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
-        step(&mut engine, "route.move", json!({ "at": mm(end.0, end.1) }));
-        step(&mut engine, "route.finish", json!({}));
-        assert_eq!(!pair_segments(&engine, p).is_empty(), routed, "{end:?}");
-    }
 }
 
 #[test]

@@ -136,7 +136,7 @@ impl EdgeTree {
         bbox.inflate_by(clearance);
         self.entries.push((edge, shape));
         let index = (self.entries.len() - 1) as u32;
-        self.trees.entry(layer).or_insert_with(RTree::new).insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], index);
+        self.trees.entry(layer).or_default().insert([bbox.x(), bbox.y()], [bbox.right(), bbox.bottom()], index);
     }
 
     fn reaches(&self, bbox: &Box2I, layer: PcbLayerId, clearance: i32) -> bool {
@@ -250,11 +250,11 @@ impl EdgeClearance<'_, '_> {
                 let mut violation = self.run.item(code, &[source, item], pos, shape_layer);
                 if min_clearance > 0 {
                     let detail =
-                        self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), min_clearance as f64, actual as f64);
+                        self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), f64::from(min_clearance), f64::from(actual));
                     violation.set_error_detail(&detail);
                 }
                 violation.rule = self.run.violating_rule(&constraint);
-                let edge_shape = if source.kicad_type(pcb) == PCB_PAD_T { board.effective_shape(source, shape_layer) } else { shape.clone() };
+                let edge_shape = if source.kicad_type(pcb) == PCB_PAD_T { board.effective_shape(source, shape_layer) } else { shape };
                 let item_effective = board.effective_shape(item, shape_layer);
                 violation.path = DrcRun::two_shape_path(pos, edge_shape.as_ref(), item_effective.as_ref(), actual);
                 self.run.report_violation(violation);
@@ -294,7 +294,7 @@ impl EdgeClearance<'_, '_> {
         let item_pos = self.item_center(item);
         let squared = |p: V2| {
             let d = p - item_pos;
-            d.x as i64 * d.x as i64 + d.y as i64 * d.y as i64
+            i64::from(d.x) * i64::from(d.x) + i64::from(d.y) * i64::from(d.y)
         };
         let mut nearest_edge_pt = outline.coutline(0).nearest_point(item_pos, false);
         for outline_idx in 1..outline.outline_count() {
@@ -318,7 +318,7 @@ impl EdgeClearance<'_, '_> {
             let layer = item.layer(board.board);
             let mut violation = self.run.item(DrcCode::SilkEdgeClearance, &[source, item], nearest_edge_pt, layer);
             if min_clearance > 0 {
-                let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), min_clearance as f64, 0.0);
+                let detail = self.run.format_msg(CLEARANCE_FORMAT, &constraint.name(self.run.engine), f64::from(min_clearance), 0.0);
                 violation.set_error_detail(&detail);
             }
             violation.rule = self.run.violating_rule(&constraint);
@@ -423,9 +423,9 @@ pub(crate) fn collect_edges(board: &ExprBoard, max_error: i32) -> Vec<Edge> {
             edges.push(Edge { source: item, shape: effective, parts });
         }
     }
-    for (f, fp) in pcb.footprints.iter().enumerate() {
-        for (p, pad) in fp.pads.iter().enumerate() {
-            let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
+    for (f, fp) in (0..).zip(pcb.footprints.iter()) {
+        for (p, pad) in (0..).zip(fp.pads.iter()) {
+            let item = ItemId::Pad { footprint: f, pad: p };
             if pad.attribute == PadAttrib::Npth && has_hole(pcb, item) && pad.padstack.drill.size.x != pad.padstack.drill.size.y {
                 let mut parts: Vec<(Shape, PcbLayerId)> = subshapes(&board.effective_shape(item, EDGE_CUTS)).into_iter().map(|subshape| (subshape, EDGE_CUTS)).collect();
                 if let Some(hole) = board.effective_hole_shape(item) {
@@ -570,7 +570,7 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
     let layers_to_test: Vec<PcbLayerId> = match item.view(pcb) {
         ItemRef::Pad(pad) => pad.padstack.unique_layers(),
         ItemRef::Via(via) => via.padstack.unique_layers(),
-        ItemRef::Zone(zone) => zone.layers.seq(),
+        ItemRef::Zone(zone) => zone.layers.seq().collect(),
         _ => vec![UNDEFINED_LAYER],
     };
     let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);

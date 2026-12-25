@@ -196,7 +196,7 @@ impl State {
                     super::workspace::shared::ask(self);
                     false
                 } else {
-                    self.show_save_failed(&error.to_string());
+                    self.show_save_failed(&error);
                     false
                 }
             }
@@ -259,6 +259,7 @@ impl State {
             self.written(written);
         }
         eprintln!("kelvin: save failed: {error}");
+        crate::usage::seen(self, kelvin_engine::usage::Seen::Failed(kelvin_engine::usage::Fault::Save));
         super::confirm::display_save_error(self, &failure_message(&error, written));
     }
 
@@ -405,6 +406,13 @@ mod tests {
         directory
     }
 
+    fn one_sheet(name: &str) -> PathBuf {
+        let directory = crate::test_ref::scratch(&format!("saving-{name}"));
+        std::fs::write(directory.join("pic_programmer.kicad_pro"), "{}").unwrap();
+        std::fs::write(directory.join(SCHEMATIC), "(kicad_sch (version 20250114) (generator \"eeschema\") (uuid \"11111111-1111-4111-8111-111111111111\") (paper \"A4\") (lib_symbols)\n)\n").unwrap();
+        directory
+    }
+
     fn retitle(s: &mut State, title: &str) {
         let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
         s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
@@ -516,17 +524,13 @@ mod tests {
 
     #[test]
     fn a_second_ctrl_s_during_a_save_returns_at_once_and_saves_again_when_the_first_ends() {
-        let directory = copied("again");
+        let directory = one_sheet("again");
         let mut s = State::blank();
         s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
         s.waker = Some(Arc::new(|| {}));
         s.first_frame = true;
         s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
-        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(1500)));
-        let retitle = |s: &mut State, title: &str| {
-            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
-            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
-        };
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(400)));
         retitle(&mut s, "first of two");
         s.save();
         retitle(&mut s, "second of two");
@@ -544,17 +548,13 @@ mod tests {
 
     #[test]
     fn a_queued_second_save_is_not_lost_when_an_edit_holds_the_engine_as_the_first_ends() {
-        let directory = copied("again-away");
+        let directory = one_sheet("again-away");
         let mut s = State::blank();
         s.open_for_test(&directory.join("pic_programmer.kicad_pro"));
         s.waker = Some(Arc::new(|| {}));
         s.first_frame = true;
         s.engine.as_mut().unwrap().backup_before_first_save().unwrap();
-        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(500)));
-        let retitle = |s: &mut State, title: &str| {
-            let call = kelvin_engine::core::Call { command: "schematic.set_page_settings".into(), args: serde_json::json!({ "title": title }) };
-            s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
-        };
+        s.autosave.writer().queue(|| std::thread::sleep(Duration::from_millis(200)));
         retitle(&mut s, "first of two");
         s.save();
         retitle(&mut s, "kept while away");

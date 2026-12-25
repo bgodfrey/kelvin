@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/altium_pcb.cpp: the Pads6 and Vias6 streams.
 
+use crate::io_error::IoError;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::V2;
 use crate::pcb::export::Severity;
@@ -16,7 +17,6 @@ use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::*;
 use super::parser_pcb_records::{APad6, AVia6};
 use super::pcb::*;
-use super::AltiumError;
 
 const RECT_CHAMFER_ALL: i32 = 15;
 
@@ -54,7 +54,7 @@ fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altiu
     let entry = elem
         .size_and_shape
         .as_deref()
-        .filter(|_| altium_idx >= 0 && altium_idx < ALTIUM_PADSTACK_IDX_COUNT)
+        .filter(|_| (0..ALTIUM_PADSTACK_IDX_COUNT).contains(&altium_idx))
         .map(|sizes| (sizes, altium_idx as usize));
     ps.set_size(size, layer);
     if let Some((sizes, idx)) = entry && elem.holesize != 0 {
@@ -66,7 +66,7 @@ fn set_copper_geometry(ps: &mut Padstack, elem: &APad6, layer: PcbLayerId, altiu
         pad_shape::CIRCLE => match entry {
             Some((sizes, idx)) if sizes.alt_shape[idx] == pad_shape_alt::ROUNDRECT => {
                 props.shape = PadShape::RoundRect;
-                props.round_rect_radius_ratio = sizes.cornerradius[idx] as f64 / 200.0;
+                props.round_rect_radius_ratio = f64::from(sizes.cornerradius[idx]) / 200.0;
             }
             _ if size.x == size.y => props.shape = PadShape::Circle,
             _ => props.shape = PadShape::Oval,
@@ -113,7 +113,7 @@ fn helper_parse_pad6_non_copper(elem: &APad6, layer: PcbLayerId, max_error: i32)
         pad_shape::CIRCLE => {
             let roundrect = elem.size_and_shape.as_deref().filter(|sizes| sizes.alt_shape[0] == pad_shape_alt::ROUNDRECT);
             if let Some(sizes) = roundrect {
-                let cornerradius = sizes.cornerradius[0] as i32;
+                let cornerradius = i32::from(sizes.cornerradius[0]);
                 let offset = (size.x.min(size.y) * cornerradius) / 200;
                 shape.set_layer(layer);
                 shape.base.stroke = Stroke::new(offset * 2, LineStyle::Solid);
@@ -187,7 +187,7 @@ impl AltiumPcb<'_> {
         if self.has_board { Lset::all_cu().and(self.board.enabled_layers) } else { Lset::all_cu() }
     }
 
-    pub(super) fn parse_pads6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_pads6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = APad6::read(reader, &mut self.log)?;
             self.drain_log();
@@ -201,7 +201,7 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Pads6")
     }
 
-    fn convert_pads6_to_board_item(&mut self, elem: &APad6) -> Result<(), AltiumError> {
+    fn convert_pads6_to_board_item(&mut self, elem: &APad6) -> Result<(), IoError> {
         if !is_pad_on_copper(elem) {
             let layer = self.non_copper_pad_layer(elem, None);
             self.board.drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer, self.board.design.max_error)));
@@ -214,15 +214,15 @@ impl AltiumPcb<'_> {
         self.convert_pads6_to_footprint_item_on_copper(self.board.footprints.len() - 1, elem)
     }
 
-    pub(super) fn convert_vias6_to_footprint_item(&mut self, footprint: usize, elem: &AVia6) -> Result<usize, AltiumError> {
+    pub(super) fn convert_vias6_to_footprint_item(&mut self, footprint: usize, elem: &AVia6) -> Result<usize, IoError> {
         let fp_pos = self.board.footprints[footprint].pos;
         let mut pad = Pad::new(fp_pos, self.copper_layer_count());
         pad.number.clear();
         pad.net = self.get_net_code(elem.net)?;
         pad.pos = elem.position;
-        let diameter = elem.diameter as i32;
+        let diameter = elem.diameter;
         pad.padstack.set_size(V2::new(diameter, diameter), F_CU);
-        pad.padstack.drill.size = V2::new(elem.holesize as i32, elem.holesize as i32);
+        pad.padstack.drill.size = V2::new(elem.holesize, elem.holesize);
         pad.padstack.drill.shape = DrillShape::Circle;
         pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Circle;
         pad.set_attribute(PadAttrib::Pth);
@@ -235,15 +235,15 @@ impl AltiumPcb<'_> {
             pad_mode::SIMPLE => pad.padstack.mode = PadstackMode::Normal,
             pad_mode::TOP_MIDDLE_BOTTOM => {
                 pad.padstack.mode = PadstackMode::FrontInnerBack;
-                circle(&mut pad.padstack, F_CU, elem.diameter_by_layer[ALTIUM_TOP_PADSTACK_IDX] as i32);
-                circle(&mut pad.padstack, INNER_LAYERS, elem.diameter_by_layer[ALTIUM_MID1_PADSTACK_IDX] as i32);
-                circle(&mut pad.padstack, B_CU, elem.diameter_by_layer[ALTIUM_BOTTOM_PADSTACK_IDX] as i32);
+                circle(&mut pad.padstack, F_CU, elem.diameter_by_layer[ALTIUM_TOP_PADSTACK_IDX]);
+                circle(&mut pad.padstack, INNER_LAYERS, elem.diameter_by_layer[ALTIUM_MID1_PADSTACK_IDX]);
+                circle(&mut pad.padstack, B_CU, elem.diameter_by_layer[ALTIUM_BOTTOM_PADSTACK_IDX]);
             }
             _ => {
                 pad.padstack.mode = PadstackMode::Custom;
                 for layer in self.board_copper_layers().seq() {
                     let idx = self.helper_get_padstack_layer_index(layer);
-                    let d = if idx < 0 { diameter } else { elem.diameter_by_layer[idx as usize] as i32 };
+                    let d = if idx < 0 { diameter } else { elem.diameter_by_layer[idx as usize] };
                     circle(&mut pad.padstack, layer, d);
                 }
             }
@@ -280,7 +280,7 @@ impl AltiumPcb<'_> {
         Ok(pads.len() - 1)
     }
 
-    pub(super) fn convert_pads6_to_footprint_item(&mut self, footprint: usize, elem: &APad6) -> Result<(), AltiumError> {
+    pub(super) fn convert_pads6_to_footprint_item(&mut self, footprint: usize, elem: &APad6) -> Result<(), IoError> {
         if !is_pad_on_copper(elem) {
             let layer = self.non_copper_pad_layer(elem, Some(footprint));
             self.board.footprints[footprint].drawings.push(Drawing::Shape(helper_parse_pad6_non_copper(elem, layer, self.board.design.max_error)));
@@ -289,7 +289,7 @@ impl AltiumPcb<'_> {
         self.convert_pads6_to_footprint_item_on_copper(footprint, elem)
     }
 
-    fn convert_pads6_to_footprint_item_on_copper(&mut self, footprint: usize, elem: &APad6) -> Result<(), AltiumError> {
+    fn convert_pads6_to_footprint_item_on_copper(&mut self, footprint: usize, elem: &APad6) -> Result<(), IoError> {
         let fp_pos = self.board.footprints[footprint].pos;
         let mut pad = Pad::new(fp_pos, self.copper_layer_count());
         pad.number = elem.name.clone();
@@ -305,7 +305,7 @@ impl AltiumPcb<'_> {
                 self.report(format!("{prefix} pad {} is not marked as multilayer, but is a TH pad.", elem.name), Severity::Error);
             }
             pad.set_attribute(if elem.plated { PadAttrib::Pth } else { PadAttrib::Npth });
-            let hole = V2::new(elem.holesize as i32, elem.holesize as i32);
+            let hole = V2::new(elem.holesize, elem.holesize);
             match elem.size_and_shape.as_deref() {
                 Some(sizes) if sizes.holeshape == pad_hole_shape::SLOT => {
                     pad.padstack.drill.shape = DrillShape::Oblong;
@@ -392,7 +392,7 @@ impl AltiumPcb<'_> {
         ECO1_USER
     }
 
-    pub(super) fn parse_vias6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_vias6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AVia6::read(reader)?;
             let component = elem.component as usize;
@@ -409,10 +409,10 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Vias6")
     }
 
-    pub(super) fn convert_vias6_to_board_item(&mut self, elem: &AVia6) -> Result<(), AltiumError> {
+    pub(super) fn convert_vias6_to_board_item(&mut self, elem: &AVia6) -> Result<(), IoError> {
         let mut via = Via::new();
         via.pos = elem.position;
-        via.padstack.drill.size = V2::new(elem.holesize as i32, elem.holesize as i32);
+        via.padstack.drill.size = V2::new(elem.holesize, elem.holesize);
         via.net = self.get_net_code(elem.net)?;
         via.locked = elem.is_locked;
         let outside = |layer: u32| layer == layer::TOP_LAYER || layer == layer::BOTTOM_LAYER;
@@ -429,7 +429,7 @@ impl AltiumPcb<'_> {
         via.padstack.drill.start = start_klayer;
         via.padstack.drill.end = end_klayer;
         via.sanitize_layers(self.copper_layer_count());
-        let width = |ps: &mut Padstack, layer: PcbLayerId, d: u32| ps.set_size(V2::new(d as i32, d as i32), layer);
+        let width = |ps: &mut Padstack, layer: PcbLayerId, d: i32| ps.set_size(V2::new(d, d), layer);
         match elem.viamode {
             pad_mode::TOP_MIDDLE_BOTTOM => {
                 via.padstack.mode = PadstackMode::FrontInnerBack;

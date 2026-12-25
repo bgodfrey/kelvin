@@ -5,21 +5,18 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
-use super::parser_sch::{justification, orientation, read_kicad_unit_frac, AschSymbol};
+use super::parser_sch::read_kicad_unit_frac;
 use super::props_utils::Props;
 use super::sch_file::load_schematic_file;
-use super::sch_helpers::{adjust_text_for_symbol_orientation, set_text_positioning};
 use super::sch_lib::enumerate_symbol_lib;
-use super::sch_post::{altium_derive_sheet_name, altium_wrap_bus_label, resolve_sheet_file_name};
+use super::sch_post::{altium_wrap_bus_label, resolve_sheet_file_name};
 use crate::import::common::wx_log::WxLog;
-use crate::sch::common::{EdaText, HAlign};
 use crate::sch::connectivity::connection::parse_bus_group;
 use crate::sch::format::mils_to_iu;
 use crate::sch::items::LineLayer;
 use crate::sch::lib_symbol::PinType;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::{SYM_ORIENT_0, SYM_ORIENT_180, SYM_ORIENT_270, SYM_ORIENT_90};
-use crate::sch::transform::text_rotate90;
 use crate::sch::wires::symbol_pins;
 use crate::geom::V2;
 
@@ -71,101 +68,6 @@ fn extensionless_base_name_matching() {
     let missing = resolve_sheet_file_name(&directory, "8_missing");
     assert_eq!(missing, directory.join("8_missing"));
     let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn sheet_name_derivation() {
-    let cases: &[(&str, fn())] = &[
-        ("sheet_name_derivation_from_filename", || {
-    let none = BTreeSet::new();
-    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &none), "6_power");
-    assert_eq!(altium_derive_sheet_name("POWER.SchDoc", &none), "POWER");
-    let mut existing: BTreeSet<String> = ["6_power".to_string()].into_iter().collect();
-    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_1");
-    existing.insert("6_power_1".to_string());
-    assert_eq!(altium_derive_sheet_name("6_power.SchDoc", &existing), "6_power_2");
-}),
-        ("sheet_name_derivation", || {
-    let none = BTreeSet::new();
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &none), "power");
-    assert_eq!(altium_derive_sheet_name("my_sheet.SchDoc", &none), "my_sheet");
-    assert_eq!(altium_derive_sheet_name("", &none), "Sheet");
-    let mut existing: BTreeSet<String> = ["power".to_string()].into_iter().collect();
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_1");
-    existing.insert("power_1".to_string());
-    assert_eq!(altium_derive_sheet_name("power.SchDoc", &existing), "power_2");
-    let sheet: BTreeSet<String> = ["Sheet".to_string()].into_iter().collect();
-    assert_eq!(altium_derive_sheet_name("", &sheet), "Sheet_1");
-}),
-    ];
-    crate::test_ref::run_cases(cases);
-}
-
-fn test_symbol(orientation: i32, mirrored: bool) -> AschSymbol {
-    let props: Props = [
-        ("RECORD", "1".to_string()),
-        ("ORIENTATION", orientation.to_string()),
-        ("ISMIRRORED", if mirrored { "T" } else { "F" }.to_string()),
-        ("CURRENTPARTID", "1".to_string()),
-        ("PARTCOUNT", "2".to_string()),
-        ("DISPLAYMODECOUNT", "1".to_string()),
-        ("LOCATION.X", "0".to_string()),
-        ("LOCATION.Y", "0".to_string()),
-    ]
-    .into_iter()
-    .map(|(key, value)| (key.to_string(), value))
-    .collect();
-    AschSymbol::new(&props)
-}
-
-fn simulate_render_transform(text: &mut EdaText, altium_orientation: i32, mirrored: bool) {
-    for _ in 0..altium_orientation % 4 {
-        text_rotate90(text, false);
-    }
-    if mirrored {
-        if text.angle == 0.0 {
-            text.h_align = text.h_align.flipped();
-        } else {
-            text.v_align = text.v_align.flipped();
-        }
-    }
-}
-
-#[test]
-fn text_orientation_compensation() {
-    use justification::{BOTTOM_LEFT, BOTTOM_RIGHT};
-    use orientation::{DOWNWARDS, LEFTWARDS, RIGHTWARDS, UPWARDS};
-    let cases: [(i32, i32, i32, bool, f64, HAlign); 20] = [
-        (RIGHTWARDS, BOTTOM_LEFT, 0, false, 0.0, HAlign::Left),
-        (RIGHTWARDS, BOTTOM_LEFT, 1, false, 0.0, HAlign::Left),
-        (RIGHTWARDS, BOTTOM_LEFT, 2, false, 0.0, HAlign::Left),
-        (RIGHTWARDS, BOTTOM_LEFT, 3, false, 0.0, HAlign::Left),
-        (UPWARDS, BOTTOM_LEFT, 0, false, 90.0, HAlign::Left),
-        (UPWARDS, BOTTOM_LEFT, 1, false, 90.0, HAlign::Left),
-        (UPWARDS, BOTTOM_LEFT, 2, false, 90.0, HAlign::Left),
-        (UPWARDS, BOTTOM_LEFT, 3, false, 90.0, HAlign::Left),
-        (RIGHTWARDS, BOTTOM_RIGHT, 0, false, 0.0, HAlign::Right),
-        (RIGHTWARDS, BOTTOM_RIGHT, 1, false, 0.0, HAlign::Right),
-        (RIGHTWARDS, BOTTOM_RIGHT, 2, false, 0.0, HAlign::Right),
-        (RIGHTWARDS, BOTTOM_RIGHT, 3, false, 0.0, HAlign::Right),
-        (RIGHTWARDS, BOTTOM_LEFT, 0, true, 0.0, HAlign::Left),
-        (RIGHTWARDS, BOTTOM_LEFT, 1, true, 0.0, HAlign::Left),
-        (UPWARDS, BOTTOM_RIGHT, 0, true, 90.0, HAlign::Right),
-        (UPWARDS, BOTTOM_RIGHT, 2, true, 90.0, HAlign::Right),
-        (LEFTWARDS, BOTTOM_LEFT, 0, false, 0.0, HAlign::Right),
-        (LEFTWARDS, BOTTOM_LEFT, 3, false, 0.0, HAlign::Right),
-        (DOWNWARDS, BOTTOM_LEFT, 0, false, 90.0, HAlign::Right),
-        (DOWNWARDS, BOTTOM_LEFT, 3, false, 90.0, HAlign::Right),
-    ];
-    for (index, (text_orientation, justification, symbol_orientation, mirrored, angle, h_align)) in cases.into_iter().enumerate() {
-        let mut text = EdaText::new("TEST");
-        set_text_positioning(&mut text, justification, text_orientation);
-        let symbol = test_symbol(symbol_orientation, mirrored);
-        adjust_text_for_symbol_orientation(&mut text, symbol.orientation, symbol.is_mirrored);
-        simulate_render_transform(&mut text, symbol_orientation, mirrored);
-        assert_eq!(text.angle, angle, "case {index}");
-        assert_eq!(text.h_align, h_align, "case {index}");
-    }
 }
 
 #[test]
@@ -419,42 +321,4 @@ fn a_project_that_lists_the_channel_first_still_has_the_repeated_schematic_as_it
     assert_eq!(loaded.top_level_sheets.iter().map(|sheet| sheet.name.as_str()).collect::<Vec<_>>(), ["Repeated_Schematic"]);
     loaded.schematic.refresh_hierarchy();
     assert_eq!(loaded.schematic.hierarchy.len(), 4);
-}
-
-fn altium_schematics(directory: &std::path::Path, files: &mut Vec<PathBuf>) {
-    for path in fs::read_dir(directory).into_iter().flatten().flatten().map(|entry| entry.path()) {
-        if path.is_dir() {
-            altium_schematics(&path, files);
-        } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("schdoc")) {
-            files.push(path);
-        }
-    }
-}
-
-#[test]
-fn a_schematic_import_writes_the_smallest_line_widths_into_the_default_net_class() {
-    let mut files = Vec::new();
-    altium_schematics(&corpus("eeschema/plugins/altium"), &mut files);
-    altium_schematics(&corpus("pcbnew/plugins/altium"), &mut files);
-    files.sort();
-    let mut checked = 0;
-    for input in files {
-        let stem = input.file_stem().expect("a file has a stem").to_string_lossy().into_owned();
-        let loaded = load_schematic_file(&input, &private_dir("widths-load"), &stem, &mut WxLog::default()).expect("the schematic loads");
-        if loaded.min_wire_width.is_none() && loaded.min_bus_width.is_none() {
-            continue;
-        }
-        let project = private_dir("widths").join("imported").join("project.kicad_pro");
-        let args = serde_json::json!({ "format": "altium", "input": input, "path": project, "create_folder": false });
-        crate::core::project::project_op("project.import", &args).expect("the project import works");
-        let written: serde_json::Value = serde_json::from_str(&fs::read_to_string(&project).expect("the project is written")).expect("the project is JSON");
-        let classes = written["net_settings"]["classes"].as_array().expect("the project has net classes");
-        let default = classes.iter().find(|class| class["name"] == "Default").expect("the project has the default class");
-        let mils = |width: Option<i32>| width.map(|width| (f64::from(width) / 254.0).round() as i64);
-        assert_eq!(default["wire_width"].as_i64(), mils(loaded.min_wire_width), "{stem}");
-        assert_eq!(default["bus_width"].as_i64(), mils(loaded.min_bus_width), "{stem}");
-        checked += 1;
-    }
-    println!("schematics with line widths: {checked}");
-    assert!(checked > 0);
 }

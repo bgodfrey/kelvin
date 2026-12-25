@@ -179,7 +179,7 @@ fn align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let horizontal = matches!(edge, "left" | "right" | "center_x");
     for entry in &items {
         let difference = i32::try_from(i64::from(target) - i64::from(value(&entry.bbox)))
-            .map_err(|_| CommandError::argument("edge", "the move is too large".to_string()))?;
+            .map_err(|_| CommandError::bad_argument("edge", "the move is too large"))?;
         move_item(commit, entry.id, if horizontal { V2::new(difference, 0) } else { V2::new(0, difference) })?;
     }
     Ok(())
@@ -249,7 +249,7 @@ fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let ids = hierarchy(commit.design(), args.ids("ids"), children)?;
     refuse_locked(commit, &ids)?;
     if ids.len() < 3 {
-        return Err(CommandError::argument("ids", "distributing needs three items".to_string()));
+        return Err(CommandError::bad_argument("ids", "distributing needs three items"));
     }
     let horizontal = args.text("axis") == "horizontal";
     let moves: Vec<(Kiid, i32)> = {

@@ -45,18 +45,18 @@ fn edge_shape(shape: ShapeType) -> EdaShape {
 fn collect_board_edges(run: &DrcRun) -> Vec<BoardEdge> {
     let pcb = run.board.board;
     let mut edges = Vec::new();
-    for (index, drawing) in pcb.drawings.iter().enumerate() {
+    for (index, drawing) in (0..).zip(pcb.drawings.iter()) {
         if let Drawing::Shape(shape) = drawing {
             if shape.layer == EDGE_CUTS {
-                edges.push(BoardEdge { shape: shape.base.clone(), item: Some(ItemId::Drawing(index as u32)) });
+                edges.push(BoardEdge { shape: shape.base.clone(), item: Some(ItemId::Drawing(index)) });
             }
         }
     }
-    for (f, footprint) in pcb.footprints.iter().enumerate() {
-        for (index, drawing) in footprint.drawings.iter().enumerate() {
+    for (f, footprint) in (0..).zip(pcb.footprints.iter()) {
+        for (index, drawing) in (0..).zip(footprint.drawings.iter()) {
             if let Drawing::Shape(shape) = drawing {
                 if shape.layer == EDGE_CUTS {
-                    let item = ItemId::FpDrawing { footprint: f as u32, drawing: index as u32 };
+                    let item = ItemId::FpDrawing { footprint: f, drawing: index };
                     edges.push(BoardEdge { shape: shape.base.clone(), item: Some(item) });
                 }
             }
@@ -139,7 +139,7 @@ struct PairTest<'t, 'g> {
 fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i32, layer: PcbLayerId) -> bool {
     let net_constraint = (!t.has_conditional).then(|| placeholder_constraint(run, layer));
     let target = match &net_constraint {
-        Some(constraint) => constraint.value.min() as f64,
+        Some(constraint) => f64::from(constraint.value.min()),
         None => t.max_creepage,
     };
     let graph = &mut *t.graph;
@@ -191,7 +191,7 @@ fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i3
         (None, Some(item1), Some(item2)) => run.engine.eval_rules(run.board, DrcConstraintType::Creepage, Some(item1), Some(item2), layer),
         (None, _, _) => placeholder_constraint(run, layer),
     };
-    let creepage_value = constraint.value.min() as f64;
+    let creepage_value = f64::from(constraint.value.min());
     if creepage_value <= 0.0 || distance - creepage_value >= 0.0 {
         return true;
     }
@@ -214,7 +214,7 @@ fn test_pair(run: &mut DrcRun, t: &mut PairTest, net_code_a: i32, net_code_b: i3
 fn test_creepage(run: &mut DrcRun) {
     let net_codes: Vec<i32> = (0..run.board.board.nets.len() as i32).collect();
     let max_constraint =
-        run.engine.query_worst_constraint(DrcConstraintType::Creepage, false).map_or(0.0, |worst| worst.value.min() as f64);
+        run.engine.query_worst_constraint(DrcConstraintType::Creepage, false).map_or(0.0, |worst| f64::from(worst.value.min()));
     if max_constraint <= 0.0 {
         return;
     }

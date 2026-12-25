@@ -16,6 +16,7 @@ use crate::pcb::drc::job::DrcBoard;
 use crate::pcb::drc::matched_length::{connection, length_records, matched_rules};
 use crate::pcb::drc::provider::{for_each_geometry_item, RunOptions};
 use crate::pcb::drc::run::run_tests;
+use crate::pcb::expr::ExprBoard;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::generator::TuningMode;
 use crate::pcb::item::{PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T};
@@ -66,9 +67,9 @@ pub(super) enum Tuned {
     Long { reason: String },
 }
 
-struct Measured {
-    length: i64,
-    items: HashSet<Kiid>,
+pub(super) struct Measured {
+    pub(super) length: i64,
+    pub(super) items: HashSet<Kiid>,
 }
 
 struct Sheet<'a> {
@@ -77,12 +78,28 @@ struct Sheet<'a> {
     rules: RulesSource<'a>,
 }
 
-impl Sheet<'_> {
+impl<'a> Sheet<'a> {
+    fn of(inputs: &'a RouterInputs) -> Sheet<'a> {
+        let rules = inputs.rules().map_or_else(|| RulesSource { text: None, name: String::new() }, |rules| rules.source());
+        Sheet { file: inputs.board_file(), project: inputs.project_file(), rules }
+    }
+
     fn load(&self, board: &Board) -> DrcBoard {
         let mut board = board.clone();
-        text_vars::set_project(&mut board, self.file);
+        text_vars::set_project_from(&mut board, self.file, self.project);
         board.synchronize_properties();
         DrcBoard::new(self.file, board, self.project.cloned())
+    }
+
+    fn whole(&self, board: &Board, net: i32) -> i64 {
+        let drc = self.load(&of_net(board, net));
+        let expr = drc.expr_board();
+        let items = items_of(&expr, net);
+        if items.is_empty() {
+            return 0;
+        }
+        let records = length_records(&expr, items.iter());
+        connection(&expr, &drc.state.length_calculation, &records, net, items).total as i64
     }
 
     fn lengths(&self, board: &Board, net: i32, windows: &[Window]) -> Result<Vec<Measured>, String> {
@@ -97,14 +114,7 @@ impl Sheet<'_> {
         let expr = drc.expr_board();
         let engine = DrcEngine::with_rules_text(&expr, self.rules.text, &self.rules.name).0;
         expr.rebuild_from_to_cache();
-        let mut items = Vec::new();
-        let copper = Lset::all_cu_mask(drc.board.copper_layer_count);
-        for_each_geometry_item(&expr, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T], copper, &mut |item| {
-            if item.net(&drc.board) == Some(net) {
-                items.push(item);
-            }
-            true
-        });
+        let items = items_of(&expr, net);
         let mut by_rule: BTreeMap<usize, BTreeSet<ItemId>> = BTreeMap::new();
         for &item in &items {
             for matched in matched_rules(&engine, &expr, item) {
@@ -161,6 +171,18 @@ impl Sheet<'_> {
     }
 }
 
+fn items_of(expr: &ExprBoard, net: i32) -> Vec<ItemId> {
+    let copper = Lset::all_cu_mask(expr.board.copper_layer_count);
+    let mut items = Vec::new();
+    for_each_geometry_item(expr, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_PAD_T], copper, &mut |item| {
+        if item.net(expr.board) == Some(net) {
+            items.push(item);
+        }
+        true
+    });
+    items
+}
+
 fn of_net(board: &Board, net: i32) -> Board {
     let mut own = board.clone();
     own.tracks.retain(|track| track.net() == net);
@@ -200,6 +222,14 @@ fn around(board: &Board, new: &HashSet<Kiid>) -> Board {
 fn measure(board: &Board, file: &Path, project: Option<&ProjectFile>, rules: &RulesSource, net: i32, window: &Window) -> Result<i64, String> {
     let sheet = Sheet { file, project, rules: rules.clone() };
     Ok(sheet.lengths(board, net, std::slice::from_ref(window))?[0].length)
+}
+
+pub(super) fn whole_length(board: &Board, inputs: &RouterInputs, net: i32) -> i64 {
+    Sheet::of(inputs).whole(board, net)
+}
+
+pub(super) fn measured(board: &Board, inputs: &RouterInputs, net: i32, window: &Window) -> Option<Measured> {
+    Sheet::of(inputs).lengths(board, net, std::slice::from_ref(window)).ok()?.pop()
 }
 
 fn added(change: &BoardChange) -> Option<&BoardTrack> {
@@ -410,8 +440,7 @@ pub(super) fn tune(board: &Board, inputs: &RouterInputs, laid: &[BoardChange], n
         return Err("tuning needs a length window".to_string());
     }
     let _deterministic = time_limit::deterministic();
-    let rules = inputs.rules().map_or_else(|| RulesSource { text: None, name: String::new() }, |rules| rules.source());
-    let sheet = Sheet { file: inputs.board_file(), project: inputs.project_file(), rules };
+    let sheet = Sheet::of(inputs);
     let routed = applied(board, laid);
     let windows: Vec<Window> = windows.iter().filter(|window| sheet.lengths(&routed, net, std::slice::from_ref(*window)).is_ok()).cloned().collect();
     let windows = windows.as_slice();

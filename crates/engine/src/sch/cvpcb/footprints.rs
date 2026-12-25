@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/footprint_info.cpp (FOOTPRINT_LIST, FOOTPRINT_INFO::GetSearchTerms),
 // pcbnew/footprint_info_impl.cpp (ReadFootprintFiles over the library adapter) and common/footprint_filter.cpp.
 
+use crate::io_error::IoError;
 use crate::library::footprint::FootprintLibrary;
 use crate::sch::lib_symbol::str_num_cmp;
 use crate::sch::std_sort;
@@ -67,7 +68,7 @@ pub struct FootprintList {
 }
 
 impl FootprintList {
-    pub fn read(libraries: &[Result<std::sync::Arc<FootprintLibrary>, String>]) -> FootprintList {
+    pub fn read(libraries: &[Result<std::sync::Arc<FootprintLibrary>, IoError>]) -> FootprintList {
         let mut items = Vec::new();
         let mut errors = Vec::new();
         for library in libraries {
@@ -83,7 +84,7 @@ impl FootprintList {
                     }));
                     errors.extend(library.errors.iter().map(|error| format!("{}:{}: {}", library.nickname, error.name, error.message)));
                 }
-                Err(error) => errors.push(error.clone()),
+                Err(error) => errors.push(error.to_string()),
             }
         }
         std_sort::sort_by(&mut items, |a, b| match str_num_cmp(&a.nickname, &b.nickname) {

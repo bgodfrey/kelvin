@@ -34,7 +34,7 @@ fn remove_keeps_every_other_entry_searchable() {
         let probe = ShapeRect::from_pos_size(pos, 3000, 3000);
         let probe_box = ShapeRef::Rect(&probe).bbox(0).inflated_by(10);
         let mut found = Vec::new();
-        let count = index.query(&ShapeRef::Rect(&probe), 10, |i| {
+        let count = index.query(&ShapeRef::Rect(&probe), 10, |i, _| {
             found.push(i);
             true
         });
@@ -48,5 +48,5 @@ fn remove_keeps_every_other_entry_searchable() {
         index.remove(i, &boxes[i]);
     }
     let all = ShapeRect::from_pos_size(V2::new(-1, -1), 200_000, 200_000);
-    assert_eq!(index.query(&ShapeRef::Rect(&all), 0, |_| true), 0);
+    assert_eq!(index.query(&ShapeRef::Rect(&all), 0, |_, _| true), 0);
 }

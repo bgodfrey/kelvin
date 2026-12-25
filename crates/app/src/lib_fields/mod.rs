@@ -227,7 +227,7 @@ impl LibFields {
     }
 
     fn refresh(&mut self) {
-        let pattern = self.filter.text.clone();
+        let pattern = &self.filter.text;
         let filtered: Vec<usize> = (0..self.rows.len()).filter(|at| pattern.is_empty() || self.rows[*at].cells.iter().any(|cell| wild_compare_string(&pattern, cell, false))).collect();
         let by: Vec<usize> = if self.grouping { self.columns.iter().enumerate().filter(|(_, column)| column.group).map(|(at, _)| at).collect() } else { Vec::new() };
         let mut leaders: Vec<usize> = Vec::new();
@@ -554,7 +554,7 @@ impl State {
         t.new_error = None;
         let at = t.columns.len() - 1;
         t.selected = Some(at);
-        t.name_edit = TextEdit::new(t.columns[at].name.clone());
+        t.name_edit = TextEdit::new(&t.columns[at].name);
         t.refresh();
         tx.focus_when_shown("libfields-new", false);
     }

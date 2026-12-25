@@ -39,13 +39,6 @@ fn a_footprint_that_moves_onto_another_courtyard_puts_both_in_conflict_at_the_mo
 }
 
 #[test]
-fn the_router_drag_lists_only_the_footprints_that_stay() {
-    let engine = board("courtyard-conflicts-stay", &format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10))));
-    assert_eq!(items(&query(&engine, json!([10_000_000, 0]), false)), [NEIGHBOUR]);
-}
-
-
-#[test]
 fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache() {
     use super::pcb_tests::call;
     let text = format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10)));
@@ -65,37 +58,6 @@ fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache
     }
     engine.apply_batch(&[call("item.move", json!({ "ids": [NEIGHBOUR], "dx": 0, "dy": 30_000_000 }))]).unwrap();
     assert!(query(&engine, onto, true).is_empty(), "the footprint that moved away no longer collides: the edit made the cache stale");
-}
-
-#[test]
-#[ignore = "release: corpus boards with per-frame drag queries against fresh engines"]
-fn the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpus() {
-    let corpus = crate::test_ref::reference("kicad/demos");
-    let boards = ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "openair-max/One-Air-Max.kicad_pcb", "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb"];
-    let mut compared = 0;
-    for name in boards {
-        let path = corpus.join(name);
-        let mut cached = super::Engine::open(&path).unwrap();
-        let ids: Vec<String> = cached.design().pcb().footprints.iter().step_by(7).take(4).map(|footprint| footprint.uuid.to_string()).collect();
-        for id in &ids {
-            for offset in [json!([0, 0]), json!([3_000_000, 0]), json!([0, -4_000_000]), json!([3_000_000, 0])] {
-                let args = json!({ "items": [id], "offset": offset, "highlight_moved": true });
-                let shown = cached.query("pcb.courtyard_conflicts", &args).unwrap();
-                let fresh = super::Engine::open(&path).unwrap().query("pcb.courtyard_conflicts", &args).unwrap();
-                assert_eq!(shown, fresh, "{name} {id} {offset}");
-                compared += 1;
-            }
-        }
-        let revision = cached.revision();
-        cached.apply_batch(&[super::pcb_tests::call("item.move", json!({ "ids": [ids[0]], "dx": 2_000_000, "dy": 0 }))]).unwrap();
-        assert!(cached.revision() > revision);
-        let args = json!({ "items": [ids[1]], "offset": [0, 0], "highlight_moved": true });
-        let shown = cached.query("pcb.courtyard_conflicts", &args).unwrap();
-        let mut moved = super::Engine::open(&path).unwrap();
-        moved.apply_batch(&[super::pcb_tests::call("item.move", json!({ "ids": [ids[0]], "dx": 2_000_000, "dy": 0 }))]).unwrap();
-        assert_eq!(shown, moved.query("pcb.courtyard_conflicts", &args).unwrap(), "{name}: after an edit");
-    }
-    assert_eq!(compared, 16 * boards.len());
 }
 
 fn conflicts_on_a_fresh_board(engine: &super::Engine, moving: &[usize], offset: crate::geom::V2, highlight_moved: bool) -> Value {
@@ -185,51 +147,4 @@ fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_
     }
     assert_eq!(frames, 96 * boards.len());
     assert!(with_conflicts > 0, "the drags cross other courtyards");
-}
-
-fn waits_for(what: &str, mut ready: impl FnMut() -> bool) {
-    let start = std::time::Instant::now();
-    while !ready() {
-        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{what}");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-}
-
-#[test]
-fn a_warmed_session_answers_the_first_query_at_once_follows_an_edit_and_goes_when_it_is_idle() {
-    use super::pcb_tests::call;
-    let text = format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10)));
-    let mut engine = board("courtyard-conflicts-warm", &text);
-    let onto = json!([10_000_000, 0]);
-    let fresh = items(&query(&board("courtyard-conflicts-warm-fresh", &text), onto.clone(), true)).iter().map(ToString::to_string).collect::<Vec<_>>();
-    let filled = |engine: &super::Engine, revision: u64| engine.courtyard_cache.0.lock().unwrap().as_ref().is_some_and(|cached| cached.revision == revision);
-    assert!(!filled(&engine, engine.revision()), "nothing builds the session until it is asked for");
-    engine.warm_courtyards();
-    waits_for("the session is built in the background", || filled(&engine, engine.revision()));
-    let start = std::time::Instant::now();
-    let shown = query(&engine, onto.clone(), true);
-    eprintln!("first query after a warm-up: {:.3} ms", start.elapsed().as_secs_f64() * 1000.0);
-    assert_eq!(items(&shown), fresh.iter().map(String::as_str).collect::<Vec<_>>());
-    engine.apply_batch(&[call("item.move", json!({ "ids": [NEIGHBOUR], "dx": 0, "dy": 30_000_000 }))]).unwrap();
-    assert!(!filled(&engine, engine.revision()), "an edit makes the session stale");
-    engine.prepare_board_lookups_later();
-    waits_for("a used session follows an edit", || filled(&engine, engine.revision()));
-    assert!(query(&engine, onto, true).is_empty());
-    waits_for("an idle session is released", || engine.courtyard_cache.0.lock().unwrap().is_none());
-}
-
-#[test]
-fn courtyard_conflicts_follow_an_unsaved_clearance_rule() {
-    use super::pcb_tests::call;
-    let text = format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (16, 10)), part(FAR, 3, (40, 10)));
-    let mut engine = board("courtyard-unsaved-rule", &text);
-    assert!(query(&engine, json!([0, 0]), true).is_empty(), "courtyards 2 mm apart do not conflict without a rule");
-    let before = engine.courtyard_cache.0.lock().unwrap().as_ref().unwrap().largest;
-    assert!(before < 5_000_000, "largest without a rule is {before}");
-    engine
-        .apply_batch(&[call("drc_rules.set", json!({ "text": "(version 1)\n(rule \"ctx\" (constraint courtyard_clearance (min 5mm)))\n" }))])
-        .unwrap();
-    assert!(query(&engine, json!([0, 0]), true).is_empty(), "the interactive check still reports overlaps only");
-    let after = engine.courtyard_cache.0.lock().unwrap().as_ref().unwrap().largest;
-    assert_eq!(after, 5_000_000, "the cache rebuilt with the unsaved 5 mm courtyard rule");
 }

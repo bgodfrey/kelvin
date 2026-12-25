@@ -25,19 +25,56 @@ struct Level {
     effort: String,
 }
 
+#[derive(Deserialize)]
+struct Listed {
+    #[serde(default)]
+    variants: serde_json::Map<String, serde_json::Value>,
+}
+
 #[derive(Deserialize, Default)]
 pub(super) struct Catalog {
     models: Vec<Model>,
 }
 
 const EFFORTS: &[(&str, &str)] = &[("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max"), ("ultra", "Ultra"), ("persistent", "Persistent")];
+const VARIANTS: &[(&str, &str)] = &[("none", "None"), ("minimal", "Minimal"), ("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max")];
 const CLAUDE: &[(&str, &str)] = &[("sonnet", "Sonnet"), ("opus", "Opus"), ("haiku", "Haiku"), ("fable", "Fable")];
+
+fn valid_model(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.len() <= 256 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._:/@".contains(&c))
+}
+
+fn valid_variant(id: &str) -> bool {
+    !id.starts_with('-') && !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
+}
 
 fn valid_slug(id: &str) -> bool {
     id.starts_with(|c: char| c.is_ascii_alphanumeric()) && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-._".contains(&c))
 }
 
 impl Catalog {
+    pub fn listed(output: &str) -> Self {
+        let mut models = Vec::new();
+        let mut slug = None;
+        let mut object = String::new();
+        for line in output.lines() {
+            if object.is_empty() && line != "{" {
+                slug = Some(line.trim()).filter(|line| valid_model(line));
+                continue;
+            }
+            object.push_str(line);
+            object.push('\n');
+            if line == "}" {
+                if let (Some(slug), Ok(model)) = (slug.take(), serde_json::from_str::<Listed>(&object)) {
+                    models.push(Model { slug: slug.to_owned(), display_name: slug.to_owned(), visibility: "list".to_owned(), supported_reasoning_levels: model.variants.into_iter().map(|(effort, _)| Level { effort }).collect() });
+                }
+                object.clear();
+            }
+        }
+        models.sort_by_key(|model| model.slug.starts_with("opencode/"));
+        Catalog { models }
+    }
+
     pub fn read(agent: &Agent) -> Self {
         if agent.like != Like::Codex {
             return Self::default();
@@ -53,10 +90,15 @@ impl Catalog {
             Like::Claude => CLAUDE.to_vec(),
             Like::Codex => self.models.iter().filter(|m| m.visibility == "list" && valid_slug(&m.slug)).map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
             Like::Droid => Vec::new(),
+            Like::OpenCode => self.models.iter().map(|m| (m.slug.as_str(), m.display_name.as_str())).collect(),
         }
     }
 
     pub fn efforts(&self, like: Like, model: &str) -> Vec<(&'static str, &'static str)> {
+        if like == Like::OpenCode {
+            let selected = self.models.iter().find(|m| m.slug == model);
+            return VARIANTS.iter().copied().filter(|(id, _)| selected.is_some_and(|model| model.supported_reasoning_levels.iter().any(|l| l.effort == *id))).collect();
+        }
         if like == Like::Codex && let Some(selected) = self.models.iter().find(|m| m.slug == model) {
             return EFFORTS.iter().copied().filter(|(id, _)| selected.supported_reasoning_levels.iter().any(|l| l.effort == *id)).collect();
         }
@@ -69,6 +111,15 @@ impl Choice {
         if like == Like::Droid {
             return;
         }
+        if like == Like::OpenCode {
+            if valid_model(&self.model) {
+                args.extend(["-m".into(), self.model.clone()]);
+            }
+            if valid_variant(&self.effort) {
+                args.extend(["--variant".into(), self.effort.clone()]);
+            }
+            return;
+        }
         if valid_slug(&self.model) {
             args.extend(["--model".into(), self.model.clone()]);
         }
@@ -76,17 +127,18 @@ impl Choice {
             match like {
                 Like::Codex => args.extend(["-c".into(), format!("model_reasoning_effort=\"{}\"", self.effort)]),
                 Like::Claude => args.extend(["--effort".into(), self.effort.clone()]),
-                Like::Droid => {}
+                Like::Droid | Like::OpenCode => {}
             }
         }
     }
 
     pub(super) fn title(&self, field: super::Menu) -> String {
         if field == super::Menu::Effort {
-            return EFFORTS.iter().find(|(id, _)| *id == self.effort).map_or("Default", |(_, label)| label).to_string();
+            return EFFORTS.iter().chain(VARIANTS).find(|(id, _)| *id == self.effort).map_or("Default", |(_, label)| label).to_string();
         }
         match self.model.as_str() {
             "" => "Default".into(),
+            id if id.contains('/') => id.rsplit('/').next().unwrap_or(id).to_owned(),
             id => CLAUDE.iter().find(|(key, _)| *key == id).map_or_else(|| id.replacen("gpt-", "GPT-", 1), |(_, name)| name.to_string()),
         }
     }

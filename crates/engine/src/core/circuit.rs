@@ -167,7 +167,7 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let options = args.json("options").clone();
     if !options.is_object() {
-        return Err(CommandError::argument("options", "is not an object of board.update_from_schematic options".to_string()));
+        return Err(CommandError::bad_argument("options", "is not an object of board.update_from_schematic options"));
     }
     let pending = sync::pending_updates(commit.design(), commit.project(), &options)?;
     if pending > 0 {
@@ -184,7 +184,7 @@ fn circuit_paste(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let paths = new_paths(commit, &renamed)?;
     let mut clip = match args.text("board") {
         "" => Board::default(),
-        text => pcb_clipboard::parse(text).ok_or_else(|| CommandError::argument("board", "is not a board clipboard text".to_string()))?,
+        text => pcb_clipboard::parse(text).ok_or_else(|| CommandError::bad_argument("board", "is not a board clipboard text"))?,
     };
     let target = match args.opt_point("board_at") {
         Some([x, y]) => commit.design().offset(DocId::Board, x, y)?,

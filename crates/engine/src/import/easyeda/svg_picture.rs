@@ -67,7 +67,7 @@ pub fn sheet_bitmap(data: &[u8], size: V2D, start: V2D, scaled_size: V2D) -> Opt
     let image_width = f64::from(pixels.x) * 254_000.0 / f64::from(ppi);
     let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data, ppi, transform_origin_offset: V2::ZERO };
     bitmap.set_image_scale(scale_size(size.x) / image_width);
-    bitmap.position = V2::new((start.x + scaled_size.x / 2.0) as i32, (start.y + scaled_size.y / 2.0) as i32);
+    bitmap.position = V2D::new(start.x + scaled_size.x / 2.0, start.y + scaled_size.y / 2.0).to_v2();
     Some(SchItem::Bitmap(bitmap))
 }
 

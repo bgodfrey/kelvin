@@ -81,7 +81,7 @@ pub fn parts(symbol: &LibSymbol, drawn: &[PartHandles]) -> Vec<Part> {
                 return Some(Part { id: item.uuid(), label, field: None, shape: matches!(item, LibItem::Shape(_)), handles: d.handles.clone(), anchors });
             }
             let field = symbol.fields.get(part.checked_sub(count)?)?;
-            let name = field.display_name();
+            let name = field.display_name().into_owned();
             Some(Part { id: field_id(&name), label: format!("Field {name}"), anchors: vec![anchor(field.text.pos, PT_END)], field: Some(name), shape: false, handles: d.handles.clone() })
         })
         .collect()

@@ -45,7 +45,7 @@ pub const HATCH_OFFSETS: CommandDef = CommandDef {
 
 fn hatch_offsets_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Array(given) = args.json("layers") else {
-        return Err(CommandError::argument("layers", "the value is a list".to_string()));
+        return Err(CommandError::bad_argument("layers", "the value is a list"));
     };
     let board = commit.design().pcb();
     let shown = rows(board);
@@ -60,9 +60,9 @@ fn hatch_offsets_set(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             None | Some(Value::Null) => None,
             Some(Value::Array(xy)) if xy.len() == 2 && xy.iter().all(Value::is_i64) => {
                 let at = |i: usize| xy[i].as_i64().and_then(|v| i32::try_from(v).ok());
-                Some(V2 { x: at(0).ok_or_else(|| CommandError::argument(&arg, "x is out of range".to_string()))?, y: at(1).ok_or_else(|| CommandError::argument(&arg, "y is out of range".to_string()))? })
+                Some(V2 { x: at(0).ok_or_else(|| CommandError::bad_argument(&arg, "x is out of range"))?, y: at(1).ok_or_else(|| CommandError::bad_argument(&arg, "y is out of range"))? })
             }
-            Some(_) => return Err(CommandError::argument(&arg, "offset is [x, y] in nanometres, or null".to_string())),
+            Some(_) => return Err(CommandError::bad_argument(&arg, "offset is [x, y] in nanometres, or null")),
         };
     }
     let active: Vec<_> = offsets.iter().filter_map(|(layer, offset)| offset.map(|_| layer.name())).collect();

@@ -53,12 +53,12 @@ pub(super) fn lock(state: &State) -> MutexGuard<'_, Shared> {
 }
 
 pub(super) fn system_root() -> Option<(String, String)> {
-    cfg!(windows).then(|| ("SYSTEMROOT".to_string(), std::env::var("SYSTEMROOT").unwrap_or_default()))
+    cfg!(windows).then(|| ("SYSTEMROOT".to_owned(), std::env::var("SYSTEMROOT").unwrap_or_default()))
 }
 
 fn environment_error(result: &ProcessResult) -> String {
     let error = result.error.trim();
-    let error = if error.is_empty() { format!("error code {}", result.code) } else { error.to_string() };
+    let error = if error.is_empty() { format!("error code {}", result.code) } else { error.to_owned() };
     format!("could not create plugin environment: {error}")
 }
 
@@ -123,7 +123,7 @@ impl Shared {
                 continue;
             }
             self.busy.insert(identifier.clone());
-            let job = |kind| Job { kind, identifier: identifier.clone(), plugin_path: plugin_path.clone() };
+            let job = |kind| Job { kind, identifier: identifier.clone(), plugin_path };
             if environment.join("pyvenv.cfg").is_file() {
                 let broken = !python::is_venv_usable(&environment);
                 let stale = python::is_venv_stale(&environment, &self.interpreter.to_string_lossy());
@@ -149,7 +149,7 @@ impl Shared {
             return false;
         }
         if environment.is_dir() && fs::remove_dir_all(&environment).is_ok() {
-            self.jobs.push_back(Job { kind: JobType::CreateEnv, identifier: identifier.to_string(), plugin_path });
+            self.jobs.push_back(Job { kind: JobType::CreateEnv, identifier: identifier.to_owned(), plugin_path });
             return true;
         }
         false
@@ -161,7 +161,7 @@ impl Shared {
         if !self.recreate_plugin_environment(identifier) {
             return;
         }
-        self.busy.insert(identifier.to_string());
+        self.busy.insert(identifier.to_owned());
     }
 
     fn cancel_plugin_jobs(&mut self, identifier: &str) -> bool {
@@ -170,7 +170,7 @@ impl Shared {
         if let Some(pid) = pid {
             python::kill_tree(pid);
         }
-        self.cancelled.insert(identifier.to_string());
+        self.cancelled.insert(identifier.to_owned());
         pid.is_some()
     }
 
@@ -219,7 +219,7 @@ impl Shared {
                 let environment = python::python_environment(&self.environments, &job.identifier).unwrap_or_else(|| self.environments.join(&job.identifier));
                 Some(Plan {
                     interpreter: self.interpreter.clone(),
-                    args: ["-m".to_string(), "venv".to_string(), "--system-site-packages".to_string(), environment.to_string_lossy().into_owned()].to_vec(),
+                    args: ["-m".to_owned(), "venv".to_owned(), "--system-site-packages".to_owned(), environment.to_string_lossy().into_owned()].to_vec(),
                     environment: system_root().into_iter().collect(),
                 })
             }
@@ -229,8 +229,8 @@ impl Shared {
                     self.report(job, "missing plugin environment");
                     return None;
                 };
-                let environment = home.map(|home| ("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned())).into_iter().chain(system_root()).collect();
-                Some(Plan { interpreter, args: ["-m", "pip", "install", "--upgrade", "pip"].map(str::to_string).to_vec(), environment })
+                let environment = home.map(|home| ("VIRTUAL_ENV".to_owned(), home.to_string_lossy().into_owned())).into_iter().chain(system_root()).collect();
+                Some(Plan { interpreter, args: ["-m", "pip", "install", "--upgrade", "pip"].map(str::to_owned).to_vec(), environment })
             }
             JobType::InstallRequirements => {
                 let home = python::python_environment(&self.environments, &job.identifier);
@@ -243,9 +243,9 @@ impl Shared {
                     self.report(job, "requirements.txt could not be read");
                     return None;
                 }
-                let mut args = ["-m", "pip", "install", "--no-input", "--isolated", "--only-binary", ":all:", "--require-virtualenv", "--exists-action", "i", "-r"].map(str::to_string).to_vec();
+                let mut args = ["-m", "pip", "install", "--no-input", "--isolated", "--only-binary", ":all:", "--require-virtualenv", "--exists-action", "i", "-r"].map(str::to_owned).to_vec();
                 args.push(requirements.to_string_lossy().into_owned());
-                let environment = system_root().into_iter().chain(home.map(|home| ("VIRTUAL_ENV".to_string(), home.to_string_lossy().into_owned()))).collect();
+                let environment = system_root().into_iter().chain(home.map(|home| ("VIRTUAL_ENV".to_owned(), home.to_string_lossy().into_owned()))).collect();
                 Some(Plan { interpreter, args, environment })
             }
         }
@@ -297,12 +297,9 @@ fn run_job<'a>(state: &'a State, mut guard: MutexGuard<'a, Shared>, job: Job) ->
         guard.busy.remove(&job.identifier);
         return guard;
     };
-    let spawned = match python::spawn(&plan.interpreter, &plan.args, &plan.environment, None) {
-        Ok(spawned) => spawned,
-        Err(_) => {
-            guard.finish(&job, &ProcessResult { code: -1, error: python::PROCESS_NOT_CREATED.to_string(), stopped: false, timed_out: false });
-            return guard;
-        }
+    let Ok(spawned) = python::spawn(&plan.interpreter, &plan.args, &plan.environment, None) else {
+        guard.finish(&job, &ProcessResult { code: -1, error: python::PROCESS_NOT_CREATED.to_owned(), stopped: false, timed_out: false });
+        return guard;
     };
     guard.running_pids.insert(job.identifier.clone(), spawned.id());
     drop(guard);

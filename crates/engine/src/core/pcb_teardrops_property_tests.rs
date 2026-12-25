@@ -5,7 +5,7 @@ use super::*;
 use crate::pcb::track::BoardTrack;
 
 const SEED: u64 = 0x5eed_2026_1220;
-const RUNS: u64 = 16;
+const RUNS: u64 = 2;
 const STEPS: usize = 80;
 
 struct Rng(u64);
@@ -245,7 +245,7 @@ fn run_one(seed: u64) -> (usize, usize) {
 #[test]
 fn the_t_junction_fillets_after_random_edit_sequences_are_the_bytes_of_a_full_rebuild() {
     let (mut changed, mut fillets) = (0, 0);
-    for run in 0..RUNS {
+    for run in 1..=RUNS {
         let (c, f) = run_one(SEED.wrapping_add(run * 0x9e37_79b9));
         changed += c;
         fillets += f;

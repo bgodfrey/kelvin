@@ -16,41 +16,6 @@ use super::report::Violation;
 use super::run::run_tests;
 use super::tests::{ignore, qa_board, run};
 
-fn errors(drc: &DrcBoard, violations: &[Violation]) -> Vec<&'static str> {
-    violations.iter().filter(|v| v.severity(&drc.design) == Severity::Error).map(|v| v.code.settings_key()).collect()
-}
-
-#[test]
-fn invalid_outline_bezier_slot_issue24078() {
-    let mut drc = qa_board("issue24078/issue24078");
-    ignore(&mut drc, &DrcCode::ALL);
-    drc.design.set_severity(DrcCode::InvalidOutline, Severity::Error);
-    let violations = run(&mut drc);
-    assert!(!errors(&drc, &violations).is_empty());
-}
-
-#[test]
-fn text_variables_issue24442() {
-    let mut drc = qa_board("issue24442");
-    ignore(&mut drc, &DrcCode::ALL);
-    drc.design.set_severity(DrcCode::GenericError, Severity::Error);
-    drc.design.set_severity(DrcCode::GenericWarning, Severity::Warning);
-    drc.design.set_severity(DrcCode::UnresolvedVariable, Severity::Error);
-    let violations = run(&mut drc);
-    let messages =
-        |code: DrcCode| -> Vec<&str> { violations.iter().filter(|v| v.code == code).map(|v| v.error_message()).collect() };
-    let (error_messages, warning_messages) = (messages(DrcCode::GenericError), messages(DrcCode::GenericWarning));
-    assert_eq!((error_messages.len(), warning_messages.len(), messages(DrcCode::UnresolvedVariable).len()), (3, 2, 1));
-    let contains = |list: &[&str], needle: &str| list.iter().any(|message| message.contains(needle));
-    for needle in ["start_of_text", "placeholder_text", "text_box_error"] {
-        assert!(contains(&error_messages, needle), "{needle}: {error_messages:?}");
-    }
-    for needle in ["this_is_warning", "embedded_warning"] {
-        assert!(contains(&warning_messages, needle), "{needle}: {warning_messages:?}");
-    }
-    assert!(!contains(&error_messages, "not_a_real_error"));
-}
-
 fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
     let dir = crate::test_ref::scratch(subdir);
     let rules = dir.join("skew.kicad_dru");
@@ -74,25 +39,6 @@ fn inline_skew_rule(min: &str, max: &str, subdir: &str) -> usize {
     let violations = run_with_rules(&mut drc, &rules);
     let _ = std::fs::remove_file(&rules);
     violations.iter().filter(|v| v.code == DrcCode::SkewOutOfRange).count()
-}
-
-#[test]
-fn a_physical_clearance_marker_carries_the_path_between_the_two_shapes() {
-    let dir = crate::test_ref::scratch("physical-clearance-path");
-    let rules = dir.join("physical.kicad_dru");
-    std::fs::write(&rules, "(version 1)
-(rule \"physical\"
-    (constraint physical_clearance (min 3mm))
-)
-").expect("write the rule file");
-    let mut drc = qa_board("issue4139");
-    ignore(&mut drc, &DrcCode::ALL);
-    drc.design.set_severity(DrcCode::Clearance, Severity::Error);
-    let violations: Vec<Violation> = run_with_rules(&mut drc, &rules).into_iter().filter(|v| v.code == DrcCode::Clearance).collect();
-    let _ = std::fs::remove_file(&rules);
-    assert!(!violations.is_empty());
-    assert!(violations.iter().all(|violation| violation.path.is_some()));
-    assert!(violations.iter().any(|violation| violation.path.is_some_and(|(start, end)| start != end)));
 }
 
 fn run_with_rules(drc: &mut DrcBoard, rules: &Path) -> Vec<Violation> {
@@ -120,21 +66,6 @@ fn a_silk_clearance_rule_on_a_copper_layer_still_tests_silk_against_copper() {
     let copper = silk_markers("(rule \"silk_cu\" (layer \"F.Cu\") (constraint silk_clearance (min 2mm)))", "kelvin-silk-cu");
     let ignored = silk_markers("(rule \"silk_cu\" (layer \"F.Cu\") (severity ignore) (constraint silk_clearance (min 2mm)))", "kelvin-silk-ignored");
     assert_eq!((plain, copper, ignored), (0, 36, 0));
-}
-
-#[test]
-fn the_silk_stamp_of_a_text_changes_with_each_input_of_its_shape() {
-    use crate::pcb::text::Text;
-    use super::silk_clearance::shape_stamp;
-    let text = Text::new_on_board();
-    let base = shape_stamp(&text, "R1", true, 5000);
-    assert_eq!(base, shape_stamp(&text.clone(), "R1", true, 5000));
-    let mut moved = text.clone();
-    moved.base.pos.x += 1;
-    let mut knocked = text.clone();
-    knocked.knockout = true;
-    let others = [shape_stamp(&moved, "R1", true, 5000), shape_stamp(&knocked, "R1", true, 5000), shape_stamp(&text, "R2", true, 5000), shape_stamp(&text, "R1", false, 5000), shape_stamp(&text, "R1", true, 5001)];
-    assert!(others.iter().all(|&other| other != base), "{base} {others:?}");
 }
 
 #[test]

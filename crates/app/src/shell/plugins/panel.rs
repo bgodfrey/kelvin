@@ -293,7 +293,7 @@ fn input(at: usize, field: &Field, c: &Colors) -> El {
 }
 
 fn described(e: El, description: &str) -> El {
-    if description.is_empty() { e } else { e.help(description.to_string()) }
+    if description.is_empty() { e } else { e.help(description) }
 }
 
 fn segments(at: usize, field: &Field, c: &Colors) -> El {
@@ -640,29 +640,4 @@ pub(in crate::shell) fn view(s: &State) -> Option<El> {
                 None => footer(s, plugin.is_some(), c),
             }),
     )
-}
-
-#[test]
-fn a_pending_folder_choice_cannot_change_the_next_project() {
-    use super::{Panel, tests::opened};
-    let (mut first, _) = opened("picker-first", "return 1");
-    let (mut second, _) = opened("picker-second", "return 1");
-    let old = first.engine.as_ref().unwrap().design().dir.clone();
-    let current = second.engine.as_ref().unwrap().design().dir.clone();
-    first.native.panel = Some(Panel::of(&first.native, "panelizer", None));
-    second.native.panel = Some(Panel::of(&second.native, "panelizer", None));
-    let output = |s: &State| s.native.panel.as_ref().unwrap().fields.iter().find(|f| f.param.name == "output").unwrap().text.text.clone();
-    let mut rt = rune::Runtime::new(first, |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
-    rt.frame(0.0);
-    rt.update(|s, tx| s.choose_output_folder(tx));
-    rt.update(|s, _| *s = second);
-    rt.resolve_file_dialog(Some(old)).unwrap();
-    rt.frame(0.1);
-    rt.update(|s, tx| {
-        assert_eq!(output(s), "");
-        s.choose_output_folder(tx);
-    });
-    rt.resolve_file_dialog(Some(current)).unwrap();
-    rt.frame(0.1);
-    rt.update(|s, _| assert_eq!(Path::new(&output(s)), Path::new(".").join("t-panel.kicad_pcb")));
 }

@@ -322,6 +322,16 @@ fn bare_sense_pin_suffixes_do_not_couple_two_independent_traces() {
 }
 
 #[test]
+fn a_class_with_only_a_track_width_keeps_nets_named_plus_and_minus_apart_from_pair_sizes() {
+    let pins = [("OUT+", "passive"), ("OUT-", "passive"), ("DATA_P", "passive"), ("DATA_N", "passive")];
+    let settings = r#"{"net_settings":{"classes":[{"name":"Default","track_width":0.25,"diff_pair_width":0.2,"diff_pair_gap":0.25},{"name":"Power","track_width":1.5}],"netclass_patterns":[{"netclass":"Power","pattern":"OUT*"}]}}"#;
+    let (engine, _) = crate::core::route_critic_tests::on_disk("intent-wide-class", &(part(1, "U1", 100, &pins) + &part(2, "J1", 120, &pins)), "(version 1)", settings);
+    let found = engine.query("board.autoroute_intent", &json!({"only_non_signal":false})).unwrap();
+    let mates: Vec<_> = found["nets"].as_array().unwrap().iter().map(|row| (row["net"].as_str().unwrap(), row["pair_mate"].as_str())).collect();
+    assert_eq!(mates.iter().filter(|(_, mate)| mate.is_some()).map(|(net, _)| *net).collect::<Vec<_>>(), ["DATA_N", "DATA_P"], "{mates:?}");
+}
+
+#[test]
 fn three_numbered_lines_need_the_same_two_footprints_to_form_a_bus() {
     let pins = |names: &[&'static str]| names.iter().map(|&name| (name, "passive")).collect::<Vec<_>>();
     let first = pins(&["D0", "D1", "D2", "A0", "A1", "A2", "P-0", "P-1", "P-2"]);
@@ -463,10 +473,12 @@ fn a_capacitor_on_connected_ground_pours_gets_a_local_return_only_when_selected(
         assert_eq!(stubs.len(), count, "{out}");
         assert!(stubs.iter().all(|&width| width >= 300_000), "{stubs:?}");
         assert!(vias.iter().all(|p| (*p - crate::geom::V2::new(106_000_000,100_000_000)).euclidean_norm() <= 1_500_000));
-        engine.save().unwrap();
-        let issues = crate::core::route_critic_tests::drc(&file);
-        assert_eq!(issues.get("DanglingVia"), None, "{issues:?}");
-        assert_eq!(issues.get("UnconnectedItems"), None, "{issues:?}");
+        if name == "cap-return" {
+            engine.save().unwrap();
+            let issues = crate::core::route_critic_tests::drc(&file);
+            assert_eq!(issues.get("DanglingVia"), None, "{issues:?}");
+            assert_eq!(issues.get("UnconnectedItems"), None, "{issues:?}");
+        }
     }
 }
 

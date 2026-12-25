@@ -181,7 +181,7 @@ fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), Com
             return Err(CommandError::argument("parent", format!("symbol {} is a root symbol; it has no parent", symbol.name)));
         }
         if parent.is_empty() {
-            return Err(CommandError::argument("parent", "Derived symbol must have a parent selected".to_string()));
+            return Err(CommandError::bad_argument("parent", "Derived symbol must have a parent selected"));
         }
         let parent = escape_string(parent, EscapeContext::LibId);
         if parent == symbol.name || lib.symbol(&parent).is_none() || derived_symbol_names(lib, &symbol.name).contains(&parent) {
@@ -207,8 +207,8 @@ fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), Com
         None => (1..=unit_count).map(|unit| symbol.unit_display_names.get(&unit).cloned().unwrap_or_default()).collect(),
     };
     let mut seen_sub_refs = BTreeSet::new();
-    for (row, name) in unit_names.iter().enumerate() {
-        let sub_ref = if name.is_empty() { letter_sub_reference(row as i32 + 1, u32::from(b'A')) } else { name.clone() };
+    for (row, name) in (0..).zip(unit_names.iter()) {
+        let sub_ref = if name.is_empty() { letter_sub_reference(row + 1, u32::from(b'A')) } else { name.clone() };
         if !seen_sub_refs.insert(sub_ref.to_uppercase()) {
             return Err(CommandError::argument("unit_names", format!("The unit name '{sub_ref}' is already in use.")));
         }
@@ -230,7 +230,7 @@ fn lib_symbol_set_properties(commit: &mut Commit, args: &Args) -> Result<(), Com
         .filter(|name| !name.is_empty())
         .collect();
     if body_styles == "custom" && body_style_names.len() < 2 {
-        return Err(CommandError::argument("body_style_names", "Custom body styles must have at least 2 entries".to_string()));
+        return Err(CommandError::bad_argument("body_style_names", "Custom body styles must have at least 2 entries"));
     }
 
     let mut jumper_pin_groups = symbol.jumper_pin_groups.clone();
@@ -390,7 +390,7 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(size) = args.opt_int("size") {
         let size = to_iu("size", size)?;
         if size <= 0 {
-            return Err(CommandError::argument("size", "The text size must be above 0.".to_string()));
+            return Err(CommandError::bad_argument("size", "The text size must be above 0."));
         }
         field.text.size = V2::new(size, size);
     }
@@ -400,10 +400,10 @@ fn lib_field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         _ => {}
     }
     if !field.id.is_mandatory() && field.name.is_empty() && !field.text.text.is_empty() {
-        return Err(CommandError::argument("name", "Fields must have a name.".to_string()));
+        return Err(CommandError::bad_argument("name", "Fields must have a name."));
     }
     if field.id == FieldId::Reference && !symbol.is_derived && ref_des_prefix(&field.text.text).is_empty() {
-        return Err(CommandError::argument("text", "References must start with a letter.".to_string()));
+        return Err(CommandError::bad_argument("text", "References must start with a letter."));
     }
     if symbol.is_derived && !owned_before && inherited.as_ref() == Some(&symbol.fields[index]) {
         symbol.fields.remove(index);

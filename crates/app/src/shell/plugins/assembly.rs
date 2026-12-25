@@ -253,7 +253,7 @@ impl State {
 
     pub(super) fn typed(&mut self) {
         let Some(assembly) = self.native.assembly.as_ref() else { return };
-        let typed = assembly.query.text.trim().to_string();
+        let typed = assembly.query.text.trim();
         let Some(&first) = assembly.visible().first().filter(|_| !typed.is_empty()) else { return };
         let exact = assembly.refs(&assembly.lines[first]).find(|placed| placed.reference.eq_ignore_ascii_case(&typed)).map(|placed| placed.reference.clone());
         if let Some(exact) = exact {
@@ -372,9 +372,9 @@ fn line_row(at: usize, assembly: &Assembly, c: &Colors) -> El {
         .child(
             col().min_w(0.0)
                 .grow(1.0)
-                .child(row().gap(6.0).items_center().child(text(value.clone()).font(if chosen { ty::BODY_MEDIUM } else { ty::BODY }).color(ink).min_w(0.0).shrink().truncate().help_when_truncated(value.clone())).children(tag).child(spacer()).child(text(format!("\u{d7}{all}")).font(ty::FIGURE).color(c.ink)))
-                .children(refs.map(|refs| text(refs.clone()).font(ty::MONO).color(c.ink_muted).truncate().help_when_truncated(refs)))
-                .child(text(line.footprint.clone()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(line.footprint.clone())),
+                .child(row().gap(6.0).items_center().child(text(&value).font(if chosen { ty::BODY_MEDIUM } else { ty::BODY }).color(ink).min_w(0.0).shrink().truncate().help_when_truncated(&value)).children(tag).child(spacer()).child(text(format!("\u{d7}{all}")).font(ty::FIGURE).color(c.ink)))
+                .children(refs.map(|refs| text(&refs).font(ty::MONO).color(c.ink_muted).truncate().help_when_truncated(refs)))
+                .child(text(&line.footprint).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(&line.footprint)),
         );
     let state = if chosen { chrome::RowState::Selected } else { chrome::RowState::Rest };
     chrome::row_state(col().key(row_key(at)).radius(radius::ROW), c, state)

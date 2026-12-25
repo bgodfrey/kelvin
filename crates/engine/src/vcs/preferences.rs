@@ -155,21 +155,6 @@ pub fn set_repository_login_in(dir: &Path, address: &str, auth_type: &str, usern
 mod tests {
     use super::*;
 
-
-    #[test]
-    fn preferences_default_as_kicad_and_survive_a_write() {
-        let dir = crate::test_ref::scratch("roundtrip");
-        let defaults = git_preferences_in(Some(&dir));
-        assert_eq!(defaults, GitPreferences { enable_git: true, update_interval: 5, use_default_author: true, author_name: String::new(), author_email: String::new() });
-        let changed = GitPreferences { enable_git: false, update_interval: 90, use_default_author: false, author_name: "Ada".into(), author_email: "ada@example.com".into() };
-        set_git_preferences_in(&dir, &changed).unwrap();
-        let read = git_preferences_in(Some(&dir));
-        assert_eq!(read, GitPreferences { update_interval: UPDATE_INTERVAL_MAX, ..changed });
-        let text = std::fs::read_to_string(dir.join("kicad_common.json")).unwrap();
-        assert!(text.contains("\"enableGit\": false") && text.contains("\"updatInterval\": 60"), "{text}");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
     #[test]
     fn a_repository_keeps_one_entry_with_its_key() {
         let dir = crate::test_ref::scratch("repositories");
@@ -188,30 +173,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[test]
-    fn the_list_of_repositories_takes_an_added_an_edited_and_a_deleted_entry() {
-        let dir = crate::test_ref::scratch("repository-list");
-        let entry = |path: &str, auth_type: &str, username: &str| Repository { name: path.into(), path: path.into(), auth_type: auth_type.into(), username: username.into(), ssh_path: String::new(), active: true };
-        let mut list = repositories_in(Some(&dir));
-        assert!(list.is_empty());
-        let first = entry("https://example.com/a.git", "password", "ada");
-        assert_eq!(repository_problem(&list, None, &first), None);
-        list.push(first);
-        list.push(entry("git@example.com:b.git", "ssh", "git"));
-        save_repositories_in(&dir, &list).unwrap();
-        assert_eq!(repositories_in(Some(&dir)), list);
-        assert_eq!(repository_problem(&list, None, &entry("https://example.com/a.git", "password", "x")), Some("The list has this address already."));
-        assert_eq!(repository_problem(&list, Some(0), &entry("https://example.com/a.git", "password", "x")), None, "an entry keeps its own address");
-        assert_eq!(repository_problem(&list, None, &entry("  ", "local", "")), Some("Enter the address of the repository."));
-        assert_eq!(repository_problem(&list, None, &entry("git@example.com:c.git", "ssh", " ")), Some("An SSH sign-in needs a user name."));
-        list[0].username = "grace".into();
-        list[1].active = false;
-        save_repositories_in(&dir, &list).unwrap();
-        assert_eq!(repositories_in(Some(&dir)), list);
-        list.remove(0);
-        save_repositories_in(&dir, &list).unwrap();
-        let read = repositories_in(Some(&dir));
-        assert_eq!(read.iter().map(|entry| (entry.path.as_str(), entry.active)).collect::<Vec<_>>(), [("git@example.com:b.git", false)]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }

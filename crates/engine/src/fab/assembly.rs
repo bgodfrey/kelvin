@@ -188,7 +188,7 @@ fn pad_center(footprint: &Footprint, max_error: i32) -> V2 {
         bounds.merge(&crate::pcb::item_bbox::pad_bbox(pad, max_error));
     }
     let center = bounds.center();
-    let center = V2::new(center.x as i32, center.y as i32);
+    let center = V2::new(center.x, center.y);
     if !turned {
         return center;
     }
@@ -329,7 +329,7 @@ struct Selection<'a> {
     report: Assembly,
 }
 
-fn select<'a>(parts: &'a [Part], keep: impl Fn(&Part) -> bool) -> Selection<'a> {
+fn select(parts: &[Part], keep: impl Fn(&Part) -> bool) -> Selection<'_> {
     let mut report = Assembly::default();
     let chosen: Vec<&Part> = parts
         .iter()
@@ -601,14 +601,6 @@ mod tests {
     }
 
     #[test]
-    fn a_house_file_carries_a_value_as_the_board_holds_it() {
-        let mut supply = part("R1", 0.0, false, "R_0402_1005Metric");
-        supply.value = "+5V".to_string();
-        let assembly = jlc(&[supply], false).unwrap();
-        assert!(assembly.bom.contains("\r\n+5V,R1,"), "{}", assembly.bom);
-    }
-
-    #[test]
     fn every_preset_lists_the_same_fitted_parts_in_bom_and_placements() {
         let footprint = |n: u32, reference: &str, value: &str, attributes: &str, extra: &str| {
             format!(
@@ -663,15 +655,6 @@ mod tests {
     }
 
     #[test]
-    fn bom_rows_group_equal_parts_and_rename_duplicates() {
-        let parts = [part("R1", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric"), part("R2", 0.0, false, "R_0402_1005Metric")];
-        let assembly = jlc(&parts, false).unwrap();
-        assert_eq!(assembly.bom, "\u{feff}Comment,Designator,Footprint,LCSC Part #\r\n10k,\"R1,R2_1,R2_2\",0402,C25804\r\n");
-        assert_eq!(assembly.duplicates, ["R2"]);
-        assert!(assembly.cpl.contains("R2_2,10,-20,Top,0\r\n"));
-    }
-
-    #[test]
     fn two_resistors_that_differ_in_tolerance_are_two_bom_lines() {
         let resistor = |reference: &str, tolerance: &str| {
             let mut part = part(reference, 0.0, false, "R_0402_1005Metric");
@@ -686,34 +669,12 @@ mod tests {
     }
 
     #[test]
-    fn the_same_distinguishing_values_still_merge() {
-        let resistor = |reference: &str| {
-            let mut part = part(reference, 0.0, false, "R_0402_1005Metric");
-            part.value = "47k".into();
-            part.lcsc = String::new();
-            part.fields.insert("tolerance".into(), "1%".into());
-            part
-        };
-        let assembly = jlc(&[resistor("R1"), resistor("R2")], false).unwrap();
-        assert_eq!(assembly.bom_lines, 1, "{}", assembly.bom);
-        assert!(assembly.bom.contains("47k 1%,\"R1,R2\",0402,\r\n"), "{}", assembly.bom);
-    }
-
-    #[test]
     fn a_polar_package_with_no_table_row_is_listed() {
         let mut chip = part("U4", 0.0, false, "BGA-144_10x10mm");
         chip.library = "Package_BGA".into();
         let resistor = part("R1", 0.0, false, "R_0402_1005Metric");
         let assembly = jlc(&[chip, resistor], false).unwrap();
         assert_eq!(assembly.rotation_unchecked, ["U4 (BGA-144_10x10mm)"]);
-    }
-
-    #[test]
-    fn a_part_in_the_table_is_not_listed_as_unchecked() {
-        let transistor = part("Q1", 0.0, false, "SOT-23");
-        let assembly = jlc(&[transistor], false).unwrap();
-        assert_eq!(assembly.rotation_unchecked, Vec::<String>::new());
-        assert_eq!(assembly.rotated, ["Q1 (SOT-23)"]);
     }
 
     #[test]

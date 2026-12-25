@@ -184,7 +184,7 @@ fn save_before_reload(s: &mut State) -> bool {
 pub(crate) fn ask(s: &mut State) {
     let active = s.workspace.active;
     let changed = match s.workspace.tabs.get(active) {
-        Some(tab) if !tab.changed.is_empty() && !s.confirm.is_open() && !super::busy(s) && matches!(s.opening, Opening::Ready) => tab.changed.clone(),
+        Some(tab) if !tab.changed.is_empty() && !s.confirm.is_open() && !super::busy(s) && matches!(s.opening, Opening::Ready) => &tab.changed,
         _ => return,
     };
     let mine = unsaved(s);

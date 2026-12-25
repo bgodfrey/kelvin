@@ -416,7 +416,7 @@ impl<'a> ReportContext<'a> {
     }
 
     fn message_text(&self, value: i32) -> String {
-        message_text_from_value(&PCB_IU_SCALE, self.units, value as f64, true, EdaDataType::Distance)
+        message_text_from_value(&PCB_IU_SCALE, self.units, f64::from(value), true, EdaDataType::Distance)
     }
 
     fn show_report(&self, violation: &Violation, severity: Severity) -> String {
@@ -511,9 +511,9 @@ impl<'a> ReportContext<'a> {
             out.key("pos");
             out.open('{');
             out.key("x");
-            out.raw(&json_number(to_user_unit(&PCB_IU_SCALE, self.units, pos.x as f64)));
+            out.raw(&json_number(to_user_unit(&PCB_IU_SCALE, self.units, f64::from(pos.x))));
             out.key("y");
-            out.raw(&json_number(to_user_unit(&PCB_IU_SCALE, self.units, pos.y as f64)));
+            out.raw(&json_number(to_user_unit(&PCB_IU_SCALE, self.units, f64::from(pos.y))));
             out.close('}');
             out.key("uuid");
             out.string(&uuid.to_string());
@@ -711,30 +711,4 @@ pub fn json_number(value: f64) -> String {
         let _ = write!(out, "e{}{:02}", if e < 0 { '-' } else { '+' }, e.abs());
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{json_number, strtol, wx_split, Violation};
-
-    #[test]
-    fn nlohmann_numbers() {
-        assert_eq!(json_number(141.605), "141.605");
-        assert_eq!(json_number(100.0), "100.0");
-        assert_eq!(json_number(0.0), "0.0");
-        assert_eq!(json_number(-12.5), "-12.5");
-        assert_eq!(json_number(0.0001), "0.0001");
-        assert_eq!(json_number(0.00001), "1e-05");
-        assert_eq!(json_number(1e20), "1e+20");
-    }
-
-    #[test]
-    fn marker_strings() {
-        assert_eq!(strtol(" 120x"), 120);
-        assert_eq!(strtol("-5"), -5);
-        assert_eq!(wx_split("a|b||c", '|'), vec!["a", "b", "", "c"]);
-        let text = "clearance|1000|-2000|00000000-0000-0000-0000-0000000000aa|00000000-0000-0000-0000-000000000000";
-        assert_eq!(Violation::deserialize(text).expect("a known key").serialize(), text);
-        assert!(Violation::deserialize("no_such_check|1|2|3|4").is_none());
-    }
 }

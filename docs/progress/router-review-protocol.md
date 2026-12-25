@@ -1,19 +1,14 @@
 # Router review protocol
 
-How a human judges routed boards blind, and what counts as a pass. This file is the protocol of spec 10.1 as implemented by `cargo xtask router-review-pack`. The pack is regenerated from the current tree at every stage sign-off, not per merge.
+How a human judges routed boards blind, and what counts as a pass. This file is the protocol of spec 10.1 as implemented by `cargo xtask router-arena blind`. The pack is regenerated from the current tree at every stage sign-off, not per merge.
 
 ## What a judge sees
 
-For each board in the pack there is one folder. Inside it, each of the three variants (the designer's board, Kelvin's result from the current tree, Freerouting's result on the same stripped board) appears under a letter: `A`, `B` or `C`. The letters are assigned by a seeded shuffle; the seed and the mapping are written to `key.json` in the pack folder. The coordinator moves `key.json` out of the folder before any judge sees the pack, and keeps it apart until the sheets are counted. A judge who sees `key.json` has seen the labels, and that judge's sheets do not count.
+For each board in the pack there is one folder, `board01`, `board02` and so on, in random order. Inside it, each variant (the designer's board and one result of each router on the same stripped board) appears under a letter. The letters are drawn anew for each board from a random seed. The seed and the mapping are written beside the pack folder, to `<pack>.key.json`. A judge who sees that file has seen the labels, and that judge's sheets do not count.
 
-Each letter has:
+Each letter has three pictures of every copper layer, the inner ones included: `layer1-whole.png`, and `layer1-close1.png` and `layer1-close2.png` on the two places with the most pads. The frames come from the designer's board and are the same for all letters. `index.html` shows the letters side by side; `questions.md` asks for one line a board. No numbers are shown.
 
-- `A.png` (and `B.png`, `C.png`): the whole board at 1600 by 1000 pixels, cropped to the board's bounding box plus 2 mm, chosen once from the designer's board and used for all three variants. All copper layers, pads and `Edge.Cuts` are on; zones are drawn at 40 percent opacity; silkscreen, fab layers, courtyard and user drawings are off. The light theme is used for all three.
-- `A-header.txt`: one identical electrical header line, with the numbers of that variant: `Unconnected: N | KiCad DRC errors: E | Vias: V | Length: L mm | Max pair skew: S mm`. The unconnected and DRC counts come from KiCad's own check of the variant board after a zone refill; vias, length and pair skew come from the router benchmark's scorer. The same line is the `header` column of the sheet.
-- `A-layers/` with one PNG per copper layer (`F_Cu.png`, `B_Cu.png`, each inner layer), same crop and size.
-- `A-zoom1.png` and `A-zoom2.png`: 4x zooms on the two densest areas of the board (5 mm grid cells with the most track segments, non-adjacent where the board allows), same crop rule inside the zoom.
-
-Every variant goes through the same renderer, the same crop, the same layer pack and the same zone refill before rendering. Silkscreen text, the title block, timestamps and DRC markers are never drawn. Teardrops are removed from the render copy of each board (they are audited by DRC, not hidden from it). Nothing in a file name, a folder name or the sheet says which variant a letter is.
+Every variant goes through the same renderer and the same zone refill. Teardrops and lock flags are removed from the copy that is drawn, because only one variant has them. Nothing in a file name, a folder name or the sheet says which variant a letter is.
 
 ## What a judge writes
 
@@ -62,8 +57,9 @@ Completed sheets are stored under `docs/progress/router-review/<date>/`, one fol
 ## Running it
 
 ```
-cargo xtask router-review-pack --stage B --out <DIR> --seed <NUMBER>
-cargo xtask router-review-pack --stage C --out <DIR> --seed <NUMBER>
+cargo xtask router-arena --set core --out KELVIN
+cargo xtask router-arena --set core --router freerouting --out FREEROUTING
+cargo xtask router-arena blind PACK KELVIN FREEROUTING
 ```
 
-`--boards ROW,ROW` overrides the board list (the counted flags stay as the stage sets them). The seed is written to `key.json` and reproduced on request; pick a fresh seed per sign-off. Without the Freerouting jar the pack still builds, with the designer and Kelvin variants only, and `key.json` records what is missing; that pack does not sign anything off.
+The pack holds the boards for which every run has a result.

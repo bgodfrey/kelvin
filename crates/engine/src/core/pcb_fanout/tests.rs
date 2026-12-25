@@ -131,16 +131,6 @@ fn a_preview_names_what_would_be_added_and_writes_nothing() {
 }
 
 #[test]
-fn a_pad_already_beside_a_plane_via_is_left_alone() {
-    let mut engine = open(
-        "fanout-kept",
-        &[outline(), part(10, "R1", 5.0, 10.0, &smd(10)), plane("\"B.Cu\""), via(30, 6.2, 10.0), segment(31, (5.0, 10.0), (6.2, 10.0), "GND")],
-    );
-    let report = untouched(&mut engine, json!({ "nets": ["GND"], "preview": false }));
-    assert_eq!((&report["covered"], &report["added_count"], &report["applied"]), (&json!(["R1.1"]), &json!(0), &json!(false)), "{report}");
-}
-
-#[test]
 fn a_via_at_the_end_of_a_long_track_is_not_a_local_path() {
     let items = [outline(), part(10, "R1", 5.0, 10.0, &smd(10)), plane("\"B.Cu\""), via(30, 5.0, 18.0), segment(31, (5.0, 10.0), (5.0, 18.0), "GND")];
     let mut engine = open("fanout-far", &items);
@@ -184,15 +174,6 @@ fn a_through_hole_pad_that_the_plane_reaches_takes_no_via() {
     let mut engine = open("fanout-through", &[outline(), part(10, "J1", 5.0, 10.0, &through(10)), plane("\"B.Cu\"")]);
     let report = untouched(&mut engine, json!({ "nets": ["GND"], "preview": false }));
     assert_eq!((&report["covered"], &report["added_count"]), (&json!(["J1.1"]), &json!(0)), "{report}");
-}
-
-#[test]
-fn a_keepout_over_every_site_leaves_the_pad_unresolved_with_the_reason() {
-    let mut engine = open("fanout-keepout", &[outline(), part(10, "R1", 5.0, 10.0, &smd(10)), plane("\"B.Cu\""), no_vias_left_of_ten()]);
-    let report = untouched(&mut engine, json!({ "nets": ["GND"], "preview": false }));
-    assert_eq!((&report["added_count"], &report["unresolved"][0]["pad"]), (&json!(0), &json!("R1.1")), "{report}");
-    let why = report["unresolved"][0]["why"].as_str().unwrap();
-    assert!(why.contains("a keepout or a rule blocks") || why.contains("DRC refuses every short path"), "{report}");
 }
 
 #[test]

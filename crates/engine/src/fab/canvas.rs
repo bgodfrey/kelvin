@@ -1,5 +1,5 @@
 use crate::font::{get_font, Font, HAlign, Metrics, TextAttributes, VAlign};
-use crate::geom::V2;
+use crate::geom::{V2, V2D};
 
 pub type Rgb = [u8; 3];
 
@@ -48,9 +48,9 @@ impl Canvas {
     }
 
     pub fn rgba(&mut self, x: i64, y: i64, width: u32, pixels: &[u8]) {
-        for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+        for (index, &[r, g, b, alpha]) in pixels.as_chunks().0.iter().enumerate() {
             let (column, row) = (index as u32 % width, index as u32 / width);
-            self.blend(x + i64::from(column), y + i64::from(row), [pixel[0], pixel[1], pixel[2]], f64::from(pixel[3]) / 255.0);
+            self.blend(x + i64::from(column), y + i64::from(row), [r, g, b], f64::from(alpha) / 255.0);
         }
     }
 
@@ -87,8 +87,8 @@ impl Canvas {
                     })
                     .collect();
                 crossings.sort_by(f64::total_cmp);
-                for pair in crossings.chunks_exact(2) {
-                    let (from, to) = (pair[0].max(0.0), pair[1].min(f64::from(self.width)));
+                for &[enter, leave] in crossings.as_chunks().0 {
+                    let (from, to) = (enter.max(0.0), leave.min(f64::from(self.width)));
                     for column in from.floor() as i64..=to.floor() as i64 {
                         let part = (to.min(column as f64 + 1.0) - from.max(column as f64)).max(0.0);
                         *covered.entry(column).or_default() += part / 4.0;
@@ -129,7 +129,7 @@ impl Canvas {
     }
 
     pub fn text(&mut self, x: f64, y: f64, size: f64, color: Rgb, text: &str) {
-        let position = V2::new((x * FINE).round() as i32, (y * FINE).round() as i32);
+        let position = V2D::new((x * FINE).round(), (y * FINE).round()).to_v2();
         let glyphs = self.font.draw(text, position, V2::new(0, 0), &Canvas::attributes(size), &Metrics::DEFAULT);
         let weight = (size * 0.13).max(1.0);
         for glyph in &glyphs {

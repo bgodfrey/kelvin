@@ -131,7 +131,7 @@ pub fn inflate_paths_d(
     if delta == 0.0 {
         return Ok(paths.to_vec());
     }
-    let scale = 10f64.powf(precision as f64);
+    let scale = 10f64.powf(f64::from(precision));
     let mut clip_offset = ClipperOffset::new(miter_limit, arc_tolerance * scale, false, false);
     clip_offset.add_paths(&scale_paths_64_from_d(paths, scale, scale)?, jt, et);
     let mut solution = Paths64::new();

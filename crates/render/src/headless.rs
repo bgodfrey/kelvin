@@ -80,7 +80,7 @@ impl Headless {
         let mut renderer = match self.renderers.iter().position(|(id, _)| *id == scene.id) {
             Some(k) => self.renderers.remove(k).1,
             None => {
-                let mut renderer = Renderer::new(&self.device);
+                let mut renderer = self.renderers.last().map_or_else(|| Renderer::new(&self.device), |(_, cached)| cached.fresh_on_same_device());
                 renderer.set_full_draw_ms(0.0);
                 renderer
             }
@@ -155,7 +155,7 @@ pub(crate) fn texture_rgba(device: &wgpu::Device, queue: &wgpu::Queue, texture: 
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin readback") });
     encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
         wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
         wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
     );
@@ -295,7 +295,11 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
 }
 
 fn request_headless_device() -> Result<(wgpu::Device, wgpu::Queue), String> {
-    request_device_flagged(wgpu::InstanceDescriptor::new_without_display_handle().flags)
+    request_device_flagged(wgpu::InstanceDescriptor::new_without_display_handle().flags, false)
+}
+
+pub(crate) fn studio_device() -> (wgpu::Device, wgpu::Queue) {
+    request_device_flagged(wgpu::InstanceDescriptor::new_without_display_handle().flags, true).unwrap_or_else(|_| headless_device())
 }
 
 // Forced by the Vulkan loader of Linux: it reads its instance list without a lock when a device is made or an object is named, and crashes while another thread makes or drops an instance.
@@ -320,22 +324,22 @@ fn new_instance(backends: wgpu::Backends, flags: wgpu::InstanceFlags) -> wgpu::I
     wgpu::Instance::new(wgpu::InstanceDescriptor { backends, flags, ..wgpu::InstanceDescriptor::new_without_display_handle() })
 }
 
-fn request_device_flagged(flags: wgpu::InstanceFlags) -> Result<(wgpu::Device, wgpu::Queue), String> {
+fn request_device_flagged(flags: wgpu::InstanceFlags, studio: bool) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let backends = if cfg!(target_os = "windows") { wgpu::Backends::DX12 } else { wgpu::Backends::all() };
     with_instance(backends, flags, |instance| {
         let candidates = adapters(instance, backends);
-        (!candidates.is_empty()).then(|| first_device(&candidates))
+        (!candidates.is_empty()).then(|| first_device(&candidates, studio))
     })
     .unwrap_or_else(|| {
         let noncompliant = flags | wgpu::InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER;
-        if noncompliant == flags { Err("no GPU adapter".to_owned()) } else { request_device_flagged(noncompliant) }
+        if noncompliant == flags { Err("no GPU adapter".to_owned()) } else { request_device_flagged(noncompliant, studio) }
     })
 }
 
-fn first_device(candidates: &[wgpu::Adapter]) -> Result<(wgpu::Device, wgpu::Queue), String> {
+fn first_device(candidates: &[wgpu::Adapter], studio: bool) -> Result<(wgpu::Device, wgpu::Queue), String> {
     let mut failure = String::new();
     for (index, adapter) in candidates.iter().enumerate() {
-        let request = wgpu::DeviceDescriptor {
+        let mut request = wgpu::DeviceDescriptor {
             label: Some("kelvin headless"),
             required_features: adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
             required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
@@ -343,6 +347,11 @@ fn first_device(candidates: &[wgpu::Adapter]) -> Result<(wgpu::Device, wgpu::Que
             memory_hints: wgpu::MemoryHints::MemoryUsage,
             trace: Default::default(),
         };
+        if studio && adapter.features().contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY) && adapter.get_info().device_type != wgpu::DeviceType::Cpu {
+            request.experimental_features = unsafe { wgpu::ExperimentalFeatures::enabled() };
+            request.required_features |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+            request.required_limits = request.required_limits.using_acceleration_structure_values(adapter.limits());
+        }
         match pollster::block_on(adapter.request_device(&request)) {
             Ok(pair) => return Ok(pair),
             Err(error) => {

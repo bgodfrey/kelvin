@@ -46,17 +46,17 @@ pub fn cell_key(name: &str) -> String {
 }
 
 fn plain(t: &str, ink: Color) -> El {
-    text(t.to_owned()).font(ty::LABEL).color(ink).truncate().help_when_truncated(t.to_owned())
+    text(t).font(ty::LABEL).color(ink).truncate().help_when_truncated(t)
 }
 
 fn quiet(t: &str, help: &str, c: &Colors) -> El {
-    text(t.to_owned()).font(ty::LABEL).color(c.ink_muted).help(help.to_owned())
+    text(t).font(ty::LABEL).color(c.ink_muted).help(help)
 }
 
 fn measure(scale: &IuScale, units: EdaUnits, iu: i64, data_type: EdaDataType, ink: Color, c: &Colors) -> El {
     let figure = message_text_from_value(scale, units, iu as f64, false, data_type);
     let unit = get_text(units, data_type).replace("mils", "mil");
-    row().gap(4.0).items_center().child(text(figure).font(ty::FIGURE).color(ink)).child(text(unit.trim().to_owned()).font(ty::LABEL).color(c.ink_muted))
+    row().gap(4.0).items_center().child(text(figure).font(ty::FIGURE).color(ink)).child(text(unit.trim()).font(ty::LABEL).color(c.ink_muted))
 }
 
 fn swatched(fill: Color, label: &str, ink: Color, c: &Colors) -> El {
@@ -184,7 +184,7 @@ fn unsaved(kept: &held::Kept, c: &Colors) -> El {
         Some(error) => format!("Unsaved edit, refused: {error}. Enter to continue, Escape to discard."),
         None => "Unsaved edit. Enter to continue, Escape to discard.".to_owned(),
     };
-    Cut::Tail.text(kept.text.clone()).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.accent }).help(note)
+    Cut::Tail.text(&kept.text).font(ty::FIGURE).color(if kept.error.is_some() { c.error } else { c.accent }).help(note)
 }
 
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
@@ -192,7 +192,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let locked = s.editing_object().is_some();
     let editing = !locked && d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
     let side = p.label.is_none() && matches!(p.edit, Edit::Choice { list: ChoiceList::Sides, .. });
-    let label = s.tr(p.label.as_deref().unwrap_or(if side { "Side" } else { p.name.as_str() })).to_owned();
+    let label = s.tr(p.label.as_deref().unwrap_or(if side { "Side" } else { p.name.as_str() }));
     let toggle = p.edit == Edit::Toggle;
     let name = Cut::Tail.text(label).font(ty::LABEL).color(c.ink_muted).shrink().max_lines(1);
     let name = if toggle { name.grow(1.0).min_w(0.0) } else { name.w_frac(0.5).max_w(NAME_WIDTH) };
@@ -211,7 +211,7 @@ fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
             let shown = el().grow(1.0).min_w(0.0).child(value(s, p, c.read_only_ink, c));
             let line = base(shown);
             match reason {
-                Some(reason) => line.help(reason.clone()),
+                Some(reason) => line.help(reason),
                 None => line,
             }
         }
@@ -322,8 +322,8 @@ fn title(s: &State, sel: &Selection, c: &Colors) -> El {
         c,
         col().min_w(0.0)
             .shrink()
-            .child(row().gap(8.0).items_center().child(Cut::Middle.text(super::net_name::display_net(&sel.reference)).font(ty::BODY_STRONG).color(c.ink)).child(text(sel.kind.clone()).font(ty::LABEL).color(c.ink_muted)))
-            .children((!sel.value.is_empty()).then(|| Cut::Middle.text(sel.value.clone()).font(ty::LABEL).color(c.ink_muted))),
+            .child(row().gap(8.0).items_center().child(Cut::Middle.text(super::net_name::display_net(&sel.reference)).font(ty::BODY_STRONG).color(c.ink)).child(text(&sel.kind).font(ty::LABEL).color(c.ink_muted)))
+            .children((!sel.value.is_empty()).then(|| Cut::Middle.text(&sel.value).font(ty::LABEL).color(c.ink_muted))),
         icon_button(c, "inspector-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)
             .label("Hide Inspector")
             .help("Hide Inspector")
@@ -431,7 +431,7 @@ fn selected_group(s: &State) -> Option<(usize, kelvin_engine::geom::V2)> {
 
 fn kv_row(label: &str, shown: String, unit: Option<&'static str>, c: &Colors) -> El {
     let value = match unit {
-        Some(unit) => row().gap(4.0).items_center().child(text(shown).font(ty::FIGURE).color(c.ink)).child(text(unit.to_owned()).font(ty::LABEL).color(c.ink_muted)),
+        Some(unit) => row().gap(4.0).items_center().child(text(shown).font(ty::FIGURE).color(c.ink)).child(text(unit).font(ty::LABEL).color(c.ink_muted)),
         None => text(shown).font(ty::FIGURE).color(c.ink),
     };
     row()
@@ -440,7 +440,7 @@ fn kv_row(label: &str, shown: String, unit: Option<&'static str>, c: &Colors) ->
         .px(space::ROW_PAD)
         .gap(8.0)
         .items_center()
-        .child(Cut::Tail.text(label.to_owned()).font(ty::LABEL).color(c.ink_muted).w_frac(0.5).max_w(NAME_WIDTH).shrink().max_lines(1))
+        .child(Cut::Tail.text(label).font(ty::LABEL).color(c.ink_muted).w_frac(0.5).max_w(NAME_WIDTH).shrink().max_lines(1))
         .child(value)
 }
 
@@ -481,7 +481,7 @@ fn list_scroll(s: &State, sel: &Selection, tail: Vec<El>) -> El {
     let hidden = sel.groups.iter().flat_map(|group| &group.props).any(optional_empty);
     col().key("inspector-list").px(space::ROW_PAD).pb(space::ROW_PAD).grow(1.0).min_h(0.0)
         .scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(space::FIELD_H)
-        .children(members::list(s, sel)).children(hidden.then(|| empty_fields(s))).children((count > 0).then_some(rows)).children(tail)
+        .children(super::crosstalk::section(s)).children(members::list(s, sel)).children(hidden.then(|| empty_fields(s))).children((count > 0).then_some(rows)).children(tail)
 }
 
 fn actions_block(s: &State, sel: &Selection, c: &Colors) -> Option<El> {

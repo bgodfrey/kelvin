@@ -91,7 +91,7 @@ pub(super) fn mode(name: &str) -> PnsMode {
 pub(super) fn net(board: &Board, name: Option<&str>) -> Result<NetHandle, CommandError> {
     match name {
         Some(name) => {
-            let code = board.find_net_by_name(name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?;
+            let code = super::pcb_net_query::named_net(board, name).ok_or_else(|| super::pcb_net_query::missing_net(board, "net", name))?;
             Ok(net_handle(code))
         }
         None => Ok(NetHandle::NULL),
@@ -122,7 +122,7 @@ pub(super) fn router_tool(design: &Design, project: Option<&Project>, size_choic
     RouterInputs::of(design, project, size_choice, layer_pairs).build(design.pcb())
 }
 
-pub(super) const REUSING_COMMANDS: &[&str] = &["board.route", "board.autoroute_selected", "board.autoroute"];
+pub(super) const REUSING_COMMANDS: &[&str] = &["board.route", "board.route_ribbon", "board.autoroute_selected", "board.autoroute"];
 
 pub(super) fn command_tool(commit: &mut Commit) -> Result<RouterTool, CommandError> {
     match commit.take_route_tool() {

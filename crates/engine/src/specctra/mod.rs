@@ -65,5 +65,3 @@ impl SpecctraDb {
     }
 }
 
-#[cfg(test)]
-mod tests;

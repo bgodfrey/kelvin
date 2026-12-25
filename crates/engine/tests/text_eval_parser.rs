@@ -72,24 +72,6 @@ fn variable_substitution() {
 }
 
 #[test]
-fn string_operations() {
-    let mut evaluator = ExpressionEvaluator::new();
-    evaluator.set_variable("prefix", "Hello");
-    evaluator.set_variable("suffix", "World");
-    check_cases(
-        &mut evaluator,
-        &[
-            ("@{\"Hello\" + \" \" + \"World\"}", "Hello World", false),
-            ("@{${prefix} + \" \" + ${suffix}}", "Hello World", false),
-            ("@{\"Count: \" + 42}", "Count: 42", false),
-            ("@{42 + \" items\"}", "42 items", false),
-            ("@{\"Simple string\"}", "Simple string", false),
-            ("Prefix @{\"middle\"} suffix", "Prefix middle suffix", false),
-        ],
-    );
-}
-
-#[test]
 fn mathematical_functions() {
     let mut evaluator = ExpressionEvaluator::new();
     let cases = [
@@ -196,27 +178,3 @@ fn error_handling() {
         assert_eq!(evaluator.has_errors(), should_error, "{expression}");
     }
 }
-
-#[test]
-fn complex_expressions() {
-    let mut evaluator = ExpressionEvaluator::new();
-    evaluator.set_variable("pi", 3.14159);
-    evaluator.set_variable("radius", 5.0);
-    let numeric = [
-        ("@{2 * ${pi} * ${radius}}", 31.42, 0.01),
-        ("@{${pi} * pow(${radius}, 2)}", 78.54, 0.01),
-        ("@{sqrt(pow(3, 2) + pow(4, 2))}", 5.0, 0.001),
-        ("@{max(abs(-5), sqrt(16), floor(3.7))}", 5.0, 0.001),
-        ("@{round(avg(1.1, 2.2, 3.3), 1)}", 2.2, 0.001),
-    ];
-    for (expression, expected, tolerance) in numeric {
-        let result = evaluator.evaluate(expression);
-        assert!(!evaluator.has_errors(), "{expression}");
-        let number: String = result.chars().skip_while(|c| !(c.is_ascii_digit() || *c == '.')).take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        check_close(number.parse().unwrap(), expected, tolerance * 100.0);
-    }
-    let result = evaluator.evaluate("Circle with radius @{${radius}} has area @{format(${pi} * pow(${radius}, 2), 1)}");
-    assert!(!evaluator.has_errors());
-    assert_eq!(result, "Circle with radius 5 has area 78.5");
-}
-

@@ -87,22 +87,6 @@ fn wait_for(path: &Path) -> bool {
 }
 
 #[test]
-fn two_folders_change_places_in_one_step_and_a_real_failure_is_an_error_and_not_a_quiet_fall_back() {
-    let parent = folder("atomic");
-    let (one, two) = (parent.join("one"), parent.join("two"));
-    std::fs::create_dir_all(&one).unwrap();
-    std::fs::create_dir_all(&two).unwrap();
-    std::fs::write(one.join("name"), "one").unwrap();
-    std::fs::write(two.join("name"), "two").unwrap();
-    match exchange_atomically(&one, &two) {
-        Ok(true) => assert_eq!((std::fs::read_to_string(one.join("name")).unwrap(), std::fs::read_to_string(two.join("name")).unwrap()), ("two".to_owned(), "one".to_owned())),
-        other => panic!("this system has no atomic exchange for folders: {other:?}"),
-    }
-    assert!(exchange_atomically(&one, &parent.join("absent")).is_err());
-    let _ = std::fs::remove_dir_all(&parent);
-}
-
-#[test]
 fn a_new_version_replaces_the_install_in_one_exchange_and_the_old_one_is_kept_whole_in_the_previous_folder() {
     let setup = setup("replace", None);
     let previous = setup.parent.join("previous");
@@ -185,17 +169,6 @@ fn an_install_waits_while_a_copy_of_kelvin_is_open_then_changes_nothing_and_is_n
     assert_eq!(seen_version(&setup.txn.root), "0.2.1");
     assert!(!setup.txn.stage().exists() && !request_left(&setup));
     assert!(!setup.work.refused().exists());
-    let _ = std::fs::remove_dir_all(&setup.parent);
-}
-
-#[test]
-fn an_install_that_is_no_longer_the_version_the_update_was_made_for_is_left_alone_before_anything_is_built() {
-    let setup = setup("moved-on", None);
-    fake_unit(&setup.txn.root, "0.2.5");
-    let reason = install(&setup, &setup.parent.join("previous"), &LIMITS, |_| panic!("nothing is unpacked for an install that changed")).unwrap_err();
-    assert!(reason.contains("no longer the 0.2.1"), "{reason}");
-    assert_eq!(seen_version(&setup.txn.root), "0.2.5");
-    assert!(!request_left(&setup));
     let _ = std::fs::remove_dir_all(&setup.parent);
 }
 

@@ -118,19 +118,19 @@ pub fn write_netlist(board: &Board, units: &Units) -> String {
         for record in records {
             let _ = write!(out, "{code} ");
             if record.hole {
-                units.write_data(&mut out, record.drill_radius as f64);
+                units.write_data(&mut out, f64::from(record.drill_radius));
             } else {
                 out.push('0');
             }
             out.push(' ');
-            units.write_data(&mut out, record.x_location as f64);
+            units.write_data(&mut out, f64::from(record.x_location));
             out.push(' ');
-            units.write_data(&mut out, record.y_location as f64);
+            units.write_data(&mut out, f64::from(record.y_location));
             let _ = write!(out, " {} ", record.side);
             if !record.hole {
-                units.write_data(&mut out, record.x_size as f64);
+                units.write_data(&mut out, f64::from(record.x_size));
                 out.push(' ');
-                units.write_data(&mut out, record.y_size as f64);
+                units.write_data(&mut out, f64::from(record.y_size));
                 out.push(' ');
             }
             let exposure = match record.soldermask {

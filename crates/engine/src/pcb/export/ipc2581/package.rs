@@ -55,13 +55,13 @@ pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Foo
         drawings: Vec::new(),
         fpid: footprint.fpid.clone(),
         initial_comments: footprint.initial_comments.clone(),
-        file_format_version_at_load: footprint.file_format_version_at_load.clone(),
-        locked: footprint.locked.clone(),
-        placed: footprint.placed.clone(),
-        layer: footprint.layer.clone(),
-        uuid: footprint.uuid.clone(),
-        pos: footprint.pos.clone(),
-        orient: footprint.orient.clone(),
+        file_format_version_at_load: footprint.file_format_version_at_load,
+        locked: footprint.locked,
+        placed: footprint.placed,
+        layer: footprint.layer,
+        uuid: footprint.uuid,
+        pos: footprint.pos,
+        orient: footprint.orient,
         lib_description: footprint.lib_description.clone(),
         keywords: footprint.keywords.clone(),
         fields: footprint.fields.clone(),
@@ -71,23 +71,23 @@ pub(super) fn normalized_shell(board: &crate::pcb::board::Board, footprint: &Foo
         sheetname: footprint.sheetname.clone(),
         sheetfile: footprint.sheetfile.clone(),
         units: footprint.units.clone(),
-        private_layers: footprint.private_layers.clone(),
+        private_layers: footprint.private_layers,
         net_tie_pad_groups: footprint.net_tie_pad_groups.clone(),
-        duplicate_pad_numbers_are_jumpers: footprint.duplicate_pad_numbers_are_jumpers.clone(),
+        duplicate_pad_numbers_are_jumpers: footprint.duplicate_pad_numbers_are_jumpers,
         jumper_pad_groups: footprint.jumper_pad_groups.clone(),
-        solder_mask_margin: footprint.solder_mask_margin.clone(),
-        solder_paste_margin: footprint.solder_paste_margin.clone(),
-        solder_paste_margin_ratio: footprint.solder_paste_margin_ratio.clone(),
-        clearance: footprint.clearance.clone(),
-        zone_connection: footprint.zone_connection.clone(),
-        attributes: footprint.attributes.clone(),
-        allow_missing_courtyard: footprint.allow_missing_courtyard.clone(),
-        allow_solder_mask_bridges: footprint.allow_solder_mask_bridges.clone(),
-        stackup_mode: footprint.stackup_mode.clone(),
-        stackup_layers: footprint.stackup_layers.clone(),
+        solder_mask_margin: footprint.solder_mask_margin,
+        solder_paste_margin: footprint.solder_paste_margin,
+        solder_paste_margin_ratio: footprint.solder_paste_margin_ratio,
+        clearance: footprint.clearance,
+        zone_connection: footprint.zone_connection,
+        attributes: footprint.attributes,
+        allow_missing_courtyard: footprint.allow_missing_courtyard,
+        allow_solder_mask_bridges: footprint.allow_solder_mask_bridges,
+        stackup_mode: footprint.stackup_mode,
+        stackup_layers: footprint.stackup_layers,
         pads: footprint.pads.clone(),
         models: footprint.models.clone(),
-        embedded_fonts: footprint.embedded_fonts.clone(),
+        embedded_fonts: footprint.embedded_fonts,
         embedded_files: footprint.embedded_files.clone(),
         component_classes: footprint.component_classes.clone(),
         points: footprint.points.clone(),
@@ -306,8 +306,7 @@ impl Ipc2581Writer<'_> {
                         pad_angle = (-pad_angle).normalized();
                     }
                     if pad_angle != ANGLE_0 {
-                        let value = self.float_val(pad_angle.degrees());
-                        self.add_attribute(xform, "rotation", &value);
+                        self.add_float_attribute(xform, "rotation", pad_angle.degrees());
                     }
                 }
                 self.add_pad_location_node(pin, pad, Some(&fp));
@@ -369,7 +368,7 @@ impl Ipc2581Writer<'_> {
                     self.add_attribute(xform, "mirror", "true");
                 }
             }
-            self.add_location_node(component, fp.pos.x as f64, fp.pos.y as f64);
+            self.add_location_node(component, f64::from(fp.pos.x), f64::from(fp.pos.y));
             component_nodes.push(component);
         }
         for padstack in self.padstacks.clone() {

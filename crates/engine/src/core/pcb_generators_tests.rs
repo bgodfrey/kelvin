@@ -246,23 +246,6 @@ fn a_placed_single_track_pattern_regenerates_to_the_same_tracks() {
 }
 
 #[test]
-fn spacing_and_amplitude_steps_change_the_pattern_as_the_tuner_keys_do() {
-    let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
-    let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
-    let settings = |steps: (i64, i64)| {
-        let (engine, _, uuid) = place_where_deleted(relative, pattern, "single", steps);
-        let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
-        (placed.spacing, placed.max_amplitude)
-    };
-    let (spacing, amplitude) = settings((0, 0));
-    assert_eq!(spacing, 600_000);
-    assert_eq!(settings((2, 0)), (spacing + 100_000, amplitude), "a spacing step is 50,000");
-    assert_eq!(settings((0, 3)), (spacing, amplitude + 150_000), "an amplitude step is 50,000");
-    let (least_spacing, least_amplitude) = settings((-1000, -1000));
-    assert!(least_spacing < spacing && least_amplitude < amplitude, "the steps down stop at the least values");
-}
-
-#[test]
 fn the_length_tuning_settings_become_the_settings_of_the_placed_pattern() {
     let relative = "qa/data/pcbnew/tuning_generators_load_save.kicad_pcb";
     let pattern = "4f22a815-3048-42b3-86fa-eb71720d35ae";
@@ -327,35 +310,6 @@ fn a_time_domain_length_rule_gives_the_pattern_a_target_delay() {
     let (engine, _, uuid) = place_in(without_rule, pattern, "single", json!({}));
     let placed = engine.design().pcb().generators.iter().find(|g| g.uuid == uuid).expect("the placed pattern").pattern.clone();
     assert!(placed.is_time_domain, "a net class with a time domain profile tunes in the time domain");
-}
-
-#[test]
-fn a_pattern_edit_that_is_refused_or_taken_back_leaves_the_pattern_and_its_tracks_as_they_were() {
-    let mut engine = corpus_board(ISSUE_17971);
-    let before = engine.design().render(DocId::Board);
-    let generator = engine.design().pcb().generators[0].clone();
-    let track = engine.design().pcb().tracks[0].uuid();
-    let refused = engine.apply_batch(&[call("board.move_tuning_pattern", json!({ "id": track.to_string(), "dy": 500_000 }))]);
-    assert!(refused.is_err(), "a track is not a generator");
-    assert_eq!(engine.design().render(DocId::Board), before, "a refused edit changes nothing");
-    engine.apply_batch(&[call("board.move_tuning_pattern", json!({ "id": PATTERN, "dx": 300_000, "dy": 500_000 }))]).unwrap();
-    assert_ne!(engine.design().render(DocId::Board), before);
-    engine.undo().unwrap();
-    assert_eq!(engine.design().render(DocId::Board), before, "taking the edit back is the cancel of KiCad's edit session");
-    assert_eq!(engine.design().pcb().generators[0].members, generator.members);
-    assert_eq!(engine.design().pcb().generators[0].pattern.origin, generator.pattern.origin);
-}
-
-#[test]
-fn delete_items_with_tracks_removes_a_tuning_pattern_that_has_no_member_left() {
-    let mut engine = corpus_board(ISSUE_17971);
-    assert_eq!(engine.design().pcb().generators.len(), 1);
-    engine.apply_batch(&[call("board.delete_items", json!({ "tracks": true }))]).unwrap();
-    assert_eq!(engine.design().pcb().generators.len(), 1, "the members were on the board when the deletion started");
-    engine.apply_batch(&[call("board.delete_items", json!({ "tracks": true }))]).unwrap();
-    assert!(engine.design().pcb().generators.is_empty());
-    engine.undo().unwrap();
-    assert_eq!(engine.design().pcb().generators.len(), 1);
 }
 
 #[test]

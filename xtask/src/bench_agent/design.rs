@@ -144,7 +144,7 @@ fn checked(stock_dir: &Path, part: &Stock) -> Result<(), String> {
 }
 
 fn rule(class: &str, min: usize, any_of: &[&str]) -> PartRule {
-    PartRule { class: class.to_string(), min, any_of: any_of.iter().map(|word| word.to_string()).collect(), values: Vec::new() }
+    PartRule { class: class.to_owned(), min, any_of: any_of.iter().map(std::string::ToString::to_string).collect(), values: Vec::new() }
 }
 
 fn net(name: String, each: &str, pin: Pin, with: &[(&str, Pin)]) -> NetRule {
@@ -152,7 +152,7 @@ fn net(name: String, each: &str, pin: Pin, with: &[(&str, Pin)]) -> NetRule {
 }
 
 fn named(words: &[&str]) -> Pin {
-    Pin::Named(words.iter().map(|word| word.to_string()).collect())
+    Pin::Named(words.iter().map(std::string::ToString::to_string).collect())
 }
 
 struct Choice {
@@ -179,7 +179,7 @@ fn wanted(choice: &Choice) -> Wanted {
         rule("capacitor", 3 + choice.sensors.len(), &["Device:C", "Device:C_*"]),
         rule("header", 1, &[&format!("Connector*:Conn_01x{:02}*", choice.header)]),
     ];
-    let supply = Pin::Named(choice.supply_pins.iter().map(|pin| pin.to_string()).collect());
+    let supply = Pin::Named(choice.supply_pins.iter().map(std::string::ToString::to_string).collect());
     let mut nets = vec![
         net("the regulator feeds the module".into(), "regulator", Pin::PowerOut, &[("mcu", supply.clone())]),
         net("the module shares ground with the regulator".into(), "regulator", Pin::Ground, &[("mcu", Pin::Ground)]),
@@ -215,7 +215,7 @@ fn wanted(choice: &Choice) -> Wanted {
         parts.push(rule("button", choice.buttons, &["Switch:SW_*"]));
         nets.push(net("each button reaches the module".into(), "button", Pin::Any, &[("mcu", Pin::Any)]));
     }
-    Wanted { parts, nets, max_mm: [choice.size[0] as f64, choice.size[1] as f64], layers: choice.layers, holes_min: choice.holes }
+    Wanted { parts, nets, max_mm: choice.size.map(|v| v as f64), layers: choice.layers, holes_min: choice.holes }
 }
 
 fn count(n: usize, one: &str, many: &str) -> String {

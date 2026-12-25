@@ -149,7 +149,7 @@ pub fn flush(tables: &mut LibraryTables) {
 
 fn load_at(tables: &mut LibraryTables, row: usize) {
     let Some(entry) = tables.side().and_then(|side| side.entries.get(row)) else { return };
-    let format = entry.cells[FORMAT].text.trim().to_owned();
+    let format = entry.cells[FORMAT].text.trim();
     if format == TABLE_ROW_TYPE {
         return;
     }

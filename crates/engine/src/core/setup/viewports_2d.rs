@@ -36,7 +36,7 @@ pub const VIEWPORTS_2D: CommandDef = CommandDef {
 };
 
 fn viewports_2d_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let refused = || CommandError::argument("viewports", "is a list of objects with a name and the rectangle x, y, w and h".to_string());
+    let refused = || CommandError::bad_argument("viewports", "is a list of objects with a name and the rectangle x, y, w and h");
     let Some(Value::Array(items)) = args.opt_json("viewports") else { return Err(refused()) };
     let mut viewports: Vec<Viewport2d> = Vec::new();
     for (row, item) in items.iter().enumerate() {

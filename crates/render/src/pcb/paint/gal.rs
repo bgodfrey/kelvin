@@ -202,8 +202,8 @@ impl Gal {
 
     pub fn draw_polyline(&mut self, points: &[V2], closed: bool) {
         let lw = self.line_width;
-        for w in points.windows(2) {
-            self.stroke_line(w[0], w[1], lw);
+        for &[a, b] in points.array_windows() {
+            self.stroke_line(a, b, lw);
         }
         if closed && points.len() > 2 {
             self.stroke_line(points[points.len() - 1], points[0], lw);
@@ -211,8 +211,8 @@ impl Gal {
     }
 
     pub fn draw_segment_chain(&mut self, points: &[V2], closed: bool, width: f64) {
-        for w in points.windows(2) {
-            self.draw_segment(w[0], w[1], width);
+        for &[a, b] in points.array_windows() {
+            self.draw_segment(a, b, width);
         }
         if closed && points.len() > 2 {
             self.draw_segment(points[points.len() - 1], points[0], width);

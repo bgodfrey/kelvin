@@ -17,17 +17,17 @@ const MIN_SEGCOUNT_FOR_CIRCLE: i32 = 8;
 pub fn get_arc_to_segment_count(radius: i32, error_max: i32, arc_angle: EdaAngle) -> i32 {
     let radius = 1.max(radius);
     let error_max = 1.max(error_max);
-    let rel_error = error_max as f64 / radius as f64;
+    let rel_error = f64::from(error_max) / f64::from(radius);
     let mut arc_increment = 180.0 / PI * (1.0 - rel_error).acos() * 2.0;
-    arc_increment = (360.0 / MIN_SEGCOUNT_FOR_CIRCLE as f64).min(arc_increment);
+    arc_increment = (360.0 / f64::from(MIN_SEGCOUNT_FOR_CIRCLE)).min(arc_increment);
     let seg_count = ki_round(arc_angle.as_degrees().abs() / arc_increment);
     seg_count.max(2)
 }
 
 pub fn circle_to_end_segment_delta_radius(radius: i32, seg_count: i32) -> i32 {
     let seg_count = if seg_count <= 2 { 3 } else { seg_count };
-    let alpha = PI / seg_count as f64;
-    ki_round((radius as f64 * (1.0 - 1.0 / alpha.cos())).abs())
+    let alpha = PI / f64::from(seg_count);
+    ki_round((f64::from(radius) * (1.0 - 1.0 / alpha.cos())).abs())
 }
 
 thread_local! {
@@ -56,14 +56,14 @@ pub fn get_circle_to_poly_correction(max_error: i32) -> i32 {
 pub fn get_vector_snapped45(v: V2, only45: bool) -> V2 {
     let mut new_vec = v;
     let abs_vec = V2::new(v.x.wrapping_abs(), v.y.wrapping_abs());
-    if !only45 && abs_vec.x as i64 > abs_vec.y as i64 * 2 {
+    if !only45 && i64::from(abs_vec.x) > i64::from(abs_vec.y) * 2 {
         new_vec.y = 0;
-    } else if !only45 && abs_vec.y as i64 > abs_vec.x as i64 * 2 {
+    } else if !only45 && i64::from(abs_vec.y) > i64::from(abs_vec.x) * 2 {
         new_vec.x = 0;
     } else if abs_vec.x > abs_vec.y {
-        new_vec.y = (v.x as f64).copysign(v.y as f64) as i32;
+        new_vec.y = f64::from(v.x).copysign(f64::from(v.y)) as i32;
     } else {
-        new_vec.x = (v.y as f64).copysign(v.x as f64) as i32;
+        new_vec.x = f64::from(v.y).copysign(f64::from(v.x)) as i32;
     }
     new_vec
 }
@@ -79,7 +79,7 @@ pub fn get_vector_snapped90(v: V2) -> V2 {
 }
 
 pub fn get_clamped_coords_l(coords: V2L, padding: u32) -> V2 {
-    let max = i32::MAX as i64 - padding as i64;
+    let max = i64::from(i32::MAX) - i64::from(padding);
     let min = -max;
     V2::new(coords.x.clamp(min, max) as i32, coords.y.clamp(min, max) as i32)
 }
@@ -109,19 +109,19 @@ pub fn clip_line(clip_box: &Box2I, x1: &mut i32, y1: &mut i32, x2: &mut i32, y2:
         }
         let thisoutcode = if outcode1 != 0 { outcode1 } else { outcode2 };
         let (x, y);
-        let (lx1, ly1, lx2, ly2) = (*x1 as i64, *y1 as i64, *x2 as i64, *y2 as i64);
+        let (lx1, ly1, lx2, ly2) = (i64::from(*x1), i64::from(*y1), i64::from(*x2), i64::from(*y2));
         if thisoutcode & 1 != 0 {
             y = clip_box.bottom();
-            x = (lx1 + (lx2 - lx1) * (y as i64 - ly1) / (ly2 - ly1)) as i32;
+            x = (lx1 + (lx2 - lx1) * (i64::from(y) - ly1) / (ly2 - ly1)) as i32;
         } else if thisoutcode & 2 != 0 {
             y = clip_box.y();
-            x = (lx1 + (lx2 - lx1) * (y as i64 - ly1) / (ly2 - ly1)) as i32;
+            x = (lx1 + (lx2 - lx1) * (i64::from(y) - ly1) / (ly2 - ly1)) as i32;
         } else if thisoutcode & 8 != 0 {
             x = clip_box.right();
-            y = (ly1 + (ly2 - ly1) * (x as i64 - lx1) / (lx2 - lx1)) as i32;
+            y = (ly1 + (ly2 - ly1) * (i64::from(x) - lx1) / (lx2 - lx1)) as i32;
         } else {
             x = clip_box.x();
-            y = (ly1 + (ly2 - ly1) * (x as i64 - lx1) / (lx2 - lx1)) as i32;
+            y = (ly1 + (ly2 - ly1) * (i64::from(x) - lx1) / (lx2 - lx1)) as i32;
         }
         if thisoutcode == outcode1 {
             *x1 = x;

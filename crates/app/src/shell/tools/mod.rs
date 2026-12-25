@@ -20,8 +20,6 @@ pub(crate) mod board;
 mod clarify;
 mod courtyard;
 pub use courtyard::{scene as courtyard_scene, take_courtyards};
-#[cfg(test)]
-pub use courtyard::conflicting_pair;
 mod draw; mod drill_origin; mod zoom_area; mod point_edit; mod autostart;
 pub(super) mod group_frame;
 mod angle_item;
@@ -61,8 +59,6 @@ mod carry_tests;
 mod rotate_card_tests;
 #[cfg(test)]
 mod lifecycle_tests;
-#[cfg(test)]
-mod auto_pan_tests;
 mod lifecycle;
 pub mod pad_tool;
 mod pair_fixture;
@@ -191,9 +187,9 @@ fn canvas(s: &State) -> &Canvas {
     &s.canvases[grid_view::frame(s).0]
 }
 
-pub fn world(s: &State, point: [f32; 2]) -> V2 {
-    let w = canvas(s).world_at([f64::from(point[0]), f64::from(point[1])]);
-    V2::new(w[0].round() as i32, w[1].round() as i32)
+pub fn world(s: &State, [point_x, point_y]: [f32; 2]) -> V2 {
+    let [wx, wy] = canvas(s).world_at([f64::from(point_x), f64::from(point_y)]);
+    V2::new(wx.round() as i32, wy.round() as i32)
 }
 
 pub fn screen(s: &State, at: V2) -> [f32; 2] {
@@ -209,10 +205,10 @@ pub(super) fn screen_bounds(s: &State, lo: V2, hi: V2) -> [f32; 4] {
 }
 
 fn screen_on(c: &Canvas, at: V2) -> [f32; 2] {
-    let viewport = c.viewport();
+    let [width, height] = c.viewport();
     [
-        ((f64::from(at.x) - c.center[0]) * c.points_per_nm + viewport[0] / 2.0) as f32,
-        ((f64::from(at.y) - c.center[1]) * c.points_per_nm + viewport[1] / 2.0) as f32,
+        ((f64::from(at.x) - c.center[0]) * c.points_per_nm + width / 2.0) as f32,
+        ((f64::from(at.y) - c.center[1]) * c.points_per_nm + height / 2.0) as f32,
     ]
 }
 
@@ -840,15 +836,15 @@ pub fn click_at_cursor(s: &mut State, double: bool) {
     select::click(s, point, double);
 }
 
-fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
+fn click_running_tool(s: &mut State, [point_x, point_y]: [f32; 2], double: bool) {
     let template = s.tools.press.unwrap_or_else(|| {
-        let viewport = canvas(s).viewport();
-        Drag::at_point(Phase::Down, point[0], point[1], viewport[0] as f32, viewport[1] as f32, 1)
+        let [width, height] = canvas(s).viewport();
+        Drag::at_point(Phase::Down, point_x, point_y, width as f32, height as f32, 1)
     });
     for clicks in 1..=if double { 2 } else { 1 } {
         for phase in [Phase::Down, Phase::Up] {
             let mut d = template;
-            (d.phase, d.x, d.y, d.start_x, d.start_y, d.dx, d.dy, d.clicks) = (phase, point[0], point[1], point[0], point[1], 0.0, 0.0, clicks);
+            (d.phase, d.x, d.y, d.start_x, d.start_y, d.dx, d.dy, d.clicks) = (phase, point_x, point_y, point_x, point_y, 0.0, 0.0, clicks);
             dispatch(s, ToolEvent::Primary(d), &mut Tx::default());
         }
     }
@@ -1071,6 +1067,7 @@ pub fn board_tool(s: &State) -> Option<Action> {
         Some(Active::Measure(_)) => Some(Action::Measure),
         Some(Active::Route(r)) if !r.dragging() && r.diff_pair() => Some(Action::RouteDiffPair),
         Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
+        Some(Active::Pad(tool)) => tool.action(),
         _ => None,
     }
 }
@@ -1084,7 +1081,6 @@ pub fn steppable_selection(s: &State) -> bool {
 pub use pad_tool::scene as pad_scene;
 
 pub use pad_tool::action as pad_action;
-
 pub use pad_tool::entered_pad;
 
 pub use pad_tool::editable_pad;
@@ -1121,7 +1117,6 @@ pub fn set_lasso_mode(s: &mut State, lasso: bool) {
 pub fn filter_rows_of_view(s: &State) -> &'static [filter::Row] {
     editor(s).filter_rows()
 }
-
 
 pub use filter::toggle_filter;
 

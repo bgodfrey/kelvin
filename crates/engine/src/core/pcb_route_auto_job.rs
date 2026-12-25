@@ -34,7 +34,17 @@ use crate::router::pns_kicad_iface::BoardChange;
 
 mod ladder;
 
+// Forced by rayon: a route run splits its work into many small jobs, and waking more than a few workers for each costs more than they save.
+fn in_route_pool<T: Send>(run: impl FnOnce() -> T + Send) -> T {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(rayon::current_num_threads().min(4)).stack_size(16 << 20).thread_name(|index| format!("kelvin-route-{index}")).build().expect("the route thread pool starts");
+    pool.install(run)
+}
+
 pub(super) fn autoroute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    in_route_pool(|| autoroute_here(commit, args))
+}
+
+fn autoroute_here(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let resumed = Resume::of(commit, args)?;
     let args = resumed.as_ref().map_or(args, |resumed| &resumed.args);
     let design = commit.design();
@@ -241,7 +251,12 @@ impl AutorouteInput {
         self.run_experiment(job, 0, 0, false, false)
     }
 
-    pub fn run_experiment(mut self, job: &Job, direction: u8, turns: u8, shove_first: bool, force_rebuild: bool) -> Result<Autorouted, CommandError> {
+    pub fn run_experiment(self, job: &Job, direction: u8, turns: u8, shove_first: bool, force_rebuild: bool) -> Result<Autorouted, CommandError> {
+        let experiment = super::pcb_route_field::Experiment { direction: direction.into(), turns: turns.into(), shove_first, force_rebuild };
+        in_route_pool(|| self.run_here(job, experiment))
+    }
+
+    fn run_here(mut self, job: &Job, experiment: super::pcb_route_field::Experiment) -> Result<Autorouted, CommandError> {
         if let Some(intent) = &self.intent {
             self.inputs.add_clearance_rules(&intent.clearance_rules(&self.args)?);
         }
@@ -250,7 +265,7 @@ impl AutorouteInput {
         }
         let id = run_id(&self.board, &self.args, self.intent.as_deref(), self.of.revision);
         let (base, mut plan) = self.prepare(job).map_err(|error| out_of_time(job, error))?;
-        plan.experiment = super::pcb_route_field::Experiment { direction: direction.into(), turns: turns.into(), shove_first, force_rebuild };
+        plan.experiment = experiment;
         let (routed, _) = route(&plan, &base, &self.inputs, None, job)?;
         let mut routed = follow_up(&plan, &base, &self.inputs, routed, &self.args, None, job);
         routed.output["preset"] = super::pcb_route_contract::preset(&self.args);

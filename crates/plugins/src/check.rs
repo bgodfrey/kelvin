@@ -124,10 +124,11 @@ fn pdf_asked(engine: &Engine, state: &HostState, op: &str, args: &str) -> Option
 fn simulation(engine: &Engine, permissions: &Permissions, clocks: [Arc<Clock>; 2], op: &str, args: &str) -> Option<Aside> {
     let given: Value = serde_json::from_str(args).ok()?;
     let args: SimRun = parse(op, given.clone()).ok()?;
-    if [Permission::SchematicRead, Permission::ProgramsOpen].into_iter().any(|needed| permissions.require(needed, op).is_err()) {
+    let strict = permissions.simulates_strictly();
+    if permissions.require(Permission::SchematicRead, op).is_err() || !strict && permissions.require(Permission::ProgramsOpen, op).is_err() {
         return None;
     }
-    let begun = apart::script(engine, args, given);
+    let begun = apart::script(engine, args, given, strict);
     let job = engine.run_job();
     Aside::start(move |told| {
         let stop = || told.load(Ordering::Relaxed) || job.cancelled() || clocks.iter().any(|clock| clock.must_interrupt());
@@ -223,7 +224,7 @@ fn unchecked(engine: &Engine, permissions: &Permissions, args: Unchecked) -> Res
 fn datasheets(engine: &Engine, permissions: &Permissions, fetched: Option<Downloaded>, fetch: Fetch, args: Sheets) -> Result<Value, Failure> {
     const OP: &str = "kelvin.check.datasheets";
     permissions.require(Permission::FilesRead, OP)?;
-    let project = engine.design().dir.clone();
+    let project = &engine.design().dir;
     if let Some(urls) = args.urls {
         if permissions.level().is_none() {
             permissions.require(Permission::Network, OP)?;
@@ -266,7 +267,7 @@ mod tests {
         static STOPPED: AtomicBool = AtomicBool::new(false);
         fn slow(_: &std::path::Path, urls: &[String], stop: &AtomicBool) -> Result<Vec<Fetched>, kelvin_engine::datasheet_check::CheckError> {
             let started = Instant::now();
-            while started.elapsed() < Duration::from_millis(1500) && !stop.load(Ordering::Relaxed) {
+            while started.elapsed() < Duration::from_millis(800) && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(Duration::from_millis(5));
             }
             STOPPED.store(stop.load(Ordering::Relaxed), Ordering::Relaxed);
@@ -284,7 +285,7 @@ mod tests {
                 let before = Instant::now();
                 progress = session.step(&mut engine, Duration::from_millis(4), false);
                 if progress == Progress::Heavy {
-                    assert!(stopped || started.elapsed() >= Duration::from_millis(1400), "the pending download was handed to the step that holds the engine");
+                    assert!(stopped || started.elapsed() >= Duration::from_millis(700), "the pending download was handed to the step that holds the engine");
                     progress = session.step(&mut engine, Duration::from_millis(4), true);
                 }
                 longest = longest.max(before.elapsed());
@@ -292,7 +293,7 @@ mod tests {
                     session.stop_handle().stop();
                 }
             }
-            assert!(longest < Duration::from_millis(700), "one step took {longest:?}");
+            assert!(longest < Duration::from_millis(400), "one step took {longest:?}");
             let outcome = session.finish(&mut engine);
             if stopped {
                 assert!(outcome.result.is_err_and(|failure| failure.to_string().contains("stopped")));

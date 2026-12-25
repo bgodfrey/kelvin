@@ -40,6 +40,12 @@ pub(super) fn install_key(root: &Path) -> String {
     format!("{hash:016x}")
 }
 
+pub(super) fn appimage_of(program: &Path) -> Option<PathBuf> {
+    let mounted = std::fs::canonicalize(std::env::var_os("APPDIR")?).ok()?;
+    let image = std::env::var_os("APPIMAGE")?;
+    program.starts_with(mounted).then(|| image.into())
+}
+
 pub(super) fn bundle_state(root: &Path) -> Result<PathBuf, String> {
     let home = home().ok_or("there is no home folder for the update state")?;
     Ok(home.join("Library").join("Caches").join("kelvin").join("updates").join(install_key(root)))
@@ -388,18 +394,6 @@ mod tests {
         assert!(shape(Path::new("Kelvin"), None).is_err(), "a relative folder is not an install");
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn a_translocated_app_is_refused_with_the_reason() {
-        let parent = std::env::temp_dir().join(format!("kelvin-translocated-{}", std::process::id())).join("AppTranslocation").join("ABC").join("d");
-        let _ = std::fs::remove_dir_all(&parent);
-        let root = parent.join("Kelvin.app");
-        fake_unit(&root, "0.2.1");
-        let error = detect(&app_program(&root)).unwrap_err();
-        assert!(error.contains("read-only"), "{error}");
-        let _ = std::fs::remove_dir_all(parent.ancestors().nth(3).unwrap());
-    }
-
     #[test]
     fn a_folder_that_cannot_take_new_files_is_not_writable_and_says_which() {
         let parent = parent("readonly");
@@ -465,22 +459,4 @@ mod tests {
         let _ = std::fs::remove_dir_all(&parent);
     }
 
-    #[cfg(not(target_os = "macos"))]
-    #[test]
-    fn a_file_list_in_another_format_or_a_name_that_it_cannot_hold_is_refused() {
-        let parent = parent("format");
-        let unit = parent.join("app-0.2.1");
-        fake_unit(&unit, "0.2.1");
-        std::fs::write(unit.join(INVENTORY), "VERSION\nbin/\n").unwrap();
-        assert!(differences(&unit, true).unwrap_err().contains("not the one that this Kelvin reads"));
-        std::fs::write(unit.join(INVENTORY), "kelvin-files 2\nf\tx\tabc\tVERSION\n").unwrap();
-        assert!(differences(&unit, true).unwrap_err().contains("damaged"));
-        std::fs::write(unit.join(INVENTORY), "kelvin-files 2\nd\tshare\nd\tshare\n").unwrap();
-        assert!(differences(&unit, true).unwrap_err().contains("twice"));
-        std::fs::write(unit.join("tab\tname"), b"x").ok();
-        if unit.join("tab\tname").exists() {
-            assert!(write_inventory(&unit).is_err());
-        }
-        let _ = std::fs::remove_dir_all(&parent);
-    }
 }

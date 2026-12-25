@@ -144,14 +144,14 @@ fn get_45_degree_constrainer(s: &State, id: Kiid, source: &Source, target: Targe
     position(found["constrainers"].as_array()?.get(index)?, nm_per_iu(s)).map(|at| super::editor(s).mirror(s, at))
 }
 
-fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
+fn hit(s: &State, [point_x, point_y]: [f32; 2]) -> Option<(Kiid, Source, Target)> {
     let (id, source) = editable_item(s)?;
     let margin = HANDLE_MARGIN;
     handles_of(s, id, &source)
         .into_iter()
         .map(|(target, at)| {
             let shown = screen(s, at);
-            (target, f64::from(shown[0] - point[0]).hypot(f64::from(shown[1] - point[1])))
+            (target, f64::from(shown[0] - point_x).hypot(f64::from(shown[1] - point_y)))
         })
         .filter(|(_, distance)| *distance <= margin)
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -396,9 +396,9 @@ pub fn grip_cursor(s: &State, target: Target) -> Cursor {
     if corners.len() != 4 || found.len() != 8 {
         return Cursor::Move;
     }
-    let centre = corners.iter().fold([0.0, 0.0], |sum, p| [sum[0] + p[0] / 4.0, sum[1] + p[1] / 4.0]);
-    let at = screen(s, at);
-    let (dx, dy) = (at[0] - centre[0], at[1] - centre[1]);
+    let centre = corners.iter().fold([0.0, 0.0], |[sum_x, sum_y], [px, py]| [sum_x + px / 4.0, sum_y + py / 4.0]);
+    let [at_x, at_y] = screen(s, at);
+    let (dx, dy) = (at_x - centre[0], at_y - centre[1]);
     if dx.abs() > 2.0 * dy.abs() {
         Cursor::ResizeColumn
     } else if dy.abs() > 2.0 * dx.abs() {
@@ -491,10 +491,10 @@ pub fn overlay(s: &State) -> Vec<El> {
             let corners = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].map(|p| screen(s, p)).to_vec();
             shape = draw_marks::dashed(shape, &corners, true, 1.5, c.ink_muted.alpha(0.7));
         }
-        let at = s.selection_bounds().map_or([24.0, 24.0], |(lo, hi)| screen(s, V2::new((lo.x + hi.x) / 2, lo.y)));
+        let [at_x, at_y] = s.selection_bounds().map_or([24.0, 24.0], |(lo, hi)| screen(s, V2::new((lo.x + hi.x) / 2, lo.y)));
         return vec![
             canvas(shape).key("group-point-editor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)),
-            draw_marks::value_pill(s, format!("Editing group · {count} members · Esc to exit"), [at[0] + 12.0, at[1] + 12.0]),
+            draw_marks::value_pill(s, format!("Editing group · {count} members · Esc to exit"), [at_x + 12.0, at_y + 12.0]),
         ];
     }
     let c = &s.theme.c;
@@ -533,8 +533,8 @@ pub fn overlay(s: &State) -> Vec<El> {
     }
     let mut out = vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     if is_image && !points.is_empty() {
-        let at = screen(s, points[0]);
-        out.push(draw_marks::value_pill(s, "Drag a corner".to_owned(), [at[0] + 12.0, at[1] + 12.0]));
+        let [at_x, at_y] = screen(s, points[0]);
+        out.push(draw_marks::value_pill(s, "Drag a corner".to_owned(), [at_x + 12.0, at_y + 12.0]));
     }
     if let Some(Active::PointEdit(edit)) = &s.tools.active {
         out.extend(grid::guides(s, &edit.snapper));

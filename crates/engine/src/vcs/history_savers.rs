@@ -2,7 +2,7 @@
 // files, the background commit of the mirror mode (`commitInBackground`), and `DIR_LOOP_GUARD` of common/gestfich.cpp
 // with the CONFINE_TO_ROOT policy.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
@@ -34,7 +34,6 @@ struct SaverEntry {
 
 pub struct HistoryManager {
     history: LocalHistory,
-    pending_files: BTreeSet<PathBuf>,
     savers: BTreeMap<u64, SaverEntry>,
     pending: Option<JoinHandle<Result<bool, String>>>,
     in_progress: Arc<AtomicBool>,
@@ -272,7 +271,7 @@ impl LocalHistory {
 
 impl HistoryManager {
     pub fn new(history: LocalHistory) -> HistoryManager {
-        HistoryManager { history, pending_files: BTreeSet::new(), savers: BTreeMap::new(), pending: None, in_progress: Arc::new(AtomicBool::new(false)) }
+        HistoryManager { history, savers: BTreeMap::new(), pending: None, in_progress: Arc::new(AtomicBool::new(false)) }
     }
 
     pub fn history(&self) -> &LocalHistory {
@@ -281,18 +280,6 @@ impl HistoryManager {
 
     fn config(&self) -> &HistoryConfig {
         &self.history.config
-    }
-
-    pub fn note_file_change(&mut self, file: &Path) {
-        if file.file_name().is_some_and(|name| name == "fp-info-cache") || !self.config().enabled {
-            return;
-        }
-        self.pending_files.insert(file.to_path_buf());
-    }
-
-    pub fn commit_pending(&mut self) -> bool {
-        let files: Vec<PathBuf> = std::mem::take(&mut self.pending_files).into_iter().collect();
-        self.history.commit_snapshot(&files, "Autosave")
     }
 
     pub fn register_saver(&mut self, id: u64, saver: Saver, lifetime: Weak<()>) {

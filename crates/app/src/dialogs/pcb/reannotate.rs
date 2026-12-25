@@ -45,7 +45,7 @@ pub static REANNOTATE: Dialog = Dialog {
 
 fn args(values: &Values, form: &Form) -> Values {
     let mut args = Values::new();
-    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or("").to_owned();
+    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or("");
     let number = |name: &str| values.get(name).and_then(Value::as_f64).unwrap_or(0.0).round() as i64;
     args.insert("sort".into(), json!(text("sort").parse::<i64>().unwrap_or(0)));
     args.insert("location".into(), json!(text("location")));

@@ -60,7 +60,7 @@ fn text<'a>(value: &'a Value, key: &str, arg: &str) -> Result<&'a str, CommandEr
 
 fn component_classes_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Array(given) = args.json("assignments") else {
-        return Err(CommandError::argument("assignments", "the value is a list".to_string()));
+        return Err(CommandError::bad_argument("assignments", "the value is a list"));
     };
     let mut assignments = Vec::new();
     for (index, entry) in given.iter().enumerate() {
@@ -68,11 +68,11 @@ fn component_classes_set(commit: &mut Commit, args: &Args) -> Result<(), Command
         refuse_unknown(entry, &["component_class", "match_all", "conditions"], &arg)?;
         let match_all = match entry.get("match_all") {
             None | Some(Value::Null) => true,
-            Some(value) => value.as_bool().ok_or_else(|| CommandError::argument(&arg, "match_all is true or false".to_string()))?,
+            Some(value) => value.as_bool().ok_or_else(|| CommandError::bad_argument(&arg, "match_all is true or false"))?,
         };
         let mut conditions = Vec::new();
         if let Some(list) = entry.get("conditions").filter(|list| !list.is_null()) {
-            let Value::Array(list) = list else { return Err(CommandError::argument(&arg, "conditions is a list".to_string())) };
+            let Value::Array(list) = list else { return Err(CommandError::bad_argument(&arg, "conditions is a list")) };
             for (row, condition) in list.iter().enumerate() {
                 refuse_unknown(condition, &["type", "primary", "secondary"], &format!("{arg}.conditions[{row}]"))?;
                 let name = text(condition, "type", &arg)?;

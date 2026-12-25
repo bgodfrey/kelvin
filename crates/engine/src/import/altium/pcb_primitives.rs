@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/altium/altium_pcb.cpp: the Arcs6, Tracks6 and Fills6 streams, keep-out regions
 // and mask expansions.
 
+use crate::io_error::IoError;
 use crate::geom::shape::{ErrorLoc, ARC_HIGH_DEF};
 use crate::geom::shape_arc::ShapeArc as GeomArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -22,7 +23,6 @@ use super::binary_parser::AltiumBinaryParser;
 use super::parser_pcb::*;
 use super::parser_pcb_records::{AArc6, AFill6, ATrack6};
 use super::pcb::{file_poly_set, is_altium_layer_a_plane, is_altium_layer_copper, AltiumPcb, CopperFallback, PendingComponentCopper};
-use super::AltiumError;
 
 pub fn arc_shape(elem: &AArc6) -> Shape {
     let mut shape = Shape::new(ShapeType::Arc);
@@ -33,7 +33,7 @@ pub fn arc_shape(elem: &AArc6) -> Shape {
     } else {
         let mut included = EdaAngle(elem.endangle - elem.startangle);
         let start_angle = EdaAngle(elem.endangle);
-        let radius = elem.radius as f64;
+        let radius = f64::from(elem.radius);
         let start_offset = V2::new(ki_round(start_angle.cos() * radius), -ki_round(start_angle.sin() * radius));
         shape.base.arc_center = elem.center;
         shape.base.start = elem.center + start_offset;
@@ -184,14 +184,14 @@ impl AltiumPcb<'_> {
         net: u16,
         mut shape: Shape,
         fallback: CopperFallback,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         shape.set_layer(layer);
         let netcode = self.get_net_code(net)?;
         self.pending_component_copper.push(PendingComponentCopper { footprint, layer, netcode, shape: Some(shape), fallback });
         Ok(())
     }
 
-    pub(super) fn run_copper_fallback(&mut self, fallback: CopperFallback) -> Result<(), AltiumError> {
+    pub(super) fn run_copper_fallback(&mut self, fallback: CopperFallback) -> Result<(), IoError> {
         match fallback {
             CopperFallback::Arc(elem, layer) => self.convert_arcs6_to_board_item_on_layer(&elem, layer),
             CopperFallback::Track(elem, layer) => self.convert_tracks6_to_board_item_on_layer(&elem, layer),
@@ -202,35 +202,29 @@ impl AltiumPcb<'_> {
         }
     }
 
-    fn polygon_zone_fill_target(&self, polygon: u16, altium_layer: u32, stream: &str) -> Result<Option<()>, AltiumError> {
-        if self.polygons.len() <= polygon as usize {
+    fn polygon_zone_fill_target(&self, polygon: u16, altium_layer: u32, stream: &str) -> Result<Option<(usize, PcbLayerId)>, IoError> {
+        let Some(zone) = self.polygons.get(usize::from(polygon)) else {
             if stream == "Arcs" {
-                return Err(AltiumError(format!(
+                return Err(IoError::new(format!(
                     "Tracks stream tries to access polygon id {} of {} existing polygons.",
                     polygon,
                     self.polygons.len()
                 )));
             }
             return Ok(None);
-        }
-        let Some(zone) = self.polygons[polygon as usize] else { return Ok(None) };
+        };
         let klayer = self.get_kicad_layer(altium_layer);
-        if klayer == UNDEFINED_LAYER || !self.polygon_fills.contains_key(&(zone, klayer)) {
-            return Ok(None);
-        }
-        Ok(Some(()))
+        Ok(zone.map(|zone| (zone, klayer)).filter(|target| klayer != UNDEFINED_LAYER && self.polygon_fills.contains_key(target)))
     }
 
-    fn add_to_polygon_fill(&mut self, polygon: u16, altium_layer: u32, shape: &Shape) {
-        let Some(zone) = self.polygons[polygon as usize] else { return };
-        let klayer = self.get_kicad_layer(altium_layer);
-        if let Some(fill) = self.polygon_fills.get_mut(&(zone, klayer)) {
+    fn add_to_polygon_fill(&mut self, target: (usize, PcbLayerId), shape: &Shape) {
+        if let Some(fill) = self.polygon_fills.get_mut(&target) {
             shape.base.transform_shape_to_polygon(fill, 0, ARC_HIGH_DEF, ErrorLoc::Inside, false);
-            self.board.zones[zone].is_filled = true;
+            self.board.zones[target.0].is_filled = true;
         }
     }
 
-    pub(super) fn parse_arcs6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_arcs6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         let mut primitive_index = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = AArc6::read(reader)?;
@@ -245,16 +239,16 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Arcs6")
     }
 
-    fn convert_arcs6_to_board_item(&mut self, elem: &AArc6, primitive_index: i32) -> Result<(), AltiumError> {
+    fn convert_arcs6_to_board_item(&mut self, elem: &AArc6, primitive_index: i32) -> Result<(), IoError> {
         if elem.polygon != ALTIUM_POLYGON_NONE && elem.polygon != ALTIUM_POLYGON_BOARD {
-            if self.polygon_zone_fill_target(elem.polygon, elem.layer, "Arcs")?.is_some() {
-                let shape = stroked(arc_shape(elem), elem.width as i32);
-                self.add_to_polygon_fill(elem.polygon, elem.layer, &shape);
+            if let Some(target) = self.polygon_zone_fill_target(elem.polygon, elem.layer, "Arcs")? {
+                let shape = stroked(arc_shape(elem), elem.width);
+                self.add_to_polygon_fill(target, &shape);
             }
             return Ok(());
         }
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER || is_altium_layer_a_plane(elem.layer) {
-            let shape = stroked(arc_shape(elem), elem.width as i32);
+            let shape = stroked(arc_shape(elem), elem.width);
             self.helper_pcp_shape_as_board_keepout_region(&shape, elem.layer, elem.keepoutrestrictions);
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
@@ -262,7 +256,7 @@ impl AltiumPcb<'_> {
             }
         }
         for (layer, expansion) in self.helper_get_solder_and_paste_mask_expansions(record::ARC, primitive_index, elem.layer) {
-            let width = elem.width as i32 + expansion * 2;
+            let width = elem.width + expansion * 2;
             if width > 1 {
                 self.board.drawings.push(Drawing::Shape(with_layer(stroked(arc_shape(elem), width), layer)));
             }
@@ -276,26 +270,26 @@ impl AltiumPcb<'_> {
         elem: &AArc6,
         primitive_index: i32,
         is_board_import: bool,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         if elem.polygon != ALTIUM_POLYGON_NONE {
             return Ok(());
         }
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER || is_altium_layer_a_plane(elem.layer) {
-            let shape = stroked(arc_shape(elem), elem.width as i32);
+            let shape = stroked(arc_shape(elem), elem.width);
             self.helper_pcp_shape_as_footprint_keepout_region(footprint, &shape, elem.layer, elem.keepoutrestrictions);
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
                 if is_board_import && klayer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED {
-                    let shape = stroked(arc_shape(elem), elem.width as i32);
+                    let shape = stroked(arc_shape(elem), elem.width);
                     self.helper_defer_component_copper(footprint, klayer, elem.net, shape, CopperFallback::Arc(elem.clone(), klayer))?;
                 } else {
-                    let shape = with_layer(stroked(arc_shape(elem), elem.width as i32), klayer);
+                    let shape = with_layer(stroked(arc_shape(elem), elem.width), klayer);
                     self.board.footprints[footprint].drawings.push(Drawing::Shape(shape));
                 }
             }
         }
         for (layer, expansion) in self.helper_get_solder_and_paste_mask_expansions(record::ARC, primitive_index, elem.layer) {
-            let width = elem.width as i32 + expansion * 2;
+            let width = elem.width + expansion * 2;
             if width > 1 {
                 let shape = with_layer(stroked(arc_shape(elem), width), layer);
                 self.board.footprints[footprint].drawings.push(Drawing::Shape(shape));
@@ -304,25 +298,25 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn convert_arcs6_to_board_item_on_layer(&mut self, elem: &AArc6, layer: PcbLayerId) -> Result<(), AltiumError> {
+    pub(super) fn convert_arcs6_to_board_item_on_layer(&mut self, elem: &AArc6, layer: PcbLayerId) -> Result<(), IoError> {
         if !(layer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED) {
-            let shape = with_layer(stroked(arc_shape(elem), elem.width as i32), layer);
+            let shape = with_layer(stroked(arc_shape(elem), elem.width), layer);
             self.board.drawings.push(Drawing::Shape(shape));
             return Ok(());
         }
         let sweep_degrees = elem.endangle - elem.startangle;
         let mut included = crate::geom::eda_angle::EdaAngle::degrees(sweep_degrees);
         let start_angle = EdaAngle(elem.endangle);
-        let radius = elem.radius as f64;
+        let radius = f64::from(elem.radius);
         let start_offset = V2::new(ki_round(start_angle.cos() * radius), -ki_round(start_angle.sin() * radius));
         let netcode = self.get_net_code(elem.net)?;
         let add_arc = |pcb: &mut AltiumPcb, start: V2, angle: crate::geom::eda_angle::EdaAngle| {
-            let arc = GeomArc::from_center(elem.center, start, angle, elem.width as i32);
+            let arc = GeomArc::from_center(elem.center, start, angle, elem.width);
             let track = Track {
                 start: arc.p0(),
                 mid: Some(arc.arc_mid()),
                 end: arc.p1(),
-                width: elem.width as i32,
+                width: elem.width,
                 layer,
                 has_solder_mask: false,
                 local_solder_mask_margin: None,
@@ -348,7 +342,7 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn parse_tracks6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_tracks6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         let mut primitive_index = 0;
         while reader.get_remaining_bytes() >= 4 {
             let elem = ATrack6::read(reader)?;
@@ -363,16 +357,16 @@ impl AltiumPcb<'_> {
         reader.expect_fully_parsed("Tracks6")
     }
 
-    fn convert_tracks6_to_board_item(&mut self, elem: &ATrack6, primitive_index: i32) -> Result<(), AltiumError> {
+    fn convert_tracks6_to_board_item(&mut self, elem: &ATrack6, primitive_index: i32) -> Result<(), IoError> {
         if elem.polygon != ALTIUM_POLYGON_NONE && elem.polygon != ALTIUM_POLYGON_BOARD {
-            if self.polygon_zone_fill_target(elem.polygon, elem.layer, "Tracks")?.is_some() {
-                let shape = track_shape(elem, elem.width as i32);
-                self.add_to_polygon_fill(elem.polygon, elem.layer, &shape);
+            if let Some(target) = self.polygon_zone_fill_target(elem.polygon, elem.layer, "Tracks")? {
+                let shape = track_shape(elem, elem.width);
+                self.add_to_polygon_fill(target, &shape);
             }
             return Ok(());
         }
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER || is_altium_layer_a_plane(elem.layer) {
-            let shape = track_shape(elem, elem.width as i32);
+            let shape = track_shape(elem, elem.width);
             self.helper_pcp_shape_as_board_keepout_region(&shape, elem.layer, elem.keepoutrestrictions);
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
@@ -380,7 +374,7 @@ impl AltiumPcb<'_> {
             }
         }
         for (layer, expansion) in self.helper_get_solder_and_paste_mask_expansions(record::TRACK, primitive_index, elem.layer) {
-            let width = elem.width as i32 + expansion * 2;
+            let width = elem.width + expansion * 2;
             if width > 1 {
                 self.board.drawings.push(Drawing::Shape(with_layer(track_shape(elem, width), layer)));
             }
@@ -394,26 +388,26 @@ impl AltiumPcb<'_> {
         elem: &ATrack6,
         primitive_index: i32,
         is_board_import: bool,
-    ) -> Result<(), AltiumError> {
+    ) -> Result<(), IoError> {
         if elem.polygon != ALTIUM_POLYGON_NONE {
             return Ok(());
         }
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER || is_altium_layer_a_plane(elem.layer) {
-            let shape = track_shape(elem, elem.width as i32);
+            let shape = track_shape(elem, elem.width);
             self.helper_pcp_shape_as_footprint_keepout_region(footprint, &shape, elem.layer, elem.keepoutrestrictions);
         } else {
             for klayer in self.get_kicad_layers_to_iterate(elem.layer) {
                 if is_board_import && klayer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED {
-                    let shape = track_shape(elem, elem.width as i32);
+                    let shape = track_shape(elem, elem.width);
                     self.helper_defer_component_copper(footprint, klayer, elem.net, shape, CopperFallback::Track(elem.clone(), klayer))?;
                 } else {
-                    let shape = with_layer(track_shape(elem, elem.width as i32), klayer);
+                    let shape = with_layer(track_shape(elem, elem.width), klayer);
                     self.board.footprints[footprint].drawings.push(Drawing::Shape(shape));
                 }
             }
         }
         for (layer, expansion) in self.helper_get_solder_and_paste_mask_expansions(record::TRACK, primitive_index, elem.layer) {
-            let width = elem.width as i32 + expansion * 2;
+            let width = elem.width + expansion * 2;
             if width > 1 {
                 let shape = with_layer(track_shape(elem, width), layer);
                 self.board.footprints[footprint].drawings.push(Drawing::Shape(shape));
@@ -422,13 +416,13 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn convert_tracks6_to_board_item_on_layer(&mut self, elem: &ATrack6, layer: PcbLayerId) -> Result<(), AltiumError> {
+    pub(super) fn convert_tracks6_to_board_item_on_layer(&mut self, elem: &ATrack6, layer: PcbLayerId) -> Result<(), IoError> {
         if layer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED {
             let track = Track {
                 start: elem.start,
                 mid: None,
                 end: elem.end,
-                width: elem.width as i32,
+                width: elem.width,
                 layer,
                 has_solder_mask: false,
                 local_solder_mask_margin: None,
@@ -441,12 +435,12 @@ impl AltiumPcb<'_> {
             }
             self.board.tracks.push(BoardTrack::Track(track));
         } else {
-            self.board.drawings.push(Drawing::Shape(with_layer(track_shape(elem, elem.width as i32), layer)));
+            self.board.drawings.push(Drawing::Shape(with_layer(track_shape(elem, elem.width), layer)));
         }
         Ok(())
     }
 
-    pub(super) fn parse_fills6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {
+    pub(super) fn parse_fills6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), IoError> {
         while reader.get_remaining_bytes() >= 4 {
             let elem = AFill6::read(reader)?;
             if elem.component == ALTIUM_COMPONENT_NONE {
@@ -471,7 +465,7 @@ impl AltiumPcb<'_> {
         shape
     }
 
-    fn convert_fills6_to_board_item(&mut self, elem: &AFill6) -> Result<(), AltiumError> {
+    fn convert_fills6_to_board_item(&mut self, elem: &AFill6) -> Result<(), IoError> {
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER {
             let shape = Self::keepout_fill_shape(elem, self.board.design.max_error);
             self.helper_pcp_shape_as_board_keepout_region(&shape, elem.layer, elem.keepoutrestrictions);
@@ -483,7 +477,7 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn convert_fills6_to_footprint_item(&mut self, footprint: usize, elem: &AFill6, is_board_import: bool) -> Result<(), AltiumError> {
+    pub(super) fn convert_fills6_to_footprint_item(&mut self, footprint: usize, elem: &AFill6, is_board_import: bool) -> Result<(), IoError> {
         if elem.is_keepout || elem.layer == layer::KEEP_OUT_LAYER {
             let shape = Self::keepout_fill_shape(elem, self.board.design.max_error);
             self.helper_pcp_shape_as_footprint_keepout_region(footprint, &shape, elem.layer, elem.keepoutrestrictions);
@@ -499,7 +493,7 @@ impl AltiumPcb<'_> {
         Ok(())
     }
 
-    pub(super) fn convert_fills6_to_board_item_on_layer(&mut self, elem: &AFill6, layer: PcbLayerId) -> Result<(), AltiumError> {
+    pub(super) fn convert_fills6_to_board_item_on_layer(&mut self, elem: &AFill6, layer: PcbLayerId) -> Result<(), IoError> {
         let mut shape = with_layer(fill_shape(elem, self.board.design.max_error), layer);
         if layer.is_copper() && elem.net != ALTIUM_NET_UNCONNECTED {
             shape.net = self.get_net_code(elem.net)?;

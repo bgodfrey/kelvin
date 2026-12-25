@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp (loadFOOTPRINT, loadPAD, loadFP_SHAPE,
 // loadMODULE_TEXT, load3D) with the parts of pcbnew/footprint.cpp that move and rotate a footprint's children.
 
+use crate::io_error::IoError;
 use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::pcb::footprint::{Footprint, LibId, Model3d, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES, FP_SMD, FP_THROUGH_HOLE};
@@ -16,7 +17,6 @@ use crate::pcb::trigo::{rotate_point, EdaAngle};
 
 use super::board::{atof, leg_layer2new, leg_mask2new, LegacyBoard};
 use super::cline::{from_utf8, str_purge, CLine};
-use super::IoError;
 
 const FIRST_LAYER: i32 = 0;
 const LAYER_N_BACK: i32 = 0;
@@ -39,15 +39,15 @@ fn set_fp_position(fp: &mut Footprint, pos: V2) {
     let delta = pos - fp.pos;
     fp.pos = pos;
     for field in &mut fp.fields {
-        field.text.base.pos = field.text.base.pos + delta;
+        field.text.base.pos += delta;
     }
     for pad in &mut fp.pads {
-        pad.pos = pad.pos + delta;
+        pad.pos += delta;
     }
     for drawing in &mut fp.drawings {
         match drawing {
             Drawing::Shape(shape) => shape.base.move_by(delta),
-            Drawing::Text(text) => text.base.pos = text.base.pos + delta,
+            Drawing::Text(text) => text.base.pos += delta,
             _ => {}
         }
     }
@@ -108,7 +108,7 @@ impl LegacyBoard {
                 match slot {
                     TextSlot::Field(index) => fp.fields[index].text = text,
                     TextSlot::Text if !text.base.visible => {
-                        fp.fields.push(Field { text, id: FieldId::User, ordinal: FieldId::User as i32, name: String::new() })
+                        fp.fields.push(Field { text, id: FieldId::User, ordinal: FieldId::User as i32, name: String::new() });
                     }
                     TextSlot::Text => fp.drawings.push(Drawing::Text(Box::new(text))),
                 }
@@ -133,7 +133,7 @@ impl LegacyBoard {
                 }
                 set_fp_position(&mut fp, V2 { x: pos_x, y: pos_y });
                 fp.layer = layer;
-                set_fp_orientation(&mut fp, EdaAngle(orient as f64 / 10.0));
+                set_fp_orientation(&mut fp, EdaAngle(f64::from(orient) / 10.0));
                 fp.uuid = kiid_at(&line, uuid);
             } else if line.testline("Sc") {
                 let mut save = 0;
@@ -181,7 +181,7 @@ impl LegacyBoard {
                 return Ok(fp);
             }
         }
-        Err(IoError(format!("Missing '$EndMODULE' for MODULE '{}'.", fp.fpid.item)))
+        Err(IoError::new(format!("Missing '$EndMODULE' for MODULE '{}'.", fp.fpid.item)))
     }
 
     fn load_pad(&mut self, fp: &mut Footprint) -> Result<(), IoError> {
@@ -207,7 +207,7 @@ impl LegacyBoard {
                     b'O' => PadShape::Oval,
                     b'T' => PadShape::Trapezoid,
                     _ => {
-                        return Err(IoError(format!(
+                        return Err(IoError::new(format!(
                             "Unknown padshape '{}=0x{padchar:02x}' on line: {} of footprint: '{}'.",
                             padchar as char,
                             self.reader.line_number(),
@@ -284,11 +284,11 @@ impl LegacyBoard {
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndPAD'".into()))
+        Err(IoError::new("Missing '$EndPAD'"))
     }
 
     fn missing_number(&self) -> IoError {
-        IoError(format!("Missing number in file: '{}'\nline: {}", self.source, self.reader.line_number()))
+        IoError::new(format!("Missing number in file: '{}'\nline: {}", self.source, self.reader.line_number()))
     }
 
     fn load_fp_shape(&mut self, fp: &mut Footprint, line: &CLine) -> Result<(), IoError> {
@@ -298,7 +298,7 @@ impl LegacyBoard {
             b'A' => ShapeType::Arc,
             b'P' => ShapeType::Poly,
             other => {
-                return Err(IoError(format!(
+                return Err(IoError::new(format!(
                     "Unknown PCB_SHAPE type:'{}=0x{other:02x}' on line {} of footprint '{}'.",
                     other as char,
                     self.reader.line_number(),
@@ -347,9 +347,9 @@ impl LegacyBoard {
                 dwg.base.end = V2 { x: ex, y: ey };
                 let mut chain = LineChain { closed: true, ..LineChain::default() };
                 for _ in 0..count.max(0) {
-                    let point = self.read_line().ok_or_else(|| IoError("S_POLGON point count mismatch.".into()))?;
+                    let point = self.read_line().ok_or_else(|| IoError::new("S_POLGON point count mismatch."))?;
                     if !point.testline("Dl") {
-                        return Err(IoError("Missing Dl point def".into()));
+                        return Err(IoError::new("Missing Dl point def"));
                     }
                     let (x, end) = self.biu_parse(&point, 2)?;
                     let (y, _) = self.biu_parse(&point, end)?;
@@ -438,16 +438,16 @@ impl LegacyBoard {
             if line.testline("Na") {
                 model.filename = from_utf8(&line.read_delimited_text_limited(2, 512).0);
             } else if line.testline("Sc") {
-                model.scale = three(&line).ok_or_else(|| IoError("Invalid scale values in 3D model".into()))?;
+                model.scale = three(&line).ok_or_else(|| IoError::new("Invalid scale values in 3D model"))?;
             } else if line.testline("Of") {
-                model.offset = three(&line).ok_or_else(|| IoError("Invalid offset values in 3D model".into()))?;
+                model.offset = three(&line).ok_or_else(|| IoError::new("Invalid offset values in 3D model"))?;
             } else if line.testline("Ro") {
-                model.rotation = three(&line).ok_or_else(|| IoError("Invalid rotation values in 3D model".into()))?;
+                model.rotation = three(&line).ok_or_else(|| IoError::new("Invalid rotation values in 3D model"))?;
             } else if line.testline("$EndSHAPE3D") {
                 fp.models.push(model);
                 return Ok(());
             }
         }
-        Err(IoError("Missing '$EndSHAPE3D'".into()))
+        Err(IoError::new("Missing '$EndSHAPE3D'"))
     }
 }

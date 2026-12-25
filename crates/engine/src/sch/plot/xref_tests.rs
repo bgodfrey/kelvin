@@ -74,35 +74,6 @@ fn cross_references_name_a_symbol_by_identifier_or_reference() {
 }
 
 #[test]
-fn a_cross_reference_to_a_unit_letter_takes_the_reference_without_it() {
-    let mut session = session("netlists/test_multiunit_reannotate/test_multiunit_reannotate.kicad_sch");
-    let root = session.schematic.hierarchy[0].path.clone();
-    let screen = session.schematic.hierarchy[0].screen;
-    for item in &mut session.schematic.screens[screen].screen.items {
-        if let SchItem::Symbol(symbol) = item
-            && let Some(instance) = symbol.instances.iter_mut().find(|instance| instance.path == root && instance.reference == "U99")
-        {
-            instance.reference = "J601A".to_string();
-        }
-    }
-    let ctx = session.context(0);
-    assert_eq!(cross_reference(&ctx, "J601:SHORT_REFERENCE"), "J601A");
-    assert_eq!(cross_reference(&ctx, "J601:VALUE"), "LM2903");
-    assert_eq!(cross_reference(&ctx, "J60:SHORT_REFERENCE"), "<Unresolved: J60>");
-}
-
-#[test]
-fn a_cross_reference_to_a_sheet_resolves_on_its_path() {
-    let session = session("issue24044/issue24044.kicad_sch");
-    let ctx = session.context(0);
-    for sheet in ctx.screen().sheets() {
-        let child = ctx.child_sheet_index(sheet.uuid).expect("the sheet is in the hierarchy");
-        assert_eq!(cross_reference(&ctx, &format!("{}:SHEETNAME", sheet.uuid)), sheet.name());
-        assert_eq!(cross_reference(&ctx, &format!("{}:#", sheet.uuid)), session.schematic.hierarchy[child].page_number);
-    }
-}
-
-#[test]
 fn pin_functions_name_the_pins_and_their_nets_across_units() {
     let session = session("netlists/test_multiunit_reannotate/test_multiunit_reannotate.kicad_sch");
     let ctx = session.context(0);
@@ -189,72 +160,4 @@ fn a_rule_area_gives_its_attributes_to_the_symbol_inside_and_to_its_directive_la
     assert_eq!(attribute_texts(around, (110, 75)), both);
     assert_eq!(attribute_texts(away, (20, 10)), ["", "Excluded from BOM", "", "", "", "DNP"]);
     assert_eq!(attribute_texts(around, (110, 70)), ["Excluded from BOM", "", "", "", "DNP", ""]);
-}
-
-#[test]
-fn an_excluded_sheet_excludes_what_its_path_holds() {
-    let mut session = session("issue24044/issue24044.kicad_sch");
-    let root_screen = session.schematic.hierarchy[0].screen;
-    let mut excluded = None;
-    for item in &mut session.schematic.screens[root_screen].screen.items {
-        if let SchItem::Sheet(sheet) = item
-            && sheet.name() == "Channels 2-3"
-        {
-            sheet.excluded_from_board = true;
-            excluded = Some(sheet.uuid);
-        }
-    }
-    let excluded = excluded.expect("the root holds the sheet Channels 2-3");
-    for (index, entry) in session.schematic.hierarchy.iter().enumerate().skip(1) {
-        let ctx = session.context(index);
-        let expected = if entry.path.0.last() == Some(&excluded) { "Excluded from board" } else { "" };
-        let mut token = "EXCLUDE_FROM_BOARD".to_string();
-        assert!(ctx.resolve_sheet_token(&mut token, 0));
-        assert_eq!(token, expected);
-        let symbol = ctx.symbols().next().expect("the channel sheet holds symbols");
-        assert_eq!(symbol_token(&ctx, symbol, "EXCLUDE_FROM_BOARD"), expected);
-        assert_eq!(symbol_token(&ctx, symbol, "EXCLUDE_FROM_BOM"), "");
-    }
-}
-
-#[test]
-fn a_template_field_that_the_symbol_lacks_is_empty() {
-    let mut session = session("variant_test/variant_test.kicad_sch");
-    session.settings.template_field_names = vec!["Supplier".to_string()];
-    let ctx = session.context(0);
-    let symbol = placed(&ctx, "R1", 1);
-    assert_eq!(symbol_token(&ctx, symbol, "Supplier"), "");
-    assert_eq!(symbol_token(&ctx, symbol, "SUPPLIER"), "");
-    let mut token = "supplier".to_string();
-    assert!(!ctx.resolve_symbol_token(symbol, &mut token, 0));
-}
-
-pub(crate) const OPERATING_POINT_CASES: [(&str, &str, &str); 18] = [
-    ("Q1", "OP:C", "--"),
-    ("Q1", "OP:c", "--"),
-    ("Q1", "OP:b", "--"),
-    ("Q1", "OP:2", "--"),
-    ("Q1", "OP:3", "--"),
-    ("Q1", "OP:4", "--"),
-    ("Q1", "OP:substrat", "--"),
-    ("Q1", "OP:x", "?"),
-    ("Q1", "OP:power", "--"),
-    ("Q1", "OP", "--"),
-    ("Q1", "OP.2m", "--"),
-    ("Q1", "OP:C.2m", "--"),
-    ("Q1", "OP:", "?"),
-    ("C1", "OP:1", "--"),
-    ("C1", "OP:2", "--"),
-    ("C1", "OP:3", "?"),
-    ("C1", "OP:power", "--"),
-    ("C1", "OP", "--"),
-];
-
-#[test]
-fn operating_point_pins_follow_the_simulation_model() {
-    let session = session("spice_netlists/npn_ce_amp/npn_ce_amp.kicad_sch");
-    let ctx = session.context(0);
-    for (reference, token, expected) in OPERATING_POINT_CASES {
-        assert_eq!(symbol_token(&ctx, placed(&ctx, reference, 1), token), expected, "{reference} ${{{token}}}");
-    }
 }

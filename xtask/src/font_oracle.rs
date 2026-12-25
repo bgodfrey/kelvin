@@ -49,53 +49,53 @@ const MULTILINE: &str = "Line one\nSecond line\n\nFourth";
 fn cases() -> Vec<Case> {
     let base = Case::default();
     let mut cases = vec![
-        Case { text: "AB", halign: "left", valign: "bottom", ..base.clone() },
-        Case { text: "The quick brown fox jumps over the lazy dog 0123456789", ..base.clone() },
-        Case { text: "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", ..base.clone() },
-        Case { text: "gjpqy Typical descenders", valign: "top", halign: "left", ..base.clone() },
-        Case { text: "R1", size: (1.5, 1.5), thickness: 0.3, ..base.clone() },
-        Case { text: "Wide and short", size: (2.0, 0.8), thickness: 0.1, ..base.clone() },
-        Case { text: "Tall", size: (0.7, 2.54), thickness: 0.0, ..base.clone() },
-        Case { text: "Auto thickness", size: (1.27, 1.27), thickness: 0.0, ..base.clone() },
-        Case { text: "Bold auto", size: (1.27, 1.27), thickness: 0.0, bold: true, ..base.clone() },
-        Case { text: "Bold fixed", bold: true, ..base.clone() },
-        Case { text: "Italic text", italic: true, ..base.clone() },
-        Case { text: "Bold italic", italic: true, bold: true, thickness: 0.0, ..base.clone() },
-        Case { text: "Mirrored", mirror: true, ..base.clone() },
-        Case { text: "Mirrored left", mirror: true, halign: "left", ..base.clone() },
-        Case { text: "Mirrored right", mirror: true, halign: "right", ..base.clone() },
-        Case { text: "~{RESET} bar", ..base.clone() },
-        Case { text: "a~{b}c~{de}f", halign: "left", ..base.clone() },
-        Case { text: "x^{2} + y_{n} = z", ..base.clone() },
-        Case { text: "H_{2}O and E=mc^{2}", halign: "right", ..base.clone() },
-        Case { text: "~{A_{1}} ^{up~{bar}} _{dn^{x}}", ..base.clone() },
-        Case { text: "Unclosed ~{bar and ^{sup", ..base.clone() },
-        Case { text: "Empty ~{} markup _{} here", ..base.clone() },
-        Case { text: "http://kicad.org link", ..base.clone() },
-        Case { text: "Esc {dblquote}quoted{dblquote} {slash} {brace}x", ..base.clone() },
-        Case { text: "Tab\tseparated\tcolumns", halign: "left", ..base.clone() },
-        Case { text: "Mixed  double  spaces", ..base.clone() },
-        Case { text: "\u{b5}\u{3a9}\u{b0}\u{b1}\u{c4}\u{d6}\u{dc}\u{df} \u{e9}\u{e0}\u{e7} \u{2211}\u{2192}\u{221e}", ..base.clone() },
-        Case { text: "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{3b1}\u{3b2}\u{3b3} \u{65e5}\u{672c}\u{8a9e}", ..base.clone() },
-        Case { text: "Beyond table \u{ffee} \u{fffd}", ..base.clone() },
-        Case { text: MULTILINE, ..base.clone() },
-        Case { text: MULTILINE, halign: "left", valign: "top", ..base.clone() },
-        Case { text: MULTILINE, halign: "right", valign: "bottom", spacing: 1.5, ..base.clone() },
-        Case { text: MULTILINE, halign: "center", valign: "top", spacing: 0.8, italic: true, ..base.clone() },
-        Case { text: "Two\nlines ~{bar}", mirror: true, ..base.clone() },
-        Case { text: "Line~{ a\nb }bar", ..base.clone() },
+        Case { text: "AB", halign: "left", valign: "bottom", ..base },
+        Case { text: "The quick brown fox jumps over the lazy dog 0123456789", ..base },
+        Case { text: "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~", ..base },
+        Case { text: "gjpqy Typical descenders", valign: "top", halign: "left", ..base },
+        Case { text: "R1", size: (1.5, 1.5), thickness: 0.3, ..base },
+        Case { text: "Wide and short", size: (2.0, 0.8), thickness: 0.1, ..base },
+        Case { text: "Tall", size: (0.7, 2.54), thickness: 0.0, ..base },
+        Case { text: "Auto thickness", size: (1.27, 1.27), thickness: 0.0, ..base },
+        Case { text: "Bold auto", size: (1.27, 1.27), thickness: 0.0, bold: true, ..base },
+        Case { text: "Bold fixed", bold: true, ..base },
+        Case { text: "Italic text", italic: true, ..base },
+        Case { text: "Bold italic", italic: true, bold: true, thickness: 0.0, ..base },
+        Case { text: "Mirrored", mirror: true, ..base },
+        Case { text: "Mirrored left", mirror: true, halign: "left", ..base },
+        Case { text: "Mirrored right", mirror: true, halign: "right", ..base },
+        Case { text: "~{RESET} bar", ..base },
+        Case { text: "a~{b}c~{de}f", halign: "left", ..base },
+        Case { text: "x^{2} + y_{n} = z", ..base },
+        Case { text: "H_{2}O and E=mc^{2}", halign: "right", ..base },
+        Case { text: "~{A_{1}} ^{up~{bar}} _{dn^{x}}", ..base },
+        Case { text: "Unclosed ~{bar and ^{sup", ..base },
+        Case { text: "Empty ~{} markup _{} here", ..base },
+        Case { text: "http://kicad.org link", ..base },
+        Case { text: "Esc {dblquote}quoted{dblquote} {slash} {brace}x", ..base },
+        Case { text: "Tab\tseparated\tcolumns", halign: "left", ..base },
+        Case { text: "Mixed  double  spaces", ..base },
+        Case { text: "\u{b5}\u{3a9}\u{b0}\u{b1}\u{c4}\u{d6}\u{dc}\u{df} \u{e9}\u{e0}\u{e7} \u{2211}\u{2192}\u{221e}", ..base },
+        Case { text: "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{3b1}\u{3b2}\u{3b3} \u{65e5}\u{672c}\u{8a9e}", ..base },
+        Case { text: "Beyond table \u{ffee} \u{fffd}", ..base },
+        Case { text: MULTILINE, ..base },
+        Case { text: MULTILINE, halign: "left", valign: "top", ..base },
+        Case { text: MULTILINE, halign: "right", valign: "bottom", spacing: 1.5, ..base },
+        Case { text: MULTILINE, halign: "center", valign: "top", spacing: 0.8, italic: true, ..base },
+        Case { text: "Two\nlines ~{bar}", mirror: true, ..base },
+        Case { text: "Line~{ a\nb }bar", ..base },
     ];
     for halign in ["left", "center", "right"] {
         for valign in ["top", "center", "bottom"] {
-            cases.push(Case { text: "Just Gy", halign, valign, size: (1.2, 1.2), ..base.clone() });
+            cases.push(Case { text: "Just Gy", halign, valign, size: (1.2, 1.2), ..base });
         }
     }
     for angle in [90.0, 180.0, 270.0, 45.0, 17.5, 33.3, 359.5, 450.0, -90.0, -30.0] {
-        cases.push(Case { text: "Rotated gy", angle, halign: "left", valign: "bottom", ..base.clone() });
-        cases.push(Case { text: "Rot mirror\ntwo", angle, mirror: true, halign: "right", valign: "top", ..base.clone() });
+        cases.push(Case { text: "Rotated gy", angle, halign: "left", valign: "bottom", ..base });
+        cases.push(Case { text: "Rot mirror\ntwo", angle, mirror: true, halign: "right", valign: "top", ..base });
     }
-    cases.push(Case { text: "Rot italic ~{x}^{2}", angle: 30.0, italic: true, ..base.clone() });
-    cases.push(Case { text: MULTILINE, angle: 60.0, halign: "right", valign: "center", spacing: 1.3, ..base.clone() });
+    cases.push(Case { text: "Rot italic ~{x}^{2}", angle: 30.0, italic: true, ..base });
+    cases.push(Case { text: MULTILINE, angle: 60.0, halign: "right", valign: "center", spacing: 1.3, ..base });
     cases
 }
 
@@ -164,8 +164,8 @@ fn board_for(cases: &[Case]) -> String {
         board.push_str(&format!(
             "\t(gr_text {} (at {} {} {}) (layer \"F.SilkS\") (uuid \"00000000-0000-0000-0000-{:012}\") (effects (font {face} (size {} {}) (thickness {}){}{}{}) {justify}))\n",
             sexpr_string(case.text),
-            x as f64 / 1e6,
-            y as f64 / 1e6,
+            f64::from(x) / 1e6,
+            f64::from(y) / 1e6,
             case.angle,
             index,
             case.size.1,
@@ -221,7 +221,7 @@ fn cell_of(point: (i64, i64)) -> usize {
 
 fn item_for(case: &Case, index: usize, scale: f64) -> TextItem {
     let (x, y) = cell_center_nm(index);
-    let (x, y) = ((x as f64 * scale) as i32, (y as f64 * scale) as i32);
+    let (x, y) = ((f64::from(x) * scale) as i32, (f64::from(y) * scale) as i32);
     let halign = match case.halign {
         "left" => HAlign::Left,
         "right" => HAlign::Right,
@@ -339,8 +339,8 @@ fn stroke_board() -> bool {
         item_for(case, index, 1.0)
             .plot_glyphs(0, V2::ZERO, &Metrics::DEFAULT)
             .iter()
-            .flat_map(|glyph| glyph.stroke_segments())
-            .map(|s| ((s.start.x as i64, -(s.start.y as i64)), (s.end.x as i64, -(s.end.y as i64))))
+            .flat_map(kelvin_engine::font::Glyph::stroke_segments)
+            .map(|s| ((i64::from(s.start.x), -i64::from(s.start.y)), (i64::from(s.end.x), -i64::from(s.end.y))))
             .collect()
     });
     report("stroke font, board gerber", "nm", &outcome)
@@ -370,8 +370,8 @@ fn schematic_for(cases: &[Case]) -> String {
         schematic.push_str(&format!(
             "\t(text {} (exclude_from_sim no) (at {} {} {}) (effects (font (size {} {}) (thickness {}){}{}{}) {justify}) (uuid \"00000000-0000-0000-0000-{:012}\"))\n",
             sexpr_string(case.text),
-            x as f64 / 1e6,
-            y as f64 / 1e6,
+            f64::from(x) / 1e6,
+            f64::from(y) / 1e6,
             case.angle,
             case.size.1,
             case.size.0,
@@ -423,8 +423,8 @@ fn stroke_schematic() -> bool {
         item_for(case, index, 0.01)
             .plot_glyphs(1524, V2::new(0, -2500), &Metrics::DEFAULT)
             .iter()
-            .flat_map(|glyph| glyph.stroke_segments())
-            .map(|s| ((s.start.x as i64, s.start.y as i64), (s.end.x as i64, s.end.y as i64)))
+            .flat_map(kelvin_engine::font::Glyph::stroke_segments)
+            .map(|s| ((i64::from(s.start.x), i64::from(s.start.y)), (i64::from(s.end.x), i64::from(s.end.y))))
             .collect()
     });
     report("stroke font, schematic svg", "x100 nm", &outcome)
@@ -462,24 +462,24 @@ fn outline_cases() -> Vec<Case> {
     let base = Case { size: (2.0, 2.0), thickness: 0.0, ..Case::default() };
     let mut cases = Vec::new();
     for face in ["Arial", "Times New Roman", "Courier New", "Verdana", "Segoe UI", "Calibri", "Consolas", "Georgia"] {
-        cases.push(Case { text: "Hamburgefonts 0123", face, ..base.clone() });
+        cases.push(Case { text: "Hamburgefonts 0123", face, ..base });
     }
     cases.extend([
-        Case { text: "Bold Arial", face: "Arial", bold: true, ..base.clone() },
-        Case { text: "Italic Arial", face: "Arial", italic: true, ..base.clone() },
-        Case { text: "Bold italic Times", face: "Times New Roman", bold: true, italic: true, ..base.clone() },
-        Case { text: "Fake style script", face: "Segoe Script", bold: true, italic: true, ..base.clone() },
-        Case { text: "Bold variable font", face: "Bahnschrift", bold: true, mirror: true, ..base.clone() },
-        Case { text: "AVAWTo kerning fi office", face: "Arial", halign: "left", valign: "bottom", ..base.clone() },
-        Case { text: "AVAWTo kerning fi office", face: "Times New Roman", halign: "right", valign: "top", ..base.clone() },
-        Case { text: "Rotated 30", face: "Arial", angle: 30.0, ..base.clone() },
-        Case { text: "Mirrored text", face: "Verdana", mirror: true, ..base.clone() },
-        Case { text: "Two\nline text", face: "Calibri", ..base.clone() },
-        Case { text: "x^{2} H_{2}O ~{bar}", face: "Arial", ..base.clone() },
-        Case { text: "Tab\tstop", face: "Arial", halign: "left", ..base.clone() },
-        Case { text: "\u{3a9}\u{b5}\u{b0}\u{c4}\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}", face: "Segoe UI", ..base.clone() },
-        Case { text: "\u{645}\u{631}\u{62d}\u{628}\u{627} ABC", face: "Segoe UI", ..base.clone() },
-        Case { text: "No such font", face: "NoSuchFontXyz", ..base.clone() },
+        Case { text: "Bold Arial", face: "Arial", bold: true, ..base },
+        Case { text: "Italic Arial", face: "Arial", italic: true, ..base },
+        Case { text: "Bold italic Times", face: "Times New Roman", bold: true, italic: true, ..base },
+        Case { text: "Fake style script", face: "Segoe Script", bold: true, italic: true, ..base },
+        Case { text: "Bold variable font", face: "Bahnschrift", bold: true, mirror: true, ..base },
+        Case { text: "AVAWTo kerning fi office", face: "Arial", halign: "left", valign: "bottom", ..base },
+        Case { text: "AVAWTo kerning fi office", face: "Times New Roman", halign: "right", valign: "top", ..base },
+        Case { text: "Rotated 30", face: "Arial", angle: 30.0, ..base },
+        Case { text: "Mirrored text", face: "Verdana", mirror: true, ..base },
+        Case { text: "Two\nline text", face: "Calibri", ..base },
+        Case { text: "x^{2} H_{2}O ~{bar}", face: "Arial", ..base },
+        Case { text: "Tab\tstop", face: "Arial", halign: "left", ..base },
+        Case { text: "\u{3a9}\u{b5}\u{b0}\u{c4}\u{e9} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}", face: "Segoe UI", ..base },
+        Case { text: "\u{645}\u{631}\u{62d}\u{628}\u{627} ABC", face: "Segoe UI", ..base },
+        Case { text: "No such font", face: "NoSuchFontXyz", ..base },
     ]);
     cases
 }
@@ -519,7 +519,7 @@ fn our_rings(case: &Case, index: usize) -> Vec<Ring> {
         if let kelvin_engine::font::Glyph::Outline(outline) = glyph {
             for polygon in outline.polygons {
                 for ring in std::iter::once(polygon.outline).chain(polygon.holes).filter(|ring| ring.len() >= 3) {
-                    rings.push(ring.iter().map(|p| (p.x as i64, -(p.y as i64))).collect());
+                    rings.push(ring.iter().map(|p| (i64::from(p.x), -i64::from(p.y))).collect());
                 }
             }
         }

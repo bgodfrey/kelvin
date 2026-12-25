@@ -74,10 +74,10 @@
     offer({columns, parts_mm:parts.map(part => columns.map(c => part[c]))});
     if (parts_more || pads_more || columns.includes("id")) return;
     const groups = new Map();
-    for (const {pad, net} of pads) {
+    for (const {name, net} of pads) {
       if (!net) continue;
       if (!groups.has(net)) groups.set(net, [net]);
-      groups.get(net).push(pad);
+      groups.get(net).push(name);
     }
     offer({board_nets:[...groups.values()]});
   };

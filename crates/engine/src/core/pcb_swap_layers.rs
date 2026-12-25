@@ -34,7 +34,7 @@ fn swap_layers(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let copper = Lset::all_cu_mask(board.copper_layer_count);
     let Some(object) = args.json("map").as_object() else {
-        return Err(CommandError::argument("map", "the map is an object from layer names to layer names".to_string()));
+        return Err(CommandError::bad_argument("map", "the map is an object from layer names to layer names"));
     };
     let mut layer_map: BTreeMap<i32, PcbLayerId> = BTreeMap::new();
     for (from, to) in object {

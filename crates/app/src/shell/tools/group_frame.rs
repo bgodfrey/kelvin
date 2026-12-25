@@ -60,9 +60,9 @@ pub fn overlay(s: &State) -> Vec<El> {
         let top = V2::new(lo.x, lo.y - 2 * text_size);
         let tab = [lo, top, V2::new(hi.x, top.y), V2::new(hi.x, lo.y)].map(corner);
         shape = shape.stroke_with(tab.to_vec(), false, FRAME_WIDTH, LineCap::Butt, color);
-        let middle = corner(V2::new(((i64::from(lo.x) + i64::from(hi.x)) / 2) as i32, lo.y - text_size / 2));
+        let [middle_x, middle_y] = corner(V2::new(((i64::from(lo.x) + i64::from(hi.x)) / 2) as i32, lo.y - text_size / 2));
         let half = CHARACTER_WIDTH * printable_char_count(&group.name) as f32 / 2.0;
-        labels.push((group.name.clone(), [middle[0] - half, middle[1] - 12.0]));
+        labels.push((&group.name, [middle_x - half, middle_y - 12.0]));
     }
     if labels.is_empty() && shape.is_empty() {
         return Vec::new();

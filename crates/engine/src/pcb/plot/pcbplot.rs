@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcbplot.cpp.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use crate::drawing_sheet::Clock;
@@ -18,15 +19,11 @@ pub fn copper_layer_to_ordinal(layer: PcbLayerId) -> i32 {
     }
 }
 
-pub fn gerber_protel_extension(layer: PcbLayerId) -> String {
-    if layer.is_copper() {
-        return match layer {
-            F_CU => "gtl".to_string(),
-            B_CU => "gbl".to_string(),
-            _ => format!("g{}", copper_layer_to_ordinal(layer)),
-        };
-    }
-    match layer {
+pub fn gerber_protel_extension(layer: PcbLayerId) -> Cow<'static, str> {
+    let extension = match layer {
+        F_CU => "gtl",
+        B_CU => "gbl",
+        _ if layer.is_copper() => return format!("g{}", copper_layer_to_ordinal(layer)).into(),
         B_ADHES => "gba",
         F_ADHES => "gta",
         B_PASTE => "gbp",
@@ -37,31 +34,31 @@ pub fn gerber_protel_extension(layer: PcbLayerId) -> String {
         F_MASK => "gts",
         EDGE_CUTS => "gm1",
         _ => "gbr",
-    }
-    .to_string()
+    };
+    extension.into()
 }
 
 pub fn gerber_file_function_attribute(board: &Board, layer: PcbLayerId) -> String {
     let attrib = match layer {
-        F_ADHES => "Glue,Top".to_string(),
-        B_ADHES => "Glue,Bot".to_string(),
-        F_SILKS => "Legend,Top".to_string(),
-        B_SILKS => "Legend,Bot".to_string(),
-        F_MASK => "Soldermask,Top".to_string(),
-        B_MASK => "Soldermask,Bot".to_string(),
-        F_PASTE => "Paste,Top".to_string(),
-        B_PASTE => "Paste,Bot".to_string(),
-        EDGE_CUTS => "Profile,NP".to_string(),
-        DWGS_USER => "OtherDrawing,Comment".to_string(),
-        CMTS_USER => "Other,Comment".to_string(),
-        ECO1_USER => "Other,ECO1".to_string(),
-        ECO2_USER => "Other,ECO2".to_string(),
-        B_FAB => "AssemblyDrawing,Bot".to_string(),
-        F_FAB => "AssemblyDrawing,Top".to_string(),
-        B_CU => format!("Copper,L{},Bot", board.copper_layer_count),
-        F_CU => "Copper,L1,Top".to_string(),
-        _ if layer.is_copper() => format!("Copper,L{},Inr", (layer.0 - B_CU.0) / 2 + 1),
-        _ => "Other,User".to_string(),
+        F_ADHES => "Glue,Top",
+        B_ADHES => "Glue,Bot",
+        F_SILKS => "Legend,Top",
+        B_SILKS => "Legend,Bot",
+        F_MASK => "Soldermask,Top",
+        B_MASK => "Soldermask,Bot",
+        F_PASTE => "Paste,Top",
+        B_PASTE => "Paste,Bot",
+        EDGE_CUTS => "Profile,NP",
+        DWGS_USER => "OtherDrawing,Comment",
+        CMTS_USER => "Other,Comment",
+        ECO1_USER => "Other,ECO1",
+        ECO2_USER => "Other,ECO2",
+        B_FAB => "AssemblyDrawing,Bot",
+        F_FAB => "AssemblyDrawing,Top",
+        B_CU => return format!("%TF.FileFunction,Copper,L{},Bot*%", board.copper_layer_count),
+        F_CU => "Copper,L1,Top",
+        _ if layer.is_copper() => return format!("%TF.FileFunction,Copper,L{},Inr*%", (layer.0 - B_CU.0) / 2 + 1),
+        _ => "Other,User",
     };
     format!("%TF.FileFunction,{attrib}*%")
 }
@@ -75,8 +72,8 @@ fn gerber_file_polarity_attribute(layer: PcbLayerId) -> &'static str {
     }
 }
 
-fn make_string_compat_x1(text: &str, use_x1_compatibility_mode: bool) -> String {
-    if use_x1_compatibility_mode { format!("G04 #@! {}", text.replace('%', "")) } else { text.to_string() }
+fn make_string_compat_x1(text: &str, use_x1_compatibility_mode: bool) -> Cow<'_, str> {
+    if use_x1_compatibility_mode { format!("G04 #@! {}", text.replace('%', "")).into() } else { text.into() }
 }
 
 fn replace_reserved_chars_field(text: &str) -> String {
@@ -114,10 +111,10 @@ pub fn add_gerber_x2_header(plotter: &mut dyn Plotter, board: &Board, board_path
     let text = format!("%TF.ProjectId,{},{guid},{}*%", to_ascii(&name), to_ascii(&rev));
     plotter.add_line_to_header(&make_string_compat_x1(&text, use_x1_compatibility_mode));
     let aux = board.design.aux_origin;
-    let registration_id = if board.plot_params.use_aux_origin && aux.x != 0 && aux.y != 0 {
-        format!("PX{:x}PY{:x}", aux.x, aux.y)
+    let registration_id: Cow<'static, str> = if board.plot_params.use_aux_origin && aux.x != 0 && aux.y != 0 {
+        format!("PX{:x}PY{:x}", aux.x, aux.y).into()
     } else {
-        "Original".to_string()
+        "Original".into()
     };
     let text = format!("%TF.SameCoordinates,{registration_id}*%");
     plotter.add_line_to_header(&make_string_compat_x1(&text, use_x1_compatibility_mode));

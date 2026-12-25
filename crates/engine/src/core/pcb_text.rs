@@ -33,6 +33,7 @@ const THICKNESS: ArgDef = ArgDef::new("thickness", ArgKind::Integer, "The pen wi
 const BOLD: ArgDef = ArgDef::new("bold", ArgKind::Bool, "Bold; derived from the thickness when it is not given.");
 const ITALIC: ArgDef = ArgDef::new("italic", ArgKind::Bool, "Italic; the layer's default when it is not given.");
 const ANGLE: ArgDef = ArgDef::new("angle", ArgKind::Number, "The text angle in degrees; 0 when it is not given.");
+const CENTERED: ArgDef = ArgDef::new("centered", ArgKind::Bool, "The position is the centre of the text. Without it the position is the lower left corner, as in KiCad.");
 const LOCKED: ArgDef = ArgDef::new("locked", ArgKind::Bool, "Locked; false when it is not given.");
 const BORDER: ArgDef = ArgDef::new("border", ArgKind::Bool, "Draw the border of the box; omit for true.");
 
@@ -54,6 +55,7 @@ pub(super) const ADD_TEXT: CommandDef = CommandDef {
         BOLD,
         ITALIC,
         ANGLE,
+        CENTERED,
         LOCKED,
         DOCUMENT,
     ],
@@ -156,13 +158,13 @@ fn no_printable_chars(text: &str) -> bool {
 fn text_options(base: &mut EdaText, args: &Args) -> Result<(), CommandError> {
     if let Some([x, y]) = args.opt_point("size") {
         if x <= 0 || y <= 0 {
-            return Err(CommandError::argument("size", "a text size is positive".to_string()));
+            return Err(CommandError::bad_argument("size", "a text size is positive"));
         }
         base.set_text_size(V2::new(x.min(i64::from(i32::MAX)) as i32, y.min(i64::from(i32::MAX)) as i32));
     }
     if let Some(thickness) = args.opt_int("thickness") {
         if thickness < 0 {
-            return Err(CommandError::argument("thickness", "a pen width is not negative".to_string()));
+            return Err(CommandError::bad_argument("thickness", "a pen width is not negative"));
         }
         base.stroke_width = thickness.min(i64::from(i32::MAX)) as i32;
     }
@@ -187,7 +189,7 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let at = point(args, "at")?;
     let input = args.text("text").replace('\r', "");
     if no_printable_chars(&input) {
-        return Err(CommandError::argument("text", "a text with no printable character is not placed".to_string()));
+        return Err(CommandError::bad_argument("text", "a text with no printable character is not placed"));
     }
     let board = &*target_board(commit.design(), args)?;
     let mut text = Text::new_on_board();
@@ -195,6 +197,9 @@ fn add_text(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let base = &mut text.base;
     new_text(base, layer, board, commit.project());
     base.v_align = VAlign::Bottom;
+    if args.opt_bool("centered") == Some(true) {
+        (base.h_align, base.v_align) = (HAlign::Center, VAlign::Center);
+    }
     base.pos = at;
     base.text = escape_string(&convert_cross_references_to_kiids(board, &input), EscapeContext::QuotedStr);
     text_options(base, args)?;
@@ -206,7 +211,7 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let layer = drawing_layer(commit, args)?;
     let (start, end) = (point(args, "start")?, point(args, "end")?);
     if start == end {
-        return Err(CommandError::argument("end", "a text box with equal corners is not drawn".to_string()));
+        return Err(CommandError::bad_argument("end", "a text box with equal corners is not drawn"));
     }
     let board = &*target_board(commit.design(), args)?;
     let mut text_box = TextBox::default();

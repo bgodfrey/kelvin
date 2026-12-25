@@ -186,7 +186,7 @@ impl Direction45 {
         if vec.x == 0 && vec.y == 0 {
             return;
         }
-        let mut mag = 360.0 - (180.0 / PI * (vec.y as f64).atan2(vec.x as f64)) + 90.0;
+        let mut mag = 360.0 - (180.0 / PI * f64::from(vec.y).atan2(f64::from(vec.x))) + 90.0;
         if mag >= 360.0 {
             mag -= 360.0;
         }
@@ -304,7 +304,7 @@ impl Direction45 {
         let diag2 = if tangent_length >= 0 { mp1.squared_euclidean_norm() } else { mp0.squared_euclidean_norm() } as f64;
         let diag_length = ((2.0 * diag2) - (2.0 * diag2 * (3.0 * FRAC_PI_4).cos())).sqrt();
         let arc_radius = ki_round(diag_length / (2.0 * (67.5 * PI / 180.0).cos()));
-        let rotation_sign = if w > h { sw * sh * -1 } else { sw * sh } as f64;
+        let rotation_sign = f64::from(if w > h { sw * sh * -1 } else { sw * sh });
         if start_diagonal {
             if tangent_length >= 0 {
                 let arc_endpoint = p1 - mp0.resize(tangent_length);
@@ -338,7 +338,7 @@ impl Direction45 {
                     pl.append_arc(&arc);
                 }
             } else {
-                let arc_center = (V2D::from(p0) + center_dir.resize(arc_radius as f64)).to_v2();
+                let arc_center = (V2D::from(p0) + center_dir.resize(f64::from(arc_radius))).to_v2();
                 let mut ca = ShapeArc::from_center(arc_center, p0, -ANGLE_45 * rotation_sign, 0);
                 let endpoint = ca.p1();
                 if endpoint.y.wrapping_sub(p1.y).wrapping_abs() < MIN_PRECISION_IU {

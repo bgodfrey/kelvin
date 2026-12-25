@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_stream.h.
 
-pub type R<T> = Result<T, String>;
+use crate::io_error::IoError;
+pub type R<T> = Result<T, IoError>;
 
 pub fn alt_hex(value: u64, width: usize) -> String {
     if value == 0 { "0".repeat(width) } else { format!("{value:#0width$x}") }
@@ -22,7 +23,7 @@ impl<'a> FileStream<'a> {
 
     pub fn seek(&mut self, pos: usize) -> R<()> {
         if pos > self.data.len() {
-            return Err(format!("Seek past end of file: offset {pos} exceeds file size {}", self.data.len()));
+            return Err(IoError::new(format!("Seek past end of file: offset {pos} exceeds file size {}", self.data.len())));
         }
         self.pos = pos;
         Ok(())
@@ -30,7 +31,7 @@ impl<'a> FileStream<'a> {
 
     pub fn skip(&mut self, bytes: usize) -> R<()> {
         if bytes > self.data.len() - self.pos {
-            return Err(format!("Skip past end of file at offset {}", self.pos));
+            return Err(IoError::new(format!("Skip past end of file at offset {}", self.pos)));
         }
         self.pos += bytes;
         Ok(())
@@ -38,7 +39,7 @@ impl<'a> FileStream<'a> {
 
     pub fn read_bytes(&mut self, size: usize) -> R<&'a [u8]> {
         if size > self.data.len() || self.pos > self.data.len() - size {
-            return Err(format!("Failed to read requested {size} bytes at offset {} (file size {})", self.pos, self.data.len()));
+            return Err(IoError::new(format!("Failed to read requested {size} bytes at offset {} (file size {})", self.pos, self.data.len())));
         }
         let bytes = &self.data[self.pos..self.pos + size];
         self.pos += size;
@@ -73,14 +74,14 @@ impl<'a> FileStream<'a> {
 
     pub fn read_string(&mut self, round_to_next_u32: bool) -> R<Vec<u8>> {
         if self.pos > self.data.len() {
-            return Err(format!("ReadString at invalid offset {} (file size {})", self.pos, self.data.len()));
+            return Err(IoError::new(format!("ReadString at invalid offset {} (file size {})", self.pos, self.data.len())));
         }
         let Some(length) = self.data[self.pos..].iter().position(|&byte| byte == 0) else {
-            return Err(format!("Unterminated string at offset {}", self.pos));
+            return Err(IoError::new(format!("Unterminated string at offset {}", self.pos)));
         };
         let text = self.data[self.pos..self.pos + length].to_vec();
         self.pos += length + 1;
-        if round_to_next_u32 && self.pos % 4 != 0 {
+        if round_to_next_u32 && !self.pos.is_multiple_of(4) {
             self.skip(4 - self.pos % 4)?;
         }
         Ok(text)
@@ -88,12 +89,12 @@ impl<'a> FileStream<'a> {
 
     pub fn read_string_fixed(&mut self, length: usize, round_to_next_u32: bool) -> R<Vec<u8>> {
         if length > self.data.len() || self.pos > self.data.len() - length {
-            return Err(format!("Failed to read fixed string of {length} bytes at offset {} (file size {})", self.pos, self.data.len()));
+            return Err(IoError::new(format!("Failed to read fixed string of {length} bytes at offset {} (file size {})", self.pos, self.data.len())));
         }
         let raw = &self.data[self.pos..self.pos + length];
         let text = raw.iter().position(|&byte| byte == 0).map_or(raw, |end| &raw[..end]).to_vec();
         self.pos += length;
-        if round_to_next_u32 && self.pos % 4 != 0 {
+        if round_to_next_u32 && !self.pos.is_multiple_of(4) {
             self.skip(4 - self.pos % 4)?;
         }
         Ok(text)

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::Value;
 
+use crate::io_error::IoError;
 use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_texts};
 use crate::sim::files;
 use crate::sim::simulator::ngspice::Ngspice;
@@ -14,7 +15,7 @@ use super::{REPLY_LIMIT, Request, Tag, lock, receive, send, spawn};
 const STACK: usize = 64 << 20;
 const REQUEST_LIMIT: usize = 1 << 30;
 
-type Run = fn(&LoadedSchematic, &str, &Value) -> Result<Value, Value>;
+type Run = fn(Option<LoadedSchematic>, &Path, &str, &Value) -> Result<Value, Value>;
 
 struct Line {
     from: File,
@@ -36,11 +37,11 @@ impl Line {
     }
 }
 
-fn load(request: &Request) -> Result<LoadedSchematic, String> {
+fn load(request: &Request) -> Result<LoadedSchematic, IoError> {
     let sheets = request.sheets.iter().map(|(file, text)| (file.clone(), text.clone().into_bytes())).collect();
-    let loaded = load_schematic_texts(&request.root, request.project.clone(), sheets).map_err(|error| error.to_string())?;
+    let loaded = load_schematic_texts(&request.root, request.project.clone(), sheets)?;
     match loaded.schematic.errors.first() {
-        Some(problem) => Err(format!("The open schematic could not be handed to the simulation: {problem}")),
+        Some(problem) => Err(IoError::new(format!("The open schematic could not be handed to the simulation: {problem}"))),
         None => Ok(loaded),
     }
 }
@@ -50,10 +51,14 @@ fn answer(request: &Request, run: Run) -> (Tag, Vec<u8>) {
     if let Some(found) = super::probe::run(&request.name, &request.args) {
         return (Tag::Done, found.to_string().into_bytes());
     }
-    let result = match load(request) {
-        Ok(loaded) => run(&loaded, &request.name, &request.args),
-        Err(why) => return (Tag::Broken, why.into_bytes()),
+    if request.strict {
+        Ngspice::restrict();
+    }
+    let loaded = match (!request.sheets.is_empty()).then(|| load(request)).transpose() {
+        Ok(loaded) => loaded,
+        Err(why) => return (Tag::Broken, String::from(why).into_bytes()),
     };
+    let result = run(loaded, &request.root, &request.name, &request.args);
     let (tag, value) = match result {
         Ok(value) => (Tag::Done, value),
         Err(value) => (Tag::Failed, value),
@@ -66,17 +71,17 @@ fn answer(request: &Request, run: Run) -> (Tag, Vec<u8>) {
     (tag, body)
 }
 
-fn prepare(library: &Path) -> Result<(), String> {
+fn prepare(library: &Path) -> Result<(), IoError> {
     let randomness_is_ready = std::collections::HashMap::<u8, u8>::new();
     drop(randomness_is_ready);
-    Ngspice::load_before_lock(library).map_err(|error| error.0)?;
-    let own = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ngspice::load_before_lock(library)?;
+    let own = std::env::current_exe()?;
     if File::open(&own).is_err() {
-        return Err("the worker cannot read its own program before the lock, so the lock cannot be proven".to_string());
+        return Err(IoError::new("the worker cannot read its own program before the lock, so the lock cannot be proven"));
     }
-    lock::apply().map_err(|error| format!("This system did not lock the simulation worker, so an agent cannot run a simulation here: {error}"))?;
+    lock::apply().map_err(|error| IoError::new(format!("This system did not lock the simulation worker, so an agent cannot run a simulation here: {error}")))?;
     if File::open(&own).is_ok() {
-        return Err("This system did not lock the simulation worker, so an agent cannot run a simulation here: files stayed open to it".to_string());
+        return Err(IoError::new("This system did not lock the simulation worker, so an agent cannot run a simulation here: files stayed open to it"));
     }
     Ok(())
 }
@@ -86,7 +91,7 @@ pub fn serve(words: &[String], run: Run) -> i32 {
     let Ok((from, to)) = spawn::pipes_of_worker(handles) else { return 2 };
     let mut line = Line { from, to };
     if let Err(why) = prepare(&PathBuf::from(library)) {
-        return line.say(Tag::Broken, why.as_bytes());
+        return line.say(Tag::Broken, why.message().as_bytes());
     }
     let working = std::thread::Builder::new().stack_size(STACK).spawn(move || {
         if line.say(Tag::Ready, env!("CARGO_PKG_VERSION").as_bytes()) != 0 {

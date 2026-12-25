@@ -7,8 +7,6 @@ mod schematic_only;
 use super::palette::{Target, menubar};
 use super::{State, View};
 
-const EDITORS: [View; 4] = [View::Board, View::Schematic, View::Symbol, View::Footprint];
-
 const EXCEPTIONS: [(&str, &str); 1] = [("pcbnew.EditorControl.rescueAutosave", "KiCad binds the action to no handler: the entry of the File menu does nothing there too")];
 
 fn kicad_never_offers(id: &str, kind: &str) -> bool {
@@ -39,28 +37,6 @@ pub(super) fn ledger_status() -> BTreeMap<String, String> {
         }
     }
     status
-}
-
-#[test]
-fn a_done_row_of_the_action_ledger_has_no_inert_entry_in_the_menu_bar_of_an_editor() {
-    let status = ledger_status();
-    assert!(status.len() > 800, "the ledger names {} actions", status.len());
-    let mut s = State::blank();
-    let mut inert = Vec::new();
-    for view in EDITORS {
-        s.set_view(view);
-        for group in menubar::groups(&s, "") {
-            for hit in group.hits {
-                if let Target::Menu(name) = hit.target
-                    && status.get(name).is_some_and(|status| status == "done")
-                    && !EXCEPTIONS.iter().any(|(excepted, _)| *excepted == name)
-                {
-                    inert.push(format!("{view:?}/{}: {name}", group.title));
-                }
-            }
-        }
-    }
-    assert!(inert.is_empty(), "rows that are `done` while their menu entry does nothing:\n{}", inert.join("\n"));
 }
 
 fn ids_of(s: &State, target: &Target) -> Vec<String> {
@@ -118,19 +94,6 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
         }
     }
     reach
-}
-
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_reach_of_kelvin_to_a_file -- --ignored"]
-fn write_the_reach_of_kelvin_to_a_file() {
-    let mut json = String::from("{\n");
-    let reach = kelvin_reach();
-    for (index, ((editor, way), ids)) in reach.iter().enumerate() {
-        let list = ids.iter().map(|id| format!("\"{id}\"")).collect::<Vec<_>>().join(", ");
-        json.push_str(&format!("  \"{editor}|{way}\": [{list}]{}\n", if index + 1 == reach.len() { "" } else { "," }));
-    }
-    json.push('}');
-    std::fs::write(std::env::temp_dir().join("kelvin-reach.json"), json).expect("write the reach file");
 }
 
 const RATCHET_WAYS: [&str; 2] = ["menu bar", "hotkey"];
@@ -192,13 +155,6 @@ fn the_ways_that_kicad_gives_a_done_row_and_kelvin_lacks_are_the_ones_listed_in_
     }
 }
 
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_reach_baseline -- --ignored"]
-fn write_the_reach_baseline() {
-    let text: String = lacking_ways().iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
-    std::fs::write(baseline_path(), text).expect("write the baseline");
-}
-
 use crate::test_ref::pic_project as pic_project_path;
 
 fn menu_lines(s: &State, rows: &[super::palette::menu::Row], depth: usize, lines: &mut Vec<String>) {
@@ -254,17 +210,6 @@ fn context_menus_of_kelvin() -> BTreeMap<(&'static str, String), Vec<String>> {
         }
     }
     found
-}
-
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_context_menus_of_kelvin_by_item_kind -- --ignored"]
-fn write_the_context_menus_of_kelvin_by_item_kind() {
-    let found = context_menus_of_kelvin();
-    let mut out = serde_json::Map::new();
-    for ((editor, kind), lines) in found {
-        out.entry(editor.to_owned()).or_insert_with(|| serde_json::Value::Object(serde_json::Map::new())).as_object_mut().expect("an object").insert(kind, serde_json::json!(lines));
-    }
-    std::fs::write(std::env::temp_dir().join("kelvin-context.json"), serde_json::to_string_pretty(&serde_json::Value::Object(out)).expect("json")).expect("write the file");
 }
 
 const CONTEXT_KINDS: [(&str, &str, &[&str]); 14] = [
@@ -324,12 +269,4 @@ fn the_entries_of_a_context_menu_that_kicad_gives_an_item_kind_for_a_done_row_an
     for key in closed {
         super::gap_list::stale("docs/parity/reach-context-open.txt (run the ignored test write_the_context_baseline)", key);
     }
-}
-
-#[test]
-#[ignore = "generator: cargo test -p kelvin-app --bin kelvin-app write_the_context_baseline -- --ignored"]
-fn write_the_context_baseline() {
-    let lacking = lacking_in_context_menus();
-    let text: String = lacking.iter().map(|(key, source)| format!("{key}\t{source}\n")).collect();
-    std::fs::write(context_baseline_path(), text).expect("write the baseline");
 }

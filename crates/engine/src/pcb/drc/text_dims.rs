@@ -111,7 +111,7 @@ fn report_out_of_range(run: &mut DrcRun, item: ItemId, constraint: &Constraint, 
     for (bound, limit) in too_small.into_iter().chain(too_large) {
         let mut violation = run.item(code, &[item], item_position(run.board, item), item.layer(run.board.board));
         let format = format!("(%s {bound} {what} %s; actual %s)");
-        violation.set_error_detail(&run.format_msg(&format, &constraint.name(run.engine), limit as f64, actual as f64));
+        violation.set_error_detail(&run.format_msg(&format, &constraint.name(run.engine), f64::from(limit), f64::from(actual)));
         violation.rule = run.violating_rule(constraint);
         run.report_violation(violation);
     }

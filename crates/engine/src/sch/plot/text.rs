@@ -42,7 +42,7 @@ fn offset_to_match_field(text: &EdaText, shown: &str, ctx: &PlotContext) -> V2 {
     }
     let first_line = eda_text::text_box(text, shown, ctx.render.default_font(), 0, &ctx.settings.font_metrics);
     let size_diff = first_line.height() as i32 - text.size.y;
-    let adjust = ki_round(size_diff as f64 * 0.4);
+    let adjust = ki_round(f64::from(size_diff) * 0.4);
     rotate_point(V2::new(0, -adjust), V2::ZERO, text_angle(text))
 }
 

@@ -52,7 +52,7 @@ pub fn plot_drawing_sheet(plotter: &mut dyn Plotter, sheet: &DrawingSheet, items
                 if let Some(c) = text.color
                     && plotter.color_mode()
                 {
-                    let text_color = Color4d::new(c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0, c.a);
+                    let text_color = Color4d::new(f64::from(c.r) / 255.0, f64::from(c.g) / 255.0, f64::from(c.b) / 255.0, c.a);
                     if text_color != Color4d::UNSPECIFIED {
                         color = text_color;
                     }

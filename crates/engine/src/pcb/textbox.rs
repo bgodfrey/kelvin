@@ -52,7 +52,7 @@ impl Default for TextBox {
 
 impl TextBox {
     pub fn legacy_text_margin(&self) -> i32 {
-        ki_round(self.shape.stroke.width as f64 / 2.0) + ki_round(self.text.size.y as f64 * 0.75)
+        ki_round(f64::from(self.shape.stroke.width) / 2.0) + ki_round(f64::from(self.text.size.y) * 0.75)
     }
 
     pub(super) fn rotate(&mut self, centre: V2, angle: EdaAngle, max_error: i32) {

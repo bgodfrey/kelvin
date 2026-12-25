@@ -534,7 +534,7 @@ pub fn view(s: &State, frame: &super::frame::Frame) -> Option<El> {
         .items_center()
         .child(icon(&glyphs::SEARCH, 16.0).color(c.ink_muted))
         .child(input)
-        .child(super::chrome::cut(text(words.clone()).font(ty::LABEL).color(if failed { c.warning } else { c.ink_muted }).key("find-status").shrink(), &words, super::chrome::Cut::Tail))
+        .child(super::chrome::cut(text(&words).font(ty::LABEL).color(if failed { c.warning } else { c.ink_muted }).key("find-status").shrink(), &words, super::chrome::Cut::Tail))
         .children((!compact).then(|| caps(c, &["Enter".into()])))
         .child(icon_button("find-previous", "Find previous", &glyphs::CHEVRON_UP, c).on_press(|s: &mut State| search(s, false)))
         .child(icon_button("find-next", "Find next", &glyphs::CHEVRON_DOWN, c).on_press(|s: &mut State| search(s, true)));

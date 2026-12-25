@@ -28,7 +28,7 @@ use super::units::mm_to_iu;
 const DEFAULT_CHAINING_EPSILON_MM: f64 = 0.01;
 
 fn close_enough(left: V2, right: V2, limit: i32) -> bool {
-    (left - right).squared_euclidean_norm() <= (limit as i64) * (limit as i64)
+    (left - right).squared_euclidean_norm() <= i64::from(limit) * i64::from(limit)
 }
 
 fn closer_to_first(reference: V2, first: V2, second: V2) -> bool {
@@ -163,12 +163,12 @@ fn find_neighbours(
     chaining_epsilon: i32,
     is_consumed: &dyn Fn(usize) -> bool,
 ) -> (Option<usize>, Option<usize>) {
-    let radius_sq = chaining_epsilon as f64 * chaining_epsilon as f64;
+    let radius_sq = f64::from(chaining_epsilon) * f64::from(chaining_epsilon);
     let mut matches: Vec<(usize, f64)> = endpoints
         .iter()
         .enumerate()
         .filter_map(|(index, (pt, _))| {
-            let (dx, dy) = (pt.x as f64 - point.x as f64, pt.y as f64 - point.y as f64);
+            let (dx, dy) = (f64::from(pt.x) - f64::from(point.x), f64::from(pt.y) - f64::from(point.y));
             let dist = dx * dx + dy * dy;
             (dist < radius_sq).then_some((index, dist))
         })
@@ -294,7 +294,7 @@ fn report_gap(
     reported: &mut BTreeSet<(usize, usize)>,
     report: &mut dyn FnMut(OutlineError<usize>),
 ) {
-    let nearest = tree.knn_search([pt.x as f64, pt.y as f64], 8);
+    let nearest = tree.knn_search([f64::from(pt.x), f64::from(pt.y)], 8);
     let Some(&(first, _)) = nearest.first() else { return };
     let shape_a = endpoints[first].1;
     let shape_b = nearest.iter().map(|&(index, _)| endpoints[index].1).find(|&shape| shape != shape_a).unwrap_or(shape_a);
@@ -416,7 +416,7 @@ pub fn convert_outline_reporting(
                 }
                 contour.set_closed(true);
             } else if let Some(report) = handler.as_mut() {
-                let tree = tree.get_or_insert_with(|| KdTree2::new(endpoints.iter().map(|(pt, _)| [pt.x as f64, pt.y as f64]).collect()));
+                let tree = tree.get_or_insert_with(|| KdTree2::new(endpoints.iter().map(|(pt, _)| [f64::from(pt.x), f64::from(pt.y)]).collect()));
                 let (first_pt, last_pt) = (contour.cpoint(0), contour.clast_point());
                 report_gap(shapes, &endpoints, tree, first_pt, error_max, &mut reported_gaps, &mut **report);
                 report_gap(shapes, &endpoints, tree, last_pt, error_max, &mut reported_gaps, &mut **report);
@@ -687,8 +687,7 @@ pub fn test_board_outlines_graphic_items(
             }
         }
     }
-    let open_list: Vec<usize> = open.iter().copied().collect();
-    let endpoints: Vec<(V2, usize)> = open_list.iter().flat_map(|&i| [(shapes[i].start, i), (shapes[i].end, i)]).collect();
+    let endpoints: Vec<(V2, usize)> = open.iter().flat_map(|&i| [(shapes[i].start, i), (shapes[i].end, i)]).collect();
     while let Some(&start) = open.iter().next() {
         match build_chained_closed_contour(shapes, &endpoints, start, &mut open, max_error, chaining_epsilon) {
             Some(contour) => closed.push(contour),

@@ -121,18 +121,18 @@ pub fn overlay(s: &State, pick: &Pick) -> Vec<El> {
 
 pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {
     let Some(mark) = mark else { return Vec::new() };
-    let at = super::screen(s, mark.pos);
+    let [at_x, at_y] = super::screen(s, mark.pos);
     let (halo, ink) = (s.theme.c.ground.alpha(0.8), s.theme.c.ink);
     let ring: Vec<[f32; 2]> = (0..=40).map(|k| {
         let a = k as f32 / 40.0 * std::f32::consts::TAU;
-        [at[0] + RING * a.cos(), at[1] + RING * a.sin()]
+        [at_x + RING * a.cos(), at_y + RING * a.sin()]
     }).collect();
     let arms = [([GAP, 0.0], [ARM, 0.0]), ([-GAP, 0.0], [-ARM, 0.0]), ([0.0, GAP], [0.0, ARM]), ([0.0, -GAP], [0.0, -ARM])];
     let mut shape = Shape::new();
     for (width, color) in [(4.0, halo), (2.0, ink)] {
         shape = shape.stroke_with(ring.clone(), false, width, LineCap::Butt, color);
         for (from, to) in arms {
-            shape = shape.line([at[0] + from[0], at[1] + from[1]], [at[0] + to[0], at[1] + to[1]], width, LineCap::Butt, color);
+            shape = shape.line([at_x + from[0], at_y + from[1]], [at_x + to[0], at_y + to[1]], width, LineCap::Butt, color);
         }
     }
     vec![canvas(shape).key("pick-mark").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]

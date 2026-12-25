@@ -185,7 +185,7 @@ impl Plotter for PsPlotter {
             width => width,
         };
         if width != self.current_line_width() {
-            let line = format!("{} setlinewidth\n", g(self.base.user_to_device_size(width as f64)));
+            let line = format!("{} setlinewidth\n", g(self.base.user_to_device_size(f64::from(width))));
             self.base.write(&line);
         }
         self.base.current_pen_width = width;
@@ -234,7 +234,7 @@ impl Plotter for PsPlotter {
             return;
         }
         let pos_dev = self.base.user_to_device_coordinates(pos);
-        let radius = self.base.user_to_device_size(diametre as f64 / 2.0);
+        let radius = self.base.user_to_device_size(f64::from(diametre) / 2.0);
         let line = format!("{} {} {} cir{}\n", g(pos_dev.x), g(pos_dev.y), g(radius), get_fill_id(fill));
         self.base.write(&line);
     }
@@ -285,9 +285,9 @@ impl Plotter for PsPlotter {
 
     fn plot_image(&mut self, image: &PlotImage, pos: V2, scale_factor: f64) {
         let pix_size = V2::new(image.width, image.height);
-        let draw_size = V2D { x: scale_factor * pix_size.x as f64, y: scale_factor * pix_size.y as f64 };
-        let start = V2::new((pos.x as f64 - draw_size.x / 2.0) as i32, (pos.y as f64 + draw_size.y / 2.0) as i32);
-        let end = V2::new((start.x as f64 + draw_size.x) as i32, (start.y as f64 - draw_size.y) as i32);
+        let draw_size = V2D { x: scale_factor * f64::from(pix_size.x), y: scale_factor * f64::from(pix_size.y) };
+        let start = V2D::new(f64::from(pos.x) - draw_size.x / 2.0, f64::from(pos.y) + draw_size.y / 2.0).to_v2();
+        let end = V2D::new(f64::from(start.x) + draw_size.x, f64::from(start.y) - draw_size.y).to_v2();
         let mut s = String::from("/origstate save def\n");
         s.push_str(&format!("/pix {} string def\n", pix_size.x));
         let start_dev = self.base.user_to_device_coordinates(start);
@@ -308,9 +308,9 @@ impl Plotter for PsPlotter {
                 jj += 1;
                 let index = ((yy * pix_size.x + xx) * 4) as usize;
                 let pixel = &image.rgba[index..index + 4];
-                let (mut red, mut green, mut blue) = (pixel[0] as i32, pixel[1] as i32, pixel[2] as i32);
+                let (mut red, mut green, mut blue) = (i32::from(pixel[0]), i32::from(pixel[1]), i32::from(pixel[2]));
                 if image.has_alpha && pixel[3] < 0xFF {
-                    let a = (1.0 - (pixel[3] as f64 / 255.0)) as f32;
+                    let a = (1.0 - (f64::from(pixel[3]) / 255.0)) as f32;
                     red = ((red as f32 + a * 255.0) as i32) & 0xFF;
                     green = ((green as f32 + a * 255.0) as i32) & 0xFF;
                     blue = ((blue as f32 + a * 255.0) as i32) & 0xFF;
@@ -321,7 +321,7 @@ impl Plotter for PsPlotter {
                 if self.base.color_mode {
                     s.push_str(&format!("{red:02X}{green:02X}{blue:02X}"));
                 } else {
-                    let grey = ki_round(red as f64 * 0.2126 + green as f64 * 0.7152 + blue as f64 * 0.0722) as u8;
+                    let grey = ki_round(f64::from(red) * 0.2126 + f64::from(green) * 0.7152 + f64::from(blue) * 0.0722) as u8;
                     s.push_str(&format!("{grey:02X}"));
                 }
             }
@@ -366,23 +366,23 @@ impl Plotter for PsPlotter {
         self.base.write("%%Pages: 1\n");
         self.base.write("%%PageOrder: Ascend\n");
         let page = &self.base.page_info;
-        let mut ps_paper_size = V2::new(page.size_mils.x as i32, page.size_mils.y as i32);
+        let mut ps_paper_size = page.size_mils.to_v2();
         if !page.portrait {
-            ps_paper_size = V2::new(page.size_mils.y as i32, page.size_mils.x as i32);
+            ps_paper_size = V2D::new(page.size_mils.y, page.size_mils.x).to_v2();
         }
         let page_type = if page.is_custom() { "Custom".to_string() } else { page.type_name.clone() };
         let portrait = page.portrait;
         let line = format!(
             "%%BoundingBox: 0 0 {} {}\n",
-            (ps_paper_size.x as f64 * BIG_PTS_PER_MIL).ceil() as i32,
-            (ps_paper_size.y as f64 * BIG_PTS_PER_MIL).ceil() as i32
+            (f64::from(ps_paper_size.x) * BIG_PTS_PER_MIL).ceil() as i32,
+            (f64::from(ps_paper_size.y) * BIG_PTS_PER_MIL).ceil() as i32
         );
         self.base.write(&line);
         let line = format!(
             "%%DocumentMedia: {} {} {} 0 () ()\n",
             page_type,
-            ki_round(ps_paper_size.x as f64 * BIG_PTS_PER_MIL),
-            ki_round(ps_paper_size.y as f64 * BIG_PTS_PER_MIL)
+            ki_round(f64::from(ps_paper_size.x) * BIG_PTS_PER_MIL),
+            ki_round(f64::from(ps_paper_size.y) * BIG_PTS_PER_MIL)
         );
         self.base.write(&line);
         self.base.write(if portrait { "%%Orientation: Portrait\n" } else { "%%Orientation: Landscape\n" });
@@ -401,7 +401,7 @@ impl Plotter for PsPlotter {
             let line = format!("{} {} scale\n", g(self.plot_scale_adj_x), g(self.plot_scale_adj_y));
             self.base.write(&line);
         }
-        let line = format!("{} setlinewidth\n", g(self.base.user_to_device_size(self.base.render_settings.default_pen_width as f64)));
+        let line = format!("{} setlinewidth\n", g(self.base.user_to_device_size(f64::from(self.base.render_settings.default_pen_width))));
         self.base.write(&line);
         self.base.write("%%EndPageSetup\n");
         true

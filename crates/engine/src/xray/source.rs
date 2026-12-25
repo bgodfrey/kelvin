@@ -54,7 +54,11 @@ pub(super) fn resolve(powers: &[Power], parts: &[Part], supply: &BTreeSet<i32>, 
             }
         };
         if wanted.is_empty() || (wanted.len() > 1 && !wanted.iter().all(|net| supply.contains(net))) {
-            return Err(format!("{}: name the pad where power enters, for example {}.1", power.part, parts[part].reference));
+            let pads: Vec<String> = live().take(12).map(|pin| match pin.name.as_str() {
+                "" => format!("{}.{}", parts[part].reference, pin.number),
+                name => format!("{}.{} ({name})", parts[part].reference, pin.number),
+            }).collect();
+            return Err(format!("{}: name the pad where power enters, one of {}", power.part, pads.join(", ")));
         }
         for net in wanted {
             let pads = live().filter(|pin| pin.net == net).map(|pin| pin.number.clone()).collect();

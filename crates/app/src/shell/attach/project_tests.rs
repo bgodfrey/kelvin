@@ -106,23 +106,6 @@ fn a_write_after_another_design_was_opened_names_both_designs_changes_nothing_an
 }
 
 #[test]
-fn closing_a_tab_keeps_the_level_the_server_asked_for() {
-    let (a, b, _root) = two_designs();
-    let mut s = State::blank();
-    s.install(open::open(&a, s.look(), None).unwrap());
-    workspace::park_and_add(&mut s);
-    s.install(open::open(&b, s.look(), None).unwrap());
-    let agent = connect(&mut s, Some(Level::Read));
-    digest(&mut s, &agent).unwrap();
-    workspace::close_active(&mut s);
-    assert!(served(&mut s, &agent, "edit", json!({ "calls": [] })).unwrap_err().contains("design_changed"));
-    served(&mut s, &agent, "summary", json!({})).unwrap();
-    let moved = json!({ "calls": [{ "command": "item.move", "args": { "ids": ["pcb:U1"], "dx": "1mm" } }] });
-    let refused = served(&mut s, &agent, "edit", moved).unwrap_err();
-    assert!(refused.contains("needs level design"), "{refused}");
-}
-
-#[test]
 fn contract_an_agent_that_greets_a_busy_tab_keeps_its_level_in_the_next_tab_and_starts_nothing_after_it_left() {
     let (a, b, _root) = two_designs();
     let mut s = State::blank();

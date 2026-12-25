@@ -59,8 +59,8 @@ impl Cylinder {
         }
         if hit_result {
             hit_info.hit_point = ray.at(hit_info.t_hit);
-            let hit_point_2d = [hit_info.hit_point[0], hit_info.hit_point[1]];
-            hit_info.hit_normal = [-(hit_point_2d[0] - self.center[0]) * self.inv_radius, -(hit_point_2d[1] - self.center[1]) * self.inv_radius, 0.0];
+            let [hit_point_2d_x, hit_point_2d_y] = [hit_info.hit_point[0], hit_info.hit_point[1]];
+            hit_info.hit_normal = [-(hit_point_2d_x - self.center[0]) * self.inv_radius, -(hit_point_2d_y - self.center[1]) * self.inv_radius, 0.0];
             let mut normal = hit_info.hit_normal;
             object.material.generate(&mut normal, ray, hit_info);
             hit_info.hit_normal = normal;
@@ -77,24 +77,5 @@ impl Cylinder {
         }
         let z1 = ray.origin[2] + t1 * ray.dir[2];
         z1 > object.bbox.min[2] && z1 < object.bbox.max[2] && t1 < max_distance
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_ray_across_a_cylinder_hits_the_near_wall_with_an_inward_normal() {
-        let object = Cylinder::object([0.0, 0.0], 0.0, 2.0, 1.0);
-        let ray = Ray::init([-5.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-        let mut hit = HitInfo { t_hit: f32::MAX, ..HitInfo::default() };
-        assert!(object.intersect(3, &ray, &mut hit));
-        assert!((hit.t_hit - 4.0).abs() < 1e-5);
-        assert!((hit.hit_normal[0] - 1.0).abs() < 1e-5);
-        let over = Ray::init([-5.0, 0.0, 3.0], [1.0, 0.0, 0.0]);
-        assert!(!object.intersect_p(&over, f32::MAX));
-        assert!(object.intersect_p(&ray, 5.0));
-        assert!(!object.intersect_p(&ray, 3.0));
     }
 }

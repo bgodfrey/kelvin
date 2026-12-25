@@ -46,12 +46,12 @@ impl Raster {
         let (from, to) = (from.map(|v| v * SCALE), to.map(|v| v * SCALE));
         let (half, ink) = (width * SCALE / 2.0, encoded(color));
         let reach = half + 1.0;
-        let lo = [from[0].min(to[0]) - reach, from[1].min(to[1]) - reach].map(|v| v.floor().max(0.0) as usize);
+        let [lo_x, lo_y] = [from[0].min(to[0]) - reach, from[1].min(to[1]) - reach].map(|v| v.floor().max(0.0) as usize);
         let hi = [(from[0].max(to[0]) + reach).ceil().max(0.0) as usize, (from[1].max(to[1]) + reach).ceil().max(0.0) as usize];
         let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
         let length_squared = dx * dx + dy * dy;
-        for y in lo[1]..hi[1].min(self.h) {
-            for x in lo[0]..hi[0].min(self.w) {
+        for y in lo_y..hi[1].min(self.h) {
+            for x in lo_x..hi[0].min(self.w) {
                 let (px, py) = (x as f32 + 0.5 - from[0], y as f32 + 0.5 - from[1]);
                 let along = if length_squared > 0.0 { (px * dx + py * dy) / length_squared } else { 0.0 };
                 if !round && !(0.0..=1.0).contains(&along) && length_squared > 0.0 {
@@ -65,8 +65,8 @@ impl Raster {
     }
 
     fn polyline(&mut self, points: &[[f32; 2]], closed: bool, width: f32, round: bool, color: Color) {
-        for pair in points.windows(2) {
-            self.segment(pair[0], pair[1], width, round, color);
+        for &[a, b] in points.array_windows() {
+            self.segment(a, b, width, round, color);
         }
         if let (true, Some(first), Some(last)) = (closed, points.first(), points.last()) {
             self.segment(*last, *first, width, round, color);

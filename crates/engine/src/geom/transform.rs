@@ -48,7 +48,7 @@ impl Transform {
         let delta = *angle2 - *angle1;
         let map = |angle: EdaAngle| {
             let (x, y) = (angle.cos(), angle.sin());
-            EdaAngle::from_vector_d(V2D::new(x * self.x1 as f64 + y * self.y1 as f64, x * self.x2 as f64 + y * self.y2 as f64))
+            EdaAngle::from_vector_d(V2D::new(x * f64::from(self.x1) + y * f64::from(self.y1), x * f64::from(self.x2) + y * f64::from(self.y2)))
         };
         *angle1 = map(*angle1);
         *angle2 = map(*angle2);

@@ -205,19 +205,16 @@ pub fn expand_stacked_pin_notation(pin_name: &str) -> (Vec<String>, bool) {
     if !bracketed {
         return (vec![pin_name.to_string()], !has_brackets);
     }
-    let chars: Vec<char> = pin_name.chars().collect();
-    let inner: String = chars[1..chars.len().saturating_sub(1).max(1)].iter().collect();
+    let inner = pin_name.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).unwrap_or("");
     let mut expanded = Vec::new();
     for part in inner.split(',') {
         let part = part.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r'));
         if part.is_empty() {
             continue;
         }
-        if let Some(dash) = part.find('-') {
-            let start_text = part[..dash].trim();
-            let end_text = part[dash + 1..].trim();
-            let (start_prefix, start_value) = parse_alpha_numeric_pin(start_text);
-            let (end_prefix, end_value) = parse_alpha_numeric_pin(end_text);
+        if let Some((start_text, end_text)) = part.split_once('-') {
+            let (start_prefix, start_value) = parse_alpha_numeric_pin(start_text.trim());
+            let (end_prefix, end_value) = parse_alpha_numeric_pin(end_text.trim());
             if start_prefix != end_prefix || start_value == -1 || end_value == -1 || start_value > end_value {
                 return (vec![pin_name.to_string()], false);
             }
@@ -234,15 +231,13 @@ pub fn expand_stacked_pin_notation(pin_name: &str) -> (Vec<String>, bool) {
     (expanded, true)
 }
 
-fn parse_alpha_numeric_pin(number: &str) -> (String, i64) {
-    let chars: Vec<char> = number.chars().collect();
-    let digits = chars.iter().rev().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 {
-        return (String::new(), -1);
+fn parse_alpha_numeric_pin(number: &str) -> (&str, i64) {
+    let prefix = number.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = number.strip_prefix(prefix).unwrap_or("");
+    if digits.is_empty() {
+        return ("", -1);
     }
-    let prefix: String = chars[..chars.len() - digits].iter().collect();
-    let value: String = chars[chars.len() - digits..].iter().collect();
-    (prefix, value.parse::<i32>().map(i64::from).unwrap_or(-1))
+    (prefix, digits.parse::<i32>().map_or(-1, i64::from))
 }
 
 pub fn transform_coordinate(t: &Transform, p: V2) -> V2 {
@@ -355,8 +350,10 @@ pub fn build_items(d: &Design, wire_width: i32, bus_width: i32) -> ItemTable {
 }
 
 pub fn effective_pad_number(number: &str) -> String {
-    let (numbers, valid) = expand_stacked_pin_notation(number);
-    if valid && !numbers.is_empty() { numbers[0].clone() } else { number.to_string() }
+    match expand_stacked_pin_notation(number) {
+        (numbers, true) => numbers.into_iter().next().unwrap_or_default(),
+        _ => number.to_string(),
+    }
 }
 
 pub fn symbol_pins(table: &ItemTable, d: &Design, screen: usize, index: usize, symbol: &Symbol, sheet: usize) -> Vec<ItemId> {
@@ -393,13 +390,9 @@ pub fn default_net_name(table: &ItemTable, d: &Design, pin_id: ItemId, sheet: us
     let effective = pin.lib.as_ref().map_or(lib_shown_number, |lib| lib.effective_pad_number.as_str());
     let reference = d.symbol_ref(item.screen, symbol, sheet, false);
     if reference.ends_with('?') {
-        name.push_str(&reference);
-        name.push_str(&format!("-{:08x}", kiid_hash(&symbol.uuid) as u32));
-        let mut lib_number = lib_shown_number;
-        if effective != lib_shown_number && !effective.is_empty() {
-            lib_number = effective;
-        }
-        name.push_str(&format!("-Pad{lib_number})"));
+        let hash = kiid_hash(&symbol.uuid) & u64::from(u32::MAX);
+        let lib_number = if effective.is_empty() { lib_shown_number } else { effective };
+        name.push_str(&format!("{reference}-{hash:08x}-Pad{lib_number})"));
     } else if !lib_shown_name.is_empty() && lib_shown_name != lib_shown_number {
         name.push_str(&d.symbol_ref(item.screen, symbol, sheet, true));
         name.push('-');
@@ -427,6 +420,6 @@ pub fn kiid_hash(id: &Kiid) -> u64 {
         let x = x.wrapping_mul(0x7DF9_54AB);
         x ^ (x >> 16)
     };
-    let r = id.0.chunks_exact(4).fold(0u64, |r, word| hash_mix_mx(r.wrapping_add(u64::from(u32::from_le_bytes([word[0], word[1], word[2], word[3]])))));
+    let r = id.0.as_chunks().0.iter().fold(0u64, |r, &word| hash_mix_mx(r.wrapping_add(u64::from(u32::from_le_bytes(word)))));
     hash_mix_fmx(r)
 }

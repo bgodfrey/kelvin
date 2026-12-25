@@ -142,25 +142,29 @@ impl PlotterBase {
         self.out.extend_from_slice(text.as_bytes());
     }
 
+    pub fn write_fmt(&mut self, text: std::fmt::Arguments) {
+        std::io::Write::write_fmt(&mut self.out, text).expect("a Vec takes every byte");
+    }
+
     pub fn user_to_device_coordinates(&self, coordinate: V2) -> V2D {
         let pos = coordinate - self.plot_offset;
-        let mut x = pos.x as f64 * self.plot_scale;
-        let mut y = self.paper_size.y as f64 - pos.y as f64 * self.plot_scale;
+        let mut x = f64::from(pos.x) * self.plot_scale;
+        let mut y = f64::from(self.paper_size.y) - f64::from(pos.y) * self.plot_scale;
         if self.plot_mirror {
             if self.mirror_is_horizontal {
-                x = self.paper_size.x as f64 - pos.x as f64 * self.plot_scale;
+                x = f64::from(self.paper_size.x) - f64::from(pos.x) * self.plot_scale;
             } else {
-                y = pos.y as f64 * self.plot_scale;
+                y = f64::from(pos.y) * self.plot_scale;
             }
         }
         if self.yaxis_reversed {
-            y = self.paper_size.y as f64 - y;
+            y = f64::from(self.paper_size.y) - y;
         }
         V2D { x: x * self.iu_per_device_unit, y: y * self.iu_per_device_unit }
     }
 
     pub fn user_to_device_size_v(&self, size: V2) -> V2D {
-        V2D { x: size.x as f64 * self.plot_scale * self.iu_per_device_unit, y: size.y as f64 * self.plot_scale * self.iu_per_device_unit }
+        V2D { x: f64::from(size.x) * self.plot_scale * self.iu_per_device_unit, y: f64::from(size.y) * self.plot_scale * self.iu_per_device_unit }
     }
 
     pub fn user_to_device_size(&self, size: f64) -> f64 {
@@ -195,7 +199,7 @@ impl PlotterBase {
 }
 
 pub fn clamp_to_i32(value: f64) -> i32 {
-    value.clamp(i32::MIN as f64, i32::MAX as f64) as i32
+    value.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 pub trait Plotter {
@@ -496,8 +500,7 @@ pub fn base_poly_arc<P: Plotter + ?Sized>(p: &mut P, center: V2D, start_angle: E
 }
 
 pub fn base_bezier_curve<P: Plotter + ?Sized>(p: &mut P, start: V2, control1: V2, control2: V2, end: V2, tolerance: i32, line_thickness: i32) {
-    let points = [start, control1, control2, end].map(|v| font::V2D::new(v.x as f64, v.y as f64)).to_vec();
-    let approx: Vec<V2> = font::bezier::flatten(points, tolerance as f64).iter().map(|v| V2::new(ki_round(v.x), ki_round(v.y))).collect();
+    let approx = font::bezier::cubic_points([start, control1, control2, end], tolerance);
     p.set_current_line_width(line_thickness, None);
     p.move_to(start);
     if approx.len() > 2 {
@@ -509,7 +512,7 @@ pub fn base_bezier_curve<P: Plotter + ?Sized>(p: &mut P, start: V2, control1: V2
 }
 
 pub fn base_plot_image<P: Plotter + ?Sized>(p: &mut P, image: &PlotImage, pos: V2, scale_factor: f64) {
-    let size = V2::new((image.width as f64 * scale_factor) as i32, (image.height as f64 * scale_factor) as i32);
+    let size = V2D::new(f64::from(image.width) * scale_factor, f64::from(image.height) * scale_factor).to_v2();
     let start = V2::new(pos.x - size.x / 2, pos.y - size.y / 2);
     let end = start + size;
     p.rect(start, end, FillT::NoFill, USE_DEFAULT_LINE_WIDTH, 0);
@@ -555,7 +558,7 @@ pub fn base_marker<P: Plotter + ?Sized>(p: &mut P, position: V2, diametre: i32, 
         p.plot_poly(&corners, FillT::NoFill, width, None);
     }
     if pat & 0o040 != 0 {
-        let r = ki_round(radius as f64 / 1.4142);
+        let r = ki_round(f64::from(radius) / 1.4142);
         let corners = [
             V2::new(position.x + r, position.y + r),
             V2::new(position.x + r, position.y - r),
@@ -597,14 +600,14 @@ pub fn base_thick_oval<P: Plotter + ?Sized>(p: &mut P, pos: V2, size: V2, orient
     ];
     for corner in &mut corners {
         rotate_point(corner, orient);
-        *corner = *corner + pos;
+        *corner += pos;
     }
     p.move_to(corners[0]);
     p.finish_to(corners[1]);
-    p.arc(V2D::from(corners[2]), -orient, ANGLE_180, radius as f64, FillT::NoFill, width);
+    p.arc(V2D::from(corners[2]), -orient, ANGLE_180, f64::from(radius), FillT::NoFill, width);
     p.move_to(corners[3]);
     p.finish_to(corners[4]);
-    p.arc(V2D::from(corners[5]), -orient, -ANGLE_180, radius as f64, FillT::NoFill, width);
+    p.arc(V2D::from(corners[5]), -orient, -ANGLE_180, f64::from(radius), FillT::NoFill, width);
 }
 
 pub fn base_thick_segment<P: Plotter + ?Sized>(p: &mut P, start: V2, end: V2, width: i32, data: PlotData) {

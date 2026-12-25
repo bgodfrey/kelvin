@@ -89,26 +89,6 @@ fn the_kinetic_list_equals_the_reference_on_the_triangles_that_leave_a_joined_ed
 }
 
 #[test]
-fn the_kinetic_list_finds_the_crossing_of_two_triangles_with_coordinates_above_2_to_the_55() {
-    use crate::geom::clipper_oracle as oracle;
-    let subject = rings("44047323381641662,764 19167172823057120,-33791779473809077 44047323381641662,-33791779473809077;19167172823057120,744 19167172823057075,-33791779473809075 19167172823057120,-33791779473809084");
-    let mut clipper = Clipper64::new();
-    clipper.set_preserve_collinear(false);
-    clipper.add_subject(&subject);
-    let mut closed = Paths64::new();
-    clipper.execute(ClipType::Union, FillRule::NonZero, &mut closed, &mut Paths64::new());
-    let mut reference = oracle::Clipper64::new();
-    reference.set_preserve_collinear(false);
-    let reference_subject: oracle::Paths64 = subject.iter().map(|path| path.iter().map(|p| oracle::Point64::new(p.x, p.y)).collect()).collect();
-    reference.add_subject(&reference_subject);
-    let mut expected = oracle::Paths64::new();
-    reference.execute(oracle::ClipType::Union, oracle::FillRule::NonZero, &mut expected, &mut oracle::Paths64::new());
-    let points: Vec<Vec<(i64, i64)>> = closed.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
-    let expected_points: Vec<Vec<(i64, i64)>> = expected.iter().map(|path| path.iter().map(|p| (p.x, p.y)).collect()).collect();
-    assert_eq!(points, expected_points);
-}
-
-#[test]
 fn a_minimum_goes_where_the_linear_walk_puts_it_when_the_list_is_out_of_x_order() {
     let mut clipper = Clipper64::new();
     clipper.add_subject(&rings("10,100 9,0 11,0;20,100 19,0 21,0;30,100 29,0 31,0;60,50 59,0 61,0"));

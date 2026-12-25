@@ -219,7 +219,7 @@ fn grid(p: &LibraryTables, c: &Colors, room: f32) -> El {
 
 fn substitutions(p: &LibraryTables, c: &Colors) -> El {
     let rows = p.substitutions.iter().enumerate().map(|(index, (name, value))| {
-        row().key(format!("library-sub-{index}")).h(24.0).px(16.0).gap(16.0).items_center().child(text(name.clone()).font(ty::MONO).color(c.ink).w(260.0).shrink()).child(cut(text(shown(std::path::Path::new(value))).font(ty::MONO).color(c.ink_muted), value, Cut::Middle).grow(1.0).min_w(0.0))
+        row().key(format!("library-sub-{index}")).h(24.0).px(16.0).gap(16.0).items_center().child(text(name).font(ty::MONO).color(c.ink).w(260.0).shrink()).child(cut(text(shown(std::path::Path::new(value))).font(ty::MONO).color(c.ink_muted), value, Cut::Middle).grow(1.0).min_w(0.0))
     });
     col().h(SUBS_H).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(group_label(c, "Available path substitutions")).child(crate::shell::chrome::scrolled(col().grow(1.0).min_h(0.0)).children(rows))
 }

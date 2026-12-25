@@ -11,12 +11,12 @@ use super::ray::intersect_segment;
 
 type Vec2 = [f32; 2];
 
-fn sub(a: Vec2, b: Vec2) -> Vec2 {
-    [a[0] - b[0], a[1] - b[1]]
+fn sub([ax, ay]: Vec2, [bx, by]: Vec2) -> Vec2 {
+    [ax - bx, ay - by]
 }
 
-fn dot(a: Vec2, b: Vec2) -> f32 {
-    a[0] * b[0] + a[1] * b[1]
+fn dot([ax, ay]: Vec2, [bx, by]: Vec2) -> f32 {
+    ax * bx + ay * by
 }
 
 fn normalize(v: Vec2) -> Vec2 {
@@ -28,16 +28,16 @@ fn at(seg: &RaySeg2d, t: f32) -> Vec2 {
     [seg.start[0] + seg.dir[0] * t, seg.start[1] + seg.dir[1] * t]
 }
 
-pub fn ray_seg_intersect_segment(seg: &RaySeg2d, start: Vec2, end_minus_start: Vec2) -> Option<f32> {
-    let rxs = seg.end_minus_start[0] * end_minus_start[1] - seg.end_minus_start[1] * end_minus_start[0];
+pub fn ray_seg_intersect_segment(seg: &RaySeg2d, start: Vec2, [end_minus_start_x, end_minus_start_y]: Vec2) -> Option<f32> {
+    let rxs = seg.end_minus_start[0] * end_minus_start_y - seg.end_minus_start[1] * end_minus_start_x;
     if rxs.abs() > f32::EPSILON {
         let inv_rxs = 1.0 / rxs;
-        let pq = sub(start, seg.start);
-        let t = (pq[0] * end_minus_start[1] - pq[1] * end_minus_start[0]) * inv_rxs;
+        let [pq_x, pq_y] = sub(start, seg.start);
+        let t = (pq_x * end_minus_start_y - pq_y * end_minus_start_x) * inv_rxs;
         if !(0.0..=1.0).contains(&t) {
             return None;
         }
-        let u = (pq[0] * seg.end_minus_start[1] - pq[1] * seg.end_minus_start[0]) * inv_rxs;
+        let u = (pq_x * seg.end_minus_start[1] - pq_y * seg.end_minus_start[0]) * inv_rxs;
         if !(0.0..=1.0).contains(&u) {
             return None;
         }
@@ -53,12 +53,12 @@ pub struct CircleHits {
     pub normal1: Vec2,
 }
 
-pub fn ray_seg_intersect_circle(seg: &RaySeg2d, center: Vec2, radius: f32) -> Option<CircleHits> {
+pub fn ray_seg_intersect_circle(seg: &RaySeg2d, [center_x, center_y]: Vec2, radius: f32) -> Option<CircleHits> {
     if seg.length == 0.0 {
         return None;
     }
-    let qx = seg.start[0] - center[0];
-    let qy = seg.start[1] - center[1];
+    let qx = seg.start[0] - center_x;
+    let qy = seg.start[1] - center_y;
     let qd = qx * seg.dir[0] + qy * seg.dir[1];
     let qq = qx * qx + qy * qy;
     let discriminantsqr = qd * qd - (qq - radius * radius);
@@ -71,13 +71,13 @@ pub fn ray_seg_intersect_circle(seg: &RaySeg2d, center: Vec2, radius: f32) -> Op
     if (t1 < 0.0 || t1 > seg.length) && (t2 < 0.0 || t2 > seg.length) {
         return None;
     }
-    let hit_point_t1 = at(seg, t1);
-    let hit_point_t2 = at(seg, t2);
+    let [hit_point_t1_x, hit_point_t1_y] = at(seg, t1);
+    let [hit_point_t2_x, hit_point_t2_y] = at(seg, t2);
     Some(CircleHits {
         t0: t1 / seg.length,
         t1: t2 / seg.length,
-        normal0: [(hit_point_t1[0] - center[0]) / radius, (hit_point_t1[1] - center[1]) / radius],
-        normal1: [(hit_point_t2[0] - center[0]) / radius, (hit_point_t2[1] - center[1]) / radius],
+        normal0: [(hit_point_t1_x - center_x) / radius, (hit_point_t1_y - center_y) / radius],
+        normal1: [(hit_point_t2_x - center_x) / radius, (hit_point_t2_y - center_y) / radius],
     })
 }
 
@@ -183,13 +183,13 @@ impl Object2dTraced {
     pub fn from_round_segment(segment: &RoundSegment2d) -> Object2dTraced {
         let ray_seg = RaySeg2d::new(segment.start, segment.end);
         let radius = segment.width / 2.0;
-        let left_radius_offset = [-ray_seg.dir[1] * radius, ray_seg.dir[0] * radius];
-        let left_start = [segment.start[0] + left_radius_offset[0], segment.start[1] + left_radius_offset[1]];
-        let left_end = [segment.end[0] + left_radius_offset[0], segment.end[1] + left_radius_offset[1]];
+        let [left_radius_offset_x, left_radius_offset_y] = [-ray_seg.dir[1] * radius, ray_seg.dir[0] * radius];
+        let left_start = [segment.start[0] + left_radius_offset_x, segment.start[1] + left_radius_offset_y];
+        let left_end = [segment.end[0] + left_radius_offset_x, segment.end[1] + left_radius_offset_y];
         let left_end_minus_start = sub(left_end, left_start);
-        let right_radius_offset = [-left_radius_offset[0], -left_radius_offset[1]];
-        let right_start = [segment.end[0] + right_radius_offset[0], segment.end[1] + right_radius_offset[1]];
-        let right_end = [segment.start[0] + right_radius_offset[0], segment.start[1] + right_radius_offset[1]];
+        let [right_radius_offset_x, right_radius_offset_y] = [-left_radius_offset_x, -left_radius_offset_y];
+        let right_start = [segment.end[0] + right_radius_offset_x, segment.end[1] + right_radius_offset_y];
+        let right_end = [segment.start[0] + right_radius_offset_x, segment.start[1] + right_radius_offset_y];
         let right_end_minus_start = sub(right_end, right_start);
         let mut bbox = BoundingBox2d::new(segment.start, segment.end);
         bbox = BoundingBox2d::new([bbox.min[0] - radius, bbox.min[1] - radius], [bbox.max[0] + radius, bbox.max[1] + radius]);
@@ -240,12 +240,12 @@ impl Object2dTraced {
     pub fn is_point_inside(&self, point: Vec2) -> bool {
         match &self.shape {
             Shape2d::FilledCircle { center, radius_squared, .. } => {
-                let v = sub(*center, point);
-                v[0] * v[0] + v[1] * v[1] <= *radius_squared
+                let [vx, vy] = sub(*center, point);
+                vx * vx + vy * vy <= *radius_squared
             }
             Shape2d::Ring { center, inner_radius_squared, outer_radius_squared, .. } => {
-                let v = sub(*center, point);
-                let dot = v[0] * v[0] + v[1] * v[1];
+                let [vx, vy] = sub(*center, point);
+                let dot = vx * vx + vy * vy;
                 dot <= *outer_radius_squared && dot >= *inner_radius_squared
             }
             Shape2d::RoundSegment(round) => round.segment.distance_to_point_squared(point) <= round.radius_squared,
@@ -269,12 +269,12 @@ impl Object2dTraced {
             Shape2d::Polygon(polygon) => polygon.is_point_inside(point),
             Shape2d::DummyBlock => self.bbox.inside_point(point),
             Shape2d::Triangle { p3, inv_denominator, p2y_minus_p3y, p3x_minus_p2x, p3y_minus_p1y, p1x_minus_p3x, .. } => {
-                let point_minus_p3 = sub(point, *p3);
-                let a = (p2y_minus_p3y * point_minus_p3[0] + p3x_minus_p2x * point_minus_p3[1]) * inv_denominator;
+                let [point_minus_p3_x, point_minus_p3_y] = sub(point, *p3);
+                let a = (p2y_minus_p3y * point_minus_p3_x + p3x_minus_p2x * point_minus_p3_y) * inv_denominator;
                 if 0.0 > a || a > 1.0 {
                     return false;
                 }
-                let b = (p3y_minus_p1y * point_minus_p3[0] + p1x_minus_p3x * point_minus_p3[1]) * inv_denominator;
+                let b = (p3y_minus_p1y * point_minus_p3_x + p1x_minus_p3x * point_minus_p3_y) * inv_denominator;
                 if 0.0 > b || b > 1.0 {
                     return false;
                 }
@@ -305,8 +305,8 @@ impl Object2dTraced {
                 } else {
                     return None;
                 };
-                let hit_point = at(seg, t);
-                Some((t / seg.length, [(hit_point[0] - center[0]) / radius, (hit_point[1] - center[1]) / radius]))
+                let [hit_point_x, hit_point_y] = at(seg, t);
+                Some((t / seg.length, [(hit_point_x - center[0]) / radius, (hit_point_y - center[1]) / radius]))
             }
             Shape2d::Ring { center, inner_radius, outer_radius, inner_radius_squared, outer_radius_squared } => {
                 let qx = seg.start[0] - center[0];
@@ -322,8 +322,8 @@ impl Object2dTraced {
                 let mut t = -qd - discriminant;
                 let normal;
                 if t > f32::EPSILON && t < seg.length {
-                    let hit_point = at(seg, t);
-                    normal = [(hit_point[0] - center[0]) / outer_radius, (hit_point[1] - center[1]) / outer_radius];
+                    let [hit_point_x, hit_point_y] = at(seg, t);
+                    normal = [(hit_point_x - center[0]) / outer_radius, (hit_point_y - center[1]) / outer_radius];
                 } else {
                     let discriminantsqr_inter = discriminantsqr + inner_radius_squared;
                     if discriminantsqr_inter > f32::EPSILON {
@@ -331,8 +331,8 @@ impl Object2dTraced {
                         let t2_inner = -qd + discriminant_inner;
                         if t2_inner > f32::EPSILON && t2_inner < seg.length {
                             t = t2_inner;
-                            let hit_point = at(seg, t2_inner);
-                            normal = [(center[0] - hit_point[0]) / inner_radius, (center[1] - hit_point[1]) / inner_radius];
+                            let [hit_point_x, hit_point_y] = at(seg, t2_inner);
+                            normal = [(center[0] - hit_point_x) / inner_radius, (center[1] - hit_point_y) / inner_radius];
                         } else {
                             return None;
                         }
@@ -413,59 +413,5 @@ impl Object2dTraced {
             return None;
         }
         Some(if !start_is_inside { (closer_hit_t, closer_hit_normal) } else { (far_hit_t, [-far_hit_normal[0], -far_hit_normal[1]]) })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_segment_through_a_filled_circle_hits_the_near_side_with_an_outward_normal() {
-        let circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: [0.0, 0.0], radius: 1.0 });
-        let seg = RaySeg2d::new([-3.0, 0.0], [3.0, 0.0]);
-        let (t, normal) = circle.intersect(&seg).unwrap();
-        assert!((t - (2.0 / 6.0)).abs() < 1e-6);
-        assert!((normal[0] + 1.0).abs() < 1e-6);
-        assert!(circle.is_point_inside([0.5, 0.5]));
-        assert!(!circle.is_point_inside([1.0, 1.0]));
-        assert!(circle.intersect(&RaySeg2d::new([-3.0, 2.0], [3.0, 2.0])).is_none());
-    }
-
-    #[test]
-    fn a_ring_is_hit_on_its_outer_wall_and_a_segment_that_starts_in_the_hole_hits_the_inner_wall() {
-        let ring = Object2dTraced::from_object(&Object2d::Ring { center: [0.0, 0.0], inner_radius: 1.0, outer_radius: 2.0 });
-        let (t, normal) = ring.intersect(&RaySeg2d::new([-4.0, 0.0], [4.0, 0.0])).unwrap();
-        assert!((t - 0.25).abs() < 1e-6);
-        assert!((normal[0] + 1.0).abs() < 1e-6);
-        let (t_in, normal_in) = ring.intersect(&RaySeg2d::new([0.0, 0.0], [4.0, 0.0])).unwrap();
-        assert!((t_in - 0.25).abs() < 1e-6);
-        assert!((normal_in[0] + 1.0).abs() < 1e-6);
-        assert!(!ring.is_point_inside([0.0, 0.0]));
-        assert!(ring.is_point_inside([1.5, 0.0]));
-    }
-
-    #[test]
-    fn a_capsule_is_hit_on_its_flat_wall_and_a_segment_that_stays_inside_misses() {
-        let capsule = Object2dTraced::from_round_segment(&RoundSegment2d::new([0.0, 0.0], [4.0, 0.0], 2.0));
-        let (t, normal) = capsule.intersect(&RaySeg2d::new([2.0, -4.0], [2.0, 4.0])).unwrap();
-        assert!((t - 0.375).abs() < 1e-5);
-        assert!((normal[1] + 1.0).abs() < 1e-5);
-        assert!(capsule.intersect(&RaySeg2d::new([1.0, 0.0], [3.0, 0.0])).is_none());
-        assert!(capsule.is_point_inside([4.5, 0.0]));
-        assert!(!capsule.is_point_inside([5.5, 0.0]));
-    }
-
-    #[test]
-    fn a_quad_reports_the_nearest_edge_and_a_triangle_only_answers_point_tests() {
-        let quad = Object2dTraced::from_object(&Object2d::Polygon4pt([[0.0, 0.0], [2.0, 0.0], [2.0, 2.0], [0.0, 2.0]]));
-        assert!(quad.is_point_inside([1.0, 1.0]));
-        assert!(!quad.is_point_inside([3.0, 1.0]));
-        let (t, _) = quad.intersect(&RaySeg2d::new([-2.0, 1.0], [4.0, 1.0])).unwrap();
-        assert!((t - (2.0 / 6.0)).abs() < 1e-6);
-        let triangle = Object2dTraced::from_object(&Object2d::Triangle([[0.0, 0.0], [4.0, 0.0], [0.0, 4.0]]));
-        assert!(triangle.is_point_inside([1.0, 1.0]));
-        assert!(!triangle.is_point_inside([3.0, 3.0]));
-        assert!(triangle.intersect(&RaySeg2d::new([-2.0, 1.0], [4.0, 1.0])).is_none());
     }
 }

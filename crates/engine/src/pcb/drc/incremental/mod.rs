@@ -3,6 +3,7 @@ mod fills;
 mod merge;
 mod outside;
 
+use crate::pcb::board::indices;
 use crate::pcb::drc::report::note_unread;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,7 @@ use super::super::expr::item::ItemId;
 use super::super::item::Drawing;
 use super::super::item_bbox::{drawing_bbox, track_bbox};
 use super::super::layer::Lset;
+use super::super::netlist_reader::Netlist;
 use super::super::text_vars;
 use super::super::zone::Zone;
 use super::super::connectivity::ConnectivityData;
@@ -40,6 +42,7 @@ use super::run::run_tests;
 use super::solder_mask::memo::MaskMemo;
 
 pub use diff::same_frame;
+pub use outside::{Outside, hash_bytes};
 use diff::{Changes, changes, duplicated_uuids, duplicates_any, same_copper_but_tracks};
 use merge::Plan;
 
@@ -50,6 +53,7 @@ pub struct Source<'a> {
     pub project: Option<&'a ProjectFile>,
     pub rules: Option<&'a str>,
     pub rules_file: &'a str,
+    pub netlist: Option<&'a dyn Fn() -> Option<Arc<Netlist>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -57,6 +61,8 @@ pub struct Wanted {
     pub units: EdaUnits,
     pub report_all_track_errors: bool,
     pub refill: bool,
+    pub parity: bool,
+    pub every: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -193,8 +199,8 @@ pub fn check<'a, T>(source: &Source, live: Arc<Board>, wanted: Wanted, base: Opt
     full(source, live, wanted, (key, outside), base, fallback, progress, &mut use_run)
 }
 
-fn prepare(board: &mut Board, path: &Path) {
-    text_vars::set_project(board, path);
+fn prepare(board: &mut Board, source: &Source) {
+    text_vars::set_project_from(board, source.path, source.project);
     board.synchronize_properties();
 }
 
@@ -216,7 +222,7 @@ fn full<T>(source: &Source, live: Arc<Board>, wanted: Wanted, (key, outside): (K
             filled = Some((board.clone(), report));
         }
     }
-    prepare(&mut board, source.path);
+    prepare(&mut board, source);
     let mut checked = board.clone();
     let ran = run_checks(source, board, wanted, board_uuid, None, &caches, progress, use_run)?;
     let result = ran.result.expect("a full run is never merged");
@@ -270,7 +276,7 @@ fn reach_inputs(board: &Board) -> (i32, bool) {
     let zone = |zone: &Zone| if zone.is_rule_area { 0 } else { zone.clearance };
     let board_zones = board.zones.iter().map(|zone| zone.thermal_gap.max(zone.min_thickness).max(zone.thermal_spoke_width).max(zone.clearance));
     let footprint_zones = board.footprints.iter().flat_map(|footprint| footprint.zones.iter().map(zone));
-    let pads = board.footprints.iter().enumerate().flat_map(|(f, footprint)| (0..footprint.pads.len() as u32).filter_map(move |pad| clearance_overrides(board, ItemId::Pad { footprint: f as u32, pad }).map(|(value, _)| value)));
+    let pads = (0..).zip(board.footprints.iter()).flat_map(|(f, footprint)| indices(&footprint.pads).filter_map(move |pad| clearance_overrides(board, ItemId::Pad { footprint: f, pad }).map(|(value, _)| value)));
     let largest = board_zones.chain(footprint_zones).chain(pads).max().unwrap_or(0);
     (largest, board.drawings.iter().any(|drawing| matches!(drawing, Drawing::Barcode(_))))
 }
@@ -282,7 +288,7 @@ fn update<'a, T>(source: &Source, live: &Arc<Board>, wanted: Wanted, base: &Chec
     let preparing = phase("incremental: clone and prepare");
     let mut board = Board::clone(live);
     board.zone_triangulations = base.live_triangulations.clone();
-    prepare(&mut board, source.path);
+    prepare(&mut board, source);
     drop(preparing);
     let mut live_triangulations = base.live_triangulations.clone();
     let mut refilled = 0;
@@ -397,6 +403,7 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
     drop(connecting);
     let renetted = renetted(&unpropagated, &drc.board);
     drop(unpropagated);
+    drc.state.netlist = source.netlist.and_then(|netlist| netlist());
     let exprs = phase("load: expr board");
     let expr = drc.expr_board();
     drop(exprs);
@@ -407,10 +414,13 @@ fn run_checks<T>(source: &Source, board: Board, wanted: Wanted, board_uuid: Kiid
         return Err(Refused::Rules(error.to_string()));
     }
     checker.share_run_caches(caches.clone());
+    if wanted.every {
+        checker.report_every_error();
+    }
     drop(loading);
     let reach = reach(&checker, &expr);
     let exclusions = effective_exclusions(&expr);
-    let options = RunOptions { units: wanted.units, report_all_track_errors: wanted.report_all_track_errors, test_footprints: false };
+    let options = RunOptions { units: wanted.units, report_all_track_errors: wanted.report_all_track_errors, test_footprints: drc.state.netlist.is_some() };
     let net_reach = 2 * checker.query_distinct_constraints(DrcConstraintType::ConnectionWidth).last().copied().unwrap_or(0);
     let plan = narrowing.map(|(edit, base)| Plan::of(edit, base, &renetted, (reach, net_reach), &expr));
     match &plan {

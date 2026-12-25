@@ -212,11 +212,4 @@ mod tests {
         assert_eq!(check.level, Level::Warn, "2.4 mm on a 1.6 mm class warns: {}", check.detail);
     }
 
-    #[test]
-    fn pcbway_6_is_the_70_percent_residual_copper_variant_of_its_page() {
-        let between: Vec<(i32, f64)> = Preset::find("pcbway-6").unwrap().between.iter().map(|layer| (layer.thickness, layer.epsilon_r)).collect();
-        assert_eq!(between, [(119_500, 4.45), (430_000, 4.6), (175_000, 4.74), (430_000, 4.6), (119_500, 4.45)]);
-        assert!(PRESETS.iter().all(|preset| preset.note.contains("1.6 mm")), "every preset names the variant it is");
-    }
-
 }

@@ -72,27 +72,16 @@ impl<'a> Reference<'a> {
         self.num_ref = -1;
         self.num_ref_str.clear();
         let mut text = self.reference.clone().into_bytes();
-        let Some(last) = text.len().checked_sub(1) else { return };
-        if text[last] == b'?' {
+        let Some(&last) = text.last() else { return };
+        if last == b'?' {
             self.is_new = true;
-            text.truncate(last);
-        } else if !is_digit_byte(text[last]) {
+            text.pop();
+        } else if !is_digit_byte(last) {
             self.is_new = true;
-        } else {
-            let mut ll = last as isize;
-            while ll >= 0 {
-                let byte = text[ll as usize];
-                if byte <= b' ' || is_digit_byte(byte) {
-                    ll -= 1;
-                } else {
-                    let tail = String::from_utf8_lossy(&text[ll as usize + 1..]).into_owned();
-                    if is_digit_byte(text[ll as usize + 1]) {
-                        self.num_ref = atoi(&tail);
-                    }
-                    self.num_ref_str = tail;
-                    text.truncate(ll as usize + 1);
-                    break;
-                }
+        } else if let Some(prefix_end) = text.iter().rposition(|&byte| byte > b' ' && !is_digit_byte(byte)) {
+            self.num_ref_str = String::from_utf8_lossy(&text.split_off(prefix_end + 1)).into_owned();
+            if self.num_ref_str.starts_with(|c: char| c.is_ascii_digit()) {
+                self.num_ref = atoi(&self.num_ref_str);
             }
         }
         self.reference = String::from_utf8_lossy(&text).into_owned();
@@ -156,9 +145,8 @@ pub fn check_annotation(references: &[Reference]) -> i32 {
             break;
         }
     }
-    for pair in list.windows(2) {
-        let (first, second) = (&pair[0], &pair[1]);
-        if cmp_no_case(&first.reference, &second.reference) != Ordering::Equal || first.num_ref != second.num_ref {
+    for [first, second] in list.array_windows() {
+                if cmp_no_case(&first.reference, &second.reference) != Ordering::Equal || first.num_ref != second.num_ref {
             continue;
         }
         if first.unit == second.unit {
@@ -178,37 +166,22 @@ pub fn check_annotation(references: &[Reference]) -> i32 {
 
 fn shorthand(list: &[&Reference], ref_delimiter: &str, ref_range_delimiter: &str) -> String {
     let mut result = String::new();
-    let mut i = 0;
-    while i < list.len() {
-        let reference = &list[i].reference;
-        let num_ref = list[i].num_ref;
-        let mut range = 1;
-        while i + range < list.len() && list[i + range].reference == *reference && list[i + range].num_ref == num_ref + range as i32 {
-            range += 1;
-            if range == 2 && ref_range_delimiter.is_empty() {
-                break;
-            }
-        }
+    let longest = if ref_range_delimiter.is_empty() { 2 } else { usize::MAX };
+    let mut rest = list;
+    while let [first, following @ ..] = rest {
+        let range = 1 + following.iter().zip(1..).take(longest - 1).take_while(|(next, step)| next.reference == first.reference && next.num_ref == first.num_ref + step).count();
         if !result.is_empty() {
             result.push_str(ref_delimiter);
         }
-        if range == 1 {
-            result.push_str(reference);
-            result.push_str(&list[i].ref_number());
-        } else if range == 2 || ref_range_delimiter.is_empty() {
-            result.push_str(reference);
-            result.push_str(&list[i].ref_number());
-            result.push_str(ref_delimiter);
-            result.push_str(reference);
-            result.push_str(&list[i + 1].ref_number());
-        } else {
-            result.push_str(reference);
-            result.push_str(&list[i].ref_number());
-            result.push_str(ref_range_delimiter);
-            result.push_str(reference);
-            result.push_str(&list[i + range - 1].ref_number());
+        result.push_str(&first.reference);
+        result.push_str(&first.ref_number());
+        let (run, after) = rest.split_at(range);
+        if let [_, .., last] = run {
+            result.push_str(if range == 2 { ref_delimiter } else { ref_range_delimiter });
+            result.push_str(&first.reference);
+            result.push_str(&last.ref_number());
         }
-        i += range;
+        rest = after;
     }
     result
 }
@@ -223,44 +196,32 @@ pub fn generated_field_display_name(source: &str) -> String {
 }
 
 fn convert_kiids_to_refs(netlist: &Netlist, source: &str) -> String {
-    let chars: Vec<char> = source.chars().collect();
     let mut buffer = String::new();
-    let mut i = 0;
-    while i < chars.len() {
-        if chars[i] == '\\' && i + 2 < chars.len() && chars[i + 2] == '{' && (chars[i + 1] == '$' || chars[i + 1] == '@') {
-            buffer.extend(&chars[i..i + 3]);
-            i += 3;
+    let mut rest = source;
+    while let Some(first) = rest.chars().next() {
+        if let Some(body) = rest.strip_prefix("\\${").or_else(|| rest.strip_prefix("\\@{")) {
             let mut depth = 1;
-            while i < chars.len() && depth > 0 {
-                match chars[i] {
+            let closing = body.char_indices().find(|&(_, c)| {
+                match c {
                     '{' => depth += 1,
                     '}' => depth -= 1,
                     _ => {}
                 }
-                buffer.push(chars[i]);
-                i += 1;
-            }
-            continue;
-        }
-        if chars[i] == '$' && i + 1 < chars.len() && chars[i + 1] == '{' {
-            let mut token = String::new();
-            let mut cross_reference = false;
-            i += 2;
-            while i < chars.len() && chars[i] != '}' {
-                cross_reference |= chars[i] == ':';
-                token.push(chars[i]);
-                i += 1;
-            }
-            if cross_reference && let Some(converted) = cross_reference_text(netlist, &token) {
-                token = converted;
-            }
+                depth == 0
+            });
+            let after = closing.map_or("", |(at, _)| &body[at + 1..]);
+            buffer.push_str(&rest[..rest.len() - after.len()]);
+            rest = after;
+        } else if let Some(body) = rest.strip_prefix("${") {
+            let (token, after) = body.split_once('}').unwrap_or((body, ""));
+            let converted = cross_reference_text(netlist, token);
             buffer.push_str("${");
-            buffer.push_str(&token);
+            buffer.push_str(converted.as_deref().unwrap_or(token));
             buffer.push('}');
-            i += 1;
+            rest = after;
         } else {
-            buffer.push(chars[i]);
-            i += 1;
+            buffer.push(first);
+            rest = &rest[first.len_utf8()..];
         }
     }
     buffer
@@ -269,14 +230,15 @@ fn convert_kiids_to_refs(netlist: &Netlist, source: &str) -> String {
 fn cross_reference_text(netlist: &Netlist, token: &str) -> Option<String> {
     let (reference, remainder) = token.split_once(':')?;
     let path: Vec<&str> = reference.split('/').filter(|part| !part.is_empty()).collect();
-    let uuid = path.last()?.to_lowercase();
+    let [parents @ .., uuid] = path.as_slice() else { return None };
+    let uuid = uuid.to_lowercase();
     let design = netlist.design;
     let found = netlist.hierarchy().find_map(|sheet| {
         netlist.sheet_symbols(sheet).into_iter().find(|(_, _, symbol)| symbol.uuid.to_string() == uuid).map(|symbol| (sheet, symbol))
     })?;
     let (mut sheet, (screen, _, symbol)) = found;
-    if path.len() > 1 {
-        let parent = path[..path.len() - 1].join("/");
+    if !parents.is_empty() {
+        let parent = parents.join("/");
         let wanted = |sheet: usize| design.sheets[sheet].path.0.iter().map(|uuid| uuid.to_string()).collect::<Vec<_>>().join("/");
         if let Some(parent_sheet) = netlist.hierarchy().find(|&candidate| wanted(candidate).trim_start_matches('/') == parent.trim_start_matches('/')) {
             sheet = parent_sheet;
@@ -524,7 +486,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
                         .symbol
                         .instance(path)
                         .and_then(|instance| instance.variants.get(variant))
-                        .and_then(|found| found.fields.get(&field.display_name()));
+                        .and_then(|found| found.fields.get(field.display_name().as_ref()));
                     if let Some(text) = overridden {
                         return text.clone();
                     }
@@ -597,7 +559,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
     }
 
     fn is_reference_column(&self, column: usize) -> bool {
-        self.column_is(column, &FieldId::Reference.canonical_name())
+        self.column_is(column, FieldId::Reference.canonical_name())
     }
 
     fn sorted_unique_references(&self, group: &Row) -> Vec<&Reference<'a>> {
@@ -678,7 +640,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
     }
 
     fn group_match(&self, lhs: usize, rhs: usize) -> bool {
-        let Some(reference_column) = self.get_field_name_col(&FieldId::Reference.canonical_name()) else { return false };
+        let Some(reference_column) = self.get_field_name_col(FieldId::Reference.canonical_name()) else { return false };
         let mut match_found = false;
         if self.columns[reference_column].group {
             if self.references[lhs].reference != self.references[rhs].reference {
@@ -738,7 +700,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
                 continue;
             }
             let mut matched = false;
-            for row in rows.iter_mut() {
+            for row in &mut rows {
                 let row_reference = row.refs[0];
                 if Self::unit_match(reference, &self.references[row_reference]) || (self.grouping_enabled && self.group_match(index, row_reference)) {
                     matched = true;
@@ -756,7 +718,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
 
     fn sort(&mut self) {
         let mut rows = std::mem::take(&mut self.rows);
-        for row in rows.iter_mut() {
+        for row in &mut rows {
             let references = &self.references;
             std_sort::sort_by(&mut row.refs, |&l, &r| str_num_cmp_ignore_case(&references[l].ref_and_number(), &references[r].ref_and_number()).is_lt());
         }
@@ -789,7 +751,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
     }
 
     pub fn apply_bom_preset(&mut self, preset: &BomPreset) {
-        for column in self.columns.iter_mut() {
+        for column in &mut self.columns {
             column.show = false;
             column.group = false;
         }
@@ -817,7 +779,7 @@ impl<'n, 'a> DataModel<'n, 'a> {
         self.set_fields_order(&order);
         let sort_column = self
             .get_field_name_col(&preset.sort_field)
-            .or_else(|| self.get_field_name_col(&FieldId::Reference.canonical_name()))
+            .or_else(|| self.get_field_name_col(FieldId::Reference.canonical_name()))
             .expect("the reference column exists");
         self.sort_column = sort_column;
         self.sort_ascending = preset.sort_asc;

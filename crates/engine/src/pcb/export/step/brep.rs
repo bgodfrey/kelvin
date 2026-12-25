@@ -6,6 +6,7 @@ use std::fmt::Write;
 use super::mesh::{to_mm, Point};
 use super::model::{Body, PadPoint};
 use super::prism::{prism_faces, triangle_specs};
+use crate::geom::xyz::{cross, length, sub};
 use crate::geom::V2;
 use crate::plot::fmt::general;
 
@@ -42,10 +43,6 @@ struct Shapes {
     surfaces: Vec<[f64; 12]>,
 }
 
-fn cross(a: Point, b: Point) -> Point {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
 impl Shapes {
     fn push(&mut self, node: Node) -> usize {
         self.nodes.push(node);
@@ -68,8 +65,8 @@ impl Shapes {
         if let Some(&edge) = self.edges.get(&key) {
             return (edge, self.nodes[edge].children[0].0 == va);
         }
-        let delta = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]).sqrt();
+        let delta = sub(b, a);
+        let length = length(delta);
         let unit = if length > 0.0 { delta.map(|value| value / length) } else { [1.0, 0.0, 0.0] };
         self.curves.push([a[0], a[1], a[2], unit[0], unit[1], unit[2]]);
         let edge = self.push(Node { kind: Kind::Edge, range: [0.0, length], curve: self.curves.len(), children: vec![(va, true), (vb, false)], ..Node::default() });

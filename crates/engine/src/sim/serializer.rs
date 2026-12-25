@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/sim/sim_model_serializer.cpp with its grammar from sim_model_serializer.h.
 
-use super::SimError;
+use crate::io_error::IoError;
 use super::model::{Category, Param, SimModel};
 use super::peg::{Matched, Node, Peg};
 use super::value::{Notation, ValueType, match_number};
@@ -117,11 +117,11 @@ fn field_infer_value_grammar(p: &mut P) -> Matched {
     p.must(|p| p.eof(), "expected end of string")
 }
 
-fn parse<'a>(text: &'a str, source: &'a str, grammar: fn(&mut P) -> Matched) -> Result<Vec<Node<Rule>>, SimError> {
+fn parse<'a>(text: &'a str, source: &'a str, grammar: fn(&mut P) -> Matched) -> Result<Vec<Node<Rule>>, IoError> {
     let mut p = Peg::new(text, source);
     match grammar(&mut p) {
         Ok(_) => Ok(p.into_nodes()),
-        Err(error) => Err(SimError(error.what())),
+        Err(error) => Err(IoError::new(error.what())),
     }
 }
 
@@ -185,7 +185,7 @@ impl SimModel {
         if self.is_enabled() { String::new() } else { "0".to_string() }
     }
 
-    pub fn parse_value(&mut self, value: &str) -> Result<(), SimError> {
+    pub fn parse_value(&mut self, value: &str) -> Result<(), IoError> {
         let nodes = parse(value, "Value field", field_infer_value_grammar)?;
         for node in &nodes {
             let text = node.text(value);
@@ -197,7 +197,7 @@ impl SimModel {
         Ok(())
     }
 
-    pub fn parse_params(&mut self, params: &str) -> Result<bool, SimError> {
+    pub fn parse_params(&mut self, params: &str) -> Result<bool, IoError> {
         let nodes = parse(params, "Sim.Params field", field_param_value_pairs_grammar)?;
         let mut param_name = String::new();
         let mut is_primary_value_set = false;
@@ -219,7 +219,7 @@ impl SimModel {
         Ok(!self.has_primary_value() || self.has_autofill() || is_primary_value_set)
     }
 
-    pub fn parse_pins(&mut self, pins: &str) -> Result<(), SimError> {
+    pub fn parse_pins(&mut self, pins: &str) -> Result<(), IoError> {
         if pins.is_empty() {
             return Ok(());
         }
@@ -242,10 +242,7 @@ impl SimModel {
 }
 
 pub fn generate_param_value_pair(param: &Param) -> String {
-    let mut name = param.info.name.as_str();
-    if let Some(stripped) = name.strip_suffix('_') {
-        name = stripped;
-    }
+    let name = param.info.name.strip_suffix('_').unwrap_or(&param.info.name);
     let mut value = param.value.clone();
     if param.info.category == Category::Flags {
         return if value == "1" { name.to_string() } else { String::new() };

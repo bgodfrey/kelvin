@@ -300,7 +300,7 @@ pub fn default_master_pad() -> Pad {
     let shape = &mut pad.padstack.copper_layer_mut(F_CU).shape;
     shape.size = size;
     shape.shape = PadShape::RoundRect;
-    shape.round_rect_radius_ratio = (mm_to_iu(1.27 * 0.15) as f64 / size.x.min(size.y) as f64).clamp(0.0, 0.5);
+    shape.round_rect_radius_ratio = (f64::from(mm_to_iu(1.27 * 0.15)) / f64::from(size.x.min(size.y))).clamp(0.0, 0.5);
     pad.padstack.drill.shape = DrillShape::Circle;
     pad.padstack.drill.size = V2::new(mm_to_iu(0.8), 0);
     pad.padstack.set_thermal_spoke_angle(ANGLE_90, F_CU);

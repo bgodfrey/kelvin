@@ -29,7 +29,7 @@ fn human_readable_name(constituents: &[String]) -> String {
 }
 
 fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetClassStyle) -> NetClassStyle {
-    let mils = |value: f64| crate::geom::util::ki_round(value * super::MILS as f64);
+    let mils = |value: f64| crate::geom::util::ki_round(value * f64::from(super::MILS));
     let mut style = NetClassStyle { wire_width: default.wire_width, bus_width: default.bus_width, color: Color4d::UNSPECIFIED, line_style: LineStyle::Solid };
     for name in constituents.iter().rev() {
         if name == DEFAULT {
@@ -48,7 +48,7 @@ fn effective_style(constituents: &[String], classes: &[NetClass], default: &NetC
         if let Some(line_style) = class.line_style {
             style.line_style = LineStyle::from_value(line_style).or_solid();
         }
-        let color = class.schematic_color.as_deref().map(Color4d::from_string).unwrap_or(Color4d::UNSPECIFIED);
+        let color = class.schematic_color.as_deref().map_or(Color4d::UNSPECIFIED, Color4d::from_string);
         if color != Color4d::UNSPECIFIED {
             style.color = color;
         }

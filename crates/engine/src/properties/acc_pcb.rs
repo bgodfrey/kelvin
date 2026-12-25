@@ -424,7 +424,7 @@ fn target(name: &str) -> Option<Accessor> {
         ),
         "Shape" => read_write(
             |_, i| match i {
-                ItemRef::Target(t) => Ok(Value::Int(t.is_x as i32)),
+                ItemRef::Target(t) => Ok(Value::Int(i32::from(t.is_x))),
                 _ => wrong_item(),
             },
             |_, i, v| {

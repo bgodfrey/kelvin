@@ -300,6 +300,9 @@ interface KelvinNetInspectorReply {
 }
 interface KelvinNetItemsReply { net: string; items: { id: string; kind: "pad" | "segment" | "arc" | "via" | "zone" | "shape" }[] }
 interface KelvinBoardNetsReply { nets: { code: number; name: string; pads: number; nodes: number; unconnected: number }[] }
+interface KelvinCrosstalkSection { layer: string; plane: string; plane_net: string; aggressor: [KelvinXY, KelvinXY]; victim: [KelvinXY, KelvinXY]; length_mm: number; widths_mm: [number, number]; gap_mm: number; height_mm: number; epsilon_r: number }
+/** The pairs are [aggressor, victim]. */
+interface KelvinCrosstalkReply { noise_mv: number; noise_percent: number; receiver: string; length_mm: number; least_gap_mm: number; resistance_ohm: [number, number]; inductance_nh: [number, number]; mutual_inductance_nh: number; capacitance_pf: [number, number]; mutual_capacitance_pf: number; used: { volts: number; rise_ns: number; driver_ohm: number; victim_ohm: number; load_ohm: number; load_pf: number }; sections: KelvinCrosstalkSection[]; notes: string[]; spice?: string }
 interface KelvinRatsnestEnd { id: string; at: KelvinXY; pad?: string }
 interface KelvinRatsnestReply { total?: number; nets?: Record<string, number>; next_from?: number; edges: { net: string; source: KelvinRatsnestEnd; target: KelvinRatsnestEnd; visible: boolean }[] }
 interface KelvinRouteAnchorsReply { anchors: { item: string; net: string; at: KelvinXY; other_item: string; other: KelvinXY }[] }
@@ -929,6 +932,7 @@ interface KelvinQueryResults {
   "board.net_items": KelvinNetItemsReply;
   "board.nets": KelvinBoardNetsReply;
   "board.ratsnest": KelvinRatsnestReply;
+  "board.crosstalk": KelvinCrosstalkReply;
   "board.netclass_assignment": KelvinNetclassAssignmentReply;
   "schematic.netclass_assignment": KelvinNetclassAssignmentReply;
   "board.route_selected_anchors": KelvinRouteAnchorsReply;
@@ -940,6 +944,7 @@ interface KelvinQueryResults {
   "board_item.vertices": { vertices: KelvinXY[] };
   "board_stackup.report": { report: string };
   "pcb.courtyard_conflicts": KelvinCourtyardReply;
+  "board.paste": { foil_mm: number; pads: { pads: string; copper_mm: string; coverage: number; openings: number; largest_mm2: number; area_ratio: number | null; side?: "front" | "back" }[]; too_small: string[]; off_pad?: number };
   "zone.auto_assigned_priorities": { changed: boolean; priorities: Record<string, number> };
   "tuning_profile.calculate": KelvinTuningCalculateReply;
   "calc.regulator": KelvinRegulatorReply;

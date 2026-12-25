@@ -361,13 +361,13 @@ impl ShapePolySet {
             let mut slope = slope_in;
             let (max_a, mut min_a);
             if slope > 0.0 {
-                max_a = ki_round_l(max_y as f64 - slope * min_x as f64);
-                min_a = ki_round_l(min_y as f64 - slope * max_x as f64);
+                max_a = ki_round_l(f64::from(max_y) - slope * f64::from(min_x));
+                min_a = ki_round_l(f64::from(min_y) - slope * f64::from(max_x));
             } else {
-                max_a = ki_round_l(max_y as f64 - slope * max_x as f64);
-                min_a = ki_round_l(min_y as f64 - slope * min_x as f64);
+                max_a = ki_round_l(f64::from(max_y) - slope * f64::from(max_x));
+                min_a = ki_round_l(f64::from(min_y) - slope * f64::from(min_x));
             }
-            min_a = (min_a / spacing as i64) * spacing as i64;
+            min_a = (min_a / i64::from(spacing)) * i64::from(spacing);
             let mut pointbuffer: Vec<V2> = Vec::with_capacity(256);
             let mut a = min_a;
             while a < max_a {
@@ -399,19 +399,19 @@ impl ShapePolySet {
                         if line_length == -1 || dx.wrapping_abs() < 2 * line_length {
                             hatch_lines.push(candidate);
                         } else {
-                            let dy = p2.y.wrapping_sub(p1.y) as f64;
-                            slope = dy / dx as f64;
+                            let dy = f64::from(p2.y.wrapping_sub(p1.y));
+                            slope = dy / f64::from(dx);
                             dx = if dx > 0 { line_length } else { -line_length };
                             let x1 = p1.x.wrapping_add(dx);
                             let x2 = p2.x.wrapping_sub(dx);
-                            let y1 = crate::geom::util::ki_round(p1.y as f64 + dx as f64 * slope);
-                            let y2 = crate::geom::util::ki_round(p2.y as f64 - dx as f64 * slope);
+                            let y1 = crate::geom::util::ki_round(f64::from(p1.y) + f64::from(dx) * slope);
+                            let y2 = crate::geom::util::ki_round(f64::from(p2.y) - f64::from(dx) * slope);
                             hatch_lines.push(Seg::from_coords(p1.x, p1.y, x1, y1));
                             hatch_lines.push(Seg::from_coords(p2.x, p2.y, x2, y2));
                         }
                     }
                 }
-                a += spacing as i64;
+                a += i64::from(spacing);
             }
         }
         hatch_lines
@@ -422,7 +422,7 @@ fn has_touching_holes_poly(poly: &Polygon) -> bool {
     let mut pt_hashes = HashSet::new();
     for lc in poly {
         for pt in lc.cpoints() {
-            let pt_hash = ((pt.x as i64) << 32) | pt.y as i64;
+            let pt_hash = (i64::from(pt.x) << 32) | i64::from(pt.y);
             if !pt_hashes.insert(pt_hash) {
                 return true;
             }
@@ -448,9 +448,9 @@ fn squared_distance_pruned(contours: &[ShapeLineChain], segment: &Seg, nearest: 
             let s = chain.segment(index);
             bounds = [bounds[0].min(s.a.x).min(s.b.x), bounds[1].min(s.a.y).min(s.b.y), bounds[2].max(s.a.x).max(s.b.x), bounds[3].max(s.a.y).max(s.b.y)];
         }
-        let axis = |axis: usize| (query[axis] as i128 - bounds[axis + 2] as i128).max(bounds[axis] as i128 - query[axis + 2] as i128).max(0);
+        let axis = |axis: usize| (i128::from(query[axis]) - i128::from(bounds[axis + 2])).max(i128::from(bounds[axis]) - i128::from(query[axis + 2])).max(0);
         let (dx, dy) = (axis(0), axis(1));
-        (dx * dx + dy * dy).min(Ecoord::MAX as i128) as Ecoord
+        (dx * dx + dy * dy).min(i128::from(Ecoord::MAX)) as Ecoord
     };
     let mut min_distance = ECOORD_MAX;
     for (chain, range) in chunks() {

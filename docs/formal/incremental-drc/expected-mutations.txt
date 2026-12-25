@@ -36,3 +36,6 @@ mask-zone-change-ignored caught
 mask-events-replayed caught
 mask-changed-record-kept caught
 ratsnest-not-as-built caught
+parity-netlist-only-in-full-runs caught
+parity-findings-kept-as-items caught
+mixed-order-provider-merged uncaught

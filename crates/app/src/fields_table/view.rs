@@ -112,7 +112,7 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
                 true
             });
         let input = match t.status.as_ref().filter(|status| invalid && status.error) {
-            Some(status) => input.description(status.text.clone()),
+            Some(status) => input.description(&status.text),
             None => input,
         };
         return sized(input, column, columns);
@@ -131,7 +131,7 @@ fn cell(t: &FieldsTable, row_at: usize, column_at: usize, column: &Column, shown
         shown
     };
     let face = if column.name == "Reference" || column.name.starts_with("${") && !column.attribute() { ty::FIGURE } else { ty::LABEL };
-    let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned());
+    let body = text(label).font(face).color(ink).truncate().help_when_truncated(label);
     let flips = column.attribute();
     let body = if mixed { body.help("The symbols of this row differ here. Type a value to set all of them.") } else { body };
     sized(cells::frame(cell_key(row_at, column_at), active, c).child(body), column, columns)
@@ -162,7 +162,7 @@ fn header(t: &FieldsTable, c: &Colors) -> El {
         let arrow = sorted.filter(|(current, _)| *current == at).map(|(_, ascending)| {
             icon(if ascending { &icons::MOVE_UP } else { &icons::MOVE_DOWN }, 12.0).color(c.ink_muted)
         });
-        let label = Cut::Tail.text(column.label.clone()).font(ty::LABEL_STRONG).color(c.ink);
+        let label = Cut::Tail.text(&column.label).font(ty::LABEL_STRONG).color(c.ink);
         let head = row().key(format!("fields-head-{at}")).h(GRID_HEAD_H).px(space::ROW_PAD).gap(4.0).items_center().child(label).children(arrow);
         let head = sized(head, column, columns);
         if column.name == "${ITEM_NUMBER}" {

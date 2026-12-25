@@ -8,7 +8,7 @@ const NAME_BYTES: usize = 100;
 
 pub(super) fn target(project: &Path, name: &str) -> io::Result<PathBuf> {
     let name = name.trim();
-    let refuse = |message: &str| Err(io::Error::other(message.to_owned()));
+    let refuse = |message: &str| Err(io::Error::other(message));
     if name.is_empty() {
         return refuse("Enter a name.");
     }
@@ -76,7 +76,7 @@ pub(super) fn locked(file: &Path) -> bool {
 }
 
 pub(super) fn run(s: &mut State, action: Action, project: &Path, new_name: &str) -> io::Result<()> {
-    let fail = |message: &str| Err(io::Error::other(message.to_owned()));
+    let fail = |message: &str| Err(io::Error::other(message));
     if let Some(reason) = busy(s) {
         return fail(reason);
     }

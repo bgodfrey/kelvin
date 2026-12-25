@@ -8,7 +8,7 @@ use crate::pcb::board::Board;
 use crate::progress_reporter::ProgressReporter;
 
 use super::XrayError;
-use super::network::{DcResult, Factored, LayerField, Network};
+use super::network::{DcResult, Factored, LayerField, Network, Shapes};
 use super::report::{Chip, Path, Report, chips, one_amp_into, path_of, ranked, report_on};
 use super::setup::{Load, Setup};
 use super::thermal::{ThermalOptions, ThermalResult, heat_on};
@@ -60,7 +60,7 @@ impl Xray {
         let network = Network::build(board, setup, stop, earlier.map(|xray| &xray.network))?;
         let started = Instant::now();
         let celsius = setup.copper.temperature_c;
-        let factored = network.factor(&|_, _, _| celsius, stop, earlier.map(|xray| &xray.factored))?;
+        let factored = network.factor(&|_, _| celsius, stop, earlier.map(|xray| &xray.factored), &mut Shapes::default())?;
         let probed = earlier.filter(|xray| xray.network.setup == *setup).map(|xray| xray.probed().clone()).unwrap_or_default();
         Ok(Xray { board: board.clone(), network, factored, factor_seconds: started.elapsed().as_secs_f64(), stop: stop.clone(), probed: Mutex::new(probed) })
     }
@@ -100,7 +100,7 @@ impl Xray {
 
     pub fn solve(&self) -> Result<DcResult, XrayError> {
         let celsius = self.network.setup.copper.temperature_c;
-        self.network.result(&self.factored, &|_, _, _| celsius)
+        self.network.result(&self.factored, &|_, _| celsius)
     }
 
     pub fn paths(&self) -> Vec<Path> {
@@ -109,7 +109,7 @@ impl Xray {
         let mut probed = self.probed();
         let missing: Vec<&((String, String, u64), Chip)> = found.iter().filter(|(key, _)| !probed.contains_key(key)).collect();
         let injections: Vec<Vec<(usize, f64)>> = missing.iter().map(|(_, chip)| one_amp_into(chip)).collect();
-        for ((key, chip), probe) in missing.iter().zip(self.network.probe(&self.factored, &|_, _, _| celsius, &injections)) {
+        for ((key, chip), probe) in missing.iter().zip(self.network.probe(&self.factored, &|_, _| celsius, &injections)) {
             probed.insert(key.clone(), path_of(chip, &probe, &self.network.setup));
         }
         *probed = found.iter().filter_map(|(key, _)| probed.remove_entry(key)).collect();
@@ -126,7 +126,7 @@ impl Xray {
             .iter()
             .map(|load| self.network.terminal_of(&load.pin).map(|terminal| (terminal, load.amps)).ok_or_else(|| XrayError::NewPin(load.pin.clone())))
             .collect::<Result<Vec<_>, _>>()?;
-        let layers = self.network.field(&self.factored, &|_, _, _| celsius, &injections);
+        let layers = self.network.field(&self.factored, &|_, _| celsius, &injections);
         let most = layers.iter().flat_map(|field| field.amps_per_mm2.iter().copied()).fold(0.0, f64::max);
         Ok(layers.into_iter().filter(|field| field.amps_per_mm2.iter().any(|&density| density > most * CARRYING)).collect())
     }

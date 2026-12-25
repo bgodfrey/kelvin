@@ -410,9 +410,9 @@ impl Document {
     pub fn from_engine_keeping(engine: &Engine, hierarchy: &[String], kept: Option<Vec<ComponentEntry>>, kept_nets: Option<Vec<NetEntry>>, classes: &mut Option<NetClassCache>) -> Document {
         let design = engine.design();
         let directory = design.dir.to_string_lossy();
-        let project = engine.project.as_ref().map(|project| project.name.clone()).unwrap_or_else(|| {
+        let project = engine.project.as_ref().map_or_else(|| {
             std::path::Path::new(directory.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-        });
+        }, |project| project.name.clone());
         let (layers, active_layer) = layer_rows(engine);
         let stackup = layers.iter().filter(|l| stackup_rank(l.id).0 == 0).count();
         let nets = nets(engine, classes, kept_nets);

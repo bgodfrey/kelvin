@@ -13,7 +13,7 @@ use crate::kiid::Kiid;
 use crate::libeval::units::format_g;
 use crate::pcb::board::MAJOR_MINOR_VERSION;
 use crate::pcb::export::export_gencad_writer::fmt_double;
-use potrace::{Bitmap, DPoint, Params, Sign, Tag, TracedPath};
+use potrace::{Bitmap, DPoint, Params, Segment, Sign, TracedPath};
 
 const PCB_IU_PER_MM: f64 = 1e6;
 const SCH_IU_PER_MM: f64 = 1e4;
@@ -50,10 +50,10 @@ pub fn convert_bitmap(bitmap: &Bitmap, format: OutputFormat, dpi_x: i32, dpi_y: 
     let params = Params { turdsize: 0, opttolerance: 0.2, ..Params::default() };
     let paths = potrace::trace(&params, bitmap);
     let (scale_x, scale_y) = match format {
-        OutputFormat::DrawingSheet => (PL_IU_PER_MM * 25.4 / dpi_x as f64, PL_IU_PER_MM * 25.4 / dpi_y as f64),
+        OutputFormat::DrawingSheet => (PL_IU_PER_MM * 25.4 / f64::from(dpi_x), PL_IU_PER_MM * 25.4 / f64::from(dpi_y)),
         OutputFormat::PostScript => (1.0, 1.0),
-        OutputFormat::Symbol | OutputFormat::SymbolPaste => (SCH_IU_PER_MM * 25.4 / dpi_x as f64, -SCH_IU_PER_MM * 25.4 / dpi_y as f64),
-        OutputFormat::Footprint => (PCB_IU_PER_MM * 25.4 / dpi_x as f64, PCB_IU_PER_MM * 25.4 / dpi_y as f64),
+        OutputFormat::Symbol | OutputFormat::SymbolPaste => (SCH_IU_PER_MM * 25.4 / f64::from(dpi_x), -SCH_IU_PER_MM * 25.4 / f64::from(dpi_y)),
+        OutputFormat::Footprint => (PCB_IU_PER_MM * 25.4 / f64::from(dpi_x), PCB_IU_PER_MM * 25.4 / f64::from(dpi_y)),
     };
     let mut info = BitmapConvInfo {
         data: String::new(),
@@ -72,7 +72,7 @@ pub fn convert_bitmap(bitmap: &Bitmap, format: OutputFormat, dpi_x: i32, dpi_y: 
 
 impl BitmapConvInfo<'_> {
     fn output_data_header(&mut self, brd_layer_name: &str) {
-        let mut ypos = self.pixmap_height as f64 / 2.0 * self.scale_y;
+        let mut ypos = f64::from(self.pixmap_height) / 2.0 * self.scale_y;
         match self.format {
             OutputFormat::PostScript => {
                 self.data += "%!PS-Adobe-3.0 EPSF-3.0\n";
@@ -98,14 +98,14 @@ impl BitmapConvInfo<'_> {
                 );
             }
             OutputFormat::DrawingSheet => {
-                self.data += &format!("(kicad_wks (version 20220228) (generator \"bitmap2component\") (generator_version \"{}\")\n", MAJOR_MINOR_VERSION);
+                self.data += &format!("(kicad_wks (version 20220228) (generator \"bitmap2component\") (generator_version \"{MAJOR_MINOR_VERSION}\")\n");
                 self.data += "  (setup (textsize 1.5 1.5)(linewidth 0.15)(textlinewidth 0.15)\n";
                 self.data += "  (left_margin 10)(right_margin 10)(top_margin 10)(bottom_margin 10))\n";
                 self.data += "  (polygon (name \"\") (pos 0 0) (linewidth 0.01)\n";
             }
             OutputFormat::Symbol | OutputFormat::SymbolPaste => {
                 if self.format == OutputFormat::Symbol {
-                    self.data += &format!("(kicad_symbol_lib (version 20220914) (generator \"bitmap2component\") (generator_version \"{}\")\n", MAJOR_MINOR_VERSION);
+                    self.data += &format!("(kicad_symbol_lib (version 20220914) (generator \"bitmap2component\") (generator_version \"{MAJOR_MINOR_VERSION}\")\n");
                 }
                 let field_size = 1.27;
                 ypos /= SCH_IU_PER_MM;
@@ -132,12 +132,12 @@ impl BitmapConvInfo<'_> {
     }
 
     fn output_one_polygon(&mut self, polygon: &ShapeLineChain, brd_layer_name: &str) {
-        let offset_x = ki_round(self.pixmap_width as f64 / 2.0 * self.scale_x);
-        let mut offset_y = ki_round(self.pixmap_height as f64 / 2.0 * self.scale_y);
+        let offset_x = ki_round(f64::from(self.pixmap_width) / 2.0 * self.scale_x);
+        let mut offset_y = ki_round(f64::from(self.pixmap_height) / 2.0 * self.scale_y);
         let startpoint = polygon.cpoint(0);
         match self.format {
             OutputFormat::PostScript => {
-                offset_y = (self.pixmap_height as f64 * self.scale_y) as i32;
+                offset_y = (f64::from(self.pixmap_height) * self.scale_y) as i32;
                 self.data += &format!("newpath\n{} {} moveto\n", startpoint.x, offset_y - startpoint.y);
                 let mut jj = 0;
                 for ii in 1..polygon.point_count() {
@@ -158,8 +158,8 @@ impl BitmapConvInfo<'_> {
                     let currpoint = polygon.cpoint(ii);
                     self.data += &format!(
                         "      (xy {} {})\n",
-                        fmt_double((currpoint.x - offset_x) as f64 / PCB_IU_PER_MM),
-                        fmt_double((currpoint.y - offset_y) as f64 / PCB_IU_PER_MM)
+                        fmt_double(f64::from(currpoint.x - offset_x) / PCB_IU_PER_MM),
+                        fmt_double(f64::from(currpoint.y - offset_y) / PCB_IU_PER_MM)
                     );
                 }
                 self.data += "    )\n\n";
@@ -170,7 +170,7 @@ impl BitmapConvInfo<'_> {
                 let mut jj = 1;
                 for ii in 0..polygon.point_count() {
                     let currpoint = polygon.cpoint(ii);
-                    self.data += &format!(" (xy {:.3} {:.3})", (currpoint.x - offset_x) as f64 / PL_IU_PER_MM, (currpoint.y - offset_y) as f64 / PL_IU_PER_MM);
+                    self.data += &format!(" (xy {:.3} {:.3})", f64::from(currpoint.x - offset_x) / PL_IU_PER_MM, f64::from(currpoint.y - offset_y) / PL_IU_PER_MM);
                     let wrap = jj > 4;
                     jj += 1;
                     if wrap {
@@ -178,15 +178,15 @@ impl BitmapConvInfo<'_> {
                         self.data += "\n     ";
                     }
                 }
-                self.data += &format!(" (xy {:.3} {:.3}) )\n", (startpoint.x - offset_x) as f64 / PL_IU_PER_MM, (startpoint.y - offset_y) as f64 / PL_IU_PER_MM);
+                self.data += &format!(" (xy {:.3} {:.3}) )\n", f64::from(startpoint.x - offset_x) / PL_IU_PER_MM, f64::from(startpoint.y - offset_y) / PL_IU_PER_MM);
             }
             OutputFormat::Symbol | OutputFormat::SymbolPaste => {
                 self.data += "      (polyline\n        (pts\n";
                 for ii in 0..polygon.point_count() {
                     let currpoint = polygon.cpoint(ii);
-                    self.data += &format!("          (xy {:.6} {:.6})\n", (currpoint.x - offset_x) as f64 / SCH_IU_PER_MM, (currpoint.y - offset_y) as f64 / SCH_IU_PER_MM);
+                    self.data += &format!("          (xy {:.6} {:.6})\n", f64::from(currpoint.x - offset_x) / SCH_IU_PER_MM, f64::from(currpoint.y - offset_y) / SCH_IU_PER_MM);
                 }
-                self.data += &format!("          (xy {:.6} {:.6})\n", (startpoint.x - offset_x) as f64 / SCH_IU_PER_MM, (startpoint.y - offset_y) as f64 / SCH_IU_PER_MM);
+                self.data += &format!("          (xy {:.6} {:.6})\n", f64::from(startpoint.x - offset_x) / SCH_IU_PER_MM, f64::from(startpoint.y - offset_y) / SCH_IU_PER_MM);
                 self.data += "        )\n";
                 self.data += &format!("        (stroke (width {}) (type default))\n        (fill (type outline))\n", format_g(0.01, 6));
                 self.data += "      )\n";
@@ -205,21 +205,13 @@ impl BitmapConvInfo<'_> {
         let paths = self.paths;
         for (index, path) in paths.iter().enumerate() {
             let mut corners: Vec<DPoint> = Vec::new();
-            let count = path.curve.tag.len();
-            let mut startpoint = path.curve.c[count - 1][2];
-            for i in 0..count {
-                let c = &path.curve.c[i];
-                match path.curve.tag[i] {
-                    Tag::Corner => {
-                        corners.push(c[1]);
-                        corners.push(c[2]);
-                        startpoint = c[2];
-                    }
-                    Tag::Curveto => {
-                        bezier_to_polyline(&mut corners, startpoint, c[0], c[1], c[2]);
-                        startpoint = c[2];
-                    }
+            let mut startpoint = path.curve.last().expect("a traced path has segments").end();
+            for segment in &path.curve {
+                match *segment {
+                    Segment::Corner { vertex, end } => corners.extend([vertex, end]),
+                    Segment::Curveto { control1, control2, end } => bezier_to_polyline(&mut corners, startpoint, control1, control2, end),
                 }
+                startpoint = segment.end();
             }
             let target = if main_outline {
                 main_outline = false;

@@ -39,7 +39,8 @@ git log --oneline -1
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 out=${KELVIN_RELEASE_OUT:-/mnt/c/kelvin-build/release-$version}
 mkdir -p "$out"
-rm -f "$out/$archive" "$out"/linux-*.png
+rm -f "$out/$archive" "$out"/*.AppImage "$out"/linux-*.png
+image=Kelvin-linux-x86_64.AppImage
 t fetch cargo fetch --locked -q
 t build cargo build "${flags[@]}" --locked --bin kelvin-app --bin kelvin --bin kelvin-launcher --bin kelvin-cli-launcher --bin xtask
 
@@ -62,6 +63,7 @@ echo "newest glibc symbol: $newest"
 if [[ $(printf '%s\n' "$newest" GLIBC_2.35 | sort -V | tail -1) != GLIBC_2.35 ]]; then exit 1; fi
 
 shots/Kelvin/kelvin-cli version
+APPIMAGE_EXTRACT_AND_RUN=1 "$pkg/$image" --version
 cp -r "$KELVIN_REF/kicad/demos/pic_programmer" project
 mkdir home
 # The window of a real start needs libxkbcommon-x11 and libxcb-xkb, which this WSL image lacks: they were unpacked from the Ubuntu packages (apt-get download, dpkg -x) into ~/kelvin-sysroot/xkb.
@@ -80,8 +82,8 @@ snap() { local name=$1; shift; env -i PATH=/usr/bin:/bin HOME="$pkg/home" KELVIN
 t snap-wizard snap wizard --scene first-run-1 --at 1
 t snap-board snap board --at 3 "$pkg/project/pic_programmer.kicad_pro"
 
-cp "$archive" linux-wizard.png linux-board.png "$out/"
+cp "$archive" "$image" linux-wizard.png linux-board.png "$out/"
 du -sm Kelvin
-ls -l "$archive"
-sha256sum "$archive"
+ls -l "$archive" "$image"
+sha256sum "$archive" "$image"
 du -sm "$CARGO_TARGET_DIR" "$CARGO_HOME"

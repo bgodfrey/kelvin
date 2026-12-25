@@ -1,6 +1,5 @@
 // Port of zint 2.15.0.9 backend/common.c (the parts that Code 39, Code 128, Data Matrix, QR Code, and Micro QR Code reach).
 
-use super::utf8_table::UTF8D;
 use super::Symbology;
 
 pub struct Symbol {
@@ -95,55 +94,13 @@ impl Symbol {
     }
 }
 
-pub fn decode_utf8(state: &mut u32, codep: &mut u32, byte: u8) -> u32 {
-    let kind = UTF8D[byte as usize] as u32;
-    *codep = if *state != 0 { (byte as u32 & 0x3f) | (*codep << 6) } else { (0xffu32 >> kind) & byte as u32 };
-    *state = UTF8D[256 + *state as usize + kind as usize] as u32;
-    *state
-}
-
-pub fn is_valid_utf8(source: &[u8]) -> bool {
-    let (mut state, mut codepoint) = (0, 0);
-    for &byte in source {
-        if decode_utf8(&mut state, &mut codepoint, byte) == 12 {
-            return false;
-        }
-    }
-    state == 0
-}
-
 pub fn utf8_to_unicode_bmp(source: &[u8]) -> Result<Vec<u32>, super::ZintError> {
-    let mut values = Vec::with_capacity(source.len());
-    let (mut state, mut codepoint) = (0, 0);
-    let mut bpos = 0;
-    while bpos < source.len() {
-        loop {
-            decode_utf8(&mut state, &mut codepoint, source[bpos]);
-            bpos += 1;
-            if !(bpos < source.len() && state != 0 && state != 12) {
-                break;
-            }
-        }
-        if state != 0 {
-            return Err(super::error(240, "Corrupt Unicode data"));
-        }
-        if codepoint > 0xffff {
-            return Err(super::error(242, "Unicode sequences of more than 3 bytes not supported"));
-        }
-        values.push(codepoint);
-    }
-    Ok(values)
+    let text = std::str::from_utf8(source).map_err(|_| super::error(240, "Corrupt Unicode data"))?;
+    text.chars()
+        .map(|c| u16::try_from(u32::from(c)).map(u32::from).map_err(|_| super::error(242, "Unicode sequences of more than 3 bytes not supported")))
+        .collect()
 }
 
 pub fn is_digit(c: u32) -> bool {
-    (b'0' as u32..=b'9' as u32).contains(&c)
-}
-
-pub fn ctoi(source: u8) -> i32 {
-    match source {
-        b'0'..=b'9' => (source - b'0') as i32,
-        b'A'..=b'F' => (source - b'A') as i32 + 10,
-        b'a'..=b'f' => (source - b'a') as i32 + 10,
-        _ => -1,
-    }
+    (u32::from(b'0')..=u32::from(b'9')).contains(&c)
 }

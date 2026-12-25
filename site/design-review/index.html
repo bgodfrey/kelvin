@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI PCB design review that cites the datasheet | Kelvin</title>
+    <meta name="description" content="Kelvin’s AI design review caught about 6 in 10 of the mistakes board makers later had to fix. Each finding cites the datasheet page. Free and open source." />
+    <style>html { background: #ededee; }</style>
+    <script type="module" src="/src/docs/main.ts"></script>
+  </head>
+  <body>
+    <main id="doc" class="doc">
+      <h1>Catch the mistake before you pay for the board</h1>
+      <p class="doc-lead">Kelvin’s AI design review reads the datasheets for the chips on your board. In our tests it caught about <strong>6 in 10</strong> of the mistakes board makers later had to fix, and only about one warning in 40 was wrong. Each finding cites the datasheet page.</p>
+
+      <h2 id="run">How do I check a design against its datasheets?</h2>
+      <ol>
+        <li>Open the project in <a href="/#download">Kelvin</a> with <a href="/manual/ai/">an agent connected</a>, such as Claude Code or Codex.</li>
+        <li>Open <strong>Checks</strong>, then <strong>Chips</strong>, and press <strong>Check datasheets</strong>.</li>
+        <li>Select a finding to see the part on the board or schematic, with the words from the datasheet.</li>
+      </ol>
+      <p>Findings arrive one at a time over a few minutes. If Kelvin can’t find the quoted words on that page, it marks the finding <strong>Not proven</strong>. If you change the circuit later, the finding becomes <strong>Out of date</strong>.</p>
+
+      <h2 id="accuracy">How much does it catch?</h2>
+      <p>In our tests it found about 6 in 10 of the mistakes that board makers later had to fix. About one warning in 40 was wrong. An empty list doesn’t mean the design is safe to order, and Kelvin lists the parts it couldn’t check.</p>
+
+      <h2 id="covers">Does it review the layout too?</h2>
+      <p>The datasheet check covers the circuit. For the layout, Kelvin runs <a href="/manual/checks/">design rule and electrical rule checks</a> without AI. You can also run <a href="/manual/board/#x-ray-voltage-loss-current-and-heat">X-ray</a> to estimate voltage loss, crowded copper and heat. Prices and stock aren’t checked.</p>
+
+      <h2 id="changes">Can the agent fix what it finds?</h2>
+      <p>Yes, with your approval. In <a href="/manual/ai/#review-accept-reject-and-undo">Review mode</a>, each proposed edit is previewed on the canvas with the design rule changes near it. Press <strong>Accept</strong> or <strong>Reject</strong>. To let an agent look without editing, set its access to <code>read</code>.</p>
+
+      <h2 id="private">Where do my files go?</h2>
+      <p>The project stays on your computer, but the agent sends what it reads to its model provider. Kelvin downloads datasheets only after you press <strong>Allow downloads</strong>, which also lets the check send part numbers to a search engine. Kelvin itself is <a href="/pricing/">free</a>. Your AI provider may charge for the run.</p>
+    </main>
+  </body>
+</html>

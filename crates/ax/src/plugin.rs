@@ -187,11 +187,11 @@ fn parse(args: &[String]) -> Result<Options, String> {
             "--preview" => options.preview = true,
             "--if-clean" => {},
             "--json" => options.json = true,
-            "--select" => options.select = value()?.split([',', ' ']).filter(|part| !part.is_empty()).map(str::to_string).collect(),
+            "--select" => options.select = value()?.split([',', ' ']).filter(|part| !part.is_empty()).map(str::to_owned).collect(),
             "--param" => {
                 let text = value()?;
                 let (name, value) = text.split_once('=').ok_or_else(|| format!("--param needs NAME=VALUE, found {text:?}"))?;
-                options.params.insert(name.to_string(), json!(value));
+                options.params.insert(name.to_owned(), json!(value));
             }
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
             _ => options.positional.push(word.clone()),
@@ -214,12 +214,12 @@ fn ok(stdout: String) -> Result<Ran, String> {
 }
 
 fn command(args: &[String]) -> Result<Ran, String> {
-    let Some((name, rest)) = args.split_first() else { return Err(USAGE.to_string()) };
+    let Some((name, rest)) = args.split_first() else { return Err(USAGE.to_owned()) };
     if name == "api" && rest == ["--operations"] {
         return ok(kelvin_plugins::operation_types::declarations());
     }
     if name == "api" && rest == ["--manifest"] {
-        return ok(kelvin_plugins::MANIFEST_REFERENCE.to_string());
+        return ok(kelvin_plugins::MANIFEST_REFERENCE.to_owned());
     }
     if name == "api"
         && let [flag, argument] = rest
@@ -240,16 +240,16 @@ fn command(args: &[String]) -> Result<Ran, String> {
     }
     let options = parse(rest).map_err(|message| format!("{message}\n{USAGE}"))?;
     let argument = || options.positional.first().cloned().ok_or_else(|| format!("{name} needs a plugin\n{USAGE}"));
-    let board = || options.board.clone().ok_or_else(|| format!("{name} needs --board FILE\n{USAGE}"));
+    let board = || options.board.ok_or_else(|| format!("{name} needs --board FILE\n{USAGE}"));
     let said = |failure: Failure| failure.to_string();
     match name.as_str() {
         "list" => {
-            let project = options.project.clone().or_else(|| std::env::current_dir().ok());
+            let project = options.project.or_else(|| std::env::current_dir().ok());
             ok(text(&listing(&Registry::new(project.as_deref()))))
         }
-        "api" => ok(kelvin_plugins::reference::TYPES.to_string()),
+        "api" => ok(kelvin_plugins::reference::TYPES.to_owned()),
         "scaffold" => {
-            let root = options.dir.clone().unwrap_or_else(|| options.project.as_deref().map_or_else(kelvin_plugins::user_plugins, kelvin_plugins::project_plugins));
+            let root = options.dir.unwrap_or_else(|| options.project.as_deref().map_or_else(kelvin_plugins::user_plugins, kelvin_plugins::project_plugins));
             let runtime = if options.python { Runtime::Python } else { Runtime::Js };
             let made = kelvin_plugins::scaffold(&root, &argument()?, options.name.as_deref(), &options.description, runtime).map_err(said)?;
             ok(format!("created {}\nfiles: {}\nnext: kelvin plugin test {} --board <board.kicad_pcb> --param refs=R*\n", made.dir.display(), made.files.join(", "), made.dir.display()))
@@ -272,8 +272,8 @@ fn command(args: &[String]) -> Result<Ran, String> {
             allowed_here(&plugin)?;
             let mut tested = test(&Runner::new(Caller::User), &plugin, &board, &options.params, &options.select).map_err(said)?;
             if let Some(png) = &tested.png {
-                let id = tested.report["plugin"].as_str().unwrap_or("plugin").split(' ').next().unwrap_or("plugin").to_string();
-                let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{id}.png")));
+                let id = tested.report["plugin"].as_str().unwrap_or("plugin").split(' ').next().unwrap_or("plugin").to_owned();
+                let path = options.png.unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{id}.png")));
                 std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
                 tested.report["strip"] = json!(path.display().to_string());
             }
@@ -317,7 +317,7 @@ fn command(args: &[String]) -> Result<Ran, String> {
             let shown = Runner::new(Caller::User).preview(&mut engine, &plugin, &options.params, &options.select).map_err(said)?;
             let mut report = json!({ "shapes": shown.shapes.len(), "facts": shown.facts, "problems": shown.problems });
             if let Some(png) = crate::strip::preview(&engine, &shown) {
-                let path = options.png.clone().unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{}-preview.png", plugin.manifest.id)));
+                let path = options.png.unwrap_or_else(|| std::env::temp_dir().join(format!("kelvin-plugin-{}-preview.png", plugin.manifest.id)));
                 std::fs::write(&path, png).map_err(|error| format!("{}: {error}", path.display()))?;
                 report["picture"] = json!(path.display().to_string());
             }

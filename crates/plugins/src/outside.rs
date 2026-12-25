@@ -37,13 +37,13 @@ pub fn barred_query(name: &str, args: &Value) -> Option<Failure> {
     let op = policy::operation(name)?;
     if apart::runs_apart(op.name) {
         if !args["ngspice"].is_null() {
-            return refused(apart::OWN_SIMULATOR.to_string(), "leave ngspice out");
+            return refused(apart::OWN_SIMULATOR.to_owned(), "leave ngspice out");
         }
     } else if op.effects.contains(&Effect::RunsSimulator) {
-        return refused("the simulator runs commands and loads libraries on the user's computer".to_string(), "ask the user to run the simulation in Kelvin");
+        return refused("the simulator runs commands and loads libraries on the user's computer".to_owned(), "ask the user to run the simulation in Kelvin");
     }
     if op.effects.contains(&Effect::CopiesModelFiles) && args["copy_models"] == Value::Bool(true) {
-        return refused("copy_models writes model files".to_string(), "leave copy_models out; the reply holds the VRML text");
+        return refused("copy_models writes model files".to_owned(), "leave copy_models out; the reply holds the VRML text");
     }
     let arg = policy::wire_file_argument(&op, args)?;
     refused(format!("`{arg}` names a file, and an attached agent reads no files through a query"), "pass the text itself where the query takes it")
@@ -97,7 +97,7 @@ fn own_files(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
                 let named = named.strip_prefix("${KIPRJMOD}/").unwrap_or(named);
                 let inside = (!named.contains(['$', '%'])).then(|| in_project(engine, op.name, named).and_then(|relative| outputs::inside(engine, op.name, &relative)).ok()).flatten();
                 let Some(full) = inside else {
-                    return Err(Failure::new("not allowed for an attached agent", op.name, format!("`{}` names a file outside the project folder", def.name), "name a file inside the project folder"));
+                    return Err(Failure::new("outside the project folder", op.name, format!("`{}` names a file outside the project folder", def.name), "name a file inside the project folder"));
                 };
                 if READ_FROM_THE_WORKING_DIRECTORY.contains(&op.name) {
                     *value = Value::String(full.display().to_string());
@@ -117,7 +117,7 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
         return Err(Failure::new("run it on its own", op, "it writes a file or uses the network, which the review of a batch cannot take back", "send it as the only call"));
     }
     let args = &mut calls[0].args;
-    let text = |args: &Value, key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let text = |args: &Value, key: &str| args[key].as_str().unwrap_or_default().to_owned();
     match effect {
         Outside::Download => {
             let root = outputs::project_dir(engine, op)?;
@@ -159,16 +159,16 @@ pub fn admit(engine: &Engine, calls: &mut [Call]) -> Result<(), Failure> {
     }
 }
 
-fn in_project(engine: &Engine, op: &str, named: &str) -> Result<String, Failure> {
+pub(crate) fn in_project(engine: &Engine, op: &str, named: &str) -> Result<String, Failure> {
     let root = outputs::project_dir(engine, op)?;
     let path = Path::new(named);
     if !path.is_absolute() {
-        return Ok(named.to_string());
+        return Ok(named.to_owned());
     }
     let canonical = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
     let relative = [&root, &canonical].into_iter().find_map(|root| path.strip_prefix(root).ok().map(PathBuf::from));
     match relative {
-        Some(relative) if relative.as_os_str().is_empty() => Ok(".".to_string()),
+        Some(relative) if relative.as_os_str().is_empty() => Ok(".".to_owned()),
         Some(relative) => Ok(relative.display().to_string()),
         None => Err(Failure::new("bad output path", op, format!("{named:?} does not stay inside the project folder"), "name a path inside the project folder")),
     }

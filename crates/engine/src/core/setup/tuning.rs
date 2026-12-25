@@ -140,15 +140,15 @@ fn profile_entry(profile: &Value, arg: &str, layers: &[PcbLayerId]) -> Result<Va
         Some(Value::String(name)) if name == "single" => 0,
         Some(Value::String(name)) if name == "differential" => 1,
         Some(Value::String(other)) => return Err(CommandError::argument(arg, format!("no profile type is named {other:?}"))),
-        Some(_) => return Err(CommandError::argument(arg, "type is \"single\" or \"differential\"".to_string())),
+        Some(_) => return Err(CommandError::bad_argument(arg, "type is \"single\" or \"differential\"")),
     };
     let time_domain = match profile.get("enable_time_domain_tuning") {
         None | Some(Value::Null) => false,
-        Some(value) => value.as_bool().ok_or_else(|| CommandError::argument(arg, "enable_time_domain_tuning is true or false".to_string()))?,
+        Some(value) => value.as_bool().ok_or_else(|| CommandError::bad_argument(arg, "enable_time_domain_tuning is true or false"))?,
     };
     let target_impedance = match profile.get("target_impedance") {
         None | Some(Value::Null) => 0.0,
-        Some(value) => value.as_f64().ok_or_else(|| CommandError::argument(arg, "target_impedance is a number".to_string()))?,
+        Some(value) => value.as_f64().ok_or_else(|| CommandError::bad_argument(arg, "target_impedance is a number"))?,
     };
     let list = |key: &str| -> Result<Vec<Value>, CommandError> {
         match profile.get(key) {
@@ -226,10 +226,10 @@ fn validate(profiles: &[Value]) -> Result<(), CommandError> {
 
 fn tuning_profiles_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Value::Array(given) = args.json("profiles") else {
-        return Err(CommandError::argument("profiles", "the value is a list".to_string()));
+        return Err(CommandError::bad_argument("profiles", "the value is a list"));
     };
     let Value::Object(given_renames) = args.json("renames") else {
-        return Err(CommandError::argument("renames", "the value is an object of old name to new name".to_string()));
+        return Err(CommandError::bad_argument("renames", "the value is an object of old name to new name"));
     };
     let mut renames = BTreeMap::new();
     for (old, new) in given_renames {
@@ -598,7 +598,7 @@ fn calculate_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> 
     let solve = match args.text("solve") {
         "width" => Solve::Width,
         "diff_pair_gap" if differential_type => Solve::Gap,
-        "diff_pair_gap" => return Err(CommandError::argument("solve", "a single profile has no diff pair gap".to_string())),
+        "diff_pair_gap" => return Err(CommandError::bad_argument("solve", "a single profile has no diff pair gap")),
         _ => Solve::Delay,
     };
     let row = Row { signal, top: args.opt_text("top_reference_layer"), bottom: args.opt_text("bottom_reference_layer") };

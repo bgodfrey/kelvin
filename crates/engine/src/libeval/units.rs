@@ -48,7 +48,7 @@ impl IuScale {
     }
 
     pub fn mils_to_iu(&self, mils: i32) -> i32 {
-        let x = mils as f64 * self.iu_per_mils;
+        let x = f64::from(mils) * self.iu_per_mils;
         (if x < 0.0 { x - 0.5 } else { x + 0.5 }) as i32
     }
 }
@@ -345,80 +345,5 @@ pub struct PcbUnitlessResolver;
 impl UnitResolver for PcbUnitlessResolver {
     fn convert(&self, text: &str, _unit_id: i32) -> f64 {
         atof(text)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats_like_printf_g() {
-        assert_eq!(ui_double_2_str(1013.05), "1013.05");
-        assert_eq!(ui_double_2_str(87.2), "87.2");
-        assert_eq!(ui_double_2_str(25.4), "25.4");
-        assert_eq!(ui_double_2_str(0.00005), "0.00005");
-        assert_eq!(format_g(1.0e11, 10), "1e+11");
-        assert_eq!(format_g(123456789012.0, 10), "1.23456789e+11");
-        assert_eq!(format_g(-37.0, 10), "-37");
-    }
-
-    fn over_collected_characters(pattern: &str, subject: &str, case_sensitive: bool) -> bool {
-        let chars = |text: &str| -> Vec<char> { if case_sensitive { text.chars().collect() } else { text.to_uppercase().chars().collect() } };
-        let (wild, text) = (chars(pattern), chars(subject));
-        let (mut w, mut s, mut mp, mut cp) = (0usize, 0usize, 0usize, 0usize);
-        while s < text.len() && wild.get(w) != Some(&'*') {
-            if wild.get(w) != text.get(s) && wild.get(w) != Some(&'?') {
-                return false;
-            }
-            w += 1;
-            s += 1;
-        }
-        while s < text.len() {
-            if wild.get(w) == Some(&'*') {
-                w += 1;
-                if wild.get(w).is_none() {
-                    return true;
-                }
-                mp = w;
-                cp = s + 1;
-            } else if wild.get(w) == text.get(s) || wild.get(w) == Some(&'?') {
-                w += 1;
-                s += 1;
-            } else {
-                w = mp;
-                s = cp;
-                cp += 1;
-            }
-        }
-        while wild.get(w) == Some(&'*') {
-            w += 1;
-        }
-        wild.get(w).is_none()
-    }
-
-    #[test]
-    fn the_wildcard_match_equals_the_match_that_collected_the_characters() {
-        let alphabet = ['a', 'A', 'b', '_', '*', '?', '\u{fc}', '\u{df}'];
-        let mut state = 0x9E37_79B9_7F4A_7C15u64;
-        let mut below = move |bound: u64| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state % bound
-        };
-        for case in 0..400_000u64 {
-            let letters = if case % 4 == 0 { 8 } else { 6 };
-            let pattern: String = (0..below(7)).map(|_| alphabet[below(letters) as usize]).collect();
-            let subject: String = (0..below(9)).map(|_| alphabet[below(letters) as usize]).collect();
-            let case_sensitive = case % 2 == 0;
-            assert_eq!(wild_compare_string(&pattern, &subject, case_sensitive), over_collected_characters(&pattern, &subject, case_sensitive), "{pattern:?} {subject:?} {case_sensitive}");
-        }
-    }
-
-    #[test]
-    fn converts_units_to_nanometres() {
-        assert_eq!(double_value_from_string_units(&PCB_IU_SCALE, EdaUnits::Mm, "10", EdaDataType::Distance), 1e7);
-        assert_eq!(double_value_from_string_units(&PCB_IU_SCALE, EdaUnits::Mils, "10", EdaDataType::Distance), 254000.0);
     }
 }

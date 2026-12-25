@@ -32,6 +32,7 @@ pub struct Draft {
     pub side: Option<Side>,
     pub group: String,
     pub unit: i32,
+    pub visible: Option<bool>,
 }
 
 pub struct Drawing {
@@ -142,7 +143,7 @@ fn item(pin: &Draft, at: (i32, i32), orientation: PinOrientation, length: i32, u
     drawn.set_number(&pin.number);
     drawn.set_name(&pin.name);
     drawn.kind = pin.kind;
-    drawn.visible = pin.kind != PinType::Nc;
+    drawn.visible = pin.visible.unwrap_or(pin.kind != PinType::Nc);
     drawn.position = V2::new(mils_to_iu(f64::from(at.0)), mils_to_iu(f64::from(at.1)));
     drawn.orientation = orientation;
     drawn.length = mils_to_iu(f64::from(length));

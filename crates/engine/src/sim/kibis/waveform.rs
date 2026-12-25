@@ -46,8 +46,8 @@ impl KibisWaveform {
             KibisWaveformKind::Rectangular { ton, toff, delay, cycles } => {
                 for i in 0..cycles {
                     let start = (ton + toff) * f64::from(i) + delay;
-                    bits.push((if self.inverted { 0 } else { 1 }, start));
-                    bits.push((if self.inverted { 1 } else { 0 }, start + ton));
+                    bits.push((i32::from(!self.inverted), start));
+                    bits.push((i32::from(self.inverted), start + ton));
                 }
             }
             KibisWaveformKind::Prbs { bitrate, bits: count, .. } => {
@@ -61,7 +61,7 @@ impl KibisWaveform {
                 let mut generated = 0;
                 loop {
                     let lsb = lfsr & 0x01;
-                    bits.push((if (u8::from(self.inverted) ^ lsb) != 0 { 1 } else { 0 }, t));
+                    bits.push((i32::from((u8::from(self.inverted) ^ lsb) != 0), t));
                     lfsr >>= 1;
                     if lsb != 0 {
                         lfsr ^= polynomial;

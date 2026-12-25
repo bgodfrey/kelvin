@@ -211,8 +211,8 @@ fn output_argument(case: &Case, out: &Path, stem: &str) -> PathBuf {
 
 fn arguments(case: &Case, out: &Path, board: &Path) -> Vec<String> {
     let stem = board.file_stem().expect("a board has a name").to_string_lossy().into_owned();
-    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(|s| s.to_string()).collect();
-    argv.extend(case.args.iter().map(|s| s.to_string()));
+    let mut argv: Vec<String> = ["pcb", "export", case.command].iter().map(std::string::ToString::to_string).collect();
+    argv.extend(case.args.iter().map(std::string::ToString::to_string));
     argv.push("-o".into());
     argv.push(output_argument(case, out, &stem).to_string_lossy().into_owned());
     argv.push(board.to_string_lossy().into_owned());
@@ -549,7 +549,7 @@ fn mask_numbered_ids(text: &str) -> String {
 }
 
 fn unoriented_rectangle(line: &str) -> String {
-    let attribute = |name: &str| line.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value.to_string());
+    let attribute = |name: &str| line.split_once(&format!(" {name}=\"")).and_then(|(_, rest)| rest.split_once('"')).map(|(value, _)| value);
     let (Some(width), Some(height)) = (attribute("width"), attribute("height")) else { return line.to_string() };
     if !line.trim_start().starts_with("<RectRound ") || width.parse::<f64>().ok() <= height.parse::<f64>().ok() {
         return line.to_string();
@@ -619,7 +619,7 @@ fn canonical_odb_features(text: &str) -> String {
         }
         let (first, rest) = record.split_once('\n').unwrap_or((record.as_str(), ""));
         let (body, attributes) = first.split_once(" ;").unwrap_or((first.trim_end(), ""));
-        let mut tokens: Vec<String> = body.split(' ').map(str::to_string).collect();
+        let mut tokens: Vec<String> = body.split(' ').map(str::to_owned).collect();
         let symbol_at = match tokens.first().map(String::as_str) {
             Some("L") => Some(5),
             Some("A") => Some(7),

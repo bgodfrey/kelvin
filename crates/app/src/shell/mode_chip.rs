@@ -19,8 +19,8 @@ pub(super) fn mode_chip(c: &Colors, name: &str, exit: &str) -> El {
         .border(0.5, c.edge)
         .role("status")
         .label(format!("{name}, {exit}"))
-        .child(text(name.to_owned()).font(ty::MICRO).color(c.ink))
-        .child(text(exit.to_owned()).font(ty::MICRO).color(c.ink_muted))
+        .child(text(name).font(ty::MICRO).color(c.ink))
+        .child(text(exit).font(ty::MICRO).color(c.ink_muted))
 }
 
 pub(super) fn chips(s: &State) -> Vec<El> {

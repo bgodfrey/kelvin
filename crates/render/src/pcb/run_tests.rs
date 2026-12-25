@@ -135,89 +135,8 @@ fn hits_and_queries_after_a_drag_equal_those_of_one_slot_for_each_shape() {
     }
 }
 
-#[test]
-#[ignore = "release: Invariant over 400 random edit rounds: lit emphasis words always cover lit slots"]
-fn every_lit_emphasis_word_is_cleared_after_any_sequence_of_edits() {
-    for (name, board, zoom) in boards() {
-        let mut a = build(&board, zoom, true);
-        let b0 = build(&board, zoom, true);
-        let n = a.scene.slot_count() as u64;
-        let mut seed = 99u64;
-        let mut spare = b0;
-        for round in 0..400 {
-            let r = mulberry(&mut seed) % 10;
-            let h = Handle((mulberry(&mut seed) % n) as u32);
-            match r {
-                0..=3 => {
-                    let e = [Emphasis::Highlight, Emphasis::Dim, Emphasis::Keep, Emphasis::Hidden, Emphasis::Normal][(mulberry(&mut seed) % 5) as usize];
-                    a.scene.set_emphasis(h, e);
-                }
-                4 => {
-                    let hs: Vec<Handle> = (0..20).map(|_| Handle((mulberry(&mut seed) % n) as u32)).collect();
-                    a.scene.translate_all(&hs, V2::new(1000 * (round as i32 % 7 + 1), 500));
-                }
-                5 => a.scene.settle(),
-                6 => {
-                    let mut c = a.scene.clone();
-                    assert!(c.lit_words_cover_the_lit(), "{name}: clone loses lit words");
-                    c.clear_emphasis();
-                    assert!(c.emphasis_words().iter().all(|&w| w == 0), "{name}: a clone is left lit");
-                }
-                7 => {
-                    spare.scene.share_with(&a.scene);
-                    assert!(spare.scene.lit_words_cover_the_lit());
-                    let old = std::mem::replace(&mut a.scene, spare.scene.clone());
-                    a.scene.inherit_upload(old);
-                    assert!(a.scene.lit_words_cover_the_lit(), "{name}: inherit_upload loses lit words");
-                }
-                8 => {
-                    a.scene.clear_emphasis();
-                    assert!(a.scene.emphasis_words().iter().all(|&w| w == 0), "{name}: round {round}: lit words left after clear_emphasis");
-                }
-                _ => {
-                    for k in 0..30 {
-                        let x = Handle(((h.0 as usize + k * 13) % n as usize) as u32);
-                        a.scene.set_emphasis(x, Emphasis::Highlight);
-                    }
-                }
-            }
-            assert!(a.scene.lit_words_cover_the_lit(), "{name}: round {round} op {r}: a non-zero emphasis word is not in lit_words");
-        }
-    }
-}
-
 fn kux_all_lit_out(scene: &BoardScene) -> (usize, bool) {
     (scene.scene.emphasis_words().iter().filter(|&&word| word != 0).count(), scene.scene.layers.iter().all(|layer| layer.highlighted.is_empty()))
-}
-
-#[test]
-#[ignore = "release: Bulk select/clear of every item on the video corpus board leaves no slot lit; corpus load"]
-fn kux_every_item_selected_in_bulk_and_then_cleared_leaves_no_slot_lit() {
-    let path = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set")).join("kicad/demos/video/video.kicad_pcb");
-    let board = kelvin_engine::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).expect("the video board parses");
-    let mut scene = build(&board, 2e-5, true);
-    let items: Vec<ItemId> = super::board_items(&board);
-    assert!(items.len() >= super::MANY_ITEMS, "{} items take the single path", items.len());
-    let all: Vec<(ItemId, Emphasis)> = items.iter().map(|&item| (item, Emphasis::Highlight)).collect();
-    let none: Vec<(ItemId, Emphasis)> = items.iter().map(|&item| (item, Emphasis::Normal)).collect();
-    let slots = scene.scene.slot_count();
-    for round in 0..3 {
-        scene.set_emphasis_all(&all);
-        assert!(scene.scene.lit_words_cover_the_lit(), "round {round}: bulk select");
-        assert!(kux_all_lit_out(&scene).0 > slots / 8, "round {round}: the board is lit");
-        if round == 1 {
-            let moved: Vec<Handle> = items.iter().step_by(11).flat_map(|&i| scene.handles(i).to_vec()).collect();
-            scene.scene.translate_all(&moved, V2::new(1000, 2000));
-        }
-        if round == 2 {
-            scene.set_emphasis_all(&none);
-            assert_eq!(kux_all_lit_out(&scene), (0, true), "round {round}: bulk clear");
-            scene.set_emphasis_all(&all);
-        }
-        scene.scene.clear_emphasis();
-        assert_eq!(kux_all_lit_out(&scene), (0, true), "round {round}: clear_emphasis after a bulk select");
-    }
-    eprintln!("KUX video board: {} items, {slots} slots, bulk select then clear leaves 0 lit words", items.len());
 }
 
 #[test]

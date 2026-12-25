@@ -33,9 +33,9 @@ impl Platform {
 fn user_config_path(platform: Platform, env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     let home = || PathBuf::from(env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_default());
     match platform {
-        Platform::Windows => env("APPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Roaming")),
+        Platform::Windows => env("APPDATA").map_or_else(|| home().join("AppData").join("Roaming"), PathBuf::from),
         Platform::Mac => home().join("Library").join("Preferences"),
-        Platform::Unix => env("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(".config")),
+        Platform::Unix => env("XDG_CONFIG_HOME").filter(|dir| !dir.is_empty()).map_or_else(|| home().join(".config"), PathBuf::from),
     }
 }
 
@@ -162,7 +162,7 @@ impl SettingsManager {
         }
 
         let builtin_names: Vec<String> = [COLOR_BUILTIN_DEFAULT, COLOR_BUILTIN_CLASSIC].iter().filter_map(|key| self.color_settings.get(*key)).map(|settings| settings.values.name().to_string()).collect();
-        for (key, settings) in self.color_settings.iter_mut() {
+        for (key, settings) in &mut self.color_settings {
             if key != COLOR_BUILTIN_DEFAULT && key != COLOR_BUILTIN_CLASSIC && builtin_names.iter().any(|name| name == settings.values.name()) {
                 let base = Path::new(&settings.filename).file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
                 let name = format!("{} ({})", settings.values.name(), base);
@@ -318,13 +318,4 @@ mod tests {
         assert_eq!(calculate_user_settings_path(Platform::Unix, &override_env, true, false), PathBuf::from("/xdg/kelvin/10.0"));
     }
 
-    #[test]
-    fn versions_compare_like_kicad() {
-        assert_eq!(extract_version("9.0"), Some((9, 0)));
-        assert_eq!(extract_version("9.0.1"), None);
-        assert_eq!(compare_versions("9.0", "10.0"), -1);
-        assert_eq!(compare_versions("10.0", "10.0"), 0);
-        assert_eq!(compare_versions("10.1", "10.0"), 1);
-        assert_eq!(compare_versions("x", "10.0"), -1);
-    }
 }

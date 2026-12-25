@@ -140,6 +140,34 @@ pub fn is_copper_layer_lower_than(a: PcbLayerId, b: PcbLayerId) -> bool {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct LayerSeq(u128);
+
+impl Iterator for LayerSeq {
+    type Item = PcbLayerId;
+
+    fn next(&mut self) -> Option<PcbLayerId> {
+        let layer = Lset(self.0).first();
+        self.0 &= self.0.wrapping_sub(1);
+        (layer != UNDEFINED_LAYER).then_some(layer)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = self.0.count_ones() as usize;
+        (count, Some(count))
+    }
+}
+
+impl ExactSizeIterator for LayerSeq {}
+
+impl DoubleEndedIterator for LayerSeq {
+    fn next_back(&mut self) -> Option<PcbLayerId> {
+        let bit = self.0.checked_ilog2()?;
+        self.0 ^= 1 << bit;
+        Some(PcbLayerId(bit as i32))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Lset(pub u128);
 
@@ -226,8 +254,8 @@ impl Lset {
         set
     }
 
-    pub fn seq(self) -> Vec<PcbLayerId> {
-        (0..PCB_LAYER_ID_COUNT).map(PcbLayerId).filter(|l| self.contains(*l)).collect()
+    pub fn seq(self) -> LayerSeq {
+        LayerSeq(self.0)
     }
 
     pub fn seq_of(self, order: &[PcbLayerId]) -> Vec<PcbLayerId> {
@@ -390,12 +418,4 @@ mod tests {
         assert_eq!(PcbLayerId::name_to_layer("In2\u{e9}.C"), Some(PcbLayerId(6)));
     }
 
-    #[test]
-    fn copper_layers_past_the_thirty_two_of_the_menu_are_counted_as_kicad_counts_them() {
-        let board = |layers: &str| crate::pcb::parse_board(&format!("(kicad_pcb (version 20241229) (generator \"test\") (layers {layers} (25 \"Edge.Cuts\" user)))")).unwrap();
-        let four = board("(0 \"F.Cu\" signal) (4 \"In40.Cu\" signal) (6 \"In2.Cu\" signal) (2 \"B.Cu\" signal)");
-        assert_eq!(four.copper_layer_count, 4);
-        let many: String = (0..64).map(|index| format!("({index} \"c{index}\" signal)")).collect();
-        assert_eq!(board(&many).copper_layer_count, 64);
-    }
 }

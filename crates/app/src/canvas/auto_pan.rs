@@ -9,8 +9,8 @@ const HOLD_ZONES: f64 = 2.0;
 const FULL_SPEED_POINTS_PER_SECOND: f64 = 800.0;
 const MAX_STEP_SECONDS: f64 = 0.05;
 
-fn auto_pan_zone(viewport: [f64; 2]) -> f64 {
-    let smaller = viewport[0].min(viewport[1]);
+fn auto_pan_zone([width, height]: [f64; 2]) -> f64 {
+    let smaller = width.min(height);
     (ZONE_FRACTION * smaller).clamp(ZONE_MIN, ZONE_MAX).min(smaller / 2.0).max(0.0)
 }
 
@@ -28,19 +28,19 @@ pub fn edge_hold(point: [f64; 2], viewport: [f64; 2]) -> Option<[f64; 2]> {
     if distance > reach {
         return None;
     }
-    let inside = [point[0].clamp(0.0, viewport[0]), point[1].clamp(0.0, viewport[1])];
+    let [inside_x, inside_y] = [point[0].clamp(0.0, viewport[0]), point[1].clamp(0.0, viewport[1])];
     Some(match side {
-        0 => [0.0, inside[1]],
-        1 => [viewport[0], inside[1]],
-        2 => [inside[0], 0.0],
-        _ => [inside[0], viewport[1]],
+        0 => [0.0, inside_y],
+        1 => [viewport[0], inside_y],
+        2 => [inside_x, 0.0],
+        _ => [inside_x, viewport[1]],
     })
 }
 
 impl Canvas {
-    pub fn set_auto_pan(&mut self, direction: [f64; 2], acceleration: i32) {
+    pub fn set_auto_pan(&mut self, [direction_x, direction_y]: [f64; 2], acceleration: i32) {
         let speed = FULL_SPEED_POINTS_PER_SECOND * (0.5 + f64::from(acceleration) / 5.0);
-        self.auto_pan = [direction[0] * speed, direction[1] * speed];
+        self.auto_pan = [direction_x * speed, direction_y * speed];
     }
 
     pub fn auto_pan_step(&mut self, clock: f64) -> bool {

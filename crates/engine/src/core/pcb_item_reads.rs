@@ -62,7 +62,7 @@ fn first_outline(pad: &Pad, layer: PcbLayerId, max_error: i32) -> (LineChain, us
 }
 
 fn own_side(pad: &Pad) -> PcbLayerId {
-    [F_CU, B_CU].into_iter().find(|&layer| pad.is_on_layer(layer)).or_else(|| pad.padstack.layer_set.seq().into_iter().next()).unwrap_or(F_CU)
+    [F_CU, B_CU].into_iter().find(|&layer| pad.is_on_layer(layer)).or_else(|| pad.padstack.layer_set.seq().next()).unwrap_or(F_CU)
 }
 
 pub fn text_extents(base: &EdaText) -> Box2I {
@@ -119,7 +119,7 @@ fn bounding_box(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 continue;
             };
             let bbox = item_bounding_box(expr, item, include_text);
-            items.push(json!({ "id": id.to_string(), "x": bbox.x(), "y": bbox.y(), "width": bbox.width(), "height": bbox.height() }));
+            items.push(json!({ "id": id, "x": bbox.x(), "y": bbox.y(), "width": bbox.width(), "height": bbox.height() }));
         }
         json!({ "items": items, "missing": missing })
     })
@@ -161,7 +161,7 @@ fn pad_polygon(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
                 let (outline, outline_count) = first_outline(pad, layer, settings.max_error);
                 let outline: Vec<[i32; 2]> = outline.points.iter().map(|point| [point.x, point.y]).collect();
                 Ok(json!({
-                    "id": id.to_string(),
+                    "id": id,
                     "layer": expr.board.layer_name(layer),
                     "on_layer": pad.is_on_layer(layer),
                     "outline_count": outline_count,
@@ -218,7 +218,7 @@ fn extents(_engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     }
     let thickness = args.int("thickness");
     if thickness < 0 {
-        return Err(CommandError::argument("thickness", "a pen width is not negative".to_string()));
+        return Err(CommandError::bad_argument("thickness", "a pen width is not negative"));
     }
     let font = args.text("font");
     let base = EdaText {

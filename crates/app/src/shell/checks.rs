@@ -104,7 +104,7 @@ fn visual_diff(report: &inspect::Inspection, c: &Colors) -> Option<(El, El)> {
     let caption = visual.caption();
     let caption_line = row()
         .key("checks-visual-caption")
-        .child(text(caption.clone()).font(ty::LABEL).color(c.ink_muted).shrink().truncate().help_when_truncated(caption));
+        .child(text(&caption).font(ty::LABEL).color(c.ink_muted).shrink().truncate().help_when_truncated(caption));
     let caption_line = match &visual.subject {
         inspect::VisualSubject::Footprint { .. } => col()
             .gap(2.0)
@@ -213,7 +213,7 @@ pub(super) fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
             }
             back
         })
-        .child(row().gap(step::S2).items_center().child(back).child(text(report.title.clone()).font(ty::BODY_STRONG).color(c.ink).wrap().shrink().min_w(0.0)))
+        .child(row().gap(step::S2).items_center().child(back).child(text(&report.title).font(ty::BODY_STRONG).color(c.ink).wrap().shrink().min_w(0.0)))
         .children(verdict)
         .children(canvas.map(|canvas| row().justify_center().child(canvas)))
         .children(pages)

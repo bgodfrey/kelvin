@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::io_error::IoError;
 use crate::drawing_sheet::TitleBlock;
 use crate::import::common::imported_schematic::imported_schematic;
 use crate::import::common::sch_screen::append_symbol;
@@ -23,7 +24,6 @@ use super::props_utils::{read_int, read_string};
 use super::sch_helpers::fixup_symbol_pin_name_numbers;
 use super::sch_loader::{ItemRef, Result, SchLoader, SheetFrame, Sev};
 use super::sch_post::{normalize_repeated_sheet_instances, resolve_sheet_file_name};
-use super::AltiumError;
 
 const COMPOUND_FILE_HEADER: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const BINARY_HEADER: &str = "Protel for Windows - Schematic Capture Binary File Version 5.0";
@@ -61,7 +61,7 @@ impl SchLoader<'_> {
         let indices: Vec<i32> = self.symbols.keys().copied().collect();
         for index in indices {
             let Some(lib) = self.lib_symbols.get(&index) else {
-                return Err(AltiumError("every symbol should have a symbol attached".to_string()));
+                return Err(IoError::new("every symbol should have a symbol attached"));
             };
             let mut lib = lib.clone();
             fixup_symbol_pin_name_numbers(&mut lib);
@@ -88,14 +88,14 @@ impl SchLoader<'_> {
         let properties = reader.read_properties();
         let weight = read_int(&properties, "WEIGHT", 0);
         if weight < 0 {
-            return Err(AltiumError("Storage weight is negative!".to_string()));
+            return Err(IoError::new("Storage weight is negative!"));
         }
         for _ in 0..weight {
             let stored = AschStorageFile::from_reader(&mut reader)?;
             self.storage.push(stored);
         }
         if reader.has_parsing_error() {
-            return Err(AltiumError("stream was not parsed correctly!".to_string()));
+            return Err(IoError::new("stream was not parsed correctly!"));
         }
         if reader.get_remaining_bytes() != 0 {
             self.message(format!("Storage file not fully parsed ({} bytes remaining).", reader.get_remaining_bytes()), Sev::Error);
@@ -108,11 +108,11 @@ impl SchLoader<'_> {
         let Some(entry) = file.find_stream(&[stream_name])? else { return Ok(()) };
         let mut reader = AltiumBinaryParser::from_stream(file, &entry)?;
         if reader.get_remaining_bytes() == 0 {
-            return Err(AltiumError("Additional section does not contain any data".to_string()));
+            return Err(IoError::new("Additional section does not contain any data"));
         }
         let properties = reader.read_properties();
         if read_int(&properties, "RECORD", 0) != record::HEADER {
-            return Err(AltiumError("Header expected".to_string()));
+            return Err(IoError::new("Header expected"));
         }
 
         let mut index = 0;
@@ -129,10 +129,10 @@ impl SchLoader<'_> {
         self.post_process_bus_labels();
 
         if reader.has_parsing_error() {
-            return Err(AltiumError("stream was not parsed correctly!".to_string()));
+            return Err(IoError::new("stream was not parsed correctly!"));
         }
         if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("stream is not fully parsed".to_string()));
+            return Err(IoError::new("stream is not fully parsed"));
         }
         self.harnesses.clear();
         self.harness_ports_current_sheet.clear();
@@ -141,14 +141,14 @@ impl SchLoader<'_> {
 
     fn parse_file_header(&mut self, file: &AltiumCompoundFile) -> Result<()> {
         let stream_name = "FileHeader";
-        let Some(entry) = file.find_stream(&[stream_name])? else { return Err(AltiumError("FileHeader not found".to_string())) };
+        let Some(entry) = file.find_stream(&[stream_name])? else { return Err(IoError::new("FileHeader not found")) };
         let mut reader = AltiumBinaryParser::from_stream(file, &entry)?;
         if reader.get_remaining_bytes() == 0 {
-            return Err(AltiumError("FileHeader does not contain any data".to_string()));
+            return Err(IoError::new("FileHeader does not contain any data"));
         }
         let properties = reader.read_properties();
         if !equals_ignoring_case(&read_string(&properties, "HEADER", ""), BINARY_HEADER) {
-            return Err(AltiumError("Expected Altium Schematic file version 5.0".to_string()));
+            return Err(IoError::new("Expected Altium Schematic file version 5.0"));
         }
 
         self.start_title_block();
@@ -159,10 +159,10 @@ impl SchLoader<'_> {
             index += 1;
         }
         if reader.has_parsing_error() {
-            return Err(AltiumError("stream was not parsed correctly!".to_string()));
+            return Err(IoError::new("stream was not parsed correctly!"));
         }
         if reader.get_remaining_bytes() != 0 {
-            return Err(AltiumError("stream is not fully parsed".to_string()));
+            return Err(IoError::new("stream is not fully parsed"));
         }
 
         self.assign_lib_symbols()?;
@@ -176,7 +176,7 @@ impl SchLoader<'_> {
     }
 
     fn parse_ascii_schematic(&mut self, path: &Path) -> Result<()> {
-        let bytes = std::fs::read(path).map_err(|_| AltiumError(format!("Cannot open file '{}'.", path.display())))?;
+        let bytes = std::fs::read(path).map_err(|_| IoError::new(format!("Cannot open file '{}'.", path.display())))?;
         {
             let mut storage_reader = AltiumAsciiParser::new(&bytes);
             while storage_reader.can_read() {
@@ -190,11 +190,11 @@ impl SchLoader<'_> {
 
         let mut reader = AltiumAsciiParser::new(&bytes);
         if !reader.can_read() {
-            return Err(AltiumError("FileHeader does not contain any data".to_string()));
+            return Err(IoError::new("FileHeader does not contain any data"));
         }
         let properties = reader.read_properties();
         if !equals_ignoring_case(&read_string(&properties, "HEADER", ""), ASCII_HEADER) {
-            return Err(AltiumError("Expected Altium Schematic file version 5.0".to_string()));
+            return Err(IoError::new("Expected Altium Schematic file version 5.0"));
         }
 
         self.start_title_block();
@@ -212,10 +212,10 @@ impl SchLoader<'_> {
             index += 1;
         }
         if reader.has_parsing_error() {
-            return Err(AltiumError("stream was not parsed correctly!".to_string()));
+            return Err(IoError::new("stream was not parsed correctly!"));
         }
         if reader.can_read() {
-            return Err(AltiumError("stream is not fully parsed".to_string()));
+            return Err(IoError::new("stream is not fully parsed"));
         }
 
         self.assign_lib_symbols()?;
@@ -366,7 +366,7 @@ pub(super) fn line_widths(screens: &[LoadedScreen]) -> (Option<i32>, Option<i32>
     (wire, bus)
 }
 
-pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> std::result::Result<LoadedSchematic, String> {
+pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, log: &mut WxLog) -> std::result::Result<LoadedSchematic, IoError> {
     let mut root = Screen::new();
     root.root_page = Some("#".to_string());
     let root_uuid: Kiid = root.uuid;
@@ -377,7 +377,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str, 
     loader.project_name = project_name.to_string();
     loader.screens.push(LoadedScreen { file: root_file, screen: root.into() });
     loader.sheet_path.push(SheetFrame { screen: 0, uuid: root_uuid, item: None });
-    loader.parse_altium_sch(path).map_err(|error| error.0)?;
+    loader.parse_altium_sch(path)?;
 
     loader.flush_messages();
     let mut screens = std::mem::take(&mut loader.screens);

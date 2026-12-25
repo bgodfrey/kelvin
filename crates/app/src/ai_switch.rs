@@ -73,7 +73,7 @@ pub fn set(s: &mut State, enabled: bool) {
     if enabled {
         s.open_connect_agents();
     } else if !crate::dialogs::session_only() && let (Some(machine), Some(exe)) = (Machine::here(), agentbar::Home::of_this_computer().kelvin) {
-        confirm_removal(s, machine, exe.to_string_lossy().into_owned());
+        confirm_removal(s, machine, kelvin_engine::update::stable_cli(&exe).to_string_lossy().into_owned());
     }
 }
 
@@ -89,7 +89,7 @@ fn confirm_removal(s: &mut State, machine: Machine, exe: String) {
         }
         for client in clients {
             if let Err(error) = disconnect(&machine, client, &exe) {
-                s.say(Kind::SaveFailed, format!("{} still has its entry", client.name()), error.cause.to_string());
+                s.say(Kind::SaveFailed, format!("{} still has its entry", client.name()), error.cause);
             }
         }
     }).buttons(&[(Reply::No, "Keep them"), (Reply::Yes, "Remove")], Some(Reply::No)).destructive(Reply::Yes);

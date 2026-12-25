@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
+use kelvin_engine::core::Diff;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
@@ -89,6 +90,14 @@ fn footprint(tally: &mut Tally, was: &Footprint, now: &Footprint) {
     }
 }
 
+pub(crate) fn only_rules(diff: &Diff, was: &Board, now: &Board) -> bool {
+    let kinds = |kind: &str| diff.modified.iter().any(|item| item.kind == kind);
+    let unfilled = |board: &Board| board.zones.iter().map(|zone| { let mut zone = (**zone).clone(); zone.un_fill(); zone.fills.clear(); (zone.uuid, zone) }).collect::<HashMap<_, _>>();
+    diff.added.is_empty() && diff.removed.is_empty() && kinds("drc_rules")
+        && diff.modified.iter().all(|item| ["drc_rules", "zone"].contains(&item.kind))
+        && unfilled(was) == unfilled(now)
+}
+
 pub(crate) fn properties(was: &Board, now: &Board) -> Vec<String> {
     let mut tally = Tally::default();
     let footprints: HashMap<_, &Footprint> = was.footprints.iter().map(|footprint| (footprint.uuid, &**footprint)).collect();
@@ -100,7 +109,7 @@ pub(crate) fn properties(was: &Board, now: &Board) -> Vec<String> {
         }
     }
     let tracks: HashMap<_, &BoardTrack> = was.tracks.iter().map(|track| (track.uuid(), track)).collect();
-    for track in now.tracks.iter() {
+    for track in &now.tracks {
         let Some(old) = tracks.get(&track.uuid()) else { continue };
         match (old, track) {
             (BoardTrack::Track(old), BoardTrack::Track(new)) => tally.add("track", named(&[(old.width != new.width, "width"), ((old.start, old.mid, old.end) != (new.start, new.mid, new.end), "ends"), (old.layer != new.layer, "layer"), (old.net != new.net, "net")])),
@@ -109,7 +118,7 @@ pub(crate) fn properties(was: &Board, now: &Board) -> Vec<String> {
         }
     }
     let texts: HashMap<_, &Text> = was.drawings.iter().filter_map(|drawing| match drawing { Drawing::Text(text) => Some((text.uuid, &**text)), _ => None }).collect();
-    for drawing in now.drawings.iter() {
+    for drawing in &now.drawings {
         if let Drawing::Text(text) = drawing
             && let Some(old) = texts.get(&text.uuid)
         {

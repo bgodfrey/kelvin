@@ -143,8 +143,7 @@ pub fn sim_command_form(engine: &Engine, args: &Args) -> Result<Value, CommandEr
         }
         directives = sch_text_sim_command(&mut SpiceExporter::new(netlist, false));
         Ok(())
-    })
-    .map_err(CommandError::Refused)?;
+    })?;
     let mut fields = default_fields();
     let new_tab = command == "*";
     let (title, page) = if new_tab {

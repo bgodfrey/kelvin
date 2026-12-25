@@ -7,9 +7,9 @@ impl State {
         let view = self.ui.view.canvas();
         let at_pointer = matches!(a, Action::ZoomIn | Action::ZoomOut);
         let factor = self.zoom_step_factor(matches!(a, Action::ZoomIn | Action::V3dZoomInCenter));
-        let pointer = if at_pointer { self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]) } else { None };
+        let pointer = if at_pointer { self.ui.pointer.map(|[point_x, point_y]| [f64::from(point_x), f64::from(point_y)]) } else { None };
         let canvas = &mut self.canvases[view];
-        let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
+        let inside = pointer.filter(|&[point_x, point_y]| point_x >= 0.0 && point_y >= 0.0 && point_x <= canvas.viewport()[0] && point_y <= canvas.viewport()[1]);
         let target = canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom);
         if self.ui.by_key { canvas.jump_to(target) } else { canvas.fly_to(target, motion::MODERATE.into()) }
         if at_pointer && self.ui.common.input_center_on_zoom {

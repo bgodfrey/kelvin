@@ -1753,3 +1753,149 @@ KiCad 10.0.8 rebuilds net classes, stackup and board finish from the dialog cont
 - Test: `a_tuned_value_in_a_circuit_that_ngspice_does_not_parse_is_an_error_line_and_changes_a_parsed_circuit` (`crates/engine/src/sim/simulator/tests.rs`).
 - Outputs: the log has the line of ngspice 46 with every version. No value, file or order differs.
 - Decided: the orchestrator, 2026-12-23.
+
+## Lane 024-rust-io (0.2.4)
+
+### A size in a damaged file that the file cannot hold is a load error
+
+- Lane: 024-rust-io
+- Reason class: crashes
+- KiCad source: `pcbnew/pcb_io/pads/pads_parser.cpp` and `pads_parser.h:103` (`MAXIMUMLAYER`, 250 layers at most), `thirdparty/compoundfilereader/compoundfilereader.h` (`ReadFile`), `eeschema/sch_io/altium/altium_parser_sch.cpp` (`LOCATIONCOUNT`, `DISPLAYMODECOUNT`), `eeschema/sch_io/altium/sch_io_altium.cpp` (font sizes), `eeschema/sch_io/kicad_legacy/sch_io_kicad_legacy_lib_cache.cpp` (`loadPolyLine`), `pcbnew/pcb_io/kicad_legacy/pcb_io_kicad_legacy.cpp` (nets), `thirdparty/dxflib_qcad/dl_dxf.cpp` (vertices, knots, control and fit points), `gerbview/excellon_read_drill_file.cpp` and `gerbview/rs274_read_XY_and_IJ_coordinates.cpp` (repeats), `eeschema/sim` raw files, and the image readers
+- KiCad does: reserves or repeats as often as the file says. A damaged count such as 99999999999 takes all memory and ends the program.
+- Kelvin does: `claimed::check` (`crates/engine/src/claimed.rs`) compares the count with the bytes that the file has. It always accepts up to 16 MiB of items, so a file with a count that is only a little wrong loads as in KiCad. A larger count is an error that names the count. PADS refuses more than 250 layers, and names the file and the value. An Altium stream that is longer than its file is a damaged file. A drill or Gerber repeat stops at 8 million items.
+- Why: an allocation that fails ends Kelvin and loses the unsaved work in every open document.
+- Test: none; the damaged files and the crash runs over the importers in `docs/progress/024-rust-io.md` show it.
+- Outputs: none for a file that KiCad loads within these limits. For any other file there is an error in place of an output.
+- Decided: the orchestrator, 2026-12-24.
+
+### A zip entry with a wrong checksum is loaded with a warning
+
+- Lane: 024-rust-io
+- Reason class: loses or corrupts work
+- KiCad source: `gerbview/files.cpp` (`unarchiveFiles`) and `pcbnew/pcb_io/easyedapro`, `eeschema/sch_io/easyedapro` (`EASYEDAPRO::IterateZipFiles`), `pcbnew/pcb_io/easyeda/pcb_io_easyeda_plugin.cpp` (`FindBoardInStream`)
+- KiCad does: checks no checksum of its own and loads the entry. Whether a message appears depends on `wxZipInputStream`.
+- Kelvin does: loads the entry in the same way and adds one line that names it: "The checksum of the zip entry <name> is wrong, so the layer may be damaged" ("the file" for an EasyEDA project). The line is in the messages of the Gerber viewer, in the log of an import, in `warnings` of `kelvin.fab.read`, and in the reason that `kelvin.export.fab_check` gives for a refused zip.
+- Why: a damaged copper layer that loads without a word can send a wrong board to the fab.
+- Test: none; `docs/progress/024-rust-io.md` has the run on a damaged zip.
+- Outputs: the board, the layers and their order are the same. Only the message is added.
+- Decided: the orchestrator, 2026-12-24.
+
+### Links that form a loop in a damaged Altium or Allegro board end
+
+- Lane: 024-rust-io
+- Reason class: crashes
+- KiCad source: `pcbnew/pcb_io/altium/altium_pcb.cpp` (`ParseBoard6Data`, the loops over `nextId`), `pcbnew/pcb_io/allegro/allegro_builder.cpp` (`shapeToPolySet`, the loop over the holes)
+- KiCad does: follows the link from each layer or hole to the next until it finds 0. When the links of a damaged file form a loop, it never ends.
+- Kelvin does: returns the error "Board6 stream, the layers of the stackup form a loop" when it has followed more links than there are layers. The holes of an Allegro shape end at the first hole that comes a second time.
+- Why: the import hangs, and with it the app and the unsaved work in every open document.
+- Test: none; `docs/progress/024-rust-io.md` has the run on the damaged Altium files. The Allegro loop was found by reading and has no file.
+- Outputs: none for a file that KiCad loads. An Altium file with a loop gives an error in place of a hang, an Allegro file loads.
+- Decided: the orchestrator, 2026-12-24.
+
+### An Altium library symbol without a display mode is a load error when it has graphics
+
+- Lane: 024-rust-io
+- Reason class: crashes
+- KiCad source: `eeschema/sch_io/altium/sch_io_altium.cpp` (`ParseLibFile`, `ParseLabel` and the other shape functions, `ParsePolygon` with `polyPoints[0]`)
+- KiCad does: puts the graphics on the sheet when the symbol list is empty. A library has no sheet, so KiCad reads a null pointer. A polygon without points reads past an empty list.
+- Kelvin does: `parse_lib_file` (`crates/engine/src/import/altium/sch_lib.rs`) returns an error that names the component. A polygon without points is left out.
+- Why: the import of a damaged library ended Kelvin.
+- Test: none; the damaged files and the crash runs over the importers in `docs/progress/024-rust-io.md` show it.
+- Outputs: none, because KiCad ends without one.
+- Decided: the orchestrator, 2026-12-24.
+
+### A DXF spline whose knots nearly touch ends with an error
+
+- Lane: 024-rust-io
+- Reason class: crashes
+- KiCad source: `thirdparty/tinyspline_lib/tinyspline.c` (`ts_int_bspline_find_knot`, `ts_bspline_to_beziers`)
+- KiCad does: compares knots with a tolerance in one place and exactly in another, and can repeat the same steps forever.
+- Kelvin does: `crates/engine/src/import_gfx/tinyspline.rs` stops the search for a knot when a step changes nothing, and stops the split into curves after more steps without a new point than the spline has points. Each step depends only on the spline and one index, so such a run has repeated an index and cannot end. The spline is then handled as one that KiCad cannot convert.
+- Why: the import never ended.
+- Test: none; the damaged files and the crash runs over the importers in `docs/progress/024-rust-io.md` show it.
+- Outputs: none where KiCad ends: the added checks change no value.
+- Decided: the orchestrator, 2026-12-24.
+
+### A very large angle is reduced in one step
+
+- Lane: 024-rust-io
+- Reason class: crashes
+- KiCad source: `libs/kimath/include/geometry/eda_angle.h` (`Normalize`, `NormalizeNegative`, `Normalize90`, `Normalize180`, `Normalize720`, `IsCardinal`, `IsCardinal90`), and the same loops in `pcbnew/pcb_io/altium/altium_pcb.cpp`, `pcbnew/pcb_io/cadstar`, `eeschema/sch_io/eagle` and `pcbnew/exporters/export_idf.cpp`
+- KiCad does: adds or subtracts one turn at a time. An angle such as 1e30 does not change by a turn, so the loop never ends.
+- Kelvin does: `eda_angle::unwound` (`crates/engine/src/geom/eda_angle.rs`) first replaces an angle over 360,000 degrees by the same direction between one and two turns, then runs the loop of KiCad. An infinite angle is 0.
+- Why: a damaged angle stopped the import forever.
+- Test: none; an own comparison of the old and new loops gave the same bits (`docs/progress/024-rust-io.md`).
+- Outputs: none where KiCad ends: the removed turns are exact in a double, so each result has the same bits.
+- Decided: the orchestrator, 2026-12-24.
+
+### The 3D view shows the embedded model of each footprint
+
+- Lane: 024-rust-io
+- Reason class: cannot exist outside KiCad's own program (proposed; KiCad's fault is a wrong picture)
+- KiCad source: `3d-viewer/3d_rendering/opengl/create_scene.cpp` (`load3dModels`) and `render_3d_opengl.cpp` (`m_3dModelMap`)
+- KiCad does: keeps the loaded models of the OpenGL view under the file name in the footprint. Two footprints that embed different files under one name both show the first one. KiCad's ray tracer and its STEP, VRML and IDF exports read each footprint's own file.
+- Kelvin does: `model_key` (`crates/engine/src/pcb/model3d/resolver.rs`) keeps an embedded model under the checksum of its content, so that the 3D view shows what the ray tracer and the exports show.
+- Why: the view showed a part that the footprint does not have.
+- Test: `a_changed_file_is_read_again_and_an_embedded_model_loads_until_it_is_removed` (`crates/engine/src/pcb/model3d/cache.rs`) covers the lookup; the pictures in `docs/progress/024-rust-io.md` cover the view.
+- Outputs: only the picture of the 3D view, and only for a board with two such files.
+- Decided: approved by the orchestrator, 24 December 2026. It changes the picture on the screen only; the ray tracer and the exports follow KiCad's own rule.
+
+## Lane 024-git-appimage (0.2.4)
+
+### A refused push offers Force push only for your own rewritten commits
+
+- Lane: 024-git-appimage
+- Reason class: loses or corrupts work
+- KiCad source: `common/git/libgit_backend.cpp` (`Push`) and its forced push
+- KiCad does: a forced push replaces the remote branch whatever it holds.
+- Kelvin does: `Repo::replaceable` and `Repo::push` (`crates/engine/src/vcs/remote.rs`) force only when every commit that the remote branch holds beyond the local one was made in this clone and pushed from it, with `--force-with-lease` on that commit. In every other case the user pulls first.
+- Why: the exact port deletes a teammate's commits from the shared branch.
+- Test: `a_forced_push_replaces_only_the_old_versions_of_your_own_commits` (`crates/engine/src/vcs/tests_remote.rs`).
+- Outputs: no file, number or order that Kelvin writes differs.
+- Decided: the release owner's task for 0.2.4, 2026-12-24.
+
+## Lane 040-router-hand (0.2.4)
+
+### A shove drag does the full search only when the mouse rests or drops
+
+- Lane: 040-router-hand
+- Reason class: cannot exist outside KiCad's own program (an ordered feature: routing by hand that keeps up with the mouse)
+- KiCad source: `pcbnew/router/pns_dragger.cpp` (`DRAGGER::Drag`, `dragShove`)
+- KiCad does: each mouse move runs the shove to its iteration and time limit.
+- Kelvin does: each move gets a small allowance, and the full drag of KiCad runs when the mouse rests or the track is dropped.
+- Why: on a board with many rules one move takes 0.4 to 1 s in the exact port, and the track does not follow the mouse.
+- Outputs: the tracks that were pushed on the way can end in other places than KiCad's. Each result passes the same clearance test of the router. Replays of single traces give the same copper as before.
+- Decided: the orchestrator, 2026-12-24, on the owner's order of better routing by hand.
+
+### `D` on one trace of a differential pair drags both
+
+- Lane: 040-router-hand
+- Reason class: cannot exist outside KiCad's own program (an ordered feature)
+- KiCad source: `pcbnew/router/router_tool.cpp` (`InlineDrag`)
+- KiCad does: `D` drags the one trace under the mouse and breaks the gap of the pair.
+- Kelvin does: `D` moves both traces and keeps the gap; `G` drags the one trace.
+- Outputs: the copper after a drag of a pair differs from KiCad's.
+- Decided: the orchestrator, 2026-12-24, on the owner's order of better routing by hand.
+
+### A drag by hand never leaves copper that breaks a rule or opens a net
+
+- Lane: 040-router-hand
+- Reason class: loses or corrupts work
+- KiCad source: `pcbnew/router/pns_shove.cpp` (`SHOVE::ShoveObstacleLine`, `SHOVE::shoveLineToHullSet`, `SHOVE::pushOrShoveVia`), `pcbnew/router/pns_dragger.cpp` (`DRAGGER::FixRoute`)
+- KiCad does: the third attempt to push a line may move its end when no via holds it, also when the end meets a locked track, such as an arc of a tuning pattern. A pushed via may leave the pad that it connects. The drop commits both.
+- Kelvin does: when the mouse rests and before the drop, `is_clean` (`crates/engine/src/router/clean.rs`) compares the dragged copper with the board before the drag. After a new clearance fault or a lost connection, `Router::step_back` (`pns_router/hand.rs`) starts the drag again from the untouched board and halves its way to the last clean place. With no clean place, the drop is refused. The walk to the nearest free place keeps the full clearance, not 0.0005 mm less. `shoved_aside` (`room.rs`) refuses such a push for ribbons and bundles. Mark obstacles mode is unchanged. A via that joins a trace only to a pour is not covered: the router does not hold the pours.
+- Why: the exact port leaves clearance errors and open connections that the user does not see (jetson: 5 errors down to 0.0616 of 0.1 mm, 1 open connection).
+- Test: `drag_refuses_locked_missing_or_blocked_members_without_a_partial_commit` (`crates/engine/src/core/route_drag_tests.rs`).
+- Outputs: a drag can end short of the mouse where KiCad's does not. KiCad's router logs and the replays of single traces give the same copper as before.
+- Decided: 2026-12-24, by the orchestrator.
+
+### Kelvin counts active copies and shares anonymous usage data
+
+- Lane: 026-telemetry
+- Reason class: cannot exist outside KiCad's own program (an ordered feature)
+- KiCad source: `common/app_monitor.cpp` (Sentry, off until the user agrees, with an ID for each user)
+- KiCad does: sends crash reports and events with a random user ID when the user turned data collection on.
+- Kelvin does: sends no crash report and no ID. One count a day says that a copy is in use and cannot be turned off. Usage totals and agent results are shared until the user turns off **Share anonymous usage data** (`usage.share` in `kelvin.json`). Speed, crash counts, autorouter results and setup steps are shared with **Help improve Kelvin** (`usage.improve`), which is on until the user unticks it on the last first-run step or in Preferences.
+- Code: `crates/engine/src/usage.rs`, `crates/app/src/usage.rs`, `site/functions/usage.js`.
+- Outputs: none. No design file changes.
+- Decided: the owner, 2026-12-25.

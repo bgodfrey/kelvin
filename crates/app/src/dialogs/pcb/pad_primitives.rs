@@ -34,7 +34,7 @@ fn point(values: &[i64]) -> Value {
 
 fn entry(text: &str, units: Units) -> Result<Value, String> {
     let words: Vec<&str> = text.split_whitespace().collect();
-    let (kind, rest) = words.split_first().ok_or_else(|| "an entry is empty".to_owned())?;
+    let (kind, rest) = words.split_first().ok_or("an entry is empty")?;
     let wrong = |count: usize| format!("{kind} takes {count} values");
     match *kind {
         "segment" if rest.len() == 5 => {

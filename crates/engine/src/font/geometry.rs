@@ -94,8 +94,8 @@ impl Box2D {
     }
 
     pub fn offset(&mut self, offset: V2) {
-        self.pos.x += offset.x as f64;
-        self.pos.y += offset.y as f64;
+        self.pos.x += f64::from(offset.x);
+        self.pos.y += f64::from(offset.y);
     }
 }
 

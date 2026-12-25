@@ -96,7 +96,7 @@ impl ApiPlugin {
 
     fn read(&mut self, validator: &JsonSchemaValidator) {
         let Ok(text) = fs::read(&self.config_file) else {
-            self.error_message = "could not read plugin configuration file".to_string();
+            self.error_message = "could not read plugin configuration file".to_owned();
             return;
         };
         let json = match serde_json::from_str::<Value>(&strip_comments(&String::from_utf8_lossy(&text))) {
@@ -151,7 +151,7 @@ impl ApiPlugin {
         self.name = string_at(json, "name").map_err(missing)?;
         self.description = string_at(json, "description").map_err(missing)?;
         let runtime = at(json, "runtime").map_err(missing)?;
-        match at(runtime, "type").and_then(|kind| string_of(kind)) {
+        match at(runtime, "type").and_then(string_of) {
             Ok(kind) => {
                 self.runtime = match kind.to_ascii_lowercase().as_str() {
                     "python" => PluginRuntimeType::Python,
@@ -189,7 +189,7 @@ impl ApiPlugin {
             icon_dark: Vec::new(),
         };
         if let Some(Value::Array(args)) = json.get("args") {
-            action.args = args.iter().filter_map(|arg| arg.as_str().map(str::to_string)).collect();
+            action.args = args.iter().filter_map(|arg| arg.as_str().map(str::to_owned)).collect();
         }
         if let Some(Value::Array(scopes)) = json.get("scopes") {
             action.scopes = scopes.iter().filter_map(|scope| scope.as_str().map(PluginActionScope::from_name)).collect();
@@ -223,7 +223,7 @@ fn at<'a>(json: &'a Value, key: &str) -> Result<&'a Value, String> {
 }
 
 fn string_of(value: &Value) -> Result<String, String> {
-    value.as_str().map(str::to_string).ok_or_else(|| format!("[json.exception.type_error.302] type must be string, but is {}", type_name(value)))
+    value.as_str().map(str::to_owned).ok_or_else(|| format!("[json.exception.type_error.302] type must be string, but is {}", type_name(value)))
 }
 
 fn string_at(json: &Value, key: &str) -> Result<String, String> {

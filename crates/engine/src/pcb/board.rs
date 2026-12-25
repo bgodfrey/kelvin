@@ -121,7 +121,31 @@ impl Default for Board {
     }
 }
 
+pub(crate) fn indices<T>(items: &[T]) -> std::ops::Range<u32> {
+    0..items.len() as u32
+}
+
 impl Board {
+    pub fn track(&self, index: u32) -> &BoardTrack {
+        &self.tracks[index as usize]
+    }
+
+    pub fn drawing(&self, index: u32) -> &Drawing {
+        &self.drawings[index as usize]
+    }
+
+    pub fn zone(&self, index: u32) -> &Shared<Zone> {
+        &self.zones[index as usize]
+    }
+
+    pub fn footprint(&self, index: u32) -> &Shared<Footprint> {
+        &self.footprints[index as usize]
+    }
+
+    pub fn pad(&self, footprint: u32, pad: u32) -> &super::pad::Pad {
+        &self.footprint(footprint).pads[pad as usize]
+    }
+
     pub fn is_layer_enabled(&self, layer: PcbLayerId) -> bool {
         self.enabled_layers.contains(layer)
     }
@@ -266,7 +290,7 @@ struct ParsedLayer {
 
 impl Parser<'_> {
     pub fn parse_board_file(&mut self, board: Board, piece_bytes: usize) -> Result<Board> {
-        self.net_index = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
+        self.net_index = (0..).zip(board.nets.iter()).map(|(code, name)| (name.clone(), code)).collect();
         self.board = Some(board);
         let result = self.parse_board_unchecked(piece_bytes);
         if self.too_recent {

@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 common/netclass.cpp and include/netclass.h (the board parameters of a net class).
 
+use std::borrow::Cow;
+
 use crate::libeval::units::wild_compare_string;
 use crate::settings::color4d::Color4d;
 
@@ -142,11 +144,11 @@ impl NetClass {
     }
 
     pub fn name(&self) -> String {
-        if self.constituents.len() == 1 { self.name.clone() } else { self.constituents.join(",") }
+        self.shared_name().into_owned()
     }
 
-    pub fn is_named(&self, name: &str) -> bool {
-        if self.constituents.len() == 1 { self.name == name } else { self.name() == name }
+    pub fn shared_name(&self) -> Cow<'_, str> {
+        if self.constituents.len() == 1 { Cow::Borrowed(&self.name) } else { Cow::Owned(self.constituents.join(",")) }
     }
 
     pub fn human_readable_name(&self) -> String {
@@ -198,6 +200,18 @@ impl NetClass {
             self.tuning_profile = nc.tuning_profile.clone();
             self.tuning_profile_parent = parent;
         }
+    }
+
+    fn sets(&self, default: &NetClass, own: &Param, usual: &Param) -> bool {
+        !self.is_default() && own.has() && own.parent != default.name && own.value != usual.value
+    }
+
+    pub fn sets_track_width_only(&self, default: &NetClass) -> bool {
+        self.sets(default, &self.track_width, &default.track_width) && !self.sets_pair_sizes(default)
+    }
+
+    pub fn sets_pair_sizes(&self, default: &NetClass) -> bool {
+        self.sets(default, &self.diff_pair_width, &default.diff_pair_width) || self.sets(default, &self.diff_pair_gap, &default.diff_pair_gap)
     }
 
     pub fn add_missing_defaults(&mut self, default: &NetClass) -> bool {

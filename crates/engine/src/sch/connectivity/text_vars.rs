@@ -44,7 +44,7 @@ pub fn lib_symbol_text(lib: &LibSymbol, text: &str, depth: i32) -> String {
     resolve_text_vars(text, Some(&resolver), &mut depth)
 }
 
-impl<'a> Design<'a> {
+impl Design<'_> {
     pub fn field_shown_text(&self, text: &str, sheet: usize) -> String {
         restore_escaped_markers(&self.path_text(text, sheet, 0))
     }
@@ -114,7 +114,7 @@ impl<'a> Design<'a> {
             if same_no_case(token, &name) {
                 *token = if field.id == FieldId::Reference {
                     self.symbol_ref(screen, symbol, sheet, true)
-                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(&name)) {
+                } else if let Some(value) = field_variant.and_then(|variant| variant.fields.get(name.as_ref())) {
                     value.clone()
                 } else {
                     self.symbol_text(screen, symbol, &field.text.text, sheet, depth + 1)
@@ -199,7 +199,7 @@ impl<'a> Design<'a> {
             Some(item) => item
                 .fields
                 .iter()
-                .map(|f| (if f.id.is_mandatory() { f.id.canonical_name().to_uppercase() } else { f.display_name() }, f.text.text.clone()))
+                .map(|f| (if f.id.is_mandatory() { f.id.canonical_name().to_uppercase() } else { f.display_name().into_owned() }, f.text.text.clone()))
                 .collect(),
             None => {
                 let info = &self.sheets[sheet];

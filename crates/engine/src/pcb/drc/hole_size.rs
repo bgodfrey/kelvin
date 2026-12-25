@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_hole_size.cpp.
 
+use crate::pcb::board::indices;
 use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::{DrcConstraintType, Severity};
 use crate::properties::ItemRef;
@@ -13,9 +14,9 @@ use super::provider::DrcRun;
 pub fn run(run: &mut DrcRun) -> bool {
     let board = run.board.board;
     if !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) {
-        let footprints: Vec<u32> = (0..board.footprints.len() as u32).collect();
+        let footprints: Vec<u32> = indices(&board.footprints).collect();
         run.for_each_unit(&footprints, |run, &footprint| {
-            for pad in 0..board.footprints[footprint as usize].pads.len() as u32 {
+            for pad in indices(&board.footprint(footprint).pads) {
                 let item = ItemId::Pad { footprint, pad };
                 if !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) && run.engine.examines_item(item.uuid(board)) {
                     check_pad_hole(run, item);
@@ -24,7 +25,7 @@ pub fn run(run: &mut DrcRun) -> bool {
         });
     }
     if !run.is_error_limit_exceeded(DrcCode::MicroviaDrillOutOfRange) || !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) {
-        let tracks: Vec<u32> = (0..board.tracks.len() as u32).collect();
+        let tracks: Vec<u32> = indices(&board.tracks).collect();
         run.for_each_unit(&tracks, |run, &index| {
             let item = ItemId::Track(index);
             let ItemRef::Via(via) = item.view(board) else { return };
@@ -88,9 +89,9 @@ fn check_pad_hole(run: &mut DrcRun, item: ItemId) {
         if constraint.parent_rule.is_some_and(|rule| run.engine.rules[rule].is_implicit()) {
             name = "board setup constraints".to_string();
         }
-        violation.set_error_detail(&run.format_msg("(%s min hole %s; actual %s)", &name, constraint_value as f64, hole_minor as f64));
+        violation.set_error_detail(&run.format_msg("(%s min hole %s; actual %s)", &name, f64::from(constraint_value), f64::from(hole_minor)));
     } else {
-        violation.set_error_detail(&run.format_msg("(%s max hole %s; actual %s)", &name, constraint_value as f64, hole_major as f64));
+        violation.set_error_detail(&run.format_msg("(%s max hole %s; actual %s)", &name, f64::from(constraint_value), f64::from(hole_major)));
     }
     violation.rule = run.violating_rule(&constraint);
     run.report_violation(violation);

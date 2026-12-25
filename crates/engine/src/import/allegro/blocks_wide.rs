@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_io/allegro/convert/allegro_parser.cpp: ParseBlock_0x03, 0x0C, 0x1C, 0x2D, 0x30 and 0x36.
 
+use crate::io_error::IoError;
 use super::block_types::*;
 use super::blocks::{decode_pad_type, layer_key_next, text_properties, BlockParser, Parsed, V172, V174};
 use super::stream::{alt_hex, R};
@@ -27,7 +28,7 @@ impl BlockParser<'_, '_> {
             0x6C => {
                 let count = s.read_u32()?;
                 if count > 1_000_000 {
-                    return Err(format!("Block 0x03 subtype 0x6C entry count {count} exceeds limit at offset {}", alt_hex(s.position() as u64, 10)));
+                    return Err(IoError::new(format!("Block 0x03 subtype 0x6C entry count {count} exceeds limit at offset {}", alt_hex(s.position() as u64, 10))));
                 }
                 s.skip_u32(count as usize)?;
                 Substruct::Other
@@ -45,7 +46,7 @@ impl BlockParser<'_, '_> {
             _ => match size {
                 4 => Substruct::Word(s.read_u32()?),
                 8 => Substruct::Pair([s.read_u32()?, s.read_u32()?]),
-                _ => return Err(format!("Unknown substruct type {} with size {size}", alt_hex(u64::from(sub_type), 2))),
+                _ => return Err(IoError::new(format!("Unknown substruct type {} with size {size}", alt_hex(u64::from(sub_type), 2)))),
             },
         };
         self.block(0x03, offset, key, next, Data::Field(Field { hdr1, sub_type, hdr2, size, substruct }))
@@ -274,10 +275,10 @@ impl BlockParser<'_, '_> {
         self.skip_if(V174, 1)?;
         let s = &mut *self.stream;
         if num_items > 1_000_000 {
-            return Err(format!("Block 0x36 item count {num_items} exceeds limit at offset {}", alt_hex(s.position() as u64, 10)));
+            return Err(IoError::new(format!("Block 0x36 item count {num_items} exceeds limit at offset {}", alt_hex(s.position() as u64, 10))));
         }
         if count > num_items {
-            return Err(format!("Block 0x36 filled count {count} exceeds capacity {num_items} at offset {}", alt_hex(s.position() as u64, 10)));
+            return Err(IoError::new(format!("Block 0x36 filled count {count} exceeds capacity {num_items} at offset {}", alt_hex(s.position() as u64, 10))));
         }
         let mut font_defs = Vec::new();
         for index in 0..num_items {
@@ -344,7 +345,7 @@ impl BlockParser<'_, '_> {
                     }
                 }
                 0x12 => s.skip(1052)?,
-                _ => return Err(format!("Unknown substruct type {} in block 0x36", alt_hex(u64::from(code), 2))),
+                _ => return Err(IoError::new(format!("Unknown substruct type {} in block 0x36", alt_hex(u64::from(code), 2)))),
             }
         }
         self.block(0x36, offset, key, next, Data::DefTable(DefTable { code, font_defs }))

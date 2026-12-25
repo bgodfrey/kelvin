@@ -149,7 +149,7 @@ pub fn archive(src_dir: &Path, dest_file: &Path, verbose: bool, include_extra: b
     }
     written.map_err(|error| ArchiveError::Create { path: dest_file.to_path_buf(), error })?;
     if verbose {
-        let compressed = std::fs::metadata(dest_file).map(|meta| meta.len()).unwrap_or(0);
+        let compressed = std::fs::metadata(dest_file).map_or(0, |meta| meta.len());
         reports.push(Report::Info(format!(
             "Zip archive '{}' created ({} uncompressed, {} compressed).",
             dest_file.display(),

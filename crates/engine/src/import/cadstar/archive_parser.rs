@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::io_error::IoError;
 use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -907,7 +908,7 @@ pub fn parse_all_child_points(node: &XNode, ctx: &mut ParserContext, test_all_ch
         }
     }
     if expected_num_points != UNDEFINED_VALUE && points.len() as i64 != expected_num_points {
-        return Err(IoError(format!(
+        return Err(IoError::new(format!(
             "Unexpected number of points in '{}'. Found {} but expected {}.",
             node.name,
             points.len(),

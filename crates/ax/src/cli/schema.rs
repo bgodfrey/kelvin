@@ -22,7 +22,7 @@ fn mismatch(name: &str, expected: &str) -> Failure {
 }
 
 fn tokens(arg: &Arg, name: &str, value: &Value) -> Result<Vec<String>, Failure> {
-    let flag = arg.names.iter().rev().find(|n| n.starts_with("--")).map_or_else(String::new, |n| (*n).to_string());
+    let flag = arg.names.iter().rev().find(|n| n.starts_with("--")).map_or_else(String::new, |n| (*n).to_owned());
     let one = |text: String| Ok(vec![flag.clone(), text]);
     match (&arg.kind, value) {
         (Kind::Flag, Value::Bool(set)) => Ok(if *set { vec![flag] } else { Vec::new() }),
@@ -40,7 +40,7 @@ fn tokens(arg: &Arg, name: &str, value: &Value) -> Result<Vec<String>, Failure> 
         (Kind::Float(_), _) => Err(mismatch(name, "a number")),
         (Kind::List, Value::Array(items)) => items
             .iter()
-            .map(|item| item.as_str().map(|text| vec![flag.clone(), text.to_string()]).ok_or_else(|| mismatch(name, "a list of strings")))
+            .map(|item| item.as_str().map(|text| vec![flag.clone(), text.to_owned()]).ok_or_else(|| mismatch(name, "a list of strings")))
             .collect::<Result<Vec<_>, _>>()
             .map(|pairs| pairs.concat()),
         (Kind::List, _) => Err(mismatch(name, "a list of strings")),
@@ -61,8 +61,8 @@ pub fn argv_from_json(path: &[&str], arguments: &Value) -> Result<Vec<String>, F
     if let Some(unknown) = object.keys().find(|key| !listed.iter().any(|arg| &property_name(arg) == *key)) {
         return Err(Failure::new(ERR_ARGS, &format!("Unknown argument: {unknown}")));
     }
-    let mut argv = vec![PROGRAM_NAME.to_string()];
-    argv.extend(path.iter().map(|word| (*word).to_string()));
+    let mut argv = vec![PROGRAM_NAME.to_owned()];
+    argv.extend(path.iter().map(|word| (*word).to_owned()));
     let mut positional = Vec::new();
     for arg in listed {
         let name = property_name(arg);

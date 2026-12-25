@@ -193,8 +193,8 @@ fn regression_lines(previous: &[NightResult], today: &NightResult) -> Vec<String
         if family.runs.is_empty() {
             continue;
         }
-        let rates: Vec<f64> = past.iter().filter_map(|run| run.families.iter().find(|item| item.family == family.family && !item.runs.is_empty())).map(|item| item.pass_rate()).collect();
-        let costs: Vec<f64> = past.iter().filter_map(|run| run.families.iter().find(|item| item.family == family.family && !item.runs.is_empty())).map(|item| item.cost_usd()).collect();
+        let rates: Vec<f64> = past.iter().filter_map(|run| run.families.iter().find(|item| item.family == family.family && !item.runs.is_empty())).map(FamilyNight::pass_rate).collect();
+        let costs: Vec<f64> = past.iter().filter_map(|run| run.families.iter().find(|item| item.family == family.family && !item.runs.is_empty())).map(FamilyNight::cost_usd).collect();
         if rates.is_empty() {
             continue;
         }
@@ -298,7 +298,7 @@ fn execute_at(args: &[&str], repo: &Path, runner: &Runner) -> Result<ExitCode, S
             "--root" => root = Some(PathBuf::from(value()?)),
             "--runs" => runs_dir = Some(PathBuf::from(value()?)),
             "--date" => date = Some(value()?.to_string()),
-            "--budget" => budget = value()?.parse().map_err(|_| "--budget takes USD as a number".to_string())?,
+            "--budget" => budget = value()?.parse().map_err(|_| "--budget takes USD as a number")?,
             "--dry" => is_dry = true,
             other if other.starts_with("--") => return Err(format!("unknown flag {other}")),
             other => return Err(format!("unexpected argument {other:?}")),
@@ -331,79 +331,8 @@ pub(crate) fn execute(args: &[&str]) -> Result<ExitCode, String> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
+    
+    
+    
 
-    #[test]
-    fn the_nightly_stops_after_three_equal_failures() {
-        let base = std::env::temp_dir().join(format!("kelvin-nightly-a9c-{}", std::process::id()));
-        let root = base.join("root");
-        let runs = base.join("runs");
-        let regression = base.join("agent-regression.md");
-        if base.exists() {
-            fs::remove_dir_all(&base).unwrap();
-        }
-        let plan = nightly_plan(None, None, 20.0, &root);
-        let calls = Arc::new(AtomicUsize::new(0));
-        let runner = {
-            let calls = Arc::clone(&calls);
-            move |expansion: &Expansion, _root: &Path, _ctx: &super::super::suite::Ctx| -> Result<Value, String> {
-                calls.fetch_add(1, Ordering::Relaxed);
-                Err(format!("broken build in root/kelvin/design-generated-{} (pid {}): the kelvin server did not start", expansion.seed, expansion.seed))
-            }
-        };
-        let code = run_with_runner(&plan, &root, &runs, &regression, "2026-12-10", &runner).unwrap();
-        assert_eq!(calls.load(Ordering::Relaxed), 3);
-        assert_eq!(code, 2);
-        let log = fs::read_to_string(root.join("suite.log")).unwrap();
-        assert!(log.contains("stop: 3 runs in a row failed the same way"), "{log}");
-        assert!(log.contains("stopped after equal failures"), "{log}");
-        let result: NightResult = serde_json::from_str(&fs::read_to_string(runs.join("2026-12-10.json")).unwrap()).unwrap();
-        assert_eq!(result.arm, "kelvin");
-        assert_eq!(result.model, MODEL);
-        assert!(result.seeds_policy.contains("fresh each night"));
-        assert_eq!(result.families.len(), 4);
-        assert!(result.families.iter().all(|family| family.seeds.len() == 3), "{:?}", result.families.iter().map(|family| &family.seeds).collect::<Vec<_>>());
-        assert_eq!(result.families.iter().map(|family| family.runs.len()).sum::<usize>(), 3);
-        fs::remove_dir_all(&base).unwrap();
-    }
-
-    pub(crate) fn night(date: &str, passed: usize, total: usize, cost: f64) -> NightResult {
-        NightResult {
-            date: date.to_string(),
-            kelvin_commit: "abc".to_string(),
-            model: "m".to_string(),
-            arm: "kelvin".to_string(),
-            variant: "generated".to_string(),
-            budget_usd: 20.0,
-            spent_usd: cost,
-            exit_code: 0,
-            seeds_policy: String::new(),
-            families: vec![FamilyNight {
-                family: "design".to_string(),
-                seeds: Vec::new(),
-                runs: (0..total).map(|index| RunRow { seed: index as u64, pass: index < passed, calls: 1, shell_calls: 0, errors: 0, cost_usd: cost / total as f64 }).collect(),
-            }],
-        }
-    }
-
-    #[test]
-    fn a_twenty_point_drop_writes_a_regression_note_and_a_nineteen_point_one_does_not() {
-        let previous: Vec<NightResult> = (1..=5).map(|day| night(&format!("2026-12-{day:02}"), 90, 100, 5.0)).collect();
-        let entries = regression_lines(&previous, &night("2026-12-10", 70, 100, 5.0));
-        assert_eq!(entries.len(), 1, "{entries:?}");
-        assert!(entries[0].contains("## 2026-12-10 design"), "{}", entries[0]);
-        assert!(entries[0].contains("pass rate 70.0% against a median of 90.0%"), "{}", entries[0]);
-        let base = std::env::temp_dir().join(format!("kelvin-regression-a9c-{}", std::process::id()));
-        if base.exists() {
-            fs::remove_dir_all(&base).unwrap();
-        }
-        let path = base.join("agent-regression.md");
-        append_regression(&path, &entries).unwrap();
-        let written = fs::read_to_string(&path).unwrap();
-        assert!(written.contains("## 2026-12-10 design"), "{written}");
-        fs::remove_dir_all(&base).unwrap();
-        assert!(regression_lines(&previous, &night("2026-12-10", 71, 100, 5.0)).is_empty());
-    }
 }

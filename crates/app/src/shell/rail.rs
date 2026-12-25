@@ -156,7 +156,7 @@ fn corners(s: &State, frame: &Frame) -> El {
                 .help("Grid")
                 .on_press(|s: &mut State| super::palette::menu::toggle_grid(s, "status-grid"))
                 .on_secondary_press(|s: &mut State, _, _| super::palette::menu::toggle_grid(s, "status-grid"))
-                .child(text(s.tr("Grid").to_owned()).font(ty::LABEL).color(c.ink_muted))
+                .child(text(s.tr("Grid")).font(ty::LABEL).color(c.ink_muted))
                 .child(text(value).font(ty::FIGURE).color(c.ink))
                 .child(icon(&icons::CHEVRON_DOWN, 10.0).color(c.ink_muted)),
         );
@@ -164,7 +164,7 @@ fn corners(s: &State, frame: &Frame) -> El {
             left.push(text(hud::cursor_sizing(s)).live_text(&s.cursor).font(ty::MONO).color(c.ink_muted).key("rail-cursor"));
         }
         let fit = s.action_name(Action::ZoomFitObjects);
-        right.push(icon_button(c, "status-fit".into(), &icons::ZOOM_FIT, space::ICON_BUTTON, false).label(fit.clone()).help(fit).help_keys(s.keymap.caps(Action::ZoomFitObjects)).on_press(|s: &mut State| s.run(Action::ZoomFitObjects)));
+        right.push(icon_button(c, "status-fit".into(), &icons::ZOOM_FIT, space::ICON_BUTTON, false).label(&fit).help(fit).help_keys(s.keymap.caps(Action::ZoomFitObjects)).on_press(|s: &mut State| s.run(Action::ZoomFitObjects)));
         right.push(
             chip("status-zoom", open("status-zoom"))
                 .label("Zoom, choose level")
@@ -330,7 +330,7 @@ pub fn view(s: &State, frame: &Frame) -> El {
         );
     }
     if let Some(words) = restored {
-        items.push(mark(text(words.to_owned()).font(ty::LABEL_STRONG).color(c.ink), true, c)
+        items.push(mark(text(words).font(ty::LABEL_STRONG).color(c.ink), true, c)
             .key("gerber-restored").transition(motion::fade(motion::FAST, motion::FAST_EXIT)));
     }
     if let Some(words) = measure {
@@ -346,7 +346,7 @@ pub fn view(s: &State, frame: &Frame) -> El {
         let layer = row().gap(step::S2)
             .items_center()
             .child(el().size(SWATCH, SWATCH).radius(radius::MARK).fill(s.layer_color(s.doc.active_layer)).motion(motion::AT_ONCE))
-            .child(text(active.clone()).font(ty::LABEL).color(c.ink));
+            .child(text(active).font(ty::LABEL).color(c.ink));
         items.push(mark(layer, lit(s, Field::Layer), c).key("status-layer")
             .cursor(Cursor::Pointer).role("button").focusable(true).label("Choose routing layers")
             .on_press(|s: &mut State| s.run(Action::RouteLayerPair)));
@@ -357,7 +357,7 @@ pub fn view(s: &State, frame: &Frame) -> El {
         }
     }
     if let Some(words) = tool_words && has(tool_slot) {
-        items.push(crate::shell::chrome::cut(text(words.clone()).font(ty::LABEL).color(c.ink_muted), &words, crate::shell::chrome::Cut::Tail).max_w(TOOL_MAX_W).min_w(0.0).shrink().key("rail-tool"));
+        items.push(crate::shell::chrome::cut(text(&words).font(ty::LABEL).color(c.ink_muted), &words, crate::shell::chrome::Cut::Tail).max_w(TOOL_MAX_W).min_w(0.0).shrink().key("rail-tool"));
     }
     items.push(spacer());
     if canvas {
@@ -417,9 +417,9 @@ pub fn view(s: &State, frame: &Frame) -> El {
             .on_press(|s: &mut State| {
                 s.ui.feedback.history_open = !s.ui.feedback.history_open;
             })
-            .child(crate::shell::chrome::cut(text(shown_label.clone()).font(ty::LABEL).color(c.ink), &shown_label, crate::shell::chrome::Cut::Tail).max_w(ACTION_MAX_W));
+            .child(crate::shell::chrome::cut(text(&shown_label).font(ty::LABEL).color(c.ink), &shown_label, crate::shell::chrome::Cut::Tail).max_w(ACTION_MAX_W));
         if has(Slot::Author) {
-            slot = slot.child(text(author.clone()).font(ty::LABEL).color(c.ink_muted));
+            slot = slot.child(text(author).font(ty::LABEL).color(c.ink_muted));
         }
         if has(Slot::UndoCaps) {
             slot = slot.child(caps(c, &undo_caps));

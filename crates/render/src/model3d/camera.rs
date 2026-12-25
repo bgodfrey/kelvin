@@ -3,7 +3,7 @@
 
 use std::f32::consts::PI;
 
-use super::glm::{self, Mat4, Quat, Vec3, IDENTITY};
+use super::glm::{self, IDENTITY, Mat4, Quat, Vec3};
 
 const DEFAULT_MIN_ZOOM: f32 = 0.020;
 pub const DEFAULT_MAX_ZOOM: f32 = 2.0;
@@ -49,6 +49,7 @@ pub struct CameraFrustum {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackBall {
     pub projection_type: ProjectionType,
+    pub perspective_angle: f32,
     pub interpolation_mode: CameraInterpolation,
     pub window_size: [i32; 2],
     pub last_position: [i32; 2],
@@ -120,23 +121,23 @@ fn trackball(p1x: f64, p1y: f64, p2x: f64, p2y: f64) -> [f64; 4] {
     if p1x == p2x && p1y == p2y {
         return [0.0, 0.0, 0.0, 1.0];
     }
-    let p1 = [p1x, p1y, tb_project_to_sphere(TRACKBALLSIZE, p1x, p1y)];
-    let p2 = [p2x, p2y, tb_project_to_sphere(TRACKBALLSIZE, p2x, p2y)];
-    let a = [p2[1] * p1[2] - p2[2] * p1[1], p2[2] * p1[0] - p2[0] * p1[2], p2[0] * p1[1] - p2[1] * p1[0]];
-    let d = [p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]];
-    let t = ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / (2.0 * TRACKBALLSIZE)).clamp(-1.0, 1.0);
+    let [p1_x, p1_y, p1_z] = [p1x, p1y, tb_project_to_sphere(TRACKBALLSIZE, p1x, p1y)];
+    let [p2_x, p2_y, p2_z] = [p2x, p2y, tb_project_to_sphere(TRACKBALLSIZE, p2x, p2y)];
+    let [ax, ay, az] = [p2_y * p1_z - p2_z * p1_y, p2_z * p1_x - p2_x * p1_z, p2_x * p1_y - p2_y * p1_x];
+    let [dx, dy, dz] = [p1_x - p2_x, p1_y - p2_y, p1_z - p2_z];
+    let t = ((dx * dx + dy * dy + dz * dz).sqrt() / (2.0 * TRACKBALLSIZE)).clamp(-1.0, 1.0);
     let phi = 2.0 * t.asin();
-    let length = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let length = (ax * ax + ay * ay + az * az).sqrt();
     let factor = f64::from(1.0f32) / length;
     let sin = (phi / 2.0).sin();
-    [a[0] * factor * sin, a[1] * factor * sin, a[2] * factor * sin, (phi / 2.0).cos()]
+    [ax * factor * sin, ay * factor * sin, az * factor * sin, (phi / 2.0).cos()]
 }
 
-fn build_rotmatrix(q: [f64; 4]) -> Mat4 {
+fn build_rotmatrix([qx, qy, qz, qw]: [f64; 4]) -> Mat4 {
     [
-        [(1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2])) as f32, (2.0 * (q[0] * q[1] - q[2] * q[3])) as f32, (2.0 * (q[2] * q[0] + q[1] * q[3])) as f32, 0.0],
-        [(2.0 * (q[0] * q[1] + q[2] * q[3])) as f32, (1.0 - 2.0 * (q[2] * q[2] + q[0] * q[0])) as f32, (2.0 * (q[1] * q[2] - q[0] * q[3])) as f32, 0.0],
-        [(2.0 * (q[2] * q[0] - q[1] * q[3])) as f32, (2.0 * (q[1] * q[2] + q[0] * q[3])) as f32, (1.0 - 2.0 * (q[1] * q[1] + q[0] * q[0])) as f32, 0.0],
+        [(1.0 - 2.0 * (qy * qy + qz * qz)) as f32, (2.0 * (qx * qy - qz * qw)) as f32, (2.0 * (qz * qx + qy * qw)) as f32, 0.0],
+        [(2.0 * (qx * qy + qz * qw)) as f32, (1.0 - 2.0 * (qz * qz + qx * qx)) as f32, (2.0 * (qy * qz - qx * qw)) as f32, 0.0],
+        [(2.0 * (qz * qx - qy * qw)) as f32, (2.0 * (qy * qz + qx * qw)) as f32, (1.0 - 2.0 * (qy * qy + qx * qx)) as f32, 0.0],
         [0.0, 0.0, 0.0, 1.0],
     ]
 }
@@ -145,6 +146,7 @@ impl TrackBall {
     pub fn new(initial_distance: f32) -> TrackBall {
         let mut camera = TrackBall {
             projection_type: ProjectionType::Perspective,
+            perspective_angle: 45.0,
             interpolation_mode: CameraInterpolation::Bezier,
             window_size: [0, 0],
             last_position: [0, 0],
@@ -277,19 +279,19 @@ impl TrackBall {
         inside.then(|| self.make_ray(window_pos))
     }
 
-    pub fn make_ray(&self, window_pos: [i32; 2]) -> (Vec3, Vec3) {
+    pub fn make_ray(&self, [window_pos_x, window_pos_y]: [i32; 2]) -> (Vec3, Vec3) {
         let nc = glm::sub(self.pos, glm::scale(self.dir, self.frustum.near_d));
-        let origin = glm::add(glm::add(nc, self.up_ny(window_pos[1])), self.right_nx(window_pos[0]));
+        let origin = glm::add(glm::add(nc, self.up_ny(window_pos_y)), self.right_nx(window_pos_x));
         self.direction_from(origin)
     }
 
-    pub fn make_ray_f(&self, window_pos: [f32; 2]) -> (Vec3, Vec3) {
-        let floor = [window_pos[0].floor(), window_pos[1].floor()];
-        let relative = [window_pos[0] - floor[0], window_pos[1] - floor[1]];
-        let (ix, iy) = (floor[0] as i32, floor[1] as i32);
+    pub fn make_ray_f(&self, [window_pos_x, window_pos_y]: [f32; 2]) -> (Vec3, Vec3) {
+        let [floor_x, floor_y] = [window_pos_x.floor(), window_pos_y.floor()];
+        let [relative_x, relative_y] = [window_pos_x - floor_x, window_pos_y - floor_y];
+        let (ix, iy) = (floor_x as i32, floor_y as i32);
         let up_plus_right = glm::add(
-            glm::add(glm::add(glm::scale(self.up_ny(iy), 1.0 - relative[1]), glm::scale(self.up_ny(iy + 1), relative[1])), glm::scale(self.right_nx(ix), 1.0 - relative[0])),
-            glm::scale(self.right_nx(ix + 1), relative[0]),
+            glm::add(glm::add(glm::scale(self.up_ny(iy), 1.0 - relative_y), glm::scale(self.up_ny(iy + 1), relative_y)), glm::scale(self.right_nx(ix), 1.0 - relative_x)),
+            glm::scale(self.right_nx(ix + 1), relative_x),
         );
         let nc = glm::sub(self.pos, glm::scale(self.dir, self.frustum.near_d));
         self.direction_from(glm::add(up_plus_right, nc))
@@ -374,7 +376,7 @@ impl TrackBall {
         match self.projection_type {
             ProjectionType::Perspective => {
                 self.frustum.near_d = 0.10;
-                self.frustum.angle = 45.0;
+                self.frustum.angle = self.perspective_angle;
                 self.projection_matrix =
                     glm::perspective(self.frustum.angle.to_radians(), self.frustum.ratio, self.frustum.near_d, self.frustum.far_d);
                 self.frustum.tang = (self.frustum.angle.to_radians() * 0.5).tan();
@@ -555,17 +557,17 @@ impl TrackBall {
         self.orbit(self.last_position.map(f64::from), new_mouse_position.map(f64::from));
     }
 
-    pub fn orbit(&mut self, from: [f64; 2], to: [f64; 2]) {
+    pub fn orbit(&mut self, from: [f64; 2], [to_x, to_y]: [f64; 2]) {
         self.parameters_changed = true;
         let [w, h] = self.window_size.map(f64::from);
-        let spin_quat = trackball((2.0 * from[0] - w) / w, (h - 2.0 * from[1]) / h, (2.0 * to[0] - w) / w, (h - 2.0 * to[1]) / h);
+        let spin_quat = trackball((2.0 * from[0] - w) / w, (h - 2.0 * from[1]) / h, (2.0 * to_x - w) / w, (h - 2.0 * to_y) / h);
         self.rotation_matrix = glm::mul(&build_rotmatrix(spin_quat), &self.rotation_matrix);
         self.update_view_matrix();
         self.update_frustum();
     }
 
-    pub fn pan_mouse(&mut self, new_mouse_position: [i32; 2]) {
-        self.pan_pixels([(new_mouse_position[0] - self.last_position[0]) as f32, (new_mouse_position[1] - self.last_position[1]) as f32]);
+    pub fn pan_mouse(&mut self, [new_mouse_position_x, new_mouse_position_y]: [i32; 2]) {
+        self.pan_pixels([(new_mouse_position_x - self.last_position[0]) as f32, (new_mouse_position_y - self.last_position[1]) as f32]);
     }
 
     pub fn pan_pixels(&mut self, [dx, dy]: [f32; 2]) {

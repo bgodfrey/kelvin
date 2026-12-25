@@ -1,13 +1,17 @@
+use std::sync::Arc;
+
 use serde::Serialize;
 
 use crate::core::Engine;
 use crate::geom::box2::Box2I;
 use crate::pcb::board::Board;
+use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::drc::describe::track_length;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::drawing_bbox;
 use crate::pcb::layer::{B_CU, EDGE_CUTS, F_CU, Lset};
 use crate::pcb::padstack::PadShape;
+use crate::pcb::shape::Shape;
 use crate::pcb::track::BoardTrack;
 use crate::sch::connectivity::netclass::NetClasses;
 use crate::sch::field::FieldId;
@@ -26,7 +30,7 @@ pub struct Summary {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unsaved: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub checked_library_additions: Vec<String>,
+    pub checked_library_files: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board: Option<BoardFacts>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -67,6 +71,8 @@ pub struct BoardFacts {
     pub file: String,
     pub outline_mm: Option<[f64; 4]>,
     pub size_mm: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area_cm2: Option<f64>,
     pub thickness_mm: f64,
     pub copper: Vec<String>,
     pub parts: usize,
@@ -116,12 +122,14 @@ fn classes(engine: &Engine, board: &Board) -> Vec<ClassRow> {
     let settings = crate::pcb::net_settings::NetSettings::load(engine.project.as_ref().map(|project| &project.file), &board.legacy);
     let row = |class: &crate::pcb::netclass::NetClass| {
         let size = |value: i32| mm(value.into());
+        let mut class = class.clone();
+        class.add_missing_defaults(&settings.default_net_class);
         ClassRow {
             name: class.name(),
             track: size(class.track_width.get()),
             clearance: size(class.clearance.get()),
             via: format!("{}/{}", size(class.via_diameter.get()), size(class.via_drill.get())),
-            pair: if class.diff_pair_width.has() && class.diff_pair_gap.has() { format!("{}/{}", size(class.diff_pair_width.get()), size(class.diff_pair_gap.get())) } else { String::new() },
+            pair: if class.diff_pair_width.get() > 0 && class.diff_pair_gap.get() > 0 { format!("{}/{}", size(class.diff_pair_width.get()), size(class.diff_pair_gap.get())) } else { String::new() },
         }
     };
     std::iter::once(&settings.default_net_class).chain(settings.net_classes.values()).map(row).collect()
@@ -129,7 +137,7 @@ fn classes(engine: &Engine, board: &Board) -> Vec<ClassRow> {
 
 fn reference_ranges(board: &Board) -> String {
     let mut ranges: std::collections::BTreeMap<String, (u64, u64)> = std::collections::BTreeMap::new();
-    for footprint in board.footprints.iter() {
+    for footprint in &board.footprints {
         let reference = footprint.reference();
         let digits = reference.len() - reference.trim_end_matches(|c: char| c.is_ascii_digit()).len();
         let (prefix, number) = reference.split_at(reference.len() - digits);
@@ -176,9 +184,9 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
     let cache = engine.ax_cache();
     let board = design.board.as_ref().map(|(path, board)| {
         let copper = board.enabled_layers.and(Lset::all_cu()).cu_stack();
-        let outline = outline(board);
+        let outline = drawn_outline(board);
         let (mut tracks, mut vias) = (0, 0);
-        for track in board.tracks.iter() {
+        for track in &board.tracks {
             match track {
                 BoardTrack::Track(_) => tracks += 1,
                 BoardTrack::Via(_) => vias += 1,
@@ -188,6 +196,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
             file: path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
             outline_mm: outline.map(|o| [mm(o.left().into()), mm(o.top().into()), mm(o.right().into()), mm(o.bottom().into())]),
             size_mm: outline.map(|o| [mm(o.width()), mm(o.height())]),
+            area_cm2: drawn_area_cm2(board),
             thickness_mm: mm(board.design.board_thickness.into()),
             copper: copper.into_iter().map(|layer| layer.standard_name()).collect(),
             parts: board.footprints.len(),
@@ -240,7 +249,7 @@ pub fn summary(engine: &Engine, names: &Names) -> Summary {
         project: engine.project.as_ref().map_or_else(|| design.dir.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), |project| project.name.clone()),
         revision,
         unsaved: unsaved(engine),
-        checked_library_additions: engine.checked_library_additions().unwrap_or_default(),
+        checked_library_files: engine.checked_library_files().unwrap_or_default(),
         board,
         schematic,
         load_errors: engine.load_errors(),
@@ -272,9 +281,25 @@ fn is_power(symbol: &crate::sch::symbol::Symbol) -> bool {
 }
 
 pub fn outline(board: &Board) -> Option<Box2I> {
+    outline_box(board, |_| 0)
+}
+
+fn drawn_area_cm2(board: &Board) -> Option<f64> {
+    let (closed, outlines) = board_polygon_outlines(board, false);
+    closed.then(|| (outlines.area() / 1e10).round() / 1e4).filter(|area| *area > 0.0)
+}
+
+fn drawn_outline(board: &Board) -> Option<Box2I> {
+    outline_box(board, |shape| shape.base.width() / 2)
+}
+
+fn outline_box(board: &Board, stroke: impl Fn(&Shape) -> i32) -> Option<Box2I> {
     let footprint_edges = board.footprints.iter().flat_map(|footprint| footprint.drawings.iter().map(move |drawing| (Some(&**footprint), drawing)));
     let edges = board.drawings.iter().map(|drawing| (None, drawing)).chain(footprint_edges).filter(|(_, drawing)| drawing.layer() == EDGE_CUTS);
-    hull(edges.filter(|(_, drawing)| matches!(drawing, Drawing::Shape(_))).filter_map(|(footprint, drawing)| drawing_bbox(board, footprint, drawing)))
+    hull(edges.filter_map(|(footprint, drawing)| match drawing {
+        Drawing::Shape(shape) => drawing_bbox(board, footprint, drawing).map(|bbox| bbox.inflated_by(-stroke(shape))),
+        _ => None,
+    }))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -359,16 +384,16 @@ pub(super) struct NetStats {
     vias: Vec<usize>,
     length: Vec<f64>,
     unrouted: Vec<usize>,
-    classes: Option<NetClasses>,
+    classes: Option<Arc<NetClasses>>,
     with_class: bool,
 }
 
 impl NetStats {
-    pub(super) fn new(engine: &Engine, board: &Board, fields: &[&str]) -> Self {
+    pub(super) fn new(engine: &Engine, names: &Names, board: &Board, fields: &[&str]) -> Self {
         let count = board.nets.len();
         let size = |field| if fields.contains(&field) { count } else { 0 };
         let with_class = fields.contains(&"class");
-        let classes = engine.project.as_ref().filter(|_| with_class).map(|project| NetClasses::new(&project.file.net_settings(), Default::default()));
+        let classes = engine.project.as_ref().filter(|_| with_class).map(|project| names.net_classes(&project.file.net_settings()));
         let mut stats = Self {
             pads: vec![0; size("pads")],
             tracks: vec![0; size("tracks")],
@@ -386,7 +411,7 @@ impl NetStats {
             }
         }
         if !stats.tracks.is_empty() || !stats.vias.is_empty() || !stats.length.is_empty() {
-            for track in board.tracks.iter() {
+            for track in &board.tracks {
                 match track {
                     BoardTrack::Track(segment) => {
                         if let Some(n) = stats.tracks.get_mut(segment.net as usize) {
@@ -472,11 +497,11 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
     }
     if names.is_net(target) {
         let code = names.net(target)?;
-        let stats = NetStats::new(engine, board, &["class", "tracks", "vias", "length", "unrouted"]);
+        let stats = NetStats::new(engine, names, board, &["class", "tracks", "vias", "length", "unrouted"]);
         let slot = code as usize;
         let mut pads = Vec::new();
         let net = shown_net(board.net_name(code)).into_owned();
-        for footprint in board.footprints.iter() {
+        for footprint in &board.footprints {
             for (index, pad) in footprint.pads.iter().enumerate().filter(|(_, pad)| pad.net == code) {
                 pads.push(PadRow { pad: pad_label(footprint, index), net: net.clone(), x: mm(pad.pos.x.into()), y: mm(pad.pos.y.into()) });
             }
@@ -524,7 +549,7 @@ pub fn inspect(engine: &Engine, names: &Names, target: &str) -> Result<(Inspecte
 fn pad_facts(board: &Board, footprint: usize, index: usize, near: &str) -> (Inspected, Vec<Hint>) {
     let footprint = &board.footprints[footprint];
     let pad = &footprint.pads[index];
-    let layer = pad.padstack.layer_set.seq().into_iter().find(|layer| layer.is_copper()).unwrap_or(F_CU);
+    let layer = pad.padstack.layer_set.seq().find(|layer| layer.is_copper()).unwrap_or(F_CU);
     let size = pad.size(layer);
     let drill = pad.padstack.drill.size.x;
     let facts = PadFacts {

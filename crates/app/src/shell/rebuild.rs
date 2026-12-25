@@ -130,6 +130,7 @@ impl State {
 
     pub(super) fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
         self.finish_edit();
+        tools::route::put_back(self);
         let mut rebuild = None;
         let mut documents = Some(move |s: &mut State| s.refresh_documents(sheets));
         if board != BoardChange::None {
@@ -285,7 +286,7 @@ impl State {
             engine.prepare_board_lookups_later();
         }
         self.read_layer_alphas();
-        self.mark_board(); self.xray_paint();
+        self.mark_board(); self.xray_paint(); self.crosstalk_refresh();
         None
     }
 

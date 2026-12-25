@@ -982,7 +982,7 @@ fn menu_rows(s: &State, items: &'static [Item]) -> Vec<Row> {
             Layouts => rows.extend(super::super::layouts::submenu(s)),
             Plugins => {
                 for (entry, _) in crate::shell::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins) {
-                    rows.push(item_row(s, entry.name.clone(), Target::Plugin(entry.index), None));
+                    rows.push(item_row(s, entry.name, Target::Plugin(entry.index), None));
                 }
             }
             ViewAsPng => rows.push(item_row(s, s.tr("View as PNG...").to_owned(), Target::Command(Action::FootprintExportView), None)),
@@ -1034,7 +1034,4 @@ pub use search::groups;
 mod focus; mod paths; mod languages;
 use {languages::language_rows, super::super::language};
 mod search;
-#[cfg(test)]
-pub(crate) use paths::bar_picks;
 pub(super) use paths::path_of;
-

@@ -38,7 +38,7 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
     let id = v.id;
     let excluded = v.severity == Severity::Exclusion;
     let button = |key: &str, label: &str, pick: CheckPick| {
-        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| pick_now(s, pick.clone())).build(k).key(key.to_owned())
+        Button::new(label).variant(ButtonVariant::Ghost).control_size(ControlSize::Regular).on_press(move |s: &mut State| pick_now(s, pick.clone())).build(k).key(key)
     };
     let first = if excluded { button("checks-include", "Remove exclusion", CheckPick::RemoveExclusion(id)) } else { button("checks-exclude", "Exclude", CheckPick::Exclude(id)) };
     let commented = s.checks.node(id).and_then(|node| node.comment.as_ref()).is_some();
@@ -49,7 +49,7 @@ fn marker_actions(s: &State, v: &Violation, k: &Kit) -> El {
         .control_size(ControlSize::Regular)
         .help("Copy this finding as text")
         .on_press_tx(move |_: &mut State, tx| {
-            tx.copy(copied.clone());
+            tx.copy(&copied);
         })
         .build(k)
         .key("checks-copy");
@@ -72,13 +72,13 @@ fn copy_text(s: &State, v: &Violation) -> String {
 fn heading(v: &Violation, c: &Colors) -> El {
     row().gap(step::S2).items_start()
         .child(el().h(20.0).center().child(severity_mark(v.severity, c)))
-        .child(text(v.rule.clone()).font(ty::BODY_STRONG).color(c.ink).wrap().shrink().min_w(0.0))
+        .child(text(&v.rule).font(ty::BODY_STRONG).color(c.ink).wrap().shrink().min_w(0.0))
 }
 
 fn measurement(actual: &str, limit: &str, bound: &str, c: &Colors) -> El {
     row().key("checks-measure").gap(step::S3).items_center()
         .label(format!("Actual {actual}, {bound} {limit}"))
-        .child(text(actual.to_owned()).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(actual).font(ty::BODY_STRONG).color(c.ink))
         .child(el().w(stroke::HAIRLINE).h(16.0).fill(c.rule))
         .child(text(format!("{limit} {bound}")).font(ty::LABEL).color(c.ink_muted))
 }
@@ -104,7 +104,7 @@ fn objects(v: &Violation, c: &Colors) -> El {
                 s.focus_on_selection();
                 s.ui.by_key = false;
             })
-            .child(cut(text(item.clone()).font(ty::LABEL).color(c.ink), item, Cut::Tail).shrink())
+            .child(cut(text(item).font(ty::LABEL).color(c.ink), item, Cut::Tail).shrink())
     });
     col().key("checks-objects").gap(step::HALF).children(rows)
 }
@@ -112,7 +112,7 @@ fn objects(v: &Violation, c: &Colors) -> El {
 fn place_line(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
     let id = v.id;
     let sheet = match &v.place {
-        Place::Sheet(path) => s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().find(|entry| entry.path == *path)).map(|entry| entry.name.clone()),
+        Place::Sheet(path) => s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().find(|entry| entry.path == *path)).map(|entry| &entry.name),
         Place::Board { .. } => None,
     };
     let at = match &sheet {
@@ -133,7 +133,7 @@ fn place_line(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
     row().gap(step::S2).items_center()
         .child(col().grow(1.0).shrink().min_w(0.0)
             .child(text("Location").font(ty::LABEL).color(c.ink_muted))
-            .child(cut(text(at.clone()).font(ty::FIGURE).color(c.ink), &at, Cut::Tail)))
+            .child(cut(text(&at).font(ty::FIGURE).color(c.ink), &at, Cut::Tail)))
         .child(zoom)
 }
 
@@ -145,7 +145,7 @@ pub(super) fn finding(s: &State, v: &Violation, k: &Kit, c: &Colors) -> El {
     col().key("violation-detail")
         .gap(step::S3)
         .child(heading(v, c))
-        .children((!message.is_empty() && message != v.rule.trim()).then(|| text(message.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap()))
+        .children((!message.is_empty() && message != v.rule.trim()).then(|| text(message).font(ty::LABEL).color(c.ink_muted).wrap()))
         .children(measure.map(|m| measurement(&m.actual, &m.limit, m.bound.word(), c)))
         .children((!v.items.is_empty()).then(|| objects(v, c)))
         .child(place_line(s, v, k, c))

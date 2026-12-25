@@ -27,7 +27,7 @@ impl RTreeElem for i64 {
     type Real = Wrapping<i64>;
 
     fn real(v: i32) -> Wrapping<i64> {
-        Wrapping(v as i64)
+        Wrapping(i64::from(v))
     }
 
     fn half_extent(min: i64, max: i64) -> Wrapping<i64> {
@@ -48,11 +48,11 @@ impl RTreeElem for i32 {
     type Real = f64;
 
     fn real(v: i32) -> f64 {
-        v as f64
+        f64::from(v)
     }
 
     fn half_extent(min: i32, max: i32) -> f64 {
-        (max as f64 - min as f64) * 0.5f32 as f64
+        (f64::from(max) - f64::from(min)) * f64::from(0.5f32)
     }
 
     fn mul(a: f64, b: f64) -> f64 {
@@ -60,7 +60,7 @@ impl RTreeElem for i32 {
     }
 
     fn sphere_volume(sum_of_squares: f64, dims: usize) -> f64 {
-        let unit = unit_sphere_volume(dims) as f64;
+        let unit = f64::from(unit_sphere_volume(dims));
         if dims == 2 {
             sum_of_squares * unit
         } else {
@@ -216,6 +216,10 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     pub fn search(&self, min: [E; N], max: [E; N], mut visitor: impl FnMut(D) -> bool) -> i32 {
+        self.search_boxes(min, max, |id, _, _| visitor(id))
+    }
+
+    pub fn search_boxes(&self, min: [E; N], max: [E; N], mut visitor: impl FnMut(D, &[E; N], &[E; N]) -> bool) -> i32 {
         let rect = Rect { min, max };
         let mut found_count = 0;
         self.search_rec(self.root, &rect, &mut found_count, &mut visitor);
@@ -355,7 +359,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
     }
 
-    fn search_rec(&self, node: usize, rect: &Rect<E, N>, found_count: &mut i32, visitor: &mut impl FnMut(D) -> bool) -> bool {
+    fn search_rec(&self, node: usize, rect: &Rect<E, N>, found_count: &mut i32, visitor: &mut impl FnMut(D, &[E; N], &[E; N]) -> bool) -> bool {
         for b in self.nodes[node].branches() {
             if !overlap(rect, &b.rect) {
                 continue;
@@ -368,7 +372,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
                 }
                 Link::Data(id) => {
                     *found_count += 1;
-                    if !visitor(id) {
+                    if !visitor(id, &b.rect.min, &b.rect.max) {
                         return false;
                     }
                 }

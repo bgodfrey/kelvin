@@ -160,7 +160,7 @@ struct GeoMut<'a> {
 }
 
 fn geo_mut<'a>(item: &'a mut ItemMut) -> GeoMut<'a> {
-    fn pcb<'a>(s: &'a mut crate::pcb::shape::EdaShape) -> GeoMut<'a> {
+    fn pcb(s: &mut crate::pcb::shape::EdaShape) -> GeoMut<'_> {
         let crate::pcb::shape::EdaShape { shape, start, end, corner_radius, stroke, fill, extra, .. } = s;
         let extra = extra.make_mut();
         GeoMut {
@@ -173,7 +173,7 @@ fn geo_mut<'a>(item: &'a mut ItemMut) -> GeoMut<'a> {
             fill: FillMut::Pcb { fill, color: &mut extra.fill_color },
         }
     }
-    fn sch<'a>(s: &'a mut crate::sch::shape::Shape) -> GeoMut<'a> {
+    fn sch(s: &mut crate::sch::shape::Shape) -> GeoMut<'_> {
         GeoMut {
             kind: Kind::sch(s.kind),
             start: &mut s.start,
