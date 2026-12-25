@@ -62,6 +62,10 @@ impl Commits {
         self.active_clients.contains(&commit_key(connection, client))
     }
 
+    pub fn any_active(&self) -> bool {
+        !self.active_clients.is_empty()
+    }
+
     pub fn staged_calls(&self) -> usize {
         self.commits.values().map(|(_, pending)| pending.calls.len() + usize::from(pending.schematic.is_some())).sum()
     }

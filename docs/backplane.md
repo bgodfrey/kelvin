@@ -285,6 +285,20 @@ Simulations by agents (`crates/api/src/sch/sim/`, `kiapi.backplane.sim`; capabil
 - Not there yet: `show`, which runs in the Simulator window (`shown` is false), an open Simulator window does not follow a changed
   workbook, and `Sim.Decomposition`.
 
+Field simulations by agents (`crates/engine/src/pcb/openems/`, `crates/api/src/pcb/openems.rs`, `kiapi.backplane.openems`; capability
+`openems`):
+
+- The fork solves with its own finite-difference (FDTD) code. The port reads the board, builds the same mesh and grid, solves on the CPU, and
+  writes the S-parameters, a CSXCAD file for openEMS and a Touchstone file. The settings are the `.kicad_ems` file beside the board.
+- Planes are solved side by side with rayon. Every operation stays in the fork's order and precision, so the thread count changes nothing.
+- Compared with bp.17.3 on 13 boards (two made for this, three from KiCad, seven real projects, one with no copper), 280 answers and files:
+  every number is the same to the last bit. What differs: the wording for a settings file that is not JSON, and `-0.0`, which prost
+  leaves out as a zero.
+- There is no GPU solver: `auto` falls back to the CPU and says so (`fallback`), `gpu` is refused, the device list has the CPU alone.
+- `use_global_solver_settings` gives the defaults: Kelvin has no `openems` settings of the program.
+- A run answers when it is done and other requests wait for it, as in the fork.
+- Not there yet: the window (`OpenOpenEmsFrame`) and with it curves, waveforms and the field picture.
+
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):
 

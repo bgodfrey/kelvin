@@ -50,6 +50,7 @@ pub mod model3d;
 pub mod net_settings;
 pub mod netclass;
 pub mod netlist_reader;
+pub mod openems;
 pub mod out;
 pub mod overbar;
 pub mod pad;

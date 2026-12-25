@@ -43,10 +43,6 @@ pub struct Holds {
 }
 
 impl Holds {
-    fn active(&self) -> bool {
-        self.exclusive || self.defer_deletes || self.all_copper || !self.items.is_empty()
-    }
-
     fn holds(&self, id: Kiid, live: &Live) -> bool {
         self.exclusive || self.items.contains(&id) || live.parent.is_some_and(|parent| self.items.contains(&parent)) || (self.all_copper && live.copper)
     }

@@ -46,6 +46,9 @@ impl PcbHandler {
         if let Some(result) = type_name.strip_prefix("kiapi.backplane.plan.").and_then(|name| self.handle_plan(name, request, engine)) {
             return Some(result);
         }
+        if let Some(name) = type_name.strip_prefix("kiapi.backplane.openems.") {
+            return self.handle_openems(name, request, engine);
+        }
         Some(match type_name {
             "kiapi.board.commands.PlaceFootprintFromLibrary" => run(request, |client, request| self.place_footprint_from_library(engine, connection, client, &request)),
             "kiapi.backplane.SaveFootprintToLibrary" => run(request, |client, request| self.save_footprint_to_library(engine, connection, client, &request)),
