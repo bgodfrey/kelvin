@@ -31,7 +31,7 @@ pub const FULL_VERSION: &str = concat!("10.99.0-kelvin.", env!("CARGO_PKG_VERSIO
 const UPSTREAM_COMMIT: &str = "261e1b10f3e24282078273705a289f0c57aa6fd9";
 const API_VERSION: i32 = 2;
 const CAPABILITIES: &[&str] =
-    &["api-server", "sim-frame", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "footprint-library", "optimize-tracks", "rules-insert-position", "headless-sch", "symbol-from-libid", "api-field-fixes", "sketch-route", "sketch-route-width", "sketch-route-2", "routing-plan", "sim-run", "sim-run-points-cap", "sim-thin-minmax", "openems"];
+    &["api-server", "sim-frame", "headless-pcb", "parent-pid", "capabilities", "idle-exit", "shutdown", "drc-zone-guard", "no-load-migration", "headless-no-lock", "footprint-partial-update", "footprint-library", "optimize-tracks", "rules-insert-position", "headless-sch", "symbol-from-libid", "api-field-fixes", "sketch-route", "sketch-route-width", "sketch-route-2", "routing-plan", "sim-run", "sim-run-points-cap", "sim-thin-minmax", "openems", "kelvin-apply-routing"];
 const UNSAVED: &str = "unsaved changes; save first or pass force";
 
 pub fn description() -> serde_json::Value {

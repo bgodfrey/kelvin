@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 api/CMakeLists.txt: the message code from the schema in proto/.
 
 const PROTOS: &[&str] = &[
+    "backplane/apply_routing.proto",
     "backplane/capabilities.proto",
     "backplane/coedit.proto",
     "backplane/embed.proto",

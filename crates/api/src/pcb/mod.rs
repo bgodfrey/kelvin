@@ -15,6 +15,7 @@ mod openems;
 mod optimize_tracks;
 mod plan;
 mod app_actions;
+mod apply_routing;
 mod arc_centers;
 mod checked_save;
 mod specctra;

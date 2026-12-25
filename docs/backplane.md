@@ -299,6 +299,13 @@ Field simulations by agents (`crates/engine/src/pcb/openems/`, `crates/api/src/p
 - A run answers when it is done and other requests wait for it, as in the fork.
 - Not there yet: the window (`OpenOpenEmsFrame`) and with it curves, waveforms and the field picture.
 
+Routing done on a copy (`crates/api/src/pcb/apply_routing.rs`, `kiapi.backplane.KelvinApplyRouting`; capability `kelvin-apply-routing`; not in the
+fork):
+
+- Brings the tracks, vias and zones of a routed copy onto the open board as one change. It takes the board as it was when the copy was made too, and
+  refuses when the open board's pads, tracks, vias or zones are no longer the same, or a locked track would go. `keep_zones` leaves the zones alone.
+- `contrib/backplane-routers` uses it: an MCP server that gives agents SketchRoute and KiCadRoutingTools on a copy, with a design rule check.
+
 Checks and markers (`crates/app/src/embed/{checks,markers}.rs`, `shell/checks/host.rs`; capabilities `embed-checks`,
 `embed-host-markers`, `click-marker`):
 
